@@ -59,6 +59,23 @@ trait CommitsSearchDocuments
     }
 
     /**
+     * A tracked second project in `$of`'s organisation, mounted on its host.
+     *
+     * 🛑 What §8.16.10's "cross-project search within a collection" is built
+     * from. Two calls to {@see self::searchFixture()} give two projects that
+     * can never see each other — different organisation, different host — so a
+     * federation test written that way asserts nothing.
+     */
+    protected function searchSibling(SearchFixture $of, string $label): SearchFixture
+    {
+        $fixture = $of->sibling($label);
+
+        $this->searchFixtures[] = $fixture;
+
+        return $fixture;
+    }
+
+    /**
      * Remove everything the tracked fixtures wrote.
      *
      * Called from `tearDown()`, which PHPUnit runs even when a test fails — so

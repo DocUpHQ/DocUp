@@ -1,0 +1,294 @@
+<?php
+
+// SPDX-FileCopyrightText: 2026 The DocUp contributors
+// SPDX-License-Identifier: Apache-2.0
+
+declare(strict_types=1);
+
+namespace App\Http\Controllers\Serving;
+
+use App\Access\AccessSurface;
+use App\Auth\OrganisationContext;
+use App\Http\Middleware\PenaltyBoxLimiter;
+use App\Readers\ReaderResolver;
+use App\Search\AuthorisedScope;
+use App\Search\QueryParser;
+use App\Search\ScopeRequest;
+use App\Search\SearchContract;
+use App\Search\SearchQuery;
+use App\Search\SearchReach;
+use App\Serving\CachePolicy;
+use App\Serving\CanonicalPath;
+use App\Serving\Resolver;
+use App\Serving\RoutingSnapshotLoader;
+use App\Serving\SnapshotMount;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\Response;
+
+/**
+ * 🛑 §8.16.10's reader-facing search, at {@see SearchContract::PATH}.
+ *
+ * > §8.16.10: "Search MUST support project, collection and version filters,
+ * > cross-project search within a collection, a public search API, and search
+ * > analytics. Query strings MUST round-trip escaped, injected filter
+ * > parameters MUST be ignored, and the penalty-box limiter MUST return 429
+ * > under abuse."
+ *
+ * Phase 29 built the index, the engines and {@see SearchQuery} — the proxy
+ * §8.16.6 requires — and deliberately shipped no endpoint, so that nothing was
+ * half-built. This is the endpoint, and it is thin on purpose: it resolves,
+ * establishes the reader, and hands three values to `SearchQuery`. Every
+ * decision that matters was made before this class existed.
+ *
+ * ## 🛑 Three parameters are read, and that is the injected-filter defence
+ *
+ * `q`, `path` and `limit`. Nothing else is read — no `filter`, no `fq`, no
+ * `scope`, no `project`, no `version`. §8.16.12 is explicit: "Filter
+ * expressions MUST NOT be accepted from the client in any form; scope filters
+ * are parsed from the query string and re-derived server-side against the
+ * authorised view." So the scope filters arrive **inside `q`**, where
+ * {@see QueryParser} reduces them to {@see ScopeRequest}s that
+ * `EffectiveAccess` then has to agree with.
+ *
+ * That is why "an injected `filter` parameter is ignored" is not a validation
+ * rule here: there is no code that could read one. A rule that rejected
+ * `filter` would be a list somebody has to keep complete; a method that reads
+ * three named parameters cannot be incomplete.
+ *
+ * ## 🛑 Why an unauthorised reader gets 200 and an empty list
+ *
+ * Unlike {@see AddonsController}, this endpoint does not refuse with the
+ * project's §8.12.23 status. A result set is already the shape that cannot
+ * disclose: {@see AuthorisedScope} records that an anonymous reader
+ * on a private project, a gated project, an unindexed project and a `project:`
+ * filter naming something unreadable all produce the same empty list, and
+ * §8.12.23's reasoning for 404-over-403 is exactly that the denying case must
+ * look like the ordinary one. A 404 here would say "this project exists and you
+ * may not search it", which is more than the document itself admits.
+ *
+ * ## The two things this class does that `SearchQuery` cannot
+ *
+ * 1. **Resolve.** §8.9.4 permits the project to come from the request's own host
+ *    and path and from nothing else, so the path arrives as a parameter and is
+ *    re-canonicalised rather than trusted — the same obligation
+ *    {@see AddonsController} carries, for the same reason.
+ * 2. **Hand over the snapshot**, which is what makes §8.16.10's cross-project
+ *    search possible at all: {@see SearchReach} takes its mounts
+ *    from the host's own routing snapshot, because a project not mounted here
+ *    has no URL a result could be given.
+ *
+ * The limiter is {@see PenaltyBoxLimiter}, named in the route group rather than
+ * called here, because §8.11.8 gives one limiter to two response classes and
+ * the 404 half has no controller of its own.
+ */
+final readonly class SearchController
+{
+    /**
+     * The longest document path this endpoint will consider.
+     *
+     * The same bound {@see AddonsController} applies, for the same reason: a
+     * megabyte query string is refused before any resolution rather than after.
+     */
+    private const int MAX_PATH_BYTES = 2048;
+
+    public function __construct(
+        private RoutingSnapshotLoader $snapshots,
+        private Resolver $resolver,
+        private ReaderResolver $readers,
+        private SearchQuery $search,
+        private OrganisationContext $organisations,
+    ) {}
+
+    public function __invoke(Request $request): Response
+    {
+        $snapshot = $this->snapshots->load((string) $request->getHost());
+
+        if (! $snapshot->servable || $snapshot->domainId === null || $snapshot->mounts === []) {
+            return $this->refuse(404);
+        }
+
+        $path = $this->pathFrom($request);
+
+        if ($path === null) {
+            return $this->refuse(400, 'search.path_not_canonical');
+        }
+
+        $route = $this->resolver->resolveRoute($snapshot, $path);
+        $mount = $route->mount ?? $snapshot->matchFor($path)?->mount;
+
+        if (! $mount instanceof SnapshotMount) {
+            return $this->refuse(404);
+        }
+
+        $query = $this->queryFrom($request);
+
+        $reader = $this->readers->establish(
+            $request,
+            $snapshot->domainId,
+            $mount->project,
+            AccessSurface::Search,
+        );
+
+        /*
+         * 🛑 The tenant is declared before the query, for the reason
+         * {@see AddonsController} records: `SearchScopes` reads
+         * `search_mount_scopes` across organisations with an explicit predicate,
+         * but the collection lookup in `SearchReach` and the manifest reads in
+         * `SearchUrls` go through models that §8.2.1's global scope applies to.
+         * Scoped to the organisation the host resolved to and no wider, because
+         * the snapshot already decided the tenant and §8.9.4 forbids
+         * re-deriving it.
+         */
+        $outcome = $this->organisations->withinOrganisation(
+            (string) $mount->project->organisationId,
+            fn () => $this->search->forMount(
+                $query,
+                $mount,
+                $reader->context,
+                $this->limitFrom($request),
+                $snapshot,
+            ),
+        );
+
+        return $this->respond([
+            /*
+             * 🛑 Echoed back, and {@see \App\Search\ParsedQuery::$raw} says it
+             * is kept "for §8.16.10's round-trip assertion and for nothing
+             * else". There is a second, operational reason to send it: a
+             * search-as-you-type client has several requests in flight at once
+             * and they do not come back in order, so a response that does not
+             * say which query it answers can only be applied by guessing. The
+             * runtime drops any response whose `query` is not the current one.
+             *
+             * It is safe because of how it is encoded, not because of what it
+             * contains — see {@see self::respond()}.
+             */
+            'query' => $query,
+            'version' => SearchContract::VERSION,
+            ...$outcome->toPayload(),
+        ]);
+    }
+
+    /**
+     * What the reader typed, bounded.
+     *
+     * 🛑 Bounded **here** as well as in {@see QueryParser::parse()}, because
+     * this value is echoed: the parser truncates what it parses and keeps the
+     * original on `ParsedQuery::$raw`, so without this cap the response would
+     * carry back however many megabytes a client sent. Truncation rather than a
+     * 400, under §8.16.12's degradation rule — a reader who pasted a document
+     * into a search box wants results, not a validation message.
+     */
+    private function queryFrom(Request $request): string
+    {
+        $raw = $request->query(SearchContract::QUERY);
+
+        if (! is_string($raw)) {
+            return '';
+        }
+
+        return mb_strlen($raw) > QueryParser::MAX_QUERY_LENGTH
+            ? mb_substr($raw, 0, QueryParser::MAX_QUERY_LENGTH)
+            : $raw;
+    }
+
+    /**
+     * How many results to return.
+     *
+     * Clamped by {@see SearchQuery} itself rather than validated here, so the
+     * cap is one number in one place; a non-numeric value is the default rather
+     * than an error, for the degradation reason above.
+     */
+    private function limitFrom(Request $request): int
+    {
+        $raw = $request->query(SearchContract::LIMIT);
+
+        return is_numeric($raw) ? (int) $raw : SearchQuery::DEFAULT_LIMIT;
+    }
+
+    /**
+     * The document path, canonicalised, or null when it is not one.
+     *
+     * An absent parameter means the host root, exactly as
+     * {@see AddonsController::pathFrom()} treats it: a runtime loaded on a
+     * version root sends `/`, and a caller asking for nothing in particular
+     * gets the project the host's own mount table resolves.
+     */
+    private function pathFrom(Request $request): ?string
+    {
+        $raw = $request->query(SearchContract::PATH_PARAMETER);
+
+        if (! is_string($raw) || $raw === '') {
+            return '/';
+        }
+
+        if (strlen($raw) > self::MAX_PATH_BYTES) {
+            return null;
+        }
+
+        $path = parse_url($raw, PHP_URL_PATH);
+
+        if (! is_string($path) || $path === '' || ! str_starts_with($path, '/')) {
+            return null;
+        }
+
+        /*
+         * 🛑 §8.9.6's canonical form, applied to reader input rather than
+         * assumed — `RejectNonCanonicalPath` ran against `/_/search` and not
+         * against this parameter, so the check happens here or the parameter is
+         * a hole beside a locked door.
+         */
+        return CanonicalPath::isCanonical($path) ? $path : null;
+    }
+
+    /**
+     * The answer.
+     *
+     * 🛑 `JSON_HEX_TAG` and friends, which is how §17's "a `<script>` query
+     * round-trips escaped" is satisfied **by encoding rather than by
+     * sanitising**. The query and the highlight segments both carry text the
+     * reader typed, and escaping it at the point of display would put the
+     * obligation on every consumer — the chrome runtime, an `api_only`
+     * integration, a future email digest — any one of which can forget. Hex
+     * encoding `<`, `>`, `&`, `'` and `"` in the JSON itself means the bytes
+     * `<script` never appear in the response at all, so the escaping holds even
+     * where the body is pasted somewhere it should not be.
+     *
+     * 🛑 The cache directive comes from {@see CachePolicy::forSearch()} and not
+     * from here, because §9.3.2's architecture test looks in exactly one place
+     * for a cacheability decision and a controller writing its own is a second
+     * place that has to stay right forever.
+     *
+     * @param  array<string, mixed>  $body
+     */
+    private function respond(array $body): Response
+    {
+        return new JsonResponse(
+            $body,
+            200,
+            [
+                ...CachePolicy::forSearch()->headers(),
+                'X-Content-Type-Options' => 'nosniff',
+                DocumentController::NOTICE_HEADER => 'search.answered',
+            ],
+            options: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT,
+        );
+    }
+
+    /**
+     * A refusal, with no body.
+     *
+     * 🛑 Not a denial of the *search* — see the class note on why an
+     * unauthorised reader gets an empty 200. This is for a host that serves
+     * nothing and a path that is not a path, neither of which is about a reader.
+     */
+    private function refuse(int $status, string $notice = 'search.not_found'): Response
+    {
+        return new Response('', $status, [
+            ...CachePolicy::forSearch()->headers(),
+            'X-Content-Type-Options' => 'nosniff',
+            DocumentController::NOTICE_HEADER => $notice,
+        ]);
+    }
+}

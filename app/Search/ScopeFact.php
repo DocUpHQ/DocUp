@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Search;
 
 use App\Auth\AccessLevel;
+use App\Serving\SnapshotMount;
 
 /**
  * One row of `search_mount_scopes`, as the server derived it.
@@ -56,6 +57,25 @@ final readonly class ScopeFact
         public AccessLevel $scope,
         public ?AccessLevel $minAccess,
         public string $channel,
+        /**
+         * 🛑 §8.16.10's federation, carried as data rather than looked up.
+         *
+         * The path prefix at which **this host** mounts the project the fact
+         * belongs to — `''` for a project at the root, `api` for one mounted
+         * under `/api/`. {@see SearchUrls} needs it because a cross-project
+         * result's URL is in the *sibling's* URL space, and a result that
+         * omitted it would point at the resolved project's path instead: a
+         * link that 404s, or worse, one that lands on a real page of the wrong
+         * project.
+         *
+         * It is stamped on by {@see SearchScopes::collect()} from the
+         * {@see SnapshotMount} the facts were gathered for,
+         * because that mount is the only thing that knows it — the scope rows
+         * know about versions and builds, not about hosts. Defaulted to `''`
+         * so that a single-project query, where it is always empty, reads the
+         * same as it did before federation existed.
+         */
+        public string $mountPrefix = '',
     ) {}
 
     /**

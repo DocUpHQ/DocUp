@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Search;
 
 use App\Access\ReaderContext;
+use App\Serving\RoutingSnapshot;
 use App\Serving\SnapshotMount;
 
 /**
@@ -40,21 +41,15 @@ use App\Serving\SnapshotMount;
  * filter is not something a driver remembers to apply, it is the only thing a
  * driver is given.
  *
- * ## 🛑 What this phase deliberately does not do
+ * ## 🛑 Step 0, added by §8.16.10: reach
  *
- * There is no controller, no route and no public API. §17 gives Phase 30
- * "search-as-you-type wired to the addons payload, the public search API,
- * cross-project search within a collection (§8.16.10), result highlighting,
- * the penalty box" — so `search.enabled` stays `false` in
- * `App\Addons\AddonsPayload::search()` and this class is reached from the
- * artisan command, the operator UI and the tests.
- *
- * The decision is recorded in the build log rather than left implicit: Phase 28
- * pointed its notes at this phase for the flag, and §17 puts the wiring in
- * Phase 30. Shipping the endpoint here would also mean shipping it without
- * §8.16.10's rate limiter, which §9.3.5 names among the paths that must have
- * one. So the index and the query path are complete and the reader-facing
- * surface is Phase 30's, with nothing half-built in between.
+ * {@see SearchReach} decides *which mounts* step 2 is asked about, from the
+ * host's own routing snapshot and the parsed scope requests. It runs before
+ * authorisation and it cannot substitute for it: every mount it returns is put
+ * through the per-version gate loop regardless, so a wider reach cannot produce
+ * a wider answer. Phase 29 narrowed every cross-project request to nothing and
+ * said so here; that refusal now lives in `SearchReach`, with its reasons, for
+ * the callers that have no host to resolve a collection against.
  */
 final readonly class SearchQuery
 {
@@ -74,6 +69,7 @@ final readonly class SearchQuery
         private QueryParser $parser,
         private SearchScopes $scopes,
         private SearchUrls $urls,
+        private SearchReach $reach,
     ) {}
 
     /**
@@ -85,12 +81,23 @@ final readonly class SearchQuery
      *                                why a search is answered against a mount
      *                                and not against a project
      * @param  ReaderContext|null  $reader  null is anonymous
+     * @param  RoutingSnapshot|null  $snapshot  the host's snapshot, where the
+     *                                          caller has one. 🛑 Required for
+     *                                          §8.16.10's cross-project search:
+     *                                          without it a `collection:` or
+     *                                          foreign `project:` request
+     *                                          reaches nothing, because the
+     *                                          mounts a result could be given a
+     *                                          URL on are the host's and no
+     *                                          other source of them is
+     *                                          permitted (§8.9.4)
      */
     public function forMount(
         string $queryString,
         SnapshotMount $mount,
         ?ReaderContext $reader = null,
         int $limit = self::DEFAULT_LIMIT,
+        ?RoutingSnapshot $snapshot = null,
     ): SearchOutcome {
         $limit = max(1, min(self::MAX_LIMIT, $limit));
         $query = $this->parser->parse($queryString);
@@ -105,9 +112,26 @@ final readonly class SearchQuery
             return new SearchOutcome([], SearchState::EmptyQuery, $this->engine->driver());
         }
 
-        $scope = $this->scopes->forMount($mount, $reader, $query->scopes);
+        $scope = $this->scopes->forMounts(
+            $this->reach->forQuery($snapshot, $mount, $query->scopes),
+            $reader,
+            $query->scopes,
+        );
 
-        if ($scope->gateClosed) {
+        /*
+         * 🛑 Gated **and** empty, which for a single project is the same thing
+         * Phase 29 asserted and for a collection is not.
+         *
+         * §8.12.21 disables one project's search. Where that project is the only
+         * one reached, the scope is empty and the reader is told search is
+         * unavailable, exactly as before. Where a collection search reached five
+         * members and one was gated, there are still four projects' facts to
+         * answer from, and reporting `GenerationStale` would mean one stale
+         * member silenced the whole collection — a project republishing would
+         * take out its neighbours' search, which is precisely the blast radius
+         * §8.16.5's shared-build design exists to avoid.
+         */
+        if ($scope->gateClosed && $scope->isEmpty()) {
             return new SearchOutcome([], SearchState::GenerationStale, $this->engine->driver());
         }
 
@@ -143,7 +167,7 @@ final readonly class SearchQuery
         }
 
         return new SearchOutcome(
-            $this->urls->resultsFor($hits, $scope, $limit),
+            $this->urls->resultsFor($hits, $scope, $limit, $query),
             SearchState::Answered,
             $this->engine->driver(),
         );

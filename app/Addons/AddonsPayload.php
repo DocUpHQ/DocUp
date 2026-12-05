@@ -14,9 +14,12 @@ use App\Branding\DeliveredTheme;
 use App\Branding\ThemeDelivery;
 use App\Branding\ThemeTarget;
 use App\Http\Controllers\Serving\DownloadController;
+use App\Http\Controllers\Serving\SearchController;
+use App\Http\Middleware\PenaltyBoxLimiter;
 use App\Models\Build;
-use App\Search\SearchOutcome;
-use App\Search\SearchQuery;
+use App\Search\SearchContract;
+use App\Search\SearchGenerations;
+use App\Search\SearchState;
 use App\Serving\CanonicalLocations;
 use App\Serving\ManifestReader;
 use App\Serving\OfflineFormat;
@@ -206,37 +209,45 @@ final readonly class AddonsPayload
     /**
      * §8.15.2's "search configuration".
      *
-     * 🛑 `enabled` is **false**, and Phase 29 shipped the index without
-     * changing it. That is a decision, recorded here because the obvious
-     * reading of Phase 29's arrival is that the flag should have moved with it.
+     * 🛑 `enabled` is now **computed**, and Phase 30 is where it moved. Phase 29
+     * shipped the index with the flag hard-coded false and recorded why at
+     * length: the endpoint did not exist, and §9.3.5 attaches a penalty-box
+     * limiter to search, so shipping one without the other would have been the
+     * control-that-does-nothing failure Phase 26b named. Both exist now —
+     * {@see SearchController} and
+     * {@see PenaltyBoxLimiter} — so the flag can tell the
+     * truth.
      *
-     * §17 splits the two phases and the lists do not overlap: Phase 29 owns the
-     * `SearchEngine` seam, the index and the query path, and **Phase 30** owns
-     * "search-as-you-type wired to the addons payload, the public search API,
-     * cross-project search within a collection (§8.16.10), result highlighting,
-     * the penalty box".
+     * 🛑 **And the truth is per project, not per installation.** The value is
+     * whether there is an index to search: a live generation
+     * ({@see SearchGenerations::isIndexed()}) that does not lag the project's
+     * policy generation ({@see SearchGenerations::lagsPolicy()} — §8.12.21
+     * disables search rather than serving it stale). A flag that said `true`
+     * for an unindexed project would offer the reader a search box that can
+     * only ever return nothing, which is indistinguishable from a broken one;
+     * §8.15.8's combobox says "search is unavailable" for `false`, which is
+     * accurate and is what the reader needs to know.
      *
-     * Two further reasons, which is why the split is right rather than merely
-     * followed:
+     * 🛑 What is **not** consulted is the engine driver's own reachability
+     * probe. It is a network call on the Meilisearch driver, and this payload is
+     * fetched on every documentation page view — so asking would put a
+     * per-pageview round trip to an optional service on the serving path, and
+     * §8.16.1 makes that service optional precisely so its outage is
+     * survivable. An unreachable engine is handled where it is cheap to handle:
+     * the query returns {@see SearchState::EngineUnavailable} and an empty
+     * list.
      *
-     * 1. Flipping this needs an **endpoint**, and §8.16.10 puts that endpoint's
-     *    penalty-box limiter in Phase 30. §9.3.5 names search among the paths
-     *    that must have one, so shipping the endpoint here would ship it
-     *    without the control the requirement attaches to it.
-     * 2. {@see SearchQuery} is complete and reached from the
-     *    artisan command, the operator UI and the tests — so nothing waits on
-     *    anything. What Phase 30 adds is a route, a controller and a limiter.
+     * 🛑 The probe is named in prose and not with a `{@see}`, deliberately.
+     * §8.16.6 confines the engine abstraction to the query path, the indexer
+     * and the operator surfaces, and `SearchArchitectureTest` enforces that on
+     * the file's **text** rather than its imports — correctly, because a
+     * docblock reference is how the dependency gets added back by somebody
+     * following a link. The addons payload may know whether search is
+     * available; it may not know what search is made of.
      *
-     * The runtime renders the combobox either way — §8.15.8 makes its keyboard
-     * behaviour a 🛑 requirement of Phase 28 — and with `enabled: false` it says
-     * search is unavailable instead of querying an endpoint that does not
-     * exist. A flag claiming otherwise would be the failure Phase 26b recorded:
-     * "a config key nothing reads is a key an operator believes is doing
-     * something."
-     *
-     * 🛑 The shape Phase 30 must emit is already fixed and already built:
-     * {@see SearchOutcome::toPayload()} returns
-     * `{ results: [{ title, href, … }] }`, which is what the runtime reads.
+     * The cost of the honest value is one indexed read of the project's own
+     * row, which {@see SearchGenerations} already justifies against §9.2's
+     * budget for the search path itself.
      *
      * @return array{enabled: bool, endpoint: string|null, takeover: bool, selector: string}
      */
@@ -244,9 +255,19 @@ final readonly class AddonsPayload
     {
         $project = $context->project;
 
+        $generations = SearchGenerations::forProject($project->id);
+        $available = $generations->isIndexed() && ! $generations->lagsPolicy();
+
         return [
-            'enabled' => false,
-            'endpoint' => null,
+            'enabled' => $available,
+            /*
+             * 🛑 Null when search is unavailable, rather than the path with a
+             * false flag beside it. Two fields that can disagree are two
+             * fields somebody will read the wrong one of — and the one that
+             * would be read is the endpoint, because it is the one that makes
+             * a request possible.
+             */
+            'endpoint' => $available ? SearchContract::PATH : null,
 
             /*
              * 🛑 §8.15.12: the takeover "MUST leave the generator's own search

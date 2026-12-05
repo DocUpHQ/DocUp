@@ -75,9 +75,14 @@ final readonly class SearchScopes
      * small by construction. The cap is here for §8.16.12's `self:me` and for
      * a composition nobody anticipated, and it is a **read** cap rather than a
      * truncation of an authorised set: the rows are ordered deterministically
-     * so that two identical queries see the same set, and §8.16.10's
-     * cross-project search is Phase 30's deliverable and owns the design for an
-     * accessible set this size.
+     * so that two identical queries see the same set.
+     *
+     * 🛑 Since §8.16.10's cross-project search it is **one budget for the whole
+     * query**, shared across every mount {@see SearchReach} reached, and
+     * {@see SearchReach::MAX_MOUNTS} bounds the other dimension. A per-project
+     * cap would have multiplied by the number of members, so the collection
+     * search would have had no bound at all — which is the shape of the
+     * requirement that introduced it.
      */
     public const int MAX_SCOPE_ROWS = 500;
 
@@ -105,11 +110,83 @@ final readonly class SearchScopes
         ?ReaderContext $reader = null,
         array $requests = [],
     ): AuthorisedScope {
+        return $this->forMounts([$mount], $reader, $requests);
+    }
+
+    /**
+     * What this reader may search across several mounts — §8.16.10's
+     * cross-project search within a collection.
+     *
+     * 🛑 **Which** mounts is {@see SearchReach}'s decision and not this class's,
+     * and the split is deliberate: reach is a question about hosting and
+     * collection membership, access is a question for `EffectiveAccess`. Every
+     * mount handed here is put through the identical per-version loop the
+     * single-project path uses, so a wider reach cannot produce a wider answer
+     * — the worst a reach bug can do is make this method ask about a project
+     * that then refuses it.
+     *
+     * 🛑 The cross-project *refusals* Phase 29 wrote here have moved to
+     * {@see SearchReach} rather than being deleted, and their reasons went with
+     * them: a `collection:` request the host cannot resolve, and a `project:`
+     * request naming a project outside the reader's own collections, both still
+     * narrow to nothing, and both still do it without saying so — an empty
+     * result is indistinguishable from "that collection has nothing matching",
+     * which is what stops the filter becoming an existence oracle. The abuse
+     * corpus carries them as `search-012` and `search-017`.
+     *
+     * @param  list<SnapshotMount>  $mounts  every mount this query may look at,
+     *                                       resolved mount first
+     * @param  list<ScopeRequest>  $requests  §8.16.12's scope filters
+     */
+    public function forMounts(
+        array $mounts,
+        ?ReaderContext $reader = null,
+        array $requests = [],
+    ): AuthorisedScope {
+        $versionFilter = $this->versionFilter($this->projectRequests($requests));
+
+        $facts = [];
+        $gateClosed = false;
+
+        /*
+         * 🛑 One budget for the whole query, not one per project. The cap is a
+         * bound on work (see {@see self::MAX_SCOPE_ROWS}), and a per-project cap
+         * would multiply by the number of projects reached — which is exactly
+         * the case §8.16.10 introduces and the case the bound exists for.
+         */
+        $budget = self::MAX_SCOPE_ROWS;
+
+        foreach ($mounts as $mount) {
+            if ($budget <= 0) {
+                break;
+            }
+
+            $before = count($facts);
+            $gateClosed = $this->collect($mount, $reader, $versionFilter, $budget, $facts) || $gateClosed;
+            $budget -= count($facts) - $before;
+        }
+
+        return new AuthorisedScope($facts, $gateClosed);
+    }
+
+    /**
+     * Append one mount's authorised facts, and say whether its gate was closed.
+     *
+     * @param  list<ScopeFact>  $facts  appended to in place
+     * @return bool whether §8.12.21's gate refused this project
+     */
+    private function collect(
+        SnapshotMount $mount,
+        ?ReaderContext $reader,
+        ?string $versionFilter,
+        int $budget,
+        array &$facts,
+    ): bool {
         $project = $mount->project;
         $generations = SearchGenerations::forProject($project->id);
 
         if (! $generations->isIndexed()) {
-            return AuthorisedScope::nothing();
+            return false;
         }
 
         /*
@@ -149,72 +226,33 @@ final readonly class SearchScopes
                 );
             }
 
-            return AuthorisedScope::gated();
-        }
-
-        /*
-         * 🛑 A `collection:` request narrows to **nothing** in this phase.
-         *
-         * §8.16.12 requires the filter to parse — it is part of the minimum
-         * syntax every driver honours — and §8.16.10's cross-project search
-         * within a collection is §17's Phase 30 deliverable. Ignoring the
-         * request and searching the resolved project anyway would be the worst
-         * of the three options: the reader asked to search a collection, got
-         * one project's results, and has no way to tell.
-         *
-         * Narrowing to nothing is the honest answer and the non-disclosing one
-         * — an empty result is indistinguishable from "that collection has
-         * nothing matching", so it reveals no collection's existence either.
-         * The abuse corpus carries it as `search-012`.
-         */
-        foreach ($requests as $request) {
-            if ($request->kind === ScopeKind::Collection) {
-                return AuthorisedScope::nothing();
-            }
-        }
-
-        /*
-         * 🛑 `self:me` needs no handling here, and that is a fact about the
-         * scope rather than an omission.
-         *
-         * §8.16.12 defines it as "the reader's own accessible set". Within one
-         * resolved project the authorised set **is** the reader's accessible
-         * set — every row below is kept only if `EffectiveAccess` allows this
-         * reader to read that version — so the filter is satisfied by
-         * construction and asking for it narrows nothing.
-         *
-         * The first version computed a flag for it and branched on it to
-         * return an empty scope when the set was already empty, which is the
-         * same answer by a longer route. A branch that cannot change an
-         * outcome is worse than no branch: the next reader has to work out
-         * that it does nothing.
-         *
-         * Where `self:me` starts to mean something is §8.16.10's federation
-         * across projects, which is Phase 30's.
-         */
-        $projectRequests = $this->projectRequests($requests);
-
-        if ($projectRequests !== [] && ! $this->requestsThisProject($projectRequests, $mount)) {
             /*
-             * 🛑 A `project:` filter naming something other than the resolved
-             * project narrows to nothing, and does **not** reach across to
-             * another project.
-             *
-             * §8.16.10's cross-project search within a collection is Phase 30's
-             * deliverable. Until it exists, honouring `project:other` would
-             * mean this phase quietly shipping cross-project search with none
-             * of the collection-membership checks that requirement describes —
-             * and an empty result is indistinguishable from "that project has
-             * nothing matching", which is the non-disclosing answer.
+             * 🛑 Gated, and the facts are left out rather than the whole query
+             * refused. §8.12.21 disables **this project's** search; a collection
+             * search spanning five projects of which one is gated still answers
+             * from the other four, and the flag is what lets the operator see
+             * that it did. Conflating "one member is disabled" with "the
+             * collection is empty" is the same failure one level up, and
+             * {@see AuthorisedScope::$gateClosed} is documented for exactly this
+             * case: "at least one project in the requested set".
              */
-            return AuthorisedScope::nothing();
+            return true;
         }
 
-        $versionFilter = $this->versionFilter($projectRequests);
-
-        $facts = [];
-
-        foreach ($this->rowsFor($project->id, $generations->searchGeneration) as $row) {
+        /*
+         * 🛑 `self:me` needs no handling here either, and that is still a fact
+         * about the scope rather than an omission.
+         *
+         * §8.16.12 defines it as "the reader's own accessible set", and every
+         * row below is kept only if `EffectiveAccess` allows this reader to read
+         * that version — so within whatever mounts {@see SearchReach} handed us,
+         * the authorised set **is** the accessible set and the filter is
+         * satisfied by construction. What the filter changes in this phase is
+         * the *reach*: `self:me` widens it to every mount on the host, which is
+         * where §8.16.10's cross-project half of it lives. The narrowing is
+         * still nothing, which is why there is no branch for it here.
+         */
+        foreach ($this->rowsFor($project->id, $generations->searchGeneration, $budget) as $row) {
             if ($versionFilter !== null && $row['version_slug'] !== $versionFilter) {
                 continue;
             }
@@ -279,10 +317,19 @@ final readonly class SearchScopes
                 scope: ScopeLevel::fromStored($row['scope']),
                 minAccess: $row['min_access'],
                 channel: $row['channel'],
+                /*
+                 * 🛑 §8.16.10's federation. The prefix comes from the mount
+                 * this loop was handed, which is the only place it is known:
+                 * `rowsFor()` reads versions and builds and has never heard of
+                 * a host. Phase 30 found this by asserting a federated
+                 * result's URL — the cross-project result was correct in every
+                 * field except the one a reader clicks.
+                 */
+                mountPrefix: $mount->pathPrefix,
             );
         }
 
-        return new AuthorisedScope($facts);
+        return false;
     }
 
     /**
@@ -296,12 +343,16 @@ final readonly class SearchScopes
      * disagree." The `project_id` predicate is what scopes the read, and it
      * came from the routing snapshot.
      *
+     * @param  int  $budget  rows left in this query's share of
+     *                       {@see self::MAX_SCOPE_ROWS} — one budget across every
+     *                       mount reached, so a collection search cannot spend
+     *                       the cap once per member
      * @return list<array{project_slug: string, version_id: string, version_slug: string, build_id: string, build_generation: int, language: string, scope: string, min_access: AccessLevel|null, channel: string}>
      */
-    private function rowsFor(string $projectId, int $generation): array
+    private function rowsFor(string $projectId, int $generation, int $budget): array
     {
         /** @var list<array{project_slug: string, version_id: string, version_slug: string, build_id: string, build_generation: int, language: string, scope: string, min_access: AccessLevel|null, channel: string}> */
-        return $this->context->acrossAllOrganisations(function () use ($projectId, $generation): array {
+        return $this->context->acrossAllOrganisations(function () use ($projectId, $generation, $budget): array {
             $rows = DB::table('search_mount_scopes as s')
                 ->join('projects as p', 'p.id', '=', 's.project_id')
                 ->join('project_versions as v', 'v.id', '=', 's.project_version_id')
@@ -309,7 +360,7 @@ final readonly class SearchScopes
                 ->where('s.generation', $generation)
                 ->orderBy('s.project_version_id')
                 ->orderBy('s.build_id')
-                ->limit(self::MAX_SCOPE_ROWS)
+                ->limit(max(1, min(self::MAX_SCOPE_ROWS, $budget)))
                 ->get([
                     'p.slug as project_slug',
                     'v.id as version_id',
@@ -386,27 +437,6 @@ final readonly class SearchScopes
             $requests,
             static fn (ScopeRequest $request): bool => $request->kind === ScopeKind::Project,
         ));
-    }
-
-    /**
-     * Whether a `project:` request names the resolved project.
-     *
-     * Compared against the snapshot's slug, which came from the database and
-     * not from the request. `QueryParser::slug()` has already reduced the
-     * requested value to `[a-z0-9._-]`, so this is a comparison of two narrowed
-     * strings rather than a pattern match.
-     *
-     * @param  list<ScopeRequest>  $requests
-     */
-    private function requestsThisProject(array $requests, SnapshotMount $mount): bool
-    {
-        foreach ($requests as $request) {
-            if ($request->slug === $mount->project->slug) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /**

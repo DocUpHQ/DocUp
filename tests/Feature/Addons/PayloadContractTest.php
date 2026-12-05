@@ -184,15 +184,21 @@ final class PayloadContractTest extends TestCase
     }
 
     /**
-     * 🛑 §8.15.2's "search configuration" is honest about Phase 29.
+     * 🛑 §8.15.2's "search configuration" is honest about this project.
      *
-     * `enabled: false` until the index exists, and the runtime says "search is
-     * not configured" rather than querying nothing. Asserted because the
-     * tempting alternative — a truthy flag and an endpoint that 404s — is the
-     * failure Phase 26b named: "a config key nothing reads is a key an operator
-     * believes is doing something."
+     * Phase 29 hard-coded `enabled: false` because no endpoint existed. Phase
+     * 30 built the endpoint and made the flag a computed fact instead — and the
+     * fact is per project, not per installation: it is false here because this
+     * project has published and has **never been indexed**, so a search box
+     * could only ever return nothing.
+     *
+     * 🛑 Asserted because the tempting alternative — a truthy flag and an
+     * endpoint that answers an empty list — is the failure Phase 26b named: "a
+     * config key nothing reads is a key an operator believes is doing
+     * something." The other direction, a project that *is* indexed, is asserted
+     * by `SearchEndpointTest` where there is an index to assert against.
      */
-    public function test_the_search_configuration_states_that_no_engine_exists_yet(): void
+    public function test_the_search_configuration_is_disabled_for_an_unindexed_project(): void
     {
         $this->publish($this->english, ['html/index.html' => self::page()]);
 
