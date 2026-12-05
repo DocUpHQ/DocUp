@@ -200,8 +200,6 @@ final class GeneratedFileController
         $prefix = substr($path, 0, strlen($path) - strlen($file) - 1);
         $prefix = $prefix === '' ? '' : rtrim($prefix, '/');
 
-        $best = null;
-
         foreach ($mounts as $mount) {
             if ($mount->mode === 'redirect') {
                 continue;
@@ -215,13 +213,22 @@ final class GeneratedFileController
                  */
                 return $mount;
             }
-
-            if ($prefix === '' && $mount->pathPrefix === '') {
-                $best = $mount;
-            }
         }
 
-        return $best;
+        /*
+         * 🛑 There was a root-mount fallback here — `$best = $mount` when both
+         * `$prefix` and `$mount->pathPrefix` were empty — and it was dead code
+         * from the day it was written. `rtrim('', '/')` and `rtrim('/', '/')`
+         * are both `''`, so a root mount against an empty prefix has already
+         * matched exactly and returned above. A 2026-12-05 analyser bump
+         * proved it ("Result of && is always false") rather than anybody
+         * reading it.
+         *
+         * Deleted rather than kept as a belt: a branch that cannot run is not
+         * a safety net, it is a second answer to a question §10.5's
+         * `UNIQUE (domain_id, path_prefix)` already makes single-valued.
+         */
+        return null;
     }
 
     /** @return array<string, string> */

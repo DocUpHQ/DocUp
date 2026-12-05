@@ -345,7 +345,18 @@ enum VersionComparator: string
             }
 
             $present = $a['pre'] === [] ? $b['pre'] : $a['pre'];
-            $presentIsNewer = ($present[0][1] ?? 0) === 2;
+
+            /*
+             * 🛑 No `?? 0`. The two lines above prove `$present` is non-empty:
+             * the equality return has already handled both-empty, and the
+             * enclosing condition says at least one of them IS empty — so the
+             * one selected here is the other, and it is not. Each part is an
+             * `array{int, int|string}`, so offset 1 exists too. A 2026-12-05
+             * analyser bump made the dead coalesce a level-8 error; it is
+             * removed rather than silenced, because a default that cannot be
+             * reached hides which of the two facts above would have broken.
+             */
+            $presentIsNewer = $present[0][1] === 2;
 
             if ($a['pre'] === []) {
                 return $presentIsNewer ? -1 : 1;

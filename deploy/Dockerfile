@@ -9,12 +9,28 @@
 # and Caddy preserves the application's response headers through that handoff
 # natively where nginx replaces the whole set.
 
-FROM dunglas/frankenphp:latest
+# 🛑 PINNED TO THE 8.5 LINE, not `latest`. Phase 30, 2026-12-05.
+#
+# `latest` moved to PHP 8.6.0 on 2026-11-24 and took every image build with it:
+# 8.6 dropped the legacy Zend compatibility macros (`XtOffsetOf`, `zval_dtor`,
+# `EMPTY_SWITCH_DEFAULT_CASE`, `ZEND_WRONG_PARAM_COUNT`), php-redis 6.3.0 still
+# uses all four, and `install-php-extensions redis` therefore failed to compile.
+# Five integration jobs went red on a branch that had not touched this file, and
+# the error named a C macro rather than a base image — which is why this comment
+# names it here, where the next person looks.
+#
+# The patch level still floats, so 8.5 security releases arrive without a commit.
+# A MINOR version is the thing that may not arrive by itself: it is a language
+# upgrade, it is what SPEC 11.1 pins, and it belongs in a diff somebody read.
+FROM dunglas/frankenphp:1-php8.5
 
 # PHP 8.4.1 is the floor (SPEC 11.1, ADR 0007): Dom\HTMLDocument is a
 # language-level requirement of the SPEC 8.16.3 section extractor and is absent
 # in 8.3, symfony/process 8.1.9 requires >=8.4.1, and Pest 5 requires >=8.4.
-# The base image currently ships 8.5.x, which satisfies the floor.
+# The pinned tag ships 8.5.x, which satisfies the floor — and because it is
+# pinned, that sentence stays true rather than being true on the day it was
+# written. An earlier version of this comment said "currently ships 8.5.x" over
+# a `latest` tag; that is the assumption 8.6.0 falsified.
 
 # `install-php-extensions` ships in the FrankenPHP image.
 #
