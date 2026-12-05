@@ -32,7 +32,7 @@
 
 import { strict as assert } from 'node:assert'
 import test from 'node:test'
-import { payload, run } from './harness.mjs'
+import { payload, run, typeSearch } from './harness.mjs'
 
 /** A key, dispatched the way a browser dispatches one. */
 function press(target, key) {
@@ -145,10 +145,7 @@ test('result counts are announced in a live region (§8.15.8, §17)', async () =
         }),
     })
 
-    input.value = 'install'
-    input.dispatchEvent(new context.window.Event('input', { bubbles: true }))
-
-    await new Promise((resolve) => setTimeout(resolve, 0))
+    await typeSearch(context, input, 'install')
 
     assert.equal(status.textContent, '3 results', 'the count is announced')
     assert.equal(input.getAttribute('aria-expanded'), 'true', 'the combobox expands when there are results')
@@ -161,10 +158,7 @@ test('result counts are announced in a live region (§8.15.8, §17)', async () =
         json: () => Promise.resolve({ results: [{ title: 'Installing', href: '/en/v1/install.html' }] }),
     })
 
-    input.value = 'installing'
-    input.dispatchEvent(new context.window.Event('input', { bubbles: true }))
-
-    await new Promise((resolve) => setTimeout(resolve, 0))
+    await typeSearch(context, input, 'installing')
 
     assert.equal(status.textContent, '1 result')
 
@@ -192,9 +186,7 @@ test('arrow keys move the active option and focus stays in the input (§8.15.8)'
         }),
     })
 
-    input.value = 'a'
-    input.dispatchEvent(new context.window.Event('input', { bubbles: true }))
-    await new Promise((resolve) => setTimeout(resolve, 0))
+    await typeSearch(context, input, 'a')
 
     press(input, 'ArrowDown')
 
