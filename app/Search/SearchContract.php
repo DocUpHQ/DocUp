@@ -9,6 +9,7 @@ namespace App\Search;
 
 use App\Addons\AddonsContract;
 use App\Artifacts\ChromeInjector;
+use App\Http\Middleware\RequireTokenCapability;
 
 /**
  * 🛑 §8.16.10's reader-facing search endpoint, and its envelope.
@@ -26,7 +27,7 @@ use App\Artifacts\ChromeInjector;
  *   {@see AddonsContract::PATH} and under §7.3's reserved first segment so no
  *   project can mount a path that shadows it. It is what §8.15.8's combobox
  *   calls, it carries the reader's cookie, and it is `private, no-store`.
- * - {@see self::API_PATH} — the public API, on the dashboard host, where a
+ * - {@see self::API_ROUTE} — the public API, on the dashboard host, where a
  *   machine arrives with a token instead of a session.
  *
  * 🛑 They are not one endpoint with a flag. The reader's endpoint resolves its
@@ -51,8 +52,26 @@ final class SearchContract
      */
     public const string PATH = '/_/search';
 
-    /** §8.16.10's "public search API", on the dashboard host. */
-    public const string API_PATH = '/api/v3/search';
+    /**
+     * §8.16.10's "public search API", relative to the `api/v3` prefix.
+     *
+     * 🛑 The project is a **route segment** and not a query parameter, which is
+     * the whole of how this endpoint is authorised. `token.can:project.view`
+     * ({@see RequireTokenCapability}) resolves
+     * `{project}` from the route and checks both that the token grants the
+     * capability and that its holder genuinely holds a role conferring it *on
+     * that project*. A `?project=` parameter would have been read after the
+     * middleware ran, so the capability check would have been against nothing
+     * — the same shape of defect as a route that forgets the middleware
+     * entirely, but harder to see because the middleware is right there in the
+     * list.
+     *
+     * The scope filters §8.16.10 names — project, collection and version —
+     * arrive inside `q` and are parsed by {@see QueryParser}, exactly as they
+     * do on the reader's endpoint. One syntax, one parser, one set of tests: a
+     * second filter grammar for machines would be the thing that drifts.
+     */
+    public const string API_ROUTE = 'projects/{project}/search';
 
     /**
      * The query parameter carrying what the reader typed.
