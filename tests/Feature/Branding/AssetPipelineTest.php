@@ -16,6 +16,7 @@ use App\Branding\ThemeAssets;
 use App\Branding\TokenRefused;
 use App\Branding\TokenRejection;
 use App\Http\Controllers\Branding\BrandingAssetController;
+use App\Http\Middleware\RejectNonCanonicalPath;
 use App\Models\Organisation;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Storage;
@@ -332,12 +333,26 @@ final class AssetPipelineTest extends TestCase
     }
 
     /**
-     * 🛑 A traversal never reaches the store, because the route pattern refuses
-     * it first — and the store would refuse it too.
+     * 🛑 A traversal never reaches the store, and it is refused **before**
+     * routing rather than by the route pattern.
+     *
+     * The assertion was `assertNotFound()` until Phase 30 (2026-12-05), when a
+     * Symfony bump stopped collapsing `..` out of the path before the kernel
+     * saw it. The traversal now reaches {@see RejectNonCanonicalPath}, which is
+     * §8.9.6's requirement working: "a path that changes under normalisation
+     * MUST be rejected with 400, before any cache lookup or storage access".
+     *
+     * 🛑 So 400 is asserted rather than relaxed to "not 2xx". 404 here would
+     * mean the path had been normalised and *routed* — the weaker behaviour
+     * this test existed to rule out, wearing the status code the test used to
+     * accept.
      */
     public function test_a_traversal_in_the_hash_does_not_route(): void
     {
-        $this->get(ThemeAssets::assetOrigin().'/../../etc/passwd.png')->assertNotFound();
+        $this->get(ThemeAssets::assetOrigin().'/../../etc/passwd.png')->assertStatus(400);
+
+        /* A hash of the wrong length or alphabet is well-formed as a path, so
+         * it gets as far as the route pattern and is refused there. */
         $this->get(ThemeAssets::assetOrigin().'/'.str_repeat('a', 63).'.png')->assertNotFound();
         $this->get(ThemeAssets::assetOrigin().'/ZZZZ'.str_repeat('a', 60).'.png')->assertNotFound();
     }

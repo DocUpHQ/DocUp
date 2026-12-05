@@ -73,7 +73,14 @@ RUN set -eux; \
         pcntl \
         ldap \
     ; \
-    pecl install redis pcov; \
+    # 🛑 PINNED, because `pecl install redis` is a floating dependency and the
+    # file's own header argues against exactly that. Unpinned, the build takes
+    # whatever PECL calls stable on the day: on 2026-12-05 that produced a
+    # source tree whose `XtOffsetOf`, `zval_dtor` and `EMPTY_SWITCH_DEFAULT_CASE`
+    # were all undefined against this base image's headers, and five integration
+    # jobs went red on a branch that had not touched the image. A pin turns that
+    # class of failure into a deliberate version bump with a diff behind it.
+    pecl install redis-6.3.0 pcov-1.0.12; \
     docker-php-ext-enable redis; \
     rm -rf /var/lib/apt/lists/*
 
