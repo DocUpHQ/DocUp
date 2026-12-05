@@ -327,6 +327,14 @@ final class SearchApiTest extends TestCase
             'slug' => 'stranger-'.bin2hex(random_bytes(4)),
         ]);
 
+        /*
+         * 🛑 Tracked, because this class commits. An untracked organisation
+         * here survives the run and the next test to assert over a whole table
+         * fails in a file that has nothing to do with search — which is how
+         * six of these were found. The trait's property says what it cost.
+         */
+        $this->trackSearchOrganisation((string) $other->id);
+
         $this->context->for($other->id);
 
         $user = User::factory()->create();
