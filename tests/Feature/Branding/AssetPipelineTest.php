@@ -333,26 +333,54 @@ final class AssetPipelineTest extends TestCase
     }
 
     /**
-     * 🛑 A traversal never reaches the store, and it is refused **before**
-     * routing rather than by the route pattern.
+     * 🛑 A traversal never reaches the store. **Two different guards catch it,
+     * and which one fires depends on the PHP version** — so the test asserts
+     * the property and names both, rather than pinning the status code.
      *
-     * The assertion was `assertNotFound()` until Phase 30 (2026-12-05), when a
-     * Symfony bump stopped collapsing `..` out of the path before the kernel
-     * saw it. The traversal now reaches {@see RejectNonCanonicalPath}, which is
-     * §8.9.6's requirement working: "a path that changes under normalisation
-     * MUST be rejected with 400, before any cache lookup or storage access".
+     * Found in Phase 30 (2026-12-05) by pinning it twice, wrongly, in both
+     * directions:
      *
-     * 🛑 So 400 is asserted rather than relaxed to "not 2xx". 404 here would
-     * mean the path had been normalised and *routed* — the weaker behaviour
-     * this test existed to rule out, wearing the status code the test used to
-     * accept.
+     * - On **PHP 8.4** the `..` is collapsed out of the path before the kernel
+     *   sees it, so the request arrives as `/etc/passwd.png`, reaches the route
+     *   and is refused by the 64-hex-character hash pattern: **404**.
+     * - On **PHP 8.5** it is not collapsed, so the raw path reaches
+     *   {@see RejectNonCanonicalPath} and is refused by §8.9.6 — "a path that
+     *   changes under normalisation MUST be rejected with 400, **before** any
+     *   cache lookup or storage access": **400**.
+     *
+     * `composer.json` requires `php ^8.4.1`, CI's baseline gate runs 8.4 and
+     * the shipped image runs 8.5, so both are supported and both must pass.
+     *
+     * 🛑 The relaxation is to 400-or-404 and no further. A 2xx or a 3xx would
+     * mean the traversal had reached the store or been redirected toward it,
+     * and the content-type assertion is what makes "did not reach the store" a
+     * claim about the body rather than only about the status line.
+     *
+     * Worth recording beyond this test: §8.9.6's normalisation rejector is the
+     * guard that fires on 8.5 and **not** on 8.4 for this input. The defence in
+     * depth is real — the route pattern catches what the rejector does not see —
+     * but the two are not interchangeable, and a future input that the route
+     * pattern would accept needs the rejector to have seen it.
      */
     public function test_a_traversal_in_the_hash_does_not_route(): void
     {
-        $this->get(ThemeAssets::assetOrigin().'/../../etc/passwd.png')->assertStatus(400);
+        $traversal = $this->get(ThemeAssets::assetOrigin().'/../../etc/passwd.png');
+
+        $this->assertContains(
+            $traversal->getStatusCode(),
+            [400, 404],
+            'a traversal is refused by §8.9.6 (400) or by the hash pattern (404), never served',
+        );
+
+        $this->assertStringNotContainsString(
+            'image/',
+            (string) $traversal->headers->get('Content-Type'),
+            'the refusal must not carry an asset body',
+        );
 
         /* A hash of the wrong length or alphabet is well-formed as a path, so
-         * it gets as far as the route pattern and is refused there. */
+         * it gets as far as the route pattern on every version and is refused
+         * there — these two are not version-dependent. */
         $this->get(ThemeAssets::assetOrigin().'/'.str_repeat('a', 63).'.png')->assertNotFound();
         $this->get(ThemeAssets::assetOrigin().'/ZZZZ'.str_repeat('a', 60).'.png')->assertNotFound();
     }
