@@ -88,8 +88,13 @@ final class EffectiveAccess
 
         /*
          * 🛑 §8.12.21's fail-closed gate, and §10.8 gives it that word: "a
-         * project's search MUST be **disabled** while its search generation
-         * lags its policy generation".
+         * project's search MUST be **disabled** while the policy generation its
+         * live index was built under lags the project's current
+         * `policy_generation`" — the value arriving as `$searchGeneration` is
+         * `projects.search_policy_generation`, not the reindex counter the
+         * parameter is named after. §8.12.21 was amended in Phase 30
+         * (2026-12-05) because the original wording named two counters that are
+         * not on the same scale; see {@see AccessRequest}.
          *
          * Before the lattice for the same reason: the index is a copy of
          * authorisation facts that are known to be out of date, so no decision

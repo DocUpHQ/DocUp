@@ -66,8 +66,15 @@ final readonly class SearchReach
      * to be on the work rather than on the result.
      *
      * Sixty-four is a collection an operator built by hand; a portal larger
-     * than that is one §8.16.1 already recommends Meilisearch to, and the
-     * truncation is stated in the capability matrix rather than silent.
+     * than that is one §8.16.1 already recommends Meilisearch to.
+     *
+     * 🛑 The truncation is **stated rather than silent** — `docs/operator/docs/
+     * search.md`, "The ceiling: 64 mounts per query". Not in §8.16.12's
+     * capability matrix, which an earlier draft of this comment claimed: that
+     * matrix is per *driver* and lists query syntax a driver cannot support,
+     * and this cap is neither. Filing a reach limit there would have told an
+     * operator comparing engines that switching to Meilisearch lifts it, which
+     * it does not.
      */
     public const int MAX_MOUNTS = 64;
 

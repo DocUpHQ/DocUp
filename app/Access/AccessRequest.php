@@ -57,7 +57,21 @@ final class AccessRequest
      *                    function stays pure and the decision table can assert
      *                    a `not_after` boundary without waiting for it
      * @param  int  $searchGeneration  §8.12.21; compared against
-     *                                 `$policyGeneration` for the search surface
+     *                                 `$policyGeneration` for the search surface.
+     *                                 🛑 Despite the name, the search call sites
+     *                                 pass `projects.search_policy_generation` —
+     *                                 the policy generation the live index was
+     *                                 **built under** — and not
+     *                                 `projects.search_generation`, which counts
+     *                                 reindexes and is not on the same scale as a
+     *                                 policy-write counter. §8.12.21 was amended
+     *                                 in Phase 30 (2026-12-05) to name all three.
+     *                                 The parameter keeps its name because
+     *                                 `EffectiveAccess` is a frozen interface
+     *                                 (§17.4) and a rename needs an ADR. What is
+     *                                 actually passed is set in `SearchScopes`,
+     *                                 named in prose rather than linked because
+     *                                 `App\Access` must not import `App\Search`.
      * @param  bool  $existencePublic  🛑 §8.12.23's case (b): "the resource's
      *                                 **existence is already public**, because
      *                                 the project appears in the
