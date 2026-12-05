@@ -106,6 +106,15 @@ export function payload(overrides = {}) {
  * @param {object|null} options.data the payload the stubbed endpoint returns
  * @param {string} options.before    JavaScript the page runs BEFORE the runtime
  * @param {boolean} options.meta     whether §8.15.1's `<meta name="docup">` is present
+ * @param {Function|null} options.respond
+ *        🛑 A second endpoint, for tests of §8.16.10's search. Called as
+ *        `(url, init) => response | null` before the addons stub and skipped
+ *        when it returns null, so a test can answer `/_/search` without having
+ *        to re-implement the payload response as well. It returns the response
+ *        object itself rather than a body, because the search tests need to
+ *        control *when* a response resolves: out-of-order delivery is the thing
+ *        under test, and a harness that always resolved immediately could not
+ *        express it.
  */
 export async function run(options = {}) {
     const {
@@ -116,6 +125,7 @@ export async function run(options = {}) {
         meta = true,
         dir = null,
         lang = 'en',
+        respond = null,
     } = options
 
     const metaTag = meta ? '<meta name="docup" content="b=0192f0a0-0000-7000-8000-000000000001">' : ''
@@ -165,6 +175,14 @@ export async function run(options = {}) {
 
     window.fetch = (url, init) => {
         requests.push({ url: String(url), init })
+
+        if (respond !== null) {
+            const answer = respond(String(url), init)
+
+            if (answer !== null && answer !== undefined) {
+                return answer
+            }
+        }
 
         if (data === null) {
             return Promise.resolve({ ok: false, status: 404, json: () => Promise.resolve(null) })
@@ -235,6 +253,41 @@ export function beaconText(context, index) {
         reader.onerror = () => reject(reader.error)
         reader.readAsText(blob)
     })
+}
+
+/**
+ * 🛑 §8.16.10's debounce, read out of the runtime rather than repeated here.
+ *
+ * A test that waited a hardcoded 150 ms would be a second copy of a number the
+ * runtime owns, and the failure when somebody changed one of them would be an
+ * intermittent timing flake rather than an error. Reading it means the suite
+ * tracks the runtime, and the throw means a rename is a loud failure on the
+ * first run instead of a silent fallback that passes for the wrong reason.
+ */
+export const SEARCH_DEBOUNCE_MS = (() => {
+    const found = /DEBOUNCE_MS\s*=\s*(\d+)/.exec(runtimeSource())
+
+    if (found === null) {
+        throw new Error('SearchModal.DEBOUNCE_MS is gone from the runtime; this helper needs updating')
+    }
+
+    return Number(found[1])
+})()
+
+/**
+ * Type into the search combobox and wait for the query to have run.
+ *
+ * 🛑 The wait is the debounce **plus** a drain for the promise chain inside
+ * `query()`. One `setTimeout(0)` was enough before Phase 30 because the fetch
+ * went out on the keystroke; it is not enough now, and a test that kept the old
+ * wait would assert an empty list and call it a regression.
+ */
+export async function typeSearch(context, input, value) {
+    input.value = value
+    input.dispatchEvent(new context.window.Event('input', { bubbles: true }))
+
+    await new Promise((resolve) => setTimeout(resolve, SEARCH_DEBOUNCE_MS + 20))
+    await new Promise((resolve) => setTimeout(resolve, 0))
 }
 
 /** The chrome element the runtime prepended, whatever name it settled on. */

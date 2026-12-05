@@ -261,3 +261,114 @@ Meilisearch additionally tolerates typos and matches the last word of a query as
 a prefix, automatically and with no syntax. DocUp offers no operator for either,
 because the default engine has none and one syntax that works everywhere is
 worth more than two that differ.
+
+## Searching across a collection
+
+`collection:platform` searches every project in that collection that the reader
+can actually read. Two things are worth being precise about, because they are
+easy to confuse:
+
+- **Reach is not access.** The collection decides which projects a query is
+  *allowed to look at*. Every version inside them is then authorised one at a
+  time, by the same function that decides whether the reader may open the page.
+  Widening a collection can never widen what somebody can read — it can only
+  make a query do more work and still return the same rows.
+- **Results carry the project they came from**, and a link that works. A result
+  in a sibling project is a complete URL on that project's own mount, including
+  the mount prefix of the host the reader is on.
+
+### The ceiling: 64 mounts per query
+
+One query looks at at most **64 mounts**. The resolved mount — the project the
+reader is actually on — is always one of them; the rest are filled from the
+collection in the order the routing snapshot lists them, and anything past 64 is
+dropped.
+
+The limit is on the *work*, not on the results. Each mount costs one
+authorisation evaluation per version, and the search budget is p95 under 200 ms.
+A collection with more than 64 mounts on one host is a portal large enough that
+[Meilisearch](#choosing-an-engine) is the right answer anyway.
+
+There is no setting. Raising it would move the cost into a request a reader is
+waiting on, where it shows up as a slow search rather than as a configuration
+change somebody chose.
+
+## The search API
+
+Machines search through the dashboard host, not the documentation host:
+
+```
+GET /api/v3/projects/<project-slug>/search?q=<terms>&limit=<n>
+Authorization: Bearer <token>
+```
+
+The token needs the **`project.view`** capability, and the person who minted it
+needs a role that confers `project.view` *on that project* — so removing
+somebody's role closes their tokens without anyone having to find and revoke
+them.
+
+The response:
+
+```json
+{
+  "query": "access token",
+  "version": 1,
+  "project": "my-docs",
+  "results": [
+    {
+      "title": "Rotating tokens",
+      "href": "/en/v2/security/#rotating-tokens",
+      "project": "my-docs",
+      "version": "v2",
+      "page": "Security",
+      "section": "Rotating tokens",
+      "excerpt": "An access token is rotated without downtime by …",
+      "highlight": [
+        { "text": "An ", "mark": false },
+        { "text": "access token", "mark": true },
+        { "text": " is rotated without downtime by …", "mark": false }
+      ],
+      "title_highlight": [{ "text": "Rotating tokens", "mark": false }]
+    }
+  ]
+}
+```
+
+`limit` defaults to 10 and is capped at 50. `version` is the response contract's
+version, not the documentation's — the documentation version is on each result.
+
+### Highlighting is segments, not markup
+
+`highlight` and `title_highlight` are lists of `{text, mark}` pairs. Join them in
+order; wrap the ones with `mark: true` in whatever your renderer emphasises with.
+
+They are not HTML and not character offsets, on purpose. Pre-escaped HTML in a
+field named `excerpt` hands an escaping obligation to every consumer that
+renders one, and an offset is wrong the first time a page contains an emoji,
+because PHP counts code points where JavaScript counts UTF-16 units.
+
+### What the API will and will not return
+
+- A token stands for a **member**. It reads public and member-visible versions
+  and nothing above that rung. A `restricted` version is never returned, and an
+  API token can never stand in for somebody's membership of a directory group —
+  so the sections gated behind your IdP stay gated.
+- **A project in another organisation is a 404**, the same 404 as a slug that
+  does not exist. The two answers are byte-identical, because a distinguishable
+  one tells a stranger which of your projects exist.
+- **A project no host serves returns an empty list.** It has no URL a result
+  could point at.
+- Answers are `private, no-store`. They depend on the token, so no shared cache
+  may hold one.
+
+### Rate limits
+
+Both the reader's search and the API are limited. Beyond **60 requests a
+minute** from one source, the next request gets `429` with `Retry-After`. The
+penalty starts at 60 seconds and doubles for a repeat offender, up to an hour,
+and the counter remembers a source for 24 hours — so a scraper that comes back
+hourly does not get a fresh allowance each time.
+
+Pace a bulk job under the limit rather than retrying through it: the penalty
+grows with each trip, and a client that retries immediately is what the doubling
+is for.

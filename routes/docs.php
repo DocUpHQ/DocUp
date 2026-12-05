@@ -19,8 +19,12 @@ use App\Http\Controllers\Serving\DocumentController;
 use App\Http\Controllers\Serving\DownloadController;
 use App\Http\Controllers\Serving\GeneratedFileController;
 use App\Http\Controllers\Serving\ProvenanceController;
+use App\Http\Controllers\Serving\SearchController;
 use App\Http\Middleware\ConvertShareLink;
+use App\Http\Middleware\PenaltyBoxLimiter;
 use App\Http\Middleware\RejectNonCanonicalPath;
+use App\Http\Middleware\TrustEdgeProxies;
+use App\Search\SearchContract;
 use App\Serving\OfflineFormat;
 use Illuminate\Support\Facades\Route;
 
@@ -80,6 +84,24 @@ $apexes = array_values(array_filter([
 | none (see the note at the top of this file), which is exactly why §8.12.11
 | refuses a framework-encrypted grant: these endpoints read and write raw
 | `__Host-` cookies that the edge must be able to read too.
+|
+| 🛑 **And that is why TrustEdgeProxies is named in each group below, found by
+| Phase 30.** "No middleware group" means nothing from `web` applies here —
+| including `TrustEdgeProxies`, which `bootstrap/app.php` prepends to `web` and
+| only to `web`. Phase 26b wrote that middleware specifically because
+| `$request->ip()` was returning the edge container's address while §8.12.17's
+| `ip_allowlist` gate read it as the reader's, and its own docblock sets out the
+| dangerous outcome: an operator allowlists the address from their logs and the
+| gate is then satisfied for every reader on the internet. It was registered on
+| the dashboard group — where no reader request ever goes — so the gate on THIS
+| origin went on reading the edge. The fix is one line per group and it belongs
+| here rather than in a global list, because §8.9.4 forbids trusting
+| `X-Forwarded-Host` and a global registration would hand the dashboard's host
+| resolution the same header this origin must refuse.
+|
+| It is FIRST in each array, which is not cosmetic: `ConvertShareLink` and
+| §8.16.10's limiter both read the address, and a middleware ordered before the
+| proxy resolution reads the edge's.
 */
 $readerRoutes = static function (string $suffix, bool $labelled): void {
     $label = '[a-z0-9]([a-z0-9-]*[a-z0-9])?';
@@ -141,6 +163,23 @@ $readerRoutes = static function (string $suffix, bool $labelled): void {
         AddonsContract::PATH,
         AddonsController::class,
     )->name('docs.addons'.$suffix));
+
+    /*
+     * 🛑 §8.16.10's reader search, on all three host shapes for the reason the
+     * addons payload is: §8.15.8's combobox resolves it against the document's
+     * **own** origin, so a reader on a custom domain must reach it there or the
+     * request is cross-origin, carries no `__Host-` cookie, and is answered as
+     * anonymous while the reader is signed in. An endpoint present on two
+     * shapes would mean private results silently missing on the third.
+     *
+     * Before the catch-all, like every other `/_/` route: §7.3 makes the
+     * namespace reserved and unmountable, so a route declared after
+     * `/{docupPath?}` would never be reached.
+     */
+    $constrain(Route::get(
+        SearchContract::PATH,
+        SearchController::class,
+    )->name('docs.search'.$suffix));
 };
 
 foreach ($apexes as $index => $apex) {
@@ -156,7 +195,7 @@ foreach ($apexes as $index => $apex) {
      * reading a route parameter here would be a second source of truth.
      */
     Route::domain('{docupHostLabel}.'.$apex)
-        ->middleware([RejectNonCanonicalPath::class, ConvertShareLink::class])
+        ->middleware([TrustEdgeProxies::class, PenaltyBoxLimiter::class, RejectNonCanonicalPath::class, ConvertShareLink::class])
         ->group(function () use ($index, $readerRoutes): void {
             /*
              * §8.12.10's handoff, §8.12.13's Tier B endpoint and the logout.
@@ -378,7 +417,7 @@ $multiLabel = $label.'(?:\.'.$label.')+';
  */
 Route::domain('{docupCustomHost}')
     ->where(['docupCustomHost' => $exclusions.$multiLabel])
-    ->middleware([RejectNonCanonicalPath::class, ConvertShareLink::class])
+    ->middleware([TrustEdgeProxies::class, PenaltyBoxLimiter::class, RejectNonCanonicalPath::class, ConvertShareLink::class])
     ->group(function () use ($readerRoutes): void {
         /* §8.12.10's handoff on a custom domain — the case it exists for. */
         $readerRoutes('.custom', labelled: false);

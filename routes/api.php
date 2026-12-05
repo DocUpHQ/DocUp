@@ -5,13 +5,16 @@
 
 declare(strict_types=1);
 
+use App\Auth\Capability;
 use App\Http\Controllers\Api\BuildCancelController;
 use App\Http\Controllers\Api\BuildController;
 use App\Http\Controllers\Api\BuildLogController;
+use App\Http\Controllers\Api\ProjectSearchController;
 use App\Http\Controllers\Api\VersionPinController;
 use App\Http\Controllers\Api\VersionRollbackController;
 use App\Http\Controllers\Api\VersionUploadController;
 use App\Http\Controllers\WebhookController;
+use App\Search\SearchContract;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -74,6 +77,31 @@ Route::prefix('api/v3')
         Route::post('builds/{build}/cancel', BuildCancelController::class)
             ->middleware('token.can:project.version.publish')
             ->name('api.v3.builds.cancel');
+
+        /*
+         * 🛑 §8.16.10's "public search API" (Phase 30).
+         *
+         * Inside the **credentialed** group, unlike the build-log endpoint
+         * below. A build id is globally unique, so an anonymous caller naming
+         * one addresses exactly one thing and `BuildAccess` can apply that
+         * project's own policy. A project **slug** is unique only within an
+         * organisation, so an anonymous search would have to resolve a tenant
+         * from the path — which §8.9.4 forbids outright. Requiring a token
+         * means the tenant comes from the credential, as it does for every
+         * other route in this group.
+         *
+         * `project.view` and not a search-specific capability: §8.16.6 makes
+         * search a view of documents that already have access rules, so a
+         * caller who may view the project may search it, and a new capability
+         * would be a second thing an operator has to grant for one permission.
+         *
+         * The project is a route segment because that is what
+         * `RequireTokenCapability` resolves — see the controller's note on why
+         * a query parameter would make the middleware check nothing.
+         */
+        Route::get(SearchContract::API_ROUTE, ProjectSearchController::class)
+            ->middleware('token.can:'.Capability::ProjectView->value)
+            ->name('api.v3.search');
     });
 
 /*

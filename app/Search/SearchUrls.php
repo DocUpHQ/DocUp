@@ -34,19 +34,35 @@ use App\Serving\ManifestReader;
  * search results pointing at the old path, and the link would 404 while the
  * page existed.
  *
- * ## Why the URL is origin-relative
+ * ## 🛑 Why the URL is origin-relative, federation included (Phase 30)
  *
  * A documentation search answers on the documentation host, so `/en/latest/…`
  * is complete and correct, and it is what §8.15's chrome runtime can follow
- * without knowing anything about domains. §8.16.10's cross-project search
- * within a collection needs absolute URLs across hosts and is Phase 30's
- * deliverable — this class would gain the origin from the collection's routing,
- * not from the request, and that is a design decision that phase should make
- * with the federation in front of it.
+ * without knowing anything about domains.
+ *
+ * Phase 29 left the cross-project case open, expecting §8.16.10's federation to
+ * need absolute URLs across hosts. **It does not, and the reason is worth
+ * recording because it is what keeps this class simple.**
+ * {@see SearchReach} takes its candidate mounts from the request's
+ * own routing snapshot — a project this host does not mount has no URL a result
+ * could be given — so every project a query can reach is, by construction,
+ * mounted on the host the reader is already on. An origin-relative URL is
+ * therefore complete for a federated result too; it needs one thing more than a
+ * local one, which is the project's own mount prefix on this host, and that
+ * arrives on {@see ScopeFact::$mountPrefix}.
+ *
+ * The rejected alternative was to carry the origin from the collection's
+ * routing. It would have meant a second host lookup per result, cross-origin
+ * links the chrome runtime cannot follow without CORS, and — the part that
+ * decided it — results for projects the reader's host does not serve, whose
+ * access was authorised against a snapshot that has nothing to say about them.
  */
 final readonly class SearchUrls
 {
-    public function __construct(private ManifestReader $manifests) {}
+    public function __construct(
+        private ManifestReader $manifests,
+        private SearchHighlighter $highlighter,
+    ) {}
 
     /**
      * Turn engine hits into results, one per (hit, fact) pair.
@@ -66,9 +82,16 @@ final readonly class SearchUrls
      * @param  int  $limit  applied **after** expansion, because a reused
      *                      build's two URLs are two results and a limit of ten
      *                      must mean ten results rather than ten documents
+     * @param  ParsedQuery  $query  what the reader typed, for §17's "result
+     *                              highlighting". 🛑 The **parsed** query and
+     *                              not the raw string: {@see QueryParser} has
+     *                              already dropped control characters and
+     *                              capped the term count, so the highlighter
+     *                              cannot be handed a megabyte of pattern to
+     *                              scan a 200-character window for
      * @return list<SearchResult>
      */
-    public function resultsFor(array $hits, AuthorisedScope $scope, int $limit): array
+    public function resultsFor(array $hits, AuthorisedScope $scope, int $limit, ParsedQuery $query): array
     {
         $results = [];
 
@@ -80,15 +103,27 @@ final readonly class SearchUrls
                     continue;
                 }
 
+                $title = $hit->title !== '' ? $hit->title : $hit->pageTitle;
+                $excerpt = $this->highlighter->excerpt($hit->content, $query);
+
                 $results[] = new SearchResult(
-                    title: $hit->title !== '' ? $hit->title : $hit->pageTitle,
+                    title: $title,
                     href: $href,
                     projectSlug: $fact->projectSlug,
                     versionSlug: $fact->versionSlug,
                     language: $fact->language,
                     pageTitle: $hit->pageTitle,
                     headingPath: $hit->headingPath,
-                    excerpt: $this->excerpt($hit->content),
+                    /*
+                     * 🛑 Derived from the segments rather than computed beside
+                     * them. Two independent calculations of "the excerpt" is
+                     * how the plain field and the marked one come to disagree
+                     * about what the excerpt says, and the one that is wrong is
+                     * whichever the reader is looking at.
+                     */
+                    excerpt: SearchResult::textOf($excerpt),
+                    excerptSegments: $excerpt,
+                    titleSegments: $this->highlighter->title($title, $query),
                     score: $hit->score,
                 );
 
@@ -118,11 +153,28 @@ final readonly class SearchUrls
         }
 
         /*
-         * §7.3's grammar: `/{language}/{version}/{path}`. The mount path sits
-         * between the version and the document's own path, which is what a
-         * composed version is — §8.7's components mounted under one version.
+         * §7.3's grammar: `/{prefix}/{language}/{version}/{path}`. Three layers
+         * of "mount" meet in this one line and they are not the same thing:
+         *
+         * 1. **The host's mount prefix** ({@see ScopeFact::$mountPrefix}) —
+         *    where the *project* sits on this domain. Empty for a project at
+         *    the root; `api` for one mounted under `/api/`.
+         * 2. **The language and version** — §7.3's grammar proper.
+         * 3. **The component mount path** (`$mountPath`, from the manifest) —
+         *    where a *component* sits inside the version, which is what a
+         *    composed version is: §8.7's components mounted under one version.
+         *
+         * 🛑 Phase 30 found this by asserting a federated result's URL. Layer 1
+         * was missing, so a `collection:` result pointed into the **resolved**
+         * project's URL space while naming the sibling in its `project` field —
+         * a link that 404s where the two projects differ in layout, and one
+         * that silently opens the wrong project's page where they do not. Every
+         * other field of the result was correct, which is why only the URL
+         * assertion caught it.
          */
-        $segments = trim($fact->language, '/').'/'.trim($fact->versionSlug, '/');
+        $prefix = trim($fact->mountPrefix, '/');
+        $segments = ($prefix === '' ? '' : $prefix.'/')
+            .trim($fact->language, '/').'/'.trim($fact->versionSlug, '/');
         $mountPath = trim($mountPath, '/');
 
         if ($mountPath !== '') {
@@ -192,21 +244,5 @@ final readonly class SearchUrls
         }
 
         return null;
-    }
-
-    /**
-     * A short excerpt of the section's text.
-     *
-     * 🛑 The **beginning** of the section, not the matched term's
-     * neighbourhood. §8.16.10 puts "result highlighting" in Phase 30, and a
-     * server-side snippet around the match is half of highlighting: it needs
-     * the term positions, it differs per engine, and getting it wrong is how a
-     * result list shows a reader the same twenty words for every hit. The
-     * section's opening sentences are useful on their own and are the same on
-     * both engines, which is what §8.16.12's "identical suite" needs.
-     */
-    private function excerpt(string $content): string
-    {
-        return mb_substr($content, 0, 200);
     }
 }

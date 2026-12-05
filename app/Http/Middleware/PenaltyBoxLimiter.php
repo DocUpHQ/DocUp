@@ -1,0 +1,145 @@
+<?php
+
+// SPDX-FileCopyrightText: 2026 The DocUp contributors
+// SPDX-License-Identifier: Apache-2.0
+
+declare(strict_types=1);
+
+namespace App\Http\Middleware;
+
+use App\Auth\Providers\ReaderThrottle;
+use App\Search\SearchContract;
+use App\Serving\CachePolicy;
+use App\Serving\PenaltyBox;
+use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\Response;
+
+/**
+ * 🛑 §8.11.8's penalty box, applied — the call site Phase 20 did not have.
+ *
+ * > §8.11.8: "404 responses MUST be edge-cacheable with a short TTL, and a
+ * > progressive per-source penalty-box limiter MUST apply to 404 bursts **and
+ * > search**. Read the Docs' June 2026 DDoS targeted exactly these paths."
+ *
+ * ## 🛑 What Phase 30 found
+ *
+ * {@see PenaltyBox} was written in Phase 20, is progressive, hashes its source,
+ * and had **no call site in `app/` at all**. Its exit criterion — "a 404 burst
+ * trips the penalty box and 404s remain edge-cacheable throughout" — was
+ * demonstrated by constructing the class in a test and calling `record()` sixty
+ * times. That proves the counter counts; it cannot prove a request ever reaches
+ * it, and no request did. A flood of distinct 404s was answered by the
+ * application at full cost, which is the attack §8.11.8 names by date.
+ *
+ * It is the defect class this build keeps finding and Phase 26b named: a
+ * control an operator can read about, watch in the metrics list (§9.5 publishes
+ * "penalty-box trips" as an SLI) and rely on, that does nothing. The limiter
+ * was not weak; it was unreachable, and from the outside those look identical.
+ *
+ * So this middleware is one class with one job, named in both route groups of
+ * the documentation origin, and §17's "500 queries trip the penalty box and
+ * return 429 with `Retry-After`" is asserted by **sending 500 requests**.
+ *
+ * ## 🛑 Why the two classes are checked at different times
+ *
+ * {@see PenaltyBox} states its own rule: "it gates the *answer*, not the work",
+ * because a box consulted before resolution would add a cache read to every
+ * ordinary request to defend against a rare one.
+ *
+ * - **Search** is checked **before** the handler, and that does not break the
+ *   rule: this endpoint is in the penalisable class by definition, so the cache
+ *   read is not paid by ordinary document requests at all. A search is also the
+ *   expensive request — §8.16.6 measures the filtered match at p95 80 ms — so
+ *   shedding it before the engine is asked is the whole point of having a
+ *   limiter on it.
+ * - **404s** can only be recognised **after** the handler, because "this path
+ *   does not exist" is the resolver's answer and nothing cheaper knows it. A
+ *   penalised source therefore still pays for resolution; what it does not get
+ *   is a response worth sending. That is the trade-off §8.11.8 already made by
+ *   asking for edge-cacheable 404s in the same sentence — the edge absorbs the
+ *   repeats, and this sheds the distinct ones a cache can never help with.
+ *
+ * ## 🛑 It must run after TrustEdgeProxies and the routes say so
+ *
+ * The source is `$request->ip()`. On the documentation origin that is the
+ * **edge's** address unless {@see TrustEdgeProxies} has run — which, before
+ * Phase 30, it had not: it was registered on the `web` group and no reader
+ * request goes there. A per-source limiter keyed on the edge would put every
+ * reader on the internet in one bucket and close search for all of them within
+ * seconds of ordinary traffic, while looking exactly like a working limiter.
+ * `routes/docs.php` names both, in that order, and `SearchEndpointTest`
+ * asserts the ordering by sending a forwarded address through the real
+ * pipeline.
+ */
+final readonly class PenaltyBoxLimiter
+{
+    public function __construct(private PenaltyBox $box) {}
+
+    public function handle(Request $request, \Closure $next): Response
+    {
+        $source = $request->ip();
+
+        if ($source === null) {
+            /*
+             * No address at all — a unit-test request or a transport that does
+             * not have one. There is no source to hold off, so the limiter has
+             * nothing to say; it is not an error and it is not a refusal.
+             */
+            return $next($request);
+        }
+
+        $isSearch = $request->getPathInfo() === SearchContract::PATH;
+
+        if ($isSearch && $this->box->isPenalised($source)) {
+            return $this->refuse($source);
+        }
+
+        $response = $next($request);
+
+        if (! $isSearch && $response->getStatusCode() !== 404) {
+            return $response;
+        }
+
+        /*
+         * 🛑 Recorded even when the response is already a refusal, and that is
+         * what makes it a penalty box rather than a rate limiter: a source that
+         * keeps hammering keeps the counter climbing, so the progression in
+         * {@see PenaltyBox::penalise()} continues to double. A limiter that
+         * stopped counting once it started refusing would release the source
+         * after the first penalty however hard it pushed.
+         */
+        $tripped = $this->box->record($source);
+
+        if ($tripped || $this->box->isPenalised($source)) {
+            return $this->refuse($source);
+        }
+
+        return $response;
+    }
+
+    /**
+     * §8.11.8's 429.
+     *
+     * 🛑 `Retry-After`, which §17 names in the exit criterion, and it is safe to
+     * send here for the reason {@see ReaderThrottle} says it
+     * is **not** safe on a credential path: there, the header's presence would
+     * confirm that the credential being guessed at exists. A penalty box is
+     * keyed on the source and says nothing about what exists, so telling an
+     * honest client exactly how long to wait costs nothing and is the difference
+     * between a crawler that backs off and one that retries in a loop.
+     *
+     * 🛑 No body. §8.11.8 makes this the response a flood receives, so it stays
+     * the cheapest thing the application can emit — the same reasoning
+     * `DocumentController::refuse()` records for the bare 404.
+     */
+    private function refuse(string $source): Response
+    {
+        $seconds = $this->box->secondsRemaining($source) ?? PenaltyBox::FIRST_PENALTY_SECONDS;
+
+        return new Response('', 429, [
+            'Retry-After' => (string) $seconds,
+            'X-Content-Type-Options' => 'nosniff',
+            ...CachePolicy::forPenalty()->headers(),
+        ]);
+    }
+}

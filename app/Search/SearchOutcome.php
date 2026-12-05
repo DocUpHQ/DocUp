@@ -44,7 +44,7 @@ final readonly class SearchOutcome
      * may see" must look identical or the empty set becomes an oracle for what
      * exists.
      *
-     * @return array{results: list<array{title: string, href: string, project: string, version: string, page: string, section: string, excerpt: string}>}
+     * @return array{results: list<array{title: string, href: string, project: string, version: string, page: string, section: string, excerpt: string, highlight: list<array{text: string, mark: bool}>, title_highlight: list<array{text: string, mark: bool}>}>}
      */
     public function toPayload(): array
     {

@@ -13,6 +13,7 @@ use App\Models\Build;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
+use App\Search\SearchReach;
 use App\Serving\RoutingSnapshotLoader;
 use App\Serving\SnapshotMount;
 use App\Support\Uuid;
@@ -46,9 +47,26 @@ final class SearchFixture
 
     private string $fixtures;
 
+    /**
+     * @param  self|null  $sharing  🛑 when given, this fixture's project joins
+     *                              that fixture's **organisation and host**
+     *                              instead of creating its own. §8.16.10's
+     *                              "cross-project search within a collection"
+     *                              cannot be built from two independent
+     *                              fixtures: {@see SearchReach}
+     *                              takes its candidate mounts from the host's
+     *                              own routing snapshot — because a project
+     *                              this host does not mount has no URL a result
+     *                              could be given — and a collection is scoped
+     *                              to one organisation. Two fixtures are
+     *                              therefore two unrelated projects that can
+     *                              never see each other, however the test is
+     *                              written
+     */
     public function __construct(
         private readonly OrganisationContext $context,
         private readonly string $label = 'search',
+        ?self $sharing = null,
     ) {
         $this->fixtures = sys_get_temp_dir().'/docup-'.$this->label.'-'.getmypid();
 
@@ -57,14 +75,20 @@ final class SearchFixture
         }
 
         $slug = $this->label.'-'.bin2hex(random_bytes(3));
-        $this->host = $slug.'.'.self::docsApex();
 
         $this->context->spanAllOrganisations();
 
-        $this->organisation = Organisation::query()->create([
-            'name' => 'Search Co',
-            'slug' => $this->label.'-'.bin2hex(random_bytes(4)),
-        ]);
+        if ($sharing instanceof self) {
+            $this->organisation = $sharing->organisation;
+            $this->host = $sharing->host;
+        } else {
+            $this->host = $slug.'.'.self::docsApex();
+
+            $this->organisation = Organisation::query()->create([
+                'name' => 'Search Co',
+                'slug' => $this->label.'-'.bin2hex(random_bytes(4)),
+            ]);
+        }
 
         $this->context->for($this->organisation->id);
 
@@ -74,7 +98,80 @@ final class SearchFixture
             'visibility' => 'public',
         ]);
 
+        if ($sharing instanceof self) {
+            /*
+             * 🛑 Mounted under its own prefix rather than at the root. §8.9.3
+             * resolves longest-prefix-first and the sharing fixture already
+             * holds `''`, so a second mount at the root would be unreachable —
+             * and the test would read as a search-authorisation failure when it
+             * was a routing one.
+             */
+            $this->mountOn($sharing->domainId(), $slug);
+
+            return;
+        }
+
         $this->domain($slug);
+    }
+
+    /**
+     * Another project in this fixture's organisation, mounted on this host.
+     *
+     * The returned fixture publishes, indexes and resolves exactly as this one
+     * does; only the project differs. Register it for teardown the same way.
+     */
+    public function sibling(string $label): self
+    {
+        return new self($this->context, $label, $this);
+    }
+
+    /**
+     * 🛑 Join projects into a §7 collection, which is the only thing that makes
+     * `collection:<slug>` reach past the resolved project.
+     *
+     * Written with `DB::table` rather than through the `Collection` model
+     * because {@see SearchReach} reads these two tables with
+     * `DB::table` too — under §8.2.1 the serving path declares no tenant, so
+     * the reach layer queries with an explicit `organisation_id` predicate
+     * instead of relying on the global scope. A fixture that wrote through the
+     * model would be exercising a different code path from the one under test.
+     *
+     * @return string the collection's slug, which is what a query names
+     */
+    public function collect(string $slug, self ...$members): string
+    {
+        $collectionId = Uuid::v7();
+
+        DB::table('collections')->insert([
+            'id' => $collectionId,
+            'organisation_id' => $this->organisation->id,
+            'slug' => $slug,
+            'name' => 'Collection '.$slug,
+            'prefix_convention' => 'projects',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        foreach ($members as $position => $member) {
+            DB::table('collection_projects')->insert([
+                'id' => Uuid::v7(),
+                'organisation_id' => $this->organisation->id,
+                'collection_id' => $collectionId,
+                'project_id' => $member->project->id,
+                'alias' => (string) $member->project->slug,
+                'position' => $position,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+
+        return $slug;
+    }
+
+    /** This fixture's domain row, by the host it was created with. */
+    public function domainId(): string
+    {
+        return (string) DB::table('domains')->where('host', $this->host)->value('id');
     }
 
     public function cleanUp(): void
@@ -447,15 +544,26 @@ final class SearchFixture
             'updated_at' => now(),
         ]);
 
+        $this->mountOn($domainId, '');
+    }
+
+    /** One canonical mount of this fixture's project, under a path prefix. */
+    private function mountOn(string $domainId, string $pathPrefix): void
+    {
         DB::table('domain_mounts')->insert([
             'id' => Uuid::v7(),
             'organisation_id' => $this->organisation->id,
             'domain_id' => $domainId,
             'project_id' => $this->project->id,
-            'path_prefix' => '',
+            'path_prefix' => trim($pathPrefix, '/'),
             'mode' => 'canonical',
             'mount_exposure' => 'inherit',
-            'position' => 0,
+            /*
+             * §8.9.3 resolves longest-prefix-first, so position only breaks a
+             * tie between equal-length prefixes. Appending keeps the order the
+             * fixtures were created in, which is the order a test reads.
+             */
+            'position' => DB::table('domain_mounts')->where('domain_id', $domainId)->count(),
             'created_at' => now(),
             'updated_at' => now(),
         ]);

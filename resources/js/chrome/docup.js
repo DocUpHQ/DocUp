@@ -304,6 +304,41 @@ button, .control {
 
 .results { list-style: none; padding: 0; margin-block-start: calc(var(--docup-space-unit) * 2); }
 
+/*
+ * §8.16.10's results are three lines rather than one, so a search option stacks
+ * where a version option sits on a baseline.
+ */
+.results .option {
+  display: grid;
+  gap: calc(var(--docup-space-unit) * 0.5);
+  padding-block: calc(var(--docup-space-unit) * 2);
+}
+
+.results .option .title { font-weight: 600; }
+
+.results .option .excerpt {
+  color: var(--docup-color-text-secondary);
+  font-size: 0.875em;
+}
+
+.results .option[aria-selected='true'] .excerpt,
+.results .option.active .excerpt { color: var(--docup-color-brand-on-primary); }
+
+/*
+ * 🛑 The marked run of a match, and it is 'currentColor' on a tinted
+ * background rather than a colour pair of its own. A highlight has to stay
+ * legible against the plain background AND against the selected option's brand
+ * fill, and the one thing guaranteed to contrast with the text behind it is the
+ * text colour already in force — §8.14's token set has no "highlight on brand"
+ * pair, and inventing one would be a token the operator cannot see or change.
+ */
+.results mark {
+  background: color-mix(in srgb, var(--docup-color-brand-accent) 35%, transparent);
+  color: currentColor;
+  border-radius: calc(var(--docup-radius-small) / 2);
+  padding-inline: 1px;
+}
+
 .status {
   margin-block-start: calc(var(--docup-space-unit) * 2);
   color: var(--docup-color-text-secondary);
@@ -510,6 +545,52 @@ function el(tag, attributes = {}, text = null) {
     }
 
     return node
+}
+
+/**
+ * 🛑 §8.16.10's result highlighting, rendered as nodes and never as markup.
+ *
+ * The server sends `[{text, mark}, …]` rather than offsets or an HTML string,
+ * and this function is the whole reason that shape was chosen:
+ *
+ * - **Not offsets.** PHP counts code points and JavaScript counts UTF-16 code
+ *   units, so an offset of 12 is two different positions in the two languages
+ *   — and the disagreement appears only for readers whose language has
+ *   characters outside the BMP, which is the worst possible population to
+ *   break for.
+ * - **Not markup.** A pre-escaped HTML string in a field called `excerpt` moves
+ *   an escaping obligation into something that looks like text. §8.14.8 forbids
+ *   raw-HTML assignment in this runtime and `chrome-isolation.test.mjs`
+ *   enforces that on the file's own source, so there is no mechanism here that
+ *   could render a segment as markup: a document that names itself
+ *   `<img onerror>` is a title with angle brackets in it.
+ *
+ * A `mark` segment becomes a real `<mark>`, which carries its own semantics for
+ * a screen reader rather than being a span with a background colour.
+ *
+ * @param segments the server's segment list, or anything else
+ * @param fallback plain text to use when there are no segments — the
+ *                 additive-contract path (§8.1.11): an older payload with no
+ *                 `highlight` field still renders its `excerpt`
+ */
+function segments(list, fallback = '') {
+    if (!Array.isArray(list) || list.length === 0) {
+        return fallback === '' ? [] : [document.createTextNode(String(fallback))]
+    }
+
+    const nodes = []
+
+    for (const segment of list) {
+        const text = String(segment?.text ?? '')
+
+        if (text === '') {
+            continue
+        }
+
+        nodes.push(segment?.mark === true ? el('mark', {}, text) : document.createTextNode(text))
+    }
+
+    return nodes
 }
 
 /**
@@ -762,11 +843,34 @@ class VersionSwitcher {
  * tests/Js/chrome-keyboard.test.mjs.
  */
 class SearchModal {
+    /**
+     * 🛑 How long a reader must pause before a request goes out.
+     *
+     * §8.16.6 budgets the filtered match at p95 80 ms *per query*, and a
+     * request per keystroke turns "docker compose" into fifteen of them — each
+     * one authorising every version of every reachable project before the
+     * engine is asked anything. 150 ms is below the ~200 ms at which a pause
+     * starts to feel like waiting and above a touch-typist's inter-key gap, so
+     * a word costs one query rather than its length.
+     */
+    static DEBOUNCE_MS = 150
+
     constructor(payload) {
         this.config = payload?.search ?? { enabled: false }
         this.opener = null
         this.results = []
         this.index = -1
+
+        /*
+         * The project being read, so a federated result can say where it came
+         * from without every option repeating the obvious — see {@link render}.
+         */
+        this.project = payload?.project?.slug ?? null
+
+        /* §8.16.10's search-as-you-type bookkeeping — see {@link query}. */
+        this.timer = null
+        this.inflight = null
+        this.pending = null
 
         this.input = el('input', {
             type: 'search',
@@ -815,7 +919,7 @@ class SearchModal {
 
         this.modal.append(this.input, this.list, this.status)
 
-        this.input.addEventListener('input', () => this.query())
+        this.input.addEventListener('input', () => this.schedule())
         this.input.addEventListener('keydown', (event) => this.onKey(event))
 
         /*
@@ -915,13 +1019,59 @@ class SearchModal {
     }
 
     /**
+     * 🛑 §8.16.10's search-as-you-type: coalesce keystrokes into one query.
+     *
+     * Every keystroke restarts the timer, so a reader typing a word pays for
+     * one request rather than one per letter — see {@link DEBOUNCE_MS} for why
+     * the number is what it is. The empty case is handled **immediately**
+     * rather than after the delay, because clearing the box is a reader asking
+     * for the list to go away and making them wait 150 ms for that is the one
+     * place the delay is visible.
+     */
+    schedule() {
+        if (this.timer !== null) {
+            clearTimeout(this.timer)
+            this.timer = null
+        }
+
+        if (this.input.value.trim() === '') {
+            this.abort()
+            this.query()
+
+            return
+        }
+
+        this.timer = setTimeout(() => {
+            this.timer = null
+            this.query()
+        }, SearchModal.DEBOUNCE_MS)
+    }
+
+    /** Stop caring about whatever is in flight. */
+    abort() {
+        this.pending = null
+
+        if (this.inflight) {
+            this.inflight.abort()
+            this.inflight = null
+        }
+    }
+
+    /**
      * Run the query, or say plainly that search is not available.
      *
-     * 🛑 `search.enabled` is false until Phase 29 ships the index, and the
-     * control says so rather than pretending. §17 puts the `SearchEngine` seam
-     * and the query path in Phase 29 and the search UX in Phase 30; what this
-     * phase owes is §8.15.8's combobox behaviour, which is exercised in full by
-     * the keyboard and the announcement whether or not an engine answers.
+     * 🛑 **The response is applied only if it answers the current query.** The
+     * endpoint echoes `query` back, and this is the reason it does: several
+     * requests can be in flight at once and they do not come back in order, so
+     * a response that did not say which query it answered could only be applied
+     * by hoping. Without this check a reader who types `install` fast enough
+     * can be left looking at the results for `inst` — which is not a visible
+     * bug, just a search that feels unreliable.
+     *
+     * The `AbortController` is the optimisation and the echo check is the
+     * correctness: an abort can lose the race with a response already in the
+     * microtask queue, so the comparison has to happen whether or not the
+     * abort worked.
      */
     async query() {
         const term = this.input.value.trim()
@@ -942,14 +1092,54 @@ class SearchModal {
             return
         }
 
+        this.abort()
+
+        /*
+         * `AbortController` is absent in some older runtimes and in some test
+         * environments; the echo check below is what makes the result correct,
+         * so its absence costs a wasted response rather than a wrong one.
+         */
+        const controller = typeof AbortController === 'function' ? new AbortController() : null
+
+        this.inflight = controller
+        this.pending = term
+
         try {
             const response = await fetch(
                 this.config.endpoint + '?q=' + encodeURIComponent(term),
-                { headers: { Accept: 'application/json' }, credentials: 'same-origin' },
+                {
+                    headers: { Accept: 'application/json' },
+                    credentials: 'same-origin',
+                    signal: controller?.signal,
+                },
             )
 
-            this.render(response.ok ? ((await response.json())?.results ?? []) : [])
-        } catch {
+            const body = response.ok ? await response.json() : null
+
+            /*
+             * 🛑 Two checks, and they are not the same one twice. `pending`
+             * catches a response to a query the reader has already moved past;
+             * `body.query` catches a response that arrived out of order and
+             * answers something else entirely. A server that echoed nothing
+             * fails the second check closed, which loses a result rather than
+             * showing the wrong one.
+             */
+            if (this.pending !== term || (body && body.query !== undefined && body.query !== term)) {
+                return
+            }
+
+            this.render(body?.results ?? [])
+        } catch (error) {
+            /*
+             * An abort is not a failure — it is this code having decided the
+             * answer no longer matters — so it must not become "Search is
+             * unavailable", which would flash an error at a reader who did
+             * nothing but keep typing.
+             */
+            if (error?.name === 'AbortError') {
+                return
+            }
+
             /*
              * A failed query is reported as a failed query. Rendering an empty
              * list would tell the reader there are no results, which is a
@@ -959,6 +1149,10 @@ class SearchModal {
             this.status.textContent = 'Search is unavailable.'
 
             return
+        } finally {
+            if (this.inflight === controller) {
+                this.inflight = null
+            }
         }
 
         this.announce()
@@ -977,7 +1171,36 @@ class SearchModal {
                 'aria-selected': 'false',
             })
 
-            option.appendChild(el('span', {}, String(result.title ?? result.href ?? '')))
+            const title = el('span', { class: 'title' })
+
+            title.append(...segments(result.title_highlight, result.title ?? result.href ?? ''))
+            option.appendChild(title)
+
+            /*
+             * 🛑 Where the result lives, and it is not decoration: §8.16.10's
+             * cross-project search returns results from sibling projects, so
+             * without this a reader has two identically titled options and no
+             * way to tell which project either belongs to. Omitted for the
+             * project being read, because repeating it on every option is noise
+             * in the common case.
+             */
+            const where = [
+                result.project && result.project !== this.project ? result.project : null,
+                result.version || null,
+            ].filter(Boolean).join(' · ')
+
+            if (where !== '') {
+                option.appendChild(el('span', { class: 'note' }, where))
+            }
+
+            const excerpt = el('span', { class: 'excerpt' })
+            const marked = segments(result.highlight, result.excerpt ?? '')
+
+            if (marked.length > 0) {
+                excerpt.append(...marked)
+                option.appendChild(excerpt)
+            }
+
             this.list.appendChild(option)
         }
 

@@ -318,6 +318,52 @@ final class CachePolicy
     }
 
     /**
+     * 🛑 §8.16.6's search response, which can never be shared.
+     *
+     * > §8.16.6: "Visibility filters MUST be applied **server-side only**,
+     * > derived from project authorisation, version visibility and each matched
+     * > mount's `min_access`."
+     *
+     * A result set *is* the filter's output, so two readers of the identical
+     * query string get different answers by design — §17's own exit criterion
+     * for this phase is "anonymous and member queries on the same string return
+     * **different** result sets". A shared cache entry would therefore serve one
+     * reader's authorised set to another, which is GHSA-7fcx-wwr3-99jv's failure
+     * (§14.1) with a query string instead of a path.
+     *
+     * 🛑 That makes this the one response in the product where a public
+     * directive would be a disclosure rather than a performance mistake, and it
+     * is also why `Vary: Cookie` is not enough on its own: `private, no-store`
+     * is what {@see CacheDirectives::private()} emits, and §7.3's "nothing under
+     * `/_/` is publicly cacheable" says the same thing from the other side.
+     */
+    public static function forSearch(): CacheDirectives
+    {
+        return CacheDirectives::private();
+    }
+
+    /**
+     * 🛑 §8.11.8's 429, and the one case where the limiter's own response must
+     * **not** inherit the cacheability of what it replaced.
+     *
+     * A penalised 404 would otherwise be answered with `forAbsence()`'s public,
+     * short-TTL directive — and a cached 429 is a denial of service the edge
+     * performs on the application's behalf, held for every client that shares
+     * the entry. The penalty is per source (`PenaltyBox` hashes it), so the
+     * response is per source, so it is private.
+     *
+     * 🛑 And this does not weaken §8.11.8's other half. The requirement is that
+     * an ordinary 404 stays edge-cacheable "throughout" a burst, which
+     * {@see self::forAbsence()} keeps doing: what changes here is only the
+     * response a *penalised* source receives, and `NotFoundTest` asserts the
+     * unpenalised directives are byte-identical before, during and after.
+     */
+    public static function forPenalty(): CacheDirectives
+    {
+        return CacheDirectives::private();
+    }
+
+    /**
      * 🛑 §8.15.1's chrome loader, at its stable non-content-hashed path.
      *
      * > "a deferred script at a **stable, non-content-hashed** path […] Hashing

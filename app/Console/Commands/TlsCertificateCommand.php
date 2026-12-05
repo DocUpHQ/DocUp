@@ -160,11 +160,23 @@ final class TlsCertificateCommand extends Command
         return is_string($value) && $value !== '' ? $value : $default;
     }
 
+    /**
+     * 🛑 No `is_string()` guard, and no `''` fallback behind it.
+     *
+     * `{host : …}` in the signature is a **required, non-array** argument, so
+     * Symfony cannot invoke this command without a string there — Larastan
+     * reads the signature and says so, and a 2026-12-05 analyser bump turned
+     * the guard into a level-8 error rather than a harmless belt.
+     *
+     * Removed rather than silenced, because the fallback was the worse half:
+     * an empty host reaches `Domain::query()->where('host', '')` and reports
+     * "No domain row for ." — a message that names nothing. The declared
+     * `string` return type now does the enforcing, and a TypeError is a
+     * better failure than a sentence with a hole in it.
+     */
     private function hostArgument(): string
     {
-        $host = $this->argument('host');
-
-        return is_string($host) ? $host : '';
+        return $this->argument('host');
     }
 
     /** @throws CertificateRefused */

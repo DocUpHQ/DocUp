@@ -48,6 +48,24 @@ trait CommitsSearchDocuments
     /** @var list<SearchFixture> */
     private array $searchFixtures = [];
 
+    /**
+     * 🛑 Organisations created by a test **outside** a fixture.
+     *
+     * Phase 30 found the hole by leaving six of them behind:
+     * `SearchApiTest` mints a token in a second organisation to prove §8.2.2's
+     * "404, never 403", and that organisation is not a {@see SearchFixture},
+     * so nothing swept it. Because these tests commit, the rows survived the
+     * run — and `RoleAssignmentConstraintsTest`, which asserts over the *whole*
+     * `role_assignments` table, then failed against somebody else's data.
+     *
+     * The failure is worth describing because of how it reads: a test that
+     * never touched search fails, in a different directory, for a reason that
+     * is not in its own file.
+     *
+     * @var list<string>
+     */
+    private array $searchOrganisations = [];
+
     /** A tracked fixture; {@see self::cleanUpCommittedSearchData()} removes its rows. */
     protected function searchFixture(string $label): SearchFixture
     {
@@ -56,6 +74,37 @@ trait CommitsSearchDocuments
         $this->searchFixtures[] = $fixture;
 
         return $fixture;
+    }
+
+    /**
+     * A tracked second project in `$of`'s organisation, mounted on its host.
+     *
+     * 🛑 What §8.16.10's "cross-project search within a collection" is built
+     * from. Two calls to {@see self::searchFixture()} give two projects that
+     * can never see each other — different organisation, different host — so a
+     * federation test written that way asserts nothing.
+     */
+    protected function searchSibling(SearchFixture $of, string $label): SearchFixture
+    {
+        $fixture = $of->sibling($label);
+
+        $this->searchFixtures[] = $fixture;
+
+        return $fixture;
+    }
+
+    /**
+     * Track an organisation a test created without a {@see SearchFixture}.
+     *
+     * Call it in the same expression that creates one, so the tracking cannot
+     * drift from the creation — see {@see self::$searchOrganisations} for what
+     * drifting apart cost.
+     */
+    protected function trackSearchOrganisation(string $id): string
+    {
+        $this->searchOrganisations[] = $id;
+
+        return $id;
     }
 
     /**
@@ -73,12 +122,16 @@ trait CommitsSearchDocuments
             $fixture->cleanUp();
         }
 
-        $organisations = array_map(
-            static fn (SearchFixture $fixture): string => $fixture->organisation->id,
-            $this->searchFixtures,
-        );
+        $organisations = [
+            ...array_map(
+                static fn (SearchFixture $fixture): string => $fixture->organisation->id,
+                $this->searchFixtures,
+            ),
+            ...$this->searchOrganisations,
+        ];
 
         $this->searchFixtures = [];
+        $this->searchOrganisations = [];
 
         if ($organisations === []) {
             return;
