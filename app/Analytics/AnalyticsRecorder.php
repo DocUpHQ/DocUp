@@ -58,7 +58,14 @@ final readonly class AnalyticsRecorder
      */
     public function pageView(Request $request, AnalyticsTarget $target, string $domainId, string $path): AnalyticsRefusal
     {
-        $decision = $this->gate->decide($request, $target);
+        /*
+         * 🛑 The evidence is written here, per method, and is never derived
+         * from the request. A beacon only exists because the chrome runtime
+         * decided consent allowed it ({@see ConsentEvidence::Arrival}), and a
+         * caller who could nominate that evidence for an arbitrary request
+         * could nominate it for a request nobody consented to.
+         */
+        $decision = $this->gate->decide($request, $target, ConsentEvidence::Arrival);
 
         if (! $decision->recorded()) {
             return $decision;
@@ -98,7 +105,20 @@ final readonly class AnalyticsRecorder
      */
     public function searchQuery(Request $request, AnalyticsTarget $target, string $query, int $resultsFound): AnalyticsRefusal
     {
-        $decision = $this->gate->decide($request, $target);
+        /*
+         * 🛑 {@see ConsentEvidence::Parameter}, because a search request is one
+         * the reader made to get an answer and would have made whether or not
+         * they agreed to be counted. Its arrival therefore says nothing about
+         * consent, and in `required` mode the assertion has to be on it
+         * explicitly — which is what §8.17.1's amended scope requires, since
+         * the row this writes carries the same `visitor_hash` a page view does.
+         *
+         * The search still answers. Measurement is refused here, after the
+         * results exist and in a method whose return value the controller
+         * discards, so a reader who has not consented is counted by nothing and
+         * loses nothing.
+         */
+        $decision = $this->gate->decide($request, $target, ConsentEvidence::Parameter);
 
         if (! $decision->recorded()) {
             return $decision;
@@ -153,7 +173,8 @@ final readonly class AnalyticsRecorder
      */
     public function feedback(Request $request, AnalyticsTarget $target, string $path, bool $helpful): AnalyticsRefusal
     {
-        $decision = $this->gate->decide($request, $target);
+        /* Beacon-borne, so the request's existence is the assertion — as above. */
+        $decision = $this->gate->decide($request, $target, ConsentEvidence::Arrival);
 
         if (! $decision->recorded()) {
             return $decision;

@@ -123,29 +123,74 @@ final class DoctorTest extends TestCase
     }
 
     /**
-     * 🛑 The consent row may not claim that nothing is recorded.
+     * 🛑 The consent row must state the scope it governs, and the one thing it
+     * does not.
      *
-     * It used to read "nothing is recorded unless window.X === true", and
-     * {@see AnalyticsGate::decide()} never consults that signal
-     * at all: it is enforced in the page chrome, so it governs the beacon and
-     * nothing else. Search queries are written when a search answers and
-     * broken links when a 404 happens — server-side, never through the
-     * reader's browser, so neither can see the signal.
+     * This row has been wrong twice, in opposite directions, and both are
+     * asserted against here because both were sentences an operator would
+     * have repeated to a regulator.
      *
-     * An operator reading the old line would have told their regulator that
-     * consent gated all measurement. This asserts the absence of that
-     * sentence, not merely the presence of a better one, because the defect
-     * was the claim rather than the omission.
+     * It first read "nothing is recorded unless window.X === true" while
+     * {@see AnalyticsGate::decide()} consulted no consent signal at all — an
+     * over-claim. It was then corrected to describe that boundary honestly,
+     * which left `required` governing two of three visitor-linked writes.
+     * §8.17.1's scope was amended on 2026-12-06 and the behaviour changed to
+     * match: every visitor-linked write needs a client assertion.
+     *
+     * So the row now has three obligations, and a failure of any of them is a
+     * false compliance answer rather than a wording nit:
+     *
+     * 1. It does not claim that *nothing* is recorded — broken-link records
+     *    are outside consent, deliberately.
+     * 2. It names the search request, because a reader of this row needs to
+     *    know the assertion travels on it.
+     * 3. It says a search still answers, because the one thing an operator
+     *    must not conclude is that enforcing consent withholds search results.
      */
-    public function test_the_consent_row_does_not_claim_that_nothing_is_recorded(): void
+    public function test_the_consent_row_states_what_required_governs(): void
     {
         $report = $this->row('Analytics consent');
 
         $this->assertSame('pass', $report['status'], $report['detail']);
         $this->assertStringNotContainsString('nothing is recorded', $report['detail']);
-        $this->assertStringContainsString('browser-sent', $report['detail']);
-        $this->assertStringContainsString('Search queries', $report['detail']);
+        $this->assertStringContainsString('every visitor-linked write', $report['detail']);
+        $this->assertStringContainsString('search request', $report['detail']);
+        $this->assertStringContainsString('still answers', $report['detail']);
+        $this->assertStringContainsString('Broken-link', $report['detail']);
         $this->assertStringContainsString('docupAnalyticsConsent', $report['detail']);
+    }
+
+    /**
+     * 🛑 The fourth wrong version of this row, caught in review before it
+     * shipped: with no signal name configured, the row may not promise that
+     * nothing records.
+     *
+     * The line read "unset — so nothing visitor-linked records", and the server
+     * cannot promise that. It never reads the signal name at all: what the name
+     * governs is `AddonsPayload`'s payload, so what is actually true is that
+     * DocUp's own chrome asserts nothing and therefore no reader's browser
+     * produces a visitor-linked event. A hand-made request is a separate matter
+     * that `AnalyticsGate` documents at length.
+     *
+     * It is a case of its own rather than another assertion on the case above,
+     * because this row's whole history is of sentences that were true of the
+     * common path and false as stated — and that distinction only shows up when
+     * the configuration is the degenerate one.
+     */
+    public function test_the_consent_row_does_not_over_claim_when_no_signal_is_configured(): void
+    {
+        config()->set('analytics.consent.signal', '');
+
+        $report = $this->row('Analytics consent');
+
+        $this->assertSame('pass', $report['status'], $report['detail']);
+        $this->assertStringContainsString('unset', $report['detail']);
+        $this->assertStringNotContainsString(
+            'nothing visitor-linked records',
+            $report['detail'],
+            '🛑 the server does not read the signal name, so it cannot promise this',
+        );
+        $this->assertStringContainsString('chrome asserts nothing', $report['detail']);
     }
 
     /**

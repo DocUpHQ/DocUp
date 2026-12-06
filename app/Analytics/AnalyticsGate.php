@@ -24,27 +24,60 @@ use Illuminate\Http\Request;
  * "analytics is quiet" and "analytics is refused" indistinguishable from
  * outside, which is the state an operator cannot debug and cannot attest to.
  *
- * ## 🛑 Where the consent check actually runs, and why it cannot run here
+ * ## 🛑 Consent is asserted by the client and checked here
  *
- * It runs in the browser. `config('analytics.consent.mode')` is `required` by
- * default and the chrome runtime refuses to send the beacon until the global
- * the operator's own consent platform sets is strictly `true`.
+ * Consent is state held in the reader's browser by the operator's own
+ * consent-management platform. No server can observe it, so no server can
+ * *establish* it — but a server can insist that a client assert it, and this is
+ * where that insistence lives. §8.17.1's `required` means: **a request may
+ * contribute to a visitor-linked rollup only if the client asserted consent for
+ * it.**
  *
- * That is not a shortcut. Consent is a state held in the reader's browser by
- * the operator's consent manager; the server cannot observe it, and a server
- * that claimed to check it would be checking something the client asserted. So
- * the beacon's *arrival* is the client's assertion that consent was given, and
- * this class checks the things the server genuinely knows: whether the
- * installation and the project are on, whether the reader has objected in a
- * header, and whether the caller is a reader at all.
+ * That rule has two shapes, written down in {@see ConsentEvidence}: a request
+ * that exists only to measure asserts by arriving (the beacon, which the chrome
+ * refuses to send without consent), and a request that would have been sent
+ * anyway asserts in {@see AnalyticsContract::CONSENT} (the search request, which
+ * a reader makes because they want an answer). Both shapes are checked by the
+ * one method below, because a second consent check somewhere else is how the
+ * first one comes to be wrong (§4.3/7).
  *
- * 🛑 The consequence is stated rather than left to be discovered: a **forged**
- * beacon bypasses the consent gate, because no server-side check can
- * distinguish a forged request from a consented one. What bounds it is the
- * §8.11.8 penalty box in front of the endpoint and the rollup shape behind it,
- * which caps what any one truncated address can contribute to a day at one row
- * per path. It is written in `docs/operator/docs/analytics.md` too, because an
- * operator relying on consent needs to know whose enforcement it is.
+ * 🛑 **AMENDED (2026-12-06, §8.17.1).** This class used not to check consent at
+ * all, on the reasoning that the beacon's arrival was the whole of the signal
+ * and that server-side writes were covered by §8.17.2's audience-measurement
+ * profile. The consequence was that `DOCUP_ANALYTICS_CONSENT_MODE=required`
+ * governed two of the three visitor-linked writes and not the third: the search
+ * query recorded when a search answers carries the same `visitor_hash` as a
+ * page view, and was written without consulting consent. That is the shape
+ * §8.17.1 exists to forbid — a lawful basis decided by which transport happened
+ * to carry the request, which is the same move as deciding it by whether a
+ * cookie was involved. The operator is the controller; a mode named `required`
+ * that they can read, believe and be wrong about is a trap. §8.17.1 now states
+ * the scope rather than leaving it to be inferred, and `search_queries` is
+ * inside it.
+ *
+ * 🛑 The limit is stated rather than left to be discovered: a **forged**
+ * assertion bypasses this, because no server-side check can distinguish a
+ * forged request from a consented one. A forged "I did not consent" merely
+ * suppresses measurement, which costs the operator a number and costs nobody
+ * any privacy. A forged "I consented" records something that should not have
+ * been recorded, and what bounds it is the §8.11.8 penalty box in front of
+ * these endpoints and the rollup shape behind them: a counter on one row per
+ * (day, project, path-or-query, visitor), from which nothing is learned,
+ * nothing is disclosed and no private version is reachable.
+ *
+ * 🛑 **AMENDED (2026-12-06) — the first version of this paragraph said a forged
+ * assertion "lets a caller record their own searches, which they could have
+ * recorded by consenting", and that was wrong in a way worth keeping.** Review
+ * found the case it missed: `GET /_/search` is a public read, so a third-party
+ * page can cause **another reader's** browser to issue one with `consent=1`
+ * attached, and the row is then keyed by that reader's truncated network. The
+ * forgery was never limited to the forger's own traffic, so the symmetry
+ * argument was doing work it could not do — it had been written into §8.17.1 as
+ * the justification for accepting a client assertion at all.
+ * {@see AnalyticsContract::FETCH_SITE} is the check that closes it, and the
+ * claim above is now about what a forgery can *achieve* rather than about whose
+ * traffic it can touch. It is written in `docs/operator/docs/analytics.md` too,
+ * because an operator relying on consent needs to know whose enforcement it is.
  */
 final readonly class AnalyticsGate
 {
@@ -59,41 +92,41 @@ final readonly class AnalyticsGate
      * reader who has objected is refused before any work is done on their
      * behalf.
      *
-     * 🛑 **This method does not check the consent signal, and that is a
-     * decision rather than an omission — but it is a decision with a sharp
-     * edge, so read it before relying on either side of it.**
+     * 🛑 **The objection check runs before the consent check, and that
+     * ordering is correctness rather than tidiness.** `Sec-GPC: 1` is the
+     * reader's own word, sent by their own browser; a consent assertion is a
+     * claim made *about* the reader by a page they are reading. If consent were
+     * checked first, a page asserting consent would overrule a reader who had
+     * objected — a consent-management platform configured wrongly, or an
+     * attacker's page, could then undo §8.17.2's objection mechanism by
+     * agreeing on the reader's behalf. Objection wins. It cannot be consented
+     * away.
      *
-     * `DOCUP_ANALYTICS_CONSENT_MODE=required` is enforced in the page chrome:
-     * it decides whether the BEACON is sent at all, and the beacon is what
-     * carries page views and page feedback. Two visitor-linked writes do not
-     * come through the beacon — the search query recorded when a search
-     * answers, and the broken-link record written when a 404 happens — so
-     * neither can see a `window` property, and `required` does not gate them.
+     * The bot filter stays last because it is the expensive one: a refusal for
+     * want of consent should not first parse a user-agent through
+     * device-detector.
      *
-     * The reasoning: those two are server-side observations of a request the
-     * reader made anyway, covered by §8.17.2's documented CNIL-style
-     * audience-measurement profile, and they remain subject to the project
-     * switch, the installation switch, and (for search) `Sec-GPC`/`DNT`,
-     * which is §8.17.2's free objection mechanism.
+     * 🛑 What `required` governs is §8.17.1's amended scope: **every
+     * visitor-linked write**. Page views and page feedback arrive on the
+     * beacon, whose existence is the assertion; search queries arrive on a
+     * request the reader made anyway and must carry
+     * {@see AnalyticsContract::CONSENT}. See {@see ConsentEvidence} for the one
+     * rule both shapes express.
      *
-     * 🛑 The rejected alternative, named because §8.17.1's whole point is that
-     * this product must not make consent-exemption claims: have the chrome
-     * send a consent assertion alongside the search request and refuse to
-     * record without it. It was NOT rejected as wrong — review raised it as a
-     * Major and the argument for it is good, because a mode called `required`
-     * that governs one of three visitor-linked tables is a trap for the
-     * operator who configured it. It is out of this phase because it changes
-     * the §8.16.10 search request contract, which was frozen in the phase
-     * before this one, and a contract change wants its own branch and its own
-     * amendment rather than a late edit here.
+     * 🛑 Broken-link records are **not** governed by consent, and that is
+     * decided on its own reasoning rather than by analogy — see
+     * {@see self::decideBrokenLink()}, which is a different method precisely so
+     * that the difference has to be argued rather than inherited.
      *
-     * Until that is settled, nothing in this product may say or imply that
-     * `required` gates all measurement. `docup:doctor` and
-     * `docs/operator/docs/analytics.md` both said so and both were corrected;
-     * if you are adding a third place that describes consent, this is the
-     * boundary it has to describe.
+     * @param  ConsentEvidence  $evidence  where this surface's consent
+     *                                     assertion lives. Named by the one
+     *                                     {@see AnalyticsRecorder} per method
+     *                                     and never derived from the request,
+     *                                     because a request that could nominate
+     *                                     its own evidence could nominate
+     *                                     {@see ConsentEvidence::Arrival}
      */
-    public function decide(Request $request, AnalyticsTarget $target): AnalyticsRefusal
+    public function decide(Request $request, AnalyticsTarget $target, ConsentEvidence $evidence): AnalyticsRefusal
     {
         if (config('analytics.enabled') !== true) {
             return AnalyticsRefusal::InstallationDisabled;
@@ -105,6 +138,10 @@ final readonly class AnalyticsGate
 
         if ($this->objected($request)) {
             return AnalyticsRefusal::ReaderObjected;
+        }
+
+        if (! $this->consented($request, $evidence)) {
+            return AnalyticsRefusal::ConsentWithheld;
         }
 
         if ($this->bots->isBot($request)) {
@@ -127,6 +164,33 @@ final readonly class AnalyticsGate
      * Bots are still excluded, for the opposite reason to the figures: a
      * crawler following a stale link floods this table with the same row, and
      * the operator's useful signal is which *human-followed* links are broken.
+     *
+     * ## 🛑 Consent does not gate this, decided on its own reasoning
+     *
+     * When §8.17.1's scope was settled in favour of gating every visitor-linked
+     * write (2026-12-06), this one was put to the same question separately and
+     * answered the other way. The reason is not that the write is server-side —
+     * that was the reasoning this amendment rejected for search queries, and it
+     * would be no better here. It is that there is no personal data in the row
+     * to consent to. `broken_links` holds a project, a day, a path, a trimmed
+     * referring URL and a counter; {@see RefererTrimmer} drops the query and
+     * the fragment, so what is stored is which *document* links to which
+     * missing *document*. No visitor hash, no address, nothing derived from
+     * terminal equipment, and nothing any later request can be re-linked to.
+     *
+     * Consent under ePrivacy Article 5(3) is consent to storing or accessing
+     * information in the reader's terminal equipment. A row that records a
+     * property of the documentation rather than of the reader puts nothing
+     * there and takes nothing from it, so gating it would suppress a
+     * documentation-quality signal in exchange for no privacy whatever — the
+     * same trade, and the same answer, as the objection headers above.
+     *
+     * 🛑 And it remains gated by the installation and project switches, for the
+     * unrelated reason §8.17's own rationale records: an operator who set
+     * `DOCUP_ANALYTICS_ENABLED=false` has said this installation does not
+     * collect. That is about operator expectation, not about reader privacy,
+     * which is why it survives an argument that turns on the absence of an
+     * identifier.
      */
     public function decideBrokenLink(Request $request, AnalyticsTarget $target): AnalyticsRefusal
     {
@@ -159,6 +223,67 @@ final readonly class AnalyticsGate
         }
 
         return AnalyticsRefusal::Permitted;
+    }
+
+    /**
+     * §8.17.1's consent hook: did the client assert consent for this request?
+     *
+     * 🛑 Two modes and two shapes, and the fail-closed direction in both. An
+     * unrecognised mode — a typo in `DOCUP_ANALYTICS_CONSENT_MODE`, a value
+     * from a future version — is treated as `required`, because the comparison
+     * is against `assumed` rather than against `required`. An operator who
+     * mistyped the strict mode gets the strict mode; one who mistyped the
+     * permissive mode gets the strict one too. `App\Addons\AddonsPayload` and
+     * `docup:doctor` normalise the same way round, so the three agree about
+     * what an installation is doing.
+     *
+     * 🛑 `query()` and not `input()`. The only surface that carries an explicit
+     * assertion is a GET, so the assertion is a query parameter and nothing
+     * else; `input()` would additionally read a JSON body, which would let a
+     * POST assert consent for a request shape that does not exist and would
+     * quietly widen {@see AnalyticsContract::CONSENT}'s contract to the beacon
+     * — the one surface {@see ConsentEvidence::Arrival} says must not need it.
+     *
+     * The comparison is `===` against one string. A `mixed` from the query bag
+     * — an array from `?consent[]=1`, a null from an absent parameter — is
+     * simply not that string, which is why this reads as a comparison rather
+     * than as a cast. §9.4 puts this namespace at level 9 for exactly that
+     * class of coercion.
+     */
+    private function consented(Request $request, ConsentEvidence $evidence): bool
+    {
+        if (config('analytics.consent.mode') === 'assumed') {
+            /*
+             * The operator asserts a lawful basis established elsewhere, and
+             * DocUp makes no claim that the measurement was exempt — see
+             * `config/analytics.php` for why the mode is called `assumed` and
+             * not `exempt`. In this mode no surface needs an assertion, so the
+             * evidence does not matter.
+             */
+            return true;
+        }
+
+        if ($evidence === ConsentEvidence::Arrival) {
+            return true;
+        }
+
+        if ($request->query(AnalyticsContract::CONSENT) !== AnalyticsContract::CONSENT_GIVEN) {
+            return false;
+        }
+
+        /*
+         * 🛑 And the assertion has to come from the document's own origin.
+         *
+         * `GET /_/search` is a public read that any third-party page can cause
+         * a reader's browser to issue, so without this the parameter would be a
+         * claim about a stranger's consent on a request that stranger never
+         * made — and the row would be keyed by the stranger's truncated
+         * network. {@see AnalyticsContract::FETCH_SITE} carries the whole
+         * argument, including why `same-site` is refused on this product in
+         * particular and why an absent header is refused too.
+         */
+        return trim((string) $request->header(AnalyticsContract::FETCH_SITE))
+            === AnalyticsContract::FETCH_SITE_OWN_ORIGIN;
     }
 
     /**
