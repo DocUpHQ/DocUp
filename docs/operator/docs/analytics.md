@@ -15,6 +15,18 @@ Two switches, and both must be on:
 | Installation | `DOCUP_ANALYTICS_ENABLED` | `false` |
 | Project | **Analytics** page, per project | off |
 
+🛑 **There is a second, independent project switch.** The Analytics page
+carries *Broken-link reports* separately from *Analytics*, and the two do not
+follow each other: turning measurement off leaves broken-link collection
+running, and turning measurement on does not enable it. To stop all collection
+for a project you must turn **both** off — or turn off
+`DOCUP_ANALYTICS_ENABLED`, which is the one control that stops everything at
+once for every project.
+
+Broken-link reports are not visitor-linked (there is no hash in that table at
+all), which is why they are a separate decision rather than part of the same
+one.
+
 The asymmetry runs one way. A project administrator can turn measurement off
 for their own project at any time, and cannot turn it on for an installation
 whose operator has not. If the installation switch is off, the project switch
@@ -58,10 +70,10 @@ you have assessed it for your own installation.
 | Anonymous statistics only | Every figure is a count. There is no per-reader view, no session replay and no way to ask what one visitor did |
 | No cross-site identifier | The visitor hash is salted per installation per day and is meaningless anywhere else, including on another project in the same installation |
 | No cross-referencing | Nothing joins the analytics tables to accounts, readers, audit entries or each other |
-| Identifier lifetime ≤13 months, not extended by later visits | **One day.** The salt rotates every UTC day and the old one is destroyed, so an identifier cannot outlive the day it was minted, let alone be extended |
+| Identifier lifetime ≤13 months, not extended by later visits | **One day of use, destroyed within about 28 hours.** A given day's salt produces identifiers only for that UTC day, and later visits never extend one. The salt itself is destroyed by the nightly job at 03:50 UTC the *following* day, so an identifier minted at 00:00 UTC is re-linkable for roughly 28 hours and not at all after that. Far inside 13 months either way, but stated as it is rather than as midnight |
 | Last-byte IP truncation | IPv4 addresses lose their last byte (a /24). IPv6 addresses lose their last **eight** bytes (a /64) — see below |
 | Retention ≤25 months | 90 days by default, and the configured value is clamped to 760 days whatever you set |
-| A free objection mechanism | `Sec-GPC: 1` and `DNT: 1` are both honoured, always, and cannot be switched off |
+| A free objection mechanism | `Sec-GPC: 1` and `DNT: 1` are both honoured for **visitor-linked measurement** — page views, search queries and page feedback — always, and cannot be switched off. Broken-link reports are the stated exception: they carry no visitor identifier, so there is no linkage to object to, and a 404 is still counted. Turn the project's *Broken-link reports* switch off to stop that too |
 
 ### IPv6 loses more than its last byte
 
@@ -90,17 +102,43 @@ What exists is four tables of daily rollups:
 | `page_feedback` | day, project, path, visitor | one boolean |
 | `broken_links` | day, project, path, referrer | a hit counter, **and no visitor at all** |
 
-The "visitor" in those keys is `HMAC-SHA256(today's salt, truncated address)`.
-It exists so that *unique visitors* can be counted and so that one person
-searching the same thing forty times is one opinion rather than forty. It is not
-a profile and cannot become one: tomorrow the same reader hashes to an
-unrelated value, and yesterday's salt no longer exists to re-link them.
+The "visitor" in those keys is
+`HMAC-SHA256(today's salt, project id + truncated address)`. It exists so that
+*unique visitors* can be counted and so that one person searching the same thing
+forty times is one opinion rather than forty.
+
+🛑 **What it does and does not bound, stated precisely**, because "not a
+profile" was too strong and an operator may have to answer for the difference:
+
+- **Across days: no linkage.** Tomorrow the same reader hashes to an unrelated
+  value, and once that day's salt is destroyed nothing can re-link them. This is
+  the guarantee that matters and it holds.
+- **Across projects: no linkage.** The project's id is part of the hash input,
+  so one reader is a different identifier in every project on the installation.
+- **Within one day, in one project: there IS linkage, by construction.** A
+  reader who opens three pages produces three `page_views` rows carrying the
+  same hash, and grouping on it recovers the set of pages that visitor read
+  that day. Counting unique visitors is not possible without that, which is why
+  the hash is in the key at all — but it means a day's rows are a
+  single-day, single-project reading history, and you should describe them that
+  way rather than as unlinked counts.
 
 ### The salt is destroyed, not archived
 
 The nightly job rotates the salt before it purges anything. The old salt is
-`DELETE`d — there is no `superseded_at`, no history table and nowhere for a
-rotated salt to be kept.
+`DELETE`d — there is no `superseded_at`, no history table and nowhere in the
+schema for a rotated salt to be kept.
+
+🛑 **That claim is about the live database, and your backups are the
+boundary.** A backup taken before rotation contains both `analytics_salts` and
+the rollup rows of the same day, so restoring it restores the link this job
+exists to destroy. Nothing DocUp does can reach inside a backup you hold.
+
+So if your retention promise depends on destruction — and the paragraph below
+says why it does — your backup retention has to be part of that promise.
+Either keep database backups for no longer than you keep the analytics
+themselves, or treat a restored backup as re-creating personal data you had
+told people was gone.
 
 🛑 This is the design decision with the sharpest consequence, so it is worth
 stating plainly: **DocUp cannot erase one reader's analytics data, and that is
@@ -138,10 +176,18 @@ query report as safe to paste into a public ticket.
 
 ### A query fewer than five visitors searched is never shown
 
-Reports suppress any query seen by fewer than **five distinct visitors** — not
-five searches. One person searching their own medical condition forty times is
-one visitor, and a threshold that counted searches would publish it on the
+Reports suppress any query unless **five or more distinct visitors searched it
+on one UTC day** — not five searches, and not five visitors spread across the
+reporting window. One person searching their own medical condition forty times
+is one visitor, and a threshold that counted searches would publish it on the
 fortieth.
+
+🛑 **The day is the boundary, and it has to be.** Visitor identifiers
+rotate daily, so the same reader is a different identifier tomorrow: counting
+"distinct visitors" across a 28-day window would count one determined person
+as 28 people and publish their query. A cross-window visitor total is not a
+figure this installation can produce, which is why the Analytics page reports
+**peak visitors per day** for a query rather than a total for the window.
 
 The floor is five and `DOCUP_ANALYTICS_K_ANONYMITY` can raise it but not lower
 it. A value of 1 is not a threshold; it is the feature switched off while the
@@ -167,8 +213,24 @@ In `required` mode the runtime sends nothing unless `window.docupAnalyticsConsen
 the string `pending` has not consented, and `'no'` is truthy. Point the signal
 name at whatever global your consent platform already sets.
 
-A documentation site with no consent platform therefore records **nothing**,
-which is the failure direction that cannot create a liability for you.
+🛑 A documentation site with no consent platform therefore records no
+**browser-sent** events — no page views and no page feedback. That is the
+failure direction, and it is the one you want, but it is not the whole story
+and the difference is yours to account for:
+
+- **Search queries are recorded without consulting consent.** A search is a
+  request the reader made to DocUp, answered by the server, and the server
+  cannot see browser state — so the query is written to a visitor-hashed
+  `search_queries` rollup whenever both analytics switches are on and the
+  reader is neither a bot nor sending `Sec-GPC`/`DNT`. Those rows carry a daily
+  visitor hash.
+- **Broken-link reports are recorded without consulting consent**, and without
+  the objection headers either. They carry no visitor identifier.
+
+Consent, in other words, gates the two things the **browser** sends and nothing
+else. If you need an installation that records nothing at all until a reader
+agrees, the control for that is `DOCUP_ANALYTICS_ENABLED` and the two project
+switches — not the consent mode.
 
 🛑 And the limit, stated rather than implied: a request forged by hand bypasses
 this, because the check is in the client. What bounds that is the rollup shape —

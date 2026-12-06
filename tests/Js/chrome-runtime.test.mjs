@@ -287,6 +287,65 @@ test('🛑 §8.17.7: an answer that cannot be recorded is not thanked for', asyn
     assert.deepEqual(context.beacons, [], 'and nothing is sent')
     assert.match(panel.querySelector('.outcome').textContent, /^Not recorded/)
 
+    /*
+     * 🛑 And the buttons are STILL live. The first version disabled both on
+     * any click, which made the behaviour this widget's docblock promises
+     * impossible: consent is browser state that can change after load, so a
+     * reader who is told consent is missing, accepts the operator's dialog and
+     * turns back to answer must find a button that still works.
+     */
+    for (const button of panel.querySelectorAll('button')) {
+        assert.equal(button.disabled, false, 'a refused answer must not spend the reader’s only chance to give it')
+    }
+
+    context.close()
+})
+
+test('🛑 §8.17.1: consent granted after a refused click is honoured', async () => {
+    /*
+     * The whole point of resolving consent at click time rather than at load,
+     * asserted end to end: refused, then granted, then recorded. Without this
+     * the previous test passes against an implementation that disables the
+     * buttons on refusal, because nothing ever tries the second click.
+     */
+    const context = await run({
+        body: MKDOCS,
+        data: payload({
+            analytics: { enabled: true, endpoint: '/_/analytics', consent: { mode: 'required', signal: 'ourConsent' } },
+        }),
+    })
+
+    const panel = feedbackPanel(context)
+    const [yes] = panel.querySelectorAll('button')
+
+    yes.dispatchEvent(new context.window.Event('click'))
+    assert.deepEqual(context.beacons, [], 'nothing before consent')
+
+    /*
+     * 🛑 The enabled state is asserted DIRECTLY, and that is the assertion
+     * that does the work here. `dispatchEvent` in jsdom fires a click listener
+     * even on a disabled button - verified, not assumed - so a test that only
+     * clicked twice and checked for a beacon would pass against the very
+     * implementation this exists to rule out, the one that disabled both
+     * buttons on the refused click. The reader's browser would not have sent
+     * that second click at all.
+     */
+    assert.equal(yes.disabled, false, 'the button a real reader would have to press is still pressable')
+
+    /* The operator's consent platform resolves, as it does on a real page. */
+    context.window.ourConsent = true
+
+    yes.dispatchEvent(new context.window.Event('click'))
+
+    assert.equal(context.beacons.length, 1, 'the second click is recorded')
+
+    const body = JSON.parse(await beaconText(context, 0))
+
+    assert.equal(body.event, 'feedback')
+    assert.equal(body.helpful, true)
+    assert.equal(panel.querySelector('.outcome').textContent, 'Thank you.')
+    assert.equal(yes.disabled, true, 'and now the answer is away, the buttons rest')
+
     context.close()
 })
 

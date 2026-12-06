@@ -1480,12 +1480,47 @@ function renderFeedback(host, payload) {
     const no = el('button', { type: 'button' }, 'No')
 
     const answer = (helpful) => {
-        yes.disabled = true
-        no.disabled = true
+        /*
+         * 🛑 Consent is asked about separately, BEFORE sending, because
+         * `sendAnalytics` returns false for three unrelated reasons -
+         * analytics off, consent withheld, and the browser refusing the
+         * beacon - and the reader was told the consent story for all three.
+         * Somebody whose browser declined a beacon was informed their site
+         * had no consent to measure, which is a false statement about the
+         * operator's configuration shown to a reader.
+         */
+        if (!hasAnalyticsConsent(payload?.analytics)) {
+            outcome.textContent = 'Not recorded — this site has not been given consent to measure.'
 
-        outcome.textContent = sendFeedback(payload, helpful)
-            ? 'Thank you.'
-            : 'Not recorded — this site has not been given consent to measure.'
+            return
+        }
+
+        if (sendFeedback(payload, helpful)) {
+            /*
+             * Disabled only once the answer is away. See this function's
+             * docblock: consent is browser state that can change after load,
+             * so a reader who clicks, is told consent is missing, accepts the
+             * operator's dialog and clicks again must be able to - and the
+             * first version disabled both buttons on that first refused
+             * click, which made the behaviour the docblock describes
+             * impossible.
+             */
+            yes.disabled = true
+            no.disabled = true
+
+            outcome.textContent = 'Thank you.'
+
+            return
+        }
+
+        /*
+         * Queued, not recorded, is the most this can honestly claim either
+         * way: `sendBeacon` reports that the browser accepted the payload for
+         * transfer and never that the server stored it. So the failure branch
+         * says what the reader can act on - try again - rather than naming a
+         * cause this side cannot see.
+         */
+        outcome.textContent = 'Not sent — your browser declined to send it. Try again?'
     }
 
     yes.addEventListener('click', () => answer(true))

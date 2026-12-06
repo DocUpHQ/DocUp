@@ -312,6 +312,40 @@ final class DashboardTest extends TestCase
         return $this->userWithRole(Role::OrgAdmin);
     }
 
+    /**
+     * 🛑 The URL `Pages/Projects/Show.vue` hard-codes must be the URL the
+     * route answers on.
+     *
+     * §8.17.1 makes enabling measurement a controller obligation under
+     * ePrivacy, and the switch for it was a page nothing navigated to until
+     * this phase's review - the second time that has happened in this file's
+     * history, which is why the template now carries a link and why this
+     * asserts the link cannot rot.
+     *
+     * The template builds the href by string interpolation, so Laravel's own
+     * route table is the only thing that can disagree with it. A rename of the
+     * route - or a change to the `/o/{org}/projects/{project}` prefix - would
+     * otherwise leave a link that 404s, with no test anywhere objecting. The
+     * rendered DOM is not asserted because the Inertia pages have no
+     * rendered-DOM harness; this asserts the half that can be.
+     */
+    public function test_the_navigation_url_the_project_page_hard_codes_is_the_route(): void
+    {
+        $expected = '/o/'.$this->organisation->slug.'/projects/'.$this->project->slug.'/analytics';
+
+        $this->assertSame(
+            $expected,
+            parse_url(route('organisations.projects.analytics', [
+                'organisation' => $this->organisation->slug,
+                'project' => $this->project->slug,
+            ]), PHP_URL_PATH),
+            'Pages/Projects/Show.vue interpolates this path; the route must still answer on it',
+        );
+
+        /* And it really is reachable, not merely named. */
+        $this->actingAs($this->administrator())->get($expected)->assertOk();
+    }
+
     private function userWithRole(Role $role, ?string $organisationId = null): User
     {
         $organisationId ??= $this->organisation->id;

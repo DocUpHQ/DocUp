@@ -89,6 +89,24 @@ final readonly class AnalyticsBeaconController
             return $this->answer(null, 413);
         }
 
+        /*
+         * 🛑 And again on the body actually received, because the check above
+         * trusts a header the client chooses to send. A chunked request omits
+         * `Content-Length` entirely - `(int) null` is 0, which is under every
+         * cap - so the declared-size check alone was a cap any caller could
+         * skip by not declaring a size.
+         *
+         * Still before `input()`, so nothing has been JSON-decoded yet: this
+         * reads the raw body, where decoding it would allocate the parsed
+         * structure as well. The outer bound on what can reach here at all is
+         * the server's own `post_max_size` and the edge's body limit; this is
+         * the application saying what IT will accept, which is the number
+         * 🛑 §9.3.5's abuse budget is written in terms of.
+         */
+        if (strlen($request->getContent()) > AnalyticsContract::MAX_BODY_BYTES) {
+            return $this->answer(null, 413);
+        }
+
         $raw = $request->input(AnalyticsContract::EVENT);
         $event = is_string($raw) ? AnalyticsEvent::tryFrom($raw) : null;
 

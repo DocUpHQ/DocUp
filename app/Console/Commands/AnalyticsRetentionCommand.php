@@ -46,7 +46,19 @@ final class AnalyticsRetentionCommand extends Command
         if ($this->option('json') === true) {
             $this->line((string) json_encode($result, JSON_THROW_ON_ERROR));
 
-            return self::SUCCESS;
+            /*
+             * 🛑 The SAME exit status the human path returns below, and this
+             * branch previously returned SUCCESS unconditionally.
+             *
+             * `--json` is the mode a monitoring system uses, so it is the one
+             * where a swallowed failure does the damage: the run hit its batch
+             * ceiling with rows still past their retention, the JSON said so
+             * in `incomplete`, and the exit code said everything was fine.
+             * Anything alerting on exit status - which is most things - would
+             * have stayed quiet while personal data accumulated past the date
+             * the operator published.
+             */
+            return $result['incomplete'] === [] ? self::SUCCESS : self::FAILURE;
         }
 
         $this->line(sprintf(
