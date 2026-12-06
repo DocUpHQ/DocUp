@@ -216,6 +216,31 @@ final class DailySalt
         return DB::table('analytics_salts')->count();
     }
 
+    /**
+     * The earliest day a salt is still stored for, or null if the table is
+     * empty.
+     *
+     * 🛑 This exists because `doctor` asked the question with
+     * {@see self::count()} and got a wrong answer. "More than two salts means
+     * rotation has stopped" is true, but the converse is not: a scheduler that
+     * stopped after one busy day, on an installation whose traffic resumed a
+     * week later, leaves exactly two rows - one a week old, one today's. The
+     * count is two, the check passed, and a week-old day's rollups were still
+     * re-linkable from a known address. Age is the question; the count was a
+     * proxy that only happens to answer it on a busy installation.
+     *
+     * @return CarbonImmutable|null midnight UTC of that day
+     */
+    public function oldestDay(): ?CarbonImmutable
+    {
+        /** @var object{day: string}|null $row */
+        $row = DB::table('analytics_salts')->orderBy('day')->first(['day']);
+
+        return $row === null
+            ? null
+            : CarbonImmutable::parse($row->day, 'UTC')->startOfDay();
+    }
+
     /** The stored bytes for a day, or null. */
     private function read(string $date): ?string
     {

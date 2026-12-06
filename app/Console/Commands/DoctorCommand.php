@@ -21,6 +21,7 @@ use App\Search\SearchDriver;
 use App\Search\SearchEngine;
 use App\Search\SearchRetention;
 use App\Support\Origins;
+use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
@@ -836,11 +837,33 @@ final class DoctorCommand extends Command
         } else {
             $signal = config('analytics.consent.signal');
 
+            /*
+             * 🛑 "Browser-sent measurement", not "nothing". This line used to
+             * say "nothing is recorded unless window.X === true", and that was
+             * false in a way an operator would have relied on for a compliance
+             * answer: {@see \App\Analytics\AnalyticsGate::decide()} never
+             * consults the consent signal at all. The signal is enforced in the
+             * page chrome, so it governs the beacon — page views and page
+             * feedback — and nothing else.
+             *
+             * Search queries are recorded server-side when a search answers,
+             * and broken links when a 404 happens. Neither passes through the
+             * reader's browser, so neither can see the signal. They are
+             * governed by their own project switches, and search queries
+             * additionally by `Sec-GPC`/`DNT`, which `decide()` does check.
+             *
+             * The same over-claim was in the operator documentation and was
+             * corrected there in the same review round. `doctor` is the one an
+             * operator runs when they need the answer to be true.
+             */
             $this->recordPass(
                 'Analytics consent',
                 sprintf(
-                    'mode `required`: nothing is recorded unless window.%s === true in the reader\'s browser.',
-                    is_string($signal) && $signal !== '' ? $signal : '(unset — so nothing records)',
+                    'mode `required`: browser-sent measurement (page views, page feedback) is recorded only '
+                    .'when window.%s === true in the reader\'s browser. Search queries and broken-link records '
+                    .'are written server-side and never see that signal: they follow their project switches, '
+                    .'and search queries also honour Sec-GPC/DNT.',
+                    is_string($signal) && $signal !== '' ? $signal : '(unset — so no browser events record)',
                 ),
                 'SPEC 8.17.1',
             );
@@ -896,20 +919,41 @@ final class DoctorCommand extends Command
         }
 
         /*
-         * 🛑 The salt, as a count rather than a value. A rotation that stopped
-         * leaves days of salts in place, and the symptom — rollups that can all
-         * be re-linked to each other — is invisible from every other angle.
-         * More than two is more than today and yesterday.
+         * 🛑 The salt, by AGE and never by value. A rotation that stopped
+         * leaves days of salts in place, and the symptom — rollups that can
+         * all be re-linked to each other — is invisible from every other
+         * angle.
+         *
+         * This check used to be `count() > 2`, reasoning that more than two is
+         * more than today and yesterday. The reasoning holds; the converse
+         * does not, and the converse is what a PASS asserts. An installation
+         * whose scheduler stopped after one busy day and whose traffic resumed
+         * a week later stores exactly two rows — one a week old, one today\'s
+         * — so the count said two and the check said PASS while a week-old
+         * day\'s rollups were still re-linkable from a known address. Review
+         * found it.
+         *
+         * Yesterday is permitted because the purge runs at 03:50 UTC: between
+         * midnight and then, yesterday\'s salt is expected to still be there
+         * and warning about it would train an operator to ignore the check.
+         * Anything older than yesterday is a stopped rotation whatever the
+         * count.
          */
-        $salts = app(DailySalt::class)->count();
+        $saltStore = app(DailySalt::class);
+        $salts = $saltStore->count();
+        $oldest = $saltStore->oldestDay();
+        $yesterday = CarbonImmutable::now('UTC')->startOfDay()->subDay();
 
-        if ($salts > 2) {
+        if ($oldest !== null && $oldest->lessThan($yesterday)) {
             $this->recordWarn(
                 'Analytics salt rotation',
                 sprintf(
-                    '%d daily salts are stored. Rotation destroys all but today\'s, so more than two '
-                    .'means docup:analytics-retention has not run — and §8.17.3\'s "yesterday\'s salt '
-                    .'cannot re-link today\'s visitors" does not currently hold.',
+                    'the oldest stored salt is for %s, %d days before yesterday, with %d stored in all. '
+                    .'Rotation destroys all but today\'s, so a salt older than yesterday means '
+                    .'docup:analytics-retention has not run — and §8.17.3\'s "yesterday\'s salt cannot '
+                    .'re-link today\'s visitors" does not currently hold for those days.',
+                    $oldest->toDateString(),
+                    $oldest->diffInDays($yesterday),
                     $salts,
                 ),
                 'SPEC 8.17.3',
@@ -917,7 +961,10 @@ final class DoctorCommand extends Command
         } else {
             $this->recordPass(
                 'Analytics salt rotation',
-                sprintf('%d stored; rotated nightly and DESTROYED, not archived', $salts),
+                sprintf(
+                    '%d stored, none older than yesterday; rotated nightly and DESTROYED, not archived',
+                    $salts,
+                ),
                 'SPEC 8.17.3',
             );
         }

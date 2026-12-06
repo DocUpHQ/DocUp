@@ -58,6 +58,40 @@ final readonly class AnalyticsGate
      * an installation with analytics off never parses a user-agent, and a
      * reader who has objected is refused before any work is done on their
      * behalf.
+     *
+     * 🛑 **This method does not check the consent signal, and that is a
+     * decision rather than an omission — but it is a decision with a sharp
+     * edge, so read it before relying on either side of it.**
+     *
+     * `DOCUP_ANALYTICS_CONSENT_MODE=required` is enforced in the page chrome:
+     * it decides whether the BEACON is sent at all, and the beacon is what
+     * carries page views and page feedback. Two visitor-linked writes do not
+     * come through the beacon — the search query recorded when a search
+     * answers, and the broken-link record written when a 404 happens — so
+     * neither can see a `window` property, and `required` does not gate them.
+     *
+     * The reasoning: those two are server-side observations of a request the
+     * reader made anyway, covered by §8.17.2's documented CNIL-style
+     * audience-measurement profile, and they remain subject to the project
+     * switch, the installation switch, and (for search) `Sec-GPC`/`DNT`,
+     * which is §8.17.2's free objection mechanism.
+     *
+     * 🛑 The rejected alternative, named because §8.17.1's whole point is that
+     * this product must not make consent-exemption claims: have the chrome
+     * send a consent assertion alongside the search request and refuse to
+     * record without it. It was NOT rejected as wrong — review raised it as a
+     * Major and the argument for it is good, because a mode called `required`
+     * that governs one of three visitor-linked tables is a trap for the
+     * operator who configured it. It is out of this phase because it changes
+     * the §8.16.10 search request contract, which was frozen in the phase
+     * before this one, and a contract change wants its own branch and its own
+     * amendment rather than a late edit here.
+     *
+     * Until that is settled, nothing in this product may say or imply that
+     * `required` gates all measurement. `docup:doctor` and
+     * `docs/operator/docs/analytics.md` both said so and both were corrected;
+     * if you are adding a third place that describes consent, this is the
+     * boundary it has to describe.
      */
     public function decide(Request $request, AnalyticsTarget $target): AnalyticsRefusal
     {
