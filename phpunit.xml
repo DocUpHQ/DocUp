@@ -39,8 +39,28 @@
 
             Scoped here rather than in the Dockerfile so a queue worker and a
             build runner keep the production default.
+
+            🛑 512M -> 1G at Phase 31, the same situation one phase-count
+            later. CI's baseline gate died with "Allowed memory size of
+            536870912 bytes exhausted" inside an architecture test, and the
+            test was the straw rather than the cause: tokenising all 764 files
+            under app/ peaks at 4 MB, measured. `php artisan test` runs the
+            whole suite in ONE process, so what grew is the cumulative
+            footprint of thirty-one phases of tests.
+
+            THIS is the limit that binds, not setup-php's `ini-values` in
+            .github/workflows/gate.yml. An earlier attempt at this fix raised
+            that one, which PHPUnit would have overwritten with the value on
+            the line below - a change that reads as a fix and does nothing.
+            If the limit ever needs raising again, raise it here.
+
+            Not reproducible locally, and the reason is worth recording: the
+            suite completes at 512M on a development machine with ~40 tests
+            skipped for absent services, and CI runs those. So the extra
+            footprint is in the tests only CI reaches, which is also why no
+            local run could have caught this before the push.
         -->
-        <ini name="memory_limit" value="512M"/>
+        <ini name="memory_limit" value="1G"/>
 
         <!--
             🛑 APP_ENV, DB_CONNECTION and DB_DATABASE are pinned in
