@@ -10,6 +10,10 @@ namespace Tests\Feature\Previews;
 use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
 use App\Builds\Jobs\RunBuild;
+use App\Credentials\CredentialKind;
+use App\Credentials\CredentialVault;
+use App\Egress\DnsResolver;
+use App\Egress\Transport;
 use App\Models\BuildRequest;
 use App\Models\Component;
 use App\Models\ComponentMount;
@@ -20,12 +24,16 @@ use App\Models\ProjectVersion;
 use App\Models\Repository;
 use App\Models\VersionPreview;
 use App\Models\WebhookIntegration;
+use App\Source\Provider;
 use App\Support\Uuid;
 use App\Webhooks\IntegrationSecrets;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
 use Symfony\Component\HttpFoundation\Response;
+use Tests\Support\FakeDnsResolver;
+use Tests\Support\FakeTransport;
+use Tests\Support\RefusingTransport;
 use Tests\TestCase;
 
 /**
@@ -43,6 +51,16 @@ use Tests\TestCase;
 final class PreviewDeliveryTest extends TestCase
 {
     use DatabaseTransactions;
+
+    /**
+     * The head commit every delivery in this file carries.
+     *
+     * Named rather than repeated, because §8.20.5's status check is posted
+     * *at* this commit — so the URL the announcement assertions expect and
+     * the SHA the payload carries have to be the same string or the test
+     * asserts nothing.
+     */
+    private const string HEAD_SHA = 'c0ffee1c0ffee2c0ffee3c0ffee4c0ffee5c0ffe';
 
     private Organisation $organisation;
 
@@ -164,6 +182,93 @@ final class PreviewDeliveryTest extends TestCase
 
         self::assertSame('webhook', $request->trigger);
         self::assertTrue($request->untrustedSource(), '§8.5.10: a preview build is never trusted');
+    }
+
+    /**
+     * 🛑 §8.20.5 reaches a provider from the delivery path.
+     *
+     * The announcer and the fanout both worked in isolation before this
+     * assertion existed, which is the same shape as the gap round one left
+     * between `PreviewVersions` and `WebhookIngestor`: two correct halves
+     * and nothing joining them. So this asserts the join and not the halves
+     * — the status URL carries the head commit, which is the only thing that
+     * proves the announcement was built from *this* delivery.
+     */
+    public function test_a_delivery_announces_the_preview_to_the_provider(): void
+    {
+        $transport = $this->egressFake();
+
+        $this->deliver('opened')->assertStatus(202);
+
+        $status = 'https://api.github.com/repos/docup/docs/statuses/'.self::HEAD_SHA;
+
+        self::assertSame(1, $transport->callsFor($status));
+        self::assertSame(
+            1,
+            $transport->callsFor('https://api.github.com/repos/docup/docs/issues/41/comments'),
+        );
+
+        $preview = VersionPreview::query()->where('number', 41)->firstOrFail();
+
+        self::assertSame('909', $preview->comment_external_ref);
+    }
+
+    /** And the closure tells the provider the preview is gone (§8.20.5). */
+    public function test_a_closure_announces_the_removal(): void
+    {
+        $transport = $this->egressFake();
+
+        $this->deliver('opened')->assertStatus(202);
+        $this->deliver('closed')->assertStatus(202);
+
+        /*
+         * The edit, not a second comment: the identifier was stored by the
+         * first announcement, so the closure updates in place.
+         */
+        self::assertSame(
+            1,
+            $transport->callsFor('https://api.github.com/repos/docup/docs/issues/comments/909'),
+        );
+    }
+
+    /**
+     * A credential and a stubbed network, for the two tests that assert
+     * §8.20.5 reached a provider.
+     *
+     * 🛑 Only these two. Every other test in this file runs on
+     * {@see RefusingTransport} from the base `TestCase`,
+     * which is what proves the announcer makes **no** call when there is no
+     * usable credential — a silent real request would otherwise be
+     * indistinguishable from no request at all, because §8.20.5 requires
+     * every failure to be swallowed.
+     */
+    private function egressFake(): FakeTransport
+    {
+        $credential = app(CredentialVault::class)->store(
+            organisationId: $this->organisation->id,
+            kind: CredentialKind::PersonalAccessToken,
+            provider: Provider::GitHub,
+            providerHost: 'github.com',
+            displayName: 'CI token',
+            payload: ['token' => 'ghp_'.bin2hex(random_bytes(8))],
+        );
+
+        $this->repository->forceFill(['credential_id' => $credential->id])->save();
+
+        $transport = new FakeTransport;
+
+        foreach ([self::HEAD_SHA, str_repeat('b', 40)] as $sha) {
+            $transport->json('https://api.github.com/repos/docup/docs/statuses/'.$sha, [], 201);
+        }
+
+        $transport->json('https://api.github.com/repos/docup/docs/issues/41/comments', ['id' => 909], 201);
+        $transport->json('https://api.github.com/repos/docup/docs/issues/comments/909', ['id' => 909], 200);
+
+        $this->app->instance(Transport::class, $transport);
+        $this->app->instance(DnsResolver::class, (new FakeDnsResolver)
+            ->stable('api.github.com', ['140.82.121.6']));
+
+        return $transport;
     }
 
     /** A closure enqueues nothing: there is nothing left to build. */
@@ -337,7 +442,7 @@ final class PreviewDeliveryTest extends TestCase
      */
     private function deliver(
         string $action,
-        string $sha = 'c0ffee1c0ffee2c0ffee3c0ffee4c0ffee5c0ffe',
+        string $sha = self::HEAD_SHA,
         string $repositoryId = '4242',
         string $delivery = 'pr-delivery',
         int $number = 41,

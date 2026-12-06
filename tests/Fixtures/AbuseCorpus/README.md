@@ -236,7 +236,7 @@ in `defends`, and state `expect` as a status code or a stable error identifier. 
 needs a binary or XML artefact, add the named mutation to the relevant builder rather than
 committing the artefact.
 
-### Phase 32 added fifteen `preview` cases, and five of them record defects that shipped
+### Phase 32 added twenty-two `preview` cases, and seven of them record defects that shipped
 
 §9.4 names *composition*, *domains* and *resolver/edge* among the security-critical
 phases, and Phase 32 touches all three.
@@ -281,7 +281,49 @@ integration's secret, not that the payload describes that integration's reposito
 extend for ever — a rolling seven days that the sender controls with no privilege
 beyond the webhook the integration already trusts.
 
-Each of the fifteen maps to a named test in `PreviewCorpusTest`, which fails when a case has
+§8.20.5 added seven more, and they are a different kind: **the requirement itself
+makes their failures invisible.** "Degrading gracefully — never failing a build —
+when a provider's API rate limit is hit" means every error on this path is
+swallowed by design, so a wrong string, a wrong path or a wrong classification
+produces no symptom anywhere except an audit row nobody is reading.
+
+- `preview-016` — **a shipped defect.** The first implementation tested for 429
+  alone. GitHub's primary and secondary limits arrive as **403** with
+  `x-ratelimit-remaining: 0`, so a rate-limited installation was told its
+  credential had been rejected — and the operator's response to that is to
+  rotate a token that was working.
+- `preview-017` — the bound on that fix, and the reason it is not simply "any
+  403". A revoked token is a 403 too, with quota remaining; classifying it as a
+  rate limit means a genuinely broken credential never reaches anybody, which is
+  the worse of the two mistakes because a rate limit clears itself.
+- `preview-018` — an unreachable provider API must not fail the delivery. A
+  self-hosted provider behind a VPN the application container cannot see is an
+  ordinary operator mistake whose cost here would be that no preview is ever
+  built.
+- `preview-019` — five providers, five status vocabularies. GitHub's `failure`
+  sent to GitLab, which wants `failed`, is a 400 the requirement obliges us to
+  swallow: the feature then does not work for that provider, silently, with every
+  test green.
+- `preview-020` — one comment edited, not one per push. GitHub's edit path has no
+  issue number in it and the plausible alternative is a 404, which degrades
+  silently; thirty pushes would leave thirty comments and no error.
+
+Two defend §8.20.1's host, which round one contained without ever provisioning:
+
+- `preview-021` — project slugs are unique **per organisation**, so two tenants
+  want one `docs--pr-41` hostname. The trap is the `domains` row's state:
+  `canServe()` lets an installation-owned host serve while `pending`, and
+  §8.10.5's unique index is carried by `claimed_host`, which is NULL exactly
+  while a row is unproven — so the consistent-looking choice would have left two
+  tenants servable on one hostname with the loader picking by row order.
+- `preview-022` — **a shipped defect.** The containment runs one way only:
+  previews are filtered out of documentation hosts, and nothing filters
+  documentation out of a preview host. Round one created no mount at all, so this
+  was unreachable until the provisioning existed; with a mount and no
+  `version_scope` the pull request's domain also serves the project's production
+  version.
+
+Each of the twenty-two maps to a named test in `PreviewCorpusTest`, which fails when a case has
 no proof and when a proof names a method that no longer exists. That is the device
 `PolicyCorpusTest` established in Phase 26a, and §18.23's applied consequence requires
 it of every phase §9.4 calls security-critical.

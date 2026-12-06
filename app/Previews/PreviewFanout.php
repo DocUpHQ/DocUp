@@ -14,6 +14,7 @@ use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Models\Repository;
 use App\Models\VersionPreview;
+use App\Previews\Announce\AnnouncementState;
 use App\Webhooks\PullRequestEvent;
 
 /**
@@ -56,6 +57,7 @@ final readonly class PreviewFanout
     public function __construct(
         private RepositoryFanout $fanout,
         private PreviewVersions $previews,
+        private PreviewAnnouncer $announcer,
     ) {}
 
     /**
@@ -155,6 +157,22 @@ final readonly class PreviewFanout
             if ($outcome->wantsBuild() && $outcome->version instanceof ProjectVersion) {
                 $this->fanout->requestBuild($outcome->version, 'webhook');
             }
+
+            /*
+             * 🛑 §8.20.5, and its return value is deliberately discarded.
+             *
+             * "Never failing a build" is only true if nothing treats the
+             * announcement as a precondition, and the cheapest way to keep
+             * that true is for the one call site to be unable to: there is
+             * no variable here to test later. {@see PreviewAnnouncer} does
+             * not throw, records every outcome, and the preview is already
+             * open and building whatever a provider's API says.
+             */
+            $this->announcer->announce(
+                $outcome->preview,
+                $repository,
+                $this->announcer->stateOf($outcome->preview, $outcome->version),
+            );
         }
 
         return new PreviewFanoutOutcome($acted, $declined, $capped);
@@ -185,6 +203,9 @@ final readonly class PreviewFanout
 
         foreach ($open as $preview) {
             $acted[] = $this->previews->close($preview);
+
+            /* §8.20.5's teardown half: the pull request is told it is gone. */
+            $this->announcer->announce($preview, $repository, AnnouncementState::Removed);
         }
 
         return new PreviewFanoutOutcome($acted);

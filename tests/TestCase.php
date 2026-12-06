@@ -8,12 +8,40 @@ declare(strict_types=1);
 namespace Tests;
 
 use App\Auth\SessionStamps;
+use App\Egress\Transport;
 use App\Listeners\StampAuthenticatedSession;
+use App\Previews\PreviewAnnouncer;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
+use Tests\Support\FakeTransport;
+use Tests\Support\RefusingTransport;
 
 abstract class TestCase extends BaseTestCase
 {
+    /**
+     * 🛑 No test makes a real outbound request unless it says so.
+     *
+     * Phase 32 made this necessary. Until §8.20.5 nothing in a request path
+     * called a provider's API, so an unfaked {@see Transport} was harmless;
+     * {@see PreviewAnnouncer} now posts a status check on
+     * every delivery, and a fixture that attached a credential would have CI
+     * calling `api.github.com` with a token.
+     *
+     * It must fail loudly rather than return an error, because §8.20.5
+     * requires the announcer to swallow everything: a real call that failed
+     * would be swallowed too, the test would pass, and the suite would be
+     * making unannounced outbound requests with nothing to say so.
+     *
+     * A test that exercises egress replaces this with
+     * {@see FakeTransport}.
+     */
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->app->instance(Transport::class, new RefusingTransport);
+    }
+
     /**
      * Act as a user with a session that looks like a real login.
      *

@@ -2705,6 +2705,62 @@
             "input": "a closed pull request whose `closed` delivery is redelivered every six days",
             "expect": "deadline unchanged from the first closure",
             "note": "🛑 Providers redeliver, and a closed followed by a merged for the same pull request is ordinary rather than exceptional. Recomputing artifacts_purge_after from now on each one turns the seven days into a rolling window that every redelivery extends, so artifacts an operator published a retention figure for would never be discarded - and the sender needs no privilege beyond the webhook the integration already trusts. The first closure sets the deadline and a repeat only re-asserts the state; rePoint() clears both fields, so a genuine reopen still restarts the clock from its next closure."
+        },
+        {
+            "id": "preview-016",
+            "category": "preview",
+            "defends": "8.20.5",
+            "input": "a provider answering the status-check POST with 403 and `x-ratelimit-remaining: 0`",
+            "expect": "classified as a rate limit, degraded, the build untouched",
+            "note": "🛑 GitHub's primary and secondary rate limits arrive as 403, not 429. Read as an authorisation failure - which is what 403 means everywhere else - the operator is told their credential was rejected and rotates a working token while the real answer is to wait. The inverse matters as much and is case preview-017: a 403 with quota remaining is a revoked token and must reach an operator, because a rate limit clears itself and a revoked credential does not. SHIPPED DEFECT: the first implementation tested only for 429."
+        },
+        {
+            "id": "preview-017",
+            "category": "preview",
+            "defends": "8.20.5",
+            "input": "a provider answering 403 `Bad credentials` with `x-ratelimit-remaining: 4999`",
+            "expect": "classified as a refusal, not a rate limit",
+            "note": "🛑 The bound on preview-016's fix. Treating any 403 as a rate limit would mean a genuinely broken credential - revoked, or missing `repo:status` - never reaches an operator, and 8.20.5 forbids telling the build, so nothing anywhere would say so. The test is 429, or a 403 carrying evidence of a limit: an exhausted quota or a retry hint. A missing header is not evidence."
+        },
+        {
+            "id": "preview-018",
+            "category": "preview",
+            "defends": "8.20.5",
+            "input": "a provider API that is unreachable, refusing resolution during a webhook delivery",
+            "expect": "the delivery still returns 202 and the preview is unaffected",
+            "note": "🛑 8.20.5's never failing a build, from the direction that is easiest to get wrong: an EgressRefused propagating out of the announcer and up through the webhook controller. A self-hosted provider behind a VPN the application container cannot see is an ordinary operator mistake, not an attack, and its cost here would be that every delivery fails and no preview is ever built. announce() catches Throwable rather than the named refusals, because the unexpected failures are the ones that would escape."
+        },
+        {
+            "id": "preview-019",
+            "category": "preview",
+            "defends": "8.20.5",
+            "input": "a GitLab merge request receiving a status with GitHub's `failure` state",
+            "expect": "never sent; GitLab's vocabulary is `failed`",
+            "note": "🛑 The silent class 8.20.5 creates. A dialect sending one provider another's vocabulary gets a 400, which the requirement obliges us to swallow - so the feature simply does not work for that provider, with no error anywhere and every test green. Five providers have five state vocabularies (pending/failure, running/failed, INPROGRESS/FAILED, plus Bitbucket Data Center's CANCELLED and UNKNOWN), so each is pinned in a unit test where a wrong string is a red test rather than a quiet 400."
+        },
+        {
+            "id": "preview-020",
+            "category": "preview",
+            "defends": "8.20.5",
+            "input": "thirty pushes to one pull request",
+            "expect": "one comment, edited thirty times",
+            "note": "🛑 The comment identifier is stored in version_previews.comment_external_ref and the body carries a `docup:preview` marker as the fallback for that identifier being lost. GitHub's edit path is /issues/comments/{id} with no issue number; the plausible /issues/{number}/comments/{id} is a 404, which degrades silently - so the failure mode is a pull request accumulating one comment per push while nothing reports an error. Bitbucket Data Center cannot edit from what DocUp stores (a PUT needs the comment's version), so it posts nothing on a re-point rather than a second comment."
+        },
+        {
+            "id": "preview-021",
+            "category": "preview",
+            "defends": "8.20.1",
+            "input": "two organisations each owning a project called `docs`, both opening pull request 41",
+            "expect": "two distinct preview hostnames, neither serving the other's bytes",
+            "note": "🛑 Project slugs are unique per organisation, so `docs--pr-41` under one preview apex is wanted by two tenants. The trap is the state of the domains row: canServe() exempts installation-owned kinds from proof, so a pending preview row serves - while 8.10.5's global unique index is carried by claimed_host, which is NULL exactly while a row is unproven. A pending row would therefore leave both tenants servable on one hostname with nothing refusing either, and the loader picks by row order. Previews are created proven, so the collision is a database error, and the loser takes the qualified slug."
+        },
+        {
+            "id": "preview-022",
+            "category": "preview",
+            "defends": "8.20.1",
+            "input": "a preview host asked for the project's production version, `/en/latest/`",
+            "expect": "not served; the preview mount is scoped to the preview version",
+            "note": "🛑 The containment runs one way only. RoutingSnapshotLoader filters preview versions out of non-preview hosts; nothing filters documentation out of a preview host. So without version_scope on the preview mount, a pull request's domain also serves the project's real documentation - the same bytes under no-store and noindex, which is wrong rather than dangerous, and the opposite of what 8.20.1 describes. SHIPPED DEFECT: round one created no mount at all, so this was unreachable until provisioning existed."
         }
     ]
 }

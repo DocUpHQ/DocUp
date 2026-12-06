@@ -11,6 +11,7 @@ use Tests\Feature\Access\PolicyCorpusTest;
 use Tests\Feature\Builds\UntrustedSourceTest;
 use Tests\Feature\Webhooks\PullRequestNormalisationTest;
 use Tests\TestCase;
+use Tests\Unit\Previews\PreviewDialectTest;
 
 /**
  * 🛑 §9.4's corpus gate for Phase 32.
@@ -62,6 +63,13 @@ final class PreviewCorpusTest extends TestCase
         'preview-013' => [PreviewDeliveryTest::class, 'test_the_fanout_is_capped_per_pull_request'],
         'preview-014' => [PreviewDeliveryTest::class, 'test_a_pull_request_naming_another_repository_is_refused'],
         'preview-015' => [PreviewVersionTest::class, 'test_a_redelivered_closure_does_not_extend_the_purge_deadline'],
+        'preview-016' => [PreviewAnnouncementTest::class, 'test_a_github_403_with_an_exhausted_quota_is_a_rate_limit'],
+        'preview-017' => [PreviewAnnouncementTest::class, 'test_a_403_with_quota_remaining_is_a_refusal'],
+        'preview-018' => [PreviewAnnouncementTest::class, 'test_an_egress_refusal_is_swallowed'],
+        'preview-019' => [PreviewDialectTest::class, 'test_gitlab_status_vocabulary'],
+        'preview-020' => [PreviewAnnouncementTest::class, 'test_a_repoint_edits_the_existing_comment'],
+        'preview-021' => [PreviewHostTest::class, 'test_a_second_organisation_gets_a_distinct_preview_host'],
+        'preview-022' => [PreviewHostTest::class, 'test_the_preview_host_serves_only_the_preview_version'],
     ];
 
     /**
@@ -161,7 +169,13 @@ final class PreviewCorpusTest extends TestCase
     {
         $ids = array_map(static fn (array $case): string => $case['id'], $this->cases());
 
-        foreach (['preview-008', 'preview-009', 'preview-010', 'preview-011', 'preview-012'] as $id) {
+        $defects = [
+            'preview-008', 'preview-009', 'preview-010', 'preview-011', 'preview-012',
+            /* Round two: the 429-only rate-limit test, and the missing mount. */
+            'preview-016', 'preview-022',
+        ];
+
+        foreach ($defects as $id) {
             $this->assertContains(
                 $id,
                 $ids,
@@ -197,9 +211,9 @@ final class PreviewCorpusTest extends TestCase
         }
 
         $this->assertGreaterThanOrEqual(
-            15,
+            22,
             count($cases),
-            'Phase 32 appended fifteen `preview` cases; the corpus is append-only (§9.4)',
+            'Phase 32 appended twenty-two `preview` cases; the corpus is append-only (§9.4)',
         );
 
         return $cases;
