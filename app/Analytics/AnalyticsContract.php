@@ -9,6 +9,7 @@ namespace App\Analytics;
 
 use App\Access\ReaderGate;
 use App\Addons\AddonsContract;
+use App\Serving\CanonicalPath;
 use App\Serving\Resolver;
 use App\Serving\SnapshotMount;
 
@@ -108,6 +109,28 @@ final class AnalyticsContract
      * version are authorised. It is re-canonicalised rather than trusted.
      */
     public const string PATH_PARAMETER = 'path';
+
+    /**
+     * How many bytes of a document path the rollups store, and therefore how
+     * wide the `path` column is in `page_views`, `page_feedback` and
+     * `broken_links`.
+     *
+     * 🛑 It is 2048 because that is {@see CanonicalPath}'s own
+     * limit, and these two numbers being EQUAL is the whole point. It was 512,
+     * and `path_hash` is a stored `UNHEX(SHA1(path))` of whatever got stored
+     * — so two distinct paths that shared their first 512 bytes hashed
+     * identically and merged into ONE rollup row. The counter was then the sum
+     * of two pages, attributed to whichever of them was written first, with
+     * nothing in the data to say so.
+     *
+     * Widening the column costs nothing in index size: every unique index on
+     * these tables keys on the 20-byte `path_hash`, never on `path`.
+     *
+     * A test pins this to `CanonicalPath`'s limit by reflection rather than
+     * trusting the comment, because a truncation limit that drifts below what
+     * the resolver accepts reopens the merge silently.
+     */
+    public const int PATH_BYTES = 2048;
 
     /** `true` or `false`, for the `feedback` event only. */
     public const string HELPFUL = 'helpful';

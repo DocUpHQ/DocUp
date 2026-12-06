@@ -5,6 +5,7 @@
 
 declare(strict_types=1);
 
+use App\Analytics\AnalyticsContract;
 use App\Support\DataClassification;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
@@ -164,7 +165,7 @@ return new class extends Migration
              * page under two domains two different pages, which is precisely
              * the comprehensible-figure problem §8.17.8 names.
              */
-            $table->string('path', 512);
+            $table->string('path', AnalyticsContract::PATH_BYTES);
             $table->binary('path_hash', 20, true)->storedAs('UNHEX(SHA1(path))');
 
             /*
@@ -306,7 +307,7 @@ return new class extends Migration
 
             $table->date('day');
 
-            $table->string('path', 512);
+            $table->string('path', AnalyticsContract::PATH_BYTES);
             $table->binary('path_hash', 20, true)->storedAs('UNHEX(SHA1(path))');
 
             $table->binary('visitor_hash', 32, true);
@@ -349,7 +350,7 @@ return new class extends Migration
             $table->date('day');
 
             /* The path that 404'd, canonicalised as `page_views.path` is. */
-            $table->string('path', 512);
+            $table->string('path', AnalyticsContract::PATH_BYTES);
             $table->binary('path_hash', 20, true)->storedAs('UNHEX(SHA1(path))');
 
             /*

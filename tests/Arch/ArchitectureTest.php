@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace Tests\Arch;
 
 use App\Access\AccessLeaf;
+use App\Analytics\AnalyticsContract;
 use App\Artifacts\RejectionCode;
 use App\Auth\Providers\DriverRegistry;
 use App\Auth\Providers\EdgeAssertion;
@@ -16,6 +17,7 @@ use App\Builds\BuildEnvironment;
 use App\Builds\Toolchain\ToolchainPresets;
 use App\Logging\RedactSecrets;
 use App\Models\ReaderIdentity;
+use App\Serving\CanonicalPath;
 use App\Source\SourceRejection;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Support\Facades\Schema;
@@ -3134,6 +3136,41 @@ final class ArchitectureTest extends TestCase
             'SPEC 8.17: an analytics write on a reader-facing path must be wrapped in a try/catch that '
                 .'reports and continues. A rollup table that is locked, full or mid-migration must not be '
                 .'able to turn a reader-facing answer into a 500.',
+        );
+    }
+
+    /**
+     * 🛑 The rollups store a path as wide as the resolver will accept.
+     *
+     * `AnalyticsContract::PATH_BYTES` is the width of the `path` column in
+     * `page_views`, `page_feedback` and `broken_links`, and the length the
+     * recorder truncates to. `CanonicalPath` decides how long a path can be in
+     * the first place. If the first number drops below the second, every path
+     * between them is truncated before `path_hash` is taken over it — and
+     * `path_hash` is a stored `UNHEX(SHA1(path))`, so two distinct pages
+     * sharing a prefix collapse into one rollup row whose counter is the sum
+     * of both.
+     *
+     * That is not hypothetical: the column shipped at 512 against a resolver
+     * limit of 2048, and `BrokenLinkTest` carries the behavioural case. This
+     * asserts the relationship instead of the number, so widening
+     * `CanonicalPath` later cannot quietly reopen it.
+     *
+     * Read by reflection because `CanonicalPath::MAX_BYTES` is private, and it
+     * should stay private: it is that class's own business, and the point here
+     * is that analytics must follow it rather than publish a second opinion.
+     */
+    public function test_the_analytics_path_width_matches_what_the_resolver_accepts(): void
+    {
+        $resolver = (new \ReflectionClass(CanonicalPath::class))->getConstant('MAX_BYTES');
+
+        $this->assertIsInt($resolver, 'CanonicalPath::MAX_BYTES has moved or been renamed');
+
+        $this->assertSame(
+            $resolver,
+            AnalyticsContract::PATH_BYTES,
+            'SPEC 8.17.3: a path truncated below the resolver limit is hashed after truncation, so two '
+                .'distinct pages merge into one rollup row. Keep these equal.',
         );
     }
 }

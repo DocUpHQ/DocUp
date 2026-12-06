@@ -14,6 +14,7 @@ use App\Http\Controllers\Serving\DocumentController;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
+use App\Serving\CanonicalPath;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
@@ -158,6 +159,40 @@ final class BrokenLinkTest extends TestCase
 
         $this->assertCount(1, $rows);
         $this->assertSame(2, (int) $rows[0]->hits);
+    }
+
+    /**
+     * 🛑 Two long paths that share their first 512 bytes are two rows.
+     *
+     * `path_hash` is a stored `UNHEX(SHA1(path))` over whatever the `path`
+     * column holds, and that column used to be `VARCHAR(512)` while
+     * {@see CanonicalPath} accepts 2048. So the recorder
+     * truncated to 512 first, the hash was taken of the truncated value, and
+     * two genuinely different pages collided into ONE rollup row — its
+     * counter the sum of both, attributed to whichever was written first, with
+     * nothing in the data to show it had happened. A reader chasing a broken
+     * link would have been sent to the wrong page by the operator's own
+     * report.
+     *
+     * The two paths below are identical for 520 bytes and differ only after
+     * that, which is the case the old width could not tell apart. They are
+     * under 2048, so both survive intact.
+     */
+    public function test_two_long_paths_sharing_a_512_byte_prefix_are_not_merged(): void
+    {
+        $shared = '/en/v1/'.str_repeat('a', 520);
+
+        $this->document($shared.'/one.html');
+        $this->document($shared.'/two.html');
+
+        $rows = $this->brokenLinks();
+
+        $this->assertCount(2, $rows, 'the prefix collision merged two distinct pages into one row');
+        $this->assertNotSame($rows[0]->path, $rows[1]->path);
+        $this->assertSame(1, (int) $rows[0]->hits);
+        $this->assertSame(1, (int) $rows[1]->hits);
+        $this->assertStringEndsWith('/one.html', $rows[0]->path);
+        $this->assertStringEndsWith('/two.html', $rows[1]->path);
     }
 
     /** Nothing is recorded while the project's own switch is off. */
