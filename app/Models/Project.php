@@ -63,6 +63,8 @@ use Illuminate\Support\Facades\DB;
  * @property bool $notify_old_version §8.15.6 per-project banner toggle
  * @property bool $notify_development_version §8.15.6 per-project banner toggle
  * @property bool $notify_pull_request §8.15.6 per-project banner toggle
+ * @property bool $analytics_enabled §8.17.1's per-project switch, off by default
+ * @property bool $broken_link_reports_enabled §8.17.7's separate switch, off by default
  * @property bool $addons_search_takeover §8.15.12 takeover toggle
  * @property string|null $addons_search_selector §8.15.12 selector override
  * @property string|null $resolved_frame_ancestors 🛑 §8.14.16, resolved for the §8.9.1 snapshot
@@ -150,6 +152,16 @@ final class Project extends Model
             'notify_pull_request' => 'boolean',
             'addons_search_takeover' => 'boolean',
             'consecutive_build_failures' => 'integer',
+
+            /*
+             * §8.17's two switches, both **false** in the schema. Cast for the
+             * same reason the banner toggles are — the dashboard reads them as
+             * booleans and MySQL returns a tinyint — and read on the serving
+             * path from the routing snapshot rather than from here, because
+             * §9.3.5 does not have room for a model load per refused 404.
+             */
+            'analytics_enabled' => 'boolean',
+            'broken_link_reports_enabled' => 'boolean',
 
             /*
              * §8.16's generation counters and the pass's own timestamp. The

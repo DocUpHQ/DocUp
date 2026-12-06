@@ -1,0 +1,144 @@
+<?php
+
+// SPDX-FileCopyrightText: 2026 The DocUp contributors
+// SPDX-License-Identifier: Apache-2.0
+
+declare(strict_types=1);
+
+namespace App\Analytics;
+
+use App\Access\ReaderGate;
+use App\Addons\AddonsContract;
+use App\Serving\Resolver;
+use App\Serving\SnapshotMount;
+
+/**
+ * §8.17's reader-facing endpoint, and the shape of what it accepts.
+ *
+ * ## 🛑 One endpoint for two events, not two endpoints
+ *
+ * A page view and a "was this page helpful" answer both arrive at
+ * {@see self::PATH} with an `event` discriminator. That is a deliberate choice
+ * against the tidier-looking alternative of a route each.
+ *
+ * The expensive and security-critical part of this endpoint is not the write:
+ * it is resolving the host and path through the one {@see Resolver},
+ * authorising the result through {@see ReaderGate}, and passing it
+ * through {@see AnalyticsGate}. Three routes would be three copies of that,
+ * and the copy written last is the one that authorises nothing — which on this
+ * endpoint is not a privacy bug but an **existence oracle**: a caller who can
+ * get a different answer for a path that exists has read a private version's
+ * table of contents one request at a time.
+ *
+ * So there is one resolution, one authorisation, and a `match` on the event at
+ * the end, where the only thing that differs is which recorder method is
+ * called.
+ *
+ * ## 🛑 Two things deliberately do NOT arrive here
+ *
+ * §8.17.7's **broken-link reports** are captured on the server, in
+ * `DocumentController`'s refusal path, from the document request's own
+ * `Referer` header. The browser was the obvious place and it is the wrong one
+ * three times over: the `Referer` on a beacon POST names DocUp's own 404 page
+ * rather than the page that linked to it; a client-side report costs an extra
+ * round trip on a path §9.3.5 names as an abuse class; and a build that ships
+ * its own `404.html` is handed off by the edge (§4.3/2), so there is no moment
+ * at which DocUp could mark that page as absent for a runtime to notice. The
+ * server already knows the path resolved to nothing and already holds the
+ * referring page, so that is where it is recorded — which also means a reader
+ * with JavaScript disabled still reports the broken link.
+ *
+ * And search queries:
+ *
+ * §8.17.5's search-query rollup is written by the search endpoint itself, on
+ * the server, because the server already holds both the query and the result
+ * count — and because §8.17.5 requires "query redaction **before** storage",
+ * which is only meaningfully true if the raw query never leaves the process
+ * that already had it. Asking the browser to report what it searched for would
+ * add a second, forgeable source for a column this product promises is
+ * redacted.
+ *
+ * ## 🛑 The response is always 204
+ *
+ * Every outcome — recorded, installation off, project off, reader objected, bot
+ * — is 204 with no body. The difference is in `X-DocUp-Analytics`
+ * ({@see self::DECISION_HEADER}), which carries an {@see AnalyticsRefusal}
+ * value.
+ *
+ * Two reasons, and the second is the one that matters. First, `sendBeacon`
+ * discards the response, so a status nothing reads is a status that only
+ * misleads whoever curls the endpoint later. Second, a distinguishable refusal
+ * is a disclosure: a 403 for "project disabled" and a 204 for "recorded" would
+ * tell any caller which projects are being measured, which is operator
+ * configuration and none of a reader's business. The header carries it because
+ * an operator debugging "analytics does not work" needs one `curl -i`, and a
+ * header is not something a reader's browser surfaces.
+ */
+final class AnalyticsContract
+{
+    /**
+     * Where the beacon posts.
+     *
+     * 🛑 Under §7.3's reserved first segment, beside {@see AddonsContract::PATH},
+     * and registered on all three host shapes for the reason that one is: the
+     * runtime resolves it against the document's **own** origin, so a reader on
+     * a custom domain must reach it there. An endpoint present on two of the
+     * three shapes would mean a silently unmeasured custom domain — the host an
+     * operator configured by hand and the one nobody checks first.
+     */
+    public const string PATH = '/_/analytics';
+
+    /**
+     * The decision, for the operator and not for the reader.
+     *
+     * Named like §8.9.6's resolver header and §8.12.13's decision header, so
+     * the three read the same way in a log.
+     */
+    public const string DECISION_HEADER = 'X-DocUp-Analytics';
+
+    /** Which event this is: an {@see AnalyticsEvent} value. */
+    public const string EVENT = 'event';
+
+    /**
+     * The document the event is about.
+     *
+     * 🛑 Reader input from the first line, exactly as {@see AddonsContract}'s
+     * `path` is: this endpoint's own URI is `/_/analytics`, so the document has
+     * to say where it is, and the value decides which {@see SnapshotMount} and
+     * version are authorised. It is re-canonicalised rather than trusted.
+     */
+    public const string PATH_PARAMETER = 'path';
+
+    /** `true` or `false`, for the `feedback` event only. */
+    public const string HELPFUL = 'helpful';
+
+    /**
+     * The whole vocabulary lives in {@see AnalyticsEvent}, which is a closed
+     * set rather than a list of constants — see that enum for why the
+     * difference matters at the one `match` that dispatches on it.
+     *
+     * 🛑 It is an allowlist, and an unknown event is refused with 400 rather
+     * than ignored. §8.16.12's rule about an injected `filter` parameter —
+     * ignore it silently, because a rejection confirms the name is real — does
+     * not apply here and the asymmetry is deliberate: `event` is not a smuggled
+     * parameter, it is the one field the endpoint dispatches on, and an
+     * unrecognised value means the runtime and the server disagree about the
+     * contract version. Silently recording nothing would make that a bug
+     * somebody finds in six months by noticing a missing figure.
+     */
+    public const string EVENT_VIEW = AnalyticsEvent::View->value;
+
+    /** §8.17.7's "was this page helpful". */
+    public const string EVENT_FEEDBACK = AnalyticsEvent::Feedback->value;
+
+    /**
+     * Largest accepted request body, in bytes.
+     *
+     * The whole payload is an event name, a path and at most a referrer. 4 KiB
+     * is roughly twice the sum of the longest legitimate values, and the cap is
+     * read **before** the body is decoded — §9.3.5 names 404 bursts as an abuse
+     * class, and an unauthenticated endpoint that JSON-decodes whatever arrives
+     * is a cheaper one to flood than a document.
+     */
+    public const int MAX_BODY_BYTES = 4096;
+}

@@ -67,9 +67,18 @@ async function audit(context) {
      */
     const fragment = window.document.createElement('div')
 
-    for (const child of Array.from(context.shadow.children)) {
-        if (child.tagName.toLowerCase() !== 'style') {
-            fragment.appendChild(child.cloneNode(true))
+    /*
+     * 🛑 EVERY root, not just the first. §9.5.1's scope is "all injected
+     * chrome", and since Phase 31 that is two hosts — the bar at the start of
+     * the body and §8.17.7's feedback widget at the end, each with a closed
+     * root of its own. Auditing `context.shadow` alone would have reported zero
+     * violations for a widget it never looked at.
+     */
+    for (const root of context.shadows) {
+        for (const child of Array.from(root.children)) {
+            if (child.tagName.toLowerCase() !== 'style') {
+                fragment.appendChild(child.cloneNode(true))
+            }
         }
     }
 
@@ -102,6 +111,12 @@ test('the rendered chrome has no WCAG 2.2 AA violations', async () => {
          * for a header with nothing in it to get wrong.
          */
         data: payload({
+            /*
+             * §8.17.7's widget is part of the audit, so measurement is on and
+             * consent is assumed — otherwise the widget is correctly absent and
+             * the audit covers one host instead of two.
+             */
+            analytics: { enabled: true, endpoint: '/_/analytics', consent: { mode: 'assumed', signal: null } },
             branding: {
                 ...payload().branding,
                 chrome: {

@@ -233,7 +233,9 @@ final class RoutingSnapshotLoader
          *     organisation_id: string,
          *     chrome_mode: string,
          *     default_version_id: string|null,
-         *     resolved_frame_ancestors: string|null
+         *     resolved_frame_ancestors: string|null,
+         *     analytics_enabled: int,
+         *     broken_link_reports_enabled: int
          * }> $projects
          */
         $projects = DB::table('projects')
@@ -272,6 +274,19 @@ final class RoutingSnapshotLoader
                  * a query that already runs costs nothing.
                  */
                 'resolved_frame_ancestors',
+
+                /*
+                 * 🛑 §8.17's two switches, by the same argument as the one
+                 * above and one that is sharper: §9.3.5 names 404 bursts as a
+                 * rate-limited abuse class, and §8.17.7's broken-link capture
+                 * sits on exactly that path. Loading a `Project` model per
+                 * refused 404 to read a boolean would be a query an
+                 * unauthenticated flood controls — so the booleans ride along
+                 * on a query that already runs, and a project with analytics
+                 * off costs nothing at all.
+                 */
+                'analytics_enabled',
+                'broken_link_reports_enabled',
             ])
             ->whereIn('id', $projectIds)
             ->whereNull('deleted_at')
@@ -406,6 +421,8 @@ final class RoutingSnapshotLoader
                     frameAncestors: $project->resolved_frame_ancestors === null
                         ? ResolvedFrameAncestors::DEFAULT
                         : (string) $project->resolved_frame_ancestors,
+                    analyticsEnabled: (bool) $project->analytics_enabled,
+                    brokenLinkReportsEnabled: (bool) $project->broken_link_reports_enabled,
                     versions: $versions[$projectId] ?? [],
                     formerSlugs: $formerSlugs[$projectId] ?? [],
                 ),

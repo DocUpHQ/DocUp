@@ -212,15 +212,80 @@ final class PayloadContractTest extends TestCase
         $this->assertTrue($search['takeover']);
     }
 
-    /** §8.15.2's "analytics opt-in", off with no toggle (Phase 31 owns it). */
-    public function test_analytics_is_off_and_has_no_endpoint(): void
+    /**
+     * §8.15.2's "analytics opt-in", off on a fresh install.
+     *
+     * 🛑 This was Phase 28's "off with no toggle, Phase 31 owns it". Phase 31
+     * built the switches and the endpoint, and the assertion is now the one
+     * that matters: §8.17.1's "analytics MUST be **off by default**" and
+     * §17's exit criterion 3, "analytics is off on a fresh install". The
+     * default is what this test pins, with nothing configured.
+     *
+     * 🛑 Both halves. `enabled` false is the flag the runtime reads;
+     * `endpoint` null is the belt — see
+     * `App\Addons\AddonsPayload::analytics()` for why a runtime that got the
+     * consent logic wrong still cannot send a beacon for a project that has
+     * not opted in.
+     *
+     * The consent block is present either way, deliberately, so the payload
+     * does not change shape when a project is switched on.
+     */
+    public function test_analytics_is_off_on_a_fresh_install(): void
     {
         $this->publish($this->english, ['html/index.html' => self::page()]);
 
-        $this->assertSame(
-            ['enabled' => false, 'endpoint' => null],
-            $this->addons('/en/v1/')['analytics'],
-        );
+        $analytics = $this->addons('/en/v1/')['analytics'];
+
+        $this->assertFalse($analytics['enabled'], '§8.17.1: analytics MUST be off by default');
+        $this->assertNull($analytics['endpoint'], 'a disabled project must have nowhere to send a beacon');
+
+        /*
+         * 🛑 `required` is the default consent mode and there is no mode whose
+         * name asserts that this design does not need consent — §17 puts "any
+         * claim that cookieless analytics is consent-exempt" out of scope, and
+         * §8.17.1 forbids writing "cookieless means consent-free" into the
+         * product. A payload key called `exempt` would be that claim, shipped
+         * to every reader's browser.
+         */
+        $this->assertSame('required', $analytics['consent']['mode']);
+        $this->assertSame('docupAnalyticsConsent', $analytics['consent']['signal']);
+    }
+
+    /**
+     * 🛑 Both switches, and neither alone.
+     *
+     * §8.17.1 makes the operator the controller under ePrivacy and §6's role
+     * table gives a project admin "analytics", so there are two switches and
+     * the asymmetry has to run one way: an installation with analytics off
+     * cannot be made to record by any project-level setting.
+     *
+     * Asserted as a truth table rather than as one happy path, because the
+     * failure that matters is the **one** combination that must still be off
+     * — installation off, project on — and a test that only exercised
+     * both-on would pass with the installation check deleted.
+     */
+    public function test_the_endpoint_appears_only_when_the_installation_and_the_project_are_both_on(): void
+    {
+        $this->publish($this->english, ['html/index.html' => self::page()]);
+
+        foreach ([
+            'neither' => [false, false, false],
+            'installation only' => [true, false, false],
+            '🛑 project only — the operator has not consented to measuring anything' => [false, true, false],
+            'both' => [true, true, true],
+        ] as $case => [$installation, $project, $expected]) {
+            config(['analytics.enabled' => $installation]);
+
+            $this->project->forceFill(['analytics_enabled' => $project])->save();
+
+            /* The snapshot carries the switch, and its cache is short-lived. */
+            Cache::flush();
+
+            $analytics = $this->addons('/en/v1/')['analytics'];
+
+            $this->assertSame($expected, $analytics['enabled'], $case);
+            $this->assertSame($expected ? '/_/analytics' : null, $analytics['endpoint'], $case);
+        }
     }
 
     /**

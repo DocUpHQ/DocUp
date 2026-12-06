@@ -6,12 +6,14 @@
 declare(strict_types=1);
 
 use App\Addons\AddonsContract;
+use App\Analytics\AnalyticsContract;
 use App\Artifacts\ChromeInjector;
 use App\Http\Controllers\Readers\AuthCallbackController;
 use App\Http\Controllers\Readers\AuthStartController;
 use App\Http\Controllers\Readers\AuthzController;
 use App\Http\Controllers\Readers\LogoutController;
 use App\Http\Controllers\Serving\AddonsController;
+use App\Http\Controllers\Serving\AnalyticsBeaconController;
 use App\Http\Controllers\Serving\ChromeLoaderController;
 use App\Http\Controllers\Serving\CompositionController;
 use App\Http\Controllers\Serving\CrossReferenceController;
@@ -180,6 +182,26 @@ $readerRoutes = static function (string $suffix, bool $labelled): void {
         SearchContract::PATH,
         SearchController::class,
     )->name('docs.search'.$suffix));
+
+    /*
+     * 🛑 §8.17's beacon, on all three host shapes for the reason the addons
+     * payload and the search endpoint are: the chrome runtime resolves it
+     * against the document's **own** origin. An endpoint present on two shapes
+     * would mean a custom domain whose traffic was silently never measured —
+     * and an operator comparing a custom domain's figures with a default
+     * subdomain's would read the gap as a traffic fact.
+     *
+     * 🛑 POST, and not because the payload is large. A `GET` beacon is
+     * triggerable by any `<img>` on any site, and this origin has no CSRF token
+     * to fall back on (§8.1.4 gives it no middleware group and no session) —
+     * the same argument `LogoutController` makes for its own verb. A POST is
+     * not a defence against forgery here, but it does stop a page view being
+     * recorded by a third party embedding a URL.
+     */
+    $constrain(Route::post(
+        AnalyticsContract::PATH,
+        AnalyticsBeaconController::class,
+    )->name('docs.analytics'.$suffix));
 };
 
 foreach ($apexes as $index => $apex) {

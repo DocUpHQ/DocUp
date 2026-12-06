@@ -7,6 +7,9 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Analytics\AnalyticsReports;
+use App\Analytics\AnalyticsRetention;
+use App\Analytics\DailySalt;
 use App\Audit\Audit;
 use App\Branding\ThemeAssets;
 use App\Builds\Runner\Spool;
@@ -61,6 +64,7 @@ final class DoctorCommand extends Command
         $this->checkContainment();
         $this->checkAssetHost();
         $this->checkSearch();
+        $this->checkAnalytics();
         $this->notePending();
 
         if ($this->option('json')) {
@@ -786,6 +790,139 @@ final class DoctorCommand extends Command
      * `doctor` printing the specification's 3 while the server said 4 would be
      * confidently wrong about the one number being asked about.
      */
+    /**
+     * §8.17's analytics, and the three numbers an operator can believe are in
+     * force when they are not.
+     *
+     * 🛑 Every branch here is a PASS or a WARNING, never a failure. An
+     * installation with analytics off is correct — it is the shipped default
+     * — and an installation whose configured retention was clamped is working
+     * as specified. What makes these worth printing is that each one is a
+     * number an operator may have written into a privacy notice: the clamp is
+     * silent at runtime, and the value they typed is the value they will quote.
+     */
+    private function checkAnalytics(): void
+    {
+        $enabled = config('analytics.enabled') === true;
+
+        if (! $enabled) {
+            $this->recordPass(
+                'Analytics',
+                'off (DOCUP_ANALYTICS_ENABLED). §8.17.1 ships it off; no project switch can turn it on.',
+                'SPEC 8.17.1',
+            );
+
+            return;
+        }
+
+        $mode = config('analytics.consent.mode') === 'assumed' ? 'assumed' : 'required';
+
+        if ($mode === 'assumed') {
+            /*
+             * 🛑 A warning, and the wording is careful. §8.17.1 forbids this
+             * product from claiming that cookieless analytics is consent-free,
+             * so `assumed` does not mean DocUp thinks no consent is needed — it
+             * means the operator has asserted a lawful basis established
+             * elsewhere. Printing it is how an operator who inherited the
+             * installation finds out that assertion was made on their behalf.
+             */
+            $this->recordWarn(
+                'Analytics consent',
+                'mode `assumed`: measurement is recorded without checking a consent signal, '
+                .'on the operator\'s assertion of a lawful basis established elsewhere. DocUp makes no '
+                .'consent-exemption claim. Set DOCUP_ANALYTICS_CONSENT_MODE=required to enforce a signal.',
+                'SPEC 8.17.1',
+            );
+        } else {
+            $signal = config('analytics.consent.signal');
+
+            $this->recordPass(
+                'Analytics consent',
+                sprintf(
+                    'mode `required`: nothing is recorded unless window.%s === true in the reader\'s browser.',
+                    is_string($signal) && $signal !== '' ? $signal : '(unset — so nothing records)',
+                ),
+                'SPEC 8.17.1',
+            );
+        }
+
+        /* §8.17.5's floor, which cannot be configured downward. */
+        $reports = app(AnalyticsReports::class);
+        $configuredK = (int) config('analytics.k_anonymity');
+
+        if ($configuredK !== $reports->threshold()) {
+            $this->recordWarn(
+                'Analytics k-anonymity',
+                sprintf(
+                    'configured %d, in force %d. §8.17.5\'s floor is %d: a threshold below it is the '
+                    .'feature switched off while the configuration still says it is on.',
+                    $configuredK,
+                    $reports->threshold(),
+                    AnalyticsReports::MIN_K,
+                ),
+                'SPEC 8.17.5',
+            );
+        } else {
+            $this->recordPass(
+                'Analytics k-anonymity',
+                sprintf('%d distinct visitors before a search query is displayed', $reports->threshold()),
+                'SPEC 8.17.5',
+            );
+        }
+
+        /* §20.3's 25-month ceiling, clamped rather than honoured. */
+        $retention = app(AnalyticsRetention::class);
+
+        if ($retention->clamped()) {
+            $this->recordWarn(
+                'Analytics retention',
+                sprintf(
+                    'configured %d days, in force %d. §20.3 bounds these classes to %d–%d days '
+                    .'(25 months is the audience-measurement ceiling §8.17.2 documents), so the '
+                    .'configured value is clamped — do not quote it in a privacy notice.',
+                    (int) config('analytics.retention_days'),
+                    $retention->retentionDays(),
+                    AnalyticsRetention::MIN_DAYS,
+                    AnalyticsRetention::MAX_DAYS,
+                ),
+                'SPEC 20.3',
+            );
+        } else {
+            $this->recordPass(
+                'Analytics retention',
+                sprintf('%d days, purged nightly on a UTC day boundary', $retention->retentionDays()),
+                'SPEC 8.17.4',
+            );
+        }
+
+        /*
+         * 🛑 The salt, as a count rather than a value. A rotation that stopped
+         * leaves days of salts in place, and the symptom — rollups that can all
+         * be re-linked to each other — is invisible from every other angle.
+         * More than two is more than today and yesterday.
+         */
+        $salts = app(DailySalt::class)->count();
+
+        if ($salts > 2) {
+            $this->recordWarn(
+                'Analytics salt rotation',
+                sprintf(
+                    '%d daily salts are stored. Rotation destroys all but today\'s, so more than two '
+                    .'means docup:analytics-retention has not run — and §8.17.3\'s "yesterday\'s salt '
+                    .'cannot re-link today\'s visitors" does not currently hold.',
+                    $salts,
+                ),
+                'SPEC 8.17.3',
+            );
+        } else {
+            $this->recordPass(
+                'Analytics salt rotation',
+                sprintf('%d stored; rotated nightly and DESTROYED, not archived', $salts),
+                'SPEC 8.17.3',
+            );
+        }
+    }
+
     private function checkSearch(): void
     {
         /** @var SearchEngine $engine */

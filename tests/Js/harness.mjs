@@ -92,7 +92,19 @@ export function payload(overrides = {}) {
         navigation: [],
         cross_references: {},
         downloads: [],
-        analytics: { enabled: false, endpoint: null },
+        /*
+         * 🛑 Off, and with §8.17.1's consent hook in its default
+         * `required` mode — the shape `AddonsPayload::analytics()` actually
+         * sends. A fixture that defaulted to `assumed` would make every test
+         * here pass while the product's default recorded nothing, which is the
+         * one disagreement between fixture and production that a test suite
+         * cannot detect from the inside.
+         */
+        analytics: {
+            enabled: false,
+            endpoint: null,
+            consent: { mode: 'required', signal: 'docupAnalyticsConsent' },
+        },
         ...overrides,
     }
 }
@@ -227,6 +239,13 @@ export async function run(options = {}) {
         host: window.document.querySelector('[id], docup-chrome') && window.document.body.firstElementChild,
         shadow: roots[0]?.root ?? null,
         shadowInit: roots[0]?.init ?? null,
+
+        /*
+         * Every closed root, in the order the runtime attached them. §8.17.7's
+         * feedback widget is a second host at the END of `<body>` with a root
+         * of its own, so `shadow` alone can no longer stand for "the chrome".
+         */
+        shadows: roots.map((entry) => entry.root),
         requests,
         beacons,
         messages,
@@ -295,6 +314,24 @@ export function hostOf(context) {
     for (const child of context.document.body.children) {
         if (child.tagName.toLowerCase().startsWith('docup-chrome')) {
             return child
+        }
+    }
+
+    return null
+}
+
+/**
+ * §8.17.7's feedback panel, from inside its own closed root.
+ *
+ * Found by class across every root rather than by index, so a test does not
+ * silently start asserting against the chrome bar if the attach order changes.
+ */
+export function feedbackPanel(context) {
+    for (const root of context.shadows ?? []) {
+        const panel = root.querySelector('.feedback')
+
+        if (panel) {
+            return panel
         }
     }
 

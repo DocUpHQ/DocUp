@@ -1,0 +1,326 @@
+<?php
+
+// SPDX-FileCopyrightText: 2026 The DocUp contributors
+// SPDX-License-Identifier: Apache-2.0
+
+declare(strict_types=1);
+
+namespace App\Analytics;
+
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * 🛑 The read side, and §8.17.5's k-anonymity threshold.
+ *
+ * > §8.17.5: "The system MUST report page traffic and search queries, with
+ * > k-anonymity thresholds on displayed queries (**a query seen by fewer than k
+ * > visitors is never shown**) and query redaction before storage."
+ *
+ * ## 🛑 The threshold is over distinct visitors, not over searches
+ *
+ * `COUNT(DISTINCT visitor_hash) >= k`, never `SUM(searches) >= k`. The
+ * difference is the whole protection and it is not subtle: one person searching
+ * their own name forty times is **one visitor**, and a threshold counting
+ * searches would publish it on the fortieth. The column that makes this
+ * countable is the visitor hash in the rollup key, which is why §8.17.3 puts it
+ * there.
+ *
+ * ## 🛑 The threshold is a floor, not a preference
+ *
+ * {@see self::threshold()} clamps to {@see self::MIN_K}. An operator who sets
+ * `DOCUP_ANALYTICS_K_ANONYMITY=1` gets 5, because a threshold of 1 is not a
+ * threshold — it is the feature turned off while the configuration still says
+ * it is on. §9.4's rule that a committed gate may not be lowered applies to
+ * this number for the same reason it applies to a coverage percentage, and
+ * `docup:doctor` reports the clamp so an operator is not left believing a value
+ * that is not in force.
+ *
+ * There is no cap in the other direction: an operator who wants 50 may have 50.
+ *
+ * ## 🛑 Every method here is filtered in SQL
+ *
+ * Not fetched and filtered in PHP. A `HAVING` clause that is part of the query
+ * cannot be forgotten by a caller, cannot be skipped by a caller in a hurry,
+ * and — the reason that actually matters — means the suppressed rows are never
+ * materialised into a PHP array that an exporter, a debug dump or a log line
+ * could later print. §8.17.5's "never shown" is a property of what leaves this
+ * class, so nothing below it leaves the database.
+ *
+ * ## Tenancy
+ *
+ * Every method takes a project id and filters on it. These tables carry no
+ * `organisation_id` (see the migration's note), so there is no global scope to
+ * rely on and the caller's project is the whole of the authorisation — which is
+ * checked by the dashboard controller through §12's capability model before it
+ * gets here, exactly as it is for every other per-project read.
+ */
+final class AnalyticsReports
+{
+    /**
+     * 🛑 §8.17.5's floor. Not configurable downward.
+     *
+     * 5 is the conventional minimum for a published audience statistic, and the
+     * number matters less than the fact that there is one: the failure mode
+     * being prevented is an operator who, wanting to see why a page gets no
+     * traffic, sets the threshold to 1 and finds a colleague's search for their
+     * own medical condition.
+     */
+    public const int MIN_K = 5;
+
+    /** Rows returned by a list, so a report cannot become an export by accident. */
+    public const int MAX_ROWS = 100;
+
+    /**
+     * Daily traffic for a project: views and unique visitors per UTC day.
+     *
+     * @return list<array{day: string, views: int, visitors: int}>
+     */
+    public function dailyTraffic(string $projectId, CarbonImmutable $from, CarbonImmutable $to): array
+    {
+        /** @var list<object{day: string, views: int|string, visitors: int|string}> $rows */
+        $rows = DB::table('page_views')
+            ->selectRaw('`day`, SUM(`views`) AS `views`, COUNT(DISTINCT `visitor_hash`) AS `visitors`')
+            ->where('project_id', $projectId)
+            ->whereBetween('day', [$from->toDateString(), $to->toDateString()])
+            ->groupBy('day')
+            ->orderBy('day')
+            ->get()
+            ->all();
+
+        return array_map(
+            static fn (object $row): array => [
+                'day' => (string) $row->day,
+                'views' => (int) $row->views,
+                'visitors' => (int) $row->visitors,
+            ],
+            $rows,
+        );
+    }
+
+    /**
+     * The busiest pages in a window.
+     *
+     * 🛑 No k-threshold here, and the asymmetry with queries is deliberate.
+     * §8.17.5 puts the threshold on "displayed **queries**", and the reason is
+     * what each column is: a path is a document the operator published, and a
+     * query is a sentence a reader composed. Suppressing a page with four
+     * readers would hide the operator's own content from them while protecting
+     * nobody, because the path reveals nothing a reader typed.
+     *
+     * The visitor count is still reported per path, because "one visitor read
+     * this forty times" and "forty visitors read this once" are different facts
+     * about a documentation page.
+     *
+     * @return list<array{path: string, views: int, visitors: int}>
+     */
+    public function topPages(string $projectId, CarbonImmutable $from, CarbonImmutable $to): array
+    {
+        /** @var list<object{path: string, views: int|string, visitors: int|string}> $rows */
+        $rows = DB::table('page_views')
+            ->selectRaw('`path`, SUM(`views`) AS `views`, COUNT(DISTINCT `visitor_hash`) AS `visitors`')
+            ->where('project_id', $projectId)
+            ->whereBetween('day', [$from->toDateString(), $to->toDateString()])
+            ->groupBy('path')
+            ->orderByDesc('views')
+            ->limit(self::MAX_ROWS)
+            ->get()
+            ->all();
+
+        return array_map(
+            static fn (object $row): array => [
+                'path' => (string) $row->path,
+                'views' => (int) $row->views,
+                'visitors' => (int) $row->visitors,
+            ],
+            $rows,
+        );
+    }
+
+    /**
+     * 🛑 §8.17.8's "per-domain breakdown dimension, so N domains serving the
+     * same content produce one comprehensible figure".
+     *
+     * The figure is comprehensible because the join is to `domains` and the
+     * grouping is per host: an operator serving one project on four hosts sees
+     * four rows that sum to the project total, rather than one number they
+     * cannot attribute or four separate reports they have to add up themselves.
+     *
+     * @return list<array{host: string, views: int, visitors: int}>
+     */
+    public function byDomain(string $projectId, CarbonImmutable $from, CarbonImmutable $to): array
+    {
+        /** @var list<object{host: string|null, views: int|string, visitors: int|string}> $rows */
+        $rows = DB::table('page_views')
+            ->join('domains', 'domains.id', '=', 'page_views.domain_id')
+            ->selectRaw('`domains`.`host` AS `host`, SUM(`page_views`.`views`) AS `views`, COUNT(DISTINCT `page_views`.`visitor_hash`) AS `visitors`')
+            ->where('page_views.project_id', $projectId)
+            ->whereBetween('page_views.day', [$from->toDateString(), $to->toDateString()])
+            ->groupBy('domains.host')
+            ->orderByDesc('views')
+            ->limit(self::MAX_ROWS)
+            ->get()
+            ->all();
+
+        return array_map(
+            static fn (object $row): array => [
+                'host' => (string) ($row->host ?? ''),
+                'views' => (int) $row->views,
+                'visitors' => (int) $row->visitors,
+            ],
+            $rows,
+        );
+    }
+
+    /**
+     * 🛑 §8.17.5's displayed search queries, k-anonymous.
+     *
+     * The `HAVING` clause is the requirement. Everything below the threshold
+     * stays in the database and is never materialised — see the class note for
+     * why that is stronger than filtering the result.
+     *
+     * 🛑 The visitor count is reported alongside, and the threshold is applied
+     * **across the whole window** rather than per day. A query typed by one
+     * person on each of seven days is seven rows of one visitor; summing the
+     * days first and then thresholding would let seven appearances of one
+     * person clear a threshold of five. So the group is (query) over the
+     * window, and the count is distinct visitors within it.
+     *
+     * @return list<array{query: string, searches: int, visitors: int, zero_result_searches: int}>
+     */
+    public function topQueries(string $projectId, CarbonImmutable $from, CarbonImmutable $to): array
+    {
+        /** @var list<object{query: string, searches: int|string, visitors: int|string, zero: int|string}> $rows */
+        $rows = DB::table('search_queries')
+            ->selectRaw(
+                '`query`, '.
+                'SUM(`searches`) AS `searches`, '.
+                'COUNT(DISTINCT `visitor_hash`) AS `visitors`, '.
+                'SUM(CASE WHEN `results_found` = 0 THEN `searches` ELSE 0 END) AS `zero`',
+            )
+            ->where('project_id', $projectId)
+            ->whereBetween('day', [$from->toDateString(), $to->toDateString()])
+            ->groupBy('query')
+            ->havingRaw('COUNT(DISTINCT `visitor_hash`) >= ?', [$this->threshold()])
+            ->orderByDesc('searches')
+            ->limit(self::MAX_ROWS)
+            ->get()
+            ->all();
+
+        return array_map(
+            static fn (object $row): array => [
+                'query' => (string) $row->query,
+                'searches' => (int) $row->searches,
+                'visitors' => (int) $row->visitors,
+                'zero_result_searches' => (int) $row->zero,
+            ],
+            $rows,
+        );
+    }
+
+    /**
+     * How many distinct queries were suppressed by the threshold.
+     *
+     * 🛑 A count and nothing else — no queries, no visitor counts, no
+     * examples. It exists so the admin UI can say "and 94 queries seen by fewer
+     * than 5 visitors are not shown", which is the honest alternative to a
+     * silently short list. An operator who does not know the list is truncated
+     * will conclude their readers search for nothing, and the next thing they
+     * do is look for a setting to turn the threshold off.
+     */
+    public function suppressedQueryCount(string $projectId, CarbonImmutable $from, CarbonImmutable $to): int
+    {
+        /** @var object{total: int|string}|null $row */
+        $row = DB::query()
+            ->fromSub(
+                DB::table('search_queries')
+                    ->select('query')
+                    ->where('project_id', $projectId)
+                    ->whereBetween('day', [$from->toDateString(), $to->toDateString()])
+                    ->groupBy('query')
+                    ->havingRaw('COUNT(DISTINCT `visitor_hash`) < ?', [$this->threshold()]),
+                'below',
+            )
+            ->selectRaw('COUNT(*) AS `total`')
+            ->first();
+
+        return $row === null ? 0 : (int) $row->total;
+    }
+
+    /**
+     * §8.17.7's "was this page helpful", per page.
+     *
+     * @return list<array{path: string, helpful: int, unhelpful: int}>
+     */
+    public function feedback(string $projectId, CarbonImmutable $from, CarbonImmutable $to): array
+    {
+        /** @var list<object{path: string, helpful: int|string, unhelpful: int|string}> $rows */
+        $rows = DB::table('page_feedback')
+            ->selectRaw(
+                '`path`, '.
+                'SUM(CASE WHEN `helpful` = 1 THEN 1 ELSE 0 END) AS `helpful`, '.
+                'SUM(CASE WHEN `helpful` = 0 THEN 1 ELSE 0 END) AS `unhelpful`',
+            )
+            ->where('project_id', $projectId)
+            ->whereBetween('day', [$from->toDateString(), $to->toDateString()])
+            ->groupBy('path')
+            ->orderByDesc('unhelpful')
+            ->limit(self::MAX_ROWS)
+            ->get()
+            ->all();
+
+        return array_map(
+            static fn (object $row): array => [
+                'path' => (string) $row->path,
+                'helpful' => (int) $row->helpful,
+                'unhelpful' => (int) $row->unhelpful,
+            ],
+            $rows,
+        );
+    }
+
+    /**
+     * §8.17.7's broken links, worst first.
+     *
+     * Ordered by hits because the operator's question is "which broken link is
+     * costing me the most readers", and grouped by (path, referrer) because the
+     * answer has two halves: the page that is missing, and the page that still
+     * points at it.
+     *
+     * @return list<array{path: string, referer: string|null, hits: int}>
+     */
+    public function brokenLinks(string $projectId, CarbonImmutable $from, CarbonImmutable $to): array
+    {
+        /** @var list<object{path: string, referer: string|null, hits: int|string}> $rows */
+        $rows = DB::table('broken_links')
+            ->selectRaw('`path`, `referer`, SUM(`hits`) AS `hits`')
+            ->where('project_id', $projectId)
+            ->whereBetween('day', [$from->toDateString(), $to->toDateString()])
+            ->groupBy('path', 'referer')
+            ->orderByDesc('hits')
+            ->limit(self::MAX_ROWS)
+            ->get()
+            ->all();
+
+        return array_map(
+            static fn (object $row): array => [
+                'path' => (string) $row->path,
+                'referer' => $row->referer === null ? null : (string) $row->referer,
+                'hits' => (int) $row->hits,
+            ],
+            $rows,
+        );
+    }
+
+    /**
+     * The k in force, which is not necessarily the k configured.
+     *
+     * 🛑 Public so the admin UI can state the number it is applying and
+     * `doctor` can report a clamp. A threshold an operator cannot see is one
+     * they will assume is whatever they typed.
+     */
+    public function threshold(): int
+    {
+        return max(self::MIN_K, (int) config('analytics.k_anonymity'));
+    }
+}

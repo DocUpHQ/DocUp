@@ -287,3 +287,29 @@ Schedule::command('docup:search-retention')
     ->timezone('UTC')
     ->withoutOverlapping()
     ->onOneServer();
+
+/*
+| §8.17.3's salt destruction and §8.17.4's rollup purge, in one job.
+|
+| 🛑 Daily at 03:50 UTC — after the audit anchors (01:30), the purge (03:00),
+| the policy linter (03:20), the webhook prune (03:30) and the search sweep
+| (03:40), and staggered off the hour for the reason they all are.
+|
+| 🛑 `->timezone('UTC')` is load-bearing here in a way it is not for the others.
+| §8.17.4 makes the analytics day boundary UTC, and the rotation destroys
+| "every salt before today". A scheduler running in `Europe/London` would fire
+| this at 02:50 UTC through the summer — still the same UTC day, so harmless —
+| but a scheduler in a timezone ahead of UTC would fire it while it was still
+| yesterday in UTC, and "destroy every salt before today" would then destroy
+| the salt the current UTC day is still hashing with. Every visitor counted so
+| far that day would be counted again under a fresh salt.
+|
+| So the timezone is declared, and `AnalyticsRetention` reads `now('UTC')`
+| rather than `now()` as well. Two guards, because the failure is a figure that
+| looks plausible.
+*/
+Schedule::command('docup:analytics-retention')
+    ->dailyAt('03:50')
+    ->timezone('UTC')
+    ->withoutOverlapping()
+    ->onOneServer();

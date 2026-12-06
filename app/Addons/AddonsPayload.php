@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace App\Addons;
 
+use App\Analytics\AnalyticsContract;
+use App\Analytics\AnalyticsGate;
 use App\Artifacts\ChromeInjector;
 use App\Artifacts\InjectionCoverage;
 use App\Branding\ApiOnlyChrome;
@@ -179,7 +181,7 @@ final readonly class AddonsPayload
             'downloads' => $this->flyout->downloads($context, $this->availableFormats($manifestId)),
 
             // §8.15.2's "analytics opt-in".
-            'analytics' => $this->analytics(),
+            'analytics' => $this->analytics($context),
         ];
     }
 
@@ -300,22 +302,66 @@ final readonly class AddonsPayload
     }
 
     /**
-     * §8.15.2's "analytics opt-in", and §8.15.6's beacon.
+     * §8.15.2's "analytics opt-in", §8.15.6's beacon, and §8.17.1's consent hook.
      *
-     * 🛑 **Off, with no setting that can turn it on.** §17 puts the rollup
-     * tables, the consent hook and the salt rotation in Phase 31, whose exit
-     * criteria include "Analytics is **off on a fresh install**". So this phase
-     * ships the client beacon — §17 names it among Phase 28's deliverables —
-     * and the flag that gates it, and deliberately ships **no operator toggle**:
-     * a toggle an operator could set while nothing recorded a page view would
-     * be worse than its absence, which is Phase 26b's finding and the same
-     * reasoning §8.14.16's token carries in its own purpose text.
+     * 🛑 **Three conditions, all of which must hold before the runtime sends
+     * anything**, and they are resolved here rather than in the browser so that
+     * a project with analytics off ships a payload in which the feature does
+     * not appear to exist:
      *
-     * @return array{enabled: bool, endpoint: string|null}
+     * 1. `analytics.enabled` — the installation, SPEC 8.17.1's "off by
+     *    default". The operator is the controller under ePrivacy.
+     * 2. `projects.analytics_enabled` — the project, also off by default,
+     *    carried in the routing snapshot.
+     * 3. The consent signal, in the browser, which is the one the server cannot
+     *    evaluate — see {@see AnalyticsGate} for why consent is
+     *    necessarily enforced where consent lives.
+     *
+     * 🛑 **`endpoint` is null unless the first two hold**, and the runtime
+     * treats a null endpoint as "no analytics" with no further checks. That is
+     * deliberate belt and braces: a future runtime edit that got the consent
+     * logic wrong still cannot send a beacon for a project that has not opted
+     * in, because there is nowhere to send it.
+     *
+     * 🛑 **What the payload does NOT carry**: no visitor identifier, no salt,
+     * no project id, no retention figure and no k-threshold. Everything a
+     * reader's browser receives here is operator configuration that the
+     * operator has chosen to make public by enabling the feature, plus one
+     * relative URL.
+     *
+     * @return array{enabled: bool, endpoint: string|null, consent: array{mode: string, signal: string|null}}
      */
-    private function analytics(): array
+    private function analytics(AddonsContext $context): array
     {
-        return ['enabled' => false, 'endpoint' => null];
+        $enabled = config('analytics.enabled') === true
+            && $context->mount->project->analyticsEnabled;
+
+        /*
+         * 🛑 Reported even when analytics is off, and that is not a leak: it
+         * is this installation's consent posture, which is the same for every
+         * project and is documented in `docs/operator/docs/analytics.md`
+         * anyway. It is here so the runtime's behaviour does not change shape
+         * when a project is switched on — a payload that gained a key would be
+         * a payload an older cached runtime did not know to read.
+         */
+        $mode = config('analytics.consent.mode') === 'assumed' ? 'assumed' : 'required';
+        $signal = (string) config('analytics.consent.signal');
+
+        return [
+            'enabled' => $enabled,
+            'endpoint' => $enabled ? AnalyticsContract::PATH : null,
+            'consent' => [
+                'mode' => $mode,
+
+                /*
+                 * Null in `assumed` mode rather than a name the runtime would
+                 * read and ignore. A signal name present beside a mode that
+                 * does not consult it is the kind of payload that makes
+                 * somebody add the check back in the wrong place.
+                 */
+                'signal' => $mode === 'required' && $signal !== '' ? $signal : null,
+            ],
+        ];
     }
 
     /** The absolute canonical URL for the page being read, or null. */
