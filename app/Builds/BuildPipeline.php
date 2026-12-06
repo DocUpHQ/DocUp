@@ -475,13 +475,17 @@ final class BuildPipeline
 
             /*
              * 🛑 §8.5.25's component variables, read once and never during
-             * `fetch`. A fork build gets nothing at all — "withheld entirely
-             * from fork and pull-request builds regardless of the `public`
-             * flag".
+             * `fetch`. A fork **or pull-request** build gets nothing at all
+             * — "withheld entirely from fork and pull-request builds
+             * regardless of the `public` flag" (§8.5.10, §8.20.2).
+             *
+             * This read `from_fork` alone, so a pull request from a branch
+             * of the repository itself — the common case — received every
+             * component variable including the secret ones.
              */
             $variables = ComponentEnvironment::forComponent(
                 $component,
-                $build->buildRequest?->from_fork === true,
+                $build->buildRequest?->untrustedSource() === true,
             );
 
             $fragment = $this->fragmentFor($plan, $toolchain, $variables);
@@ -1201,6 +1205,13 @@ final class BuildPipeline
     ): RunOutcome {
         $buildId = bin2hex($build->id);
 
+        /*
+         * 🛑 §8.5.10's egress downgrade, read per stage from the one
+         * predicate rather than from `from_fork` here and something else
+         * elsewhere. {@see BuildRequest::untrustedSource()}
+         */
+        $untrusted = $build->buildRequest?->untrustedSource() === true;
+
         $spec = new RunSpecification(
             buildId: $buildId,
             stage: Stage::Fetch,
@@ -1244,7 +1255,7 @@ final class BuildPipeline
              * through the same CONNECT tunnel — verified on all five
              * providers in ADR 0011, with the filter honoured.
              */
-            egress: $this->policy->egressFor(Stage::Fetch),
+            egress: $this->policy->egressFor(Stage::Fetch, $untrusted),
             acceptsStdin: true,
 
             /*
@@ -1662,6 +1673,13 @@ final class BuildPipeline
     ): RunOutcome {
         $buildId = bin2hex($build->id);
 
+        /*
+         * 🛑 §8.5.10's egress downgrade, read per stage from the one
+         * predicate rather than from `from_fork` here and something else
+         * elsewhere. {@see BuildRequest::untrustedSource()}
+         */
+        $untrusted = $build->buildRequest?->untrustedSource() === true;
+
         $spec = new RunSpecification(
             buildId: $buildId,
             stage: Stage::Environment,
@@ -1674,7 +1692,7 @@ final class BuildPipeline
             volume: BuildConfig::string('volume_prefix', 'docup-build-').$buildId,
             workdir: $toolchain->sourceDir,
             timeoutSeconds: Stage::Environment->timeoutSeconds(),
-            egress: $this->policy->egressFor(Stage::Environment),
+            egress: $this->policy->egressFor(Stage::Environment, $untrusted),
             script: $script,
             shell: $toolchain->semantics->shell(),
         );
@@ -1820,6 +1838,13 @@ final class BuildPipeline
     ): RunOutcome {
         $buildId = bin2hex($build->id);
 
+        /*
+         * 🛑 §8.5.10's egress downgrade, read per stage from the one
+         * predicate rather than from `from_fork` here and something else
+         * elsewhere. {@see BuildRequest::untrustedSource()}
+         */
+        $untrusted = $build->buildRequest?->untrustedSource() === true;
+
         $spec = new RunSpecification(
             buildId: $buildId,
             stage: Stage::Build,
@@ -1852,7 +1877,7 @@ final class BuildPipeline
              * now it exists, the generator gets the mode the operator
              * declared, and `none` remains a supported — stricter — choice.
              */
-            egress: $this->policy->egressFor(Stage::Build),
+            egress: $this->policy->egressFor(Stage::Build, $untrusted),
             exportPath: BuildEnvironment::OUTPUT_PATH,
             releaseWorkspace: true,
             script: $toolchain->buildScript(),
@@ -2114,8 +2139,16 @@ final class BuildPipeline
          * of the opt-in being survivable. Two controls rather than one,
          * because the refusal and the withholding fail differently and
          * neither should be the only thing standing there.
+         *
+         * 🛑 **And pull-request builds, which this missed.** The test was
+         * `from_fork`, so a pull request opened from a branch of the
+         * repository itself passed it and was handed the credential — the
+         * majority of pull requests, in a check whose own comment quoted
+         * the requirement that covers them. {@see BuildRequest::untrustedSource()}
+         * is now the one definition of what §8.5.10 means by "fork and
+         * pull-request".
          */
-        if ($build->buildRequest?->from_fork === true) {
+        if ($build->buildRequest?->untrustedSource() === true) {
             return null;
         }
 
