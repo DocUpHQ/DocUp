@@ -47,6 +47,27 @@ reports green.
 The Python script is kept for inspecting a fixture by hand outside the suite. It is not the
 gate. If the two disagree, `corpus.json` and the PHP builders are right.
 
+### The `composition` category was appended after Phase 31
+
+§9.4 names composition among the security-critical phases, and Phase 13 shipped
+without a corpus case - which is part of why §8.7.7's read-time half could be
+missing for nineteen phases without anything going red. `composition-001` to
+`-007` are that debt paid: they are written against the **serving** path, because
+the write-time refusals already had tests and it was the read that was never
+enforced. One case per reader-facing surface that resolves a path and authorises
+a reader - the document proxy, the offline download, the analytics beacon, the
+addons payload and §8.12.13's Tier B subrequest endpoint - because the ceiling
+was omitted on all five and each omission is observable on its own.
+
+The phase column says `13, 14, 21, 31` and names no phase of its own. The
+ceiling is Phase 13's requirement; Phase 14 gave a version more than one mount,
+which is what makes a per-mount ceiling mean anything, and deferred the
+per-request re-check to Phase 21 in its handover; Phase 21 wrote that re-check
+against a reader that had already stopped carrying the field; Phase 31 added the
+beacon, which had to honour it too and did not. The cases were written when the
+defect was found while reviewing Phase 31. A defect fix does not take a phase
+number.
+
 ## Categories and what they defend
 
 | Category | Defends | Phase that must not regress |
@@ -64,6 +85,7 @@ gate. If the two disagree, `corpus.json` and the PHP builders are right.
 | `provider` | §8.12.4 the installation-scope narrowing, §8.12.18 framework-enforced protocol validation, §8.12.19 the binding lifecycle, §8.12.23 the disclosure boundary | 23, 26b |
 | `branding` | §8.14.2 the token grammar, §8.14.3 structured chrome content, §8.14.8 no tenant code below installation, §8.14.11 the asset pipeline, §8.14.13 email slots, §8.14.16 frame-ancestors | 27 |
 | `preview` | §8.20.1 containment by construction and the `no-store`/`noindex` guarantee, §8.20.2 and §8.5.10 credential and egress withholding for fork **and pull-request** builds, §8.7.7 the component ceiling surviving a clone | 32 |
+| `composition` | §8.7.7 the component ceiling re-evaluated after mount matching, §8.7.19 the primary mount's claim on offline formats, §8.15.2 derived surfaces authorised identically to the HTML, §8.12.13 the Tier B subrequest that gates the files | 13, 14, 21, 31 |
 
 ### Phase 05 restated the `git_url` expectations
 

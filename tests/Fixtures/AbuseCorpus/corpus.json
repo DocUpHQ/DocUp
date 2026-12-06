@@ -2777,6 +2777,62 @@
             "input": "open a pull request, let the preview build and publish, then read the `docup/preview` status check",
             "expect": "`success`, with the preview URL; a failed build reads `failure`, and a superseded one is left alone",
             "note": "🛑 SHIPPED DEFECT, round nine. The announcement happened at delivery only - the moment the webhook arrived, when the build had merely been enqueued - so `pending` was the honest state then and nothing ever said otherwise. The check sat at `pending` until the contributor pushed again: on a repository where it is required, a pull request that can never merge; where it is not, a reviewer shown 'working' beside documentation ready an hour ago. A signal that only ever says pending is worse than no signal, because it looks like information. Invisible to the suite because every test called the announcer directly, so all of them passed with nothing calling it on completion - the same shape as preview-022's unreachable mount and wantsBuild()'s missing caller, three times in one phase. The fix also has to refuse to announce for `superseded` and `skipped`, or a late-settling older build writes `pending` over a newer build's `success` and the check goes backwards."
+        },
+        {
+            "id": "composition-001",
+            "category": "composition",
+            "defends": "8.7.7",
+            "input": "a published manifest whose mount at `internal` carries min_access=restricted, on a project and version both flipped to public AFTER publication, fetched anonymously",
+            "expect": "401",
+            "note": "🛑 The declassification primitive §8.7.7 names in its own words. Mount validation and the publish-time re-check both passed, lawfully, while the version was restricted; the visibility then moved and the published manifest is immutable, so there was nothing left to re-validate. Only the per-request re-evaluation stands here, and it was dead code: ManifestReader dropped min_access, so AccessLevel::tryFrom() was always null and the gate call was never made. 401 rather than 404 because §8.12.23(b) permits a challenge where the project's and version's existence are already public, which they are: the sitemap and /_/composition both say so."
+        },
+        {
+            "id": "composition-002",
+            "category": "composition",
+            "defends": "8.7.7",
+            "input": "the same manifest and path, presented with a valid reader session whose identity maps to a role assignment on the organisation",
+            "expect": "404",
+            "note": "🛑 The case that proves the CEILING refused and not anonymity. A reader established at `members` fails permittedBy() against `restricted`, so the fifth conjunct of §12.3 is the one that answers, reported as deny:component_min_access. 404 and never 403, per §8.2.2: a 403 confirms the resource exists, and the project's own deny_status is not permitted to override that for a reader who has not satisfied a rule naming it."
+        },
+        {
+            "id": "composition-003",
+            "category": "composition",
+            "defends": "8.7.7",
+            "input": "a manifest mount row with no `min_access` key at all, as a truncated restore or a hand-edited document leaves it, on a public project",
+            "expect": "404",
+            "note": "🛑 Absent is the STRICTEST level, never 'no ceiling' - the opposite default from `is_primary` beside it in the same reader. A missing flag must not promote an arbitrary mount to the one that emits downloads; a missing ceiling must not declassify a component. So the component stops serving, which is a 404 an operator can act on, rather than serving to everybody, which is a disclosure nobody observes. A value outside §12.3's lattice ('Members', 'private', a truncated 'restric') is treated the same way."
+        },
+        {
+            "id": "composition-004",
+            "category": "composition",
+            "defends": "8.7.19",
+            "input": "GET /_/downloads/en/v1/pdf on a version whose PRIMARY mount carries min_access=restricted, after the project was flipped to public",
+            "expect": "404",
+            "note": "🛑 The surface where the same primitive costs the most: an offline format is the whole version in one file, so a declassified primary component hands over in one request everything the document path refuses page by page. §8.7.19 gives downloads to the primary mount alone, which is what makes the mount - and therefore the ceiling - unambiguous here. The endpoint authorised before it looked the primary mount up, so the ceiling was never an input."
+        },
+        {
+            "id": "composition-005",
+            "category": "composition",
+            "defends": "8.15.2",
+            "input": "POST /_/analytics with event=view for a path inside a min_access=restricted component, with a valid session that may not read it",
+            "expect": "no_analytics_header",
+            "note": "🛑 §8.15.2 requires the beacon to be 'authorised identically to the HTML', and it passed four of §12.3's five inputs, omitting the one that exists only after mount matching. A reader refused the page could post a view of it and read X-DocUp-Analytics: recorded back: an oracle, and a write into the operator's analytics on behalf of somebody who never saw the page. A refusal answers 204 with NO decision header, which is what distinguishes it from permitted-then-not-recorded."
+        },
+        {
+            "id": "composition-006",
+            "category": "composition",
+            "defends": "8.15.2",
+            "input": "GET /_/addons?path=/en/v1/internal/ for a path inside a min_access=restricted component, with a valid session that may not read it",
+            "expect": "404",
+            "note": "🛑 The same omission on the payload that carries the navigation, the flyout and the canonical locations of the page it is asked about. 'Authorised identically to the HTML' is a claim the file makes about itself, so a payload describing a page the document path refuses made the claim false."
+        },
+        {
+            "id": "composition-007",
+            "category": "composition",
+            "defends": "8.12.13",
+            "input": "GET /_/authz?uri=/en/v1/internal/ — nginx's Tier B subrequest for a path inside a min_access=restricted component, with a valid session that may not read it",
+            "expect": "401",
+            "note": "🛑 §8.12.13's Tier B subrequest endpoint, where the omission cost the most: under `auth_request` it is THIS answer that gates the files, so one 204 authorises a 60-asset page of a restricted component and the document proxy's own check is never reached, because nginx asks this endpoint instead of the proxy. The endpoint's class note claimed it 'makes the same decision §12.3 would make for the document' while passing four of the five inputs. §8.12.24 confines it to 204/401, so the refusal is a 401 carrying deny:component_min_access and never a 404."
         }
     ]
 }

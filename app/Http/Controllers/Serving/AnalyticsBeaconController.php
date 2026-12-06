@@ -18,6 +18,7 @@ use App\Http\Middleware\RejectNonCanonicalPath;
 use App\Readers\ReaderResolver;
 use App\Serving\CachePolicy;
 use App\Serving\CanonicalPath;
+use App\Serving\ManifestReader;
 use App\Serving\Resolver;
 use App\Serving\RouteKind;
 use App\Serving\RoutingSnapshotLoader;
@@ -71,6 +72,7 @@ final readonly class AnalyticsBeaconController
     public function __construct(
         private RoutingSnapshotLoader $snapshots,
         private Resolver $resolver,
+        private ManifestReader $manifests,
         private ReaderGate $gate,
         private ReaderResolver $readers,
         private AnalyticsRecorder $recorder,
@@ -174,8 +176,9 @@ final readonly class AnalyticsBeaconController
 
         /*
          * 🛑 §8.15.2's "authorised identically to the HTML", applied here
-         * for the oracle reason in the class note. The same gate, the same four
-         * inputs, the same surface.
+         * for the oracle reason in the class note. The same gate, the same
+         * **five** inputs, the same surface — the fifth being §8.7.7's
+         * ceiling, which this fix added and whose absence is noted on it.
          */
         $decision = $this->gate->authorise(
             mount: $mount,
@@ -183,6 +186,25 @@ final readonly class AnalyticsBeaconController
             language: $route->language,
             path: $route->remainder,
             surface: AccessSurface::Proxy,
+            /*
+             * 🛑 §8.7.7's ceiling, which is the fifth input and the one that
+             * only exists once a mount has matched.
+             *
+             * The comment above says "the same four inputs". It was four, and
+             * that was the defect: a reader refused the **page** of a
+             * `restricted` component could still post a page view for it and
+             * read `X-DocUp-Analytics: recorded` back — an oracle of exactly
+             * the kind the class note is about, and a write into the
+             * operator's analytics on behalf of somebody who never saw the
+             * page. {@see ManifestReader::ceilingForPath()} does the matching,
+             * and answers null where no component owns the path, which leaves
+             * this endpoint's behaviour on a 404 path exactly as Phase 31 left
+             * it.
+             */
+            componentMinAccess: $this->manifests->ceilingForPath(
+                $route->version->publishedManifestId,
+                $route->remainder,
+            ),
             reader: $reader->context,
         );
 

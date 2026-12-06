@@ -1,0 +1,852 @@
+<?php
+
+// SPDX-FileCopyrightText: 2026 The DocUp contributors
+// SPDX-License-Identifier: Apache-2.0
+
+declare(strict_types=1);
+
+namespace Tests\Feature\Serving;
+
+use App\Access\AccessReason;
+use App\Access\ReaderGate;
+use App\Addons\AddonsContract;
+use App\Analytics\AnalyticsContract;
+use App\Artifacts\Publisher;
+use App\Auth\AccessLevel;
+use App\Auth\OrganisationContext;
+use App\Auth\Role;
+use App\Composition\Components;
+use App\Composition\Mounts;
+use App\Http\Controllers\Serving\DocumentController;
+use App\Http\Middleware\RejectNonCanonicalPath;
+use App\Models\Build;
+use App\Models\Component;
+use App\Models\Organisation;
+use App\Models\Project;
+use App\Models\ProjectVersion;
+use App\Models\User;
+use App\Readers\Grants\Grant;
+use App\Readers\ReaderCookies;
+use App\Readers\ReaderSessions;
+use App\Serving\ManifestReader;
+use App\Support\Uuid;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Testing\TestResponse;
+use Symfony\Component\HttpFoundation\Response;
+use Tests\Feature\Composition\MountPolicyTest;
+use Tests\Support\ArchiveWriter;
+use Tests\TestCase;
+
+/**
+ * 🛑 §8.7.7's ceiling, **re-evaluated on every request after mount matching**
+ * — on the read side, over the real serving path.
+ *
+ * > "`components.min_access` MUST be a confidentiality **ceiling owned by the
+ * > source**: validated when a mount is created, denormalised into the
+ * > published manifest, and **re-evaluated on every request after mount
+ * > matching**. … Without this, any project admin in the organisation can
+ * > mount any component onto a public project — a declassification primitive
+ * > in a product whose headline feature is per-project authentication."
+ *
+ * ## 🛑 What this file exists for, said plainly
+ *
+ * The clause had three parts and only two of them were built. Phase 13
+ * validated the mount and Phase 03 denormalised the ceiling into
+ * `mounts_json`; `App\Serving\ManifestReader::loadMounts()` then rebuilt each
+ * mount from three keys and **dropped `min_access`**, so
+ * `DocumentController`'s `AccessLevel::tryFrom($row['min_access'] ?? '')` was
+ * always `null` and the `if ($ceiling !== null)` block guarding the second
+ * gate call never ran. The fifth conjunct of §12.3 was not weak; it was
+ * unreachable. {@see MountPolicyTest} passes today
+ * and always did, because it tests the write-time refusal and the snapshot —
+ * never the read.
+ *
+ * ## 🛑 Why the fixture declassifies after publishing
+ *
+ * Phase 13 refuses to *mount* a stricter component than its target can hold,
+ * and `App\Composition\Mounts::assertPublishable()` re-checks that at publish.
+ * So the only way a published manifest can carry a ceiling above its version's
+ * visibility is for the visibility to move **after** publication — which
+ * `ProjectVisibilityController` permits, bumping two epochs and re-validating
+ * no mount, because the published manifest is immutable (§10.4) and there is
+ * nothing there to re-validate. That is exactly the declassification §8.7.7
+ * describes, and the read-time re-evaluation is the only defence left standing
+ * at that point. Every test below starts from a `restricted` project and
+ * version, mounts under that ceiling, publishes, and only then flips both to
+ * `public`.
+ */
+final class ComponentCeilingServingTest extends TestCase
+{
+    use DatabaseTransactions;
+
+    private OrganisationContext $context;
+
+    private Organisation $organisation;
+
+    private Project $project;
+
+    private ProjectVersion $version;
+
+    private Components $components;
+
+    private Mounts $mounts;
+
+    /** @var array<string, Component> */
+    private array $parts = [];
+
+    private string $host;
+
+    /** @var string raw 16 bytes */
+    private string $domainId;
+
+    private string $fixtures;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Storage::fake('artifacts');
+        Cache::flush();
+
+        $this->fixtures = sys_get_temp_dir().'/docup-ceiling-'.getmypid();
+
+        if (! is_dir($this->fixtures)) {
+            mkdir($this->fixtures, 0o755, true);
+        }
+
+        $this->context = app(OrganisationContext::class);
+        $this->context->spanAllOrganisations();
+
+        $slug = 'ceiling-'.bin2hex(random_bytes(3));
+        $this->host = $slug.'.'.$this->docsApex();
+
+        $this->organisation = Organisation::query()->create([
+            'name' => 'Ceiling Co',
+            'slug' => 'ceiling-'.bin2hex(random_bytes(4)),
+        ]);
+
+        $this->context->for($this->organisation->id);
+
+        /*
+         * 🛑 `restricted` to begin with, so the mounts below are legal. See the
+         * class note: a ceiling above the target's visibility can only reach a
+         * published manifest by the visibility moving afterwards.
+         */
+        $this->project = Project::query()->create([
+            'slug' => $slug,
+            'name' => 'Composed',
+            'visibility' => AccessLevel::Restricted->value,
+        ]);
+
+        $this->version = new ProjectVersion;
+        $this->version->forceFill([
+            'organisation_id' => $this->organisation->id,
+            'project_id' => $this->project->id,
+            'slug' => 'v1',
+            'kind' => 'channel',
+            'language' => 'en',
+            'visibility' => AccessLevel::Restricted->value,
+        ])->save();
+
+        $this->project->forceFill(['default_version_id' => $this->version->id])->save();
+
+        $this->components = new Components;
+        $this->mounts = new Mounts;
+
+        $this->giveTheProjectADefaultSubdomain();
+    }
+
+    protected function tearDown(): void
+    {
+        $this->context->forget();
+
+        if (is_dir($this->fixtures)) {
+            foreach ((array) glob($this->fixtures.'/*') as $file) {
+                if (is_string($file)) {
+                    @unlink($file);
+                }
+            }
+
+            @rmdir($this->fixtures);
+        }
+
+        parent::tearDown();
+    }
+
+    // ------------------------------------------------- the manifest's own half
+
+    /**
+     * 🛑 The ceiling reaches the reader at all — the defect itself, asserted
+     * on the one array the serving path reads it from.
+     *
+     * Named first and kept separate from the HTTP tests on purpose: when this
+     * fails, every refusal below fails with it, and a reader of the output
+     * should be told "the manifest no longer carries the ceiling" rather than
+     * "a document 200s".
+     *
+     * 🛑 The key is read without a `??` fallback deliberately. The reader's
+     * declared shape promises it, so Larastan rejects a loader that stops
+     * emitting it and this test throws if one does anyway — two different
+     * failures for the same regression, neither of them silent. A `?? null`
+     * here would have been the third way to write the bug that caused all
+     * this.
+     */
+    public function test_the_manifest_hands_every_mounts_ceiling_to_the_serving_path(): void
+    {
+        $this->composeThenDeclassify();
+
+        $ceilings = [];
+
+        foreach (app(ManifestReader::class)->mounts($this->manifestId()) as $mount) {
+            $ceilings[$mount['mount_path']] = $mount['min_access'];
+        }
+
+        $this->assertSame(
+            [
+                '' => AccessLevel::Public->value,
+                'internal' => AccessLevel::Restricted->value,
+                'staff' => AccessLevel::Members->value,
+            ],
+            $ceilings,
+            '🛑 §8.7.7: a reader that drops min_access makes the fifth conjunct of §12.3 dead code',
+        );
+    }
+
+    /**
+     * 🛑 And {@see ManifestReader::ceilingFor()} is the one place it is read,
+     * answering per mount path.
+     */
+    public function test_the_reader_answers_the_ceiling_for_one_matched_mount(): void
+    {
+        $this->composeThenDeclassify();
+
+        $reader = app(ManifestReader::class);
+        $manifestId = $this->manifestId();
+
+        $this->assertSame(AccessLevel::Public, $reader->ceilingFor($manifestId, ''));
+        $this->assertSame(AccessLevel::Restricted, $reader->ceilingFor($manifestId, 'internal'));
+        $this->assertSame(AccessLevel::Members, $reader->ceilingFor($manifestId, 'staff'));
+    }
+
+    // ------------------------------------------------------- the serving path
+
+    /**
+     * 🛑 The defect, over HTTP: a `restricted` component inside a public
+     * version is not served to an anonymous reader.
+     *
+     * 🛑 **401, not 404, and that is §8.12.23 rather than a weakness.** Its
+     * case (b) permits a challenge where "the resource's **existence is
+     * already public**", and here the project and the version both are — they
+     * are in the sitemap, and `/_/composition` publishes this very mount path.
+     * So the same answer `ReaderAuthorisationTest` asserts for a guarded path
+     * in public content applies to a guarded *component* in public content.
+     * §8.2.2's rule is about 403 against 404; the reader who is refused with a
+     * **credential** gets that 404, in the next test.
+     *
+     * The control in the same breath is not decoration: without it this test
+     * would pass against a build that refused the whole host.
+     */
+    public function test_a_restricted_component_is_not_served_to_an_anonymous_reader(): void
+    {
+        $this->composeThenDeclassify();
+
+        // The control: the public component at the version root still serves.
+        $this->read('/en/v1/')->assertOk();
+
+        $refused = $this->read('/en/v1/internal/');
+
+        $this->assertNotSame(
+            200,
+            $refused->getStatusCode(),
+            '🛑 §8.7.7: a restricted component mounted inside a public version is a declassification',
+        );
+
+        $refused->assertStatus(401);
+        $refused->assertHeader(ReaderGate::DECISION_HEADER, 'challenge:authentication_required');
+        $refused->assertHeader('WWW-Authenticate', 'Bearer realm="docup", scope="docs:read"');
+
+        // 🛑 §8.12.24: everything that is not a plain 404 carries an empty body.
+        $this->assertSame('', $refused->getContent());
+    }
+
+    /**
+     * 🛑 And the refusal **names the ceiling** when the reader holds a
+     * credential — which is the assertion that proves it was §8.7.7 and not
+     * some other conjunct that refused.
+     *
+     * 🛑 404, per §8.2.2 and §8.12.23: a 403 would confirm the resource
+     * exists, and the project's own `deny_status` is not permitted to override
+     * that for anybody who has not satisfied the rule that names it.
+     */
+    public function test_a_restricted_component_refuses_a_member_and_names_the_ceiling(): void
+    {
+        $this->composeThenDeclassify();
+
+        $refused = $this->read('/en/v1/internal/', $this->asMember());
+
+        $refused->assertNotFound();
+        $refused->assertHeader(ReaderGate::DECISION_HEADER, 'deny:component_min_access');
+    }
+
+    /**
+     * 🛑 The mirror, so the fix is not "refuse everything": a `members`
+     * component inside the same version is refused anonymously and **served**
+     * to a member.
+     *
+     * A ceiling that refused the reader it was satisfied by would be
+     * indistinguishable from the fix working, on every test above.
+     */
+    public function test_a_members_component_is_served_to_a_member(): void
+    {
+        $this->composeThenDeclassify();
+
+        $this->assertNotSame(200, $this->read('/en/v1/staff/')->getStatusCode());
+
+        $served = $this->read('/en/v1/staff/', $this->asMember());
+
+        $served->assertOk();
+
+        // 🛑 `by=binding`, not `by=session`: with no policy row the decision
+        // reports the strongest leaf the reader actually holds, and §12.3 puts
+        // a dashboard member's session at the `binding` rung.
+        $served->assertHeader(ReaderGate::DECISION_HEADER, 'allow:allowed;by=binding');
+    }
+
+    // ------------------------------------------------ the surfaces beside it
+
+    /**
+     * 🛑 §8.7.19's offline formats carry the **primary** mount's ceiling.
+     *
+     * A PDF is the whole version in one file, so a `restricted` primary
+     * component on a project that was later declassified would hand over in
+     * one request everything the document path now refuses page by page. This
+     * endpoint authorised with four of §12.3's five inputs and found the
+     * primary mount only afterwards, for §8.7.19's own reason — so the ceiling
+     * was never asked for.
+     */
+    public function test_an_offline_download_applies_the_primary_mounts_ceiling(): void
+    {
+        $this->composeThenDeclassify(root: AccessLevel::Restricted);
+
+        $refused = $this->read('/_/downloads/en/v1/pdf', $this->asMember());
+
+        $refused->assertNotFound();
+        $refused->assertHeader(ReaderGate::DECISION_HEADER, 'deny:component_min_access');
+        $refused->assertHeader(
+            RejectNonCanonicalPath::RESOLVER_HEADER,
+            'access.'.AccessReason::ComponentMinAccess->value,
+        );
+    }
+
+    /**
+     * 🛑 The control for it: with a `public` primary component the same URL
+     * gets past the gate and refuses for the ordinary reason.
+     *
+     * Without this, the test above would pass against a build that refused
+     * every download — and "no downloads at all" is a regression that looks
+     * exactly like a working ceiling.
+     */
+    public function test_an_offline_download_of_a_public_component_reaches_the_format_lookup(): void
+    {
+        $this->composeThenDeclassify();
+
+        $this->read('/_/downloads/en/v1/pdf')
+            ->assertNotFound()
+            ->assertHeader(RejectNonCanonicalPath::RESOLVER_HEADER, 'download.format_not_built');
+    }
+
+    /**
+     * 🛑 §8.15.2's "authorised identically to the HTML", for the analytics
+     * beacon.
+     *
+     * The assertion is on the **presence** of the decision header rather than
+     * its value, and deliberately: a refused beacon answers
+     * {@see AnalyticsBeaconController::answer()} with no header at all, while
+     * anything that got past the gate carries one — whatever the installation's
+     * analytics settings then decide. So this distinguishes "refused" from
+     * "permitted and then not recorded", without depending on whether
+     * analytics is switched on.
+     */
+    public function test_the_analytics_beacon_applies_the_component_ceiling(): void
+    {
+        $this->composeThenDeclassify();
+
+        $member = $this->asMember();
+
+        $refused = $this->beacon('/en/v1/internal/', $member);
+
+        $this->assertNull(
+            $refused->headers->get(AnalyticsContract::DECISION_HEADER),
+            '🛑 a reader refused the page must not be able to record a view of it',
+        );
+
+        // The control: the same reader, the same beacon, a path whose component
+        // they may read.
+        $this->assertNotNull(
+            $this->beacon('/en/v1/', $member)->headers->get(AnalyticsContract::DECISION_HEADER),
+        );
+    }
+
+    /**
+     * 🛑 And for the addons payload, which carries the nav, the flyout and the
+     * canonical locations of the page it is asked about.
+     */
+    public function test_the_addons_payload_applies_the_component_ceiling(): void
+    {
+        $this->composeThenDeclassify();
+
+        $member = $this->asMember();
+
+        $refused = $this->read(
+            AddonsContract::PATH.'?path='.urlencode('/en/v1/internal/'),
+            $member,
+        );
+
+        $refused->assertNotFound();
+        $refused->assertHeader(DocumentController::NOTICE_HEADER, 'addons.denied');
+
+        // The control, for the reason the downloads control gives.
+        $this->read(AddonsContract::PATH.'?path='.urlencode('/en/v1/'), $member)->assertOk();
+    }
+
+    /**
+     * 🛑 §8.12.13's **Tier B** subrequest endpoint, which is the surface
+     * where omitting the ceiling cost the most.
+     *
+     * `/_/authz` is what nginx's `auth_request` asks, and under Tier B it is
+     * *this* answer that gates the **files** — "one PHP call authorises a
+     * 60-asset page". Its own class note claims it "makes the same decision
+     * §12.3 would make for the document"; it passed four of the five inputs,
+     * so for a `restricted` component inside a declassified public version it
+     * answered **204** and nginx served the bytes. The document proxy's check
+     * was never reached, because nginx asks this endpoint instead of the proxy.
+     *
+     * 🛑 The member case is the discriminating one. Anonymous is refused here
+     * either way once the ceiling is consulted, but a 401 to an anonymous
+     * reader is also what §8.12.23(b) produces for a dozen other reasons —
+     * whereas `deny:component_min_access` to a reader holding a credential can
+     * only have come from §8.7.7.
+     *
+     * 🛑 Both answers are asserted to be the subrequest vocabulary (204/401)
+     * and nothing else, per §8.12.24: a 404 leaking out of here would be
+     * nginx's `error_page` never firing.
+     */
+    public function test_the_tier_b_subrequest_endpoint_applies_the_component_ceiling(): void
+    {
+        $this->composeThenDeclassify();
+
+        $member = $this->asMember();
+
+        $refused = $this->read('/_/authz?uri='.urlencode('/en/v1/internal/'), $member);
+
+        $this->assertSame(
+            401,
+            $refused->getStatusCode(),
+            '🛑 §8.12.13 Tier B: a 204 here is nginx serving the files of a restricted component',
+        );
+        $refused->assertHeader(ReaderGate::DECISION_HEADER, 'deny:component_min_access');
+
+        // Anonymous is refused too, and the status stays inside the 2xx/401
+        // vocabulary — §8.12.24 forbids this endpoint speaking any other.
+        $this->assertSame(401, $this->read('/_/authz?uri='.urlencode('/en/v1/internal/'))->getStatusCode());
+
+        /*
+         * The control, and it is load-bearing twice over: it proves the
+         * endpoint still authorises the public component, and it proves the
+         * 401s above are about the ceiling rather than about this test's
+         * fixture failing to resolve a path at all — which would also produce
+         * a 401, from the `RouteKind::Resolved` guard.
+         */
+        $this->assertSame(204, $this->read('/_/authz?uri='.urlencode('/en/v1/'), $member)->getStatusCode());
+        $this->assertSame(204, $this->read('/_/authz?uri='.urlencode('/en/v1/'))->getStatusCode());
+    }
+
+    // --------------------------------------------------------- failing closed
+
+    /**
+     * 🛑 An absent ceiling is the **strictest** one, never "no ceiling".
+     *
+     * The opposite default from `is_primary` beside it in the same reader, and
+     * the asymmetry is deliberate: a missing `is_primary` must not promote an
+     * arbitrary mount to the one that emits downloads, and a missing
+     * `min_access` must not declassify a component. A truncated restore
+     * therefore stops serving rather than serving unprotected — a 404 an
+     * operator can act on.
+     */
+    public function test_a_mount_whose_ceiling_is_missing_from_the_manifest_fails_closed(): void
+    {
+        $this->composeThenDeclassify();
+
+        // 🛑 The PUBLIC mount, so a pass cannot come from the content being
+        // restricted anyway: what is under test is the default, not the value.
+        $this->forgetCeilingOf('');
+
+        /*
+         * 🛑 The named refusal, not merely "not 200", and the distinction
+         * is the whole value of this test.
+         *
+         * `assertNotSame(200, ...)` passed on a 500 as readily as on a 404 —
+         * so the day a missing `min_access` reached
+         * `AccessLevel::tryFrom(null)` and raised a `TypeError`, this test
+         * would have gone on passing while reporting that the ceiling failed
+         * closed. It does not: {@see ManifestReader::loadMounts()} normalises
+         * an absent or unrecognised value to `restricted` before anything
+         * reads it. Asserting the decision header is what holds it to that
+         * rather than to any non-200, and it is the outcome
+         * `composition-003` names.
+         *
+         * Both readers, because the ceiling is `restricted` and that is
+         * above `members`: a member holding a credential is refused by the
+         * ceiling and not by the absence of one, which is the direction a
+         * loose assertion cannot distinguish.
+         */
+        $refusedToMember = $this->read('/en/v1/', $this->asMember());
+
+        $refusedToMember->assertNotFound();
+        // 🛑 BY the ceiling, not by crashing: `assertHeader()` takes no
+        // message, so the reason is here rather than in a third argument
+        // Laravel would ignore.
+        $refusedToMember->assertHeader(ReaderGate::DECISION_HEADER, 'deny:component_min_access');
+
+        /*
+         * And anonymously it is a 401 challenge rather than a 404, because
+         * the gate offers the credential before it judges the ceiling it
+         * cannot yet evaluate — the same pair as
+         * {@see self::test_a_restricted_component_is_not_served_to_an_anonymous_reader()}
+         * one screen up. Asserted rather than left loose for the same reason
+         * as above: 401 and 500 are both "not 200".
+         */
+        $refusedAnonymously = $this->read('/en/v1/');
+
+        $refusedAnonymously->assertStatus(401);
+        $refusedAnonymously->assertHeader(
+            ReaderGate::DECISION_HEADER,
+            'challenge:authentication_required',
+        );
+    }
+
+    /**
+     * 🛑 A composition cached before the ceiling was restored is never read
+     * again.
+     *
+     * {@see ManifestReader} caches `mounts_json` with `rememberForever` against
+     * an immutable manifest id, so an entry written by the build that dropped
+     * `min_access` would otherwise be read by the build that needs it — for
+     * ever. Combined with failing closed, that would 404 every composed
+     * document on upgrade. The shape version in the key is what makes the old
+     * entries unaddressable.
+     *
+     * The assertion is on the **public** mount, because that is the direction
+     * that hurts: a stale three-key entry makes a public document fail closed.
+     */
+    public function test_a_composition_cached_before_the_ceiling_was_restored_is_not_read(): void
+    {
+        $this->composeThenDeclassify();
+
+        $stale = [];
+
+        foreach (app(ManifestReader::class)->mounts($this->manifestId()) as $mount) {
+            // Exactly the shape the defective reader produced: the three keys
+            // it kept, rebuilt rather than pruned so that a key added later
+            // cannot survive here and make this test stop testing the old entry.
+            $stale[] = [
+                'mount_path' => $mount['mount_path'],
+                'build_id' => $mount['build_id'],
+                'is_primary' => $mount['is_primary'],
+            ];
+        }
+
+        Cache::forever(
+            'manifest:composition:'.bin2hex($this->manifestId()),
+            ['mounts' => $stale, 'shadow_redirects' => []],
+        );
+
+        $this->read('/en/v1/')->assertOk();
+        $this->assertNotSame(200, $this->read('/en/v1/internal/')->getStatusCode());
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    /**
+     * A component at the root, a `restricted` one at `internal` and a
+     * `members` one at `staff` — published, and only then declassified.
+     *
+     * `$root` is the root component's own ceiling. It is `public` for every
+     * test about a document path, so that the version root is a live control;
+     * the downloads test raises it, because §8.7.19 gives offline formats to
+     * the **primary** mount and the primary mount is the root one.
+     */
+    private function composeThenDeclassify(AccessLevel $root = AccessLevel::Public): void
+    {
+        $this->parts['handbook'] = $this->makeComponent('handbook', $root);
+        $this->parts['internal'] = $this->makeComponent('internal', AccessLevel::Restricted);
+        $this->parts['staff'] = $this->makeComponent('staff', AccessLevel::Members);
+
+        $this->mounts->attach($this->version, $this->parts['handbook'], '', isPrimary: true);
+        $this->mounts->attach($this->version, $this->parts['internal'], 'internal', isPrimary: false);
+        $this->mounts->attach($this->version, $this->parts['staff'], 'staff', isPrimary: false);
+
+        foreach ($this->parts as $component) {
+            $this->buildFor($component);
+        }
+
+        app(Publisher::class)->publishExistingBuild(
+            $this->version,
+            $this->latestBuildOf($this->parts['handbook']),
+        );
+
+        /*
+         * 🛑 The declassification itself. `ProjectVisibilityController` does
+         * this with two epoch bumps and no mount re-validation, because the
+         * published manifest is immutable and there is nothing in it to
+         * re-validate — which is why §8.7.7 asks for the ceiling to be
+         * re-evaluated per request rather than per publish.
+         */
+        $this->project->forceFill(['visibility' => AccessLevel::Public->value])->save();
+        $this->version->forceFill(['visibility' => AccessLevel::Public->value])->save();
+
+        Cache::flush();
+    }
+
+    private function makeComponent(string $key, AccessLevel $minAccess): Component
+    {
+        return $this->components->register(
+            organisationId: $this->organisation->id,
+            key: $key.'-'.bin2hex(random_bytes(3)),
+            name: ucfirst($key),
+            minAccess: $minAccess,
+        );
+    }
+
+    /**
+     * A real ingested build for one component, on a throwaway version of its
+     * own.
+     *
+     * 🛑 The staging version is `restricted` whatever the component's ceiling
+     * is, because the strictest target holds every component: a public staging
+     * version would refuse the `restricted` one at mount time and the fixture
+     * would be testing nothing.
+     */
+    private function buildFor(Component $component): Build
+    {
+        $project = Project::query()->create([
+            'slug' => 'staging-'.bin2hex(random_bytes(4)),
+            'name' => 'Staging',
+            'visibility' => AccessLevel::Restricted->value,
+        ]);
+
+        $staging = new ProjectVersion;
+        $staging->forceFill([
+            'organisation_id' => $this->organisation->id,
+            'project_id' => $project->id,
+            'slug' => 'latest',
+            'kind' => 'channel',
+            'language' => 'en',
+            'visibility' => AccessLevel::Restricted->value,
+        ])->save();
+
+        $project->forceFill(['default_version_id' => $staging->id])->save();
+
+        $this->mounts->attach($staging, $component, '', isPrimary: true);
+
+        $writer = new ArchiveWriter;
+        $writer->add(
+            'html/index.html',
+            "<!doctype html><html><head></head><body>{$component->key}</body></html>\n",
+        );
+
+        $outcome = app(Publisher::class)->publishUpload(
+            $staging,
+            $writer->toTarGz($this->fixtures.'/t-'.bin2hex(random_bytes(4)).'.tar.gz'),
+        );
+
+        $build = $outcome->build;
+        $this->assertInstanceOf(Build::class, $build);
+
+        return $build;
+    }
+
+    private function latestBuildOf(Component $component): Build
+    {
+        /** @var Build */
+        return Build::query()
+            ->where('component_id', $component->id)
+            ->whereIn('state', ['published', 'success_unpublished'])
+            ->orderByDesc('finished_at')
+            ->orderByDesc('id')
+            ->firstOrFail();
+    }
+
+    /** @return string raw 16 bytes */
+    private function manifestId(): string
+    {
+        $id = $this->version->refresh()->getRawOriginal('published_manifest_id');
+
+        $this->assertIsString($id, 'the fixture did not publish');
+
+        return $id;
+    }
+
+    /**
+     * Drop `min_access` from one mount of the published manifest, as a
+     * truncated restore or a pre-§8.7.7 writer would leave it.
+     */
+    private function forgetCeilingOf(string $mountPath): void
+    {
+        $manifestId = $this->manifestId();
+
+        /** @var object{mounts_json: string} $row */
+        $row = DB::table('project_version_manifests')->where('id', $manifestId)->first();
+
+        /** @var array<string, mixed> $decoded */
+        $decoded = json_decode($row->mounts_json, true, 16, JSON_THROW_ON_ERROR);
+
+        /** @var list<array<string, mixed>> $mounts */
+        $mounts = $decoded['mounts'];
+
+        foreach ($mounts as $index => $mount) {
+            if ($mount['mount_path'] === $mountPath) {
+                unset($mounts[$index]['min_access']);
+            }
+        }
+
+        $decoded['mounts'] = $mounts;
+
+        DB::table('project_version_manifests')
+            ->where('id', $manifestId)
+            ->update(['mounts_json' => json_encode($decoded, JSON_THROW_ON_ERROR)]);
+
+        Cache::flush();
+    }
+
+    /**
+     * A reader session on this project and this origin, as §8.12.10's handoff
+     * leaves one.
+     *
+     * 🛑 A **session**, not a `ReaderContext` constructed in the test: the
+     * session is what supplies §12.3's `members` floor, and the role
+     * assignment is what makes it `members` rather than `authenticated`
+     * ({@see ReaderSessions::contextFor()}).
+     *
+     * @return array<string, string> cookies
+     */
+    private function asMember(): array
+    {
+        $project = Project::query()->findOrFail($this->project->id);
+        $user = User::query()->create([
+            'name' => 'Member',
+            'email' => 'm-'.bin2hex(random_bytes(5)).'@example.com',
+            'password' => 'x',
+        ]);
+
+        DB::table('role_assignments')->insert([
+            'id' => Uuid::v7(),
+            'organisation_id' => $this->organisation->id,
+            'subject_type' => 'user',
+            'subject_id' => $user->id,
+            'scope_type' => 'organisation',
+            'scope_id' => $this->organisation->id,
+            'role' => Role::OrgMember->value,
+            'source' => 'manual',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $established = app(ReaderSessions::class)->establish(
+            project: $project,
+            domainId: $this->domainId,
+            subject: $user,
+            combinedEpoch: Grant::combinedEpoch(
+                (int) $project->authz_epoch,
+                (int) $project->identity_epoch,
+            ),
+        );
+
+        return [ReaderCookies::SESSION => (string) $established['handle']];
+    }
+
+    /**
+     * One real §8.17 beacon, as the chrome runtime posts it.
+     *
+     * @param  array<string, string>  $cookies
+     * @return TestResponse<Response>
+     */
+    private function beacon(string $path, array $cookies = []): TestResponse
+    {
+        $request = Request::create(
+            'https://'.$this->host.AnalyticsContract::PATH,
+            'POST',
+            [
+                AnalyticsContract::EVENT => AnalyticsContract::EVENT_VIEW,
+                AnalyticsContract::PATH_PARAMETER => $path,
+            ],
+            $cookies,
+            [],
+            ['REMOTE_ADDR' => '127.0.0.1'],
+        );
+
+        /** @var TestResponse<Response> */
+        return TestResponse::fromBaseResponse($this->app->handle($request));
+    }
+
+    /**
+     * One real documentation request through the whole kernel.
+     *
+     * @param  array<string, string>  $cookies
+     * @return TestResponse<Response>
+     */
+    private function read(string $path, array $cookies = []): TestResponse
+    {
+        $request = Request::create(
+            'https://'.$this->host.$path,
+            'GET',
+            [],
+            $cookies,
+            [],
+            ['REMOTE_ADDR' => '127.0.0.1'],
+        );
+
+        /** @var TestResponse<Response> */
+        return TestResponse::fromBaseResponse($this->app->handle($request));
+    }
+
+    private function docsApex(): string
+    {
+        $apex = config('docup.origins.docs');
+
+        return is_string($apex) && $apex !== '' ? $apex : 'docup-docs.test';
+    }
+
+    private function giveTheProjectADefaultSubdomain(): void
+    {
+        $this->domainId = Uuid::v7();
+
+        DB::table('domains')->insert([
+            'id' => $this->domainId,
+            'organisation_id' => $this->organisation->id,
+            'host' => $this->host,
+            'kind' => 'default_subdomain',
+            'state' => 'active',
+            'verified_at' => now(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        DB::table('domain_mounts')->insert([
+            'id' => Uuid::v7(),
+            'organisation_id' => $this->organisation->id,
+            'domain_id' => $this->domainId,
+            'project_id' => $this->project->id,
+            'path_prefix' => '',
+            'mode' => 'canonical',
+            'mount_exposure' => 'inherit',
+            'position' => 0,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+    }
+}

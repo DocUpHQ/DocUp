@@ -13,7 +13,6 @@ use App\Access\ReaderGate;
 use App\Analytics\AnalyticsRecorder;
 use App\Analytics\AnalyticsTarget;
 use App\Artifacts\ContentTypes;
-use App\Auth\AccessLevel;
 use App\Auth\Providers\DegradedResponse;
 use App\Http\Middleware\RejectNonCanonicalPath;
 use App\Readers\ReaderResolver;
@@ -28,7 +27,6 @@ use App\Serving\DocumentationPolicy;
 use App\Serving\FileKind;
 use App\Serving\Hreflang;
 use App\Serving\ManifestReader;
-use App\Serving\MountMatch;
 use App\Serving\Negotiation;
 use App\Serving\NotFoundChain;
 use App\Serving\RejectionReason;
@@ -215,12 +213,50 @@ final class DocumentController
             return DegradedResponse::for((string) $reader->degradedBinding);
         }
 
+        /*
+         * 🛑 §8.7.7's component ceiling is §12.3's fifth conjunct, and it is
+         * supplied **here**, to the one gate call, rather than to a second
+         * call further down.
+         *
+         * The requirement is that the ceiling is "re-evaluated on every request
+         * **after mount matching**", and that is satisfied by
+         * {@see ManifestReader::ceilingForPath()} doing the matching itself —
+         * through the one {@see Resolver} (§4.3/7), against the same
+         * `$route->remainder` the match below uses, so the two cannot disagree
+         * about which component owns the path. "After mount matching" is a
+         * statement about what the value depends on, not about where in this
+         * method the call goes.
+         *
+         * 🛑 **And there must be exactly one call, which is the other half of
+         * why it is here.** This file used to ask the gate twice: once for the
+         * four version-level inputs and again, behind `if ($ceiling !== null)`,
+         * for the ceiling. The guard never entered — `ManifestReader` had
+         * stopped carrying `min_access`, so `tryFrom($row['min_access'] ?? '')`
+         * was always null — and §12.3's fifth conjunct was dead from Phase 13
+         * to Phase 31: a `restricted` component inside a version that was
+         * later declassified to public was served to anonymous readers.
+         * Restoring the field made the second call live, and two live calls
+         * record **two** decisions for one reader request, which §20.3 forbids
+         * ("aggregated allows — one row per session, version and hour", and a
+         * trail that counts one page view twice is a trail nobody can reason
+         * about). One call with five inputs is both requirements at once.
+         *
+         * The cost is that a refused request now reads the composition entry
+         * before it is refused. That is one keyed cache read of an immutable
+         * document, it emits nothing, and §8.9.6's "reject before any cache
+         * lookup" is about byte-canonical paths in
+         * {@see RejectNonCanonicalPath}, which has already run.
+         */
         $decision = $this->gate->authorise(
             mount: $mount,
             version: $version,
             language: $route->language,
             path: $route->remainder,
             surface: AccessSurface::Proxy,
+            componentMinAccess: $this->manifests->ceilingForPath(
+                $version->publishedManifestId,
+                $route->remainder,
+            ),
             reader: $reader->context,
         );
 
@@ -292,38 +328,16 @@ final class DocumentController
         }
 
         /*
-         * 🛑 §8.7.7's ceiling, "**re-evaluated on every request after mount
-         * matching**" — which is this call and could not have been the one
-         * above, because until the mount matched there was no component to ask
-         * about.
-         *
-         * The requirement's reason: without it "any project admin in the
-         * organisation can mount any component onto a public project — a
-         * declassification primitive in a product whose headline feature is
-         * per-project authentication". The snapshot in the manifest is what is
-         * consulted rather than the component's current value, so loosening a
-         * ceiling cannot retroactively expose what was mounted under the old
-         * one; §8.7.7 makes that loosening "a separate audited action that
-         * re-validates every existing mount".
+         * §8.7.7's ceiling was asked about at the gate call above, which is
+         * the only one — see the note there for why it is one call and not
+         * two, and why "after mount matching" is satisfied by
+         * {@see ManifestReader::ceilingForPath()} matching the mount itself.
+         * The snapshot in the manifest is what it consults, rather than the
+         * component's current value, so loosening a ceiling cannot
+         * retroactively expose what was mounted under the old one; §8.7.7
+         * makes that loosening "a separate audited action that re-validates
+         * every existing mount".
          */
-        $ceiling = self::componentCeiling($mounts, $match->mountPath);
-
-        if ($ceiling !== null) {
-            $decision = $this->gate->authorise(
-                mount: $mount,
-                version: $version,
-                language: $route->language,
-                path: $route->remainder,
-                surface: AccessSurface::Proxy,
-                componentMinAccess: $ceiling,
-                reader: $reader->context,
-            );
-
-            if (! $decision->allowed) {
-                return $this->refuseAccess($decision, $mount, $version);
-            }
-        }
-
         $file = $this->resolver->resolveFile($this->manifests->files($match->buildId), $match);
 
         if ($file->kind === FileKind::Directory) {
@@ -1025,28 +1039,6 @@ final class DocumentController
             ...$headers,
             'Content-Type' => 'text/html; charset=utf-8',
         ]);
-    }
-
-    /**
-     * §8.7.7's snapshotted ceiling for the matched mount, or null.
-     *
-     * Read from the manifest's own mount row rather than from
-     * {@see MountMatch}, which carries the mount path and the
-     * build id and is **frozen** by §17.4. A field on a frozen value object is
-     * an ADR; a lookup in the array the caller already holds is not, and the
-     * two are indistinguishable from the outside.
-     *
-     * @param  list<array{mount_path: string, build_id: string|null, min_access?: string}>  $mounts
-     */
-    private static function componentCeiling(array $mounts, string $mountPath): ?AccessLevel
-    {
-        foreach ($mounts as $row) {
-            if ($row['mount_path'] === $mountPath) {
-                return AccessLevel::tryFrom($row['min_access'] ?? '');
-            }
-        }
-
-        return null;
     }
 
     /**
