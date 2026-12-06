@@ -63,6 +63,7 @@ gate. If the two disagree, `corpus.json` and the PHP builders are right.
 | `runner` | §8.5.13 the typed run specification and fixed argv template, §8.5.7 credential separation, §8.5.21 log caps | 06, 07 |
 | `provider` | §8.12.4 the installation-scope narrowing, §8.12.18 framework-enforced protocol validation, §8.12.19 the binding lifecycle, §8.12.23 the disclosure boundary | 23, 26b |
 | `branding` | §8.14.2 the token grammar, §8.14.3 structured chrome content, §8.14.8 no tenant code below installation, §8.14.11 the asset pipeline, §8.14.13 email slots, §8.14.16 frame-ancestors | 27 |
+| `preview` | §8.20.1 containment by construction and the `no-store`/`noindex` guarantee, §8.20.2 and §8.5.10 credential and egress withholding for fork **and pull-request** builds, §8.7.7 the component ceiling surviving a clone | 32 |
 
 ### Phase 05 restated the `git_url` expectations
 
@@ -234,3 +235,35 @@ Append to `corpus.json`. Give it the next free `id` in its category, name the re
 in `defends`, and state `expect` as a status code or a stable error identifier. If the case
 needs a binary or XML artefact, add the named mutation to the relevant builder rather than
 committing the artefact.
+
+### Phase 32 added ten `preview` cases, and three of them record defects that shipped
+
+§9.4 names *composition*, *domains* and *resolver/edge* among the security-critical
+phases, and Phase 32 touches all three.
+
+Seven cases describe controls that were designed in: containment by omission from the
+routing snapshot (`preview-001`), `no-store` decided from the version rather than the
+host (`-002`), the preview apex refusing a hand-mounted project (`-003`), a slug taken
+from the pull-request number so a contributor-chosen branch name cannot move
+`HostMatcher`'s `--` boundary (`-004`), the component access ceiling copied verbatim
+through the clone (`-005`), and "unknown means fork" on both the provider adapters
+(`-006`) and DocUp's own generic contract (`-007`).
+
+🛑 **Three record defects that existed in committed code**, which is what makes them
+worth keeping rather than embarrassing:
+
+- `preview-008` — §8.5.10 says "Fork **and pull-request** builds MUST receive no
+  secrets at all" and the implementation tested `from_fork` alone, so a pull request
+  from a branch of the repository itself — the common case — ran with the
+  organisation's git credential and every component variable.
+- `preview-009` — §8.5.10's "egress force-downgraded to the allowlist" was implemented
+  for neither forks nor pull requests, so an installation declaring `open` gave
+  unreviewed code the whole internet. Reachable without a single secret.
+- `preview-010` — re-pointing a preview past a widened base left the previous, narrower
+  manifest as the published pointer, serving it at the new access level until a
+  replacement build published and indefinitely if that build failed.
+
+Each of the ten maps to a named test in `PreviewCorpusTest`, which fails when a case has
+no proof and when a proof names a method that no longer exists. That is the device
+`PolicyCorpusTest` established in Phase 26a, and §18.23's applied consequence requires
+it of every phase §9.4 calls security-critical.
