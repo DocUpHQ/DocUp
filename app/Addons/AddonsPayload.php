@@ -345,7 +345,22 @@ final readonly class AddonsPayload
          * a payload an older cached runtime did not know to read.
          */
         $mode = config('analytics.consent.mode') === 'assumed' ? 'assumed' : 'required';
-        $signal = (string) config('analytics.consent.signal');
+
+        /*
+         * 🛑 Narrowed, not cast. `config()` returns `mixed`, and SPEC 9.4 puts
+         * this namespace at level 9 so that a `mixed` cannot be coerced into a
+         * payload every reader downloads. The coercion is what makes it a bug
+         * rather than a style point: an operator who set
+         * `DOCUP_ANALYTICS_CONSENT_SIGNAL` to something that is not a string
+         * would ship the literal `Array` as the name of the global the runtime
+         * resolves, and `window['Array']` is a function rather than `=== true`,
+         * so the runtime would silently never record. Narrowing to `''` reaches
+         * the same refusal by the route the runtime documents - its
+         * `hasAnalyticsConsent` rejects an empty signal name outright - rather
+         * than by accident.
+         */
+        $configured = config('analytics.consent.signal');
+        $signal = is_string($configured) ? $configured : '';
 
         return [
             'enabled' => $enabled,

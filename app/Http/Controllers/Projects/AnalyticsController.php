@@ -9,6 +9,7 @@ namespace App\Http\Controllers\Projects;
 
 use App\Analytics\AnalyticsReports;
 use App\Analytics\AnalyticsRetention;
+use App\Analytics\AnalyticsTarget;
 use App\Audit\ActorType;
 use App\Audit\Audit;
 use App\Auth\Capability;
@@ -84,7 +85,13 @@ final class AnalyticsController
         $to = CarbonImmutable::now('UTC')->startOfDay();
         $from = $to->subDays($days - 1);
 
-        $projectId = (string) $project->getRawOriginal('id');
+        /*
+         * Through the named constructor rather than reading the raw key again
+         * here. {@see AnalyticsTarget::fromModel()} is where the BINARY(16)
+         * narrowing lives, and a second site casting the same attribute is a
+         * second site that can get it wrong.
+         */
+        $projectId = AnalyticsTarget::fromModel($project)->projectId;
 
         return Inertia::render('Projects/Analytics', [
             'project' => [

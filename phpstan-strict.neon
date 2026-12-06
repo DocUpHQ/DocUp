@@ -165,6 +165,30 @@ parameters:
         # Raising a gate, not lowering one.
         - app/Search
 
+        # 🛑 Phase 31. §9.4's named namespaces are "serving, authentication,
+        # artifact and configuration", and app/Analytics is a **configuration**
+        # namespace by the definition Phase 27 used for app/Branding: every
+        # threshold in it is operator-supplied and every one of them governs
+        # what is retained about a reader.
+        #
+        # The specific reason level 8 is not enough is `VisitorHash`. §8.17.2
+        # requires the address to be truncated to /24 or /64 before it is
+        # hashed, and what carries that is arithmetic on a parsed value - a
+        # `mixed` reaching the prefix length is a full IP address committed to
+        # a column the schema test swears holds no IP. That is not a crash; it
+        # is the one failure the whole of §8.17 exists to prevent, and it fails
+        # silently because the stored value still looks like a hash.
+        #
+        # `AnalyticsGate` has the same character one layer out: §8.17.1 puts the
+        # feature off by default on two switches, and a type error that read a
+        # mis-set value as `true` records an installation that never opted in.
+        #
+        # Enrolled after CI caught `(string) config(...)` in app/Addons on this
+        # very branch - the identical coercion appeared five times in
+        # app/Analytics, where level 8 had nothing to say about it. Raising a
+        # gate, not lowering one.
+        - app/Analytics
+
     excludePaths:
         analyseAndScan:
             - vendor

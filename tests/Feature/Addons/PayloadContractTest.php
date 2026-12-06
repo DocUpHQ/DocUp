@@ -289,6 +289,60 @@ final class PayloadContractTest extends TestCase
     }
 
     /**
+     * 🛑 An unreadable consent-signal name becomes null, never the literal
+     * `Array`.
+     *
+     * The regression test for the cast CI caught on this branch. The first
+     * version read `(string) config('analytics.consent.signal')`, and
+     * `(string)` of anything that is not a string is either a notice or the
+     * word `Array` - a name the runtime would faithfully resolve as
+     * `window['Array']`, which exists, is a function, and is therefore never
+     * `=== true`. So consent would never be granted and the operator's
+     * consent platform would appear to be ignored, with nothing anywhere
+     * saying why.
+     *
+     * Null is the same refusal reached deliberately: `hasAnalyticsConsent()`
+     * in `resources/js/chrome/docup.js` rejects an absent or empty signal
+     * name outright, which is the fail-closed direction §8.17.1 requires.
+     */
+    public function test_an_unreadable_consent_signal_name_is_null_and_not_the_word_array(): void
+    {
+        foreach ([[], null, ['a' => 'b'], 42, true] as $nonsense) {
+            config(['analytics.consent.signal' => $nonsense]);
+
+            $consent = $this->addons('/en/v1/')['analytics']['consent'];
+
+            $this->assertSame('required', $consent['mode']);
+            $this->assertNull(
+                $consent['signal'],
+                'a signal name the server could not read must not cross the payload at all',
+            );
+        }
+    }
+
+    /**
+     * §8.17.1's `assumed` mode drops the signal name even when one is set.
+     *
+     * Asserted beside the case above because the two share one expression, and
+     * a fix to either that collapsed them would leave a name beside a mode
+     * that does not consult it - which `AddonsPayload::analytics()` records as
+     * the payload shape that makes somebody add the check back in the wrong
+     * place.
+     */
+    public function test_assumed_mode_carries_no_signal_name(): void
+    {
+        config([
+            'analytics.consent.mode' => 'assumed',
+            'analytics.consent.signal' => 'docupAnalyticsConsent',
+        ]);
+
+        $consent = $this->addons('/en/v1/')['analytics']['consent'];
+
+        $this->assertSame('assumed', $consent['mode']);
+        $this->assertNull($consent['signal']);
+    }
+
+    /**
      * 🛑 §8.15.11's offline formats, with their `/_/downloads/...` URLs.
      *
      * "so the flyout can offer downloads without a second resolution round

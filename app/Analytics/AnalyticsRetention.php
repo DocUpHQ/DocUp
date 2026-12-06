@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Analytics;
 
+use App\Branding\Assets\AssetIntake;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
@@ -66,6 +67,16 @@ final readonly class AnalyticsRetention
 
     /** §20.3's minimum for the `page_views` and `search_queries` classes. */
     public const int MIN_DAYS = 1;
+
+    /**
+     * The documented default, mirroring `config/analytics.php`.
+     *
+     * Duplicated deliberately. It is reached only when the configured value
+     * cannot be read as a number at all, and in that case the behaviour an
+     * operator can predict is the one they would have had without setting the
+     * variable - not MIN_DAYS, which would quietly destroy their data.
+     */
+    public const int DEFAULT_DAYS = 90;
 
     /**
      * §20.3's maximum: 25 months, the CNIL audience-measurement ceiling.
@@ -144,9 +155,25 @@ final readonly class AnalyticsRetention
     /** The retention in force, clamped to §20.3's bounds. */
     public function retentionDays(): int
     {
-        $configured = (int) config('analytics.retention_days');
+        return max(self::MIN_DAYS, min(self::MAX_DAYS, $this->configuredDays() ?? self::DEFAULT_DAYS));
+    }
 
-        return max(self::MIN_DAYS, min(self::MAX_DAYS, $configured));
+    /**
+     * The configured retention as a number, or null if it is not one.
+     *
+     * 🛑 Narrowed rather than cast, per the level-9 idiom in
+     * {@see AssetIntake::maxPixels()}, and null rather
+     * than a silent 0 because the two callers need to tell the cases apart.
+     * `(int) 'ninety'` is 0, which {@see self::retentionDays()} would clamp up
+     * to MIN_DAYS - a one-day retention nobody asked for, deleting an
+     * installation's analytics every night while `doctor` reported the
+     * configured figure as honoured.
+     */
+    private function configuredDays(): ?int
+    {
+        $configured = config('analytics.retention_days');
+
+        return is_numeric($configured) ? (int) $configured : null;
     }
 
     /**
@@ -158,7 +185,11 @@ final readonly class AnalyticsRetention
      */
     public function clamped(): bool
     {
-        return (int) config('analytics.retention_days') !== $this->retentionDays();
+        /*
+         * An unparseable value reports as clamped, which is the truthful
+         * answer: the figure in force is not the figure the operator wrote.
+         */
+        return $this->configuredDays() !== $this->retentionDays();
     }
 
     /**

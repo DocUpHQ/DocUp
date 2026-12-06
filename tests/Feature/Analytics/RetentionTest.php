@@ -7,7 +7,9 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Analytics;
 
+use App\Analytics\AnalyticsReports;
 use App\Analytics\AnalyticsRetention;
+use App\Analytics\AnalyticsTarget;
 use App\Analytics\DailySalt;
 use App\Auth\OrganisationContext;
 use App\Models\Organisation;
@@ -290,6 +292,77 @@ final class RetentionTest extends TestCase
         config()->set('analytics.retention_days', 90);
         $this->assertSame(90, $retention->retentionDays());
         $this->assertFalse($retention->clamped(), 'the default is inside the bounds and is not reported as clamped');
+    }
+
+    /**
+     * 🛑 A retention value that is not a number at all falls to the
+     * documented default, NOT to MIN_DAYS.
+     *
+     * This is the regression test for a cast. The first version read
+     * `(int) config('analytics.retention_days')`, and `(int) 'ninety'` is 0,
+     * which the clamp then raised to MIN_DAYS - so an operator who typed a
+     * word instead of a number would have had every analytics row older than
+     * one day destroyed each night, silently, by a job whose own report said
+     * the retention was one day and was therefore working correctly.
+     *
+     * §9.4 puts app/Analytics at level 9 because of exactly this: the cast
+     * compiled, said nothing, and chose the most destructive of the two
+     * directions.
+     */
+    public function test_an_unparseable_retention_falls_to_the_default_and_is_reported_as_clamped(): void
+    {
+        $retention = app(AnalyticsRetention::class);
+
+        foreach (['ninety', '', 'forever', [], null] as $nonsense) {
+            config()->set('analytics.retention_days', $nonsense);
+
+            $this->assertSame(
+                AnalyticsRetention::DEFAULT_DAYS,
+                $retention->retentionDays(),
+                'an unreadable retention must not become a one-day retention',
+            );
+
+            $this->assertTrue(
+                $retention->clamped(),
+                '`doctor` must say so: the figure in force is not the figure the operator wrote',
+            );
+        }
+    }
+
+    /**
+     * §8.17.6's k-threshold floor survives an unreadable configured value.
+     *
+     * The same cast, with the opposite consequence: `(int) 'five'` is 0, and
+     * `max(MIN_K, 0)` happened to save it. That is luck rather than design, so
+     * it is asserted - a later edit that dropped the `max()` would otherwise
+     * publish every single-visitor query in the installation.
+     */
+    public function test_an_unparseable_k_threshold_falls_to_the_floor(): void
+    {
+        $reports = app(AnalyticsReports::class);
+
+        foreach (['five', '', 'none', [], null, 1] as $nonsense) {
+            config()->set('analytics.k_anonymity', $nonsense);
+
+            $this->assertSame(AnalyticsReports::MIN_K, $reports->threshold());
+        }
+    }
+
+    /**
+     * §10's BINARY(16) key, narrowed rather than cast.
+     *
+     * An unsaved model has no raw `id`, and `(string) null` is `''` - a 0-byte
+     * `project_id` the foreign key refuses several frames later as an
+     * integrity-constraint violation naming a table the caller never
+     * mentioned. The throw is the loud failure the constructor's docblock
+     * promises, at the line that knows why.
+     */
+    public function test_an_unsaved_project_cannot_become_an_analytics_target(): void
+    {
+        $this->expectException(\LogicException::class);
+        $this->expectExceptionMessage('needs a persisted project');
+
+        AnalyticsTarget::fromModel(new Project);
     }
 
     /** The scheduled command runs, reports both halves, and succeeds. */

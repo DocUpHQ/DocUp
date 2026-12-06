@@ -321,6 +321,15 @@ final class AnalyticsReports
      */
     public function threshold(): int
     {
-        return max(self::MIN_K, (int) config('analytics.k_anonymity'));
+        /*
+         * Narrowed rather than cast, per the level-9 idiom in
+         * {@see \App\Branding\Assets\AssetIntake::maxPixels()}. The fallback is
+         * the floor itself: a k-threshold nobody can parse must not become 0,
+         * because 0 would publish every single-visitor query in the
+         * installation.
+         */
+        $configured = config('analytics.k_anonymity');
+
+        return max(self::MIN_K, is_numeric($configured) ? (int) $configured : self::MIN_K);
     }
 }

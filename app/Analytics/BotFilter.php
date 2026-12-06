@@ -94,7 +94,14 @@ final readonly class BotFilter
      */
     private function matches(string $agent): bool
     {
-        $ttl = max(0, (int) config('analytics.bot_cache_seconds'));
+        /*
+         * Narrowed rather than cast, per the level-9 idiom in
+         * {@see \App\Branding\Assets\AssetIntake::maxPixels()}. 0 on an
+         * unreadable value, which disables the memo rather than the filter -
+         * slower, never wrong.
+         */
+        $configured = config('analytics.bot_cache_seconds');
+        $ttl = max(0, is_numeric($configured) ? (int) $configured : 0);
 
         $resolve = static function () use ($agent): bool {
             $bot = new Bot;

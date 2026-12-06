@@ -60,11 +60,29 @@ final readonly class AnalyticsTarget
      * foreign key would be refused — which is the loud failure, and the reason
      * this is a named constructor rather than an inline array at each call
      * site.
+     *
+     * 🛑 Narrowed, not cast, and it throws rather than defaulting. The raw
+     * key is a string on every persisted model, so a non-string here means
+     * either an unsaved model or a schema that no longer matches - and `(string)`
+     * would turn both into `''`, which is a 0-byte `project_id` the foreign key
+     * refuses on insert. The docblock above explains that the loud failure is
+     * the point; this makes it loud HERE, at the line that knows why, instead
+     * of several frames later as an integrity-constraint violation.
+     *
+     * @throws \LogicException if the project has no raw key
      */
     public static function fromModel(Project $project): self
     {
+        $id = $project->getRawOriginal('id');
+
+        if (! is_string($id)) {
+            throw new \LogicException(
+                'AnalyticsTarget::fromModel needs a persisted project; `id` is '.get_debug_type($id),
+            );
+        }
+
         return new self(
-            projectId: (string) $project->getRawOriginal('id'),
+            projectId: $id,
             analyticsEnabled: $project->analytics_enabled === true,
             brokenLinkReportsEnabled: $project->broken_link_reports_enabled === true,
         );
