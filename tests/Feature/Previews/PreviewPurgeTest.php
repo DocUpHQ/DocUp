@@ -7,7 +7,6 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Previews;
 
-use App\Artifacts\ArtifactStore;
 use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
 use App\Models\Build;
@@ -22,6 +21,7 @@ use App\Support\Uuid;
 use App\Versions\VersionOperations;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\PendingCommand;
 use Tests\TestCase;
 
@@ -46,6 +46,17 @@ final class PreviewPurgeTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+
+        /*
+         * 🛑 A faked disk, as every artifact-touching test uses — and this
+         * test was written without it, passed locally, and failed CI with
+         * `Unable to create a directory at /var/lib/docup/artifacts`.
+         * `VersionLifecycleTest` already carries the same comment from the
+         * same failure: the configured root is a path the application
+         * container happens to have and a bare CI runner does not.
+         * Recorded twice because reading it once was not enough.
+         */
+        Storage::fake('artifacts');
 
         app(OrganisationContext::class)->spanAllOrganisations();
 
@@ -231,10 +242,10 @@ final class PreviewPurgeTest extends TestCase
     /**
      * A closed preview with one build whose artifacts exist.
      *
-     * The artifact store is the real one the container resolves; what the
-     * assertions read is `wiped_at`, which only {@see VersionOperations::wipe()}
-     * writes — so the seam is asserted rather than the bytes, and the test
-     * does not need a fixture archive on disk.
+     * What the assertions read is `wiped_at`, which only
+     * `VersionOperations::wipe()` writes — so the seam is asserted rather
+     * than the bytes, and the test needs no fixture archive on the faked
+     * disk.
      */
     private function closedPreview(
         Carbon $closedAt,
@@ -317,8 +328,6 @@ final class PreviewPurgeTest extends TestCase
             'closed_at' => $closedAt,
             'artifacts_purge_after' => $closedAt->copy()->addDays(PreviewVersions::ARTIFACT_DAYS),
         ])->save();
-
-        self::assertInstanceOf(ArtifactStore::class, app(ArtifactStore::class));
 
         return $preview;
     }
