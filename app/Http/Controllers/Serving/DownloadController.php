@@ -211,6 +211,13 @@ final class DownloadController extends Controller
             // §12's reader policy, supplied by the decision above — the same
             // third input the document proxy takes, from the same function.
             rulePubliclyCacheable: $decision->rulePubliclyCacheable,
+            /*
+             * §8.20.1 again. A download already carries `noindex`
+             * unconditionally, so this is the cache half: a preview's PDF is
+             * as much a preview as its HTML, and a CDN holding one for an
+             * hour outlives the pull request that justified it.
+             */
+            versionIsPreview: $resolved->isPreview(),
             cacheTags: CachePolicy::tagsFor(
                 mountId: Uuid::toText($mountMatch->mount->id),
                 projectId: Uuid::toText($project->id),

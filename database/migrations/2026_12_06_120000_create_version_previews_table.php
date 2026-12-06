@@ -50,11 +50,17 @@ return new class extends Migration
         );
 
         Schema::create('version_previews', function (Blueprint $table): void {
-            $table->binary('id', 16)->primary();
-            $table->string('id_text', 36)->virtualAs('BIN_TO_UUID(id)')->nullable();
+            /*
+             * 🛑 The macros, not `binary(..., 16)` on its own. §9.1.1 asks
+             * for `BINARY(16)`, and Laravel's two-argument `binary()` emits
+             * `VARBINARY(16)` — which stores the same bytes, indexes a
+             * length prefix instead of a fixed key, and is what
+             * `SchemaConformanceTest` exists to catch. It caught this.
+             */
+            $table->uuidKey();
 
-            $table->binary('organisation_id', 16);
-            $table->binary('project_id', 16);
+            $table->uuidForeign('organisation_id');
+            $table->uuidForeign('project_id');
 
             /*
              * The ephemeral version this preview is.
@@ -65,7 +71,8 @@ return new class extends Migration
              * orphaned servable version — is §8.20.4's expiry failing open,
              * which means a closed pull request's documentation stays up.
              */
-            $table->binary('project_version_id', 16)->unique();
+            $table->uuidForeign('project_version_id', index: false);
+            $table->unique('project_version_id');
 
             /*
              * The version whose mounts were cloned. Kept because §8.20.1's
@@ -73,7 +80,7 @@ return new class extends Migration
              * against the base, and because a preview comment that cannot say
              * what it is a preview *of* is not much use to a reviewer.
              */
-            $table->binary('base_version_id', 16);
+            $table->uuidForeign('base_version_id');
 
             /*
              * Which integration delivered the pull request, and the mount the
@@ -81,8 +88,8 @@ return new class extends Migration
              * mount" of §8.20.1 — the one re-pinned to the head commit while
              * every other mount keeps the base's selector.
              */
-            $table->binary('integration_id', 16)->nullable();
-            $table->binary('component_mount_id', 16)->nullable();
+            $table->uuidForeign('integration_id', nullable: true);
+            $table->uuidForeign('component_mount_id', nullable: true);
 
             /*
              * Provider coordinates. `repository_full_name` is the provider's
@@ -126,8 +133,15 @@ return new class extends Migration
              * update edits it instead of adding another. §8.20.5 asks for the
              * URL to be posted; a reviewer who pushes eleven times and finds
              * eleven comments would reasonably call that a defect.
+             *
+             * 🛑 `_ref`, not `_id`. It is the provider's own string — a
+             * GitHub comment id, a GitLab note id — and §9.1.1 reserves the
+             * `_id` suffix for this installation's `BINARY(16)` UUIDv7 keys.
+             * `SchemaConformanceTest` enforces that by name, correctly: a
+             * column called `..._id` that is not one is exactly the sort of
+             * thing a reader of the schema would mis-join.
              */
-            $table->string('comment_external_id', 128)->nullable();
+            $table->string('comment_external_ref', 128)->nullable();
 
             $table->dateTime('created_at', 3)->nullable();
             $table->dateTime('updated_at', 3)->nullable();
@@ -143,7 +157,6 @@ return new class extends Migration
             /* The purge sweep's access path: open previews are skipped. */
             $table->index(['state', 'artifacts_purge_after'], 'version_previews_purge_index');
 
-            $table->index('organisation_id');
         });
 
         DataClassification::annotate('version_previews', [
@@ -165,7 +178,7 @@ return new class extends Migration
             ['closed_at', 'operational', 'not_applicable', 'preview', "§8.20.4's expiry trigger"],
             ['artifacts_purge_after', 'operational', 'not_applicable', 'preview', '🛑 §8.20.4: close + 7 days, stored not computed'],
             ['artifacts_purged_at', 'operational', 'not_applicable', 'preview', 'proof the sweep ran, for the retention report'],
-            ['comment_external_id', 'operational', 'not_applicable', 'preview', "the provider's comment id, so an update edits rather than appends"],
+            ['comment_external_ref', 'operational', 'not_applicable', 'preview', "the provider's own comment identifier, so an update edits rather than appends"],
             ['created_at', 'operational', 'not_applicable', 'preview', null],
             ['updated_at', 'operational', 'not_applicable', 'preview', null],
         ]);

@@ -47,7 +47,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $closed_at
  * @property Carbon|null $artifacts_purge_after 🛑 §8.20.4, close + 7 days
  * @property Carbon|null $artifacts_purged_at
- * @property string|null $comment_external_id
+ * @property string|null $comment_external_ref
  */
 #[Tenancy(TenancyPosture::OrganisationScoped)]
 final class VersionPreview extends Model
