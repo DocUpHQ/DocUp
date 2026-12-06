@@ -12,6 +12,8 @@ use App\Versions\RefKind;
 use App\Webhooks\DeliveryHeaders;
 use App\Webhooks\PayloadParser;
 use App\Webhooks\ProviderProfile;
+use App\Webhooks\PullRequestAction;
+use App\Webhooks\PullRequestEvent;
 use App\Webhooks\PushEvent;
 use App\Webhooks\Untrusted;
 
@@ -98,5 +100,86 @@ final readonly class BitbucketServerPayload implements PayloadParser
         }
 
         return $events;
+    }
+
+    /**
+     * Bitbucket Server's and Data Center's `pr:*` events (§8.20.5).
+     *
+     * 🛑 **`pr:from_ref_updated`, not `pr:modified`**, is the synchronise.
+     * Verified against the Data Center event-payload documentation
+     * (2026-12-04): `pr:modified` fires for a changed title, description or
+     * **target** branch and carries `previousTitle` / `previousDescription` /
+     * `previousTarget`; the source branch moving has its own event key,
+     * `pr:from_ref_updated`, with `previousFromHash`. Mapping `pr:modified`
+     * to Synchronised would rebuild on every retitle, and — far worse —
+     * mapping only `pr:modified` would never rebuild on a push, because
+     * Bitbucket Server never sends `pr:modified` for one.
+     *
+     * 🛑 **There is no top-level `repository` on a `pr:*` payload.** Unlike
+     * every other provider here, the repository arrives nested twice, under
+     * `pullRequest.fromRef.repository` and `pullRequest.toRef.repository`.
+     * Reading the first by habit would key previews on the contributor's
+     * fork; `toRef` is the destination and the one {@see self::parse()}'s
+     * `repository.id` agrees with.
+     *
+     * @param  array<array-key, mixed>  $payload
+     */
+    public function parsePullRequest(array $payload, ?string $event, DeliveryHeaders $headers): ?PullRequestEvent
+    {
+        /* The same fallback as {@see self::parse()}: the body carries the key too. */
+        $key = $event ?? Untrusted::string($payload, 'eventKey');
+
+        $action = match ($key) {
+            'pr:opened' => PullRequestAction::Opened,
+            'pr:from_ref_updated' => PullRequestAction::Synchronised,
+            'pr:merged', 'pr:declined', 'pr:deleted' => PullRequestAction::Closed,
+            default => null,
+        };
+
+        if ($action === null) {
+            return null;
+        }
+
+        $baseRepositoryId = Untrusted::string($payload, 'pullRequest.toRef.repository.id')
+            ?? Untrusted::string($payload, 'repository.id');
+
+        $headRepositoryId = Untrusted::string($payload, 'pullRequest.fromRef.repository.id');
+
+        /*
+         * 🛑 §8.20.2. Bitbucket Server does have `forkable` on a repository,
+         * which says whether forks are *permitted* and nothing about where
+         * this pull request came from — reading it would be a plausible and
+         * complete inversion of the question. The two repository ids are the
+         * signal.
+         */
+        $fromFork = $headRepositoryId === null
+            || $baseRepositoryId === null
+            || $headRepositoryId !== $baseRepositoryId;
+
+        /*
+         * 🛑 Assembled from `project.key` and `slug`, because Bitbucket
+         * Server has no `full_name`. This is only ever shown to a human or
+         * handed back to the provider's own API — never matched against
+         * anything — which is why {@see \App\Previews\PreviewRequest}
+         * travels with a resolved repository id instead.
+         */
+        $projectKey = Untrusted::string($payload, 'pullRequest.toRef.repository.project.key');
+        $slug = Untrusted::string($payload, 'pullRequest.toRef.repository.slug');
+
+        $fullName = ($projectKey === null || $slug === null) ? '' : $projectKey.'/'.$slug;
+
+        return new PullRequestEvent(
+            deliveryId: ProviderProfile::for(Provider::BitbucketServer)->deliveryId($headers),
+            repositoryIdentifier: $baseRepositoryId,
+            repositoryFullName: $fullName,
+            number: Untrusted::int($payload, 'pullRequest.id') ?? 0,
+            action: $action,
+            /* `displayId` is the short name; `id` is the full `refs/heads/...`. */
+            headRef: Untrusted::string($payload, 'pullRequest.fromRef.displayId') ?? '',
+            headSha: Untrusted::string($payload, 'pullRequest.fromRef.latestCommit') ?? '',
+            fromFork: $fromFork,
+            baseRef: Untrusted::string($payload, 'pullRequest.toRef.displayId'),
+            title: Untrusted::string($payload, 'pullRequest.title'),
+        );
     }
 }

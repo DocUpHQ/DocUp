@@ -25,6 +25,9 @@ enum ResolutionOutcome: string
     /** `pinned_ref` or `track_branch`: the newest build of that exact ref. */
     case RefMatched = 'ref_matched';
 
+    /** `pinned_commit` found a build of that object id. */
+    case CommitMatched = 'commit_matched';
+
     /** `track_tag_pattern`: the highest-labelled build whose ref matched. */
     case PatternMatched = 'pattern_matched';
 

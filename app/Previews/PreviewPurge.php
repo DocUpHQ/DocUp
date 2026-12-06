@@ -1,0 +1,142 @@
+<?php
+
+// SPDX-FileCopyrightText: 2026 The DocUp contributors
+// SPDX-License-Identifier: Apache-2.0
+
+declare(strict_types=1);
+
+namespace App\Previews;
+
+use App\Audit\ActorType;
+use App\Audit\Audit;
+use App\Auth\OrganisationContext;
+use App\Models\ProjectVersion;
+use App\Models\VersionPreview;
+use App\Versions\VersionOperations;
+use Illuminate\Support\Carbon;
+
+/**
+ * §8.20.4's second half: "artifacts deleted 7 days later".
+ *
+ * The first half happens at closure — {@see PreviewVersions::close()}
+ * deactivates the version and writes the deadline. This is what reads it.
+ *
+ * 🛑 **A wipe, not a delete, and the row stays.** §8.20.4 asks for the
+ * *artifacts* to go; the version is already inactive, so its URLs already
+ * answer 404. Deleting the version would soft-delete it, §8.22.6's recovery
+ * window would later hard-purge it, and `version_previews.project_version_id`
+ * cascades — so the record that this pull request ever had a preview, which
+ * the audit trail references by id, would disappear with the bytes. The
+ * bytes are what §8.20.4 is about.
+ *
+ * 🛑 **{@see VersionOperations::wipe()} rather than the reaper directly.**
+ * §4.3's one-write-path invariant covers the artifact tree, and `wipe()` is
+ * also the only thing that clears the published pointer *before* the bytes
+ * go. The other order leaves a window where the version is published and
+ * its artifacts are not — a 502 from the edge rather than a 404, because
+ * the handoff points at a file the store no longer has. A preview is
+ * published (§8.20.1 gives it `publish_mode = auto`), so that window is
+ * reachable here and not hypothetical.
+ */
+final readonly class PreviewPurge
+{
+    public function __construct(
+        private VersionOperations $versions,
+        private OrganisationContext $context,
+    ) {}
+
+    /**
+     * Purge every preview whose deadline has passed.
+     *
+     * 🛑 Spans organisations, because a sweep that ran inside one tenant's
+     * context would purge one tenant's previews — and §8.2.1's context
+     * throws rather than defaulting, so the failure would be an exception on
+     * a schedule rather than a silent omission. Each preview is then handled
+     * inside {@see OrganisationContext::withinOrganisation()}, so every query
+     * it makes is scoped normally.
+     *
+     * 🛑 **`withinOrganisation()` and not `for()` then `forget()`**, which is
+     * what the first version did. `forget()` leaves the *caller* undeclared,
+     * so the next tenant-scoped query anywhere in the process throws
+     * `TenancyContextMissing` — from a command that is itself fine, having
+     * finished its work. `withinOrganisation()` restores whatever was
+     * declared before, which is the behaviour `TenancyScopeTest` already
+     * calls out: "restoration matters more than it looks".
+     *
+     * @param  \DateTimeInterface|null  $now  the deadline to compare against
+     * @return list<VersionPreview> the previews purged by this run
+     */
+    public function sweep(?\DateTimeInterface $now = null): array
+    {
+        $deadline = $now === null ? Carbon::now() : Carbon::instance($now);
+
+        /** @var list<VersionPreview> $due */
+        $due = $this->context->acrossAllOrganisations(
+            static fn (): array => array_values(
+                VersionPreview::query()
+                    ->where('state', 'closed')
+                    ->whereNotNull('artifacts_purge_after')
+                    ->where('artifacts_purge_after', '<=', $deadline)
+                    ->whereNull('artifacts_purged_at')
+                    ->orderBy('artifacts_purge_after')
+                    ->orderBy('id')
+                    ->get()
+                    ->all(),
+            ),
+        );
+
+        $purged = [];
+
+        foreach ($due as $preview) {
+            /** @var VersionPreview $done */
+            $done = $this->context->withinOrganisation(
+                $preview->organisation_id,
+                fn (): VersionPreview => $this->purge($preview, $deadline),
+            );
+
+            $purged[] = $done;
+        }
+
+        return $purged;
+    }
+
+    /**
+     * One preview's artifacts.
+     *
+     * 🛑 `artifacts_purged_at` is written whether or not a version was found.
+     * A preview whose version has already gone — an operator deleted the
+     * project version, §8.6.15's rule fired, a restore went sideways — has
+     * no artifacts left to discard, and leaving the field null would put it
+     * back in the next sweep's result set for ever. The marker records that
+     * the deadline was honoured, not that bytes were found.
+     */
+    private function purge(VersionPreview $preview, Carbon $at): VersionPreview
+    {
+        $version = $preview->version;
+        $discarded = 0;
+
+        if ($version instanceof ProjectVersion) {
+            $discarded = $this->versions->wipe($version);
+        }
+
+        $preview->forceFill(['artifacts_purged_at' => $at])->save();
+
+        Audit::record(
+            action: 'preview.artifacts_purged',
+            actorType: ActorType::System,
+            subjectType: 'version_preview',
+            subjectId: $preview->id,
+            organisationId: $preview->organisation_id,
+            payload: [
+                'provider' => $preview->provider,
+                'repository' => $preview->repository_full_name,
+                'number' => $preview->number,
+                'closed_at' => $preview->closed_at?->toIso8601String(),
+                'builds_discarded' => $discarded,
+                'version_present' => $version instanceof ProjectVersion,
+            ],
+        );
+
+        return $preview;
+    }
+}

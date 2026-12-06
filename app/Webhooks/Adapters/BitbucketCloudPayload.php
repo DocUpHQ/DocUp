@@ -12,6 +12,8 @@ use App\Versions\RefKind;
 use App\Webhooks\DeliveryHeaders;
 use App\Webhooks\PayloadParser;
 use App\Webhooks\ProviderProfile;
+use App\Webhooks\PullRequestAction;
+use App\Webhooks\PullRequestEvent;
 use App\Webhooks\PushEvent;
 use App\Webhooks\Untrusted;
 
@@ -108,5 +110,73 @@ final readonly class BitbucketCloudPayload implements PayloadParser
         }
 
         return $events;
+    }
+
+    /**
+     * Bitbucket Cloud's `pullrequest:*` events (§8.20.5).
+     *
+     * 🛑 **`pullrequest:updated` carries an abbreviated head commit**, and it
+     * is the one provider that does. Measured 2026-12-04 against Atlassian's
+     * own event-payload page: every `hash` in its `repo:push` examples is 40
+     * hex characters and every `hash` in its pull-request entity — `source
+     * .commit.hash`, `destination.commit.hash`, `merge_commit.hash` — is
+     * **12**. The split is consistent, it is on one page, and it means this
+     * adapter cannot return a full object id however much the caller would
+     * like one. {@see PullRequestEvent::isActionable()} accepts 7-40 hex
+     * because of this payload, and nothing in Phase 32 pins by SHA.
+     *
+     * 🛑 `pullrequest:updated` is also Bitbucket's `update`-shaped event: it
+     * fires for a retarget or a title change as well as a push, and unlike
+     * GitLab there is no `oldrev` to tell them apart. It is mapped to
+     * Synchronised regardless, which is the conservative direction — a
+     * redundant re-point is idempotent (`openOrUpdate` finds the same
+     * preview row) where a missed one leaves a stale preview URL on the pull
+     * request. §8.20.3's cap bounds the cost.
+     *
+     * @param  array<array-key, mixed>  $payload
+     */
+    public function parsePullRequest(array $payload, ?string $event, DeliveryHeaders $headers): ?PullRequestEvent
+    {
+        $action = match ($event) {
+            'pullrequest:created' => PullRequestAction::Opened,
+            'pullrequest:updated' => PullRequestAction::Synchronised,
+            'pullrequest:fulfilled', 'pullrequest:rejected' => PullRequestAction::Closed,
+            default => null,
+        };
+
+        if ($action === null) {
+            return null;
+        }
+
+        /*
+         * 🛑 The top-level `repository`, which Bitbucket documents as "the
+         * repository with the pull request" — the destination. It is the
+         * same object, and the same `uuid`, that {@see self::parse()} reads
+         * for a push.
+         */
+        $baseUuid = Untrusted::string($payload, 'repository.uuid');
+        $headUuid = Untrusted::string($payload, 'pullrequest.source.repository.uuid');
+
+        /*
+         * 🛑 §8.20.2 by repository UUID, because Bitbucket Cloud's pull
+         * request has no fork flag either. The two UUIDs differ exactly when
+         * the source is another repository, which is what fork means here.
+         */
+        $fromFork = $headUuid === null
+            || $baseUuid === null
+            || $headUuid !== $baseUuid;
+
+        return new PullRequestEvent(
+            deliveryId: ProviderProfile::for(Provider::BitbucketCloud)->deliveryId($headers),
+            repositoryIdentifier: $baseUuid,
+            repositoryFullName: Untrusted::string($payload, 'repository.full_name') ?? '',
+            number: Untrusted::int($payload, 'pullrequest.id') ?? 0,
+            action: $action,
+            headRef: Untrusted::string($payload, 'pullrequest.source.branch.name') ?? '',
+            headSha: Untrusted::string($payload, 'pullrequest.source.commit.hash') ?? '',
+            fromFork: $fromFork,
+            baseRef: Untrusted::string($payload, 'pullrequest.destination.branch.name'),
+            title: Untrusted::string($payload, 'pullrequest.title'),
+        );
     }
 }

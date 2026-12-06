@@ -85,7 +85,13 @@ final class RoutingSnapshotLoader
                         host: $normalised,
                         kind: $candidate->kind,
                         servable: true,
-                        mounts: $this->mountsFor($row->id),
+                        /*
+                         * 🛑 The kind travels with the load, because
+                         * §8.20.1's containment is decided here: a preview
+                         * version is not put into a documentation host's
+                         * snapshot at all.
+                         */
+                        mounts: $this->mountsFor($row->id, $candidate->kind),
                         /*
                          * 🛑 The row that actually answered. §8.12.11 binds a
                          * grant's audience to this identifier, so taking it
@@ -169,7 +175,7 @@ final class RoutingSnapshotLoader
      * @param  string  $domainId  raw 16 bytes
      * @return list<SnapshotMount>
      */
-    private function mountsFor(string $domainId): array
+    private function mountsFor(string $domainId, HostKind $hostKind): array
     {
         /*
          * Columns named explicitly rather than `select *`, so the shape
@@ -307,6 +313,7 @@ final class RoutingSnapshotLoader
          *     listed: int,
          *     published: int,
          *     visibility: string,
+         *     kind: string,
          *     published_manifest_id: string|null,
          *     previous_manifest_id: string|null,
          *     soft_landing_until: string|null,
@@ -323,6 +330,10 @@ final class RoutingSnapshotLoader
                 'listed',
                 'published',
                 'visibility',
+                // §8.20.1's preview kind. Selected here because the serving
+                // path must know it without a second query: the cache
+                // directive and the robots header both depend on it.
+                'kind',
                 'published_manifest_id',
                 'previous_manifest_id',
                 'soft_landing_until',
@@ -359,7 +370,34 @@ final class RoutingSnapshotLoader
             ] = (string) $historyRow->project_version_id;
         }
 
+        $allowPreviews = $hostKind === HostKind::Preview;
+
         foreach ($versionRows as $row) {
+            /*
+             * 🛑 §8.20.1's containment, and the reason it is here rather
+             * than in the resolver.
+             *
+             * A preview version belongs to an ordinary project, so without
+             * this line `docs.customer.com/en/pr-41/` resolves — a pull
+             * request's documentation, possibly from a fork and certainly
+             * unreviewed, served on the customer's own branded domain. That
+             * is what §8.20.2's "never attachable to a custom domain" is
+             * protecting against, and no write path has to be involved for it
+             * to happen: mounting the *project* is enough.
+             *
+             * Excluded from the snapshot rather than rejected during
+             * resolution for two reasons. `Resolver` is frozen at the end of
+             * P04 (§17.4) and a behavioural change there needs an ADR. More
+             * importantly, the snapshot is what every other consumer reads
+             * too — search scoping, the version switcher, `sitemap.xml`,
+             * `hreflang`, the flyout — so a version that is absent from it is
+             * contained in all of them at once, by construction, instead of
+             * in each of them by a check somebody has to remember.
+             */
+            if (! $allowPreviews && (string) $row->kind === 'preview') {
+                continue;
+            }
+
             $versions[(string) $row->project_id][] = new SnapshotVersion(
                 id: (string) $row->id,
                 slug: (string) $row->slug,
@@ -380,6 +418,7 @@ final class RoutingSnapshotLoader
                 translationGroupId: $row->translation_group_id === null
                     ? null
                     : (string) $row->translation_group_id,
+                kind: (string) $row->kind,
             );
         }
 

@@ -2585,6 +2585,126 @@
             "input": "a page whose only content is a generator sidebar",
             "expect": "not_indexed",
             "note": "§8.16.3's stripping, as an abuse case rather than a correctness one: a page crafted so that every term on the site appears in its navigation would match every query and outrank the page the reader wanted. Material's own `search.html` is exactly this, which is why Read the Docs ships it in the default ignore list."
+        },
+        {
+            "id": "preview-001",
+            "category": "preview",
+            "defends": "8.20.1",
+            "input": "a request for a preview version through an ordinary documentation host, e.g. docs.customer.com/en/pr-41/",
+            "expect": "absent from the routing snapshot",
+            "note": "🛑 The requirement reads as a rule about attaching a domain, and no write path is needed to break it: a preview is a version of an ordinary project, so mounting THAT project on a custom domain - the normal thing an operator does - already makes this URL resolve. A refusal at attachment time would have guarded a door nobody uses while the window stood open. Contained instead by omitting preview versions from any host whose domains.kind is not preview, so the resolver, search scoping, the version switcher, sitemap.xml, hreflang and the flyout are all contained by one omission."
+        },
+        {
+            "id": "preview-002",
+            "category": "preview",
+            "defends": "8.20.1",
+            "input": "a public preview of a public project, fetched through the preview host",
+            "expect": "private, no-store",
+            "note": "🛑 A public preview of a public project passes all three of CachePolicy::decide()'s ordinary inputs, so without a fourth it would be cached at the edge as long as ordinary documentation - outliving the pull request that justified it, on infrastructure nobody here controls. Decided from the VERSION rather than the host, because a host-based rule holds only for requests that arrived the way you expected."
+        },
+        {
+            "id": "preview-003",
+            "category": "preview",
+            "defends": "8.20.1",
+            "input": "a project hand-mounted on the preview apex through Domains::mount()",
+            "expect": "domain.preview_apex_not_mountable",
+            "note": "The one write path that could blur the two registrable domains 8.20.1 requires to be distinct. Refused rather than normalised, because a preview apex serving ordinary documentation would inherit the preview host's no-store and noindex and look like a caching fault."
+        },
+        {
+            "id": "preview-004",
+            "category": "preview",
+            "defends": "8.20.1",
+            "input": "a pull request whose head branch is named feature--login, previewed under the preview apex",
+            "expect": "pr-41",
+            "note": "🛑 HostMatcher recovers <project>--<version> by splitting a preview label on its LAST --, and a fork pull request's branch name is chosen by the contributor. A slug derived from the branch would let them move that boundary and have the request attributed to another project. The slug comes from the pull-request NUMBER, which the provider issues and they do not."
+        },
+        {
+            "id": "preview-005",
+            "category": "preview",
+            "defends": "8.7.7",
+            "input": "a base version mounting a restricted component, cloned into a public preview",
+            "expect": "min_access_snapshot preserved",
+            "note": "🛑 The clone writes a fresh component_mounts row per mount, and a clone that let min_access_snapshot fall to its column default would serve a restricted component anonymously from the preview host. The same defect class 18.23 records for Phase 13, arriving through a different writer - which is why the ceiling is copied verbatim and asserted rather than assumed to be inherited."
+        },
+        {
+            "id": "preview-006",
+            "category": "preview",
+            "defends": "8.20.2",
+            "input": "a pull_request payload from GitHub with pull_request.head.repo absent",
+            "expect": "from_fork true",
+            "note": "🛑 Unknown means fork. GitHub omits head.repo when the fork has been deleted between the push and the delivery, and GitLab and both Bitbuckets send no fork flag of any kind, so every adapter decides by comparing repository ids and treats a missing one as outside. Guessing \"not a fork\" hands an outside contributor's commit the repository's credentials; guessing \"fork\" produces a credential-free build that fails visibly and is fixable."
+        },
+        {
+            "id": "preview-007",
+            "category": "preview",
+            "defends": "8.20.2",
+            "input": "a signed generic webhook pull-request delivery that omits from_fork, or sends the string \"false\"",
+            "expect": "from_fork true",
+            "note": "🛑 Deliberately not Untrusted::bool(), which cannot tell an absent key from a false one - and here the difference is the repository's credentials. Only a literal JSON false opts out, so a sender that forgets the field, misspells it, or sends it as a string gets a credential-free build. The alternative default hands secrets to whoever can reach a signed endpoint with a typo."
+        },
+        {
+            "id": "preview-008",
+            "category": "preview",
+            "defends": "8.5.10",
+            "input": "a pull request opened from a branch of the repository itself, not a fork, whose build asks for the git credential",
+            "expect": "no credential",
+            "note": "🛑 8.5.10 says \"Fork AND pull-request builds MUST receive no secrets at all\" and the implementation gated on from_fork alone - so the common case, a pull request that is not from a fork, ran with the organisation's git credential and every component variable including the secret ones. Print env in the build and read it from the log. One predicate, BuildRequest::untrustedSource(), now answers for the credential, the variables and the egress downgrade."
+        },
+        {
+            "id": "preview-009",
+            "category": "preview",
+            "defends": "8.5.10",
+            "input": "an installation declaring egress=open, building an unreviewed pull request",
+            "expect": "allowlist",
+            "note": "🛑 The clause of 8.5.10 nothing implemented: \"MUST have egress force-downgraded to the allowlist.\" An operator who declared open for their own trusted builds was also giving unreviewed pull-request code the whole internet, which is an exfiltration path reachable without a single secret. A downgrade only: none stays none, so the strictest installation does not find a fork build with more network than its own."
+        },
+        {
+            "id": "preview-010",
+            "category": "preview",
+            "defends": "8.20.2",
+            "input": "a preview of a members-only base version whose base is then flipped to public, re-pointed before the replacement build publishes",
+            "expect": "publication withdrawn",
+            "note": "🛑 rePoint() re-reads the base's visibility, correctly, while published_manifest_id still names a composition built under the old narrower level - so the members-era bytes would be served publicly with nothing rebuilt, and for ever if the replacement build failed. No rule widens; the content stops being covered by the one it was published under. The same declassification shape 18.23 records, reached by a different door."
+        },
+        {
+            "id": "preview-011",
+            "category": "preview",
+            "defends": "8.20.1",
+            "input": "a fork pull request whose head branch is named `develop`, against a base repository that also has a branch called `develop`",
+            "expect": "unresolved, never the base's develop",
+            "note": "🛑 The affected mount was pinned by ref, and SelectorResolver::byRef() matches build_sources.ref among builds of that component - which is to say of the base repository. A ref name is namespaced to a repository and the contributor chooses theirs, so a fork head called develop, main or docs resolved the base's own branch of that name. The preview built, looked right, and showed a reviewer content the contributor never wrote; with no same-named branch it resolved to nothing instead. Nothing recorded an error either way. Fixed by a ninth selector, pinned_commit, matching builds.commit_sha - and deliberately not conditional on fromFork, because five providers compute that flag five different ways and a containment that engages only after correct classification has a classification bug in front of it."
+        },
+        {
+            "id": "preview-012",
+            "category": "preview",
+            "defends": "8.20.4",
+            "input": "a Gitea pull request opened to create a preview, then deleted rather than closed",
+            "expect": "preview closed, retention started",
+            "note": "🛑 Gitea alone can delete a pull request and reports it on the pull_request event as action=deleted (HookIssueDeleted, verified against go-gitea v1.25.0). Unmapped it normalised to null, and the consequence is not a missing feature but a preview with no possible terminal event: no further delivery can arrive for a pull request that no longer exists, so the seven-day artifact retention would never start. Repeat to accumulate preview artifacts that nothing will ever reclaim."
+        },
+        {
+            "id": "preview-013",
+            "category": "preview",
+            "defends": "8.20.3",
+            "input": "one pull request against a component that forty projects mount, delivered repeatedly",
+            "expect": "at most preview_fanout_cap previews",
+            "note": "🛑 The reason 8.20.3 gives in its own words: one push to a shared component can otherwise trigger previews in every consuming project. Each preview is a project version, a manifest and a build, so an unbounded fan-out is a build-queue and storage amplification an outside contributor reaches by opening a single pull request against a popular shared component. The cap is counted from what this delivery produced rather than from rows already present, so a re-delivery reaches the same projects instead of adding one more each time - a counter read from the table would have turned the amplification into a slow leak that looks like normal operation."
+        },
+        {
+            "id": "preview-014",
+            "category": "preview",
+            "defends": "8.20.2",
+            "input": "a signed delivery for integration A carrying a pull-request payload that names repository B",
+            "expect": "401 webhook.repository_mismatch",
+            "note": "🛑 A verified signature proves the sender holds the integration's secret; it does not prove the payload describes that integration's repository. Without the cross-check on this path, whoever controls A could open previews of B - and a preview is a project version served from a real host, so this is content injection into another repository's documentation rather than only an unwanted build. Enforced by the same method the push path uses, deliberately: a second check written for the pull-request path would be a second place for the bypass the first one exists to stop."
+        },
+        {
+            "id": "preview-015",
+            "category": "preview",
+            "defends": "8.20.4",
+            "input": "a closed pull request whose `closed` delivery is redelivered every six days",
+            "expect": "deadline unchanged from the first closure",
+            "note": "🛑 Providers redeliver, and a closed followed by a merged for the same pull request is ordinary rather than exceptional. Recomputing artifacts_purge_after from now on each one turns the seven days into a rolling window that every redelivery extends, so artifacts an operator published a retention figure for would never be discarded - and the sender needs no privilege beyond the webhook the integration already trusts. The first closure sets the deadline and a repeat only re-asserts the state; rePoint() clears both fields, so a genuine reopen still restarts the clock from its next closure."
         }
     ]
 }

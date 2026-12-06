@@ -44,6 +44,23 @@ final class SnapshotVersion
         public readonly ?string $previousManifestId = null,
         public readonly ?int $softLandingExpiresAt = null,
         public readonly ?string $translationGroupId = null,
+
+        /*
+         * 🛑 §8.20.1's third kind, carried on the snapshot so that the
+         * `no-store` and `noindex` guarantees attach to the **version**
+         * rather than to the host it was reached by.
+         *
+         * The host is the obvious place to decide it — §8.20.1 does say "a
+         * registrable domain distinct from both the dashboard and the
+         * documentation domain" — and it is the wrong one, because then the
+         * guarantee holds only for requests that arrived the expected way. A
+         * preview version mounted on an ordinary documentation host by an
+         * operator's mistake, a stale `domain_mounts` row or a future
+         * feature would be publicly cacheable and indexable, and nothing
+         * would report it. Deciding from the content means there is no
+         * route that serves a preview cacheably.
+         */
+        public readonly string $kind = 'channel',
     ) {}
 
     /**
@@ -55,6 +72,12 @@ final class SnapshotVersion
      * hidden version — which is the behaviour §8.6.2 distinguishes `hidden`
      * from `private` precisely to avoid.
      */
+    /** 🛑 §8.20.1: never publicly cached, never indexed, never in a sitemap. */
+    public function isPreview(): bool
+    {
+        return $this->kind === 'preview';
+    }
+
     public function isServable(): bool
     {
         return $this->active && $this->published && $this->publishedManifestId !== null;

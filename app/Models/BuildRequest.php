@@ -89,6 +89,43 @@ final class BuildRequest extends Model
         return $this->belongsTo(Build::class);
     }
 
+    /**
+     * 🛑 §8.5.10's "fork **and pull-request** builds", as one predicate.
+     *
+     * > "Fork and pull-request builds MUST receive **no secrets at all** and
+     * > MUST have egress force-downgraded to the allowlist."
+     *
+     * Two clauses, and only the fork half was implemented: `from_fork`
+     * guarded the credential and the component variables, so a pull request
+     * **from a branch of the repository itself** was handed the
+     * organisation's git credential and every component variable, including
+     * the secret ones. That is the common case — most pull requests are not
+     * from forks — so the requirement was being met for the minority and
+     * missed for the majority, by code whose comment quoted the whole
+     * sentence.
+     *
+     * §8.20.2 states the same rule from the other side and without the fork
+     * qualifier at all: "Preview builds MUST receive **no credentials and no
+     * user-defined environment variables**." A preview is unreviewed code on
+     * a branch; push access to a branch is not consent to run with the
+     * production index token in a build nobody has read.
+     *
+     * The pull-request half is **derived**, not stored: a preview build is a
+     * build of a `kind = 'preview'` version, which is this installation's own
+     * data and cannot disagree with itself. `from_fork` is stored because its
+     * only source is a provider payload that can change under us — see
+     * `version_previews.from_fork`. One predicate, so the three control
+     * points cannot drift apart.
+     */
+    public function untrustedSource(): bool
+    {
+        if ($this->from_fork === true) {
+            return true;
+        }
+
+        return $this->version?->kind === 'preview';
+    }
+
     public function isTerminal(): bool
     {
         return in_array($this->state, self::TERMINAL, true);
