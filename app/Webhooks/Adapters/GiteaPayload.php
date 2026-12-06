@@ -12,6 +12,8 @@ use App\Versions\RefKind;
 use App\Webhooks\DeliveryHeaders;
 use App\Webhooks\PayloadParser;
 use App\Webhooks\ProviderProfile;
+use App\Webhooks\PullRequestAction;
+use App\Webhooks\PullRequestEvent;
 use App\Webhooks\PushEvent;
 use App\Webhooks\Untrusted;
 
@@ -164,6 +166,75 @@ final readonly class GiteaPayload implements PayloadParser
             $headers->has('X-Forgejo-Event') || $headers->has('X-Forgejo-Signature')
                 ? Provider::Forgejo
                 : Provider::Gitea
+        );
+    }
+
+    /**
+     * Gitea's and Forgejo's `pull_request` event (§8.20.5).
+     *
+     * 🛑 **Both spellings of the synchronise action are accepted**, and that
+     * is a decision rather than laziness. Gitea's `HookIssueSynchronized`
+     * serialises as `synchronized`, with the `d`, where GitHub's is
+     * `synchronize`; Forgejo inherited Gitea's. The cost of accepting the
+     * other spelling is nil — no provider sends both — and the cost of
+     * picking wrong is that every push to an open pull request is silently
+     * ignored while opening and closing still work, which looks like a
+     * caching problem rather than a parsing one.
+     *
+     * 🛑 The dozen issue-ish actions Gitea shares between issues and pull
+     * requests — `label_updated`, `assigned`, `milestoned`, `reviewed` and
+     * the rest — are not here, for the same reason as GitHub's.
+     *
+     * @param  array<array-key, mixed>  $payload
+     */
+    public function parsePullRequest(array $payload, ?string $event, DeliveryHeaders $headers): ?PullRequestEvent
+    {
+        if ($event !== 'pull_request') {
+            return null;
+        }
+
+        $action = match (Untrusted::string($payload, 'action')) {
+            'opened' => PullRequestAction::Opened,
+            'synchronized', 'synchronize' => PullRequestAction::Synchronised,
+            'reopened' => PullRequestAction::Reopened,
+            'closed' => PullRequestAction::Closed,
+            default => null,
+        };
+
+        if ($action === null) {
+            return null;
+        }
+
+        $baseRepositoryId = Untrusted::string($payload, 'repository.id');
+        $headRepositoryId = Untrusted::string($payload, 'pull_request.head.repo.id');
+
+        /*
+         * 🛑 §8.20.2, by id comparison only.
+         *
+         * Gitea's `PRBranchInfo` carries the head repository but no `fork`
+         * flag, so unlike GitHub there is one signal rather than two. A
+         * missing head repository therefore means fork, per
+         * {@see PullRequestEvent}'s rule: Gitea omits it when the fork has
+         * been deleted, and that is exactly the delivery that must not get
+         * credentials.
+         */
+        $fromFork = $headRepositoryId === null
+            || $baseRepositoryId === null
+            || $headRepositoryId !== $baseRepositoryId;
+
+        return new PullRequestEvent(
+            deliveryId: $this->profile($headers)->deliveryId($headers),
+            repositoryIdentifier: $baseRepositoryId,
+            repositoryFullName: Untrusted::string($payload, 'repository.full_name') ?? '',
+            number: Untrusted::int($payload, 'number')
+                ?? Untrusted::int($payload, 'pull_request.number')
+                ?? 0,
+            action: $action,
+            headRef: Untrusted::string($payload, 'pull_request.head.ref') ?? '',
+            headSha: Untrusted::string($payload, 'pull_request.head.sha') ?? '',
+            fromFork: $fromFork,
+            baseRef: Untrusted::string($payload, 'pull_request.base.ref'),
+            title: Untrusted::string($payload, 'pull_request.title'),
         );
     }
 }

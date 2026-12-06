@@ -48,4 +48,31 @@ interface PayloadParser
      * @return list<PushEvent>
      */
     public function parse(array $payload, ?string $event, DeliveryHeaders $headers): array;
+
+    /**
+     * Read a decoded payload into one pull-request event, or null.
+     *
+     * 🛑 **Null is the overwhelmingly common answer**, and not an error: a
+     * `push`, a comment, a label change, an approval and a reviewer
+     * assignment all arrive here, and the five providers each emit a dozen
+     * pull-request sub-events that say nothing about code. Only the four
+     * normalised in {@see PullRequestAction} open, move or close a preview.
+     *
+     * 🛑 **`repositoryIdentifier` must name the *base* repository**, never
+     * the head. It is what the caller resolves a `repositories` row by, and
+     * on a fork pull request the head repository belongs to the contributor:
+     * reading it there would resolve to a repository this installation does
+     * not track, or — worse, if the fork is itself attached — to somebody
+     * else's project. Every adapter below therefore reads the destination
+     * side, which is also the side the push adapters read, so one repository
+     * yields one identifier whichever event arrives.
+     *
+     * Everything in `$payload` is untrusted, with the same discipline as
+     * {@see self::parse()}: explicit type checks, nothing assumed to be a
+     * SHA or a list.
+     *
+     * @param  array<array-key, mixed>  $payload  the decoded JSON body
+     * @param  string|null  $event  the provider's own event name, from its header
+     */
+    public function parsePullRequest(array $payload, ?string $event, DeliveryHeaders $headers): ?PullRequestEvent;
 }

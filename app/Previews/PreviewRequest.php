@@ -35,7 +35,7 @@ final readonly class PreviewRequest
      * @param  string  $repositoryFullName  the provider's own `owner/name`, unparsed
      * @param  int  $number  the pull request number at the provider
      * @param  string  $headRef  the source branch name
-     * @param  string  $headSha  40 lowercase hex characters
+     * @param  string  $headSha  the head commit as the provider identified it: 7-40 lowercase hex characters, abbreviated on Bitbucket Cloud
      * @param  bool  $fromFork  🛑 §8.20.2: whether the head is outside the base repository
      * @param  string|null  $baseRef  the target branch, where the provider sent one
      * @param  string|null  $integrationId  raw 16 bytes, or null for a generic delivery
@@ -67,5 +67,26 @@ final readonly class PreviewRequest
     public function versionSlug(): string
     {
         return 'pr-'.$this->number;
+    }
+
+    /**
+     * Whether {@see self::$headSha} is a full object id.
+     *
+     * 🛑 It is not always. Bitbucket Cloud's pull-request payloads carry a
+     * 12-character abbreviation where its push payloads carry 40 (measured
+     * 2026-12-04 against Atlassian's own documentation, which shows both
+     * lengths on one page). That matters to anything that would hand the
+     * value to git: `git fetch <remote> <sha>` requires a **full** object
+     * id, and an abbreviation is rejected by the wire protocol rather than
+     * expanded. It does not matter to §8.20.5's status check, which is keyed
+     * by whatever string the provider gave.
+     *
+     * Nothing in Phase 32 pins a preview by SHA — the re-pinned mount uses
+     * {@see self::$headRef} — so this is the flag a later phase must consult
+     * before it does.
+     */
+    public function headShaIsComplete(): bool
+    {
+        return preg_match('/^[0-9a-f]{40}$/', $this->headSha) === 1;
     }
 }

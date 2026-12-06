@@ -102,7 +102,27 @@ return new class extends Migration
             $table->unsignedInteger('number');
 
             $table->string('head_ref', 255);
-            $table->char('head_sha', 40);
+
+            /*
+             * 🛑 `varchar(40)`, not `char(40)`, because one of the five
+             * providers does not send a full object id.
+             *
+             * Measured against the published payload documentation on
+             * 2026-12-04: Bitbucket Cloud's `repo:push` hashes are 40 hex
+             * characters, and its `pullrequest:*` hashes — `source.commit
+             * .hash`, `destination.commit.hash`, `merge_commit.hash` — are
+             * **12**, consistently, on the same documentation page. The
+             * abbreviation is not a defect to repair here: Bitbucket's own
+             * build-status endpoint is keyed by exactly that string, so
+             * §8.20.5 posts the check against what arrived.
+             *
+             * A `char(40)` would have accepted it, space-padded it and
+             * returned it trimmed, so nothing would have failed — the column
+             * would simply have been documenting a guarantee it was not
+             * keeping. What this column holds is the head commit **as the
+             * provider identified it**, and the type now says so.
+             */
+            $table->string('head_sha', 40);
 
             /*
              * 🛑 §8.20.2's switch, decided once at admission and stored.
@@ -172,7 +192,7 @@ return new class extends Migration
             ['repository_full_name', 'content', 'content', 'preview', "the provider's own owner/name, stored unparsed"],
             ['number', 'operational', 'not_applicable', 'preview', 'pull request number at the provider'],
             ['head_ref', 'content', 'content', 'preview', 'branch name, which can carry a ticket id or a customer name'],
-            ['head_sha', 'operational', 'not_applicable', 'preview', null],
+            ['head_sha', 'operational', 'not_applicable', 'preview', 'the head commit as the provider identified it; abbreviated on Bitbucket Cloud'],
             ['from_fork', 'operational', 'not_applicable', 'preview', '🛑 §8.20.2: decided at admission, never recomputed at build time'],
             ['state', 'operational', 'not_applicable', 'preview', null],
             ['closed_at', 'operational', 'not_applicable', 'preview', "§8.20.4's expiry trigger"],
