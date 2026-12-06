@@ -2769,6 +2769,14 @@
             "input": "open a pull request on a project you can push a branch to, let its preview build and publish, then have the branch fast-forward merged",
             "expect": "the ordinary build of that commit builds again; it does not publish the preview's artifacts",
             "note": "🛑 SHIPPED DEFECT, found by review in round nine and the worst of the phase. 8.7.9's content key covered the component, the commit, the configuration digest, the environment digest, the pipeline version and the mount path - and not the trust level. An untrusted build receives no component variables (8.5.25, withheld 'regardless of the public flag'), so it emits different bytes; the key claimed they were the same bytes and reusableBuildFor() acted on the claim. So a preview reaching 'published' first meant the production documentation served the variable-free build. It runs the other way too, and that direction is a disclosure rather than a defacement: a trusted build with a variable's value baked into its HTML, reused for a preview of a fork, hands that value to whoever opened the pull request. Widened by the same commit that fixed 8.5.10's pull-request half - before it, only a fork reached the untrusted branch. The variable VALUES are still in no key, which is a separate pre-existing gap: 8.5.19 forbids a digest over secret values, and one over public values alone would claim more than it delivers."
+        },
+        {
+            "id": "preview-024",
+            "category": "preview",
+            "defends": "8.20.5",
+            "input": "open a pull request, let the preview build and publish, then read the `docup/preview` status check",
+            "expect": "`success`, with the preview URL; a failed build reads `failure`, and a superseded one is left alone",
+            "note": "🛑 SHIPPED DEFECT, round nine. The announcement happened at delivery only - the moment the webhook arrived, when the build had merely been enqueued - so `pending` was the honest state then and nothing ever said otherwise. The check sat at `pending` until the contributor pushed again: on a repository where it is required, a pull request that can never merge; where it is not, a reviewer shown 'working' beside documentation ready an hour ago. A signal that only ever says pending is worse than no signal, because it looks like information. Invisible to the suite because every test called the announcer directly, so all of them passed with nothing calling it on completion - the same shape as preview-022's unreachable mount and wantsBuild()'s missing caller, three times in one phase. The fix also has to refuse to announce for `superseded` and `skipped`, or a late-settling older build writes `pending` over a newer build's `success` and the check goes backwards."
         }
     ]
 }

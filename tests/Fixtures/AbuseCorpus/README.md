@@ -236,7 +236,7 @@ in `defends`, and state `expect` as a status code or a stable error identifier. 
 needs a binary or XML artefact, add the named mutation to the relevant builder rather than
 committing the artefact.
 
-### Phase 32 added twenty-three `preview` cases, and eight of them record defects that shipped
+### Phase 32 added twenty-four `preview` cases, and nine of them record defects that shipped
 
 §9.4 names *composition*, *domains* and *resolver/edge* among the security-critical
 phases, and Phase 32 touches all three.
@@ -340,7 +340,21 @@ And one defends §8.5.10's trust boundary, which §8.7.9's build reuse crossed:
   than *every pull request*. Found by review, not by a test, which is the
   honest record: the fix has four tests now and had none then.
 
-Each of the twenty-three maps to a named test in `PreviewCorpusTest`, which fails when a case has
+And one defends §8.20.5's own signal, which the first implementation posted once and never updated:
+
+- `preview-024` — **a shipped defect.** The announcement happened at
+  *delivery* only, when the build had merely been enqueued, so `pending` was
+  the honest state then and nothing ever said otherwise. The check sat at
+  `pending` until the contributor pushed again. A signal that only ever says
+  "working" is worse than no signal, because it looks like information.
+  Invisible to the suite because every test called the announcer directly, so
+  all of them passed with nothing calling it on completion — the same shape as
+  `preview-022`'s unreachable mount and `wantsBuild()`'s missing caller, which
+  makes three in one phase. The fix must also decline to announce for
+  `superseded` and `skipped`, or a late-settling older build writes `pending`
+  over a newer build's `success` and the check goes backwards.
+
+Each of the twenty-four maps to a named test in `PreviewCorpusTest`, which fails when a case has
 no proof and when a proof names a method that no longer exists. That is the device
 `PolicyCorpusTest` established in Phase 26a, and §18.23's applied consequence requires
 it of every phase §9.4 calls security-critical.

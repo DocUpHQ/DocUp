@@ -10,6 +10,7 @@ namespace App\Builds\Jobs;
 use App\Auth\OrganisationContext;
 use App\Builds\BuildPipeline;
 use App\Models\BuildRequest;
+use App\Previews\PreviewProgress;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 
@@ -48,8 +49,11 @@ final class RunBuild implements ShouldQueue
     /** @param string $requestId raw 16 bytes */
     public function __construct(private readonly string $requestId) {}
 
-    public function handle(BuildPipeline $pipeline, OrganisationContext $context): void
-    {
+    public function handle(
+        BuildPipeline $pipeline,
+        OrganisationContext $context,
+        PreviewProgress $previews,
+    ): void {
         /*
          * The worker has no tenant, so the request is found across all
          * organisations and the context is then set from it — the same
@@ -78,6 +82,22 @@ final class RunBuild implements ShouldQueue
         $context->for($request->organisation_id);
 
         $pipeline->run($request);
+
+        /*
+         * 🛑 §8.20.5's second half, and the reason it is here rather than in
+         * the pipeline is in {@see PreviewProgress}'s own docblock: the
+         * build path must not know what a preview is, and this is the one
+         * place every settled request passes through.
+         *
+         * After `run()`, unconditionally, and with no check on its return
+         * value. `run()` returns null for several non-failures (§8.5.2's
+         * `unchanged`, §8.5.4's deduplication) and a preview whose build was
+         * `unchanged` is a preview that is ready — so gating on the build
+         * would leave exactly the already-built cases at `pending` forever.
+         * {@see PreviewProgress::announce()} decides what, if anything, to
+         * post; for an ordinary build it is one attribute read.
+         */
+        $previews->announce($request->refresh());
     }
 
     /** For a test asserting WHICH request was enqueued. */

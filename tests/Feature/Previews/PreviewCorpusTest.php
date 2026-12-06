@@ -28,10 +28,11 @@ use Tests\Unit\Previews\PreviewDialectTest;
  * intention, exactly as §18.23 concluded: appending a case is cheap and
  * skipping it is cheaper.
  *
- * Eight of the twenty-three cases describe defects that existed in committed
+ * Nine of the twenty-four cases describe defects that existed in committed
  * code: `preview-008` through `-012` from round one, `-016` and `-022` from
- * round two, and `-023` — the content key that could not tell a preview build
- * from a trusted one — from round nine. Those are the valuable ones. A corpus
+ * round two, `-023` — the content key that could not tell a preview build
+ * from a trusted one — from round nine, and `-024` — the status check that
+ * never left `pending` — from round ten. Those are the valuable ones. A corpus
  * of attacks nobody fell for is a list of worries; a corpus that records what
  * actually got through is evidence. That the count keeps rising inside one
  * phase is the argument for the corpus, not against it.
@@ -74,6 +75,7 @@ final class PreviewCorpusTest extends TestCase
         'preview-021' => [PreviewHostTest::class, 'test_a_second_organisation_gets_a_distinct_preview_host'],
         'preview-022' => [PreviewHostTest::class, 'test_the_preview_host_serves_only_the_preview_version'],
         'preview-023' => [UntrustedSourceTest::class, 'test_a_reuse_lookup_never_crosses_the_trust_boundary'],
+        'preview-024' => [PreviewAnnouncementTest::class, 'test_a_finished_preview_build_moves_the_status_to_success'],
     ];
 
     /**
@@ -179,6 +181,8 @@ final class PreviewCorpusTest extends TestCase
             'preview-016', 'preview-022',
             /* Round nine: the content key that could not tell trust apart. */
             'preview-023',
+            /* Round ten: the status check that never left `pending`. */
+            'preview-024',
         ];
 
         foreach ($defects as $id) {
@@ -217,9 +221,9 @@ final class PreviewCorpusTest extends TestCase
         }
 
         $this->assertGreaterThanOrEqual(
-            23,
+            24,
             count($cases),
-            'Phase 32 appended twenty-three `preview` cases; the corpus is append-only (§9.4)',
+            'Phase 32 appended twenty-four `preview` cases; the corpus is append-only (§9.4)',
         );
 
         return $cases;

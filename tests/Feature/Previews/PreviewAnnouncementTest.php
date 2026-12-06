@@ -9,12 +9,14 @@ namespace Tests\Feature\Previews;
 
 use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
+use App\Builds\Jobs\RunBuild;
 use App\Composition\Components;
 use App\Composition\Mounts;
 use App\Credentials\CredentialKind;
 use App\Credentials\CredentialVault;
 use App\Egress\DnsResolver;
 use App\Egress\Transport;
+use App\Models\BuildRequest;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
@@ -23,11 +25,14 @@ use App\Models\VersionPreview;
 use App\Previews\Announce\AnnouncementOutcome;
 use App\Previews\Announce\AnnouncementState;
 use App\Previews\PreviewAnnouncer;
+use App\Previews\PreviewFanout;
+use App\Previews\PreviewProgress;
 use App\Previews\PreviewRequest;
 use App\Previews\PreviewVersions;
 use App\Source\Provider;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Tests\Feature\Builds\UntrustedSourceTest;
 use Tests\Support\FakeDnsResolver;
 use Tests\Support\FakeTransport;
 use Tests\TestCase;
@@ -355,6 +360,166 @@ final class PreviewAnnouncementTest extends TestCase
         $preview->forceFill(['state' => 'closed'])->save();
 
         self::assertSame(AnnouncementState::Removed, $announcer->stateOf($preview->refresh()));
+    }
+
+    /**
+     * 🛑 §8.20.5's second half: the status check moves off `pending`.
+     *
+     * {@see PreviewFanout} announces at *delivery*, when the build has only
+     * been enqueued, so `pending` is the honest state then. Round nine of
+     * this phase shipped nothing that said otherwise, so `docup/preview` sat
+     * at `pending` until the contributor pushed again — on a repository
+     * where the check is required, a pull request that can never merge.
+     * {@see PreviewProgress} is the hook, at
+     * {@see RunBuild} rather than in the pipeline.
+     */
+    public function test_a_finished_preview_build_moves_the_status_to_success(): void
+    {
+        $preview = $this->preview();
+        $version = $preview->version;
+
+        self::assertInstanceOf(ProjectVersion::class, $version);
+
+        // What the pipeline does on a successful publish (§8.8.4's flip).
+        $version->forceFill(['published' => true])->save();
+
+        $this->transport->json(self::STATUS_URL, [], 201);
+        $this->transport->json(self::COMMENT_URL, ['id' => 9], 201);
+
+        app(PreviewProgress::class)->announce($this->settled($version, 'completed'));
+
+        self::assertSame(1, $this->transport->callsFor(self::STATUS_URL));
+        self::assertStringContainsString(
+            '"state":"success"',
+            (string) $this->transport->requests[0]['body'],
+            'a published preview must read `success`, not `pending`',
+        );
+    }
+
+    /**
+     * 🛑 And a failed build says so, rather than staying `pending`.
+     *
+     * `stateOf()` reads `published`, and an unpublished preview version is
+     * `Pending` — right at delivery, wrong once the build has given up. Left
+     * as `pending` a failed preview build is indistinguishable from a queued
+     * one, so the contributor waits for something that already stopped.
+     */
+    public function test_a_failed_preview_build_moves_the_status_to_failure(): void
+    {
+        $preview = $this->preview();
+        $version = $preview->version;
+
+        self::assertInstanceOf(ProjectVersion::class, $version);
+
+        $this->transport->json(self::STATUS_URL, [], 201);
+        $this->transport->json(self::COMMENT_URL, ['id' => 9], 201);
+
+        app(PreviewProgress::class)->announce($this->settled($version, 'failed'));
+
+        self::assertStringContainsString(
+            '"state":"failure"',
+            (string) $this->transport->requests[0]['body'],
+        );
+    }
+
+    /**
+     * 🛑 A superseded build announces nothing, so the status cannot go
+     * backwards.
+     *
+     * `superseded` and `skipped` both mean another build owns this version:
+     * a newer push arrived, or §8.5.4's deduplication sent this request
+     * away. That build announces when it settles. Posting here would write
+     * `pending` over a `success` the newer build had already posted, and a
+     * status check that goes backwards is one a reviewer learns to ignore.
+     */
+    public function test_a_superseded_preview_build_announces_nothing(): void
+    {
+        $preview = $this->preview();
+        $version = $preview->version;
+
+        self::assertInstanceOf(ProjectVersion::class, $version);
+
+        app(PreviewProgress::class)->announce($this->settled($version, 'superseded'));
+
+        self::assertSame([], $this->transport->requests);
+    }
+
+    /**
+     * And an ordinary build announces nothing at all, which is almost every
+     * build in the installation.
+     *
+     * Asserted because the hook is in the job every build passes through: a
+     * version-kind check that was wrong would have DocUp posting status
+     * checks on commits nobody asked about, with a credential.
+     */
+    public function test_an_ordinary_build_announces_nothing(): void
+    {
+        $this->preview();
+
+        app(PreviewProgress::class)->announce($this->settled($this->base, 'completed'));
+
+        self::assertSame([], $this->transport->requests);
+    }
+
+    /**
+     * 🛑 And the job actually calls it.
+     *
+     * A structural assertion, which is normally the weaker choice and here
+     * is the only honest one: `BuildPipeline` is `final` and this repository
+     * keeps no mocking library, so `RunBuild::handle()` cannot be driven
+     * without the sandbox. The four tests above exercise
+     * {@see PreviewProgress} directly and every one of them would still pass
+     * with nothing calling it — which is exactly the shape of the round-two
+     * defect in this same phase, where `PreviewOutcome::wantsBuild()` had
+     * existed since round one with no caller, leaving every preview a
+     * hostname serving a 404 with a full green suite in front of it.
+     *
+     * The device is {@see UntrustedSourceTest}'s: assert against the
+     * committed text, so a tidy-up cannot quietly undo the wiring.
+     */
+    public function test_the_build_job_announces_when_a_request_settles(): void
+    {
+        $source = file_get_contents(base_path('app/Builds/Jobs/RunBuild.php'));
+
+        self::assertIsString($source);
+
+        self::assertStringContainsString(
+            'PreviewProgress $previews',
+            $source,
+            'the job must receive the announcer',
+        );
+
+        self::assertStringContainsString(
+            '$previews->announce($request->refresh());',
+            $source,
+            'and call it after the pipeline has settled the request',
+        );
+
+        self::assertSame(
+            1,
+            preg_match(
+                '/\$pipeline->run\(\$request\);\s*(?:\/\*.*?\*\/\s*)?\$previews->announce/s',
+                $source,
+            ),
+            'the announcement must follow run(), or it reads the pre-build state',
+        );
+    }
+
+    /** A build request for a version, already in a terminal state. */
+    private function settled(ProjectVersion $version, string $state): BuildRequest
+    {
+        $request = new BuildRequest;
+        $request->forceFill([
+            'id' => Uuid::v7(),
+            'organisation_id' => $this->organisation->id,
+            'project_version_id' => $version->id,
+            'trigger' => 'webhook',
+            'state' => $state,
+            'payload_truncated' => false,
+            'from_fork' => false,
+        ])->save();
+
+        return $request;
     }
 
     private function preview(): VersionPreview
