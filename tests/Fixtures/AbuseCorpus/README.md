@@ -236,7 +236,7 @@ in `defends`, and state `expect` as a status code or a stable error identifier. 
 needs a binary or XML artefact, add the named mutation to the relevant builder rather than
 committing the artefact.
 
-### Phase 32 added twelve `preview` cases, and five of them record defects that shipped
+### Phase 32 added fourteen `preview` cases, and five of them record defects that shipped
 
 §9.4 names *composition*, *domains* and *resolver/edge* among the security-critical
 phases, and Phase 32 touches all three.
@@ -271,7 +271,13 @@ worth keeping rather than embarrassing:
   request's preview with no possible terminal event and therefore no retention clock.
   Repeat to accumulate artifacts nothing will ever reclaim.
 
-Each of the twelve maps to a named test in `PreviewCorpusTest`, which fails when a case has
+Two more defend the delivery path rather than the lifecycle: §8.20.3's fan-out cap
+(`preview-013`), which an outside contributor reaches by opening one pull request
+against a widely mounted component, and the repository cross-check on the
+pull-request path (`preview-014`) — a verified signature proves the sender holds the
+integration's secret, not that the payload describes that integration's repository.
+
+Each of the fourteen maps to a named test in `PreviewCorpusTest`, which fails when a case has
 no proof and when a proof names a method that no longer exists. That is the device
 `PolicyCorpusTest` established in Phase 26a, and §18.23's applied consequence requires
 it of every phase §9.4 calls security-critical.

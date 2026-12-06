@@ -2681,6 +2681,22 @@
             "input": "a Gitea pull request opened to create a preview, then deleted rather than closed",
             "expect": "preview closed, retention started",
             "note": "🛑 Gitea alone can delete a pull request and reports it on the pull_request event as action=deleted (HookIssueDeleted, verified against go-gitea v1.25.0). Unmapped it normalised to null, and the consequence is not a missing feature but a preview with no possible terminal event: no further delivery can arrive for a pull request that no longer exists, so the seven-day artifact retention would never start. Repeat to accumulate preview artifacts that nothing will ever reclaim."
+        },
+        {
+            "id": "preview-013",
+            "category": "preview",
+            "defends": "8.20.3",
+            "input": "one pull request against a component that forty projects mount, delivered repeatedly",
+            "expect": "at most preview_fanout_cap previews",
+            "note": "🛑 The reason 8.20.3 gives in its own words: one push to a shared component can otherwise trigger previews in every consuming project. Each preview is a project version, a manifest and a build, so an unbounded fan-out is a build-queue and storage amplification an outside contributor reaches by opening a single pull request against a popular shared component. The cap is counted from what this delivery produced rather than from rows already present, so a re-delivery reaches the same projects instead of adding one more each time - a counter read from the table would have turned the amplification into a slow leak that looks like normal operation."
+        },
+        {
+            "id": "preview-014",
+            "category": "preview",
+            "defends": "8.20.2",
+            "input": "a signed delivery for integration A carrying a pull-request payload that names repository B",
+            "expect": "401 webhook.repository_mismatch",
+            "note": "🛑 A verified signature proves the sender holds the integration's secret; it does not prove the payload describes that integration's repository. Without the cross-check on this path, whoever controls A could open previews of B - and a preview is a project version served from a real host, so this is content injection into another repository's documentation rather than only an unwanted build. Enforced by the same method the push path uses, deliberately: a second check written for the pull-request path would be a second place for the bypass the first one exists to stop."
         }
     ]
 }

@@ -27,7 +27,7 @@ use Tests\TestCase;
  * intention, exactly as §18.23 concluded: appending a case is cheap and
  * skipping it is cheaper.
  *
- * Five of the twelve cases describe defects that existed in committed code
+ * Five of the fourteen cases describe defects that existed in committed code
  * (`preview-008` through `-012`). Those are the valuable ones. A corpus of
  * attacks nobody fell for is a list of worries; a corpus that records what
  * actually got through is evidence.
@@ -59,6 +59,8 @@ final class PreviewCorpusTest extends TestCase
         'preview-010' => [PreviewVersionTest::class, 'test_repointing_withdraws_a_publication_the_base_has_widened_past'],
         'preview-011' => [PreviewVersionTest::class, 'test_a_forks_branch_name_cannot_resolve_the_bases_branch'],
         'preview-012' => [PullRequestNormalisationTest::class, 'test_gitea_deletes_a_pull_request_and_that_closes_the_preview'],
+        'preview-013' => [PreviewDeliveryTest::class, 'test_the_fanout_is_capped_per_pull_request'],
+        'preview-014' => [PreviewDeliveryTest::class, 'test_a_pull_request_naming_another_repository_is_refused'],
     ];
 
     /**
@@ -194,9 +196,9 @@ final class PreviewCorpusTest extends TestCase
         }
 
         $this->assertGreaterThanOrEqual(
-            12,
+            14,
             count($cases),
-            'Phase 32 appended twelve `preview` cases; the corpus is append-only (§9.4)',
+            'Phase 32 appended fourteen `preview` cases; the corpus is append-only (§9.4)',
         );
 
         return $cases;
