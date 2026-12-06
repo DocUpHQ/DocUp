@@ -144,6 +144,18 @@ final readonly class PreviewVersions
                     'published' => false,
                     'listed' => false,
                 ])->save();
+
+                /*
+                 * 🛑 The hostname goes now, with the deactivation, and not
+                 * in §8.20.4's seven-day sweep. Those seven days are about
+                 * *artifacts*; "previews MUST expire after the pull request
+                 * closes" is about reachability. A hostname left claimed for
+                 * a week also blocks the next pull request that would
+                 * generate the same name — a reopen, or simply the next
+                 * branch whose slug matches — and would hand it
+                 * `host_taken` for a preview that no longer exists.
+                 */
+                $this->hosts()->release($this->projectOf($preview), $version);
             }
 
             /*
@@ -270,6 +282,18 @@ final readonly class PreviewVersions
             'publish_mode' => 'auto',
         ])->save();
 
+        /*
+         * 🛑 §8.20.1's "served from a registrable domain" is a provisioning
+         * step, not only a containment rule, and leaving it out was round
+         * one's defect: every preview opened before this line existed was a
+         * version nothing could reach, because `RoutingSnapshotLoader`
+         * returns §8.9.3's hard 404 for a hostname with no `domains` row.
+         * Inside the transaction, so a hostname this organisation may not
+         * have takes the version row with it rather than leaving an
+         * unreachable preview behind.
+         */
+        $this->hosts()->claim($project, $version);
+
         $mounts = $this->cloneMounts($base, $version, $request);
 
         $preview = new VersionPreview;
@@ -349,6 +373,14 @@ final readonly class PreviewVersions
         ] + $this->publicationGuard($version, $base))->save();
 
         $mounts = $this->cloneMounts($base, $version, $request);
+
+        /*
+         * Claimed again rather than assumed present: {@see self::close()}
+         * released the hostname, and a reopened pull request arrives here.
+         * Idempotent for the ordinary `synchronize`, which still has its
+         * host — the slug has not changed, so neither has the name.
+         */
+        $this->hosts()->claim($this->projectOf($preview), $version);
 
         $preview->forceFill([
             'base_version_id' => $base->id,
@@ -576,6 +608,39 @@ final readonly class PreviewVersions
      * soft-deleted `pr-41` still occupies the unique index, so checking only
      * live rows would choose a slug the insert then rejects.
      */
+    /**
+     * The host provisioner, resolved rather than injected.
+     *
+     * This class has no constructor — {@see SelectorResolver} is reached the
+     * same way at the one place that needs it — and adding one for a
+     * dependency-free collaborator would change every call site of a class
+     * the architecture test names as a sole call site.
+     */
+    private function hosts(): PreviewHosts
+    {
+        return app(PreviewHosts::class);
+    }
+
+    /**
+     * The project a preview belongs to.
+     *
+     * 🛑 Loaded rather than taken from the relation's nullable type. A
+     * preview row cannot exist without its project — `projects.id` is a
+     * cascading foreign key — so a null here is a bug in this class, and
+     * `firstOrFail()` says so immediately instead of letting a null reach
+     * {@see PreviewHosts::release()} as a type error three frames away.
+     */
+    private function projectOf(VersionPreview $preview): Project
+    {
+        $project = $preview->project;
+
+        if ($project instanceof Project) {
+            return $project;
+        }
+
+        return Project::query()->whereKey($preview->project_id)->firstOrFail();
+    }
+
     private function freeSlug(Project $project, PreviewRequest $request): string
     {
         $occupied = ProjectVersion::withTrashed()
@@ -586,9 +651,31 @@ final readonly class PreviewVersions
             ->all();
 
         foreach ([$request->versionSlug(), $request->qualifiedVersionSlug()] as $slug) {
-            if (! in_array($slug, $occupied, true)) {
-                return $slug;
+            if (in_array($slug, $occupied, true)) {
+                continue;
             }
+
+            /*
+             * 🛑 And free as a **hostname**, not only as a slug in this
+             * project. The two questions have different scopes and only one
+             * of them is tenant-local: a version slug is unique per project,
+             * while `<project>--<slug>` under a shared preview apex is unique
+             * per installation. So a project slug owned by two organisations
+             * — permitted, `UNIQUE (organisation_id, slug)` — makes the
+             * unqualified host first-come, and the second organisation has to
+             * take the qualified one or have no preview at all.
+             *
+             * Decided here rather than in {@see PreviewHosts::claim()}
+             * because the slug is written into the version row, and a host
+             * chosen after the version would have to disagree with it.
+             */
+            $host = PreviewHosts::hostFor((string) $project->slug, $slug);
+
+            if ($host !== null && ! PreviewHosts::claimable($project->organisation_id, $host)) {
+                continue;
+            }
+
+            return $slug;
         }
 
         throw PreviewRefused::slugTaken($project, $request);

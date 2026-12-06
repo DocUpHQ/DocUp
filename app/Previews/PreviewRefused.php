@@ -73,6 +73,26 @@ final class PreviewRefused extends \RuntimeException
     }
 
     /**
+     * The preview hostname is already proven to another organisation.
+     *
+     * 🛑 A refusal, and never a fall back to serving from the other
+     * tenant's host. Project slugs are unique per organisation, so two
+     * tenants may each own a project called `docs`; under one shared
+     * preview apex their pull request 41s want the same hostname. §8.10.5's
+     * unique index over proven claims decides it first-come, and the loser
+     * is told so. The alternative — an unproven row, which that index does
+     * not see — would leave both tenants servable on one hostname and let
+     * `RoutingSnapshotLoader` pick by row order.
+     */
+    public static function hostTaken(string $host): self
+    {
+        return new self(
+            'host_taken',
+            "preview host {$host} is already claimed by another organisation (§8.10.5, §8.20.1)",
+        );
+    }
+
+    /**
      * The preview row outlived the version it points at.
      *
      * 🛑 Reported rather than repaired. Recreating the version here would
