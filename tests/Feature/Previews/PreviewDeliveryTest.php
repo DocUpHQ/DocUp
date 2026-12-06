@@ -9,6 +9,8 @@ namespace Tests\Feature\Previews;
 
 use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
+use App\Builds\Jobs\RunBuild;
+use App\Models\BuildRequest;
 use App\Models\Component;
 use App\Models\ComponentMount;
 use App\Models\ComponentSource;
@@ -132,6 +134,48 @@ final class PreviewDeliveryTest extends TestCase
         self::assertInstanceOf(ProjectVersion::class, $version);
         self::assertSame('pr-41', $version->slug);
         self::assertSame('preview', $version->kind);
+    }
+
+    /**
+     * 🛑 And the preview is **built**, or the URL §8.20.5 posts is a 404.
+     *
+     * `PreviewOutcome::wantsBuild()` existed from round one and nothing
+     * called it, so a preview was an active version with
+     * `published = false` — §8.8.4's pointer never flipped. Everything
+     * looked right except the page.
+     *
+     * The build request's own assertion matters as much as the dispatch:
+     * §8.5.10 decides credentials from the *version's* kind, so a preview
+     * build that was enqueued but not classified untrusted would be the
+     * §8.20.2 breach with a passing preview test in front of it.
+     */
+    public function test_an_opened_pull_request_enqueues_an_untrusted_build(): void
+    {
+        $this->deliver('opened')->assertStatus(202);
+
+        Queue::assertPushed(RunBuild::class, 1);
+
+        $preview = VersionPreview::query()->where('number', 41)->firstOrFail();
+
+        /** @var BuildRequest $request */
+        $request = BuildRequest::query()
+            ->where('project_version_id', $preview->project_version_id)
+            ->firstOrFail();
+
+        self::assertSame('webhook', $request->trigger);
+        self::assertTrue($request->untrustedSource(), '§8.5.10: a preview build is never trusted');
+    }
+
+    /** A closure enqueues nothing: there is nothing left to build. */
+    public function test_a_closure_enqueues_no_build(): void
+    {
+        $this->deliver('opened')->assertStatus(202);
+
+        Queue::fake();
+
+        $this->deliver('closed')->assertStatus(202);
+
+        Queue::assertNothingPushed();
     }
 
     /** A push to the branch re-points the same preview rather than making a second. */

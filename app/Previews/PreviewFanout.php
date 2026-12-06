@@ -130,7 +130,31 @@ final readonly class PreviewFanout
                 continue;
             }
 
-            $acted[] = $this->previews->openOrUpdate($project, $request, $base);
+            $outcome = $this->previews->openOrUpdate($project, $request, $base);
+
+            $acted[] = $outcome;
+
+            /*
+             * 🛑 And built, or the preview is a hostname serving a 404.
+             *
+             * {@see PreviewOutcome::wantsBuild()} has existed since round
+             * one and nothing called it, which left `pr-41` an active
+             * unpublished version: the mounts were right, the host (once
+             * §8.20.1's provisioning landed) resolved, and
+             * `published = false` meant §8.8.4's pointer had never been
+             * flipped. The reviewer saw a 404 and the pull request said the
+             * preview was ready.
+             *
+             * `webhook` rather than a new `repository_fanout`-style trigger
+             * value: the delivery genuinely is a webhook, and nothing needs
+             * the trigger to say "preview" because the *version* does —
+             * `BuildRequest::untrustedSource()` reads `kind === 'preview'`
+             * (§8.5.10), which is the one decision that must not depend on
+             * how the build was asked for.
+             */
+            if ($outcome->wantsBuild() && $outcome->version instanceof ProjectVersion) {
+                $this->fanout->requestBuild($outcome->version, 'webhook');
+            }
         }
 
         return new PreviewFanoutOutcome($acted, $declined, $capped);
