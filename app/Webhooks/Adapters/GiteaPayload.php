@@ -198,6 +198,26 @@ final readonly class GiteaPayload implements PayloadParser
             'synchronized', 'synchronize' => PullRequestAction::Synchronised,
             'reopened' => PullRequestAction::Reopened,
             'closed' => PullRequestAction::Closed,
+
+            /*
+             * 🛑 Gitea alone can delete a pull request, and it reports it on
+             * this event rather than a separate one. `PullRequestPayload`
+             * types its `action` as `HookIssueAction`, whose cases include
+             * `HookIssueDeleted = "deleted"`, and `notifyIssueDelete` sends
+             * `HookEventPullRequest` with that action when the issue is a
+             * pull request (verified against go-gitea v1.25.0,
+             * `modules/structs/hook.go` and `services/webhook/notifier.go`,
+             * 2026-12-06).
+             *
+             * Terminal, so it closes the preview. Left unmapped it returned
+             * null, and a deleted pull request would never close its own
+             * preview nor start §8.20.4's seven-day retention — the preview
+             * would stand until the project was deleted, because no further
+             * event can ever arrive for a pull request that no longer
+             * exists.
+             */
+            'deleted' => PullRequestAction::Closed,
+
             default => null,
         };
 

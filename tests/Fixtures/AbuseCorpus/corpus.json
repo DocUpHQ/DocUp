@@ -2665,6 +2665,22 @@
             "input": "a preview of a members-only base version whose base is then flipped to public, re-pointed before the replacement build publishes",
             "expect": "publication withdrawn",
             "note": "🛑 rePoint() re-reads the base's visibility, correctly, while published_manifest_id still names a composition built under the old narrower level - so the members-era bytes would be served publicly with nothing rebuilt, and for ever if the replacement build failed. No rule widens; the content stops being covered by the one it was published under. The same declassification shape 18.23 records, reached by a different door."
+        },
+        {
+            "id": "preview-011",
+            "category": "preview",
+            "defends": "8.20.1",
+            "input": "a fork pull request whose head branch is named `develop`, against a base repository that also has a branch called `develop`",
+            "expect": "unresolved, never the base's develop",
+            "note": "🛑 The affected mount was pinned by ref, and SelectorResolver::byRef() matches build_sources.ref among builds of that component - which is to say of the base repository. A ref name is namespaced to a repository and the contributor chooses theirs, so a fork head called develop, main or docs resolved the base's own branch of that name. The preview built, looked right, and showed a reviewer content the contributor never wrote; with no same-named branch it resolved to nothing instead. Nothing recorded an error either way. Fixed by a ninth selector, pinned_commit, matching builds.commit_sha - and deliberately not conditional on fromFork, because five providers compute that flag five different ways and a containment that engages only after correct classification has a classification bug in front of it."
+        },
+        {
+            "id": "preview-012",
+            "category": "preview",
+            "defends": "8.20.4",
+            "input": "a Gitea pull request opened to create a preview, then deleted rather than closed",
+            "expect": "preview closed, retention started",
+            "note": "🛑 Gitea alone can delete a pull request and reports it on the pull_request event as action=deleted (HookIssueDeleted, verified against go-gitea v1.25.0). Unmapped it normalised to null, and the consequence is not a missing feature but a preview with no possible terminal event: no further delivery can arrive for a pull request that no longer exists, so the seven-day artifact retention would never start. Repeat to accumulate preview artifacts that nothing will ever reclaim."
         }
     ]
 }

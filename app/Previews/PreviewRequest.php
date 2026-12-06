@@ -84,9 +84,19 @@ final readonly class PreviewRequest
      * exists to support.
      *
      * Used only when the preferred slug is taken, so the single-repository
-     * case — nearly all of them — keeps the readable `pr-41`. Eight hex
-     * characters of the repository's own UUIDv7: stable for the life of the
-     * repository, so a re-delivery resolves to the same slug, and short
+     * case — nearly all of them — keeps the readable `pr-41`.
+     *
+     * 🛑 **Hashed, not the identifier's own leading bytes**, and this was a
+     * real defect in the first version of this method. A UUIDv7 begins with
+     * a 48-bit millisecond timestamp, so its first eight hex characters are
+     * the high 32 bits of that timestamp and are *identical* for every
+     * repository created inside the same ~50-day window. Two repositories
+     * registered in the same month would therefore have produced the same
+     * "discriminated" slug and the second insert would still have violated
+     * `project_versions_slug_unique` — the bug this method exists to avoid,
+     * reintroduced by the fix for it. SHA-256 spreads all 128 bits over the
+     * twelve characters kept, which is stable for the life of the
+     * repository (so a re-delivery resolves to the same slug) and short
      * enough to stay inside `slug`'s 80 characters.
      *
      * 🛑 A single hyphen, never `--`. `HostMatcher` recovers
@@ -96,7 +106,7 @@ final readonly class PreviewRequest
      */
     public function qualifiedVersionSlug(): string
     {
-        return $this->versionSlug().'-'.substr(bin2hex($this->repositoryId), 0, 8);
+        return $this->versionSlug().'-'.substr(hash('sha256', $this->repositoryId), 0, 12);
     }
 
     /**

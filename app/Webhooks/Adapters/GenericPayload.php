@@ -114,7 +114,7 @@ final readonly class GenericPayload implements PayloadParser
      *   "head_sha":    "<7-40 hex>",         // required for the first three
      *   "base_ref":    "main",               // optional
      *   "title":       "Add the login page", // optional
-     *   "full_name":   "acme/platform",      // optional, for the comment
+     *   "full_name":   "acme/platform",      // 🛑 required, non-empty
      *   "from_fork":   false                 // 🛑 see below
      * }
      * ```
@@ -127,6 +127,16 @@ final readonly class GenericPayload implements PayloadParser
      * and fixable by reading this contract. The alternative default hands
      * the repository's secrets to whoever can reach a signed endpoint with
      * a typo.
+     *
+     * 🛑 **`full_name` is required**, and it was documented as optional until
+     * a review pointed out that the code disagrees with the comment: this
+     * adapter returns a null `repositoryIdentifier` by design, because a
+     * generic sender has no id this installation would recognise, so the
+     * full name is the *only* thing the caller can resolve the repository
+     * against. {@see PullRequestEvent::isActionable()} drops a delivery
+     * without one — including a `closed`, which would leave a preview
+     * standing. Documented as optional, that was a contract promising to
+     * accept a delivery the implementation discards in silence.
      *
      * 🛑 `synchronised` with an `s`, because this is DocUp's own contract and
      * the specification is written in British English; `synchronize` and

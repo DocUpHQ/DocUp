@@ -52,6 +52,27 @@ final class PreviewRefused extends \RuntimeException
     }
 
     /**
+     * Both candidate slugs are occupied.
+     *
+     * 🛑 A refusal rather than an insert that throws. Reaching here needs
+     * two repositories of one project whose {@see PreviewRequest::$repositoryId}
+     * hashes collide in twelve hex characters *and* a pull request of the
+     * same number in both, so it is somewhere near impossible — but the
+     * alternative to naming it is a `QueryException` surfacing from
+     * `openOrUpdate()`, which the retry would then run a second time and
+     * fail identically. A named reason reaches the status check; a
+     * constraint violation reaches the log as a stack trace.
+     */
+    public static function slugTaken(Project $project, PreviewRequest $request): self
+    {
+        return new self(
+            'slug_taken',
+            "both `{$request->versionSlug()}` and `{$request->qualifiedVersionSlug()}` are "
+            ."already version slugs of project {$project->slug} (§8.20.1)",
+        );
+    }
+
+    /**
      * The preview row outlived the version it points at.
      *
      * 🛑 Reported rather than repaired. Recreating the version here would

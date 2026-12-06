@@ -429,32 +429,49 @@ final readonly class PreviewVersions
 
                 /*
                  * 🛑 The re-pin, and the only difference between a preview's
-                 * mounts and its base's: `pinned_ref` at the pull request's
-                 * head **ref**, not whatever the base's selector would
-                 * resolve to now.
+                 * mounts and its base's: the pull request's head **commit**,
+                 * not whatever the base's selector would resolve to now.
                  *
-                 * 🛑 **The ref, not the head commit, and the resolver is not
-                 * negotiable about it.** `pinned_ref` reaches
-                 * {@see \App\Composition\SelectorResolver::byRef()}, which
-                 * compares `selector_value` to `build_sources.ref` by string
-                 * equality — a short ref name such as `pr-topic`. A 40-hex
-                 * SHA equals no ref name, so a SHA here resolves to
-                 * `unresolved` **silently**: the preview would clone its
-                 * base's mounts, re-pin the affected one to nothing, and
-                 * compose a site missing exactly the component whose pull
-                 * request triggered it. The SHA is still recorded — on
-                 * `version_previews.head_sha` and the version's
-                 * `ref_commit_sha` — because the comment of §8.20.5 must
-                 * name the commit it built; it is provenance, not a
-                 * selector.
+                 * 🛑 **The commit, not the ref, and this went wrong twice
+                 * before it went right.** First the head SHA was written
+                 * against `pinned_ref`, which compares `selector_value` to a
+                 * short ref name by string equality — so it resolved to
+                 * nothing, silently, and the preview composed a site missing
+                 * exactly the component whose pull request triggered it.
+                 * Then the ref name was written instead, which resolves —
+                 * and resolves *inside the base repository's builds*,
+                 * because a ref name means nothing outside one repository. A
+                 * fork pull request from a branch called `develop` therefore
+                 * resolved the base's own `develop`: a preview that builds,
+                 * looks right, and shows a reviewer content the contributor
+                 * never wrote.
+                 *
+                 * `pinned_commit` is the only form with neither failure. A
+                 * commit id is global, so the mount either finds the
+                 * contribution or finds nothing — and "nothing" is the
+                 * honest answer while the head's own build is still queued.
+                 *
+                 * 🛑 It is **not** conditional on `fromFork`, and that is
+                 * the point of doing it here rather than branching. The five
+                 * providers compute `fromFork` five different ways and
+                 * {@see \App\Webhooks\PullRequestEvent} defaults it to
+                 * true when it cannot tell; a containment that only engages
+                 * once a repository has been correctly classified is a
+                 * containment with a classification bug in front of it.
+                 * `fromFork` decides credentials (§8.20.2) and nothing else.
+                 *
+                 * The ref is still recorded — on `version_previews.head_ref`
+                 * and the version's `ref_name` — because §8.20.5's comment
+                 * names the branch as well as the commit. It is provenance,
+                 * not a selector.
                  *
                  * Every other mount keeps the base's selector verbatim,
                  * which is §8.20.1's "re-pinning **only** the affected
                  * mount" — a preview that re-resolved its siblings would
                  * show a reviewer changes nobody in the pull request made.
                  */
-                'selector_kind' => $isAffected ? 'pinned_ref' : $carried['selector_kind'],
-                'selector_value' => $isAffected ? $request->headRef : $carried['selector_value'],
+                'selector_kind' => $isAffected ? SelectorKind::PinnedCommit->value : $carried['selector_kind'],
+                'selector_value' => $isAffected ? $request->headSha : $carried['selector_value'],
                 'mirror_fallback' => $isAffected ? null : $carried['mirror_fallback'],
 
                 'is_required' => $source->is_required,
@@ -561,15 +578,20 @@ final readonly class PreviewVersions
      */
     private function freeSlug(Project $project, PreviewRequest $request): string
     {
-        $preferred = $request->versionSlug();
-
-        $taken = ProjectVersion::withTrashed()
+        $occupied = ProjectVersion::withTrashed()
             ->where('project_id', $project->id)
             ->where('language', 'en')
-            ->where('slug', $preferred)
-            ->exists();
+            ->whereIn('slug', [$request->versionSlug(), $request->qualifiedVersionSlug()])
+            ->pluck('slug')
+            ->all();
 
-        return $taken ? $request->qualifiedVersionSlug() : $preferred;
+        foreach ([$request->versionSlug(), $request->qualifiedVersionSlug()] as $slug) {
+            if (! in_array($slug, $occupied, true)) {
+                return $slug;
+            }
+        }
+
+        throw PreviewRefused::slugTaken($project, $request);
     }
 
     /**

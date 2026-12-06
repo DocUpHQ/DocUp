@@ -27,8 +27,8 @@ use Tests\TestCase;
  * intention, exactly as §18.23 concluded: appending a case is cheap and
  * skipping it is cheaper.
  *
- * Three of the ten cases describe defects that existed in committed code
- * (`preview-008`, `-009`, `-010`). Those are the valuable ones. A corpus of
+ * Five of the twelve cases describe defects that existed in committed code
+ * (`preview-008` through `-012`). Those are the valuable ones. A corpus of
  * attacks nobody fell for is a list of worries; a corpus that records what
  * actually got through is evidence.
  *
@@ -57,6 +57,8 @@ final class PreviewCorpusTest extends TestCase
         'preview-008' => [UntrustedSourceTest::class, 'test_a_preview_build_is_untrusted_even_without_a_fork'],
         'preview-009' => [UntrustedSourceTest::class, 'test_an_untrusted_build_has_open_egress_downgraded'],
         'preview-010' => [PreviewVersionTest::class, 'test_repointing_withdraws_a_publication_the_base_has_widened_past'],
+        'preview-011' => [PreviewVersionTest::class, 'test_a_forks_branch_name_cannot_resolve_the_bases_branch'],
+        'preview-012' => [PullRequestNormalisationTest::class, 'test_gitea_deletes_a_pull_request_and_that_closes_the_preview'],
     ];
 
     /**
@@ -156,7 +158,7 @@ final class PreviewCorpusTest extends TestCase
     {
         $ids = array_map(static fn (array $case): string => $case['id'], $this->cases());
 
-        foreach (['preview-008', 'preview-009', 'preview-010'] as $id) {
+        foreach (['preview-008', 'preview-009', 'preview-010', 'preview-011', 'preview-012'] as $id) {
             $this->assertContains(
                 $id,
                 $ids,
@@ -192,9 +194,9 @@ final class PreviewCorpusTest extends TestCase
         }
 
         $this->assertGreaterThanOrEqual(
-            10,
+            12,
             count($cases),
-            'Phase 32 appended ten `preview` cases; the corpus is append-only (§9.4)',
+            'Phase 32 appended twelve `preview` cases; the corpus is append-only (§9.4)',
         );
 
         return $cases;

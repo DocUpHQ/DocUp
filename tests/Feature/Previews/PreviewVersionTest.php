@@ -138,27 +138,31 @@ final class PreviewVersionTest extends TestCase
         self::assertCount(2, $cloned, 'both of the base version\'s mounts must be cloned');
 
         /*
-         * The affected mount: pinned to the pull request's head **ref**.
+         * The affected mount: pinned to the pull request's head **commit**.
          *
-         * 🛑 The ref and not the SHA, because `pinned_ref` is resolved by
-         * string equality against `build_sources.ref`. The first version of
-         * this test asserted the SHA and passed, which is precisely the
-         * §18.23 failure shape: a write-side assertion that agrees with the
-         * writer and never asks the reader. See
-         * {@see self::test_the_repinned_mount_actually_resolves()}.
+         * 🛑 This assertion has been wrong twice, in opposite directions,
+         * and both are worth keeping in view. It first read the SHA against
+         * `pinned_ref`, which resolves `selector_value` by string equality
+         * against a short ref name — so it resolved to nothing, silently,
+         * and the write-side assertion agreed with the writer anyway
+         * (§18.23's shape exactly). The fix wrote the ref name, which
+         * resolves — inside the *base* repository, because a ref name is
+         * namespaced to one repository. `pinned_commit` is the only form
+         * with neither failure; see
+         * {@see self::test_a_forks_branch_name_cannot_resolve_the_bases_branch()}.
          */
-        self::assertSame('pinned_ref', $cloned['api']->selector_kind);
-        self::assertSame('feature/login', $cloned['api']->selector_value);
+        self::assertSame('pinned_commit', $cloned['api']->selector_kind);
+        self::assertSame(self::HEAD_SHA, $cloned['api']->selector_value);
         self::assertNotSame(
-            self::HEAD_SHA,
+            'feature/login',
             $cloned['api']->selector_value,
-            'a SHA in selector_value resolves to nothing and drops the mount silently',
+            'a ref name in selector_value is resolved against the base repository',
         );
 
         /*
          * 🛑 The untouched mount keeps the base's selector verbatim. This is
          * the assertion that fails if "only" is dropped from §8.20.1 — a
-         * clone that re-pinned everything would show `pinned_ref` here and a
+         * clone that re-pinned everything would show `pinned_commit` here and a
          * reviewer would see the handbook frozen at a commit from the other
          * repository, which does not even contain it.
          */
@@ -255,15 +259,17 @@ final class PreviewVersionTest extends TestCase
         self::assertInstanceOf(ProjectVersion::class, $moved->version);
 
         /*
-         * 🛑 What a re-point moves, and what it does not. The pull request's
-         * branch did not change, so the mount's `pinned_ref` selector is the
-         * same string — the pin is on the ref by design. What must move is
-         * the recorded provenance: the commit §8.20.5's comment will name.
+         * 🛑 What a re-point moves. The pin is on the head commit, so a push
+         * to the same branch moves it — which is the whole purpose of the
+         * `synchronise` event. While the pin was on the ref name this
+         * assertion read the *unchanged* string and passed, and a reviewer
+         * refreshing the preview after a push would have been served the
+         * previous commit's build with nothing to indicate it.
          */
         self::assertSame(
-            'feature/login',
+            str_repeat('b', 40),
             $this->mountsOf($moved->version)['api']->selector_value,
-            'the pin is on the ref, which a new commit on the same branch does not change',
+            'a push to the branch must move the pin, or the preview shows the old commit',
         );
         self::assertSame(
             str_repeat('b', 40),
@@ -655,9 +661,114 @@ final class PreviewVersionTest extends TestCase
             $resolution->resolved(),
             'the re-pinned mount must resolve, or the preview composes without the changed component',
         );
-        self::assertSame(ResolutionOutcome::RefMatched, $resolution->outcome);
+        self::assertSame(ResolutionOutcome::CommitMatched, $resolution->outcome);
         self::assertSame($build->id, $resolution->build?->id);
         self::assertSame('feature/login', $resolution->ref);
+    }
+
+    /**
+     * 🛑 A fork's branch name must not resolve the base repository's branch
+     * of that name (§8.20.1, §8.20.2).
+     *
+     * The defect this replaces was invisible from the write side and from
+     * the read side: the mount resolved, the preview built, and the content
+     * came from the base repository. A contributor opening a pull request
+     * from their fork's `main` would have had the project's own `main`
+     * previewed back to them under their pull request's URL, and a reviewer
+     * approving it would have been reading the thing the change was
+     * supposed to alter.
+     *
+     * The build here is of the ref the fork's branch is *called*, at a
+     * different commit. Nothing in the project knows the fork's commit, so
+     * the only correct answer is "unresolved".
+     */
+    public function test_a_forks_branch_name_cannot_resolve_the_bases_branch(): void
+    {
+        $this->successfulBuild($this->changedComponent, ref: 'develop', commit: str_repeat('d', 40));
+
+        $outcome = (new PreviewVersions)->openOrUpdate(
+            $this->project,
+            $this->request(headSha: str_repeat('f', 40), fromFork: true, headRef: 'develop'),
+            $this->base,
+        );
+
+        self::assertInstanceOf(ProjectVersion::class, $outcome->version);
+
+        $resolution = app(SelectorResolver::class)->resolve(
+            $this->mountsOf($outcome->version)['api'],
+            $outcome->version,
+        );
+
+        self::assertFalse(
+            $resolution->resolved(),
+            'the base repository\'s own `develop` must not stand in for a fork\'s',
+        );
+    }
+
+    /**
+     * 🛑 A 12-character head SHA resolves (§8.20.5).
+     *
+     * Bitbucket Cloud abbreviates `source.commit.hash` to 12 characters on
+     * its pull-request payloads and sends 40 on its push payloads
+     * (measured 2026-12-04). An exact-length comparison in the resolver
+     * would therefore mean previews that resolve to nothing on exactly one
+     * of the five supported providers, and the symptom — a preview missing
+     * the component whose pull request produced it — carries no error,
+     * because an unactionable delivery is answered 202 by design.
+     */
+    public function test_an_abbreviated_head_sha_still_resolves(): void
+    {
+        $build = $this->successfulBuild($this->changedComponent, ref: 'feature/login');
+
+        $outcome = (new PreviewVersions)->openOrUpdate(
+            $this->project,
+            $this->request(headSha: substr(self::HEAD_SHA, 0, 12)),
+            $this->base,
+        );
+
+        self::assertInstanceOf(ProjectVersion::class, $outcome->version);
+
+        $resolution = app(SelectorResolver::class)->resolve(
+            $this->mountsOf($outcome->version)['api'],
+            $outcome->version,
+        );
+
+        self::assertTrue($resolution->resolved(), 'a 12-character abbreviation must resolve');
+        self::assertSame($build->id, $resolution->build?->id);
+    }
+
+    /**
+     * 🛑 Two repositories registered in the same ~50-day window get
+     * different preview slugs (§8.20.1).
+     *
+     * The first fix for the `pr-41` collision took the first eight hex
+     * characters of the repository's UUIDv7 — which is the high 32 bits of
+     * a millisecond timestamp, identical for every repository created
+     * inside the same window. It therefore reintroduced the collision it
+     * was written to remove, for any project whose repositories were
+     * registered in the same month: the ordinary case.
+     *
+     * The two identifiers here are made to share that prefix deliberately.
+     */
+    public function test_a_shared_identifier_prefix_still_yields_distinct_slugs(): void
+    {
+        $prefix = substr(bin2hex($this->changed->id), 0, 8);
+
+        $sibling = $this->repository('sibling');
+        $sibling->forceFill(['id' => hex2bin($prefix.substr(bin2hex($sibling->id), 8))])->save();
+
+        self::assertSame(
+            $prefix,
+            substr(bin2hex($sibling->id), 0, 8),
+            'the fixture must actually share the prefix, or this test proves nothing',
+        );
+
+        $first = $this->request(repository: $this->changed)->qualifiedVersionSlug();
+        $second = $this->request(repository: $sibling)->qualifiedVersionSlug();
+
+        self::assertNotSame($first, $second);
+        self::assertStringNotContainsString('--', $first, 'HostMatcher splits a label on `--`');
+        self::assertStringNotContainsString('--', $second);
     }
 
     /**
@@ -688,8 +799,10 @@ final class PreviewVersionTest extends TestCase
      * add an archive, a content key and artifact rows to a test whose
      * subject is a string comparison.
      */
-    private function successfulBuild(Component $component, string $ref): Build
+    private function successfulBuild(Component $component, string $ref, ?string $commit = null): Build
     {
+        $commit ??= self::HEAD_SHA;
+
         $sourceId = DB::table('component_sources')
             ->where('component_id', $component->id)
             ->value('id');
@@ -701,11 +814,11 @@ final class PreviewVersionTest extends TestCase
             'id' => Uuid::v7(),
             'organisation_id' => $this->organisation->id,
             'component_id' => $component->id,
-            'content_key' => hash('sha256', $ref),
+            'content_key' => hash('sha256', $ref.$commit),
             'state' => 'success_unpublished',
             'kind' => 'full',
             'log_capped' => false,
-            'commit_sha' => self::HEAD_SHA,
+            'commit_sha' => $commit,
             'finished_at' => now(),
         ])->save();
 
@@ -716,7 +829,7 @@ final class PreviewVersionTest extends TestCase
             'repository_id' => $this->changed->id,
             'component_source_id' => $sourceId,
             'ref' => $ref,
-            'commit_sha' => self::HEAD_SHA,
+            'commit_sha' => $commit,
             'source_path' => 'docs/api',
             'created_at' => now(),
             'updated_at' => now(),

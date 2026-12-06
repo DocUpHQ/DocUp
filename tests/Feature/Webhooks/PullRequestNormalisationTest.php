@@ -247,6 +247,42 @@ final class PullRequestNormalisationTest extends TestCase
         self::assertTrue($this->parse(Provider::Gitea, 'pull_request', $payload)?->fromFork);
     }
 
+    /**
+     * 🛑 Gitea alone can delete a pull request, and a deletion is terminal.
+     *
+     * `PullRequestPayload.Action` is typed `HookIssueAction`, whose cases
+     * include `HookIssueDeleted = "deleted"`, and `notifyIssueDelete` sends
+     * `HookEventPullRequest` with that action when the issue is a pull
+     * request (go-gitea v1.25.0, `modules/structs/hook.go` and
+     * `services/webhook/notifier.go`, read 2026-12-06).
+     *
+     * Left unmapped it normalised to null, and the consequence is not a
+     * missing feature but a preview that never ends: no further event can
+     * arrive for a pull request that no longer exists, so §8.20.4's
+     * seven-day retention would never start and the preview would stand
+     * until someone deleted the project.
+     */
+    public function test_gitea_deletes_a_pull_request_and_that_closes_the_preview(): void
+    {
+        $event = $this->parse(Provider::Gitea, 'pull_request', $this->gitea(['action' => 'deleted']));
+
+        self::assertInstanceOf(PullRequestEvent::class, $event);
+        self::assertSame(PullRequestAction::Closed, $event->action);
+        self::assertFalse($event->action->opensPreview());
+        self::assertTrue($event->isActionable(), 'a closure needs no commit to act on');
+    }
+
+    /** Gitea's cosmetic actions stay ignored; only `deleted` was added. */
+    public function test_gitea_still_ignores_its_cosmetic_actions(): void
+    {
+        foreach (['label_updated', 'assigned', 'milestoned', 'reviewed', 'edited'] as $action) {
+            self::assertNull(
+                $this->parse(Provider::Gitea, 'pull_request', $this->gitea(['action' => $action])),
+                "`{$action}` changes no documentation and must not move a preview",
+            );
+        }
+    }
+
     /* ------------------------------------------------------- Bitbucket Cloud */
 
     /**
@@ -388,6 +424,40 @@ final class PullRequestNormalisationTest extends TestCase
 
         $declared = $this->parse(Provider::Generic, 'pull_request', $this->generic(['from_fork' => false]));
         self::assertFalse($declared?->fromFork, 'a literal JSON false is the only opt-out');
+    }
+
+    /**
+     * 🛑 `full_name` is required by the generic contract, and the docblock
+     * said "optional" until a review noticed the code disagreed.
+     *
+     * This adapter returns a null `repositoryIdentifier` by design — a
+     * generic sender has no id this installation would recognise — so the
+     * full name is the only thing the caller can resolve a repository
+     * against. A delivery without one is dropped by `isActionable()`,
+     * including a `closed`, which would leave a preview standing. Either
+     * the contract says required or the implementation stops discarding
+     * it; this is the test for the branch that was chosen.
+     */
+    public function test_the_generic_contract_requires_a_repository_name(): void
+    {
+        $payload = $this->generic();
+        unset($payload['full_name']);
+
+        $event = $this->parse(Provider::Generic, 'pull_request', $payload);
+
+        self::assertInstanceOf(PullRequestEvent::class, $event);
+        self::assertSame('', $event->repositoryFullName);
+        self::assertFalse(
+            $event->isActionable(),
+            'a delivery the implementation discards must not be documented as accepted',
+        );
+
+        $closing = $this->parse(Provider::Generic, 'pull_request', ['action' => 'closed'] + $payload);
+
+        self::assertFalse(
+            $closing?->isActionable(),
+            'and the same holds for a closure, which is how a preview would be left standing',
+        );
     }
 
     public function test_the_generic_contract_accepts_three_spellings_of_synchronise(): void

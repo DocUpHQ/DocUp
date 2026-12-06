@@ -236,7 +236,7 @@ in `defends`, and state `expect` as a status code or a stable error identifier. 
 needs a binary or XML artefact, add the named mutation to the relevant builder rather than
 committing the artefact.
 
-### Phase 32 added ten `preview` cases, and three of them record defects that shipped
+### Phase 32 added twelve `preview` cases, and five of them record defects that shipped
 
 §9.4 names *composition*, *domains* and *resolver/edge* among the security-critical
 phases, and Phase 32 touches all three.
@@ -249,7 +249,7 @@ from the pull-request number so a contributor-chosen branch name cannot move
 through the clone (`-005`), and "unknown means fork" on both the provider adapters
 (`-006`) and DocUp's own generic contract (`-007`).
 
-🛑 **Three record defects that existed in committed code**, which is what makes them
+🛑 **Five record defects that existed in committed code**, which is what makes them
 worth keeping rather than embarrassing:
 
 - `preview-008` — §8.5.10 says "Fork **and pull-request** builds MUST receive no
@@ -262,8 +262,16 @@ worth keeping rather than embarrassing:
 - `preview-010` — re-pointing a preview past a widened base left the previous, narrower
   manifest as the published pointer, serving it at the new access level until a
   replacement build published and indefinitely if that build failed.
+- `preview-011` — the affected mount was pinned by **ref**, and a ref name is namespaced
+  to a repository. A fork pull request from a branch called `develop` resolved the base
+  repository's own `develop`: a preview that built, looked right, and showed a reviewer
+  content the contributor never wrote. The contributor chooses the branch name, so the
+  collision is theirs to arrange.
+- `preview-012` — Gitea's `deleted` action was unmapped, leaving a deleted pull
+  request's preview with no possible terminal event and therefore no retention clock.
+  Repeat to accumulate artifacts nothing will ever reclaim.
 
-Each of the ten maps to a named test in `PreviewCorpusTest`, which fails when a case has
+Each of the twelve maps to a named test in `PreviewCorpusTest`, which fails when a case has
 no proof and when a proof names a method that no longer exists. That is the device
 `PolicyCorpusTest` established in Phase 26a, and §18.23's applied consequence requires
 it of every phase §9.4 calls security-critical.

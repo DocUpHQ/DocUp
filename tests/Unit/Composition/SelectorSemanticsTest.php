@@ -159,12 +159,30 @@ final class SelectorSemanticsTest extends TestCase
         ));
 
         $this->assertSame(
-            ['pinned_build', 'pinned_ref', 'track_branch', 'track_tag_pattern', 'track_semver_range'],
+            [
+                'pinned_build',
+                'pinned_ref',
+                'pinned_commit',
+                'track_branch',
+                'track_tag_pattern',
+                'track_semver_range',
+            ],
             array_map(static fn (SelectorKind $kind): string => $kind->value, $needing),
         );
     }
 
-    /** §8.7.5's seven, plus Phase 03's default, and nothing else. */
+    /**
+     * §8.7.5's seven, plus Phase 03's default and Phase 32's, and nothing
+     * else.
+     *
+     * 🛑 This list is the tripwire for a selector added without the
+     * amendment §1.1 requires, so a failure here is a prompt to write the
+     * amendment rather than to extend the array. `pinned_commit`'s is in the
+     * migration that widened the column and in {@see SelectorKind} itself: a
+     * ref name is namespaced to a repository and a commit id is not, which
+     * is what §8.20.1's preview of a *fork* needs and what none of the seven
+     * can say.
+     */
     public function test_the_selector_set_is_the_specified_one(): void
     {
         $this->assertSame(
@@ -172,6 +190,7 @@ final class SelectorSemanticsTest extends TestCase
                 'latest_success',
                 'pinned_build',
                 'pinned_ref',
+                'pinned_commit',
                 'track_branch',
                 'track_tag_pattern',
                 'track_semver_range',
