@@ -83,6 +83,31 @@ final class DailySalt
     {
         $date = ($day ?? CarbonImmutable::now('UTC'))->toDateString();
 
+        /*
+         * 🛑 Every other day is dropped before this day is answered, so the
+         * memo holds at most one salt - today's.
+         *
+         * `rotate()` issues the DELETE and clears the memo in ITS OWN process.
+         * Under FrankenPHP's worker mode (§11.3) the serving workers are other
+         * processes with their own copy of this static, and a worker that had
+         * recorded something yesterday held yesterday's bytes in memory after
+         * the row was destroyed - keyed by day and never evicted, so for the
+         * remaining life of that worker. §8.17.3 says "destroyed, not
+         * archived", and N copies in RAM is an archive with no table.
+         *
+         * This bounds it to the worker's next recording request, which is the
+         * strongest guarantee available without a coordinated signal - and a
+         * signal would mean a second place the salt's lifetime is decided. It
+         * is a real bound rather than a hope: a worker that never serves again
+         * holds nothing new, and one that does serve drops the bytes before it
+         * can use them.
+         */
+        foreach (array_keys(self::$memo) as $memoised) {
+            if ($memoised !== $date) {
+                unset(self::$memo[$memoised]);
+            }
+        }
+
         if (isset(self::$memo[$date])) {
             return self::$memo[$date];
         }

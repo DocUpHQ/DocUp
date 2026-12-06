@@ -126,11 +126,14 @@ final class QueryRedactor
         '~\b[A-Za-z0-9_-]{24,}\b~' => '[token]',
 
         /*
-         * An IPv4 address, and the common IPv6 spellings. Not exhaustive for
-         * IPv6 — a full pattern for it is famously unreadable — and the gap is
-         * stated rather than hidden: a compressed IPv6 address with embedded
-         * IPv4 may survive, and the long-run token pattern above catches most
-         * of what is left.
+         * An IPv4 address, and a loose net for colon-separated runs.
+         *
+         * 🛑 These are the BACKSTOP, not the defence. Real addresses are
+         * removed before this loop runs, by {@see self::redactAddresses()},
+         * because a regex for IPv6 is both unreadable and - as this one was -
+         * quietly wrong. The pattern below matched `2001:db8:1::1` as far as
+         * `2001:db8:1:` and left `::1` in the column, and did not match
+         * `2001:db8::1234:5678` or `fe80::1` at all.
          */
         '~\b\d{1,3}(\.\d{1,3}){3}\b~' => '[ip]',
         '~\b([0-9a-f]{1,4}:){2,}[0-9a-f]{0,4}\b~i' => '[ip]',
@@ -175,6 +178,15 @@ final class QueryRedactor
             return '';
         }
 
+        /*
+         * 🛑 Exact addresses first, before any pattern has a chance to
+         * half-match one. The order is the fix: the loose colon pattern below
+         * replaced the leading half of a compressed address and left the rest,
+         * so the stored query carried `::1` - still identifying, and now
+         * wearing a `[ip]` beside it that said the redaction had worked.
+         */
+        $value = self::redactAddresses($value);
+
         foreach (self::PATTERNS as $pattern => $marker) {
             $replaced = preg_replace($pattern, $marker, $value);
 
@@ -196,5 +208,38 @@ final class QueryRedactor
         $value = is_string($value) ? trim($value) : '';
 
         return mb_substr(mb_strtolower($value), 0, self::MAX_LENGTH);
+    }
+
+    /**
+     * Replace anything PHP can parse as an IP address with `[ip]`.
+     *
+     * 🛑 `inet_pton` rather than a pattern, and that is the whole point.
+     * The question "is this an IP address" has one correct answer and the
+     * platform already knows it; every regex written for IPv6 is an
+     * approximation of `inet_pton` that is wrong somewhere, and the place this
+     * one was wrong was compressed notation - which is the spelling people
+     * actually type.
+     *
+     * It is also strictly more precise than the pattern it backs up. A time
+     * like `12:30` matches the loose colon pattern and is not an address, so
+     * `inet_pton` leaves it alone; `fe80::1` does not match the pattern and is
+     * an address, so this removes it.
+     *
+     * The candidate net is deliberately wide - any run of hex digits, colons
+     * and dots containing at least one colon - because the cost of handing
+     * `inet_pton` something that is not an address is one failed parse, while
+     * the cost of not offering it one is a reader's address in a column the
+     * schema test swears holds none.
+     */
+    private static function redactAddresses(string $value): string
+    {
+        $replaced = preg_replace_callback(
+            '~[0-9A-Fa-f:]*:[0-9A-Fa-f:.]*~',
+            static fn (array $match): string => @inet_pton($match[0]) === false ? $match[0] : '[ip]',
+            $value,
+        );
+
+        /* Fail closed, as {@see self::redact()} does on a subject it cannot read. */
+        return is_string($replaced) ? $replaced : '';
     }
 }

@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Analytics;
 
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -179,29 +180,53 @@ final class AnalyticsReports
      * stays in the database and is never materialised — see the class note for
      * why that is stronger than filtering the result.
      *
-     * 🛑 The visitor count is reported alongside, and the threshold is applied
-     * **across the whole window** rather than per day. A query typed by one
-     * person on each of seven days is seven rows of one visitor; summing the
-     * days first and then thresholding would let seven appearances of one
-     * person clear a threshold of five. So the group is (query) over the
-     * window, and the count is distinct visitors within it.
+     * 🛑 The threshold is applied **within a single UTC day**, and that is
+     * the only boundary on which it means anything.
      *
-     * @return list<array{query: string, searches: int, visitors: int, zero_result_searches: int}>
+     * The first version grouped by (query) across the whole window and counted
+     * `COUNT(DISTINCT visitor_hash)` over it, reasoning that summing the daily
+     * rows first would let seven appearances of one person clear a threshold of
+     * five. The reasoning was right and the implementation contradicted it,
+     * because {@see DailySalt} gives each day its own salt: the
+     * same reader hashes to a DIFFERENT value every day, by design and as
+     * §8.17.3 requires. So one person searching on seven days produced seven
+     * distinct hashes, `COUNT(DISTINCT)` returned 7, and the query was
+     * published - the exact failure the docblock claimed to prevent, with the
+     * salt rotation supplying the distinctness.
+     *
+     * Cross-day visitor counting is not merely unimplemented here; it is
+     * **impossible**, and deliberately so. Within one day the hashes are
+     * comparable and distinct hashes mean distinct visitors (erring toward
+     * merging, since §8.17.2 truncates the address first), so the day is the
+     * largest window over which k-anonymity is a real property. A query is
+     * therefore released only if some single day in the window saw it from k
+     * or more distinct visitors.
+     *
+     * §The figure returned is named `peak_daily_visitors` rather than
+     * `visitors` for the same reason: an operator shown "visitors: 6" beside a
+     * seven-day window will read it as six people that week and it is not
+     * that number, nor is that number knowable.
+     *
+     * @return list<array{query: string, searches: int, peak_daily_visitors: int, zero_result_searches: int}>
      */
     public function topQueries(string $projectId, CarbonImmutable $from, CarbonImmutable $to): array
     {
-        /** @var list<object{query: string, searches: int|string, visitors: int|string, zero: int|string}> $rows */
-        $rows = DB::table('search_queries')
+        /** @var list<object{query: string, searches: int|string, peak: int|string, zero: int|string}> $rows */
+        $rows = DB::query()
+            ->fromSub($this->daily($projectId, $from, $to), 'daily')
             ->selectRaw(
                 '`query`, '.
                 'SUM(`searches`) AS `searches`, '.
-                'COUNT(DISTINCT `visitor_hash`) AS `visitors`, '.
-                'SUM(CASE WHEN `results_found` = 0 THEN `searches` ELSE 0 END) AS `zero`',
+                'SUM(`zero`) AS `zero`, '.
+                'MAX(`visitors`) AS `peak`',
             )
-            ->where('project_id', $projectId)
-            ->whereBetween('day', [$from->toDateString(), $to->toDateString()])
             ->groupBy('query')
-            ->havingRaw('COUNT(DISTINCT `visitor_hash`) >= ?', [$this->threshold()])
+            /*
+             * 🛑 MAX of the per-day counts, never SUM. Summing would add up
+             * the same person's seven daily identities again one level out and
+             * reintroduce the defect this subquery exists to remove.
+             */
+            ->havingRaw('MAX(`visitors`) >= ?', [$this->threshold()])
             ->orderByDesc('searches')
             ->limit(self::MAX_ROWS)
             ->get()
@@ -211,7 +236,7 @@ final class AnalyticsReports
             static fn (object $row): array => [
                 'query' => (string) $row->query,
                 'searches' => (int) $row->searches,
-                'visitors' => (int) $row->visitors,
+                'peak_daily_visitors' => (int) $row->peak,
                 'zero_result_searches' => (int) $row->zero,
             ],
             $rows,
@@ -233,18 +258,48 @@ final class AnalyticsReports
         /** @var object{total: int|string}|null $row */
         $row = DB::query()
             ->fromSub(
-                DB::table('search_queries')
+                /*
+                 * 🛑 The same per-day boundary as {@see self::topQueries()},
+                 * and it has to be: a query suppressed there but counted as
+                 * released here (or the reverse) would make the "and N further
+                 * queries are withheld" line disagree with the list above it,
+                 * and an operator reconciling the two would conclude the
+                 * threshold is arbitrary.
+                 */
+                DB::query()
+                    ->fromSub($this->daily($projectId, $from, $to), 'daily')
                     ->select('query')
-                    ->where('project_id', $projectId)
-                    ->whereBetween('day', [$from->toDateString(), $to->toDateString()])
                     ->groupBy('query')
-                    ->havingRaw('COUNT(DISTINCT `visitor_hash`) < ?', [$this->threshold()]),
+                    ->havingRaw('MAX(`visitors`) < ?', [$this->threshold()]),
                 'below',
             )
             ->selectRaw('COUNT(*) AS `total`')
             ->first();
 
         return $row === null ? 0 : (int) $row->total;
+    }
+
+    /**
+     * One row per (query, day): that day's searches, zero-result searches and
+     * distinct visitors.
+     *
+     * 🛑 Shared by both callers deliberately. The k-anonymity boundary is
+     * the one thing in this class that must not be stated twice, because two
+     * copies are two things to keep in step and the cost of them drifting is a
+     * query published to somebody it identifies.
+     */
+    private function daily(string $projectId, CarbonImmutable $from, CarbonImmutable $to): Builder
+    {
+        return DB::table('search_queries')
+            ->selectRaw(
+                '`query`, '.
+                'SUM(`searches`) AS `searches`, '.
+                'SUM(`zero_result_searches`) AS `zero`, '.
+                'COUNT(DISTINCT `visitor_hash`) AS `visitors`',
+            )
+            ->where('project_id', $projectId)
+            ->whereBetween('day', [$from->toDateString(), $to->toDateString()])
+            ->groupBy('query', 'day');
     }
 
     /**

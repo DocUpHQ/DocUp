@@ -256,6 +256,27 @@ return new class extends Migration
              */
             $table->unsignedInteger('results_found')->default(0);
 
+            /*
+             * 🛑 How many of those searches found nothing - a counter, not a
+             * flag derived from `results_found`.
+             *
+             * The first version had no such column and the report computed
+             * `SUM(CASE WHEN results_found = 0 THEN searches END)`. That is
+             * wrong on the row this table is shaped to produce: one visitor who
+             * searches the same thing twice in a day is ONE row with
+             * `searches = 2` and `results_found` holding only the later
+             * outcome. If the first search found nothing and the second found
+             * something, the CASE scored zero unsuccessful searches; in the
+             * other order it scored two. Either way the §8.17.5 signal an
+             * operator acts on - which questions the documentation fails to
+             * answer - was derived from the wrong number.
+             *
+             * `results_found` stays, because "what the latest search returned"
+             * is a different and still useful figure. It is simply not a count
+             * of anything.
+             */
+            $table->unsignedInteger('zero_result_searches')->default(0);
+
             $table->timestamps();
 
             $table->unique(['day', 'project_id', 'query_hash', 'visitor_hash'], 'search_queries_rollup_unique');

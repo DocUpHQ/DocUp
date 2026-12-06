@@ -237,17 +237,29 @@ final class ExitCriteriaTest extends TestCase
     /**
      * 🛑 The threshold is applied across the window, not per day.
      *
-     * One person typing the same query on each of seven days is seven rows of
-     * one visitor. Summing the days and then thresholding would let seven
-     * appearances of one person clear a threshold of five — which is the exact
-     * shape of the mistake, because the daily rollup makes per-day grouping
-     * the natural thing to write.
+     * One person typing the same query on each of seven days must not clear a
+     * threshold of five.
+     *
+     * 🛑 Each day gets its OWN hash, which is what production does. The
+     * first version of this test reused a single `random_bytes(32)` for all
+     * seven rows, and it passed against an implementation that counted
+     * `COUNT(DISTINCT visitor_hash)` across the window - because with one hash
+     * repeated, that count is 1.
+     *
+     * Production cannot produce that row set. §8.17.3 gives every UTC day an
+     * independent salt, so the same reader is seven DIFFERENT hashes across
+     * seven days, the count was 7, and the query was published to an operator
+     * who had been told it took five people to appear. The test was asserting
+     * the one input the salt rotation guarantees cannot occur, which is how a
+     * green suite coexisted with a broken exit criterion.
+     *
+     * So the fixture now rotates the hash per day, and the assertion is the
+     * requirement rather than the old implementation's arithmetic.
      */
     public function test_one_visitor_over_seven_days_does_not_clear_the_threshold(): void
     {
         $projectId = $this->seedProject();
         $today = CarbonImmutable::now('UTC')->startOfDay();
-        $visitor = random_bytes(32);
 
         for ($back = 0; $back < 7; $back++) {
             DB::table('search_queries')->insert([
@@ -255,7 +267,10 @@ final class ExitCriteriaTest extends TestCase
                 'project_id' => $projectId,
                 'day' => $today->subDays($back)->toDateString(),
                 'query' => 'one persons question',
-                'visitor_hash' => $visitor,
+
+                /* A new identity each day, as the daily salt produces. */
+                'visitor_hash' => random_bytes(32),
+
                 'searches' => 1,
                 'results_found' => 1,
                 'created_at' => now(),
@@ -263,10 +278,59 @@ final class ExitCriteriaTest extends TestCase
             ]);
         }
 
+        $reports = app(AnalyticsReports::class);
+
         $this->assertSame(
             [],
-            app(AnalyticsReports::class)->topQueries($projectId, $today->subDays(6), $today),
+            $reports->topQueries($projectId, $today->subDays(6), $today),
+            'seven daily identities of one reader are not seven visitors',
         );
+
+        $this->assertSame(
+            1,
+            $reports->suppressedQueryCount($projectId, $today->subDays(6), $today),
+            'and the withheld count must agree with the list it explains',
+        );
+    }
+
+    /**
+     * 🛑 The other half of the boundary: k distinct visitors on ONE day do
+     * clear it, and the window may be longer than that day.
+     *
+     * Asserted beside the case above so the fix cannot be "suppress
+     * everything". A threshold that never releases anything satisfies §8.17.6
+     * and makes the feature useless, which is the failure mode an operator
+     * responds to by looking for a setting to turn the threshold off - the
+     * thing {@see AnalyticsReports::MIN_K} exists to prevent.
+     */
+    public function test_k_visitors_on_a_single_day_clear_the_threshold(): void
+    {
+        $projectId = $this->seedProject();
+        $today = CarbonImmutable::now('UTC')->startOfDay();
+        $k = AnalyticsReports::MIN_K;
+
+        for ($visitor = 0; $visitor < $k; $visitor++) {
+            DB::table('search_queries')->insert([
+                'id' => Uuid::v7(),
+                'project_id' => $projectId,
+                'day' => $today->toDateString(),
+                'query' => 'a question five people asked',
+                'visitor_hash' => random_bytes(32),
+                'searches' => 1,
+                'results_found' => 0,
+                'zero_result_searches' => 1,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+
+        $rows = app(AnalyticsReports::class)->topQueries($projectId, $today->subDays(6), $today);
+
+        $this->assertCount(1, $rows);
+        $this->assertSame('a question five people asked', $rows[0]['query']);
+        $this->assertSame($k, $rows[0]['searches']);
+        $this->assertSame($k, $rows[0]['peak_daily_visitors']);
+        $this->assertSame($k, $rows[0]['zero_result_searches']);
     }
 
     /**

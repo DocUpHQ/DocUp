@@ -63,7 +63,8 @@ final readonly class AnalyticsRecorder
             return $decision;
         }
 
-        $visitor = $this->visitors->for($request);
+        $day = $this->day();
+        $visitor = $this->visitors->for($request, $target->projectId, $day);
 
         if ($visitor === null) {
             return AnalyticsRefusal::NoVisitor;
@@ -74,7 +75,7 @@ final readonly class AnalyticsRecorder
             [
                 'project_id' => $target->projectId,
                 'domain_id' => $domainId,
-                'day' => $this->day(),
+                'day' => $day->toDateString(),
                 'path' => self::fit($path, 512),
                 'visitor_hash' => $visitor,
             ],
@@ -107,7 +108,8 @@ final readonly class AnalyticsRecorder
             return AnalyticsRefusal::NothingToRecord;
         }
 
-        $visitor = $this->visitors->for($request);
+        $day = $this->day();
+        $visitor = $this->visitors->for($request, $target->projectId, $day);
 
         if ($visitor === null) {
             return AnalyticsRefusal::NoVisitor;
@@ -117,12 +119,21 @@ final readonly class AnalyticsRecorder
             'search_queries',
             [
                 'project_id' => $target->projectId,
-                'day' => $this->day(),
+                'day' => $day->toDateString(),
                 'query' => $redacted,
                 'visitor_hash' => $visitor,
             ],
             'searches',
             ['results_found' => max(0, $resultsFound)],
+            /*
+             * 🛑 Counted as it happens, because it cannot be recovered
+             * later. `results_found` holds only the latest outcome, so a
+             * report that derived "found nothing" from it would be reading one
+             * search's result and applying it to every search in the row - see
+             * the column's comment in the migration for the two ways that goes
+             * wrong.
+             */
+            ['zero_result_searches' => $resultsFound <= 0 ? 1 : 0],
         );
 
         return AnalyticsRefusal::Permitted;
@@ -145,7 +156,8 @@ final readonly class AnalyticsRecorder
             return $decision;
         }
 
-        $visitor = $this->visitors->for($request);
+        $day = $this->day();
+        $visitor = $this->visitors->for($request, $target->projectId, $day);
 
         if ($visitor === null) {
             return AnalyticsRefusal::NoVisitor;
@@ -157,7 +169,7 @@ final readonly class AnalyticsRecorder
             [[
                 'id' => Uuid::v7(),
                 'project_id' => $target->projectId,
-                'day' => $this->day(),
+                'day' => $day->toDateString(),
                 'path' => self::fit($path, 512),
                 'visitor_hash' => $visitor,
                 'helpful' => $helpful,
@@ -197,7 +209,7 @@ final readonly class AnalyticsRecorder
             'broken_links',
             [
                 'project_id' => $target->projectId,
-                'day' => $this->day(),
+                'day' => $this->day()->toDateString(),
                 'path' => self::fit($path, 512),
                 'referer' => RefererTrimmer::trim($referer),
             ],
@@ -215,10 +227,19 @@ final readonly class AnalyticsRecorder
      * March-to-October view an hour either side of the boundary into the wrong
      * day — and the documentation's promise that the boundary is UTC would be
      * true of the column's name and false of its contents.
+     *
+     * 🛑 Returns the instant, and each caller reads the clock ONCE and uses
+     * that one value for both the salt and the row. The first version called
+     * this twice per write - once inside {@see VisitorHash::for()} for the
+     * salt, once for the `day` column - so a request that crossed UTC midnight
+     * between the two reads was hashed with yesterday's salt and filed under
+     * today. That reader's next request would hash differently and count as a
+     * second visitor, inflating the one figure §8.17.6's threshold is applied
+     * to: the distinct-visitor count that decides whether a query is published.
      */
-    private function day(): string
+    private function day(): CarbonImmutable
     {
-        return CarbonImmutable::now('UTC')->toDateString();
+        return CarbonImmutable::now('UTC');
     }
 
     /**
@@ -226,15 +247,41 @@ final readonly class AnalyticsRecorder
      * existing one.
      *
      * @param  array<string, string|bool|int|null>  $key  the unique tuple, plus the stored payload
-     * @param  string  $counter  the column incremented on conflict
+     * @param  string  $counter  the column incremented by one on conflict
      * @param  array<string, int>  $latest  columns replaced with the newest value
+     * @param  array<string, int>  $stepped  further counters, each incremented
+     *                                       by its own amount - 0 is a legal
+     *                                       step and means "this occurrence
+     *                                       does not count"
      */
-    private function increment(string $table, array $key, string $counter, array $latest = []): void
-    {
+    private function increment(
+        string $table,
+        array $key,
+        string $counter,
+        array $latest = [],
+        array $stepped = [],
+    ): void {
         $now = now();
 
-        $columns = ['id', ...array_keys($key), $counter, ...array_keys($latest), 'created_at', 'updated_at'];
-        $values = [Uuid::v7(), ...array_values($key), 1, ...array_values($latest), $now, $now];
+        $columns = [
+            'id',
+            ...array_keys($key),
+            $counter,
+            ...array_keys($latest),
+            ...array_keys($stepped),
+            'created_at',
+            'updated_at',
+        ];
+
+        $values = [
+            Uuid::v7(),
+            ...array_values($key),
+            1,
+            ...array_values($latest),
+            ...array_values($stepped),
+            $now,
+            $now,
+        ];
 
         $placeholders = implode(', ', array_fill(0, count($columns), '?'));
         $quoted = implode(', ', array_map(static fn (string $c): string => '`'.$c.'`', $columns));
@@ -260,6 +307,17 @@ final readonly class AnalyticsRecorder
 
         foreach (array_keys($latest) as $column) {
             $updates[] = '`'.$column.'` = `new`.`'.$column.'`';
+        }
+
+        /*
+         * 🛑 `new`.`column` on the right, not the literal step. The value
+         * is already bound as a parameter for the INSERT half, and reusing it
+         * from the row alias keeps this statement free of interpolated
+         * integers - the same reason the counter above is `table`.`column`
+         * rather than a bare name.
+         */
+        foreach (array_keys($stepped) as $column) {
+            $updates[] = '`'.$column.'` = `'.$table.'`.`'.$column.'` + `new`.`'.$column.'`';
         }
 
         DB::statement(

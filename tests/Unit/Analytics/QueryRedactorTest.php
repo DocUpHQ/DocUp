@@ -79,6 +79,54 @@ final class QueryRedactorTest extends TestCase
             'binding to [ip] fails',
         ];
 
+        /*
+         * 🛑 §9.4's abuse corpus, four cases, all of which LEAKED until the
+         * review of this phase found them. Compressed notation is the spelling
+         * people actually type, and the pattern that was supposed to catch it
+         * required `([0-9a-f]{1,4}:){2,}` - which a `::` run does not satisfy.
+         *
+         * The third case is the worst of the four and the reason they are all
+         * named: the old pattern matched the leading half, so the stored query
+         * read `[ip]::1`. A reviewer scanning the column would have seen the
+         * marker and concluded the redaction had worked, with the rest of the
+         * address sitting beside it.
+         */
+        yield 'a compressed IPv6 address' => [
+            'binding to 2001:db8::1234:5678 fails',
+            'binding to [ip] fails',
+        ];
+
+        yield 'a link-local IPv6 address' => [
+            'why does fe80::1 fail',
+            'why does [ip] fail',
+        ];
+
+        yield 'a partially matched compressed IPv6 address' => [
+            '2001:db8:1::1 timeout',
+            '[ip] timeout',
+        ];
+
+        yield 'IPv4 embedded in a compressed IPv6 address' => [
+            '2001:db8::192.0.2.1 mapped',
+            '[ip] mapped',
+        ];
+
+        yield 'the IPv6 loopback alone' => [
+            '::1 refused',
+            '[ip] refused',
+        ];
+
+        /*
+         * The negative case, and it belongs beside them. `inet_pton` is what
+         * decides, so a clock time - which the loose colon pattern would
+         * happily have called an address - survives intact. A redactor that
+         * ate ordinary text would push operators toward turning it off.
+         */
+        yield 'a clock time is not an address' => [
+            'meeting at 12:30 today',
+            'meeting at 12:30 today',
+        ];
+
         yield 'a card-length digit run' => [
             'refund 4111 1111 1111 1111 please',
             'refund [number] please',

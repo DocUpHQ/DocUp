@@ -227,8 +227,11 @@ function save() {
 
         <p class="mt-1 text-sm text-gray-600">
           Queries are redacted before they are stored — email addresses, tokens, URLs,
-          addresses and long digit runs are replaced with a marker — and a query seen by fewer
-          than <strong>{{ k_anonymity }}</strong> distinct visitors is never shown.
+          addresses and long digit runs are replaced with a marker — and a query is never shown
+          unless some single day saw it from <strong>{{ k_anonymity }}</strong> or more distinct
+          visitors. The day is the boundary because visitor identifiers rotate daily, so the
+          same reader is a different identifier tomorrow and a week-long visitor count is not a
+          figure this installation can produce.
         </p>
 
         <table v-if="queries.length" class="mt-3 w-full text-sm">
@@ -236,7 +239,9 @@ function save() {
             <tr>
               <th class="py-1">Query</th>
               <th class="py-1 text-right">Searches</th>
-              <th class="py-1 text-right">Visitors</th>
+              <th class="py-1 text-right" title="The most distinct visitors this query was seen from on any one day. Visitor identifiers rotate daily, so a total across the window is not knowable.">
+                Peak visitors/day
+              </th>
               <th class="py-1 text-right">No results</th>
             </tr>
           </thead>
@@ -244,7 +249,7 @@ function save() {
             <tr v-for="row in queries" :key="row.query" class="border-t">
               <td class="py-1">{{ row.query }}</td>
               <td class="py-1 text-right">{{ row.searches }}</td>
-              <td class="py-1 text-right">{{ row.visitors }}</td>
+              <td class="py-1 text-right">{{ row.peak_daily_visitors }}</td>
               <td class="py-1 text-right" :class="row.zero_result_searches ? 'font-semibold text-amber-700' : ''">
                 {{ row.zero_result_searches }}
               </td>
@@ -253,7 +258,8 @@ function save() {
         </table>
 
         <p v-else class="mt-3 text-sm text-gray-500">
-          No query has been seen by {{ k_anonymity }} or more visitors in this window.
+          No query has been seen by {{ k_anonymity }} or more distinct visitors on any one day in
+          this window.
         </p>
 
         <p
@@ -262,8 +268,9 @@ function save() {
           data-testid="suppressed-queries"
         >
           {{ suppressed_queries }} further
-          {{ suppressed_queries === 1 ? 'query was' : 'queries were' }} seen by fewer than
-          {{ k_anonymity }} visitors and {{ suppressed_queries === 1 ? 'is' : 'are' }} withheld.
+          {{ suppressed_queries === 1 ? 'query was' : 'queries were' }} never seen by
+          {{ k_anonymity }} or more distinct visitors on any one day, and
+          {{ suppressed_queries === 1 ? 'is' : 'are' }} withheld.
         </p>
       </section>
 

@@ -471,9 +471,30 @@ final class BeaconTest extends TestCase
         $this->assertIsString($salt);
 
         $this->assertSame(
+            hash_hmac('sha256', $this->projectId()."\0".$truncated, $salt, true),
+            $stored,
+            'the stored hash is HMAC(salt, project id + truncated address)',
+        );
+
+        /*
+         * 🛑 The project id is IN the input, and this is the assertion that
+         * says so. The first version hashed the address alone, so one reader
+         * produced identical bytes in every project on the installation - and
+         * the rows carry `project_id` beside the hash, so anybody who could
+         * read the table could join on it and learn which projects one visitor
+         * bucket had read. The operator-facing page promises that cannot be
+         * done.
+         */
+        $this->assertNotSame(
             hash_hmac('sha256', $truncated, $salt, true),
             $stored,
-            'the stored hash is HMAC(salt, truncated address)',
+            'the address alone must not be the HMAC input, or every project shares one identity',
+        );
+
+        $this->assertNotSame(
+            hash_hmac('sha256', Uuid::v7()."\0".$truncated, $salt, true),
+            $stored,
+            'and a different project gives this reader a different identity',
         );
 
         $this->assertNotSame(
