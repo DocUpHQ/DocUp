@@ -236,7 +236,7 @@ in `defends`, and state `expect` as a status code or a stable error identifier. 
 needs a binary or XML artefact, add the named mutation to the relevant builder rather than
 committing the artefact.
 
-### Phase 32 added fourteen `preview` cases, and five of them record defects that shipped
+### Phase 32 added fifteen `preview` cases, and five of them record defects that shipped
 
 §9.4 names *composition*, *domains* and *resolver/edge* among the security-critical
 phases, and Phase 32 touches all three.
@@ -277,7 +277,11 @@ against a widely mounted component, and the repository cross-check on the
 pull-request path (`preview-014`) — a verified signature proves the sender holds the
 integration's secret, not that the payload describes that integration's repository.
 
-Each of the fourteen maps to a named test in `PreviewCorpusTest`, which fails when a case has
+`preview-015` is §8.20.4's retention, which a redelivered `closed` would otherwise
+extend for ever — a rolling seven days that the sender controls with no privilege
+beyond the webhook the integration already trusts.
+
+Each of the fifteen maps to a named test in `PreviewCorpusTest`, which fails when a case has
 no proof and when a proof names a method that no longer exists. That is the device
 `PolicyCorpusTest` established in Phase 26a, and §18.23's applied consequence requires
 it of every phase §9.4 calls security-critical.

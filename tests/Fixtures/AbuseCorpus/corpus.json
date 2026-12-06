@@ -2697,6 +2697,14 @@
             "input": "a signed delivery for integration A carrying a pull-request payload that names repository B",
             "expect": "401 webhook.repository_mismatch",
             "note": "🛑 A verified signature proves the sender holds the integration's secret; it does not prove the payload describes that integration's repository. Without the cross-check on this path, whoever controls A could open previews of B - and a preview is a project version served from a real host, so this is content injection into another repository's documentation rather than only an unwanted build. Enforced by the same method the push path uses, deliberately: a second check written for the pull-request path would be a second place for the bypass the first one exists to stop."
+        },
+        {
+            "id": "preview-015",
+            "category": "preview",
+            "defends": "8.20.4",
+            "input": "a closed pull request whose `closed` delivery is redelivered every six days",
+            "expect": "deadline unchanged from the first closure",
+            "note": "🛑 Providers redeliver, and a closed followed by a merged for the same pull request is ordinary rather than exceptional. Recomputing artifacts_purge_after from now on each one turns the seven days into a rolling window that every redelivery extends, so artifacts an operator published a retention figure for would never be discarded - and the sender needs no privilege beyond the webhook the integration already trusts. The first closure sets the deadline and a repeat only re-asserts the state; rePoint() clears both fields, so a genuine reopen still restarts the clock from its next closure."
         }
     ]
 }
