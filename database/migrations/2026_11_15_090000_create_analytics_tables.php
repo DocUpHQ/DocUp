@@ -427,7 +427,8 @@ return new class extends Migration
             ['query_hash', 'derived', 'not_applicable', 'search_queries', '§9.1.5 companion hash, over the redacted value'],
             ['visitor_hash', 'pseudonymous', 'not_applicable', 'search_queries', "🛑 §8.17.3's daily hash; the k-anonymity count is over this column"],
             ['searches', 'derived', 'not_applicable', 'search_queries', 'rollup counter'],
-            ['results_found', 'derived', 'not_applicable', 'search_queries', 'most recent result count; a zero is the signal'],
+            ['results_found', 'derived', 'not_applicable', 'search_queries', 'most recent result count, not a count of anything'],
+            ['zero_result_searches', 'derived', 'not_applicable', 'search_queries', "§8.17.5's signal: how many of those searches found nothing"],
             ['created_at', 'operational', 'not_applicable', 'search_queries', null],
             ['updated_at', 'operational', 'not_applicable', 'search_queries', null],
         ]);
