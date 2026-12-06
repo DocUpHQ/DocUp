@@ -41,12 +41,13 @@ use App\Builds\ContentKey;
  */
 final readonly class ComposedContentKey
 {
-    private const SCHEMA = 'docup.content-key/single-pass/1';
+    private const SCHEMA = 'docup.content-key/single-pass/2';
 
     /**
      * @param  string  $organisationId  raw 16 bytes
+     * @param  bool  $untrustedSource  §8.5.10: whether this build was withheld credentials and variables
      */
-    public static function compute(string $organisationId, BuildPlan $plan): string
+    public static function compute(string $organisationId, BuildPlan $plan, bool $untrustedSource): string
     {
         return hash('sha256', CanonicalJson::encode([
             'schema' => self::SCHEMA,
@@ -63,6 +64,15 @@ final readonly class ComposedContentKey
             'config_digest' => $plan->configDigest,
             'env_digest' => $plan->envDigest,
             'pipeline_version' => $plan->pipelineVersion,
+
+            /*
+             * 🛑 §8.5.10's trust level, for the reason {@see ContentKey}
+             * states at length: an untrusted build has no component
+             * variables, so it does not produce the same bytes as a trusted
+             * build of the same sources, and a key that cannot tell them
+             * apart lets one be published for the other.
+             */
+            'untrusted_source' => $untrustedSource,
         ]));
     }
 }

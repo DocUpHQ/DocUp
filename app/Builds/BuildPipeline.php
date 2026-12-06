@@ -329,7 +329,7 @@ final class BuildPipeline
          * build somewhere already has these inputs, so publish THAT one
          * here". The first produces no publish and the second produces one.
          */
-        $reusable = $this->reusableBuildFor($version, $component, $source, $plan, $slots !== []);
+        $reusable = $this->reusableBuildFor($request, $version, $component, $source, $plan, $slots !== []);
 
         if ($reusable instanceof Build) {
             return $this->publishReused($request, $version, $reusable);
@@ -356,7 +356,7 @@ final class BuildPipeline
              * version publishes it, which is the outcome §8.7.9 asks for
              * and the one a plain `superseded` would have silently denied.
              */
-            $raced = $this->reusableBuildFor($version, $component, $source, $plan, $slots !== []);
+            $raced = $this->reusableBuildFor($request, $version, $component, $source, $plan, $slots !== []);
 
             if ($raced instanceof Build) {
                 return $this->publishReused($request, $version, $raced);
@@ -378,7 +378,7 @@ final class BuildPipeline
              */
             $concurrent = Build::query()
                 ->where('organisation_id', $version->organisation_id)
-                ->where('content_key', $this->contentKeyFor($version, $component, $source, $plan, $slots !== []) ?? '')
+                ->where('content_key', $this->contentKeyFor($request, $version, $component, $source, $plan, $slots !== []) ?? '')
                 ->whereIn('state', ['queued', 'running'])
                 ->exists();
 
@@ -793,15 +793,23 @@ final class BuildPipeline
      * The `where` is here as well, because a key collision across tenants
      * would be a cross-tenant artifact disclosure and "the hash makes that
      * impossible" is a claim this query should not have to rely on.
+     *
+     * 🛑 Scoped to the TRUST LEVEL by the key too, for the same reason and
+     * by the same mechanism — {@see ContentKey} states it. An untrusted
+     * build has no component variables, so its bytes are not
+     * interchangeable with a trusted build's of the same commit, and this
+     * method's whole job is to decide that two sets of bytes are
+     * interchangeable.
      */
     private function reusableBuildFor(
+        BuildRequest $request,
         ProjectVersion $version,
         Component $component,
         ComponentSource $source,
         BuildPlan $plan,
         bool $composed = false,
     ): ?Build {
-        $key = $this->contentKeyFor($version, $component, $source, $plan, $composed);
+        $key = $this->contentKeyFor($request, $version, $component, $source, $plan, $composed);
 
         if ($key === null) {
             return null;
@@ -824,16 +832,27 @@ final class BuildPipeline
      * is one extra build.
      */
     private function contentKeyFor(
+        BuildRequest $request,
         ProjectVersion $version,
         Component $component,
         ComponentSource $source,
         BuildPlan $plan,
         bool $composed = false,
     ): ?string {
+        /*
+         * 🛑 Derived here, once, from the same predicate the other two
+         * control points use. {@see BuildRequest::untrustedSource()} exists
+         * so "the three control points cannot drift apart" — the credential
+         * withholding, the variable withholding, and now the key. A fourth
+         * answer to "is this build trusted?" computed locally is exactly
+         * the drift that predicate was written to prevent.
+         */
+        $untrusted = $request->untrustedSource();
+
         if ($composed) {
             // §8.7.12's build has several components, so §8.7.9's key is
             // over the ordered set of them. See ComposedContentKey.
-            return ComposedContentKey::compute($version->organisation_id, $plan);
+            return ComposedContentKey::compute($version->organisation_id, $plan, $untrusted);
         }
 
         /*
@@ -860,6 +879,7 @@ final class BuildPipeline
             configDigest: $plan->configDigest,
             envDigest: $plan->envDigest,
             pipelineVersion: $plan->pipelineVersion,
+            untrustedSource: $untrusted,
             mountPath: ContentKey::mountPathFor($this->mountFor($version, $component), $component),
         );
     }
@@ -951,7 +971,7 @@ final class BuildPipeline
                  * unidentifiable build is never reused rather than being
                  * reused by accident.
                  */
-                'content_key' => $this->contentKeyFor($version, $component, $source, $plan)
+                'content_key' => $this->contentKeyFor($request, $version, $component, $source, $plan)
                     ?? hash('sha256', 'docup.build:'.bin2hex($buildId)),
                 'plan_digest' => $plan->digestBytes(),
                 'env_digest' => $plan->envDigest,

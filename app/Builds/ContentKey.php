@@ -55,7 +55,7 @@ final readonly class ContentKey
      * Bumping this is how that is made safe, and it costs one full rebuild
      * of everything, once.
      */
-    private const SCHEMA = 'docup.content-key/1';
+    private const SCHEMA = 'docup.content-key/2';
 
     /**
      * Compute the key for one component build.
@@ -67,6 +67,7 @@ final readonly class ContentKey
      * @param  string  $envDigest  §8.5.2's, which §8.5.14 makes carry the image digest
      * @param  int  $pipelineVersion  the "builder version" of §8.7.9
      * @param  string|null  $mountPath  🛑 ONLY under `base_url_mode: injected`
+     * @param  bool  $untrustedSource  §8.5.10: whether this build was withheld credentials and variables
      */
     public static function compute(
         string $organisationId,
@@ -75,6 +76,7 @@ final readonly class ContentKey
         string $configDigest,
         string $envDigest,
         int $pipelineVersion,
+        bool $untrustedSource,
         ?string $mountPath = null,
     ): string {
         return hash('sha256', (string) json_encode([
@@ -108,6 +110,39 @@ final readonly class ContentKey
              * not built for.
              */
             'mount_path' => $mountPath,
+
+            /*
+             * 🛑 §8.5.10's trust level, and leaving it out was a real
+             * defect rather than a theoretical one.
+             *
+             * An untrusted build receives **no component variables**
+             * (`ComponentEnvironment::none()`), so it produces different
+             * bytes from a trusted build of the same commit — and the key is
+             * a claim that identical keys mean identical bytes. Without this
+             * field a preview build of commit X reached `published`, and an
+             * ordinary build of the same commit found it through
+             * `reusableBuildFor()` and published *its* artifacts: production
+             * documentation missing every variable substitution. The common
+             * case is a fast-forward merge of a branch that already had a
+             * preview.
+             *
+             * It is wrong in both directions, and the other one is worse: a
+             * trusted build's output, with a variable's value baked into the
+             * HTML, reused for an untrusted build. §8.5.19 already holds
+             * that "a configuration that referenced a secret may not be
+             * served from the cache either", and a build is not a cache
+             * entry — it is bytes somebody will be served.
+             *
+             * The variable *values* are still not in this key, which is a
+             * separate pre-existing gap: changing a component variable's
+             * value does not invalidate a build. `configDigest` covers the
+             * configuration file and `envDigest` the image and limits;
+             * neither covers variables. Recorded rather than fixed here,
+             * because a digest over secret values is exactly what §8.5.19
+             * forbids and a digest over public ones alone would claim more
+             * than it delivers.
+             */
+            'untrusted_source' => $untrustedSource,
         ], JSON_THROW_ON_ERROR));
     }
 

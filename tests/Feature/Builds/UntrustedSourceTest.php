@@ -11,10 +11,12 @@ use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
 use App\Builds\BuildPipeline;
 use App\Builds\ComponentEnvironment;
+use App\Builds\ContentKey;
 use App\Builds\Sandbox\EgressMode;
 use App\Builds\Sandbox\SandboxPolicy;
 use App\Builds\Stage;
 use App\Composition\Components;
+use App\Models\Build;
 use App\Models\BuildRequest;
 use App\Models\Component;
 use App\Models\Organisation;
@@ -244,6 +246,143 @@ final class UntrustedSourceTest extends TestCase
             substr_count($source, 'untrustedSource() === true'),
             'the credential, the component variables and the three stages of egress',
         );
+    }
+
+    /**
+     * 🛑 §8.7.9's reuse never crosses the trust boundary, in either
+     * direction.
+     *
+     * The defect this asserts against was real and it shipped. §8.7.9's key
+     * covered the component, the commit, the configuration digest, the
+     * environment digest, the pipeline version and the mount path — and not
+     * the trust level. An untrusted build receives **no component
+     * variables** (asserted above), so it emits different bytes from a
+     * trusted build of the same commit; the key claimed they were the same
+     * bytes, and `reusableBuildFor()` acted on the claim. A preview of a
+     * branch reached `published`, the branch was fast-forward merged, and
+     * the ordinary build of that commit published the preview's
+     * variable-free artifacts to the live documentation.
+     *
+     * The other direction is worse and is asserted too: a trusted build
+     * bakes a variable's value into its HTML, and reusing it for a preview
+     * of a fork would serve that value to whoever opened the pull request.
+     * §8.5.19 already holds that "the cache cannot act as a cross-tenant
+     * file-existence oracle"; a build is not a cache entry — it is bytes
+     * somebody will be served.
+     *
+     * Asserted on the query `reusableBuildFor()` runs rather than through
+     * the pipeline, because reaching that method needs a resolved plan and
+     * therefore a clone. What is under test is whether one key can select
+     * the other's row, and that is exactly what this query answers.
+     */
+    public function test_a_reuse_lookup_never_crosses_the_trust_boundary(): void
+    {
+        $commit = str_repeat('a', 40);
+
+        $keyFor = fn (bool $untrusted): string => ContentKey::compute(
+            organisationId: $this->organisation->id,
+            componentId: $this->component->id,
+            commitSha: $commit,
+            configDigest: 'cfg',
+            envDigest: 'env',
+            pipelineVersion: 1,
+            untrustedSource: $untrusted,
+        );
+
+        $trustedKey = $keyFor(false);
+        $untrustedKey = $keyFor(true);
+
+        self::assertNotSame(
+            $trustedKey,
+            $untrustedKey,
+            '🛑 the premise: §8.5.10\'s trust level is an input to §8.7.9\'s key',
+        );
+
+        // The preview build: succeeded, variable-free, available for reuse.
+        $preview = new Build;
+        $preview->forceFill([
+            'id' => Uuid::v7(),
+            'organisation_id' => $this->organisation->id,
+            'component_id' => $this->component->id,
+            'content_key' => $untrustedKey,
+            'state' => 'published',
+            'kind' => 'full',
+            'log_capped' => false,
+            'commit_sha' => $commit,
+            'finished_at' => now(),
+        ])->save();
+
+        self::assertNull(
+            $this->reusableFor($trustedKey),
+            '🛑 an ordinary build must not publish a preview build\'s artifacts',
+        );
+
+        self::assertNotNull(
+            $this->reusableFor($untrustedKey),
+            'the premise again: the row is reusable, by a build of its own trust level',
+        );
+
+        // And the inverse, with the trusted build in place instead.
+        $preview->forceFill(['content_key' => $trustedKey])->save();
+
+        self::assertNull(
+            $this->reusableFor($untrustedKey),
+            '🛑 a preview must not be served a trusted build\'s variable substitutions',
+        );
+    }
+
+    /**
+     * 🛑 And the pipeline derives that flag from the predicate, not locally.
+     *
+     * The companion to
+     * {@see self::test_the_pipeline_decides_withholding_only_through_the_predicate()}:
+     * the key is now a fourth §8.5.10 decision, and
+     * {@see BuildRequest::untrustedSource()} exists so the control points
+     * "cannot drift apart". A `contentKeyFor()` that computed its own answer
+     * — or passed a literal `false` to keep the signature quiet — would
+     * restore the defect while every assertion above still passed, because
+     * those assert on `ContentKey` and this asserts on its caller.
+     */
+    public function test_the_content_key_takes_its_trust_level_from_the_predicate(): void
+    {
+        $source = file_get_contents(base_path('app/Builds/BuildPipeline.php'));
+
+        self::assertIsString($source);
+
+        self::assertStringContainsString(
+            '$untrusted = $request->untrustedSource();',
+            $source,
+            'the content key must read §8.5.10\'s one predicate',
+        );
+
+        self::assertStringContainsString(
+            'untrustedSource: $untrusted,',
+            $source,
+            'and pass it to ContentKey::compute()',
+        );
+
+        self::assertStringContainsString(
+            'ComposedContentKey::compute($version->organisation_id, $plan, $untrusted)',
+            $source,
+            '...and to the single-pass key, which has the same exposure',
+        );
+
+        self::assertStringNotContainsString(
+            'untrustedSource: false',
+            $source,
+            'a literal would silence the parameter and restore the defect',
+        );
+    }
+
+    /** §8.7.9's reuse query, as `BuildPipeline::reusableBuildFor()` runs it. */
+    private function reusableFor(string $contentKey): ?Build
+    {
+        return Build::query()
+            ->where('organisation_id', $this->organisation->id)
+            ->where('content_key', $contentKey)
+            ->whereIn('state', ['published', 'success_unpublished'])
+            ->orderBy('finished_at')
+            ->first();
     }
 
     private function version(string $slug, string $kind): ProjectVersion

@@ -236,7 +236,7 @@ in `defends`, and state `expect` as a status code or a stable error identifier. 
 needs a binary or XML artefact, add the named mutation to the relevant builder rather than
 committing the artefact.
 
-### Phase 32 added twenty-two `preview` cases, and seven of them record defects that shipped
+### Phase 32 added twenty-three `preview` cases, and eight of them record defects that shipped
 
 §9.4 names *composition*, *domains* and *resolver/edge* among the security-critical
 phases, and Phase 32 touches all three.
@@ -323,7 +323,24 @@ Two defend §8.20.1's host, which round one contained without ever provisioning:
   `version_scope` the pull request's domain also serves the project's production
   version.
 
-Each of the twenty-two maps to a named test in `PreviewCorpusTest`, which fails when a case has
+And one defends §8.5.10's trust boundary, which §8.7.9's build reuse crossed:
+
+- `preview-023` — **a shipped defect, and the worst of the phase.** The content
+  key covered component, commit, configuration digest, environment digest,
+  pipeline version and mount path, and not the trust level. An untrusted build
+  receives *no* component variables (§8.5.25, "regardless of the `public`
+  flag"), so it emits different bytes — while the key asserted the bytes were
+  identical and `reusableBuildFor()` acted on that assertion. A preview of a
+  branch reaching `published` first meant the production documentation served
+  the variable-free build. The inverse is a disclosure rather than a
+  defacement: a trusted build with a variable's value in its HTML, reused for a
+  preview of a fork, hands that value to whoever opened the pull request. It
+  was widened by the very commit that fixed §8.5.10's pull-request half — until
+  then only a fork reached the untrusted branch, which is a narrower population
+  than *every pull request*. Found by review, not by a test, which is the
+  honest record: the fix has four tests now and had none then.
+
+Each of the twenty-three maps to a named test in `PreviewCorpusTest`, which fails when a case has
 no proof and when a proof names a method that no longer exists. That is the device
 `PolicyCorpusTest` established in Phase 26a, and §18.23's applied consequence requires
 it of every phase §9.4 calls security-critical.

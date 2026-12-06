@@ -28,10 +28,13 @@ use Tests\Unit\Previews\PreviewDialectTest;
  * intention, exactly as §18.23 concluded: appending a case is cheap and
  * skipping it is cheaper.
  *
- * Five of the fifteen cases describe defects that existed in committed code
- * (`preview-008` through `-012`). Those are the valuable ones. A corpus of
- * attacks nobody fell for is a list of worries; a corpus that records what
- * actually got through is evidence.
+ * Eight of the twenty-three cases describe defects that existed in committed
+ * code: `preview-008` through `-012` from round one, `-016` and `-022` from
+ * round two, and `-023` — the content key that could not tell a preview build
+ * from a trusted one — from round nine. Those are the valuable ones. A corpus
+ * of attacks nobody fell for is a list of worries; a corpus that records what
+ * actually got through is evidence. That the count keeps rising inside one
+ * phase is the argument for the corpus, not against it.
  *
  * 🛑 The map is read through reflection and the corpus from disk, for the
  * reason {@see PolicyCorpusTest} documents: Larastan
@@ -70,6 +73,7 @@ final class PreviewCorpusTest extends TestCase
         'preview-020' => [PreviewAnnouncementTest::class, 'test_a_repoint_edits_the_existing_comment'],
         'preview-021' => [PreviewHostTest::class, 'test_a_second_organisation_gets_a_distinct_preview_host'],
         'preview-022' => [PreviewHostTest::class, 'test_the_preview_host_serves_only_the_preview_version'],
+        'preview-023' => [UntrustedSourceTest::class, 'test_a_reuse_lookup_never_crosses_the_trust_boundary'],
     ];
 
     /**
@@ -158,12 +162,12 @@ final class PreviewCorpusTest extends TestCase
     }
 
     /**
-     * 🛑 The three cases that record shipped defects stay in the corpus.
+     * 🛑 The cases that record shipped defects stay in the corpus.
      *
      * Rule 1 of the corpus README is append-only, and these are the cases a
      * tidy-up is most tempted by: they document mistakes rather than
      * anticipated attacks, so they read like notes. They are the opposite —
-     * the only three cases here with evidence behind them.
+     * the only cases here with evidence behind them.
      */
     public function test_the_cases_recording_shipped_defects_are_present(): void
     {
@@ -173,6 +177,8 @@ final class PreviewCorpusTest extends TestCase
             'preview-008', 'preview-009', 'preview-010', 'preview-011', 'preview-012',
             /* Round two: the 429-only rate-limit test, and the missing mount. */
             'preview-016', 'preview-022',
+            /* Round nine: the content key that could not tell trust apart. */
+            'preview-023',
         ];
 
         foreach ($defects as $id) {
@@ -211,9 +217,9 @@ final class PreviewCorpusTest extends TestCase
         }
 
         $this->assertGreaterThanOrEqual(
-            22,
+            23,
             count($cases),
-            'Phase 32 appended twenty-two `preview` cases; the corpus is append-only (§9.4)',
+            'Phase 32 appended twenty-three `preview` cases; the corpus is append-only (§9.4)',
         );
 
         return $cases;
