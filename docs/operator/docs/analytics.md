@@ -179,8 +179,9 @@ query report as safe to paste into a public ticket.
 Reports suppress any query unless **five or more distinct visitors searched it
 on one UTC day** — not five searches, and not five visitors spread across the
 reporting window. One person searching their own medical condition forty times
-is one visitor, and a threshold that counted searches would publish it on the
-fortieth.
+is one visitor **from one network**, and a threshold that counted searches
+would publish it on the fortieth. The network qualifier is load-bearing; see
+below.
 
 🛑 **The day is the boundary, and it has to be.** Visitor identifiers
 rotate daily, so the same reader is a different identifier tomorrow: counting
@@ -188,6 +189,30 @@ rotate daily, so the same reader is a different identifier tomorrow: counting
 as 28 people and publish their query. A cross-window visitor total is not a
 figure this installation can produce, which is why the Analytics page reports
 **peak visitors per day** for a query rather than a total for the window.
+
+🛑 **What the threshold actually counts, stated because the difference
+matters.** A "visitor" here is one truncated network per day — a /24 for IPv4,
+a /64 for IPv6 — and not a person. That is forced by the truncation above, and
+the truncation is the privacy property, so this is not a defect to be fixed;
+counting people would require keeping what this design exists to discard.
+
+It cuts both ways and the unhelpful direction is worth knowing:
+
+- One person searching from one network forty times is one visitor. That is
+  the protection working, and it is the common case.
+- One person who searches from mobile data, then office wi-fi, then home, is
+  **three** visitors on that day. So a query can clear a threshold of five
+  without five people having searched it — five networks is enough, and one
+  determined person with enough networks can release their own query.
+- Conversely a household, an office or a NAT gateway behind one address is one
+  visitor however many people are behind it, so the threshold is *harder* to
+  clear there than the number of readers suggests.
+
+The floor of five is set against the first case, which is the one that
+produces the disclosure an operator would regret. If you need a stronger
+guarantee than "five networks", raise `DOCUP_ANALYTICS_K_ANONYMITY` — there is
+no setting that turns network buckets into people, and a product claiming one
+would be lying.
 
 The floor is five and `DOCUP_ANALYTICS_K_ANONYMITY` can raise it but not lower
 it. A value of 1 is not a threshold; it is the feature switched off while the

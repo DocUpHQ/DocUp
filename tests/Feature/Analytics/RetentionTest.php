@@ -206,6 +206,54 @@ final class RetentionTest extends TestCase
     }
 
     /**
+     * 🛑 A destroyed salt stays destroyed: nothing can mint one for a past day.
+     *
+     * §8.17.3 says the rotated salt is "destroyed, not archived", and a
+     * destruction another code path can undo is not a destruction.
+     * {@see DailySalt::for()} mints on a cache miss, so before the guard it
+     * would have INSERTED a replacement for a day whose salt rotation had
+     * just deleted.
+     *
+     * The race review found is narrow and real: a request captures its UTC day
+     * just before midnight, an operator runs the retention command by hand
+     * just after it, and the request reaches the salt lookup afterwards. Two
+     * harms — a key for a past day live in the database again, and that day's
+     * rows keyed on two different salts, so one reader counts as two and every
+     * unique figure for the day inflates.
+     *
+     * This drives the lookup directly rather than reproducing the timing,
+     * because the invariant is what matters and a test that depended on the
+     * clock would be the kind that passes for the wrong reason.
+     */
+    public function test_a_destroyed_salt_cannot_be_minted_again_for_its_day(): void
+    {
+        $today = CarbonImmutable::now('UTC')->startOfDay();
+        $yesterday = $today->subDay();
+
+        $this->seedSalt($today);
+        $this->seedSalt($yesterday);
+
+        app(AnalyticsRetention::class)->run();
+        DailySalt::flushMemo();
+
+        $this->assertNull(
+            app(DailySalt::class)->for($yesterday),
+            'a past day whose salt was destroyed must not get a replacement',
+        );
+
+        $this->assertSame(
+            [$today->toDateString()],
+            DB::table('analytics_salts')->orderBy('day')->pluck('day')->map(strval(...))->all(),
+            'the lookup minted a salt for a destroyed day',
+        );
+
+        $this->assertNotNull(
+            app(DailySalt::class)->for(),
+            'and today is still mintable, or nothing could be recorded at all',
+        );
+    }
+
+    /**
      * 🛑 And yesterday's salt cannot re-link today's visitors, because the two
      * days' salts are independent.
      *
@@ -220,9 +268,18 @@ final class RetentionTest extends TestCase
 
         $today = CarbonImmutable::now('UTC')->startOfDay();
 
+        /*
+         * Yesterday's is SEEDED, not minted. {@see DailySalt::for()} refuses
+         * to mint a past day — a destroyed salt must stay destroyed — so
+         * this test asked for null and died on `strlen`. Seeding is also the
+         * truer setup: the case being asserted is two days whose salts both
+         * exist, which is what a live installation looks like before the
+         * nightly run.
+         */
+        $yesterdays = $this->seedSalt($today->subDay());
         $todays = $salts->for($today);
-        $yesterdays = $salts->for($today->subDay());
 
+        $this->assertNotNull($todays, 'today must always be mintable');
         $this->assertNotSame($yesterdays, $todays);
         $this->assertSame(DailySalt::BYTES, strlen($todays));
 

@@ -888,7 +888,12 @@ final class DoctorCommand extends Command
         } else {
             $this->recordPass(
                 'Analytics k-anonymity',
-                sprintf('%d distinct visitors before a search query is displayed', $reports->threshold()),
+                sprintf(
+                    '%d distinct visitors before a search query is displayed. A visitor is one truncated '
+                    .'network per day (a /24, or a /64 for IPv6), not a person: one reader on several '
+                    .'networks counts several times, and one office behind a single address counts once.',
+                    $reports->threshold(),
+                ),
                 'SPEC 8.17.5',
             );
         }

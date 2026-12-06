@@ -10,9 +10,11 @@ namespace Tests\Feature\Analytics;
 use App\Analytics\AnalyticsGate;
 use App\Analytics\DailySalt;
 use App\Console\Commands\DoctorCommand;
+use App\Support\Uuid;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Tests\Feature\Branding\AssetHostDoctorTest;
 use Tests\TestCase;
 
@@ -66,7 +68,21 @@ final class DoctorTest extends TestCase
         $salts = app(DailySalt::class);
         $stale = CarbonImmutable::now('UTC')->startOfDay()->subDays(8);
 
-        $salts->for($stale);
+        /*
+         * Inserted directly, because {@see DailySalt::for()} now REFUSES to
+         * mint a salt for a past day — that guard is the fix for a separate
+         * finding. The broken state this check exists to detect can therefore
+         * only arrive from outside the minting path: a rotation that stopped,
+         * a restored backup, a row that predates the guard. Writing it by hand
+         * is the honest way to reproduce it.
+         */
+        DB::table('analytics_salts')->insert([
+            'id' => Uuid::v7(),
+            'day' => $stale->toDateString(),
+            'salt' => random_bytes(DailySalt::BYTES),
+            'created_at' => $stale,
+        ]);
+
         $salts->for();
 
         $this->assertSame(2, $salts->count(), 'the scenario needs exactly the count that used to pass');
@@ -89,8 +105,16 @@ final class DoctorTest extends TestCase
     public function test_yesterdays_salt_is_not_a_warning_because_the_purge_runs_at_0350(): void
     {
         $salts = app(DailySalt::class);
+        $yesterday = CarbonImmutable::now('UTC')->startOfDay()->subDay();
 
-        $salts->for(CarbonImmutable::now('UTC')->startOfDay()->subDay());
+        /* Planted for the same reason as above: minting a past day is refused. */
+        DB::table('analytics_salts')->insert([
+            'id' => Uuid::v7(),
+            'day' => $yesterday->toDateString(),
+            'salt' => random_bytes(DailySalt::BYTES),
+            'created_at' => $yesterday,
+        ]);
+
         $salts->for();
 
         $report = $this->row('Analytics salt rotation');

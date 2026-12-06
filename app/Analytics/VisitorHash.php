@@ -128,10 +128,25 @@ final readonly class VisitorHash
             return null;
         }
 
+        $salt = $this->salts->for($day);
+
+        /*
+         * 🛑 No salt, no hash, and no fallback. {@see DailySalt::for()} returns
+         * null for a past day whose salt has been destroyed, and the only
+         * alternatives here would be to hash with a fresh unpersisted salt —
+         * putting one request in a hash space nothing can ever join — or to
+         * hash without one, which would make the identifier recomputable from
+         * an address for ever. The caller answers
+         * {@see AnalyticsRefusal::NoVisitor} and the event is not recorded.
+         */
+        if ($salt === null) {
+            return null;
+        }
+
         return hash_hmac(
             'sha256',
             $projectId.self::SEPARATOR.$truncated,
-            $this->salts->for($day),
+            $salt,
             true,
         );
     }

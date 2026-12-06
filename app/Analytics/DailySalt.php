@@ -77,9 +77,10 @@ final class DailySalt
      * The salt for a UTC day, minting it if this is the day's first use.
      *
      * @param  CarbonImmutable|null  $day  defaults to today, UTC
-     * @return string {@see self::BYTES} raw bytes
+     * @return string|null {@see self::BYTES} raw bytes, or null when the day
+     *                     asked for is past and its salt has been destroyed
      */
-    public function for(?CarbonImmutable $day = null): string
+    public function for(?CarbonImmutable $day = null): ?string
     {
         $date = ($day ?? CarbonImmutable::now('UTC'))->toDateString();
 
@@ -116,6 +117,36 @@ final class DailySalt
 
         if ($existing !== null) {
             return self::$memo[$date] = $existing;
+        }
+
+        /*
+         * 🛑 A salt is minted for the CURRENT UTC day and never for a past
+         * one. Without this guard the mint below would resurrect a key for a
+         * day whose salt had already been destroyed, which §8.17.3 forbids
+         * outright — and "destroyed" that another code path can undo is not
+         * destroyed.
+         *
+         * The race, found by review and narrow but real: a request captures
+         * its UTC day just before midnight, an operator runs
+         * `docup:analytics-retention` by hand just after it, and the request
+         * reaches this lookup afterwards. The row for its day is gone, so it
+         * would insert a replacement. Two harms, not one: a key for a past day
+         * is live in the database again, and that day's rows now key on two
+         * different salts, so one reader counts as two and every unique figure
+         * for the day inflates.
+         *
+         * The scheduled 03:50 UTC run narrows the window; it cannot close it,
+         * because narrowing a window is not enforcing an invariant.
+         *
+         * Returning null rather than throwing: the callers already handle an
+         * absent visitor identifier — {@see VisitorHash::for()} returns null
+         * and the recorder answers {@see AnalyticsRefusal::NoVisitor} — so a
+         * request caught by this costs one unrecorded event rather than a 500
+         * on a reader's page. Losing one event is the correct price for not
+         * re-creating a destroyed key.
+         */
+        if ($date !== CarbonImmutable::now('UTC')->toDateString()) {
+            return null;
         }
 
         /*
