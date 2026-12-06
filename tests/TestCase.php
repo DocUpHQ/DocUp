@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace Tests;
 
 use App\Auth\SessionStamps;
+use App\Egress\PinnedCurlTransport;
 use App\Egress\Transport;
 use App\Listeners\StampAuthenticatedSession;
 use App\Previews\PreviewAnnouncer;
@@ -40,6 +41,27 @@ abstract class TestCase extends BaseTestCase
         parent::setUp();
 
         $this->app->instance(Transport::class, new RefusingTransport);
+    }
+
+    /**
+     * Opt this test back into the real network.
+     *
+     * 🛑 For the handful of tests whose subject **is** a real fetch — the
+     * end-to-end build of a public repository, and the fragment reuse that
+     * builds it twice. Those are gated on a runner spool existing, so they
+     * skip in CI and run on a developer machine with the `runner` service
+     * up; the guard in {@see self::setUp()} caught all three of them doing
+     * it, which is the guard working rather than the guard being wrong.
+     *
+     * Explicit and named, so "this test talks to github.com" is a line in
+     * the test rather than a property of the suite. `bind()` rather than
+     * `instance()`: Laravel drops a stale shared instance when a binding is
+     * replaced, so this restores `SourceServiceProvider`'s own resolution
+     * instead of guessing at the transport's constructor.
+     */
+    protected function permitRealEgress(): void
+    {
+        $this->app->bind(Transport::class, PinnedCurlTransport::class);
     }
 
     /**

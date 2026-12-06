@@ -76,6 +76,16 @@ final class FragmentReuseTest extends TestCase
     {
         parent::setUp();
 
+        /*
+         * 🛑 This test clones `mkdocs/mkdocs` from github.com for real, which
+         * is the point of it: §17's Phase 08 exit criterion is a public
+         * repository becoming served HTML, and a stubbed fetch would assert
+         * the pipeline against a fixture rather than against a repository.
+         * The base `TestCase` refuses outbound requests by default since
+         * Phase 32, so the exemption has to be stated here.
+         */
+        $this->permitRealEgress();
+
         app(OrganisationContext::class)->spanAllOrganisations();
 
         $this->organisation = Organisation::query()->create([
