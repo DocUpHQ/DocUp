@@ -360,6 +360,27 @@ button, .control {
 }
 
 /*
+ * §8.17.7's "was this page helpful", in its own closed root at the END of the
+ * document (see renderFeedback). Deliberately in flow rather than fixed: a bar
+ * pinned over the content is the widget shape readers resent most, and the
+ * question only means anything to somebody who reached the end of the page.
+ */
+.feedback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--docup-space-unit) * 2);
+  padding: calc(var(--docup-space-unit) * 3) calc(var(--docup-space-unit) * 4);
+  background: var(--docup-color-surface-sunken);
+  color: var(--docup-color-text-primary);
+  border-block-start: var(--docup-border-width) solid var(--docup-color-border-subtle);
+  font-size: calc(var(--docup-font-size-root) * 0.875);
+}
+
+.feedback .question { font-weight: var(--docup-font-weight-heading); }
+.feedback .outcome { color: var(--docup-color-text-secondary); }
+
+/*
  * 🛑 §8.15.8: "Chrome MUST honour 'prefers-reduced-motion'."
  *
  * Expressed as the default having no animation at all and motion being added
@@ -1286,38 +1307,229 @@ function rewriteCrossReferences(map) {
 }
 
 /**
- * §8.15.6's analytics beacon.
+ * §8.17.1's consent hook, read where consent actually lives.
  *
- * 🛑 **Gated, and the gate is off with no setting that opens it.** §17 puts the
- * rollup tables, the consent hook and the salt rotation in Phase 31, whose exit
- * criteria include "Analytics is **off on a fresh install**" and "no IP,
- * user-agent or cookie column anywhere". So this phase ships the beacon and the
- * flag, and ships no operator toggle at all — see
- * `App\Addons\AddonsPayload::analytics()` for why a toggle that recorded nothing
- * would be worse than its absence.
+ * 🛑 **This is the enforcement point, and that is not a shortcut.** Consent is
+ * a state held in the reader's browser by the operator's own consent-management
+ * platform. The server cannot observe it, and a server that claimed to check it
+ * would be checking something the client asserted — so DocUp defines the
+ * contract and reads it here. `App\Analytics\AnalyticsGate` records the
+ * consequence in full, including that a forged request bypasses this.
  *
- * `sendBeacon` rather than `fetch`, because a page view is sent as the reader
- * leaves and a `fetch` is cancelled by the navigation. The body carries the
- * build id and the path and 🛑 nothing identifying: no referrer, no screen
- * dimensions, no client hints. §8.17's compliance posture is the reason the
- * payload is this thin, and it is thin here rather than filtered at the server
- * so that there is nothing to filter.
+ * `required` is the default and the signal must be strictly `true`. A page with
+ * no consent platform therefore records nothing, which is the failure direction
+ * that cannot create a liability for the operator.
+ *
+ * 🛑 The signal is resolved by **name on `window`**, never evaluated. The name
+ * arrives from the operator's own configuration through the payload, and a
+ * string from configuration passed to `eval` or `new Function` would be an
+ * operator-supplied code path on every documentation page — which is what
+ * §8.14's whole posture exists to prevent, and is a worse version of the
+ * `DOCUP_ALLOW_RAW_HTML_BRANDING` escape hatch §20.4 at least makes an operator
+ * opt into.
  */
-function sendBeacon(payload) {
-    const analytics = payload?.analytics
+function hasAnalyticsConsent(analytics) {
+    const consent = analytics?.consent
 
-    if (!analytics?.enabled || !analytics.endpoint || typeof navigator.sendBeacon !== 'function') {
+    if (consent?.mode === 'assumed') {
+        /*
+         * The operator asserts a lawful basis established elsewhere. DocUp
+         * records the event and makes no claim that it was exempt — see
+         * `config/analytics.php` for why this mode is called `assumed` and not
+         * `exempt`.
+         */
+        return true
+    }
+
+    const signal = consent?.signal
+
+    if (typeof signal !== 'string' || signal === '') {
         return false
     }
 
-    return navigator.sendBeacon(
-        analytics.endpoint,
-        new Blob(
-            [JSON.stringify({ build: payload.build ?? null, path: location.pathname })],
-            { type: 'application/json' },
-        ),
-    )
+    /*
+     * One property lookup, `=== true`. Not truthiness: a consent platform that
+     * sets the global to the string `'pending'` has not consented, and `'no'`
+     * is truthy.
+     */
+    return window[signal] === true
 }
+
+/**
+ * §8.17's beacon. One endpoint, three events — see
+ * `App\Analytics\AnalyticsContract` for why they share a route.
+ *
+ * `sendBeacon` rather than `fetch` for the view event, because a page view is
+ * sent as the reader leaves and a `fetch` is cancelled by the navigation. The
+ * body carries the event, the path and 🛑 nothing identifying: no screen
+ * dimensions, no client hints, no timing, no cookie. §8.17's compliance posture
+ * is the reason the payload is this thin, and it is thin here rather than
+ * filtered at the server so that there is nothing to filter.
+ *
+ * 🛑 The `build` id Phase 28 sent has been **removed**, and its removal is the
+ * point: §8.9.4 permits a project to be resolved from the request's host and
+ * path and from nothing else, so a build id in the body could only ever be
+ * either ignored or a trusted project-resolution input arriving from a reader.
+ * The server resolves `path` through the one `Resolver`, exactly as it resolves
+ * a document.
+ */
+function sendAnalytics(payload, body) {
+    const analytics = payload?.analytics
+
+    if (!analytics?.enabled || !analytics.endpoint) {
+        return false
+    }
+
+    if (!hasAnalyticsConsent(analytics)) {
+        return false
+    }
+
+    const serialised = JSON.stringify({ path: location.pathname, ...body })
+    const blob = new Blob([serialised], { type: 'application/json' })
+
+    if (typeof navigator.sendBeacon === 'function') {
+        return navigator.sendBeacon(analytics.endpoint, blob)
+    }
+
+    /*
+     * `keepalive` is the fallback, not the first choice: it is capped at 64 KiB
+     * across all in-flight requests and competes with whatever else the page is
+     * doing, where `sendBeacon` is queued by the browser outside the page's
+     * budget. A browser with neither records nothing, and that is acceptable —
+     * §8.17.6 discards non-browser clients anyway.
+     */
+    if (typeof fetch === 'function') {
+        fetch(analytics.endpoint, { method: 'POST', body: blob, keepalive: true }).catch(() => {})
+
+        return true
+    }
+
+    return false
+}
+
+/** §8.17.3's page view. */
+function sendPageView(payload) {
+    return sendAnalytics(payload, { event: 'view' })
+}
+
+/**
+ * §8.17.7's "was this page helpful", sent on a click.
+ *
+ * The same transport as the page view, deliberately: one transport is one set
+ * of failure modes, and the server's single endpoint decides the event from the
+ * body (see `App\Analytics\AnalyticsContract` for why the events share a
+ * route rather than getting one each).
+ */
+function sendFeedback(payload, helpful) {
+    return sendAnalytics(payload, { event: 'feedback', helpful: helpful === true })
+}
+
+/**
+ * 🛑 §8.17.7's reader-facing half: "was this page helpful".
+ *
+ * ## It renders only where the answer has somewhere to go
+ *
+ * `analytics.enabled` in the payload is the installation switch AND the project
+ * switch (`App\Addons\AddonsPayload::analytics()`), so an absent widget means
+ * measurement is off. Asking a reader a question and discarding the answer is
+ * worse than not asking: it spends their attention on nothing, and it implies
+ * somebody is listening when nobody is.
+ *
+ * 🛑 Consent is **not** checked here, and that is not an oversight.
+ * Consent is browser state that can change after load — a reader who accepts in
+ * the operator's consent dialog and then clicks "Yes" should be recorded — so
+ * the widget renders and {@link sendAnalytics} decides at click time. Which is
+ * also why the outcome line distinguishes recorded from not recorded instead of
+ * thanking the reader either way: a thank-you for an answer that was dropped is
+ * a small lie told on every page.
+ *
+ * ## One opinion per reader per page per day, bounded at the server
+ *
+ * The buttons disable after a click, which is courtesy and not control: page
+ * script can re-enable them and a reader can reload. What actually bounds it is
+ * the rollup key — one row per (day, project, path, visitor) — so forty clicks
+ * are one opinion. See the migration's note on `page_feedback`.
+ */
+function renderFeedback(host, payload) {
+    const root = roots.get(host)
+
+    if (!root) {
+        return
+    }
+
+    const scheme = resolveScheme(payload)
+
+    host.setAttribute('data-docup-scheme', scheme)
+    applyDirection(host)
+
+    const style = document.createElement('style')
+
+    style.textContent = CSS + '\n' + hostTokens(payload?.branding?.theme?.tokens, scheme)
+
+    const panel = el('div', { class: 'feedback' })
+    const question = el('span', { class: 'question' }, 'Was this page helpful?')
+
+    /*
+     * 🛑 `role="status"`, not a bare span. The outcome replaces a control
+     * the reader just operated, and a screen-reader user who clicks "Yes" and
+     * hears nothing has no way to know the click registered at all.
+     */
+    const outcome = el('span', { class: 'outcome', role: 'status' })
+
+    const yes = el('button', { type: 'button' }, 'Yes')
+    const no = el('button', { type: 'button' }, 'No')
+
+    const answer = (helpful) => {
+        /*
+         * 🛑 Consent is asked about separately, BEFORE sending, because
+         * `sendAnalytics` returns false for three unrelated reasons -
+         * analytics off, consent withheld, and the browser refusing the
+         * beacon - and the reader was told the consent story for all three.
+         * Somebody whose browser declined a beacon was informed their site
+         * had no consent to measure, which is a false statement about the
+         * operator's configuration shown to a reader.
+         */
+        if (!hasAnalyticsConsent(payload?.analytics)) {
+            outcome.textContent = 'Not recorded — this site has not been given consent to measure.'
+
+            return
+        }
+
+        if (sendFeedback(payload, helpful)) {
+            /*
+             * Disabled only once the answer is away. See this function's
+             * docblock: consent is browser state that can change after load,
+             * so a reader who clicks, is told consent is missing, accepts the
+             * operator's dialog and clicks again must be able to - and the
+             * first version disabled both buttons on that first refused
+             * click, which made the behaviour the docblock describes
+             * impossible.
+             */
+            yes.disabled = true
+            no.disabled = true
+
+            outcome.textContent = 'Thank you.'
+
+            return
+        }
+
+        /*
+         * Queued, not recorded, is the most this can honestly claim either
+         * way: `sendBeacon` reports that the browser accepted the payload for
+         * transfer and never that the server stored it. So the failure branch
+         * says what the reader can act on - try again - rather than naming a
+         * cause this side cannot see.
+         */
+        outcome.textContent = 'Not sent — your browser declined to send it. Try again?'
+    }
+
+    yes.addEventListener('click', () => answer(true))
+    no.addEventListener('click', () => answer(false))
+
+    panel.append(question, yes, no, outcome)
+    root.append(style, panel)
+}
+
 
 /**
  * 🛑 §8.15.12's takeover of the generator's own search control.
@@ -1621,7 +1833,7 @@ async function start() {
      * one using DocUp's.
      */
     rewriteCrossReferences(payload.cross_references)
-    sendBeacon(payload)
+    sendPageView(payload)
 
     if (payload.chrome_mode !== 'injected') {
         return
@@ -1637,6 +1849,30 @@ async function start() {
 
     document.body.prepend(host)
     render(host, payload)
+
+    /*
+     * 🛑 §8.17.7's widget gets a SECOND host with its own closed root,
+     * appended rather than prepended, and both halves of that matter.
+     *
+     * Appended, because "was this page helpful" belongs after the content and
+     * the chrome bar belongs before it — and §4.3/6 forbids moving the
+     * generator's own nodes to make room, so the only two positions available
+     * are the start and the end of `<body>`.
+     *
+     * Its own root, because one root would mean one `<style>` and one subtree
+     * for two things that sit at opposite ends of the page; the element class
+     * is the same, and {@see DocUpChrome} verifies closedness per instance.
+     *
+     * The guard is the payload's switch rather than the chrome mode, which is
+     * already checked above: see {@link renderFeedback} for why a widget with
+     * nowhere to send an answer is not drawn at all.
+     */
+    if (payload.analytics?.enabled === true) {
+        const feedbackHost = document.createElement(tag)
+
+        document.body.append(feedbackHost)
+        renderFeedback(feedbackHost, payload)
+    }
 }
 
 /**

@@ -39,8 +39,43 @@
 
             Scoped here rather than in the Dockerfile so a queue worker and a
             build runner keep the production default.
+
+            🛑 512M -> 1G at Phase 31, the same situation one phase-count
+            later. CI's baseline gate died with "Allowed memory size of
+            536870912 bytes exhausted" inside an architecture test, and the
+            test was the straw rather than the cause: tokenising all 764 files
+            under app/ peaks at 4 MB, measured. `php artisan test` runs the
+            whole suite in ONE process, so what grew is the cumulative
+            footprint of thirty-one phases of tests.
+
+            THIS is the limit that binds, not setup-php's `ini-values` in
+            .github/workflows/gate.yml. An earlier attempt at this fix raised
+            that one, which PHPUnit would have overwritten with the value on
+            the line below - a change that reads as a fix and does nothing.
+            If the limit ever needs raising again, raise it here.
+
+            🛑 AND THERE IS A CEILING ON IT. 768M, not 1G, because
+            HandoffHeaderParityTest::test_the_memory_limit_is_far_below_the_archive_cap
+            asserts this value is strictly under `artifacts.caps.archive_bytes`
+            - 1 GiB by default - on the ground that "a memory limit at or above
+            the archive cap would let an upload be buffered whole". 1G was
+            tried first and CI refused it, correctly: equal is not under.
+
+            That test reads the ambient `memory_limit`, which under the suite
+            is THIS line, so every rise here spends margin the invariant is
+            made of. Production is unaffected - the paragraph below explains
+            why this is scoped to PHPUnit - but the attestation is weaker the
+            closer the two numbers get. Keep the gap wide; if a future rise
+            would need to cross 1 GiB, the answer is to find what the suite
+            retains between tests, not to raise the archive cap to make room.
+
+            Not reproducible locally, and the reason is worth recording: the
+            suite completes at 512M on a development machine with ~40 tests
+            skipped for absent services, and CI runs those. So the extra
+            footprint is in the tests only CI reaches, which is also why no
+            local run could have caught this before the push.
         -->
-        <ini name="memory_limit" value="512M"/>
+        <ini name="memory_limit" value="768M"/>
 
         <!--
             🛑 APP_ENV, DB_CONNECTION and DB_DATABASE are pinned in

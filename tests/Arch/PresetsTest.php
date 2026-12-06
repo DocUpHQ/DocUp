@@ -126,6 +126,20 @@ arch()->preset()->laravel()
         // would import the search namespace into a namespace everything else
         // depends on.
         'App\Search',
+        // Phase 31, and the argument is the SECOND one in this list rather
+        // than the first. §9.4 does not raise app/Analytics to level 9 — it
+        // names the serving, authentication, artifact and configuration
+        // namespaces, and analytics is none of them — so the level-9 reason
+        // given above does not apply here and is not claimed.
+        //
+        // What applies is the §8.1.11 public-contract reason: an
+        // `AnalyticsRefusal` value is emitted in the `X-DocUp-Analytics`
+        // response header, so `installation_disabled` and `reader_objected`
+        // reach an operator's alert rule exactly as `RejectionReason` reaches
+        // `X-DocUp-Resolver`. Those identifiers belong beside the gate that
+        // produces them, and App\Enums would file them by the least
+        // interesting thing about them.
+        'App\Analytics',
         // Phase 10, same argument once more. `RefKind`, `VersionComparator`
         // and `VersionRejection` are the version model's vocabulary and mean
         // nothing outside §8.6 — `RefKind::versionKind()` exists precisely to

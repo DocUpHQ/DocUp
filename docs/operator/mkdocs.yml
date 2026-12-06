@@ -11,6 +11,7 @@ nav:
   - Branding and themes: branding.md
   - Reader chrome: addons.md
   - Search: search.md
+  - Analytics and feedback: analytics.md
   - Running it: operations.md
 
 # 🛑 Three pages are in `.docup.yaml`'s nav and missing from THIS one:
@@ -26,6 +27,7 @@ nav:
 # an identity-federation page goes is how a manual grows a "Miscellaneous".
 #
 # Phase 29 added `search.md` to BOTH, because the phase wrote it.
+# Phase 31 added `analytics.md` to BOTH, for the same reason.
 
 # 🛑 Flat .html URLs, not MkDocs' default directory URLs.
 #

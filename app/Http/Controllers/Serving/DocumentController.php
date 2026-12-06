@@ -10,6 +10,8 @@ namespace App\Http\Controllers\Serving;
 use App\Access\AccessDecision;
 use App\Access\AccessSurface;
 use App\Access\ReaderGate;
+use App\Analytics\AnalyticsRecorder;
+use App\Analytics\AnalyticsTarget;
 use App\Artifacts\ContentTypes;
 use App\Auth\AccessLevel;
 use App\Auth\Providers\DegradedResponse;
@@ -104,6 +106,7 @@ final class DocumentController
         private readonly RedirectEngine $engine,
         private readonly ReaderGate $gate,
         private readonly ReaderResolver $readers,
+        private readonly AnalyticsRecorder $analytics,
     ) {}
 
     public function __invoke(Request $request): Response
@@ -131,7 +134,7 @@ final class DocumentController
                 );
             }
 
-            return $this->refuse($route->reason ?? RejectionReason::HostNotFound, $route->matchedRule);
+            return $this->refuse($request, $route->reason ?? RejectionReason::HostNotFound, $route->matchedRule);
         }
 
         $version = $route->version;
@@ -142,7 +145,7 @@ final class DocumentController
             // as a narrowing rather than an assumption: a 404 is the safe
             // answer if that guarantee is ever weakened, and a type error on
             // the serving path is not.
-            return $this->refuse(RejectionReason::NothingPublished, 'version.not_servable');
+            return $this->refuse($request, RejectionReason::NothingPublished, 'version.not_servable');
         }
 
         $relative = VersionUrl::within($mount, $path);
@@ -276,6 +279,7 @@ final class DocumentController
 
         if ($match === null || $match->buildId === null) {
             return $this->unforcedOrRefuse(
+                $request,
                 $rules,
                 $mount,
                 $relative,
@@ -353,6 +357,7 @@ final class DocumentController
              * stops a widened pattern from shadowing a live page.
              */
             return $this->unforcedOrRefuse(
+                $request,
                 $rules,
                 $mount,
                 $relative,
@@ -367,7 +372,7 @@ final class DocumentController
         $entry = $file->entry;
 
         if ($file->key === null || $file->etag() === null || $entry === null) {
-            return $this->refuse(RejectionReason::FileNotFound, 'file.no_storage_key');
+            return $this->refuse($request, RejectionReason::FileNotFound, 'file.no_storage_key');
         }
 
         /*
@@ -789,6 +794,7 @@ final class DocumentController
      * reader sees instead.
      */
     private function unforcedOrRefuse(
+        Request $request,
         RedirectSet $rules,
         SnapshotMount $mount,
         string $relative,
@@ -808,7 +814,7 @@ final class DocumentController
             );
         }
 
-        return $this->refuse($reason, $rule, $mount, $version);
+        return $this->refuse($request, $reason, $rule, $mount, $version);
     }
 
     /**
@@ -845,11 +851,65 @@ final class DocumentController
      * cheap; a rendered page with a layout and translations would not be.
      */
     private function refuse(
+        Request $request,
         RejectionReason $reason,
         string $rule,
         ?SnapshotMount $mount = null,
         ?SnapshotVersion $version = null,
     ): Response {
+        /*
+         * 🛑 §8.17.7's "404/`Referer` broken-link reports", recorded here
+         * because here is where a 404 actually happens.
+         *
+         * The browser was the obvious place and it is wrong three times over —
+         * `App\Analytics\AnalyticsContract` sets out why. What matters at this
+         * call site is the cost: §9.3.5 names 404 bursts as a rate-limited abuse
+         * class, so this must add no query. It adds none. The switch rides in
+         * the routing snapshot ({@see \App\Serving\SnapshotProject::$brokenLinkReportsEnabled}),
+         * and a project with the feature off — which is every project on a
+         * fresh install — costs one boolean read and returns before anything
+         * touches the database.
+         *
+         * 🛑 Here and NOT in {@see self::deny()}. A refusal under §12 is not a
+         * broken link: the path exists, the reader may not see it, and
+         * recording it would fill the operator's broken-link list with their
+         * own private pages. The two methods look alike and mean opposite
+         * things, which is exactly why this comment is at the one that is
+         * correct.
+         */
+        if ($mount instanceof SnapshotMount && $reason->status() === 404) {
+            try {
+                $this->analytics->brokenLink(
+                    $request,
+                    AnalyticsTarget::fromSnapshot($mount->project),
+                    RejectNonCanonicalPath::rawPath($request),
+                    $request->headers->get('referer'),
+                );
+            } catch (\Throwable $e) {
+                /*
+                 * 🛑 Reported, never raised. A 404 that becomes a 500 because
+                 * a rollup table was locked, full or mid-migration would be an
+                 * observability feature taking away the response it exists to
+                 * observe.
+                 *
+                 * This comment used to call itself "the only place in §8.17
+                 * where measurement sits on the path of a reader's answer".
+                 * That was false when written: the search path records the
+                 * query before returning results too, and it was NOT guarded -
+                 * review found it. An invariant asserted in a comment at one
+                 * of its two sites is how the second one gets written without
+                 * it, so the sites now name each other.
+                 *
+                 * `report()` and not a silent swallow: the failure reaches the
+                 * log and `doctor`, so an operator whose broken-link list
+                 * stopped filling can find out why. The beacon endpoint
+                 * deliberately does NOT do this — there a failure costs a 204
+                 * nobody reads, and hiding it would hide the bug.
+                 */
+                report($e);
+            }
+        }
+
         $directives = CachePolicy::forAbsence(
             projectIsPublic: $mount === null ? null : $mount->project->visibility === 'public',
             versionIsPublic: $version === null ? null : $version->visibility === 'public',

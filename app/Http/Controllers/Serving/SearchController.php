@@ -8,6 +8,8 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Serving;
 
 use App\Access\AccessSurface;
+use App\Analytics\AnalyticsRecorder;
+use App\Analytics\AnalyticsTarget;
 use App\Auth\OrganisationContext;
 use App\Http\Middleware\PenaltyBoxLimiter;
 use App\Readers\ReaderResolver;
@@ -17,6 +19,7 @@ use App\Search\ScopeRequest;
 use App\Search\SearchContract;
 use App\Search\SearchQuery;
 use App\Search\SearchReach;
+use App\Search\SearchState;
 use App\Serving\CachePolicy;
 use App\Serving\CanonicalPath;
 use App\Serving\Resolver;
@@ -98,6 +101,7 @@ final readonly class SearchController
         private ReaderResolver $readers,
         private SearchQuery $search,
         private OrganisationContext $organisations,
+        private AnalyticsRecorder $analytics,
     ) {}
 
     public function __invoke(Request $request): Response
@@ -150,6 +154,61 @@ final readonly class SearchController
                 $snapshot,
             ),
         );
+
+        /*
+         * 🛑 §8.17.5's search-query rollup, recorded **here** and not by the
+         * browser.
+         *
+         * The server already holds both the query and the result count, and
+         * §8.17.5 requires "query redaction before storage" — which is only
+         * meaningfully true if the raw string never leaves the process that
+         * already had it. A client-reported search event would be a second,
+         * forgeable source for a column this product promises is redacted.
+         *
+         * 🛑 Only when the search actually ran. `SearchState::Answered` is the
+         * one case where an empty result set means "nothing matched"; every
+         * other state means the search was refused, gated or unavailable, and
+         * recording those as zero-result queries would make the operator's
+         * most useful signal — "readers search for this and find nothing" —
+         * indistinguishable from "search has been off for a week".
+         *
+         * The refusal value is discarded: this endpoint's response belongs to
+         * the reader's search, not to the operator's measurement, and a header
+         * about analytics on a search response would be noise on the hot path.
+         */
+        if ($outcome->state === SearchState::Answered) {
+            try {
+                $this->analytics->searchQuery(
+                    $request,
+                    AnalyticsTarget::fromSnapshot($mount->project),
+                    $query,
+                    count($outcome->results),
+                );
+            } catch (\Throwable $e) {
+                /*
+                 * 🛑 Reported, never raised, for the same reason as the
+                 * broken-link write in {@see \App\Http\Controllers\Serving\DocumentController}:
+                 * measurement sits here on the path of a reader's answer, and
+                 * a search that becomes a 500 because the `search_queries`
+                 * rollup deadlocked, filled or was mid-migration would be an
+                 * observability feature taking away the response it exists to
+                 * observe. The results are already computed at this point; an
+                 * upsert on a counter table must not be able to discard them.
+                 *
+                 * This call site was unguarded until review found it, while
+                 * the 404 one was guarded and its comment claimed to be "the
+                 * only place in §8.17 where measurement sits on the path of a
+                 * reader's answer". The guard was right and the uniqueness
+                 * claim was wrong - an invariant asserted in a comment at one
+                 * of its two sites, which is how the second one came to be
+                 * written without it.
+                 *
+                 * `report()` and not a silent swallow: an operator whose query
+                 * list stopped filling can then find out why.
+                 */
+                report($e);
+            }
+        }
 
         return $this->respond([
             /*

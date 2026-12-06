@@ -21,6 +21,7 @@
         "laravel/fortify": "^1.41",
         "laravel/framework": "^13.17",
         "laravel/tinker": "^3.0",
+        "matomo/device-detector": "^6.4",
         "opis/json-schema": "^2.4",
         "robrichards/xmlseclibs": "^4.0",
         "symfony/yaml": "^8.1"

@@ -53,6 +53,28 @@ final class SnapshotProject
      *                                  because §8.14.15's documentation CSP
      *                                  goes on every document response and
      *                                  §8.9.1 forbids a query to build one
+     * @param  bool  $analyticsEnabled  §8.17.1's per-project switch, **off by
+     *                                  default**. 🛑 Carried here for the same
+     *                                  reason `frameAncestors` is: the beacon
+     *                                  and the 404 path both have to decide
+     *                                  whether to record without a query, and
+     *                                  §9.3.5 names 404 bursts as an abuse
+     *                                  class — a `Project` load per refused 404
+     *                                  would be a query an unauthenticated
+     *                                  flood controls.
+     *
+     *                                  It is safe to cache here precisely
+     *                                  because the snapshot cache is
+     *                                  short-lived and **not** epoch-keyed
+     *                                  ({@see RoutingSnapshotLoader::cacheKey()}),
+     *                                  so toggling analytics needs no new
+     *                                  §10.8 epoch and no purge — which is the
+     *                                  trap an eleventh uncoordinated counter
+     *                                  would have been
+     * @param  bool  $brokenLinkReportsEnabled  §8.17.7's separate switch, also
+     *                                          off by default. Separate because
+     *                                          `broken_links` holds no
+     *                                          identifier at all
      */
     public function __construct(
         public readonly string $id,
@@ -71,6 +93,8 @@ final class SnapshotProject
         public readonly int $identityEpoch = 0,
         public readonly int $denyStatus = 404,
         public readonly string $frameAncestors = "'self'",
+        public readonly bool $analyticsEnabled = false,
+        public readonly bool $brokenLinkReportsEnabled = false,
     ) {}
 
     /**

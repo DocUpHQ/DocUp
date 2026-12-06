@@ -41,6 +41,7 @@ nav:
       - Branding and themes: operator/docs/branding.md
       - Reader chrome: operator/docs/addons.md
       - Search: operator/docs/search.md
+      - Analytics and feedback: operator/docs/analytics.md
       - Running it: operator/docs/operations.md
   - Writing for DocUp:
       - Overview: author/docs/index.md

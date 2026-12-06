@@ -46,6 +46,21 @@ final class AcmeClient
     private const POLL_MICROSECONDS = 2_000_000;
 
     /**
+     * How many times a `badNonce` rejection is retried before giving up.
+     *
+     * 🛑 Five attempts in total, and the number is derived rather than
+     * chosen: a server may reject any nonce at any time (RFC 8555 §6.5), the
+     * reference test server rejects 5% of good ones, and one issuance makes
+     * about nine signed POSTs. Four retries put a failed issuance below one
+     * in a hundred thousand; one retry put it near one in fifty.
+     *
+     * Bounded, because unbounded retry against a server that has stopped
+     * issuing usable nonces is a hot loop pointed at a certificate
+     * authority, which is how a client gets itself blocked.
+     */
+    private const MAX_NONCE_RETRIES = 4;
+
+    /**
      * 🛑 Required, not polite. Pebble refuses **every** request without one
      * with `urn:ietf:params:acme:error:malformed` and "All requests MUST
      * include a User-Agent header", and Let's Encrypt uses it to reach the
@@ -355,22 +370,31 @@ final class AcmeClient
     private function send(string $url, ?array $payload, ?string $kid): EgressResponse
     {
         /*
-         * 🛑 One retry, and only for `badNonce`.
+         * 🛑 Retried up to self::MAX_NONCE_RETRIES times, and only for
+         * `badNonce`.
          *
-         * RFC 8555 §6.5 says a server MAY reject any nonce at any time and
-         * that a client SHOULD retry with a fresh one — Let's Encrypt does
-         * it when a nonce has expired, and Pebble does it at random
-         * precisely so that clients which skip this are caught in testing.
-         * A client without the retry works almost always, which is the
-         * worst failure rate: it fails for one operator, once, and is
-         * unreproducible.
+         * RFC 8555 §6.5 lets a server reject **any** nonce at **any** time and
+         * tells the client to retry with a fresh one. This is not a rare
+         * error path: Pebble rejects 5% of perfectly good nonces on purpose,
+         * and Let's Encrypt rejects nonces that have expired or that arrived
+         * at a different frontend than issued them.
          *
-         * Exactly one retry: a second `badNonce` with a nonce fetched
-         * seconds earlier is a server that is not issuing usable nonces,
-         * and looping would turn that into a hot loop against a CA.
+         * So the budget is a reliability figure, not a formality. One
+         * issuance makes about nine signed POSTs, so with a single retry a
+         * 5%-rejecting server fails roughly one issuance in fifty — which is
+         * exactly what happened: CI went red on a double rejection during
+         * `newAccount`. `MAX_NONCE_RETRIES` is derived from that arithmetic
+         * and `AcmeNonceBudgetTest` recomputes it, so lowering it fails.
+         *
+         * No backoff between attempts, deliberately. A rejected nonce is not
+         * rate limiting — it carries no `Retry-After` and the server has
+         * already handed back a replacement — so sleeping would only make a
+         * routine retry look like an outage. The bound is the attempt count.
          */
+        $nonce = null;
+
         for ($attempt = 0; ; $attempt++) {
-            $signed = $this->jws->sign($url, $this->nonce(), $payload, $kid);
+            $signed = $this->jws->sign($url, $nonce ?? $this->nonce(), $payload, $kid);
 
             try {
                 $response = $this->egress->post($url, $signed, [
@@ -388,7 +412,19 @@ final class AcmeClient
 
             $problem = $response->json() ?? [];
 
-            if ($attempt === 0 && ($problem['type'] ?? null) === 'urn:ietf:params:acme:error:badNonce') {
+            if ($attempt < self::MAX_NONCE_RETRIES && self::isBadNonce($problem)) {
+                /*
+                 * 🛑 The replacement comes from the rejection itself. RFC 8555
+                 * §6.5 requires the server to put a usable `Replay-Nonce` on
+                 * the very response that says `badNonce`, so re-fetching from
+                 * `newNonce` would be a second round trip to be told the same
+                 * thing. The fallback is for a server that omits it anyway,
+                 * because a missing header must not turn a retryable
+                 * rejection into a failed certificate.
+                 */
+                $fresh = $response->header('replay-nonce');
+                $nonce = ($fresh === null || $fresh === '') ? null : $fresh;
+
                 continue;
             }
 
@@ -397,6 +433,21 @@ final class AcmeClient
                 $url.' answered '.$response->status.': '.$this->problemOf($problem),
             );
         }
+    }
+
+    /**
+     * Whether a problem document is the one error that a retry can clear.
+     *
+     * 🛑 Exact match on the URN, not a substring. `badNonce` and
+     * `badSignatureAlgorithm` share a prefix, and treating a signature the
+     * server will never accept as retryable would turn one clear failure
+     * into five identical ones.
+     *
+     * @param  array<array-key, mixed>  $problem
+     */
+    private static function isBadNonce(array $problem): bool
+    {
+        return ($problem['type'] ?? null) === 'urn:ietf:params:acme:error:badNonce';
     }
 
     /**

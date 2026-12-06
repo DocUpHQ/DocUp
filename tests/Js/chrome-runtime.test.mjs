@@ -2,18 +2,25 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /*
- * The four §17 Phase 28 deliverables that are runtime behaviour and nothing
- * else: the cross-reference rewriter (§8.7.17), the analytics beacon (§8.15.6),
- * the search takeover (§8.15.12) and `chrome_mode` (§8.15.7).
+ * The §17 deliverables that are runtime behaviour and nothing else: the
+ * cross-reference rewriter (§8.7.17), the search takeover (§8.15.12) and
+ * `chrome_mode` (§8.15.7) from Phase 28, and from Phase 31 the analytics
+ * beacon with §8.17.1's consent hook and §8.17.7's feedback widget.
  *
  * Each is a claim about what the runtime does to **somebody else's page**, so
  * each is tested against one — a document with a generator's own markup in it,
  * not a fixture shaped for the assertion.
+ *
+ * 🛑 The consent tests are the reason this file is the whole of §8.17.1's
+ * enforcement evidence. Consent is browser state the server cannot observe, so
+ * the client IS the enforcement point — `App\Analytics\AnalyticsGate` records
+ * what that costs, including that a forged request bypasses it — and a
+ * regression here would not fail a single PHP test.
  */
 
 import { strict as assert } from 'node:assert'
 import test from 'node:test'
-import { beaconText, hostOf, payload, run } from './harness.mjs'
+import { beaconText, feedbackPanel, hostOf, payload, run } from './harness.mjs'
 
 /**
  * A page as MkDocs Material writes one, with a cross-reference in it.
@@ -87,7 +94,7 @@ test('§8.7.17: an empty map rewrites nothing', async () => {
     context.close()
 })
 
-test('§8.15.6: the analytics beacon is silent while analytics is off', async () => {
+test('§8.17.1: the beacon is silent while analytics is off', async () => {
     const context = await run({ body: MKDOCS })
 
     assert.deepEqual(context.beacons, [], 'nothing is sent with analytics off')
@@ -95,17 +102,18 @@ test('§8.15.6: the analytics beacon is silent while analytics is off', async ()
     context.close()
 })
 
-test('§8.15.6: the beacon carries the build and the path and nothing identifying', async () => {
-    /*
-     * The flag is set here by the test, because §17 puts the rollup tables, the
-     * consent hook and the salt rotation in Phase 31 and there is deliberately
-     * no operator toggle yet — see `AddonsPayload::analytics()`. What this phase
-     * owes is the beacon, so the beacon is what is asserted.
-     */
-    const context = await run({
-        body: MKDOCS,
-        data: payload({ analytics: { enabled: true, endpoint: '/_/analytics' } }),
-    })
+/**
+ * §8.17.1's payload for an installation and a project that are BOTH on, with
+ * the operator asserting a lawful basis established elsewhere.
+ *
+ * `assumed` is used by most of these tests because the alternative is setting a
+ * global in every one of them; the `required` default gets its own two tests
+ * below, which are the ones that matter.
+ */
+const MEASURING = { enabled: true, endpoint: '/_/analytics', consent: { mode: 'assumed', signal: null } }
+
+test('§8.17.3: the beacon carries the event and the path and nothing identifying', async () => {
+    const context = await run({ body: MKDOCS, data: payload({ analytics: MEASURING }) })
 
     assert.equal(context.beacons.length, 1, 'one beacon per page view')
     assert.equal(context.beacons[0].url, '/_/analytics')
@@ -113,13 +121,230 @@ test('§8.15.6: the beacon carries the build and the path and nothing identifyin
     const body = JSON.parse(await beaconText(context, 0))
 
     /*
-     * 🛑 Two keys, and the SHAPE is the control. §8.17's compliance posture is
-     * why the payload is this thin, and it is thin here rather than filtered at
-     * the server so that there is nothing to filter: no referrer, no screen
+     * 🛑 Two keys, and the SHAPE is the control. §8.17's compliance posture
+     * is why the payload is this thin, and it is thin here rather than filtered
+     * at the server so that there is nothing to filter: no referrer, no screen
      * dimensions, no client hints, no identifier of any kind.
+     *
+     * 🛑 `build` is GONE, and its absence is a Phase 31 requirement rather
+     * than a tidy-up. §8.9.4 permits a project to be resolved from the request's
+     * host and path and from nothing else, so a build id in a reader-supplied
+     * body could only ever be ignored or be a trusted project-resolution input
+     * arriving from a reader — and the second is the thing §8.9.4 exists to
+     * forbid. This assertion fails if it comes back.
      */
-    assert.deepEqual(Object.keys(body).sort(), ['build', 'path'])
+    assert.deepEqual(Object.keys(body).sort(), ['event', 'path'])
+    assert.equal(body.event, 'view')
     assert.equal(body.path, '/en/v1/guide.html')
+
+    context.close()
+})
+
+test('🛑 §8.17.1: in the default consent mode an unsignalled page records nothing', async () => {
+    /*
+     * 🛑 The failure direction that cannot create a liability for the
+     * operator. A documentation site with no consent platform at all sends
+     * nothing — not "sends until told to stop" — and this is the test that
+     * fails if the default is ever flipped for convenience.
+     */
+    const context = await run({
+        body: MKDOCS,
+        data: payload({
+            analytics: { enabled: true, endpoint: '/_/analytics', consent: { mode: 'required', signal: 'docupAnalyticsConsent' } },
+        }),
+    })
+
+    assert.deepEqual(context.beacons, [], 'no signal, no measurement')
+
+    context.close()
+})
+
+test('§8.17.1: the consent signal is read by name, as a strict true', async () => {
+    const context = await run({
+        body: MKDOCS,
+        /*
+         * Set BEFORE the runtime, as a consent platform would: the global is
+         * the operator's own, named in their configuration, and the runtime
+         * looks it up on `window` rather than evaluating the name.
+         */
+        before: "window.ourConsent = true",
+        data: payload({
+            analytics: { enabled: true, endpoint: '/_/analytics', consent: { mode: 'required', signal: 'ourConsent' } },
+        }),
+    })
+
+    assert.equal(context.beacons.length, 1, 'consented, so recorded')
+
+    context.close()
+})
+
+test('🛑 §8.17.1: a truthy consent signal that is not true records nothing', async () => {
+    /*
+     * 🛑 The case a truthiness check gets wrong. A consent platform that
+     * writes the string `pending` into its global has not consented, and `no`
+     * is truthy too — so the runtime compares against `true` and this is the
+     * test that holds it there.
+     */
+    const context = await run({
+        body: MKDOCS,
+        before: "window.ourConsent = 'pending'",
+        data: payload({
+            analytics: { enabled: true, endpoint: '/_/analytics', consent: { mode: 'required', signal: 'ourConsent' } },
+        }),
+    })
+
+    assert.deepEqual(context.beacons, [], 'pending is not consent')
+
+    context.close()
+})
+
+test('§8.17.7: the feedback widget is absent while analytics is off', async () => {
+    /*
+     * A question whose answer has nowhere to go is not asked. See
+     * `renderFeedback` for why that is the honest behaviour rather than a
+     * missing feature.
+     */
+    const context = await run({ body: MKDOCS })
+
+    assert.equal(feedbackPanel(context), null, 'nothing to ask on an installation that is not measuring')
+
+    context.close()
+})
+
+test('§8.17.7: the feedback widget asks, and a click reports the answer', async () => {
+    const context = await run({ body: MKDOCS, data: payload({ analytics: MEASURING }) })
+    const panel = feedbackPanel(context)
+
+    assert.ok(panel, 'the widget renders where measurement is on')
+    assert.equal(panel.querySelector('.question').textContent, 'Was this page helpful?')
+
+    /*
+     * 🛑 At the END of the body, and in a root of its own. §4.3/6 forbids
+     * moving the generator's nodes to make room for chrome, so the widget sits
+     * after the document rather than inside it — and the generator's `<main>`
+     * is still the body's second child, untouched.
+     */
+    const hosts = [...context.document.body.children].filter((node) => node.tagName.toLowerCase().startsWith('docup-chrome'))
+
+    assert.equal(hosts.length, 2, 'the bar and the widget are separate hosts')
+    assert.equal(context.document.body.lastElementChild, hosts[1], 'the widget is last')
+    assert.ok(context.shadows.length >= 2, 'each host has its own closed root')
+
+    const [yes, no] = panel.querySelectorAll('button')
+
+    assert.equal(yes.textContent, 'Yes')
+    assert.equal(no.textContent, 'No')
+
+    no.dispatchEvent(new context.window.Event('click'))
+
+    assert.equal(context.beacons.length, 2, 'the page view, then the answer')
+
+    const body = JSON.parse(await beaconText(context, 1))
+
+    /*
+     * 🛑 Three keys: the event, the path and the opinion. No free text —
+     * `page_feedback` has no column for one, deliberately, because a comment
+     * box on a documentation page is an unbounded personal-data intake that
+     * §8.17.5's redaction could not meaningfully clean.
+     */
+    assert.deepEqual(Object.keys(body).sort(), ['event', 'helpful', 'path'])
+    assert.equal(body.event, 'feedback')
+    assert.equal(body.helpful, false)
+
+    /*
+     * Disabled after answering, and the outcome is announced rather than
+     * merely shown — a reader who clicks and hears nothing cannot tell whether
+     * the click registered.
+     */
+    assert.equal(yes.disabled, true)
+    assert.equal(no.disabled, true)
+    assert.equal(panel.querySelector('.outcome').getAttribute('role'), 'status')
+    assert.equal(panel.querySelector('.outcome').textContent, 'Thank you.')
+
+    context.close()
+})
+
+test('🛑 §8.17.7: an answer that cannot be recorded is not thanked for', async () => {
+    /*
+     * 🛑 The widget renders without consent because consent can arrive
+     * after load — but an answer dropped at click time says so. A thank-you
+     * for an answer that went nowhere is a small lie told on every page, and it
+     * is the one a reader has no way to detect.
+     */
+    const context = await run({
+        body: MKDOCS,
+        data: payload({
+            analytics: { enabled: true, endpoint: '/_/analytics', consent: { mode: 'required', signal: 'ourConsent' } },
+        }),
+    })
+
+    const panel = feedbackPanel(context)
+
+    assert.ok(panel, 'the question is still asked')
+
+    panel.querySelectorAll('button')[0].dispatchEvent(new context.window.Event('click'))
+
+    assert.deepEqual(context.beacons, [], 'and nothing is sent')
+    assert.match(panel.querySelector('.outcome').textContent, /^Not recorded/)
+
+    /*
+     * 🛑 And the buttons are STILL live. The first version disabled both on
+     * any click, which made the behaviour this widget's docblock promises
+     * impossible: consent is browser state that can change after load, so a
+     * reader who is told consent is missing, accepts the operator's dialog and
+     * turns back to answer must find a button that still works.
+     */
+    for (const button of panel.querySelectorAll('button')) {
+        assert.equal(button.disabled, false, 'a refused answer must not spend the reader’s only chance to give it')
+    }
+
+    context.close()
+})
+
+test('🛑 §8.17.1: consent granted after a refused click is honoured', async () => {
+    /*
+     * The whole point of resolving consent at click time rather than at load,
+     * asserted end to end: refused, then granted, then recorded. Without this
+     * the previous test passes against an implementation that disables the
+     * buttons on refusal, because nothing ever tries the second click.
+     */
+    const context = await run({
+        body: MKDOCS,
+        data: payload({
+            analytics: { enabled: true, endpoint: '/_/analytics', consent: { mode: 'required', signal: 'ourConsent' } },
+        }),
+    })
+
+    const panel = feedbackPanel(context)
+    const [yes] = panel.querySelectorAll('button')
+
+    yes.dispatchEvent(new context.window.Event('click'))
+    assert.deepEqual(context.beacons, [], 'nothing before consent')
+
+    /*
+     * 🛑 The enabled state is asserted DIRECTLY, and that is the assertion
+     * that does the work here. `dispatchEvent` in jsdom fires a click listener
+     * even on a disabled button - verified, not assumed - so a test that only
+     * clicked twice and checked for a beacon would pass against the very
+     * implementation this exists to rule out, the one that disabled both
+     * buttons on the refused click. The reader's browser would not have sent
+     * that second click at all.
+     */
+    assert.equal(yes.disabled, false, 'the button a real reader would have to press is still pressable')
+
+    /* The operator's consent platform resolves, as it does on a real page. */
+    context.window.ourConsent = true
+
+    yes.dispatchEvent(new context.window.Event('click'))
+
+    assert.equal(context.beacons.length, 1, 'the second click is recorded')
+
+    const body = JSON.parse(await beaconText(context, 0))
+
+    assert.equal(body.event, 'feedback')
+    assert.equal(body.helpful, true)
+    assert.equal(panel.querySelector('.outcome').textContent, 'Thank you.')
+    assert.equal(yes.disabled, true, 'and now the answer is away, the buttons rest')
 
     context.close()
 })
@@ -191,7 +416,7 @@ test('§8.15.12: an invalid selector does not stop chrome rendering', async () =
 test('§8.15.7: chrome_mode off touches nothing at all', async () => {
     const context = await run({
         body: MKDOCS,
-        data: payload({ chrome_mode: 'off', cross_references: MAP, analytics: { enabled: true, endpoint: '/_/a' } }),
+        data: payload({ chrome_mode: 'off', cross_references: MAP, analytics: MEASURING }),
     })
 
     assert.equal(hostOf(context), null, 'no chrome element')
@@ -216,7 +441,7 @@ test('§8.15.7: chrome_mode api_only renders nothing but still rewrites and repo
         data: payload({
             chrome_mode: 'api_only',
             cross_references: MAP,
-            analytics: { enabled: true, endpoint: '/_/a' },
+            analytics: MEASURING,
         }),
     })
 

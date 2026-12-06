@@ -7,6 +7,9 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Analytics\AnalyticsReports;
+use App\Analytics\AnalyticsRetention;
+use App\Analytics\DailySalt;
 use App\Audit\Audit;
 use App\Branding\ThemeAssets;
 use App\Builds\Runner\Spool;
@@ -18,6 +21,7 @@ use App\Search\SearchDriver;
 use App\Search\SearchEngine;
 use App\Search\SearchRetention;
 use App\Support\Origins;
+use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
@@ -61,6 +65,7 @@ final class DoctorCommand extends Command
         $this->checkContainment();
         $this->checkAssetHost();
         $this->checkSearch();
+        $this->checkAnalytics();
         $this->notePending();
 
         if ($this->option('json')) {
@@ -786,6 +791,190 @@ final class DoctorCommand extends Command
      * `doctor` printing the specification's 3 while the server said 4 would be
      * confidently wrong about the one number being asked about.
      */
+    /**
+     * §8.17's analytics, and the three numbers an operator can believe are in
+     * force when they are not.
+     *
+     * 🛑 Every branch here is a PASS or a WARNING, never a failure. An
+     * installation with analytics off is correct — it is the shipped default
+     * — and an installation whose configured retention was clamped is working
+     * as specified. What makes these worth printing is that each one is a
+     * number an operator may have written into a privacy notice: the clamp is
+     * silent at runtime, and the value they typed is the value they will quote.
+     */
+    private function checkAnalytics(): void
+    {
+        $enabled = config('analytics.enabled') === true;
+
+        if (! $enabled) {
+            $this->recordPass(
+                'Analytics',
+                'off (DOCUP_ANALYTICS_ENABLED). §8.17.1 ships it off; no project switch can turn it on.',
+                'SPEC 8.17.1',
+            );
+
+            return;
+        }
+
+        $mode = config('analytics.consent.mode') === 'assumed' ? 'assumed' : 'required';
+
+        if ($mode === 'assumed') {
+            /*
+             * 🛑 A warning, and the wording is careful. §8.17.1 forbids this
+             * product from claiming that cookieless analytics is consent-free,
+             * so `assumed` does not mean DocUp thinks no consent is needed — it
+             * means the operator has asserted a lawful basis established
+             * elsewhere. Printing it is how an operator who inherited the
+             * installation finds out that assertion was made on their behalf.
+             */
+            $this->recordWarn(
+                'Analytics consent',
+                'mode `assumed`: measurement is recorded without checking a consent signal, '
+                .'on the operator\'s assertion of a lawful basis established elsewhere. DocUp makes no '
+                .'consent-exemption claim. Set DOCUP_ANALYTICS_CONSENT_MODE=required to enforce a signal.',
+                'SPEC 8.17.1',
+            );
+        } else {
+            $signal = config('analytics.consent.signal');
+
+            /*
+             * 🛑 "Browser-sent measurement", not "nothing". This line used to
+             * say "nothing is recorded unless window.X === true", and that was
+             * false in a way an operator would have relied on for a compliance
+             * answer: {@see \App\Analytics\AnalyticsGate::decide()} never
+             * consults the consent signal at all. The signal is enforced in the
+             * page chrome, so it governs the beacon — page views and page
+             * feedback — and nothing else.
+             *
+             * Search queries are recorded server-side when a search answers,
+             * and broken links when a 404 happens. Neither passes through the
+             * reader's browser, so neither can see the signal. They are
+             * governed by their own project switches, and search queries
+             * additionally by `Sec-GPC`/`DNT`, which `decide()` does check.
+             *
+             * The same over-claim was in the operator documentation and was
+             * corrected there in the same review round. `doctor` is the one an
+             * operator runs when they need the answer to be true.
+             */
+            $this->recordPass(
+                'Analytics consent',
+                sprintf(
+                    'mode `required`: browser-sent measurement (page views, page feedback) is recorded only '
+                    .'when window.%s === true in the reader\'s browser. Search queries and broken-link records '
+                    .'are written server-side and never see that signal: they follow their project switches, '
+                    .'and search queries also honour Sec-GPC/DNT.',
+                    is_string($signal) && $signal !== '' ? $signal : '(unset — so no browser events record)',
+                ),
+                'SPEC 8.17.1',
+            );
+        }
+
+        /* §8.17.5's floor, which cannot be configured downward. */
+        $reports = app(AnalyticsReports::class);
+        $configuredK = (int) config('analytics.k_anonymity');
+
+        if ($configuredK !== $reports->threshold()) {
+            $this->recordWarn(
+                'Analytics k-anonymity',
+                sprintf(
+                    'configured %d, in force %d. §8.17.5\'s floor is %d: a threshold below it is the '
+                    .'feature switched off while the configuration still says it is on.',
+                    $configuredK,
+                    $reports->threshold(),
+                    AnalyticsReports::MIN_K,
+                ),
+                'SPEC 8.17.5',
+            );
+        } else {
+            $this->recordPass(
+                'Analytics k-anonymity',
+                sprintf(
+                    '%d distinct visitors before a search query is displayed. A visitor is one truncated '
+                    .'network per day (a /24, or a /64 for IPv6), not a person: one reader on several '
+                    .'networks counts several times, and one office behind a single address counts once.',
+                    $reports->threshold(),
+                ),
+                'SPEC 8.17.5',
+            );
+        }
+
+        /* §20.3's 25-month ceiling, clamped rather than honoured. */
+        $retention = app(AnalyticsRetention::class);
+
+        if ($retention->clamped()) {
+            $this->recordWarn(
+                'Analytics retention',
+                sprintf(
+                    'configured %d days, in force %d. §20.3 bounds these classes to %d–%d days '
+                    .'(25 months is the audience-measurement ceiling §8.17.2 documents), so the '
+                    .'configured value is clamped — do not quote it in a privacy notice.',
+                    (int) config('analytics.retention_days'),
+                    $retention->retentionDays(),
+                    AnalyticsRetention::MIN_DAYS,
+                    AnalyticsRetention::MAX_DAYS,
+                ),
+                'SPEC 20.3',
+            );
+        } else {
+            $this->recordPass(
+                'Analytics retention',
+                sprintf('%d days, purged nightly on a UTC day boundary', $retention->retentionDays()),
+                'SPEC 8.17.4',
+            );
+        }
+
+        /*
+         * 🛑 The salt, by AGE and never by value. A rotation that stopped
+         * leaves days of salts in place, and the symptom — rollups that can
+         * all be re-linked to each other — is invisible from every other
+         * angle.
+         *
+         * This check used to be `count() > 2`, reasoning that more than two is
+         * more than today and yesterday. The reasoning holds; the converse
+         * does not, and the converse is what a PASS asserts. An installation
+         * whose scheduler stopped after one busy day and whose traffic resumed
+         * a week later stores exactly two rows — one a week old, one today\'s
+         * — so the count said two and the check said PASS while a week-old
+         * day\'s rollups were still re-linkable from a known address. Review
+         * found it.
+         *
+         * Yesterday is permitted because the purge runs at 03:50 UTC: between
+         * midnight and then, yesterday\'s salt is expected to still be there
+         * and warning about it would train an operator to ignore the check.
+         * Anything older than yesterday is a stopped rotation whatever the
+         * count.
+         */
+        $saltStore = app(DailySalt::class);
+        $salts = $saltStore->count();
+        $oldest = $saltStore->oldestDay();
+        $yesterday = CarbonImmutable::now('UTC')->startOfDay()->subDay();
+
+        if ($oldest !== null && $oldest->lessThan($yesterday)) {
+            $this->recordWarn(
+                'Analytics salt rotation',
+                sprintf(
+                    'the oldest stored salt is for %s, %d days before yesterday, with %d stored in all. '
+                    .'Rotation destroys all but today\'s, so a salt older than yesterday means '
+                    .'docup:analytics-retention has not run — and §8.17.3\'s "yesterday\'s salt cannot '
+                    .'re-link today\'s visitors" does not currently hold for those days.',
+                    $oldest->toDateString(),
+                    $oldest->diffInDays($yesterday),
+                    $salts,
+                ),
+                'SPEC 8.17.3',
+            );
+        } else {
+            $this->recordPass(
+                'Analytics salt rotation',
+                sprintf(
+                    '%d stored, none older than yesterday; rotated nightly and DESTROYED, not archived',
+                    $salts,
+                ),
+                'SPEC 8.17.3',
+            );
+        }
+    }
+
     private function checkSearch(): void
     {
         /** @var SearchEngine $engine */

@@ -14,6 +14,7 @@ use App\Http\Controllers\Health\SelfTestController;
 use App\Http\Controllers\MfaEnrolmentController;
 use App\Http\Controllers\PolicySimulatorController;
 use App\Http\Controllers\ProjectController;
+use App\Http\Controllers\Projects\AnalyticsController;
 use App\Http\Controllers\Projects\SearchSettingsController;
 use App\Http\Controllers\ProjectVisibilityController;
 use App\Http\Controllers\Readers\HandoffController;
@@ -279,6 +280,28 @@ Route::middleware(['auth', 'tenant'])
          */
         Route::get('projects/{project}/search', SearchSettingsController::class)
             ->name('projects.search');
+
+        /*
+         * 🛑 §8.17.7's "surface both in the admin UI", and §8.17.1's two
+         * switches.
+         *
+         * The capability is `project.update` and NOT the policy simulator's —
+         * narrower than the neighbouring search page on purpose, for the reason
+         * `AnalyticsController` gives: §6's role table gives analytics to the
+         * project admin, and an installation auditor has no business reading
+         * what readers searched for even redacted and even k-anonymous.
+         *
+         * 🛑 The PATCH is the only write path for either switch. There is no
+         * API route and no console command that flips them, because enabling
+         * measurement is the moment an operator takes on a controller
+         * obligation under ePrivacy — §8.17.1 — and that is an act with an
+         * audit row, not a configuration convenience.
+         */
+        Route::get('projects/{project}/analytics', [AnalyticsController::class, 'show'])
+            ->name('projects.analytics');
+
+        Route::patch('projects/{project}/analytics', [AnalyticsController::class, 'update'])
+            ->name('projects.analytics.update');
 
         /*
          * 🛑 §8.12.20's break-glass read override.

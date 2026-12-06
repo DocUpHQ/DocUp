@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace Tests\Arch;
 
 use App\Access\AccessLeaf;
+use App\Analytics\AnalyticsContract;
 use App\Artifacts\RejectionCode;
 use App\Auth\Providers\DriverRegistry;
 use App\Auth\Providers\EdgeAssertion;
@@ -16,6 +17,7 @@ use App\Builds\BuildEnvironment;
 use App\Builds\Toolchain\ToolchainPresets;
 use App\Logging\RedactSecrets;
 use App\Models\ReaderIdentity;
+use App\Serving\CanonicalPath;
 use App\Source\SourceRejection;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Support\Facades\Schema;
@@ -2910,6 +2912,265 @@ final class ArchitectureTest extends TestCase
             ['from', 'none'],
             $builders,
             'SPEC 8.12.4: a third way to build an assertion is a third place the hop can be forgotten',
+        );
+    }
+
+    /**
+     * 🛑 No first-party source file contains a NUL byte.
+     *
+     * This exists because it happened, in `App\Analytics\VisitorHash` — the
+     * class that computes the visitor identifier — and **every other gate in
+     * this project passed it**. The constant was written as a raw NUL inside
+     * single quotes instead of the two-character escape `"\0"` in double
+     * quotes. PHP read the same byte either way, so the tests asserting the
+     * exact HMAC passed, Larastan level 9 passed, Pint passed, and CI was
+     * green. Nothing was functionally wrong.
+     *
+     * What was wrong is that the file stopped being text. `git diff` renders
+     * "Binary file ... differs" and shows no change; `grep` answers "Binary
+     * file matches" and prints no line; a reviewer reading the diff of a
+     * security-critical file sees nothing at all. The defect is not in what
+     * the program does, it is in what a human can still see — which is why no
+     * behavioural test could have caught it and why this one greps bytes.
+     *
+     * It was found by accident, searching the tree for something else.
+     *
+     * The roots are wider than {@see self::sourceFiles()} on purpose: the
+     * first occurrence of this mistake was in a test file, and a test nobody
+     * can diff is as bad as a class nobody can diff.
+     */
+    public function test_no_first_party_source_file_contains_a_nul_byte(): void
+    {
+        $offenders = [];
+
+        foreach (['app', 'config', 'database', 'routes', 'bootstrap', 'tests', 'resources'] as $root) {
+            $dir = base_path($root);
+
+            if (! is_dir($dir)) {
+                continue;
+            }
+
+            /** @var \SplFileInfo $file */
+            foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($dir)) as $file) {
+                if (! $file->isFile()) {
+                    continue;
+                }
+
+                /*
+                 * Text extensions only. A fixture image or a font is binary by
+                 * nature and asserting otherwise would make this test a
+                 * nuisance that gets deleted rather than a tripwire.
+                 */
+                if (! in_array($file->getExtension(), ['php', 'js', 'mjs', 'ts', 'vue', 'css', 'json', 'neon', 'md', 'stub'], true)) {
+                    continue;
+                }
+
+                $contents = (string) file_get_contents($file->getPathname());
+
+                if (str_contains($contents, "\0")) {
+                    $offenders[] = str_replace(
+                        DIRECTORY_SEPARATOR,
+                        '/',
+                        str_replace(base_path().DIRECTORY_SEPARATOR, '', $file->getPathname()),
+                    );
+                }
+            }
+        }
+
+        sort($offenders);
+
+        $this->assertSame(
+            [],
+            $offenders,
+            'A NUL byte makes the file binary to git and grep: a diff of it shows a reviewer nothing. '
+                .'Write the two-character escape "\0" in a double-quoted string instead of the raw byte.',
+        );
+    }
+
+    /**
+     * 🛑 Every analytics write on a reader-facing serving path is wrapped in a
+     * `try`, so measurement cannot take away the response it exists to
+     * observe.
+     *
+     * §8.17 puts two writes on the path of a reader's answer: the broken-link
+     * record in `DocumentController`, and the search-query record in
+     * `SearchController`. The first was guarded from the start and its comment
+     * claimed to be "the only place in §8.17" that needed it. The second was
+     * written later, unguarded, and a deadlock or a mid-migration
+     * `search_queries` table would have turned an answered search into a 500 -
+     * the results already computed and then thrown away by a counter upsert.
+     * Review found it.
+     *
+     * So the invariant is asserted here rather than in a comment at one of its
+     * sites, because a comment at one site is precisely how the second site
+     * came to be written without it. This also covers the call site nobody has
+     * written yet, which is the only kind a test can still protect.
+     *
+     * 🛑 `AnalyticsBeaconController` is exempt, deliberately and not by
+     * oversight: there the analytics write IS the response. A failure costs a
+     * 204 nobody reads, and swallowing it would hide the bug - the reasoning
+     * is recorded at `DocumentController`'s own catch.
+     *
+     * There is no behavioural route to this assertion. `AnalyticsRecorder`,
+     * `AnalyticsGate`, `VisitorHash` and `BotFilter` are all `final readonly`
+     * - the sole-call-site invariants of §4.3/7 leave no seam to substitute a
+     * throwing double for - so the structure is what can be checked, and
+     * checking the structure is what catches the next one.
+     */
+    public function test_analytics_writes_on_a_reader_facing_path_cannot_break_the_response(): void
+    {
+        $exempt = ['AnalyticsBeaconController.php'];
+        $unguarded = [];
+        $imbalanced = [];
+
+        foreach (glob(base_path('app/Http/Controllers/Serving/*.php')) ?: [] as $file) {
+            if (in_array(basename($file), $exempt, true)) {
+                continue;
+            }
+
+            $code = (string) file_get_contents($file);
+
+            /*
+             * The property names come from the file's own constructor rather
+             * than from a guessed convention, so a controller injecting the
+             * recorder under another name is covered without anyone
+             * remembering to add that name here.
+             */
+            preg_match_all('~AnalyticsRecorder\s+\$(\w+)~', $code, $names);
+
+            $properties = array_values(array_unique($names[1]));
+
+            if ($properties === []) {
+                continue;
+            }
+
+            $tokens = token_get_all($code);
+            $depth = 0;
+            $expectTryBrace = false;
+            /** @var list<int> $tryDepths */
+            $tryDepths = [];
+
+            foreach ($tokens as $index => $token) {
+                if (is_array($token) && $token[0] === T_TRY) {
+                    $expectTryBrace = true;
+
+                    continue;
+                }
+
+                /*
+                 * 🛑 The interpolation openers count too. `"{$foo}"` gives
+                 * T_CURLY_OPEN for the brace and a PLAIN `}` for the closer,
+                 * so counting only the plain tokens would decrement without
+                 * ever having incremented and drift the depth negative - and
+                 * a depth that has drifted silently stops detecting `try`
+                 * blocks. No serving controller interpolates today; the next
+                 * one to do it would otherwise have disarmed this test
+                 * without failing it, which is the failure mode the whole
+                 * assertion exists to rule out.
+                 */
+                if (is_array($token) && in_array($token[0], [T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES], true)) {
+                    $depth++;
+
+                    continue;
+                }
+
+                if ($token === '{') {
+                    $depth++;
+
+                    if ($expectTryBrace) {
+                        $tryDepths[] = $depth;
+                        $expectTryBrace = false;
+                    }
+
+                    continue;
+                }
+
+                if ($token === '}') {
+                    $tryDepths = array_values(array_diff($tryDepths, [$depth]));
+                    $depth--;
+
+                    continue;
+                }
+
+                /*
+                 * Matched as tokens and not as a regex, so the property named
+                 * in a comment or a docblock cannot be mistaken for a call.
+                 */
+                if (! is_array($token) || $token[0] !== T_VARIABLE || $token[1] !== '$this') {
+                    continue;
+                }
+
+                $name = $tokens[$index + 2] ?? null;
+
+                if (! is_array($name) || $name[0] !== T_STRING || ! in_array($name[1], $properties, true)) {
+                    continue;
+                }
+
+                if ($tryDepths === []) {
+                    $unguarded[] = basename($file).':'.$name[2].' ($'.$name[1].')';
+                }
+            }
+
+            if ($depth !== 0) {
+                $imbalanced[] = basename($file).' (ended at depth '.$depth.')';
+            }
+        }
+
+        sort($unguarded);
+
+        sort($imbalanced);
+
+        /*
+         * 🛑 The braces balanced in EVERY file, asserted and not assumed.
+         * Every claim this test makes rests on the depth counter, so a
+         * tokenising surprise must fail here rather than quietly report an
+         * empty list of offenders. Checked per file, because a counter that
+         * drifted in one file and was reset by the next would otherwise look
+         * sound from outside the loop.
+         */
+        $this->assertSame([], $imbalanced, 'brace depth did not balance: the try-block detection is unsound');
+
+        $this->assertSame(
+            [],
+            $unguarded,
+            'SPEC 8.17: an analytics write on a reader-facing path must be wrapped in a try/catch that '
+                .'reports and continues. A rollup table that is locked, full or mid-migration must not be '
+                .'able to turn a reader-facing answer into a 500.',
+        );
+    }
+
+    /**
+     * 🛑 The rollups store a path as wide as the resolver will accept.
+     *
+     * `AnalyticsContract::PATH_BYTES` is the width of the `path` column in
+     * `page_views`, `page_feedback` and `broken_links`, and the length the
+     * recorder truncates to. `CanonicalPath` decides how long a path can be in
+     * the first place. If the first number drops below the second, every path
+     * between them is truncated before `path_hash` is taken over it — and
+     * `path_hash` is a stored `UNHEX(SHA1(path))`, so two distinct pages
+     * sharing a prefix collapse into one rollup row whose counter is the sum
+     * of both.
+     *
+     * That is not hypothetical: the column shipped at 512 against a resolver
+     * limit of 2048, and `BrokenLinkTest` carries the behavioural case. This
+     * asserts the relationship instead of the number, so widening
+     * `CanonicalPath` later cannot quietly reopen it.
+     *
+     * Read by reflection because `CanonicalPath::MAX_BYTES` is private, and it
+     * should stay private: it is that class's own business, and the point here
+     * is that analytics must follow it rather than publish a second opinion.
+     */
+    public function test_the_analytics_path_width_matches_what_the_resolver_accepts(): void
+    {
+        $resolver = (new \ReflectionClass(CanonicalPath::class))->getConstant('MAX_BYTES');
+
+        $this->assertIsInt($resolver, 'CanonicalPath::MAX_BYTES has moved or been renamed');
+
+        $this->assertSame(
+            $resolver,
+            AnalyticsContract::PATH_BYTES,
+            'SPEC 8.17.3: a path truncated below the resolver limit is hashed after truncation, so two '
+                .'distinct pages merge into one rollup row. Keep these equal.',
         );
     }
 }
