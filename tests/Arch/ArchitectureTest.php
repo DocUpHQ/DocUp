@@ -2984,4 +2984,156 @@ final class ArchitectureTest extends TestCase
                 .'Write the two-character escape "\0" in a double-quoted string instead of the raw byte.',
         );
     }
+
+    /**
+     * 🛑 Every analytics write on a reader-facing serving path is wrapped in a
+     * `try`, so measurement cannot take away the response it exists to
+     * observe.
+     *
+     * §8.17 puts two writes on the path of a reader's answer: the broken-link
+     * record in `DocumentController`, and the search-query record in
+     * `SearchController`. The first was guarded from the start and its comment
+     * claimed to be "the only place in §8.17" that needed it. The second was
+     * written later, unguarded, and a deadlock or a mid-migration
+     * `search_queries` table would have turned an answered search into a 500 -
+     * the results already computed and then thrown away by a counter upsert.
+     * Review found it.
+     *
+     * So the invariant is asserted here rather than in a comment at one of its
+     * sites, because a comment at one site is precisely how the second site
+     * came to be written without it. This also covers the call site nobody has
+     * written yet, which is the only kind a test can still protect.
+     *
+     * 🛑 `AnalyticsBeaconController` is exempt, deliberately and not by
+     * oversight: there the analytics write IS the response. A failure costs a
+     * 204 nobody reads, and swallowing it would hide the bug - the reasoning
+     * is recorded at `DocumentController`'s own catch.
+     *
+     * There is no behavioural route to this assertion. `AnalyticsRecorder`,
+     * `AnalyticsGate`, `VisitorHash` and `BotFilter` are all `final readonly`
+     * - the sole-call-site invariants of §4.3/7 leave no seam to substitute a
+     * throwing double for - so the structure is what can be checked, and
+     * checking the structure is what catches the next one.
+     */
+    public function test_analytics_writes_on_a_reader_facing_path_cannot_break_the_response(): void
+    {
+        $exempt = ['AnalyticsBeaconController.php'];
+        $unguarded = [];
+        $imbalanced = [];
+
+        foreach (glob(base_path('app/Http/Controllers/Serving/*.php')) ?: [] as $file) {
+            if (in_array(basename($file), $exempt, true)) {
+                continue;
+            }
+
+            $code = (string) file_get_contents($file);
+
+            /*
+             * The property names come from the file's own constructor rather
+             * than from a guessed convention, so a controller injecting the
+             * recorder under another name is covered without anyone
+             * remembering to add that name here.
+             */
+            preg_match_all('~AnalyticsRecorder\s+\$(\w+)~', $code, $names);
+
+            $properties = array_values(array_unique($names[1]));
+
+            if ($properties === []) {
+                continue;
+            }
+
+            $tokens = token_get_all($code);
+            $depth = 0;
+            $expectTryBrace = false;
+            /** @var list<int> $tryDepths */
+            $tryDepths = [];
+
+            foreach ($tokens as $index => $token) {
+                if (is_array($token) && $token[0] === T_TRY) {
+                    $expectTryBrace = true;
+
+                    continue;
+                }
+
+                /*
+                 * 🛑 The interpolation openers count too. `"{$foo}"` gives
+                 * T_CURLY_OPEN for the brace and a PLAIN `}` for the closer,
+                 * so counting only the plain tokens would decrement without
+                 * ever having incremented and drift the depth negative - and
+                 * a depth that has drifted silently stops detecting `try`
+                 * blocks. No serving controller interpolates today; the next
+                 * one to do it would otherwise have disarmed this test
+                 * without failing it, which is the failure mode the whole
+                 * assertion exists to rule out.
+                 */
+                if (is_array($token) && in_array($token[0], [T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES], true)) {
+                    $depth++;
+
+                    continue;
+                }
+
+                if ($token === '{') {
+                    $depth++;
+
+                    if ($expectTryBrace) {
+                        $tryDepths[] = $depth;
+                        $expectTryBrace = false;
+                    }
+
+                    continue;
+                }
+
+                if ($token === '}') {
+                    $tryDepths = array_values(array_diff($tryDepths, [$depth]));
+                    $depth--;
+
+                    continue;
+                }
+
+                /*
+                 * Matched as tokens and not as a regex, so the property named
+                 * in a comment or a docblock cannot be mistaken for a call.
+                 */
+                if (! is_array($token) || $token[0] !== T_VARIABLE || $token[1] !== '$this') {
+                    continue;
+                }
+
+                $name = $tokens[$index + 2] ?? null;
+
+                if (! is_array($name) || $name[0] !== T_STRING || ! in_array($name[1], $properties, true)) {
+                    continue;
+                }
+
+                if ($tryDepths === []) {
+                    $unguarded[] = basename($file).':'.$name[2].' ($'.$name[1].')';
+                }
+            }
+
+            if ($depth !== 0) {
+                $imbalanced[] = basename($file).' (ended at depth '.$depth.')';
+            }
+        }
+
+        sort($unguarded);
+
+        sort($imbalanced);
+
+        /*
+         * 🛑 The braces balanced in EVERY file, asserted and not assumed.
+         * Every claim this test makes rests on the depth counter, so a
+         * tokenising surprise must fail here rather than quietly report an
+         * empty list of offenders. Checked per file, because a counter that
+         * drifted in one file and was reset by the next would otherwise look
+         * sound from outside the loop.
+         */
+        $this->assertSame([], $imbalanced, 'brace depth did not balance: the try-block detection is unsound');
+
+        $this->assertSame(
+            [],
+            $unguarded,
+            'SPEC 8.17: an analytics write on a reader-facing path must be wrapped in a try/catch that '
+                .'reports and continues. A rollup table that is locked, full or mid-migration must not be '
+                .'able to turn a reader-facing answer into a 500.',
+        );
+    }
 }

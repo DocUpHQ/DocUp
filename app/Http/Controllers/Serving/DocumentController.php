@@ -887,11 +887,18 @@ final class DocumentController
                 );
             } catch (\Throwable $e) {
                 /*
-                 * 🛑 Reported, never raised. This is the only place in §8.17
-                 * where measurement sits on the path of a reader's answer, and
-                 * a 404 that becomes a 500 because a rollup table was locked,
-                 * full or mid-migration would be an observability feature
-                 * taking away the response it exists to observe.
+                 * 🛑 Reported, never raised. A 404 that becomes a 500 because
+                 * a rollup table was locked, full or mid-migration would be an
+                 * observability feature taking away the response it exists to
+                 * observe.
+                 *
+                 * This comment used to call itself "the only place in §8.17
+                 * where measurement sits on the path of a reader's answer".
+                 * That was false when written: the search path records the
+                 * query before returning results too, and it was NOT guarded -
+                 * review found it. An invariant asserted in a comment at one
+                 * of its two sites is how the second one gets written without
+                 * it, so the sites now name each other.
                  *
                  * `report()` and not a silent swallow: the failure reaches the
                  * log and `doctor`, so an operator whose broken-link list

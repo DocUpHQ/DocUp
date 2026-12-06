@@ -177,12 +177,37 @@ final readonly class SearchController
          * about analytics on a search response would be noise on the hot path.
          */
         if ($outcome->state === SearchState::Answered) {
-            $this->analytics->searchQuery(
-                $request,
-                AnalyticsTarget::fromSnapshot($mount->project),
-                $query,
-                count($outcome->results),
-            );
+            try {
+                $this->analytics->searchQuery(
+                    $request,
+                    AnalyticsTarget::fromSnapshot($mount->project),
+                    $query,
+                    count($outcome->results),
+                );
+            } catch (\Throwable $e) {
+                /*
+                 * 🛑 Reported, never raised, for the same reason as the
+                 * broken-link write in {@see \App\Http\Controllers\Serving\DocumentController}:
+                 * measurement sits here on the path of a reader's answer, and
+                 * a search that becomes a 500 because the `search_queries`
+                 * rollup deadlocked, filled or was mid-migration would be an
+                 * observability feature taking away the response it exists to
+                 * observe. The results are already computed at this point; an
+                 * upsert on a counter table must not be able to discard them.
+                 *
+                 * This call site was unguarded until review found it, while
+                 * the 404 one was guarded and its comment claimed to be "the
+                 * only place in §8.17 where measurement sits on the path of a
+                 * reader's answer". The guard was right and the uniqueness
+                 * claim was wrong - an invariant asserted in a comment at one
+                 * of its two sites, which is how the second one came to be
+                 * written without it.
+                 *
+                 * `report()` and not a silent swallow: an operator whose query
+                 * list stopped filling can then find out why.
+                 */
+                report($e);
+            }
         }
 
         return $this->respond([
