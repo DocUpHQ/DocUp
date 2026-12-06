@@ -37,6 +37,22 @@ enum AnalyticsRefusal: string
     /** §8.17.2's objection mechanism: `Sec-GPC: 1` or `DNT: 1`. */
     case ReaderObjected = 'reader_objected';
 
+    /**
+     * 🛑 §8.17.1's consent mode is `required` and this request asserted no
+     * consent.
+     *
+     * Distinct from {@see self::ReaderObjected}, which is the reader saying no.
+     * This one is the reader saying nothing: no consent platform on the page,
+     * a platform that has not been answered yet, or a caller that is not the
+     * chrome at all. The operator's configured requirement was simply not met,
+     * which is the direction §8.17.1 wants the failure to run.
+     *
+     * The two are kept apart because an operator debugging their consent
+     * integration needs them apart: "every reader objects" and "nobody's
+     * consent ever reaches us" have different causes and different fixes.
+     */
+    case ConsentWithheld = 'consent_withheld';
+
     /** §8.17.6's user-agent filter matched a bot or an HTTP library. */
     case NotAReader = 'not_a_reader';
 

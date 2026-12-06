@@ -136,6 +136,88 @@ final class AnalyticsContract
     public const string HELPFUL = 'helpful';
 
     /**
+     * 🛑 §8.17.1's consent assertion, carried by a request that would have been
+     * sent anyway — today only §8.16.10's search request.
+     *
+     * It is defined **here** rather than in `App\Search\SearchContract` even
+     * though the search endpoint is where it arrives, because the thing that
+     * reads it is {@see AnalyticsGate} and the rule it belongs to is §8.17.1's,
+     * not §8.16.10's. One definition, owned by the requirement that needs it:
+     * a copy in the search contract would be a second place for the name to
+     * drift, on a parameter whose whole value is that client and server agree
+     * about it.
+     *
+     * 🛑 The beacon does **not** carry it, and that asymmetry is the rule
+     * rather than an exception to it — {@see ConsentEvidence} is where the two
+     * shapes are written down.
+     */
+    public const string CONSENT = 'consent';
+
+    /**
+     * The only value that asserts consent: the string `1`.
+     *
+     * 🛑 Strictly, in the same way `resources/js/chrome/docup.js` requires its
+     * signal to be `=== true` and for the same reason. A truthiness test would
+     * read `pending` as consent, and `0`, `no` and `false` are all non-empty
+     * strings. The grammar matches §8.17.2's objection headers — `Sec-GPC: 1`,
+     * `DNT: 1` — so an operator reading an access log sees one convention
+     * rather than two.
+     */
+    public const string CONSENT_GIVEN = '1';
+
+    /**
+     * 🛑 The header that says who caused the request, and the only value that
+     * may carry a consent assertion.
+     *
+     * § Why an assertion needs this at all. `GET /_/search` is a public read,
+     * so any third-party page can cause a reader's browser to issue one —
+     * `<img src="https://docs.example.org/_/search?q=…&consent=1">` is enough,
+     * and the response being unreadable cross-origin does not matter because
+     * the row is written before anything is returned. Without this check the
+     * assertion would be a claim about a *third party's* consent, carried on a
+     * request that third party never made, and {@see VisitorHash} would key the
+     * row by **their** truncated network.
+     *
+     * 🛑 `Sec-Fetch-Site` is sound for this because page script cannot touch
+     * it: the `Sec-` prefix makes it a forbidden header name, so `fetch()` and
+     * `XMLHttpRequest` may neither set nor remove it, and the browser writes it
+     * on every request from a browsing context. §14's trap list already records
+     * that Laravel's own `PreventRequestForgery` rests on the same header, so
+     * this is the project's existing judgement applied where it belongs rather
+     * than a new one.
+     *
+     * 🛑 **`same-site` is NOT accepted, and that is specific to this product.**
+     * §2 is explicit that built documentation is "attacker-controlled HTML and
+     * JavaScript served from your own domain", and §8.1.4 puts every project's
+     * documentation on one registrable domain. So a hostile build on
+     * `evil.docs.example.org` is same-site with `victim.docs.example.org` and
+     * could forge an assertion for its sibling's readers. Only the document's
+     * own origin — which is where the chrome's own search fetch comes from —
+     * may assert.
+     *
+     * 🛑 An **absent** header is refused too, which is the fail-closed
+     * direction §8.17.1 requires and is also the whole defence: the attack
+     * needs a browser, because a browser is what lends the request the reader's
+     * address. Accepting an absent header would leave the hole open for exactly
+     * the readers whose browser does not report the site. Chrome has sent it
+     * since 76, Firefox since 90 and Safari since 16.4, all outside §6.4's
+     * "browsers released within roughly two years" window, so the cost is an
+     * uncounted search for a reader on a browser this product does not claim to
+     * support — the same outcome as a reader with no consent platform, which
+     * §8.17.1 already accepts.
+     *
+     * This does not decide authorisation and could not: §8.12.23 forbids an
+     * authorisation outcome varying with a client header, and an architecture
+     * test greps the four `app/Access` files for exactly this header name. What
+     * is decided here is whether a row is written. The search is answered
+     * identically either way.
+     */
+    public const string FETCH_SITE = 'Sec-Fetch-Site';
+
+    /** The one `Sec-Fetch-Site` value that may carry a consent assertion. */
+    public const string FETCH_SITE_OWN_ORIGIN = 'same-origin';
+
+    /**
      * The whole vocabulary lives in {@see AnalyticsEvent}, which is a closed
      * set rather than a list of constants — see that enum for why the
      * difference matters at the one `match` that dispatches on it.

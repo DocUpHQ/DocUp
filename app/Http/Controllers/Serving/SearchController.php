@@ -8,6 +8,8 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Serving;
 
 use App\Access\AccessSurface;
+use App\Analytics\AnalyticsContract;
+use App\Analytics\AnalyticsGate;
 use App\Analytics\AnalyticsRecorder;
 use App\Analytics\AnalyticsTarget;
 use App\Auth\OrganisationContext;
@@ -58,6 +60,18 @@ use Symfony\Component\HttpFoundation\Response;
  * rule here: there is no code that could read one. A rule that rejected
  * `filter` would be a list somebody has to keep complete; a method that reads
  * three named parameters cannot be incomplete.
+ *
+ * 🛑 A fourth parameter has **meaning** on this endpoint without being read
+ * here: {@see AnalyticsContract::CONSENT}, §8.17.1's consent
+ * assertion, which {@see AnalyticsGate} reads off the request
+ * when the search-query rollup is written. It is deliberately not read in this
+ * class — that would be a second consent check, and §4.3/7 gives the gate the
+ * only one — and it is deliberately not able to change the answer: it is
+ * consulted after the results exist, by a call whose return value this
+ * controller discards. A test asserts the result set is byte-identical with the
+ * parameter present, absent and set to any other value, because "a parameter
+ * that cannot affect the answer" is a claim worth failing a build over rather
+ * than a sentence in a comment.
  *
  * ## 🛑 Why an unauthorised reader gets 200 and an empty list
  *

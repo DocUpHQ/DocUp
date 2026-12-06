@@ -838,32 +838,47 @@ final class DoctorCommand extends Command
             $signal = config('analytics.consent.signal');
 
             /*
-             * 🛑 "Browser-sent measurement", not "nothing". This line used to
-             * say "nothing is recorded unless window.X === true", and that was
-             * false in a way an operator would have relied on for a compliance
-             * answer: {@see \App\Analytics\AnalyticsGate::decide()} never
-             * consults the consent signal at all. The signal is enforced in the
-             * page chrome, so it governs the beacon — page views and page
-             * feedback — and nothing else.
+             * 🛑 This row is the one an operator reads when they need a
+             * compliance answer to be true, so it has been wrong twice in two
+             * different directions and both are worth remembering.
              *
-             * Search queries are recorded server-side when a search answers,
-             * and broken links when a 404 happens. Neither passes through the
-             * reader's browser, so neither can see the signal. They are
-             * governed by their own project switches, and search queries
-             * additionally by `Sec-GPC`/`DNT`, which `decide()` does check.
+             * It first said "nothing is recorded unless window.X === true",
+             * which over-claimed: {@see \App\Analytics\AnalyticsGate::decide()}
+             * consulted no consent signal at all, and the search-query rollup
+             * was written without one. It was then corrected to *describe* that
+             * boundary — accurate, and an admission that a mode named
+             * `required` governed two of three visitor-linked writes.
              *
-             * The same over-claim was in the operator documentation and was
-             * corrected there in the same review round. `doctor` is the one an
-             * operator runs when they need the answer to be true.
+             * §8.17.1's scope was amended on 2026-12-06 and the behaviour
+             * changed to match it: every visitor-linked write now requires a
+             * client assertion. So the row says what is governed and names the
+             * one thing that is not, because "all measurement" would be the
+             * third wrong version of this sentence — broken-link records are
+             * deliberately outside, and an operator who assumed otherwise would
+             * be surprised by a table that fills with no consent anywhere.
+             *
+             * 🛑 And the fourth wrong version, caught in review before it
+             * shipped: the unset-signal case used to read "so nothing
+             * visitor-linked records", which the SERVER cannot promise. It
+             * never reads the signal name — `AddonsPayload` drops it from the
+             * payload, so DocUp's own chrome asserts nothing, and that is the
+             * true statement. A hand-made request is a different matter and
+             * {@see \App\Analytics\AnalyticsGate} says so at length. Every
+             * sentence in this row is therefore about what a reader's browser
+             * does, which is the only thing this configuration decides.
              */
             $this->recordPass(
                 'Analytics consent',
                 sprintf(
-                    'mode `required`: browser-sent measurement (page views, page feedback) is recorded only '
-                    .'when window.%s === true in the reader\'s browser. Search queries and broken-link records '
-                    .'are written server-side and never see that signal: they follow their project switches, '
-                    .'and search queries also honour Sec-GPC/DNT.',
-                    is_string($signal) && $signal !== '' ? $signal : '(unset — so no browser events record)',
+                    'mode `required`: every visitor-linked write needs a consent assertion from the client. '
+                    .'Page views and page feedback are sent only when window.%s === true in the reader\'s '
+                    .'browser; a search query is recorded only when the search request asserts that same '
+                    .'consent, which the chrome does from the document\'s own origin and only then (a '
+                    .'search still answers in full either way, so a caller that asserts nothing is answered '
+                    .'and not counted). Broken-link records are outside consent by §8.17.1\'s amended '
+                    .'scope: they carry no visitor identifier, and they follow the two analytics switches '
+                    .'alone.',
+                    is_string($signal) && $signal !== '' ? $signal : '(unset — so this installation\'s chrome asserts nothing and no reader\'s browser records)',
                 ),
                 'SPEC 8.17.1',
             );

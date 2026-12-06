@@ -374,3 +374,83 @@ test('§8.16.10: the query is sent encoded, and the endpoint comes from the payl
 
     context.close()
 })
+
+/*
+ * 🛑 §8.17.1's consent assertion on the search request.
+ *
+ * `search_queries` carries the same daily visitor hash a page view does, so
+ * `DOCUP_ANALYTICS_CONSENT_MODE=required` has to govern it — and the server
+ * cannot see `window`, so the assertion travels on the request. These three
+ * cases are the client half of that; `AnalyticsGate` and
+ * `tests/Feature/Analytics/ConsentScopeTest.php` are the server half.
+ *
+ * The amendment that created them (2026-12-06) is recorded on
+ * `App\Analytics\AnalyticsGate` and in §8.17.1.
+ */
+
+/** The analytics block of a measuring installation in `required` mode. */
+function measuring(signal = 'ourConsent') {
+    return { enabled: true, endpoint: '/_/analytics', consent: { mode: 'required', signal } }
+}
+
+test('§8.17.1: a consented reader\'s search carries the assertion', async () => {
+    const { context, input } = await open({
+        before: 'window.ourConsent = true',
+        data: searchable({ analytics: measuring() }),
+        respond: answering({ results: [] }),
+    })
+
+    await typeSearch(context, input, 'install')
+
+    const sent = searches(context)
+
+    assert.equal(sent.length, 1)
+    assert.ok(sent[0].url.includes('&consent=1'), 'the assertion rides the search: ' + sent[0].url)
+
+    context.close()
+})
+
+test('🛑 §8.17.1: without consent the search still goes out, carrying nothing', async () => {
+    /*
+     * 🛑 Both halves, and the first is the important one. A consent mode that
+     * withheld search RESULTS would be a worse defect than the one this
+     * enforcement fixes: a reader who refuses a consent dialog is still owed
+     * the answer they asked for. So the request must be made, and must simply
+     * not assert anything.
+     */
+    const { context, input } = await open({
+        before: "window.ourConsent = 'pending'",
+        data: searchable({ analytics: measuring() }),
+        respond: answering({ results: [] }),
+    })
+
+    await typeSearch(context, input, 'install')
+
+    const sent = searches(context)
+
+    assert.equal(sent.length, 1, 'the search is still performed')
+    assert.ok(!sent[0].url.includes('consent'), 'and asserts nothing: ' + sent[0].url)
+
+    context.close()
+})
+
+test('§8.17.1: an installation that measures nothing sends no assertion either', async () => {
+    /*
+     * `analytics.enabled` already combines both of §8.17.1's switches, so an
+     * installation or project that is off has nothing to assert about — and the
+     * gate would refuse on the switch before it reached consent. Asserted so
+     * the parameter cannot become unconditional decoration on every search
+     * request on every installation.
+     */
+    const { context, input } = await open({
+        before: 'window.ourConsent = true',
+        data: searchable(),
+        respond: answering({ results: [] }),
+    })
+
+    await typeSearch(context, input, 'install')
+
+    assert.ok(!searches(context)[0].url.includes('consent'), 'analytics off, nothing asserted')
+
+    context.close()
+})

@@ -98,6 +98,25 @@ final class SearchContract
     /** How many results the caller wants, capped at {@see SearchQuery::MAX_LIMIT}. */
     public const string LIMIT = 'limit';
 
+    /*
+     * 🛑 A fourth parameter this endpoint accepts and does not define:
+     * `App\Analytics\AnalyticsContract::CONSENT`, §8.17.1's consent assertion.
+     *
+     * It is not declared here on purpose. The name belongs to the requirement
+     * that reads it — §8.17.1's consent hook, enforced in
+     * `App\Analytics\AnalyticsGate` — and a copy in this class would be a
+     * second place for it to drift, on a parameter whose entire value is that
+     * the chrome runtime and the server agree about its spelling.
+     *
+     * 🛑 It is additive in the sense §8.1.11 means, which is why
+     * {@see self::VERSION} is unchanged: a caller that has never heard of it
+     * sends nothing, gets the same results, the same envelope and the same
+     * status. What it changes is only whether the search contributes to
+     * §8.17.5's rollup — so a non-browser caller in `required` mode is answered
+     * in full and counted by nothing, which is the failure direction §8.17.1
+     * requires.
+     */
+
     /**
      * The envelope version.
      *
