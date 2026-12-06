@@ -360,9 +360,24 @@ final readonly class PreviewVersions
 
                 /*
                  * 🛑 The re-pin, and the only difference between a preview's
-                 * mounts and its base's. `pinned_ref` at the head commit:
-                 * the pull request's own code, not whatever the base's
-                 * selector would resolve to now.
+                 * mounts and its base's: `pinned_ref` at the pull request's
+                 * head **ref**, not whatever the base's selector would
+                 * resolve to now.
+                 *
+                 * 🛑 **The ref, not the head commit, and the resolver is not
+                 * negotiable about it.** `pinned_ref` reaches
+                 * {@see \App\Composition\SelectorResolver::byRef()}, which
+                 * compares `selector_value` to `build_sources.ref` by string
+                 * equality — a short ref name such as `pr-topic`. A 40-hex
+                 * SHA equals no ref name, so a SHA here resolves to
+                 * `unresolved` **silently**: the preview would clone its
+                 * base's mounts, re-pin the affected one to nothing, and
+                 * compose a site missing exactly the component whose pull
+                 * request triggered it. The SHA is still recorded — on
+                 * `version_previews.head_sha` and the version's
+                 * `ref_commit_sha` — because the comment of §8.20.5 must
+                 * name the commit it built; it is provenance, not a
+                 * selector.
                  *
                  * Every other mount keeps the base's selector verbatim,
                  * which is §8.20.1's "re-pinning **only** the affected
@@ -370,7 +385,7 @@ final readonly class PreviewVersions
                  * show a reviewer changes nobody in the pull request made.
                  */
                 'selector_kind' => $isAffected ? 'pinned_ref' : $source->selector_kind,
-                'selector_value' => $isAffected ? $request->headSha : $source->selector_value,
+                'selector_value' => $isAffected ? $request->headRef : $source->selector_value,
                 'mirror_fallback' => $isAffected ? null : $source->mirror_fallback,
 
                 'is_required' => $source->is_required,

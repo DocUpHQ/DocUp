@@ -7,11 +7,15 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Previews;
 
+use App\Artifacts\Publisher;
 use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
 use App\Composition\Components;
 use App\Composition\Mounts;
+use App\Composition\ResolutionOutcome;
 use App\Composition\SelectorKind;
+use App\Composition\SelectorResolver;
+use App\Models\Build;
 use App\Models\Component;
 use App\Models\ComponentMount;
 use App\Models\Organisation;
@@ -26,6 +30,7 @@ use App\Previews\PreviewVersions;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 /**
@@ -130,9 +135,23 @@ final class PreviewVersionTest extends TestCase
 
         self::assertCount(2, $cloned, 'both of the base version\'s mounts must be cloned');
 
-        /* The affected mount: pinned to the head commit. */
+        /*
+         * The affected mount: pinned to the pull request's head **ref**.
+         *
+         * 🛑 The ref and not the SHA, because `pinned_ref` is resolved by
+         * string equality against `build_sources.ref`. The first version of
+         * this test asserted the SHA and passed, which is precisely the
+         * §18.23 failure shape: a write-side assertion that agrees with the
+         * writer and never asks the reader. See
+         * {@see self::test_the_repinned_mount_actually_resolves()}.
+         */
         self::assertSame('pinned_ref', $cloned['api']->selector_kind);
-        self::assertSame(self::HEAD_SHA, $cloned['api']->selector_value);
+        self::assertSame('feature/login', $cloned['api']->selector_value);
+        self::assertNotSame(
+            self::HEAD_SHA,
+            $cloned['api']->selector_value,
+            'a SHA in selector_value resolves to nothing and drops the mount silently',
+        );
 
         /*
          * 🛑 The untouched mount keeps the base's selector verbatim. This is
@@ -232,10 +251,27 @@ final class PreviewVersionTest extends TestCase
         self::assertSame(1, VersionPreview::query()->where('project_id', $this->project->id)->count());
 
         self::assertInstanceOf(ProjectVersion::class, $moved->version);
+
+        /*
+         * 🛑 What a re-point moves, and what it does not. The pull request's
+         * branch did not change, so the mount's `pinned_ref` selector is the
+         * same string — the pin is on the ref by design. What must move is
+         * the recorded provenance: the commit §8.20.5's comment will name.
+         */
+        self::assertSame(
+            'feature/login',
+            $this->mountsOf($moved->version)['api']->selector_value,
+            'the pin is on the ref, which a new commit on the same branch does not change',
+        );
         self::assertSame(
             str_repeat('b', 40),
-            $this->mountsOf($moved->version)['api']->selector_value,
-            'the re-point must move the pin to the new head commit',
+            $moved->preview->head_sha,
+            'the re-point must record the new head commit',
+        );
+        self::assertSame(
+            str_repeat('b', 40),
+            $moved->version->refresh()->ref_commit_sha,
+            'and the version must carry it too, because provenance reads it there',
         );
 
         /* Still two mounts, not four: the clone replaces rather than merges. */
@@ -327,6 +363,88 @@ final class PreviewVersionTest extends TestCase
 
         self::assertSame('pr-41', $request->versionSlug());
         self::assertStringNotContainsString('--', $request->versionSlug());
+    }
+
+    /**
+     * 🛑 The read side of the re-pin, which is the half §18.23 says gets
+     * forgotten.
+     *
+     * Every other assertion in this file reads what `PreviewVersions` wrote
+     * and agrees with it. That is worth nothing on its own: the first
+     * implementation wrote a 40-hex SHA into `selector_value`, the
+     * write-side assertion agreed, Larastan was clean and the suite was
+     * green — and {@see SelectorResolver::byRef()}
+     * compares that column to `build_sources.ref` by string equality, so
+     * the mount resolved to **nothing**. The symptom would have been a
+     * preview composing every component except the one whose pull request
+     * produced it, with no error anywhere.
+     *
+     * So this test asks the resolver instead of the writer.
+     */
+    public function test_the_repinned_mount_actually_resolves(): void
+    {
+        $build = $this->successfulBuild($this->changedComponent, ref: 'feature/login');
+
+        $outcome = (new PreviewVersions)->openOrUpdate($this->project, $this->request(), $this->base);
+
+        self::assertInstanceOf(ProjectVersion::class, $outcome->version);
+
+        $mount = $this->mountsOf($outcome->version)['api'];
+
+        $resolution = app(SelectorResolver::class)->resolve($mount, $outcome->version);
+
+        self::assertTrue(
+            $resolution->resolved(),
+            'the re-pinned mount must resolve, or the preview composes without the changed component',
+        );
+        self::assertSame(ResolutionOutcome::RefMatched, $resolution->outcome);
+        self::assertSame($build->id, $resolution->build?->id);
+        self::assertSame('feature/login', $resolution->ref);
+    }
+
+    /**
+     * A succeeded build of one component on one ref, by insert.
+     *
+     * Deliberately not {@see Publisher}: the resolver reads
+     * `builds` and `build_sources` and nothing else, so a real publish would
+     * add an archive, a content key and artifact rows to a test whose
+     * subject is a string comparison.
+     */
+    private function successfulBuild(Component $component, string $ref): Build
+    {
+        $sourceId = DB::table('component_sources')
+            ->where('component_id', $component->id)
+            ->value('id');
+
+        self::assertIsString($sourceId);
+
+        $build = new Build;
+        $build->forceFill([
+            'id' => Uuid::v7(),
+            'organisation_id' => $this->organisation->id,
+            'component_id' => $component->id,
+            'content_key' => hash('sha256', $ref),
+            'state' => 'success_unpublished',
+            'kind' => 'full',
+            'log_capped' => false,
+            'commit_sha' => self::HEAD_SHA,
+            'finished_at' => now(),
+        ])->save();
+
+        DB::table('build_sources')->insert([
+            'id' => Uuid::v7(),
+            'organisation_id' => $this->organisation->id,
+            'build_id' => $build->id,
+            'repository_id' => $this->changed->id,
+            'component_source_id' => $sourceId,
+            'ref' => $ref,
+            'commit_sha' => self::HEAD_SHA,
+            'source_path' => 'docs/api',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        return $build;
     }
 
     private const string HEAD_SHA = 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2';
