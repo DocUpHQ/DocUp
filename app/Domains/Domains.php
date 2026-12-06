@@ -281,6 +281,29 @@ final readonly class Domains
      */
     public function mount(Domain $domain, Project $project, string $pathPrefix = '', string $exposure = 'inherit'): DomainMount
     {
+        /*
+         * 🛑 §8.20.1's distinct registrable domain, enforced at the one
+         * write path that could breach it.
+         *
+         * Preview mounts are created by {@see \App\Previews\PreviewHosts},
+         * which {@see \App\Previews\PreviewVersions} calls when a pull
+         * request opens; nothing else may put a project on the preview apex.
+         * 🛑 This sentence named `PreviewVersions` while nothing anywhere
+         * created the row, so the preview apex had no writer at all and
+         * every preview was unreachable — a comment describing the intention
+         * and contradicted by the code it sits in.
+         *
+         * Checked before the canonical-mode decision below, because a
+         * refusal that happened after would already have decided whether
+         * this mount was a project's canonical one.
+         */
+        if ($domain->kind === 'preview') {
+            throw DomainRefused::of(
+                DomainRejection::PreviewApexNotMountable,
+                "{$domain->host} is a preview host; previews are mounted by the pull-request machinery",
+            );
+        }
+
         $hasCanonical = DomainMount::query()
             ->where('project_id', $project->id)
             ->where('mode', 'canonical')

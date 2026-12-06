@@ -10,7 +10,9 @@ namespace App\Http\Controllers;
 use App\Builds\RepositoryFanout;
 use App\Models\Repository;
 use App\Models\WebhookIntegration;
+use App\Previews\PreviewFanout;
 use App\Webhooks\DeliveryHeaders;
+use App\Webhooks\PullRequestEvent;
 use App\Webhooks\WebhookIngestor;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -37,6 +39,7 @@ final class WebhookController extends Controller
         string $integration,
         WebhookIngestor $ingestor,
         RepositoryFanout $fanout,
+        PreviewFanout $previews,
     ): JsonResponse {
         /*
          * 🛑 `getContent()`, never `$request->all()` or `->json()`.
@@ -73,6 +76,31 @@ final class WebhookController extends Controller
             // been removed. Accepted — the sender did nothing wrong — and
             // acted on by nobody.
             return response()->json(['accepted' => 0], 202);
+        }
+
+        /*
+         * 🛑 §8.20.5's pull-request path, answered before the push loop
+         * rather than inside it. A delivery carries pushes or one
+         * pull-request event, never both ({@see VerifiedDelivery}), so the
+         * two are alternatives — and writing them as one loop over a merged
+         * list would mean a pull request that produced no preview reporting
+         * `accepted: 0` in the same shape as a push that was skipped by a
+         * rule, which an operator reading the provider's delivery list
+         * cannot tell apart.
+         */
+        if ($delivery->pullRequest instanceof PullRequestEvent) {
+            $outcome = $previews->dispatch(
+                repository: $repository,
+                event: $delivery->pullRequest,
+                integrationId: $integrationModel->id,
+            );
+
+            return response()->json([
+                'previews' => count($outcome->acted),
+                'declined' => count($outcome->declined),
+                'capped' => count($outcome->capped),
+                'refused' => $outcome->refused,
+            ], 202);
         }
 
         $enqueued = 0;

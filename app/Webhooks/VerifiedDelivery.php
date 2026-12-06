@@ -11,7 +11,13 @@ use App\Models\WebhookIntegration;
 
 /**
  * What {@see WebhookIngestor} produces: either a rejection or an
- * authenticated delivery with its pushes.
+ * authenticated delivery, carrying its pushes **or** its one pull-request
+ * event.
+ *
+ * 🛑 Never both, and the asymmetry is the provider's, not ours: a delivery
+ * describes one push payload or one pull-request payload, never a mixture.
+ * Modelling it as two lists would invite a caller to loop over the empty one
+ * and conclude nothing happened.
  *
  * 🛑 One type with a nullable rejection rather than an exception, because
  * every outcome here is ordinary. A `ping` is not exceptional, a replay is
@@ -29,6 +35,7 @@ final readonly class VerifiedDelivery
         public array $events,
         public ?string $deliveryId,
         public ?string $event,
+        public ?PullRequestEvent $pullRequest = null,
     ) {}
 
     public static function refused(
@@ -48,6 +55,21 @@ final readonly class VerifiedDelivery
         ?string $event,
     ): self {
         return new self(null, $integration, $events, $deliveryId, $event);
+    }
+
+    /**
+     * An accepted pull-request delivery (§8.20.5).
+     *
+     * Separate from {@see self::accepted()} rather than an extra argument,
+     * so that `$events` cannot be populated at the same time by accident.
+     */
+    public static function acceptedPullRequest(
+        WebhookIntegration $integration,
+        PullRequestEvent $pullRequest,
+        ?string $deliveryId,
+        ?string $event,
+    ): self {
+        return new self(null, $integration, [], $deliveryId, $event, $pullRequest);
     }
 
     public function wasAccepted(): bool

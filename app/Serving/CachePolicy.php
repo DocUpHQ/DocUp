@@ -72,20 +72,32 @@ final class CachePolicy
      *                                       rule restricts the response
      * @param  list<string>  $cacheTags  §9.3.3's scopes: mount, project,
      *                                   version, build, theme
+     * @param  bool  $versionIsPreview  🛑 §8.20.1's `no-store`; a preview is
+     *                                  never publicly cached whatever the
+     *                                  other three inputs say
      */
     public static function decide(
         bool $projectIsPublic,
         bool $versionIsPublic,
         bool $rulePubliclyCacheable,
         array $cacheTags = [],
+        bool $versionIsPreview = false,
     ): CacheDirectives {
         /*
          * 🛑 The whole check, in one expression. Anything that is not all three
          * is private, and private is the default rather than the exception —
          * so a fourth input added later that somebody forgets to wire in makes
          * responses private, not public.
+         *
+         * §8.20.1's preview joins that expression rather than sitting in its
+         * own branch above it, and the defaults are why: `$versionIsPreview`
+         * defaults to false, so a call site that has not been told about
+         * previews behaves exactly as before — while a preview reaching a call
+         * site that *has* been told can only ever narrow the answer. The
+         * requirement asks for `no-store`, which is what
+         * {@see CacheDirectives::private()} already emits on both axes.
          */
-        if (! ($projectIsPublic && $versionIsPublic && $rulePubliclyCacheable)) {
+        if ($versionIsPreview || ! ($projectIsPublic && $versionIsPublic && $rulePubliclyCacheable)) {
             return CacheDirectives::private();
         }
 

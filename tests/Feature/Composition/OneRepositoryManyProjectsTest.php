@@ -232,6 +232,7 @@ final class OneRepositoryManyProjectsTest extends TestCase
                 configDigest: 'cfg',
                 envDigest: 'env',
                 pipelineVersion: 1,
+                untrustedSource: false,
                 mountPath: ContentKey::mountPathFor($mount, $shared),
             );
         }
@@ -262,6 +263,7 @@ final class OneRepositoryManyProjectsTest extends TestCase
             configDigest: 'cfg',
             envDigest: 'env',
             pipelineVersion: 1,
+            untrustedSource: false,
             mountPath: null,
         );
 
@@ -272,6 +274,7 @@ final class OneRepositoryManyProjectsTest extends TestCase
             configDigest: 'cfg',
             envDigest: 'env',
             pipelineVersion: 1,
+            untrustedSource: false,
             mountPath: '',
         );
 
@@ -282,6 +285,7 @@ final class OneRepositoryManyProjectsTest extends TestCase
             configDigest: 'cfg',
             envDigest: 'env',
             pipelineVersion: 1,
+            untrustedSource: false,
             mountPath: 'guides',
         );
 
@@ -309,6 +313,7 @@ final class OneRepositoryManyProjectsTest extends TestCase
             configDigest: 'cfg',
             envDigest: 'env',
             pipelineVersion: 1,
+            untrustedSource: false,
         );
 
         $theirs = ContentKey::compute(
@@ -318,6 +323,7 @@ final class OneRepositoryManyProjectsTest extends TestCase
             configDigest: 'cfg',
             envDigest: 'env',
             pipelineVersion: 1,
+            untrustedSource: false,
         );
 
         $this->assertNotSame($mine, $theirs);
@@ -342,6 +348,7 @@ final class OneRepositoryManyProjectsTest extends TestCase
             configDigest: $base['configDigest'],
             envDigest: $base['envDigest'],
             pipelineVersion: $base['pipelineVersion'],
+            untrustedSource: false,
         );
 
         /*
@@ -359,6 +366,7 @@ final class OneRepositoryManyProjectsTest extends TestCase
                 configDigest: $base['configDigest'],
                 envDigest: $base['envDigest'],
                 pipelineVersion: $base['pipelineVersion'],
+                untrustedSource: false,
             ),
             'a different config digest' => ContentKey::compute(
                 organisationId: $base['organisationId'],
@@ -367,6 +375,7 @@ final class OneRepositoryManyProjectsTest extends TestCase
                 configDigest: 'cfg2',
                 envDigest: $base['envDigest'],
                 pipelineVersion: $base['pipelineVersion'],
+                untrustedSource: false,
             ),
             // 🛑 §8.5.14 puts the image digest inside `env_digest`, so this
             // is also "a security fix to the toolchain reaches every
@@ -379,6 +388,7 @@ final class OneRepositoryManyProjectsTest extends TestCase
                 configDigest: $base['configDigest'],
                 envDigest: 'env2',
                 pipelineVersion: $base['pipelineVersion'],
+                untrustedSource: false,
             ),
             'a different pipeline version' => ContentKey::compute(
                 organisationId: $base['organisationId'],
@@ -387,6 +397,21 @@ final class OneRepositoryManyProjectsTest extends TestCase
                 configDigest: $base['configDigest'],
                 envDigest: $base['envDigest'],
                 pipelineVersion: 2,
+                untrustedSource: false,
+            ),
+            // 🛑 §8.5.10's trust level. An untrusted build receives no
+            // component variables, so it is a different build of the same
+            // commit — and this was missing until Phase 32, which let a
+            // preview build's variable-free output be published to an
+            // ordinary version of the same commit.
+            'an untrusted source' => ContentKey::compute(
+                organisationId: $base['organisationId'],
+                componentId: $base['componentId'],
+                commitSha: $base['commitSha'],
+                configDigest: $base['configDigest'],
+                envDigest: $base['envDigest'],
+                pipelineVersion: $base['pipelineVersion'],
+                untrustedSource: true,
             ),
         ];
 
@@ -399,7 +424,7 @@ final class OneRepositoryManyProjectsTest extends TestCase
         }
 
         $this->assertCount(
-            5,
+            6,
             array_unique([$reference, ...array_values($varied)]),
             'each input must be independently significant',
         );

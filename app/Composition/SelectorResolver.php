@@ -84,6 +84,7 @@ final readonly class SelectorResolver
         return match ($kind) {
             SelectorKind::LatestSuccess => $this->newest($candidates, $kind, $value, $fallback, ResolutionOutcome::LatestSuccess),
             SelectorKind::PinnedRef, SelectorKind::TrackBranch => $this->byRef($candidates, $kind, (string) $value, $fallback),
+            SelectorKind::PinnedCommit => $this->byCommit($candidates, $kind, (string) $value, $fallback),
             SelectorKind::TrackTagPattern => $this->byPattern($candidates, $kind, (string) $value, $fallback),
             SelectorKind::TrackSemverRange => $this->byRange($candidates, $kind, (string) $value, $fallback),
             SelectorKind::LatestRelease => $this->latestRelease($candidates, $kind, $fallback),
@@ -316,6 +317,59 @@ final readonly class SelectorResolver
         }
 
         return SelectorResolution::unresolved($kind, $ref, $fallback);
+    }
+
+    /**
+     * The newest successful build of one commit (§8.20.1).
+     *
+     * 🛑 Why this selector exists at all: a ref name means something only
+     * inside one repository, and §8.20.1 re-pins a preview's affected mount
+     * at a pull request's head. Named by ref, a fork's `develop` resolves
+     * the *base* repository's `develop` — the preview builds, looks right,
+     * and shows a reviewer content the contributor never wrote. A commit id
+     * is global, so this selector either finds the contribution or finds
+     * nothing.
+     *
+     * 🛑 **Prefix matching is deliberate, and bounded by the check that
+     * opens this method.**
+     * Bitbucket Cloud sends a 12-character `source.commit.hash` on
+     * `pullrequest:*` and 40 on `repo:push` (measured 2026-12-04), so an
+     * exact-length comparison would mean previews that silently resolve to
+     * nothing on one of the five supported providers. The value is checked
+     * against `^[0-9a-f]{7,40}$` before it reaches a comparison, so it can
+     * carry no wildcard and no quote; the comparison is in PHP over an
+     * already-loaded candidate set, so there is no SQL `LIKE` to escape.
+     * Seven is git's own floor for an abbreviation.
+     *
+     * Candidates arrive newest-first, so an abbreviation shared by two
+     * commits in the set resolves to the newer — deterministic, and the
+     * same answer `git rev-parse` would give for a repository that had both.
+     *
+     * @param  list<Candidate>  $candidates
+     */
+    private function byCommit(array $candidates, SelectorKind $kind, string $sha, ?MirrorFallback $fallback): SelectorResolution
+    {
+        if (preg_match('/^[0-9a-f]{7,40}$/', $sha) !== 1) {
+            return SelectorResolution::unresolved($kind, $sha, $fallback, ResolutionOutcome::Misconfigured);
+        }
+
+        foreach ($candidates as $candidate) {
+            $commit = $candidate->build->commit_sha;
+
+            /* Case-folded because `commit_sha` is written by whatever
+             * recorded the fetch, and a provider that sends upper-case hex
+             * is not wrong, only inconvenient. */
+            if (! is_string($commit) || strcasecmp(substr($commit, 0, strlen($sha)), $sha) !== 0) {
+                continue;
+            }
+
+            return SelectorResolution::matched(
+                $kind, $sha, $fallback, $candidate->build, $candidate->label, $candidate->ref,
+                ResolutionOutcome::CommitMatched,
+            );
+        }
+
+        return SelectorResolution::unresolved($kind, $sha, $fallback);
     }
 
     /**

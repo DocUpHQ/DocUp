@@ -162,11 +162,45 @@ final readonly class WebhookIngestor
 
         $events = $profile->parser->parse($decoded, $event, $headers);
 
+        /*
+         * Pushes first because they are the hot path, and a pull-request
+         * payload yields no pushes — `PullRequestNormalisationTest` asserts
+         * that in both directions for all five providers, which is what
+         * makes the fall-through safe rather than merely plausible.
+         */
         if ($events === []) {
-            return VerifiedDelivery::refused(WebhookRejection::UnsupportedEvent, $integration, $deliveryId, $event);
+            $pullRequest = $profile->parser->parsePullRequest($decoded, $event, $headers);
+
+            if (! $pullRequest instanceof PullRequestEvent) {
+                return VerifiedDelivery::refused(WebhookRejection::UnsupportedEvent, $integration, $deliveryId, $event);
+            }
+
+            /*
+             * 🛑 The same identity cross-check, and deliberately the same
+             * method. §8.20.2's containment rests on a preview belonging to
+             * the repository whose integration authenticated it; a second
+             * check written for this path would be a second place for the
+             * bypass the first one exists to stop.
+             */
+            if (! $this->identifiesTheSameRepository($integration, $pullRequest->repositoryIdentifier)) {
+                $this->audit($integration, WebhookRejection::RepositoryMismatch, $deliveryId, $event);
+
+                return VerifiedDelivery::refused(WebhookRejection::RepositoryMismatch, $integration, $deliveryId, $event);
+            }
+
+            /*
+             * An unactionable pull-request delivery is *accepted* and acted
+             * on by nobody — a provider that omits a field has not forged
+             * anything. {@see PullRequestEvent::isActionable()} is read by
+             * the caller, not here, so the audit trail records that the
+             * delivery arrived.
+             */
+            $integration->forceFill(['last_delivery_at' => now()])->save();
+
+            return VerifiedDelivery::acceptedPullRequest($integration, $pullRequest, $deliveryId, $event);
         }
 
-        if (! $this->identifiesTheSameRepository($integration, $events[0])) {
+        if (! $this->identifiesTheSameRepository($integration, $events[0]->repositoryIdentifier)) {
             $this->audit($integration, WebhookRejection::RepositoryMismatch, $deliveryId, $event);
 
             return VerifiedDelivery::refused(WebhookRejection::RepositoryMismatch, $integration, $deliveryId, $event);
@@ -223,9 +257,9 @@ final readonly class WebhookIngestor
      * already establish, which is what §8.3.8's "degrade to normalised-URL
      * matching" means here.
      */
-    private function identifiesTheSameRepository(WebhookIntegration $integration, PushEvent $event): bool
+    private function identifiesTheSameRepository(WebhookIntegration $integration, ?string $repositoryIdentifier): bool
     {
-        if ($event->repositoryIdentifier === null) {
+        if ($repositoryIdentifier === null) {
             return true;
         }
 
@@ -255,7 +289,7 @@ final readonly class WebhookIngestor
          * allows it in `RawBodyVerifier` and nowhere else in this
          * namespace.
          */
-        $presented = $provider->canonicaliseIdentifier($event->repositoryIdentifier);
+        $presented = $provider->canonicaliseIdentifier($repositoryIdentifier);
 
         return $presented !== null && $presented === $stored;
     }

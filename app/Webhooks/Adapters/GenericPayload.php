@@ -12,6 +12,8 @@ use App\Versions\RefKind;
 use App\Webhooks\DeliveryHeaders;
 use App\Webhooks\PayloadParser;
 use App\Webhooks\ProviderProfile;
+use App\Webhooks\PullRequestAction;
+use App\Webhooks\PullRequestEvent;
 use App\Webhooks\PushEvent;
 use App\Webhooks\Untrusted;
 
@@ -98,5 +100,91 @@ final readonly class GenericPayload implements PayloadParser
             payloadTruncated: $truncated,
             refDeleted: Untrusted::bool($payload, 'deleted') || Untrusted::isNullSha($commit),
         )];
+    }
+
+    /**
+     * DocUp's own pull-request shape (§8.19.3, §8.20.5).
+     *
+     * ```json
+     * {
+     *   "event":       "pull_request",       // or the X-DocUp-Event header
+     *   "action":      "opened",             // opened|synchronised|reopened|closed
+     *   "number":      41,                   // required, > 0
+     *   "head_ref":    "feature/login",      // required for the first three
+     *   "head_sha":    "<7-40 hex>",         // required for the first three
+     *   "base_ref":    "main",               // optional
+     *   "title":       "Add the login page", // optional
+     *   "full_name":   "acme/platform",      // 🛑 required, non-empty
+     *   "from_fork":   false                 // 🛑 see below
+     * }
+     * ```
+     *
+     * 🛑 **`from_fork` defaults to `true` and only a literal JSON `false`
+     * opts out.** Not `Untrusted::bool()`, which cannot tell an absent key
+     * from a false one — and here the difference is §8.20.2's credentials.
+     * A sender that forgets the field, spells it wrongly, or sends the
+     * *string* `"false"` gets a credential-free build: visibly degraded,
+     * and fixable by reading this contract. The alternative default hands
+     * the repository's secrets to whoever can reach a signed endpoint with
+     * a typo.
+     *
+     * 🛑 **`full_name` is required**, and it was documented as optional until
+     * a review pointed out that the code disagrees with the comment: this
+     * adapter returns a null `repositoryIdentifier` by design, because a
+     * generic sender has no id this installation would recognise, so the
+     * full name is the *only* thing the caller can resolve the repository
+     * against. {@see PullRequestEvent::isActionable()} drops a delivery
+     * without one — including a `closed`, which would leave a preview
+     * standing. Documented as optional, that was a contract promising to
+     * accept a delivery the implementation discards in silence.
+     *
+     * 🛑 `synchronised` with an `s`, because this is DocUp's own contract and
+     * the specification is written in British English; `synchronize` and
+     * `synchronized` are both accepted so that a sender copying GitHub's or
+     * Gitea's vocabulary is not punished for it.
+     *
+     * @param  array<array-key, mixed>  $payload
+     */
+    public function parsePullRequest(array $payload, ?string $event, DeliveryHeaders $headers): ?PullRequestEvent
+    {
+        if ($event !== null && $event !== 'pull_request') {
+            return null;
+        }
+
+        if ($event === null && Untrusted::string($payload, 'event') !== 'pull_request') {
+            return null;
+        }
+
+        $action = match (Untrusted::string($payload, 'action')) {
+            'opened' => PullRequestAction::Opened,
+            'synchronised', 'synchronize', 'synchronized' => PullRequestAction::Synchronised,
+            'reopened' => PullRequestAction::Reopened,
+            'closed' => PullRequestAction::Closed,
+            default => null,
+        };
+
+        if ($action === null) {
+            return null;
+        }
+
+        return new PullRequestEvent(
+            deliveryId: ProviderProfile::for(Provider::Generic)->deliveryId($headers),
+
+            /*
+             * Null, as for a push: a generic sender has no repository
+             * identifier this installation would recognise, so the caller
+             * resolves the repository from the integration the signature
+             * verified against.
+             */
+            repositoryIdentifier: null,
+            repositoryFullName: Untrusted::string($payload, 'full_name') ?? '',
+            number: Untrusted::int($payload, 'number') ?? 0,
+            action: $action,
+            headRef: Untrusted::string($payload, 'head_ref') ?? '',
+            headSha: Untrusted::string($payload, 'head_sha') ?? '',
+            fromFork: ($payload['from_fork'] ?? null) !== false,
+            baseRef: Untrusted::string($payload, 'base_ref'),
+            title: Untrusted::string($payload, 'title'),
+        );
     }
 }
