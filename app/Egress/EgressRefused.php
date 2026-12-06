@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace App\Egress;
 
+use App\Support\Refusal;
+
 /**
  * A refusal by the §8.3.9 egress client.
  *
@@ -21,7 +23,7 @@ namespace App\Egress;
  * place a credential turns up by accident (§8.3.3, and
  * {@see EgressRejection::CredentialsInUrl}).
  */
-final class EgressRefused extends \RuntimeException
+final class EgressRefused extends \RuntimeException implements Refusal
 {
     /** @param  array<string, mixed>  $context  addresses and classes only; never a URL or a header */
     public function __construct(

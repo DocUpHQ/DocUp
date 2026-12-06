@@ -86,7 +86,7 @@ number.
 | `branding` | §8.14.2 the token grammar, §8.14.3 structured chrome content, §8.14.8 no tenant code below installation, §8.14.11 the asset pipeline, §8.14.13 email slots, §8.14.16 frame-ancestors | 27 |
 | `preview` | §8.20.1 containment by construction and the `no-store`/`noindex` guarantee, §8.20.2 and §8.5.10 credential and egress withholding for fork **and pull-request** builds, §8.7.7 the component ceiling surviving a clone | 32 |
 | `composition` | §8.7.7 the component ceiling re-evaluated after mount matching, §8.7.19 the primary mount's claim on offline formats, §8.15.2 derived surfaces authorised identically to the HTML, §8.12.13 the Tier B subrequest that gates the files | 13, 14, 21, 31 |
-| `api` | §8.13.6 the token scope compared on every request, §8.19.2 scoped bearer authentication with its documented limits, §8.19.4 the signed outgoing webhook | 33 |
+| `api` | §8.13.6 the token scope compared on every request, §8.19.1 the resource floor's 404 and 422 contracts, §8.19.2 scoped bearer authentication with its documented limits, §8.19.4 the signed outgoing webhook, §8.20.2 a preview version named in a domain mount's version scope | 33 |
 
 ### Phase 05 restated the `git_url` expectations
 
@@ -416,3 +416,33 @@ The three cases are separate because each needs its own gate:
 - `api-003` — actions **broader** than the scope, which have no project to compare at
   all. 🛑 `project.create` is the trap: it sits in the `project.` namespace while its
   subject is the organisation, because the project does not exist yet.
+
+Round two added three more, and the first of them is a **debt**, not a discovery.
+`api-004` is the 422 Phase 32 recorded as owed to this phase, with the risk written down:
+*"the risk is that Phase 33 builds the endpoint without the check."* It would have. The
+endpoint is the first write path where §10.5's `version_scope` can be set at all, and the
+check went into `Domains::mount()` rather than into the controller's validation rules —
+because a rule on the endpoint guards one door while the dashboard, the Read the Docs
+importer and §8.19.7's CLI stand open, which is this phase's recurring failure shape for
+the fourth time.
+
+`api-005` and `api-006` are the two **contracts** the resource floor rests on, and they are
+corpus cases rather than ordinary tests because both fail silently in the direction that
+leaks:
+
+- `api-005` — absent row, other tenant's row and malformed identifier answer the same
+  **bytes**, not merely the same status. §8.2.2 wants "forbidden" and "no such thing"
+  indistinguishable, and two 404s with different bodies are distinguishable. The API
+  routes carry no `SubstituteBindings` (see `bootstrap/app.php` for why: hoisting the
+  API's middleware into the priority list once put `throttle:api` ahead of
+  authentication and silently degraded §8.19.2's per-token limit to the anonymous
+  per-IP one), so this contract is one trait's to keep rather than the framework's.
+- `api-006` — every service refusal is 422 with its stable identifier and **never** the
+  exception message, from one renderer keyed on the `Refusal` interface. Sixty `catch`
+  blocks is sixty chances to answer 500 instead, and a 500 is what a provisioning script
+  retries — so a deterministic refusal would be retried for ever. The interface arrived
+  in this phase and the identifiers did not: twenty-odd services had published one since
+  the phase that built them, each from an unrelated `\RuntimeException` subclass with no
+  common ancestor. An architecture test now requires any throwable in `app/` with an
+  `identifier()` method to declare it, and that test immediately found one the author had
+  mis-filed as a value object — which is the argument for the rule being mechanical.

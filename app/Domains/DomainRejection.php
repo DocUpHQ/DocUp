@@ -110,6 +110,29 @@ enum DomainRejection: string
      */
     case PreviewApexNotMountable = 'domain.preview_apex_not_mountable';
 
+    /**
+     * 🛑 §8.20.2's 422, owed to Phase 33 by Phase 32's amendment.
+     *
+     * "A preview version **cannot** be attached to a custom domain — the UI
+     * refuses and the API returns 422." Phase 32 recorded that the criterion
+     * had no surface to be returned from, because §8.19.1's domain endpoints
+     * did not exist yet, and that the substance was met another way:
+     * `RoutingSnapshotLoader` omits preview versions from every host whose
+     * kind is not `preview`, so a preview is absent from the resolver by
+     * construction. That amendment also recorded the risk — "that Phase 33
+     * builds the endpoint without the check".
+     *
+     * 🛑 Containment by omission is not enough once `version_scope` exists.
+     * §10.5's scope is an **allowlist**, and a caller naming a preview slug in
+     * it is asking for exactly the attachment §8.20.2 forbids. The loader
+     * would still omit the version, so the mount would be silently inert — a
+     * configuration that was accepted, is stored, and does nothing. That is
+     * worse than a refusal: an operator who was told "created" believes
+     * `docs.customer.com` now serves the pull request, and the next person to
+     * widen the loader's filter makes it true.
+     */
+    case PreviewVersionNotMountable = 'domain.preview_version_not_mountable';
+
     public function identifier(): string
     {
         return $this->value;

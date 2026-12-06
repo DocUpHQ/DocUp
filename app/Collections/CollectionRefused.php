@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace App\Collections;
 
+use App\Support\Refusal;
+
 /**
  * A collection write that will not be performed.
  *
@@ -15,7 +17,7 @@ namespace App\Collections;
  * inspected is one somebody eventually does not inspect — and one of the
  * refusals here is §8.12.8's, which may never be skipped by omission.
  */
-final class CollectionRefused extends \RuntimeException
+final class CollectionRefused extends \RuntimeException implements Refusal
 {
     private function __construct(
         public readonly CollectionRejection $rejection,

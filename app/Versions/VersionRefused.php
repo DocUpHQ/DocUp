@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Versions;
 
 use App\Builds\FailureCatalogue;
+use App\Support\Refusal;
 
 /**
  * A version operation that will not be performed.
@@ -17,7 +18,7 @@ use App\Builds\FailureCatalogue;
  * somebody eventually does not inspect, and what goes uninspected here is
  * whether a URL readers depend on just changed.
  */
-final class VersionRefused extends \RuntimeException
+final class VersionRefused extends \RuntimeException implements Refusal
 {
     private function __construct(
         public readonly VersionRejection $rejection,

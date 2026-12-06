@@ -46,7 +46,9 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 final class Component extends Model
 {
     use BelongsToOrganisation;
-    use HasUuidKey;
+    use HasUuidKey {
+        resolveRouteBinding as resolveRouteBindingByUuid;
+    }
     use SoftDeletes;
 
     /** @var array<string, mixed> */
@@ -95,5 +97,38 @@ final class Component extends Model
     public function builds(): HasMany
     {
         return $this->hasMany(Build::class);
+    }
+
+    /**
+     * Resolve a route parameter by `key` **or** by UUID (§8.19.1).
+     *
+     * 🛑 The same arrangement {@see Project::resolveRouteBinding()} documents
+     * at length, and here for a sharper reason: §8.7.1 makes the component
+     * **key** the repository-independent identity an author writes in
+     * `.docup.yaml`, so it is the name a provisioning script already has. An
+     * API that accepted only the generated UUID would make every script read a
+     * creation response and keep a mapping, which is a mapping that goes stale.
+     *
+     * Safe for the reason the project's version is: resolution runs through
+     * §8.2.1's global scope, so neither form reaches outside the declared
+     * tenant. A key can never look like a UUID, so the namespaces cannot
+     * collide, and `HasUuidKey` returns null rather than throwing for a
+     * non-UUID — which keeps an invalid key a 404 instead of a 500 (ADR 0006).
+     *
+     * @param  mixed  $field  `mixed` for contravariance with UrlRoutable
+     */
+    public function resolveRouteBinding(mixed $value, mixed $field = null): ?Model
+    {
+        if (! is_string($value) || $value === '') {
+            return null;
+        }
+
+        $byUuid = $this->resolveRouteBindingByUuid($value, $field);
+
+        if ($byUuid !== null) {
+            return $byUuid;
+        }
+
+        return self::query()->where('key', $value)->first();
     }
 }

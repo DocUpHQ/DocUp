@@ -43,6 +43,9 @@ final class ApiCorpusTest extends TestCase
         'api-001' => [TokenScopeTest::class, 'test_a_token_scoped_to_one_project_is_refused_on_another'],
         'api-002' => [TokenScopeTest::class, 'test_a_token_scoped_to_one_project_cannot_read_another_projects_build'],
         'api-003' => [TokenScopeTest::class, 'test_a_project_scoped_token_is_refused_every_broader_action'],
+        'api-004' => [ResourceApiTest::class, 'test_a_mount_scoped_to_a_preview_version_is_refused_with_422'],
+        'api-005' => [ResourceApiTest::class, 'test_another_tenants_resource_and_a_malformed_reference_are_both_404'],
+        'api-006' => [ResourceApiTest::class, 'test_a_service_refusal_becomes_a_422_naming_its_identifier'],
     ];
 
     /**
@@ -57,6 +60,13 @@ final class ApiCorpusTest extends TestCase
     private const array SHIPPED_DEFECTS = [
         /* Round one: the token scope written at mint and read by nothing. */
         'api-001', 'api-002', 'api-003',
+
+        /*
+         * Round two: §8.20.2's 422, which Phase 32 recorded as owed to this
+         * phase with the risk stated — "the risk is that Phase 33 builds the
+         * endpoint without the check". It would have.
+         */
+        'api-004',
     ];
 
     /**

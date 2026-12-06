@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace App\Search;
 
+use App\Support\Refusal;
+
 /**
  * A refusal by §8.16's indexer or by an engine.
  *
@@ -24,7 +26,7 @@ namespace App\Search;
  * query string, ever: a reader's query is their own and a search term in an
  * exception message is a search term in the error tracker.
  */
-final class SearchRefused extends \RuntimeException
+final class SearchRefused extends \RuntimeException implements Refusal
 {
     /** @param  array<string, mixed>  $context  identifiers and counts only; never a query or a document */
     public function __construct(

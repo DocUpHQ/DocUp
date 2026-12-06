@@ -60,7 +60,9 @@ use Illuminate\Support\Carbon;
 final class Domain extends Model
 {
     use BelongsToOrganisation;
-    use HasUuidKey;
+    use HasUuidKey {
+        resolveRouteBinding as resolveRouteBindingByUuid;
+    }
 
     /** @var list<string> */
     protected $guarded = ['id', 'claimed_host'];
@@ -127,5 +129,37 @@ final class Domain extends Model
     public function isProven(): bool
     {
         return $this->verified_at !== null;
+    }
+
+    /**
+     * Resolve a route parameter by `host` **or** by UUID (§8.19.1).
+     *
+     * 🛑 The host is what an operator typed and what their DNS record says, so
+     * it is the identifier a `docup domains:verify docs.example.com` or a
+     * provisioning script already holds. The UUID form stays first because
+     * §8.10.7 stores hosts as lowercase punycode A-labels: a caller who sends
+     * `DOCS.Example.COM` or a U-label gets a 404 from this, which is correct —
+     * the stored form is canonical and §8.10.7 refuses confusables precisely so
+     * that two spellings cannot mean one host.
+     *
+     * Tenant-safe for the reason {@see Project::resolveRouteBinding()} gives:
+     * §8.2.1's global scope filters the query, so knowing a hostname somebody
+     * else owns does not resolve it.
+     *
+     * @param  mixed  $field  `mixed` for contravariance with UrlRoutable
+     */
+    public function resolveRouteBinding(mixed $value, mixed $field = null): ?Model
+    {
+        if (! is_string($value) || $value === '') {
+            return null;
+        }
+
+        $byUuid = $this->resolveRouteBindingByUuid($value, $field);
+
+        if ($byUuid !== null) {
+            return $byUuid;
+        }
+
+        return self::query()->where('host', $value)->first();
     }
 }

@@ -5,8 +5,9 @@
 
 declare(strict_types=1);
 
-use App\Http\Controllers\Api\ProjectController as ApiProjectController;
-use App\Http\Controllers\Api\ProjectVersionController as ApiProjectVersionController;
+use App\Http\Controllers\Api\Dashboard\OrganisationController as ApiOrganisationController;
+use App\Http\Controllers\Api\Dashboard\ProjectController as ApiProjectController;
+use App\Http\Controllers\Api\Dashboard\ProjectVersionController as ApiProjectVersionController;
 use App\Http\Controllers\BreakGlassController;
 use App\Http\Controllers\Health\LiveController;
 use App\Http\Controllers\Health\ReadyController;
@@ -347,6 +348,19 @@ Route::middleware(['auth', 'tenant'])
 | tenant from it (§8.21.2, §8.9.4). One API surface, two credential types — the
 | dashboard is a first-party client, not a third-party one.
 */
+/*
+| 🛑 Creating an organisation, and the one §8.19.1 resource no bearer token can
+| reach. §8.13.6 forbids a token holding an installation-scope administrative
+| capability, and `installation.organisation.create` is one — so this sits on
+| the session credential, outside the `tenant` middleware and outside the
+| `{organisation}` prefix below, because there is no tenant yet. The
+| controller's docblock carries the §1.1 amendment this forced on Phase 33's
+| exit criterion.
+*/
+Route::middleware('auth')
+    ->post('api/v3/organisations', [ApiOrganisationController::class, 'store'])
+    ->name('api.v3.organisations.store');
+
 Route::middleware(['auth', 'tenant'])
     ->prefix('api/v3/organisations/{organisation}')
     ->name('api.v3.organisations.')

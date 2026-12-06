@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace App\Source;
 
+use App\Support\Refusal;
+
 /**
  * A repository URL refused by §8.3.4.
  *
@@ -16,7 +18,7 @@ namespace App\Source;
  * rejection identifier and the host are enough to act on, and the host is
  * omitted too when the refusal happened before a host was parsed.
  */
-final class SourceRefused extends \RuntimeException
+final class SourceRefused extends \RuntimeException implements Refusal
 {
     /** @param  array<string, mixed>  $context  addresses and classes only; never a URL or a credential */
     public function __construct(

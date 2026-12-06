@@ -15,7 +15,6 @@ use App\Auth\Tenancy;
 use App\Auth\TenancyPosture;
 use App\Concerns\BelongsToOrganisation;
 use App\Concerns\HasUuidKey;
-use App\Http\Middleware\RequireTokenCapability;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasOne;
@@ -188,7 +187,7 @@ final class ApiToken extends Model
      * Capability asks "may this action be taken at all"; scope asks "on this
      * subject". Both, because a token narrowed to one project must still be
      * refused a capability its holder has lost
-     * ({@see RequireTokenCapability}), and a token holding
+     * (`RequireTokenCapability`), and a token holding
      * every capability must still be refused another project.
      *
      * @param  Scope  $level  what the capability acts on, from
@@ -234,7 +233,7 @@ final class ApiToken extends Model
      * than snapshotted into the token, because §8.2.5 lets a project leave a
      * collection and a credential that remembered the old membership would
      * outlive the decision to remove it — the same live-versus-snapshot
-     * argument {@see RequireTokenCapability} makes about
+     * argument `RequireTokenCapability` makes about
      * the holder's roles.
      */
     private function collectionHolds(Project $project): bool

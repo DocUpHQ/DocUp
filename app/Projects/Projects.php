@@ -1,0 +1,293 @@
+<?php
+
+// SPDX-FileCopyrightText: 2026 The DocUp contributors
+// SPDX-License-Identifier: Apache-2.0
+
+declare(strict_types=1);
+
+namespace App\Projects;
+
+use App\Audit\ActorType;
+use App\Audit\Audit;
+use App\Auth\AccessLevel;
+use App\Collections\CollectionAlias;
+use App\Models\DomainMount;
+use App\Models\Project;
+use App\Support\Invalidation;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Creating, renaming, re-scoping and deleting projects (§8.2).
+ *
+ * 🛑 **This class exists because nothing created a project.** Before Phase 33
+ * the only `Project` rows in the product came from factories: the dashboard had
+ * `index` and `show`, and §8.19.1's API had the publish endpoints and no
+ * resource surface. So the invariants a project write has to honour — the slug
+ * grammar, the per-organisation uniqueness, §8.12.13's epoch bump on a
+ * visibility change — lived either nowhere or in one web controller.
+ *
+ * 🛑 {@see self::setVisibility()} was **moved** here out of
+ * `ProjectVisibilityController` rather than copied, and that is the whole point
+ * of §8.19.1's parity rule. §8.2.10 calls `visibility` the operator's single
+ * kill switch and §8.12.13 makes a change to it an access-stopping event
+ * needing two epoch bumps in the same transaction. A second implementation
+ * behind the API would have been two places to remember the second bump — and
+ * the symptom of forgetting it is a project flipped to `members` that goes on
+ * serving publicly for the routing snapshot's TTL, which looks exactly like it
+ * working.
+ */
+final class Projects
+{
+    /**
+     * Create a project.
+     *
+     * @throws ProjectRefused
+     */
+    public function create(
+        string $organisationId,
+        string $slug,
+        string $name,
+        ?string $description = null,
+        AccessLevel $visibility = AccessLevel::Members,
+        ?string $actorId = null,
+    ): Project {
+        $this->assertSlugUsable($slug);
+
+        return DB::transaction(function () use ($organisationId, $slug, $name, $description, $visibility, $actorId): Project {
+            $project = new Project;
+
+            try {
+                $project->forceFill([
+                    'organisation_id' => $organisationId,
+                    'slug' => $slug,
+                    'name' => $name,
+                    'description' => $description,
+                    'visibility' => $visibility->value,
+                ])->save();
+            } catch (UniqueConstraintViolationException) {
+                /*
+                 * 🛑 From the index, not from a prior SELECT. Two provisioning
+                 * scripts creating `docs` in one organisation at the same
+                 * moment both pass a look-before-you-leap check, and the loser
+                 * then gets a 500 for a condition the database stated cleanly.
+                 */
+                throw ProjectRefused::of(ProjectRejection::SlugTaken, $slug);
+            }
+
+            Audit::record(
+                action: 'project.created',
+                actorType: $actorId === null ? ActorType::System : ActorType::User,
+                organisationId: $organisationId,
+                actorId: $actorId,
+                subjectType: 'project',
+                subjectId: $project->id,
+                /*
+                 * 🛑 The visibility is recorded because it is the §8.2.10
+                 * decision, and a project created `public` is a different event
+                 * from one created `members` however identical the rest looks.
+                 */
+                payload: ['slug' => $slug, 'visibility' => $visibility->value],
+            );
+
+            return $project;
+        });
+    }
+
+    /**
+     * Change a project's descriptive fields.
+     *
+     * 🛑 Deliberately cannot change `visibility` or `slug`. Visibility is
+     * §8.2.10's kill switch and goes through {@see self::setVisibility()},
+     * which bumps two epochs; the slug is in URLs that §8.11 promises to keep
+     * resolving, so renaming one is a redirect decision rather than an edit
+     * (§8.21.2 holds the Read-the-Docs compatibility case for it).
+     *
+     * @param  array{name?: string, description?: string|null}  $changes
+     */
+    public function update(Project $project, array $changes, ?string $actorId = null): Project
+    {
+        $applied = [];
+
+        foreach (['name', 'description'] as $field) {
+            if (! array_key_exists($field, $changes)) {
+                continue;
+            }
+
+            if ($project->getAttribute($field) === $changes[$field]) {
+                continue;
+            }
+
+            $project->setAttribute($field, $changes[$field]);
+            $applied[] = $field;
+        }
+
+        if ($applied === []) {
+            return $project;
+        }
+
+        return DB::transaction(function () use ($project, $applied, $actorId): Project {
+            $project->save();
+
+            Audit::record(
+                action: 'project.updated',
+                actorType: $actorId === null ? ActorType::System : ActorType::User,
+                organisationId: $project->organisation_id,
+                actorId: $actorId,
+                subjectType: 'project',
+                subjectId: $project->id,
+                /*
+                 * The field NAMES, not the values. §8.22.7 classifies a
+                 * project description as operator-authored free text and an
+                 * audit payload can never be edited (§8.22.5) — so recording
+                 * which fields moved answers an incident review's question
+                 * without making the audit log a copy of the content.
+                 */
+                payload: ['fields' => $applied],
+            );
+
+            return $project;
+        });
+    }
+
+    /**
+     * §8.2.10's kill switch (§8.12.13, §8.13.5).
+     *
+     * 🛑 Both epochs, inside the same transaction (§10.8, Phase 21).
+     *
+     * §10.8 lists "visibility change" among the four things that bump
+     * `authz_epoch`, and §8.12.13 calls a change to this column "an
+     * access-stopping event requiring an epoch bump". And `routing_epoch` too,
+     * which is the half that is easy to miss: `projects.visibility` is carried
+     * in the **routing snapshot**, cached on the routing epoch (§8.9.10).
+     * Bumping only the authorisation epoch would re-key the policy cache and
+     * leave `EffectiveAccess` deciding against the visibility the snapshot
+     * still held — a project flipped to `members` that went on serving publicly
+     * for the snapshot's TTL, which is precisely the stale-read-in-the-unsafe-
+     * direction §8.12.14 refuses.
+     *
+     * Returns the project unchanged, and writes nothing, when the level is
+     * already the one asked for: an epoch bump invalidates every cached
+     * decision for the project, so a no-op write would be a cache flush any
+     * caller could trigger in a loop.
+     */
+    public function setVisibility(Project $project, AccessLevel $level, ?string $actorId = null): Project
+    {
+        $was = $project->visibility;
+
+        if ($was === $level) {
+            return $project;
+        }
+
+        return DB::transaction(function () use ($project, $was, $level, $actorId): Project {
+            $project->visibility = $level;
+            $project->save();
+
+            // §8.22.4: the mutation and its audit row in one transaction.
+            Audit::record(
+                action: 'project.visibility.changed',
+                actorType: $actorId === null ? ActorType::System : ActorType::User,
+                organisationId: $project->organisation_id,
+                actorId: $actorId,
+                subjectType: 'project',
+                subjectId: $project->id,
+                payload: ['from' => $was->value, 'to' => $level->value],
+            );
+
+            Invalidation::bumpAuthz(
+                projectId: (string) $project->id,
+                cause: 'visibility',
+                organisationId: (string) $project->organisation_id,
+                actorId: $actorId,
+            );
+
+            Invalidation::bumpRouting(
+                projectId: (string) $project->id,
+                cause: 'visibility',
+                organisationId: (string) $project->organisation_id,
+                actorId: $actorId,
+            );
+
+            return $project;
+        });
+    }
+
+    /**
+     * Soft-delete a project (§8.2, §8.22.8).
+     *
+     * 🛑 Refused while a domain mount still points at it. §8.9.3's resolver
+     * reads the mount and then the project; a project deleted out from under a
+     * live mount leaves the resolver holding a mount with nothing behind it,
+     * which is a 500 on a reader's URL rather than the 404 the operator
+     * intended. Unmounting first is one call and makes the intent explicit.
+     *
+     * @throws ProjectRefused
+     */
+    public function delete(Project $project, ?string $actorId = null): void
+    {
+        $mounts = DomainMount::query()->where('project_id', $project->id)->count();
+
+        if ($mounts > 0) {
+            throw ProjectRefused::of(ProjectRejection::StillMounted, $project->slug);
+        }
+
+        DB::transaction(function () use ($project, $actorId): void {
+            $project->delete();
+
+            Audit::record(
+                action: 'project.deleted',
+                actorType: $actorId === null ? ActorType::System : ActorType::User,
+                organisationId: $project->organisation_id,
+                actorId: $actorId,
+                subjectType: 'project',
+                subjectId: $project->id,
+                payload: ['slug' => $project->slug],
+            );
+
+            /*
+             * 🛑 Both epochs again, for the reason setVisibility() bumps them:
+             * a deleted project must stop being served on the next request, and
+             * it is carried in both the routing snapshot and every cached
+             * access decision. A soft delete that only hid the row from the
+             * dashboard would leave readers served from cache.
+             */
+            Invalidation::bumpAuthz(
+                projectId: (string) $project->id,
+                cause: 'project_deleted',
+                organisationId: (string) $project->organisation_id,
+                actorId: $actorId,
+            );
+
+            Invalidation::bumpRouting(
+                projectId: (string) $project->id,
+                cause: 'project_deleted',
+                organisationId: (string) $project->organisation_id,
+                actorId: $actorId,
+            );
+        });
+    }
+
+    /**
+     * 🛑 The slug grammar, borrowed rather than restated.
+     *
+     * {@see CollectionAlias::assertUsable()} says in its own docblock that it
+     * is pure "which is what lets the dashboard, the API and the Read the Docs
+     * importer all ask the same question before they have a row" — a project
+     * slug stands in the same path position as a collection alias (§8.2.6's
+     * `projects/<alias>/` and §7.3's project prefix), so a second pattern here
+     * would be a second answer to one question.
+     *
+     * The `projects` convention is passed because it is the stricter reading:
+     * it additionally reserves the literal `projects` segment, and a project
+     * whose slug is `projects` would collide with §8.2.6's convention the day
+     * somebody puts it in a collection.
+     *
+     * @throws ProjectRefused
+     */
+    private function assertSlugUsable(string $slug): void
+    {
+        if (! CollectionAlias::isUsable($slug, 'projects')) {
+            throw ProjectRefused::of(ProjectRejection::SlugUnusable, $slug);
+        }
+    }
+}

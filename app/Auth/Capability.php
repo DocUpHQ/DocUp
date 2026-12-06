@@ -62,6 +62,31 @@ enum Capability: string
     case OrganisationRoleAssign = 'organisation.role.assign';
     case OrganisationTeamManage = 'organisation.team.manage';
 
+    /**
+     * The three shared objects §8.19.1 makes reachable through the API, and the
+     * reason they are organisation capabilities rather than project ones.
+     *
+     * 🛑 A repository, a component and a domain all outlive and span projects.
+     * §8.7.1 makes component identity repository-independent precisely so one
+     * component can be mounted in many projects, and §8.10.3 lets one domain
+     * carry mounts for several — so there is no project whose capability could
+     * own any of them. Folding them into {@see self::OrganisationUpdate} was
+     * the alternative and it would make the §12.2 matrix lie: "change
+     * organisation settings" is not "connect a git remote", and an operator
+     * reading the matrix would have no way to grant one without the other.
+     *
+     * 🛑 They arrive in Phase 33 and not earlier for the reason Phase 02 gave
+     * for not inventing {@see self::ProjectVersionPublish}: §4.3 forbids a
+     * capability before the thing it governs is reachable. Until this phase
+     * nothing outside a test could connect a repository, register a component
+     * or add a domain — the services existed and had no caller.
+     */
+    case OrganisationRepositoryManage = 'organisation.repository.manage';
+
+    case OrganisationComponentManage = 'organisation.component.manage';
+
+    case OrganisationDomainManage = 'organisation.domain.manage';
+
     // --------------------------------------------------------------------- project
     case ProjectView = 'project.view';
     case ProjectCreate = 'project.create';
@@ -159,6 +184,9 @@ enum Capability: string
             self::OrganisationMemberRemove => 'Remove members from an organisation.',
             self::OrganisationRoleAssign => 'Assign organisation-scoped roles.',
             self::OrganisationTeamManage => 'Create teams and manage their membership.',
+            self::OrganisationRepositoryManage => 'Connect and disconnect source repositories (§8.3).',
+            self::OrganisationComponentManage => 'Register components, attach their sources and set the §8.7.7 access ceiling.',
+            self::OrganisationDomainManage => 'Add, prove, mount and release custom domains (§8.10).',
             self::ProjectView => 'View a project in the dashboard.',
             self::ProjectCreate => 'Create projects within an organisation.',
             self::ProjectUpdate => 'Change project settings other than visibility.',
@@ -236,7 +264,10 @@ enum Capability: string
             self::OrganisationMemberInvite,
             self::OrganisationMemberRemove,
             self::OrganisationRoleAssign,
-            self::OrganisationTeamManage => Scope::Organisation,
+            self::OrganisationTeamManage,
+            self::OrganisationRepositoryManage,
+            self::OrganisationComponentManage,
+            self::OrganisationDomainManage => Scope::Organisation,
 
             self::ProjectCreate => Scope::Organisation,
 

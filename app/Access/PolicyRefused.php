@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace App\Access;
 
+use App\Support\Refusal;
+
 /**
  * A reader policy, rule or requirement that will not be saved.
  *
@@ -16,7 +18,7 @@ namespace App\Access;
  * unchecked here is §8.12.7's satisfiability invariant, whose failure mode is
  * an IP allowlist standing in for authentication.
  */
-final class PolicyRefused extends \RuntimeException
+final class PolicyRefused extends \RuntimeException implements Refusal
 {
     public function __construct(
         public readonly RequirementRejection $rejection,

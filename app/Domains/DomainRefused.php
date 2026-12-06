@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace App\Domains;
 
+use App\Support\Refusal;
+
 /**
  * A domain write that will not be performed.
  *
@@ -16,7 +18,7 @@ namespace App\Domains;
  * unchecked here is §8.10.4's "proof of domain control MUST precede … any
  * byte served for a custom hostname".
  */
-final class DomainRefused extends \RuntimeException
+final class DomainRefused extends \RuntimeException implements Refusal
 {
     private function __construct(
         public readonly DomainRejection $rejection,

@@ -177,7 +177,7 @@ final class CustomDomainTest extends TestCase
 
         // 🛑 "watch validation fail without the record"
         try {
-            $this->domains->verify($first, $this->verifierSeeing([]));
+            $this->domains->prove($first, $this->verifierSeeing([]));
             $this->fail('verification passed with no record published');
         } catch (DomainRefused $refused) {
             $this->assertSame(DomainRejection::ProofMissing, $refused->rejection);
@@ -186,8 +186,8 @@ final class CustomDomainTest extends TestCase
         $this->assertSame('pending', $this->refreshed($first)->state);
 
         // 🛑 "and pass with it" — publishing exactly what was printed.
-        $this->domains->verify($first, $this->verifierSeeingInstructions($first));
-        $this->domains->verify($second, $this->verifierSeeingInstructions($second, useTxt: true));
+        $this->domains->prove($first, $this->verifierSeeingInstructions($first));
+        $this->domains->prove($second, $this->verifierSeeingInstructions($second, useTxt: true));
 
         $this->assertSame('active', $this->refreshed($first)->state);
         $this->assertSame('cname', $this->refreshed($first)->verification_method);
@@ -343,14 +343,14 @@ final class CustomDomainTest extends TestCase
 
         // 🛑 The owner adds and proves the same hostname, unobstructed.
         $owned = $this->domains->add($this->organisation->id, 'docs.acme.example');
-        $this->domains->verify($owned, $this->verifierSeeingInstructions($owned));
+        $this->domains->prove($owned, $this->verifierSeeingInstructions($owned));
 
         $this->assertSame('active', $this->refreshed($owned)->state);
 
         // And now the squatter's own proof cannot land, because the index
         // holds exactly one proven claim.
         try {
-            $this->domains->verify($pending->refresh(), $this->verifierSeeingInstructions($pending));
+            $this->domains->prove($pending->refresh(), $this->verifierSeeingInstructions($pending));
             $this->fail('two organisations proved one hostname');
         } catch (DomainRefused $refused) {
             $this->assertSame(DomainRejection::HostClaimed, $refused->rejection);
@@ -365,7 +365,7 @@ final class CustomDomainTest extends TestCase
     {
         $claim = $this->domains->claimParent($this->organisation->id, 'acme.example');
 
-        $this->domains->verifyParent($claim, $this->verifierSeeing([
+        $this->domains->proveParent($claim, $this->verifierSeeing([
             '_docup-challenge.acme.example' => [$claim->token],
         ]));
 
@@ -384,7 +384,7 @@ final class CustomDomainTest extends TestCase
          * exists at all.
          */
         $bound = $this->domains->add($this->organisation->id, 'docs.acme.example');
-        $this->domains->verify($bound, $this->verifierSeeing([]));
+        $this->domains->prove($bound, $this->verifierSeeing([]));
 
         $this->assertSame('active', $this->refreshed($bound)->state);
         $this->assertSame('parent_claim', $this->refreshed($bound)->verification_method);
@@ -543,7 +543,7 @@ final class CustomDomainTest extends TestCase
         ]), $this->docsApex());
 
         try {
-            $this->domains->verify($domain, $verifier);
+            $this->domains->prove($domain, $verifier);
             $this->fail('a disagreement verified a hostname');
         } catch (DomainRefused $refused) {
             $this->assertSame(DomainRejection::ResolversDisagreed, $refused->rejection);
@@ -613,7 +613,7 @@ final class CustomDomainTest extends TestCase
     {
         $domain = $this->domains->add($this->organisation->id, $host);
 
-        return $this->domains->verify($domain, $this->verifierSeeingInstructions($domain));
+        return $this->domains->prove($domain, $this->verifierSeeingInstructions($domain));
     }
 
     /**

@@ -3173,4 +3173,68 @@ final class ArchitectureTest extends TestCase
                 .'distinct pages merge into one rollup row. Keep these equal.',
         );
     }
+
+    /**
+     * 🛑 SPEC 8.19.1: every refusal a service can throw is mappable by the API.
+     *
+     * The API answers a service refusal with its own stable identifier, and it
+     * does that by catching one interface. The alternative is a list of `catch`
+     * branches, one per unrelated `\RuntimeException` subclass — and a list is
+     * a thing a later phase forgets to extend, so the first endpoint to call a
+     * service built after the list was written would answer 500 for a refusal
+     * the service had stated perfectly well.
+     *
+     * So the implication is asserted mechanically rather than curated: a
+     * throwable in `app/` that already publishes a stable identifier MUST
+     * declare `Refusal`. Nothing has to remember to add it to a registry,
+     * because there is no registry.
+     *
+     * Grepped rather than reflected, for the reason this whole file is: a test
+     * that depends on the classes loading stops protecting the thing it was
+     * written for exactly when something fails to load.
+     */
+    public function test_every_refusal_that_publishes_an_identifier_declares_the_refusal_interface(): void
+    {
+        $undeclared = [];
+
+        foreach ($this->sourceFiles() as $file) {
+            if (! str_contains($file, DIRECTORY_SEPARATOR.'app'.DIRECTORY_SEPARATOR)) {
+                continue;
+            }
+
+            $code = $this->code($file);
+
+            if (! str_contains($code, 'public function identifier(): string')) {
+                continue;
+            }
+
+            /*
+             * 🛑 Throwables only, and the filter is narrower than it looks.
+             * `SkipDecision` publishes an identifier and is a `readonly` value
+             * object describing an outcome the pipeline records, so it is
+             * correctly out of scope. `BuildFailure` publishes one and **is**
+             * thrown — this test said otherwise in its first draft and was
+             * wrong, which is the argument for the rule being mechanical: a
+             * curated exemption list would have carried that mistake.
+             */
+            if (preg_match('/\bextends\s+\\\\?[A-Za-z_][A-Za-z0-9_]*(Exception|Error)\b/', $code) !== 1) {
+                continue;
+            }
+
+            if (! str_contains($code, 'implements Refusal')) {
+                $undeclared[] = str_replace(base_path().DIRECTORY_SEPARATOR, '', $file);
+            }
+        }
+
+        sort($undeclared);
+
+        $this->assertSame(
+            [],
+            $undeclared,
+            "SPEC 8.19.1: these throwables publish a stable identifier but do not declare \n"
+                ."App\\Support\\Refusal, so ApiController cannot map them and the endpoint that first \n"
+                ."calls them answers 500 for a refusal the service stated:\n  "
+                .implode("\n  ", $undeclared),
+        );
+    }
 }

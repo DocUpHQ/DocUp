@@ -14,9 +14,11 @@ use App\Http\Middleware\RequireTokenCapability;
 use App\Http\Middleware\ResolveOrganisation;
 use App\Http\Middleware\SetLocale;
 use App\Http\Middleware\TrustEdgeProxies;
+use App\Support\Refusal;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Support\Facades\Route;
@@ -203,4 +205,51 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
         );
+
+        /*
+         * 🛑 §8.19.1's refusals, rendered in ONE place.
+         *
+         * Every service in this repository that declines a write throws a
+         * {@see Refusal} carrying a stable, namespaced identifier — the same
+         * identifier §9.4's abuse corpus states its expectations as. The API
+         * turns that into `{"error": "<identifier>"}` with a 422, and it does
+         * it here rather than in each controller because the alternative is a
+         * `catch` in sixty methods: the one that gets forgotten answers 500 for
+         * a refusal the service stated perfectly well, and a 500 is the answer
+         * a caller retries.
+         *
+         * 🛑 **The identifier only.** The exception *message* may carry detail
+         * a service assembled for an operator reading a log — a path, a
+         * resolver answer, a hostname somebody else owns — and this response
+         * goes to whoever holds the token. So the body carries the contract and
+         * nothing else; a refusal with something safe to say to a caller says
+         * it through `userMessage()`, which is a deliberate act.
+         *
+         * 422 is the default because a refusal is a well-formed request the
+         * rules decline — §8.20.2's own example of the shape. A controller
+         * needing a different status catches locally, which is visible at the
+         * call site rather than hidden in a mapping table here.
+         *
+         * 🛑 Scoped to `api/v3` deliberately. A `Refusal` escaping a dashboard
+         * page must render as a page, not as JSON: the two credential families
+         * have two audiences, and this is the API's contract, not the
+         * application's error handling.
+         */
+        $exceptions->render(function (Refusal $refused, Request $request): ?JsonResponse {
+            if (! $request->is('api/v3/*')) {
+                return null;
+            }
+
+            $body = ['error' => $refused->identifier()];
+
+            if (method_exists($refused, 'userMessage')) {
+                $message = $refused->userMessage();
+
+                if (is_string($message) && $message !== '') {
+                    $body['message'] = $message;
+                }
+            }
+
+            return new JsonResponse($body, 422);
+        });
     })->create();

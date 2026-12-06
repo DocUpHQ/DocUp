@@ -41,6 +41,21 @@ enum VersionRejection: string
      */
     case DuplicateLanguageInGroup = 'duplicate_language_in_group';
 
+    /**
+     * 🛑 §8.20.1: a `preview` version is created by the pull-request machinery
+     * and by nothing else.
+     *
+     * The column has carried `preview` since Phase 32, and §8.19.1's version
+     * endpoint is the first thing that could ask for one by name. A
+     * hand-created preview version would be an *ephemeral* row nothing is going
+     * to tear down — `PreviewVersions` expires previews when the pull request
+     * closes (§8.20.4) and it works from `version_previews`, which this path
+     * would not write. So the row would live for ever, be omitted from every
+     * non-preview host by `RoutingSnapshotLoader`, and serve nowhere: a version
+     * that exists, cannot be reached, and cannot be cleaned up.
+     */
+    case KindNotCreatable = 'kind_not_creatable';
+
     /** `version.<reason>`, as §8.5.15 spells an identifier. */
     public function identifier(): string
     {

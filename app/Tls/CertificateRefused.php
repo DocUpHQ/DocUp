@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace App\Tls;
 
+use App\Support\Refusal;
+
 /**
  * A certificate operation that will not be performed.
  *
@@ -15,7 +17,7 @@ namespace App\Tls;
  * eventually does not inspect — and what goes unchecked here is a hostname
  * serving a certificate that is not its own.
  */
-final class CertificateRefused extends \RuntimeException
+final class CertificateRefused extends \RuntimeException implements Refusal
 {
     public function __construct(
         public readonly CertificateRejection $rejection,
