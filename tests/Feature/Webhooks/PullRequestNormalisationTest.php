@@ -182,11 +182,12 @@ final class PullRequestNormalisationTest extends TestCase
     {
         $event = $this->parse(Provider::GitLab, 'Merge Request Hook', $this->gitlab());
 
-        self::assertSame(41, $event?->number, 'the per-project iid, not the global id');
-        self::assertSame('acme/platform', $event?->repositoryFullName);
-        self::assertSame('99', $event?->repositoryIdentifier, 'the target project');
-        self::assertSame('feature/login', $event?->headRef);
-        self::assertSame(self::SHA.'a', $event?->headSha);
+        self::assertInstanceOf(PullRequestEvent::class, $event);
+        self::assertSame(41, $event->number, 'the per-project iid, not the global id');
+        self::assertSame('acme/platform', $event->repositoryFullName);
+        self::assertSame('99', $event->repositoryIdentifier, 'the target project');
+        self::assertSame('feature/login', $event->headRef);
+        self::assertSame(self::SHA.'a', $event->headSha);
     }
 
     public function test_gitlab_merge_and_close_both_close(): void
@@ -231,7 +232,8 @@ final class PullRequestNormalisationTest extends TestCase
     {
         $event = $this->parse(Provider::Gitea, 'pull_request', $this->gitea(['action' => 'synchronized']));
 
-        self::assertSame(PullRequestAction::Synchronised, $event?->action);
+        self::assertInstanceOf(PullRequestEvent::class, $event);
+        self::assertSame(PullRequestAction::Synchronised, $event->action);
         self::assertSame(41, $event->number);
         self::assertSame('feature/login', $event->headRef);
         self::assertFalse($event->fromFork);
@@ -337,20 +339,22 @@ final class PullRequestNormalisationTest extends TestCase
 
         $event = $this->parse(Provider::BitbucketServer, 'pr:opened', $payload);
 
-        self::assertSame('84', $event?->repositoryIdentifier, 'toRef, not fromRef');
-        self::assertSame('PROJ/platform', $event?->repositoryFullName);
-        self::assertTrue($event?->fromFork);
+        self::assertInstanceOf(PullRequestEvent::class, $event);
+        self::assertSame('84', $event->repositoryIdentifier, 'toRef, not fromRef');
+        self::assertSame('PROJ/platform', $event->repositoryFullName);
+        self::assertTrue($event->fromFork);
     }
 
     public function test_bitbucket_server_normalises_the_whole_shape(): void
     {
         $event = $this->parse(Provider::BitbucketServer, 'pr:opened', $this->bitbucketServer());
 
-        self::assertSame(41, $event?->number);
-        self::assertSame('feature/login', $event?->headRef, 'displayId, not the full refs/heads path');
-        self::assertSame(self::SHA.'b', $event?->headSha);
-        self::assertSame('main', $event?->baseRef);
-        self::assertFalse($event?->fromFork);
+        self::assertInstanceOf(PullRequestEvent::class, $event);
+        self::assertSame(41, $event->number);
+        self::assertSame('feature/login', $event->headRef, 'displayId, not the full refs/heads path');
+        self::assertSame(self::SHA.'b', $event->headSha);
+        self::assertSame('main', $event->baseRef);
+        self::assertFalse($event->fromFork);
     }
 
     public function test_bitbucket_server_falls_back_to_the_body_event_key(): void

@@ -177,6 +177,34 @@ return new class extends Migration
             /* The purge sweep's access path: open previews are skipped. */
             $table->index(['state', 'artifacts_purge_after'], 'version_previews_purge_index');
 
+            /*
+             * 🛑 The constraints the comments above promise, which were
+             * **absent** — `uuidForeign()` declares a `BINARY(16)` column and
+             * an index, and nothing else. Every cascade documented in this
+             * migration was therefore a comment describing behaviour the
+             * schema did not have.
+             *
+             * What that cost: `docup:purge`'s hard delete of a project
+             * removes its versions and would have left `version_previews`
+             * rows behind holding a provider's repository name, branch name
+             * and pull-request number — pseudonymous data surviving an
+             * erasure that §8.22 says removes it, with no owning project to
+             * find it by. A soft delete is unaffected either way.
+             *
+             * `base_version_id` cascades too: a preview whose base has been
+             * deleted has nothing to clone from and no meaning. `integration_id`
+             * and `component_mount_id` are nullable and nulled instead, because
+             * a preview outliving the integration that delivered it is a
+             * preview that can still be torn down — and losing the row would
+             * be §8.20.4 failing open, which is the direction that leaves a
+             * closed pull request's documentation up.
+             */
+            $table->foreign('organisation_id')->references('id')->on('organisations')->cascadeOnDelete();
+            $table->foreign('project_id')->references('id')->on('projects')->cascadeOnDelete();
+            $table->foreign('project_version_id')->references('id')->on('project_versions')->cascadeOnDelete();
+            $table->foreign('base_version_id')->references('id')->on('project_versions')->cascadeOnDelete();
+            $table->foreign('integration_id')->references('id')->on('webhook_integrations')->nullOnDelete();
+            $table->foreign('component_mount_id')->references('id')->on('component_mounts')->nullOnDelete();
         });
 
         DataClassification::annotate('version_previews', [

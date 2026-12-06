@@ -63,8 +63,16 @@ final class VersionPreview extends Model
      * may ever be set from request input, and the cheapest way to guarantee
      * that is for this model to have no fillable attributes at all: every
      * write goes through {@see PreviewVersions}, which is the sole call site.
+     *
+     * 🛑 `['*']`, not `['id', 'id_text']`. Laravel treats a non-empty
+     * `$guarded` as a deny-list and everything absent from it as fillable,
+     * so naming two columns made the other nineteen — `from_fork` included —
+     * mass-assignable, while the paragraph above claimed the opposite. The
+     * sole-call-site rule is a convention; this is the enforcement.
+     * `forceFill()` is unaffected, which is what {@see PreviewVersions}
+     * uses throughout.
      */
-    protected $guarded = ['id', 'id_text'];
+    protected $guarded = ['*'];
 
     protected function casts(): array
     {

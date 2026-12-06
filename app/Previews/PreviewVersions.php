@@ -10,12 +10,16 @@ namespace App\Previews;
 use App\Audit\ActorType;
 use App\Audit\Audit;
 use App\Builds\RepositoryFanout;
+use App\Composition\SelectorKind;
+use App\Composition\SelectorResolver;
+use App\Models\Build;
 use App\Models\ComponentMount;
 use App\Models\ComponentSource;
 use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Models\VersionPreview;
 use App\Support\Uuid;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -58,6 +62,40 @@ final readonly class PreviewVersions
             throw PreviewRefused::noBaseVersion($project, $request);
         }
 
+        /*
+         * 🛑 The unique index is the arbiter, and the lookup below is only
+         * the fast path.
+         *
+         * `version_previews_pr_unique` makes two previews for one pull
+         * request impossible, but it does not make the *second delivery*
+         * succeed: two deliveries for a freshly-opened pull request — an
+         * `opened` and the `synchronize` that follows it within the same
+         * second — can both read "no preview" before either commits, and
+         * both call `create()`. One wins; the other's insert is rejected and
+         * its delivery fails, having done nothing, when what it meant to do
+         * was re-point the preview the winner had just created.
+         *
+         * So the rejection is caught once and the whole operation repeated
+         * in a fresh transaction, where the lookup now sees the committed
+         * row and takes the `rePoint()` path. Once, not in a loop: a second
+         * rejection is not contention any more, it is a constraint this code
+         * has misunderstood, and retrying would hide that.
+         */
+        try {
+            return $this->attempt($project, $request, $base);
+        } catch (UniqueConstraintViolationException) {
+            return $this->attempt($project, $request, $base);
+        }
+    }
+
+    /**
+     * One attempt at {@see self::openOrUpdate()}, in its own transaction.
+     *
+     * @throws PreviewRefused when the preview's version has been purged
+     * @throws UniqueConstraintViolationException when another delivery created the preview first
+     */
+    private function attempt(Project $project, PreviewRequest $request, ProjectVersion $base): PreviewOutcome
+    {
         return DB::transaction(function () use ($project, $request, $base): PreviewOutcome {
             $existing = VersionPreview::query()
                 ->where('project_id', $project->id)
@@ -108,7 +146,22 @@ final readonly class PreviewVersions
                 ])->save();
             }
 
-            $preview->forceFill([
+            /*
+             * 🛑 The **first** closure sets the deadline, and a repeat
+             * delivery must not move it.
+             *
+             * Providers redeliver, and a `closed` followed by a `merged`
+             * for the same pull request is ordinary rather than exceptional.
+             * Recomputing `artifacts_purge_after` from "now" on each one
+             * makes §8.20.4's seven days a rolling window that every
+             * redelivery extends, so the one number an operator can audit
+             * — when these bytes go — would depend on how chatty the
+             * provider was. `rePoint()` clears both fields, so a genuine
+             * reopen still starts the clock again from its next closure.
+             */
+            $alreadyClosed = $preview->state === 'closed' && $preview->closed_at !== null;
+
+            $preview->forceFill($alreadyClosed ? ['state' => 'closed'] : [
                 'state' => 'closed',
                 'closed_at' => $closedAt,
                 'artifacts_purge_after' => $closedAt->copy()->addDays(self::ARTIFACT_DAYS),
@@ -147,7 +200,7 @@ final readonly class PreviewVersions
             'id' => Uuid::v7(),
             'organisation_id' => $project->organisation_id,
             'project_id' => $project->id,
-            'slug' => $request->versionSlug(),
+            'slug' => $this->freeSlug($project, $request),
             'ref_name' => $request->headRef,
             'ref_kind' => 'branch',
             'ref_commit_sha' => $request->headSha,
@@ -195,11 +248,26 @@ final readonly class PreviewVersions
             'visibility' => $base->visibility->value,
 
             /*
-             * Manual, so nothing auto-publishes a preview on top of a
-             * reader-facing pointer. The preview's own publication is the
-             * build's, on its own version.
+             * 🛑 `auto`, and `manual` was wrong here in a way that would
+             * have looked like a caching bug.
+             *
+             * `publish_mode` governs **this** version's publication, not
+             * the base's, and `DriftGate::permitsAutomaticPublication()`
+             * reads it directly. The first publication is exempt from the
+             * drift gate (nothing to drift from), so a `manual` preview
+             * would publish its first commit and then gate every push
+             * after it as drift awaiting approval — leaving the preview
+             * frozen at the pull request's first commit while the comment
+             * and the status check both reported the newest one. There is
+             * nobody to grant that approval: §8.20 describes no preview
+             * approval surface, and a preview that needed one would defeat
+             * its own purpose.
+             *
+             * Separation from the base is already structural — the preview
+             * is its own version with its own pointer — so nothing here is
+             * published "on top of" a reader-facing version.
              */
-            'publish_mode' => 'manual',
+            'publish_mode' => 'auto',
         ])->save();
 
         $mounts = $this->cloneMounts($base, $version, $request);
@@ -278,7 +346,7 @@ final readonly class PreviewVersions
 
             /* Visibility is re-inherited: the base's may have changed. */
             'visibility' => $base->visibility->value,
-        ])->save();
+        ] + $this->publicationGuard($version, $base))->save();
 
         $mounts = $this->cloneMounts($base, $version, $request);
 
@@ -348,6 +416,7 @@ final readonly class PreviewVersions
 
         foreach ($sources as $source) {
             $isAffected = $this->mountIsAffected($source, $affectedComponentIds);
+            $carried = $isAffected ? $this->verbatim($source) : $this->carryForward($source, $base);
 
             $clone = new ComponentMount;
             $clone->forceFill([
@@ -384,9 +453,9 @@ final readonly class PreviewVersions
                  * mount" — a preview that re-resolved its siblings would
                  * show a reviewer changes nobody in the pull request made.
                  */
-                'selector_kind' => $isAffected ? 'pinned_ref' : $source->selector_kind,
-                'selector_value' => $isAffected ? $request->headRef : $source->selector_value,
-                'mirror_fallback' => $isAffected ? null : $source->mirror_fallback,
+                'selector_kind' => $isAffected ? 'pinned_ref' : $carried['selector_kind'],
+                'selector_value' => $isAffected ? $request->headRef : $carried['selector_value'],
+                'mirror_fallback' => $isAffected ? null : $carried['mirror_fallback'],
 
                 'is_required' => $source->is_required,
                 'is_primary' => $source->is_primary,
@@ -477,8 +546,173 @@ final readonly class PreviewVersions
         return array_values(array_unique($ids));
     }
 
+    /**
+     * The preview's slug, discriminated only if it has to be.
+     *
+     * The preferred `pr-41` unless this project already has a version using
+     * it — see {@see PreviewRequest::qualifiedVersionSlug()} for why that
+     * happens and what it costs. The slug is written once and read from the
+     * version thereafter, so a re-delivery never recomputes it: this
+     * decision is made at creation and then fixed.
+     *
+     * 🛑 `withTrashed()`, because §8.2.8 says a slug is never reused. A
+     * soft-deleted `pr-41` still occupies the unique index, so checking only
+     * live rows would choose a slug the insert then rejects.
+     */
+    private function freeSlug(Project $project, PreviewRequest $request): string
+    {
+        $preferred = $request->versionSlug();
+
+        $taken = ProjectVersion::withTrashed()
+            ->where('project_id', $project->id)
+            ->where('language', 'en')
+            ->where('slug', $preferred)
+            ->exists();
+
+        return $taken ? $request->qualifiedVersionSlug() : $preferred;
+    }
+
+    /**
+     * An unaffected mount's selector, carried forward with its **meaning**
+     * rather than only its fields.
+     *
+     * 🛑 `mirror_label` is the one selector whose answer depends on the
+     * version it is mounted in, and copying it verbatim therefore changes
+     * what it means. §8.7.5's mirror resolves "the component build whose
+     * label mirrors the project version's own slug", read from
+     * `$version->slug` — which for a preview is `pr-41`. So a mount that
+     * resolved `v2.0` under a base named `v2.3` through
+     * `newest_semver_lte` finds no ceiling at all under `pr-41`: `pr-41`
+     * is not a semantic version, the fallback has nothing to compare, and
+     * the mount either goes unresolved or silently takes `newest`. Under
+     * the `fail` fallback it also loses an exact base-label match.
+     *
+     * Either way the reviewer is shown a sibling component the base version
+     * does not compose, in a preview whose entire purpose is "the base, plus
+     * this pull request" — and §8.20.1's "re-pinning **only** the affected
+     * mount" is broken by a clone that looks like a verbatim copy.
+     *
+     * So a `mirror_label` mount is resolved **against the base, now**, and
+     * stored as `pinned_build` naming the build the base resolves to. The
+     * selector kind changes and the composition does not, which is the right
+     * way round: the preview is ephemeral and must agree with its base, not
+     * re-derive from a slug that was never a version label.
+     *
+     * If the base's own mirror does not resolve, the fields are carried
+     * verbatim. The base is misconfigured, the preview inherits that
+     * honestly, and pinning it to nothing would disguise a real problem as
+     * a preview-specific one.
+     *
+     * @return array{selector_kind: string, selector_value: string|null, mirror_fallback: string|null}
+     */
+    private function carryForward(ComponentMount $source, ProjectVersion $base): array
+    {
+        if ($source->selector_kind !== SelectorKind::MirrorLabel->value) {
+            return $this->verbatim($source);
+        }
+
+        $resolution = app(SelectorResolver::class)->resolve($source, $base);
+
+        if (! $resolution->build instanceof Build) {
+            return $this->verbatim($source);
+        }
+
+        return [
+            'selector_kind' => SelectorKind::PinnedBuild->value,
+            'selector_value' => Uuid::toText($resolution->build->id),
+
+            /* Meaningless once pinned; a stale value reads as live configuration. */
+            'mirror_fallback' => null,
+        ];
+    }
+
+    /**
+     * @return array{selector_kind: string, selector_value: string|null, mirror_fallback: string|null}
+     */
+    private function verbatim(ComponentMount $source): array
+    {
+        return [
+            'selector_kind' => (string) $source->selector_kind,
+            'selector_value' => is_string($source->selector_value) ? $source->selector_value : null,
+            'mirror_fallback' => is_string($source->mirror_fallback) ? $source->mirror_fallback : null,
+        ];
+    }
+
+    /**
+     * 🛑 A widening re-inheritance must not leave the previous manifest served.
+     *
+     * `rePoint()` re-reads the base's visibility, because the base's can
+     * change while a pull request is open. What it must not do is raise this
+     * version's visibility while `published_manifest_id` still points at a
+     * composition built under the *old*, narrower one. Between the delivery
+     * and the replacement build publishing — and indefinitely, if that build
+     * fails — the old bytes would be served at the new, wider access level.
+     * A `restricted` preview whose base is flipped to `public` becomes
+     * anonymously readable without anything rebuilding.
+     *
+     * That is the §18.23 declassification shape again, arriving by a
+     * different door: nothing widens a *rule*, the content simply stops
+     * being covered by the one it was published under.
+     *
+     * So when the visibility widens, the publication is withdrawn in the
+     * same statement. The preview URL serves nothing until the replacement
+     * manifest publishes, which is the correct answer to "show me this pull
+     * request under its new access level" when the only available bytes
+     * predate it. A narrowing or unchanged re-inheritance is left alone: the
+     * old manifest under a stricter level exposes nothing.
+     *
+     * @return array<string, bool|string|null>
+     */
+    private function publicationGuard(ProjectVersion $version, ProjectVersion $base): array
+    {
+        /*
+         * "The version is stricter than the base it is re-inheriting from"
+         * is the same statement as "the base has widened", said with §12.3's
+         * single ordering rather than a second comparison of my own.
+         */
+        if ($version->visibility->stricter($base->visibility)) {
+            return [
+                'published' => false,
+                'published_manifest_id' => null,
+            ];
+        }
+
+        return [];
+    }
+
+    /**
+     * The version a preview clones when the caller names none.
+     *
+     * 🛑 §8.6.14's `projects.default_version_id` is consulted **first**, and
+     * the migration that added it says why in as many words: it is an
+     * "explicit pointer, not derived". Deriving one here was not a weaker
+     * heuristic, it was a different answer — the fallback ordering below
+     * prefers a published `release` over a published `channel`, so a project
+     * whose operator set `latest` as the default would have previewed an
+     * older release's mounts *and its visibility*, with no indication that
+     * the pointer had been ignored.
+     *
+     * The derivation survives as a fallback only, for a project with no
+     * pointer set yet, and `active` is still required of the pointer: a
+     * default version that has been deactivated is not a base to clone.
+     */
     private function defaultVersionFor(Project $project): ?ProjectVersion
     {
+        $pointer = $project->default_version_id;
+
+        if (is_string($pointer) && $pointer !== '') {
+            $explicit = ProjectVersion::query()
+                ->where('id', $pointer)
+                ->whereNull('deleted_at')
+                ->where('kind', '!=', 'preview')
+                ->where('active', true)
+                ->first();
+
+            if ($explicit instanceof ProjectVersion) {
+                return $explicit;
+            }
+        }
+
         return ProjectVersion::query()
             ->where('project_id', $project->id)
             ->whereNull('deleted_at')

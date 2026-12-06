@@ -11,6 +11,8 @@ use App\Artifacts\Publisher;
 use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
 use App\Composition\Components;
+use App\Composition\DriftGate;
+use App\Composition\MirrorFallback;
 use App\Composition\Mounts;
 use App\Composition\ResolutionOutcome;
 use App\Composition\SelectorKind;
@@ -366,6 +368,262 @@ final class PreviewVersionTest extends TestCase
     }
 
     /**
+     * 🛑 §8.8.7's drift gate must not apply to a preview's own pointer.
+     *
+     * `publish_mode = 'manual'` reads as caution and behaves as a freeze.
+     * `DriftGate::permitsAutomaticPublication()` consults this column
+     * directly, and `Publisher::gateOnDrift()` exempts only the **first**
+     * publication (there is nothing to drift from). So a `manual` preview
+     * publishes the pull request's first commit and then gates every push
+     * after it as drift awaiting an approval that §8.20 provides no surface
+     * to grant: the preview sticks at commit one while the comment and the
+     * status check both name the newest.
+     */
+    public function test_a_preview_publishes_its_own_builds_without_approval(): void
+    {
+        $outcome = (new PreviewVersions)->openOrUpdate($this->project, $this->request(), $this->base);
+
+        self::assertInstanceOf(ProjectVersion::class, $outcome->version);
+        self::assertSame(
+            'auto',
+            $outcome->version->publish_mode,
+            'a manual preview freezes at its first commit with nobody able to approve the rest',
+        );
+        self::assertTrue(app(DriftGate::class)->permitsAutomaticPublication($outcome->version));
+    }
+
+    /**
+     * 🛑 §8.6.14's pointer is explicit, "not derived" — the migration that
+     * added `default_version_id` says so in those words.
+     *
+     * The fallback ordering prefers a published `release` over a published
+     * `channel`, so deriving the default was not a weaker guess but a
+     * different answer: a project whose operator pointed at `latest` would
+     * have previewed an older release's mounts **and its visibility**, with
+     * nothing reporting that the pointer had been ignored.
+     */
+    public function test_an_omitted_base_follows_the_projects_explicit_default(): void
+    {
+        /* A published release, which the derivation below would prefer. */
+        $release = $this->version('v1.0', AccessLevel::Public);
+        $release->forceFill(['kind' => 'release', 'published' => true])->save();
+
+        $chosen = $this->version('latest-2', AccessLevel::Members);
+        $chosen->forceFill(['published' => true])->save();
+
+        $this->project->forceFill(['default_version_id' => $chosen->id])->save();
+
+        $outcome = (new PreviewVersions)->openOrUpdate($this->project, $this->request());
+
+        self::assertSame($chosen->id, $outcome->preview->base_version_id);
+        self::assertSame(
+            AccessLevel::Members,
+            $outcome->version?->visibility,
+            'cloning the wrong base clones the wrong visibility, which is the part that leaks',
+        );
+    }
+
+    /**
+     * 🛑 A widening re-inheritance must not leave the old manifest served.
+     *
+     * The base's visibility can change while a pull request is open.
+     * `rePoint()` re-reads it — but `published_manifest_id` still names a
+     * composition built under the **old**, narrower level, and raising the
+     * version's visibility without withdrawing that pointer serves those
+     * bytes at the wider level until a replacement build publishes, or for
+     * ever if it fails.
+     *
+     * That is §18.23's declassification shape arriving by a different door:
+     * no rule widens, the content simply stops being covered by the one it
+     * was published under.
+     */
+    public function test_repointing_withdraws_a_publication_the_base_has_widened_past(): void
+    {
+        $restricted = $this->version('members-base', AccessLevel::Members);
+
+        $previews = new PreviewVersions;
+        $first = $previews->openOrUpdate($this->project, $this->request(), $restricted);
+
+        self::assertInstanceOf(ProjectVersion::class, $first->version);
+
+        /* The build published the restricted composition. */
+        $first->version->forceFill([
+            'published' => true,
+            'published_manifest_id' => $this->manifestFor($first->version),
+        ])->save();
+
+        /* The base is opened up, then another commit arrives. */
+        $restricted->forceFill(['visibility' => AccessLevel::Public->value])->save();
+
+        $moved = $previews->openOrUpdate(
+            $this->project,
+            $this->request(headSha: str_repeat('d', 40)),
+            $restricted->refresh(),
+        );
+
+        self::assertInstanceOf(ProjectVersion::class, $moved->version);
+        self::assertSame(AccessLevel::Public, $moved->version->visibility);
+        self::assertFalse(
+            $moved->version->published,
+            'the members-era manifest must not be served as public',
+        );
+        self::assertNull($moved->version->published_manifest_id);
+    }
+
+    /** A narrowing re-inheritance exposes nothing, so the publication stands. */
+    public function test_repointing_keeps_a_publication_the_base_has_narrowed(): void
+    {
+        $base = $this->version('public-base', AccessLevel::Public);
+
+        $previews = new PreviewVersions;
+        $first = $previews->openOrUpdate($this->project, $this->request(), $base);
+
+        self::assertInstanceOf(ProjectVersion::class, $first->version);
+        $first->version->forceFill([
+            'published' => true,
+            'published_manifest_id' => $this->manifestFor($first->version),
+        ])->save();
+
+        $base->forceFill(['visibility' => AccessLevel::Members->value])->save();
+
+        $moved = $previews->openOrUpdate(
+            $this->project,
+            $this->request(headSha: str_repeat('e', 40)),
+            $base->refresh(),
+        );
+
+        self::assertTrue($moved->version?->published);
+    }
+
+    /**
+     * 🛑 §8.20.4's seven days run from the **first** closure.
+     *
+     * Providers redeliver, and a `closed` followed by a `merged` for one
+     * pull request is ordinary. Recomputing the deadline from "now" each
+     * time would make the one auditable number — when these bytes go — a
+     * function of how chatty the provider was.
+     */
+    public function test_a_redelivered_closure_does_not_extend_the_purge_deadline(): void
+    {
+        $previews = new PreviewVersions;
+        $opened = $previews->openOrUpdate($this->project, $this->request(), $this->base);
+
+        $first = Carbon::parse('2026-12-06 09:00:00');
+        $previews->close($opened->preview, $first);
+
+        $deadline = $opened->preview->refresh()->artifacts_purge_after;
+        self::assertInstanceOf(Carbon::class, $deadline);
+        self::assertSame('2026-12-13', $deadline->toDateString());
+
+        /* The provider's second thought, a day later. */
+        $previews->close($opened->preview->refresh(), Carbon::parse('2026-12-07 09:00:00'));
+
+        self::assertSame(
+            '2026-12-13',
+            $opened->preview->refresh()->artifacts_purge_after?->toDateString(),
+            'a redelivery must not roll the window forward',
+        );
+    }
+
+    /**
+     * 🛑 Two repositories, one project, the same pull-request number.
+     *
+     * §8.7 exists so one project can compose several repositories, and
+     * `pr-41` is a number each of them issues independently. Both previews
+     * are legitimate — `version_previews_pr_unique` includes the repository
+     * — but both wanted the slug `pr-41`, and `project_versions_slug_unique`
+     * on `(project_id, language, slug)` rejected the second insert. The
+     * delivery failed with a database error on the ordinary
+     * multi-repository setup.
+     */
+    public function test_two_repositories_can_both_have_pull_request_41(): void
+    {
+        $previews = new PreviewVersions;
+
+        $first = $previews->openOrUpdate($this->project, $this->request(), $this->base);
+
+        $second = $previews->openOrUpdate(
+            $this->project,
+            $this->request(
+                repository: $this->untouched,
+                fullName: 'docup/handbook',
+            ),
+            $this->base,
+        );
+
+        self::assertSame(PreviewEffect::Opened, $second->effect);
+        self::assertNotSame($first->preview->id, $second->preview->id);
+
+        self::assertSame('pr-41', $first->version?->slug, 'the common case stays readable');
+        self::assertNotSame(
+            'pr-41',
+            $second->version?->slug,
+            'the second repository needs a slug of its own or its insert is rejected',
+        );
+        self::assertStringStartsWith('pr-41-', (string) $second->version?->slug);
+        self::assertStringNotContainsString(
+            '--',
+            (string) $second->version?->slug,
+            'a `--` would move HostMatcher\'s project boundary',
+        );
+    }
+
+    /**
+     * 🛑 `mirror_label` is the one selector whose meaning depends on the
+     * version it sits in, so copying its fields verbatim changes its answer.
+     *
+     * §8.7.5's mirror resolves "the component build whose label mirrors the
+     * project version's own slug", read from `$version->slug`. A preview's
+     * slug is `pr-41`, which is not a semantic version — so a mount that
+     * resolved `v1.0` under a base called `v2.3` through `newest_semver_lte`
+     * finds no ceiling to compare against and goes unresolved, or silently
+     * takes `newest`. Either way the reviewer sees a sibling the base does
+     * not compose, from a clone that looked verbatim.
+     */
+    public function test_an_unaffected_mirror_label_mount_keeps_the_bases_answer(): void
+    {
+        $build = $this->successfulBuild($this->untouchedComponent, ref: 'v1.0');
+
+        $semver = $this->version('v2.3', AccessLevel::Public);
+
+        $mounts = new Mounts;
+        $mounts->attach($semver, $this->changedComponent, mountPath: 'api', isPrimary: true);
+        $mounts->attach(
+            $semver,
+            $this->untouchedComponent,
+            mountPath: 'guides',
+            isPrimary: false,
+            selector: SelectorKind::MirrorLabel,
+            mirrorFallback: MirrorFallback::NewestSemverLte,
+        );
+
+        /* The base itself resolves the mirror to v1.0 through the fallback. */
+        $baseMount = $this->mountsOf($semver)['guides'];
+        $baseAnswer = app(SelectorResolver::class)->resolve($baseMount, $semver);
+        self::assertSame($build->id, $baseAnswer->build?->id, 'the premise: the base resolves v1.0');
+
+        $outcome = (new PreviewVersions)->openOrUpdate($this->project, $this->request(), $semver);
+
+        self::assertInstanceOf(ProjectVersion::class, $outcome->version);
+        $cloned = $this->mountsOf($outcome->version)['guides'];
+
+        self::assertSame(
+            SelectorKind::PinnedBuild->value,
+            $cloned->selector_kind,
+            'a mirror carried verbatim would re-derive from the slug `pr-41`',
+        );
+
+        $previewAnswer = app(SelectorResolver::class)->resolve($cloned, $outcome->version);
+
+        self::assertTrue($previewAnswer->resolved());
+        self::assertSame(
+            $build->id,
+            $previewAnswer->build?->id,
+            'the preview must compose the same sibling build its base does',
+        );
+    }
+
+    /**
      * 🛑 The read side of the re-pin, which is the half §18.23 says gets
      * forgotten.
      *
@@ -400,6 +658,26 @@ final class PreviewVersionTest extends TestCase
         self::assertSame(ResolutionOutcome::RefMatched, $resolution->outcome);
         self::assertSame($build->id, $resolution->build?->id);
         self::assertSame('feature/login', $resolution->ref);
+    }
+
+    /**
+     * A published manifest row, because `published_manifest_id` carries a
+     * real foreign key and the guard under test clears it.
+     */
+    private function manifestFor(ProjectVersion $version): string
+    {
+        $id = Uuid::v7();
+
+        DB::table('project_version_manifests')->insert([
+            'id' => $id,
+            'organisation_id' => $this->organisation->id,
+            'project_version_id' => $version->id,
+            'revision' => 1,
+            'mounts_json' => json_encode([]),
+            'created_at' => now(),
+        ]);
+
+        return $id;
     }
 
     /**
@@ -453,12 +731,15 @@ final class PreviewVersionTest extends TestCase
         ?string $headSha = null,
         bool $fromFork = false,
         string $headRef = 'feature/login',
+        ?Repository $repository = null,
+        string $fullName = 'docup/platform',
+        int $number = 41,
     ): PreviewRequest {
         return new PreviewRequest(
-            repositoryId: $this->changed->id,
+            repositoryId: ($repository ?? $this->changed)->id,
             provider: 'github',
-            repositoryFullName: 'docup/platform',
-            number: 41,
+            repositoryFullName: $fullName,
+            number: $number,
             headRef: $headRef,
             headSha: $headSha ?? self::HEAD_SHA,
             fromFork: $fromFork,

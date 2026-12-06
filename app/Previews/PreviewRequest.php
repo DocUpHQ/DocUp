@@ -70,6 +70,36 @@ final readonly class PreviewRequest
     }
 
     /**
+     * The same slug, discriminated by repository.
+     *
+     * 🛑 §8.7's whole point is that one project composes several
+     * repositories, and `pr-41` is a number each of them issues
+     * independently. A composed project receiving pull request 41 from two
+     * of its repositories therefore produces two previews — the
+     * `version_previews` unique index is on the repository too, so both rows
+     * are correct — and two `project_versions` inserts with the same slug,
+     * the second of which violates `project_versions_slug_unique` on
+     * `(project_id, language, slug)`. The delivery would fail with a
+     * database error, on the ordinary multi-repository setup this product
+     * exists to support.
+     *
+     * Used only when the preferred slug is taken, so the single-repository
+     * case — nearly all of them — keeps the readable `pr-41`. Eight hex
+     * characters of the repository's own UUIDv7: stable for the life of the
+     * repository, so a re-delivery resolves to the same slug, and short
+     * enough to stay inside `slug`'s 80 characters.
+     *
+     * 🛑 A single hyphen, never `--`. `HostMatcher` recovers
+     * `<project>--<version>` by splitting a preview label on its **last**
+     * `--`, so a `--` here would move the boundary and attribute the request
+     * to a different project.
+     */
+    public function qualifiedVersionSlug(): string
+    {
+        return $this->versionSlug().'-'.substr(bin2hex($this->repositoryId), 0, 8);
+    }
+
+    /**
      * Whether {@see self::$headSha} is a full object id.
      *
      * 🛑 It is not always. Bitbucket Cloud's pull-request payloads carry a
