@@ -213,20 +213,30 @@ final class QueryRedactor
     /**
      * Replace anything PHP can parse as an IP address with `[ip]`.
      *
-     * 🛑 `inet_pton` rather than a pattern, and that is the whole point.
-     * The question "is this an IP address" has one correct answer and the
-     * platform already knows it; every regex written for IPv6 is an
-     * approximation of `inet_pton` that is wrong somewhere, and the place this
-     * one was wrong was compressed notation - which is the spelling people
-     * actually type.
+     * 🛑 The platform's own parser rather than a pattern, and that is the
+     * whole point. The question "is this an IP address" has one correct answer
+     * and PHP already knows it; every regex written for IPv6 is an
+     * approximation of that answer which is wrong somewhere, and the place
+     * this one was wrong was compressed notation - which is the spelling
+     * people actually type.
+     *
+     * `filter_var` and not `inet_pton`, for one reason: `inet_pton` is
+     * documented to raise a warning on input it cannot parse, and feeding it
+     * every colon-bearing token in a search query means feeding it mostly
+     * things that are not addresses. Suppressing that with `@` worked and was
+     * the wrong shape - a silencing operator in a privacy path hides the next
+     * diagnostic too, and `error_reporting()` returning 0 inside it is a
+     * global this method does not own. `filter_var` returns false and says
+     * nothing, by contract. Verified on this project's PHP that the two agree
+     * on every corpus case, the IPv4-embedded forms included.
      *
      * It is also strictly more precise than the pattern it backs up. A time
      * like `12:30` matches the loose colon pattern and is not an address, so
-     * `inet_pton` leaves it alone; `fe80::1` does not match the pattern and is
+     * the parser leaves it alone; `fe80::1` does not match the pattern and is
      * an address, so this removes it.
      *
      * The candidate net is wide - any run of hex digits, colons and dots
-     * containing at least one colon - because the cost of handing `inet_pton`
+     * containing at least one colon - because the cost of handing the parser
      * something that is not an address is one failed parse, while the cost of
      * not offering it one is a reader's address in a column the schema test
      * swears holds none.
@@ -258,7 +268,9 @@ final class QueryRedactor
     {
         $replaced = preg_replace_callback(
             '~(?<![0-9A-Za-z_:.\]-])[0-9A-Fa-f:]*:[0-9A-Fa-f:.]*(?![0-9A-Za-z_-])~',
-            static fn (array $match): string => @inet_pton($match[0]) === false ? $match[0] : '[ip]',
+            static fn (array $match): string => filter_var($match[0], FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) === false
+                ? $match[0]
+                : '[ip]',
             $value,
         );
 

@@ -117,9 +117,9 @@ final class QueryRedactorTest extends TestCase
         ];
 
         /*
-         * The negative case, and it belongs beside them. `inet_pton` is what
-         * decides, so a clock time - which the loose colon pattern would
-         * happily have called an address - survives intact. A redactor that
+         * The negative case, and it belongs beside them. The platform's own
+         * address parser is what decides, so a clock time - which the loose
+         * colon pattern would happily have called an address - survives intact. A redactor that
          * ate ordinary text would push operators toward turning it off.
          */
         yield 'a clock time is not an address' => [
