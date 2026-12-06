@@ -19,6 +19,7 @@ use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -169,11 +170,51 @@ final class AnalyticsController
             'broken_link_reports_enabled' => $project->broken_link_reports_enabled,
         ];
 
-        $project->forceFill([
-            'analytics_enabled' => (bool) $validated['analytics_enabled'],
-            'broken_link_reports_enabled' => (bool) $validated['broken_link_reports_enabled'],
-        ])->save();
+        /*
+         * 🛑 §8.22.4: the mutation and its audit row in ONE transaction, the
+         * same way {@see \App\Http\Controllers\ProjectVisibilityController}
+         * does it for the other project switch this family owns.
+         *
+         * It was two statements until review pointed at the gap. The audit is
+         * written after the save, so an audit failure — the key unavailable,
+         * the chain lock not acquired, the process stopped in between — left
+         * collection switched on or off with no record that anybody had done
+         * it. For a privacy switch that is the one fact somebody may later
+         * have to establish, and "the setting changed and we cannot say who or
+         * when" is the answer §8.22.4 exists to make impossible.
+         *
+         * Retrying is not a repair either: the second attempt reads a project
+         * whose columns already hold the new values, so its `from` state would
+         * record no change at all.
+         */
+        DB::transaction(function () use ($project, $validated, $actor, $before): void {
+            $project->forceFill([
+                'analytics_enabled' => (bool) $validated['analytics_enabled'],
+                'broken_link_reports_enabled' => (bool) $validated['broken_link_reports_enabled'],
+            ])->save();
 
+            $this->audit($project, $actor, $validated, $before);
+        });
+
+        return back();
+    }
+
+    /**
+     * The §8.22.4 audit row for a change to this project's analytics switches.
+     *
+     * Extracted so {@see self::update()}'s transaction closure stays readable;
+     * it is called from inside that transaction and nowhere else.
+     *
+     * `$validated` is `array<string, mixed>` and not a declared shape, because
+     * that is what `validate()` returns: the rules guarantee the two keys are
+     * present and boolean-ish, not that PHPStan can see it. The `(bool)` casts
+     * below are therefore real narrowing rather than decoration.
+     *
+     * @param  array<string, mixed>  $validated
+     * @param  array{analytics_enabled: bool|null, broken_link_reports_enabled: bool|null}  $before
+     */
+    private function audit(Project $project, User $actor, array $validated, array $before): void
+    {
         Audit::record(
             action: 'project.analytics.changed',
             actorType: ActorType::User,
@@ -196,8 +237,6 @@ final class AnalyticsController
                 'consent_mode' => (string) config('analytics.consent.mode'),
             ],
         );
-
-        return back();
     }
 
     /**

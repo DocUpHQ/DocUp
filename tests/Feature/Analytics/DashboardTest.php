@@ -202,6 +202,55 @@ final class DashboardTest extends TestCase
     }
 
     /**
+     * 🛑 §8.22.4: no switch change survives a failed audit.
+     *
+     * The save and the audit row used to be two statements, so an audit
+     * failure — the key unavailable, the chain lock not acquired, the process
+     * stopped in between — left collection switched on with nothing recording
+     * that anybody had done it. For a privacy switch that is precisely the
+     * fact somebody may later have to establish, and retrying is no repair:
+     * the second attempt reads columns that already hold the new values, so
+     * its `from` state would show no change at all.
+     *
+     * The failure is injected by removing the audit key, which is the one the
+     * finding named and a real operational state — an installation restored
+     * without its `APP_KEY` escrow is in it.
+     */
+    public function test_a_failed_audit_rolls_back_the_switch(): void
+    {
+        config()->set('docup.audit.key', null);
+
+        /* `assertNotTrue`, not `assertFalse`: a fresh project's column is null,
+         * and what matters is "not switched on" rather than which falsy value
+         * records that. */
+        $this->assertNotTrue($this->project->analytics_enabled, 'the fixture starts off');
+
+        try {
+            $this->actingAs($this->administrator())->patch($this->url(), [
+                'analytics_enabled' => true,
+                'broken_link_reports_enabled' => true,
+            ]);
+        } catch (\Throwable) {
+            /*
+             * Whether the failure surfaces as a 500 or an exception is not
+             * what is being asserted, and pinning it would make this a test of
+             * the exception handler. What matters is the state left behind.
+             */
+        }
+
+        $this->project->refresh();
+
+        $this->assertNotTrue(
+            $this->project->analytics_enabled,
+            'measurement was switched on with no audit record of who did it',
+        );
+
+        $this->assertDatabaseMissing('audit_events', [
+            'action' => 'project.analytics.changed',
+        ]);
+    }
+
+    /**
      * 🛑 The capability is `project.update`, and an auditor is refused.
      *
      * {@see AnalyticsController} explains the asymmetry: an organisation

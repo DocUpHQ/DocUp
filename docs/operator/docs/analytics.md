@@ -346,9 +346,31 @@ answer is dropped is told it was not recorded rather than thanked for it.
 Broken links need nothing from the reader. DocUp records a 404 and the `Referer`
 that led to it on the server, which is why the report tells you both halves: the
 page that is missing, and the page that still points at it. The referrer's query
-string and fragment are discarded before storage. A refusal under your reader
-policy is **not** recorded as a broken link — otherwise the report would become
-a list of your own private pages.
+string, fragment and userinfo are discarded before storage. A refusal under your
+reader policy is **not** recorded as a broken link — otherwise the report would
+become a list of your own private pages.
+
+🛑 **The referrer's PATH is kept, and it is worth knowing what that means.**
+Dropping it would leave "a link on some page of intranet.example is broken",
+which nobody can act on, so the path is the part that makes the report useful.
+But a path is not always innocuous: a reader arriving from
+`https://intranet.example/tickets/4521/comments` or
+`https://crm.example/accounts/8831` leaves that path in your `broken_links`
+table, where your project administrators can read it. Those identifiers belong
+to the linking site, not to DocUp, and DocUp cannot tell a ticket number from a
+version number.
+
+Two consequences for you as controller:
+
+- Your broken-link report may contain third-party context you did not collect
+  deliberately. It is covered by the same retention as everything else here and
+  destroyed with it, but it is in scope for a disclosure request against your
+  installation while it exists.
+- If that is unacceptable for your deployment, the control is the project's
+  *Broken-link reports* switch. There is deliberately no partial setting: a
+  redactor over referrer paths would also eat legitimate path segments, and a
+  report you cannot trust to be complete is worse than one you chose not to
+  collect.
 
 ## What is deliberately absent
 
