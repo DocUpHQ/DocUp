@@ -2833,6 +2833,30 @@
             "input": "GET /_/authz?uri=/en/v1/internal/ — nginx's Tier B subrequest for a path inside a min_access=restricted component, with a valid session that may not read it",
             "expect": "401",
             "note": "🛑 §8.12.13's Tier B subrequest endpoint, where the omission cost the most: under `auth_request` it is THIS answer that gates the files, so one 204 authorises a 60-asset page of a restricted component and the document proxy's own check is never reached, because nginx asks this endpoint instead of the proxy. The endpoint's class note claimed it 'makes the same decision §12.3 would make for the document' while passing four of the five inputs. §8.12.24 confines it to 204/401, so the refusal is a 401 carrying deny:component_min_access and never a 404."
+        },
+        {
+            "id": "api-001",
+            "category": "api",
+            "defends": "8.13.6",
+            "input": "DELETE /api/v3/projects/theirs/versions/latest/pin with a bearer token whose scope_type is `project` and whose scope_id names a different project in the same organisation, minted by an org_admin",
+            "expect": "403",
+            "note": "🛑 A defect that shipped in Phase 02 and survived to Phase 33: `api_tokens.scope_type` and `scope_id` were written at mint, recorded in the audit payload and read by **nothing** on any request path — the same state Phase 26b found `cidr_allowlist` in, in the same table. The usual case came out right by accident, because RequireTokenCapability re-resolves the holder's roles and a project_admin's roles are project-scoped; the hole opened for an org_admin minting a narrow token for one project's CI, which is what least privilege asks for. ApiTokens::mint() carried a comment asserting the control existed. The refusal is 403 with `out_of_scope` rather than the capability `forbidden`, because an operator told only `forbidden` would widen the capability list and still be refused."
+        },
+        {
+            "id": "api-002",
+            "category": "api",
+            "defends": "8.13.6",
+            "input": "GET /api/v3/builds/<32-hex build id>/log with a project-scoped token, where the build belongs to another project of the same organisation",
+            "expect": "404",
+            "note": "🛑 The same defect through the one door that has no capability gate: §8.5.22 makes anonymous build-log access a per-project setting, so the route carries `api.token:optional` and no `token.can` middleware at all, and the middleware that enforces scope never runs. BuildAccess therefore carries the check itself — a fix applied only to the publish path would have left build logs, which §8.5.22 says leak paths, dependency versions and sometimes content, readable organisation-wide by a token scoped to one project. 404 and not 403, so a narrowed token probing build ids cannot tell `exists in a project you cannot read` from `does not exist`."
+        },
+        {
+            "id": "api-003",
+            "category": "api",
+            "defends": "8.13.6",
+            "input": "A project-scoped token presenting `token.mint`, `audit.read` or `project.create` — capabilities whose subject is the organisation rather than any one project",
+            "expect": "403",
+            "note": "🛑 Narrowing has to refuse actions **broader** than the scope, not merely actions on other projects: a project-scoped token that may mint is one call from an organisation-scoped one, and `audit.read` has no per-project view in §8.22 so it would answer with the whole organisation's record. 🛑 `project.create` is the trap — it lives in the `project.` namespace but its subject is the organisation the project will belong to, because the project does not exist yet, so a classification by prefix would have let a token scoped to one project create more. Capability::appliesAtScope() is a total match with no default for that reason, and the test derives the same map a second way from the namespace with that one exception named."
         }
     ]
 }

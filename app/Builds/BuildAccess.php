@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Builds;
 
 use App\Auth\OrganisationContext;
+use App\Auth\Scope;
 use App\Http\Middleware\AuthenticateApiToken;
 use App\Models\ApiToken;
 use App\Models\Build;
@@ -60,7 +61,33 @@ final class BuildAccess
              * the two, which is §8.9.4's point — the comparison that does
              * not exist cannot be got wrong.
              */
-            return Build::query()->whereKey($bytes)->first();
+            $build = Build::query()->whereKey($bytes)->with('projectVersion.project')->first();
+
+            if (! $build instanceof Build) {
+                return null;
+            }
+
+            /*
+             * 🛑 §8.13.6's token scope, and the reason it is repeated here
+             * rather than left to {@see \App\Http\Middleware\RequireTokenCapability}:
+             * these two routes carry `api.token:optional` and **no** capability
+             * middleware at all, because §8.5.22 makes anonymous build-log
+             * access a per-project setting and the route therefore has to be
+             * reachable without a credential. So the middleware that enforces
+             * scope never runs, and a token narrowed to one project could read
+             * every project's build log in the organisation — the same defect
+             * as the publish path, through the one door that has no gate on it.
+             *
+             * Returns null rather than a distinct refusal, because the caller
+             * cannot tell this apart from "no such build" and must not: a
+             * narrowed token probing build ids would otherwise learn which ones
+             * exist in projects it cannot read.
+             */
+            if (! $token->reaches(Scope::Project, $build->projectVersion?->project)) {
+                return null;
+            }
+
+            return $build;
         }
 
         return self::anonymously($bytes);

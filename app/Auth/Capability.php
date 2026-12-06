@@ -194,4 +194,79 @@ enum Capability: string
             default => false,
         };
     }
+
+    /**
+     * 🛑 The point in §8.13.1's chain that an exercise of this capability acts
+     * **on** — which is what makes §8.13.6's "scoped" token mean something.
+     *
+     * A token carries a scope (`installation`, `organisation`, `collection`,
+     * `project`); a request carries a capability. Comparing the two is how a
+     * credential minted for one project is refused on another, and the
+     * comparison needs to know what the action's subject is. Derived from the
+     * capability rather than declared per route, because a per-route
+     * declaration is a thing a new route can omit and still look finished.
+     *
+     * 🛑 **Exhaustive, with no `default`, on purpose.** A capability added in a
+     * later phase without an answer here is a PHPStan failure, not a silent
+     * `Scope::Project` that would narrow an organisation-wide action or a
+     * silent `Scope::Organisation` that would widen a project one. Compare
+     * {@see self::isInstallationAdministrative()}, which may safely default
+     * because "not administrative" is the harmless answer; here neither
+     * direction is harmless.
+     *
+     * 🛑 {@see self::ProjectCreate} is **organisation**-scoped despite its
+     * `project.` namespace, which is exactly why this is a `match` and not a
+     * prefix comparison on the string value. Its subject is the organisation
+     * the project will belong to: the project does not exist yet, so a
+     * project-scoped token cannot be asked whether it reaches it, and reading
+     * the namespace would have let a token scoped to one project create more.
+     */
+    public function appliesAtScope(): Scope
+    {
+        return match ($this) {
+            self::InstallationSettingsUpdate,
+            self::InstallationUserManage,
+            self::InstallationOrganisationCreate,
+            self::InstallationIdpManage,
+            self::InstallationAuditExport => Scope::Installation,
+
+            self::OrganisationView,
+            self::OrganisationUpdate,
+            self::OrganisationDelete,
+            self::OrganisationMemberInvite,
+            self::OrganisationMemberRemove,
+            self::OrganisationRoleAssign,
+            self::OrganisationTeamManage => Scope::Organisation,
+
+            self::ProjectCreate => Scope::Organisation,
+
+            self::ProjectView,
+            self::ProjectUpdate,
+            self::ProjectDelete,
+            self::ProjectRoleAssign,
+            self::ProjectVisibilityUpdate,
+            self::ProjectPolicySimulate,
+            self::ProjectInheritanceOverride,
+            self::ProjectVersionPublish,
+            self::ProjectVersionRollback => Scope::Project,
+
+            /*
+             * The audit log is organisation-wide and §8.22 has no per-project
+             * view of it, so a project-scoped token cannot hold a narrowed
+             * version of this: it is refused outright rather than silently
+             * answering with the whole organisation's record.
+             */
+            self::AuditRead => Scope::Organisation,
+
+            /*
+             * Minting is an organisation action because a token's scope is
+             * chosen at mint (§8.13.6) — a project-scoped token that could mint
+             * would be one step from an organisation-scoped one, which is the
+             * escalation {@see \App\Auth\ApiTokens::mint()} refuses by capability
+             * and this refuses by scope.
+             */
+            self::TokenMint,
+            self::TokenRevoke => Scope::Organisation,
+        };
+    }
 }

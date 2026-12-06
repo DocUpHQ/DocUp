@@ -105,10 +105,24 @@ final class ApiTokens
          * §8.13.6's rule is that a token may not exceed its minter; it is not
          * that the minter must hold it at organisation level.
          *
-         * Breadth here is safe because it is not the only check. The token is
-         * re-checked against the specific project on every request
-         * ({@see \App\Http\Middleware\RequireTokenCapability}), so a project
-         * admin's token can publish to their project and nowhere else.
+         * Breadth here is safe because it is not the only check. The holder's
+         * roles are re-resolved against the specific project on every request,
+         * and the token's own `scope_type`/`scope_id` are compared against that
+         * project's identity ({@see \App\Http\Middleware\RequireTokenCapability},
+         * {@see ApiToken::reaches()}).
+         *
+         * 🛑 **This paragraph used to claim the second half and it was not
+         * true.** It read "the token is re-checked against the specific project
+         * on every request, so a project admin's token can publish to their
+         * project and nowhere else" — but only the *holder's roles* were
+         * re-checked, and those are project-scoped for a `project_admin`, so
+         * the sentence described the right outcome reached for the wrong
+         * reason. For an `org_admin`, whose roles reach every project, a token
+         * deliberately minted with `Scope::Project` reached every project too:
+         * the operator who took the trouble to narrow a CI credential got
+         * nothing for it. Phase 33 made the claim true; it is recorded here
+         * because a comment asserting a control that does not exist is worse
+         * than no comment, and this one survived two phases of review.
          */
         $held = app(RoleResolver::class)->capabilitiesAnywhereIn($user, $organisation->id);
 

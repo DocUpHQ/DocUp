@@ -86,6 +86,7 @@ number.
 | `branding` | §8.14.2 the token grammar, §8.14.3 structured chrome content, §8.14.8 no tenant code below installation, §8.14.11 the asset pipeline, §8.14.13 email slots, §8.14.16 frame-ancestors | 27 |
 | `preview` | §8.20.1 containment by construction and the `no-store`/`noindex` guarantee, §8.20.2 and §8.5.10 credential and egress withholding for fork **and pull-request** builds, §8.7.7 the component ceiling surviving a clone | 32 |
 | `composition` | §8.7.7 the component ceiling re-evaluated after mount matching, §8.7.19 the primary mount's claim on offline formats, §8.15.2 derived surfaces authorised identically to the HTML, §8.12.13 the Tier B subrequest that gates the files | 13, 14, 21, 31 |
+| `api` | §8.13.6 the token scope compared on every request, §8.19.2 scoped bearer authentication with its documented limits, §8.19.4 the signed outgoing webhook | 33 |
 
 ### Phase 05 restated the `git_url` expectations
 
@@ -380,3 +381,38 @@ Each of the twenty-four maps to a named test in `PreviewCorpusTest`, which fails
 no proof and when a proof names a method that no longer exists. That is the device
 `PolicyCorpusTest` established in Phase 26a, and §18.23's applied consequence requires
 it of every phase §9.4 calls security-critical.
+
+### Phase 33 opened the `api` category, and its first three cases all record one defect
+
+§9.4 names *authorisation* among the security-critical phases, and the API surface is
+where authorisation is reached with a credential rather than a session.
+
+`api-001`, `-002` and `-003` are three faces of a single omission: `api_tokens.scope_type`
+and `scope_id` were written at mint in Phase 02, recorded in the audit payload, shown to
+the operator, and read by **nothing** on any request path for thirty-one phases. That is
+the exact state Phase 26b found `cidr_allowlist` in — same table, same consequence, same
+shape of fix — and the pattern is worth naming: *a column written by the thing that
+creates a credential and read by nothing that uses one is not a control, however
+carefully it is validated at the write.*
+
+What hid it is the part worth keeping. `RequireTokenCapability` re-resolves the
+**holder's** roles against the addressed project, and a `project_admin`'s role rows are
+project-scoped — so a project admin's token really was confined to their own project, and
+any test written with that fixture passes. The hole was open only for a holder whose
+authority is wider than the token they minted: an `org_admin` narrowing a credential for
+one project's CI, which is precisely what least privilege asks them to do. The careful
+operator got nothing for being careful, and `ApiTokens::mint()` carried a comment
+asserting otherwise.
+
+The three cases are separate because each needs its own gate:
+
+- `api-001` — the capability-gated path, refused 403 `out_of_scope` rather than the
+  capability refusal's `forbidden`, because an operator told only "forbidden" widens the
+  capability list and is still refused.
+- `api-002` — the build state and log pair, which carry no capability middleware at all
+  (§8.5.22 makes anonymous access a per-project setting, so the route must be reachable
+  without a credential). The scope check lives in `BuildAccess` instead, and answers 404
+  so a narrowed token cannot distinguish "in a project you cannot read" from "absent".
+- `api-003` — actions **broader** than the scope, which have no project to compare at
+  all. 🛑 `project.create` is the trap: it sits in the `project.` namespace while its
+  subject is the organisation, because the project does not exist yet.
