@@ -193,6 +193,18 @@ return new class extends Migration
              */
             $table->unsignedInteger('views')->default(1);
 
+            /*
+             * 🛑 Written at MIDNIGHT UTC of the row's day, never at the moment
+             * of the request - see {@see \App\Analytics\AnalyticsRecorder::stamp()}.
+             *
+             * The claim three lines up was false while these held request
+             * times. The row is keyed by (day, project, path, visitor), so
+             * `created_at` was when that visitor first opened that page and
+             * `updated_at` when they last did; comparing the pair across one
+             * visitor's rows for a day orders their visits to the minute. The
+             * trail the counter removed from the rows was still there in the
+             * metadata beside them.
+             */
             $table->timestamps();
 
             /*

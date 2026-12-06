@@ -10,6 +10,7 @@ namespace App\Analytics;
 use App\Support\Uuid;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -80,6 +81,7 @@ final readonly class AnalyticsRecorder
                 'visitor_hash' => $visitor,
             ],
             'views',
+            day: $day,
         );
 
         return AnalyticsRefusal::Permitted;
@@ -134,6 +136,7 @@ final readonly class AnalyticsRecorder
              * wrong.
              */
             ['zero_result_searches' => $resultsFound <= 0 ? 1 : 0],
+            day: $day,
         );
 
         return AnalyticsRefusal::Permitted;
@@ -163,7 +166,7 @@ final readonly class AnalyticsRecorder
             return AnalyticsRefusal::NoVisitor;
         }
 
-        $now = now();
+        $now = self::stamp($day);
 
         DB::table('page_feedback')->upsert(
             [[
@@ -205,15 +208,18 @@ final readonly class AnalyticsRecorder
             return $decision;
         }
 
+        $day = $this->day();
+
         $this->increment(
             'broken_links',
             [
                 'project_id' => $target->projectId,
-                'day' => $this->day()->toDateString(),
+                'day' => $day->toDateString(),
                 'path' => self::fit($path, 512),
                 'referer' => RefererTrimmer::trim($referer),
             ],
             'hits',
+            day: $day,
         );
 
         return AnalyticsRefusal::Permitted;
@@ -260,8 +266,9 @@ final readonly class AnalyticsRecorder
         string $counter,
         array $latest = [],
         array $stepped = [],
+        ?CarbonImmutable $day = null,
     ): void {
-        $now = now();
+        $now = self::stamp($day);
 
         $columns = [
             'id',
@@ -325,6 +332,32 @@ final readonly class AnalyticsRecorder
             'ON DUPLICATE KEY UPDATE '.implode(', ', $updates),
             $values,
         );
+    }
+
+    /**
+     * 🛑 A rollup row's timestamps carry the DAY, not the moment.
+     *
+     * §8.17.3's shape is "daily rollups only", and the `page_views` column
+     * comment in the migration says the counter exists "so there is no
+     * per-request trail to reconstruct an order of visits from". `timestamps()`
+     * quietly undid that: the row is keyed by (day, project, path, visitor), so
+     * `created_at` held the moment that visitor FIRST opened that page and
+     * `updated_at` the moment they last did. Comparing those two columns across
+     * a visitor's rows for one day orders their visits to the minute - which is
+     * the per-request trail, assembled from the metadata instead of from rows.
+     *
+     * Truncating to midnight UTC removes the ordering and costs nothing the
+     * design uses: the `day` column already carries time at the only resolution
+     * §8.17.4 promises, and no report reads these two columns. They are kept
+     * rather than dropped because the upsert's row alias writes `updated_at`
+     * and because §8.22.7 classifies them.
+     *
+     * Null means no day was supplied, which no caller does today; `now()` then
+     * keeps the previous behaviour rather than silently inventing a date.
+     */
+    private static function stamp(?CarbonImmutable $day): Carbon|CarbonImmutable
+    {
+        return $day instanceof CarbonImmutable ? $day->startOfDay() : now();
     }
 
     /**

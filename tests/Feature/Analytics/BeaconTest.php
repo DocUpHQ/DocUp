@@ -449,6 +449,47 @@ final class BeaconTest extends TestCase
     }
 
     /**
+     * 🛑 A rollup row's timestamps carry the day, not the moment.
+     *
+     * The migration says the view counter exists "so there is no per-request
+     * trail to reconstruct an order of visits from", and `timestamps()` held
+     * request times, which put the trail back. The row is keyed by (day,
+     * project, path, visitor), so `created_at` was when this visitor first
+     * opened this page and `updated_at` when they last did - two columns that,
+     * compared across one visitor's rows for a day, order their visits to the
+     * minute.
+     *
+     * Asserted against midnight of the row's own `day` rather than against a
+     * frozen clock, so the test states the property ("no sub-day precision is
+     * stored") instead of a time this test happened to run at.
+     */
+    public function test_a_rollup_row_stores_no_time_of_day(): void
+    {
+        $this->recordView('/en/v1/');
+        $this->recordView('/en/v1/other/');
+
+        $rows = $this->pageViews();
+
+        $this->assertCount(2, $rows, 'two paths, two rows, one visitor');
+
+        foreach ($rows as $row) {
+            $midnight = (string) $row->day.' 00:00:00';
+
+            $this->assertSame(
+                $midnight,
+                (string) $row->created_at,
+                'created_at must not say when in the day the visit happened',
+            );
+
+            $this->assertSame(
+                $midnight,
+                (string) $row->updated_at,
+                'nor updated_at, which would mark the LAST visit of the day',
+            );
+        }
+    }
+
+    /**
      * 🛑 The visitor hash cannot be re-derived from the row by somebody who
      * knows the address, because the salt is not in the row.
      *
@@ -589,10 +630,26 @@ final class BeaconTest extends TestCase
         return ['status' => $response->getStatusCode(), 'body' => $response->getContent(), 'headers' => $headers];
     }
 
-    /** @return list<object{path: string, visitor_hash: string, views: int|string}> */
+    /**
+     * @return list<object{
+     *     path: string,
+     *     visitor_hash: string,
+     *     views: int|string,
+     *     day: string,
+     *     created_at: string,
+     *     updated_at: string,
+     * }>
+     */
     private function pageViews(): array
     {
-        /** @var list<object{path: string, visitor_hash: string, views: int|string}> $rows */
+        /** @var list<object{
+         *     path: string,
+         *     visitor_hash: string,
+         *     views: int|string,
+         *     day: string,
+         *     created_at: string,
+         *     updated_at: string,
+         * }> $rows */
         $rows = array_values(
             DB::table('page_views')
                 ->where('project_id', $this->projectId())
