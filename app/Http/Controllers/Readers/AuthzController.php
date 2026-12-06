@@ -13,6 +13,7 @@ use App\Http\Controllers\Serving\DocumentController;
 use App\Readers\Grants\GrantMinter;
 use App\Readers\ReaderResolver;
 use App\Readers\ReaderSessions;
+use App\Serving\ManifestReader;
 use App\Serving\Resolver;
 use App\Serving\RouteKind;
 use App\Serving\RoutingSnapshotLoader;
@@ -50,6 +51,16 @@ use Symfony\Component\HttpFoundation\Response;
  * grants nothing: it reads the same cookies the request already carried, makes
  * the same decision §12.3 would make for the document, and returns a status.
  * Calling it directly is indistinguishable from fetching the document.
+ *
+ * 🛑 **"The same decision §12.3 would make" is a claim this file makes
+ * about itself, and until 2026-12-06 it was false.** The call in `__invoke()`
+ * passed four of §12.3's five inputs and omitted §8.7.7's component ceiling,
+ * which matters more here than on any other surface: under Tier B it is
+ * *this* endpoint that gates the **files**, so a `restricted` component inside
+ * a version that was later declassified to public had its assets authorised
+ * by nginx — and with the shipped `error_page` wiring, its pages with them.
+ * The document proxy's own check would never have been reached, because nginx
+ * asks this endpoint instead of asking the proxy.
  */
 final readonly class AuthzController
 {
@@ -79,6 +90,7 @@ final readonly class AuthzController
     public function __construct(
         private RoutingSnapshotLoader $snapshots,
         private Resolver $resolver,
+        private ManifestReader $manifests,
         private ReaderGate $gate,
         private ReaderResolver $readers,
     ) {}
@@ -155,6 +167,18 @@ final readonly class AuthzController
             language: $route->language,
             path: $route->remainder,
             surface: AccessSurface::Proxy,
+            /*
+             * §8.7.7's ceiling — the fifth input, and the reason the class
+             * note above carries an amendment.
+             * {@see ManifestReader::ceilingForPath()} does the mount match
+             * through the one Resolver (§4.3/7) and answers null only where no
+             * component owns the path, which here can only be a path the
+             * resolver has already accounted for.
+             */
+            componentMinAccess: $this->manifests->ceilingForPath(
+                $route->version->publishedManifestId,
+                $route->remainder,
+            ),
             reader: $reader->context,
         );
 

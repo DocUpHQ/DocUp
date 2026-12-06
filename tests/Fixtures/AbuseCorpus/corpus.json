@@ -2585,6 +2585,62 @@
             "input": "a page whose only content is a generator sidebar",
             "expect": "not_indexed",
             "note": "§8.16.3's stripping, as an abuse case rather than a correctness one: a page crafted so that every term on the site appears in its navigation would match every query and outrank the page the reader wanted. Material's own `search.html` is exactly this, which is why Read the Docs ships it in the default ignore list."
+        },
+        {
+            "id": "composition-001",
+            "category": "composition",
+            "defends": "8.7.7",
+            "input": "a published manifest whose mount at `internal` carries min_access=restricted, on a project and version both flipped to public AFTER publication, fetched anonymously",
+            "expect": "401",
+            "note": "\ud83d\uded1 The declassification primitive \u00a78.7.7 names in its own words. Mount validation and the publish-time re-check both passed, lawfully, while the version was restricted; the visibility then moved and the published manifest is immutable, so there was nothing left to re-validate. Only the per-request re-evaluation stands here, and it was dead code: ManifestReader dropped min_access, so AccessLevel::tryFrom() was always null and the gate call was never made. 401 rather than 404 because \u00a78.12.23(b) permits a challenge where the project's and version's existence are already public, which they are: the sitemap and /_/composition both say so."
+        },
+        {
+            "id": "composition-002",
+            "category": "composition",
+            "defends": "8.7.7",
+            "input": "the same manifest and path, presented with a valid reader session whose identity maps to a role assignment on the organisation",
+            "expect": "404",
+            "note": "\ud83d\uded1 The case that proves the CEILING refused and not anonymity. A reader established at `members` fails permittedBy() against `restricted`, so the fifth conjunct of \u00a712.3 is the one that answers, reported as deny:component_min_access. 404 and never 403, per \u00a78.2.2: a 403 confirms the resource exists, and the project's own deny_status is not permitted to override that for a reader who has not satisfied a rule naming it."
+        },
+        {
+            "id": "composition-003",
+            "category": "composition",
+            "defends": "8.7.7",
+            "input": "a manifest mount row with no `min_access` key at all, as a truncated restore or a hand-edited document leaves it, on a public project",
+            "expect": "404",
+            "note": "\ud83d\uded1 Absent is the STRICTEST level, never 'no ceiling' - the opposite default from `is_primary` beside it in the same reader. A missing flag must not promote an arbitrary mount to the one that emits downloads; a missing ceiling must not declassify a component. So the component stops serving, which is a 404 an operator can act on, rather than serving to everybody, which is a disclosure nobody observes. A value outside \u00a712.3's lattice ('Members', 'private', a truncated 'restric') is treated the same way."
+        },
+        {
+            "id": "composition-004",
+            "category": "composition",
+            "defends": "8.7.19",
+            "input": "GET /_/downloads/en/v1/pdf on a version whose PRIMARY mount carries min_access=restricted, after the project was flipped to public",
+            "expect": "404",
+            "note": "\ud83d\uded1 The surface where the same primitive costs the most: an offline format is the whole version in one file, so a declassified primary component hands over in one request everything the document path refuses page by page. \u00a78.7.19 gives downloads to the primary mount alone, which is what makes the mount - and therefore the ceiling - unambiguous here. The endpoint authorised before it looked the primary mount up, so the ceiling was never an input."
+        },
+        {
+            "id": "composition-005",
+            "category": "composition",
+            "defends": "8.15.2",
+            "input": "POST /_/analytics with event=view for a path inside a min_access=restricted component, with a valid session that may not read it",
+            "expect": "no_analytics_header",
+            "note": "\ud83d\uded1 \u00a78.15.2 requires the beacon to be 'authorised identically to the HTML', and it passed four of \u00a712.3's five inputs, omitting the one that exists only after mount matching. A reader refused the page could post a view of it and read X-DocUp-Analytics: recorded back: an oracle, and a write into the operator's analytics on behalf of somebody who never saw the page. A refusal answers 204 with NO decision header, which is what distinguishes it from permitted-then-not-recorded."
+        },
+        {
+            "id": "composition-006",
+            "category": "composition",
+            "defends": "8.15.2",
+            "input": "GET /_/addons?path=/en/v1/internal/ for a path inside a min_access=restricted component, with a valid session that may not read it",
+            "expect": "404",
+            "note": "\ud83d\uded1 The same omission on the payload that carries the navigation, the flyout and the canonical locations of the page it is asked about. 'Authorised identically to the HTML' is a claim the file makes about itself, so a payload describing a page the document path refuses made the claim false."
+        },
+        {
+            "id": "composition-007",
+            "category": "composition",
+            "defends": "8.12.13",
+            "input": "GET /_/authz?uri=/en/v1/internal/ \u2014 nginx's Tier B subrequest for a path inside a min_access=restricted component, with a valid session that may not read it",
+            "expect": "401",
+            "note": "\ud83d\uded1 \u00a78.12.13's Tier B subrequest endpoint, where the omission cost the most: under `auth_request` it is THIS answer that gates the files, so one 204 authorises a 60-asset page of a restricted component and the document proxy's own check is never reached, because nginx asks this endpoint instead of the proxy. The endpoint's class note claimed it 'makes the same decision \u00a712.3 would make for the document' while passing four of the five inputs. \u00a78.12.24 confines it to 204/401, so the refusal is a 401 carrying deny:component_min_access and never a 404."
         }
     ]
 }

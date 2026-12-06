@@ -165,6 +165,25 @@ final class DownloadController extends Controller
             language: $language,
             path: '/',
             surface: AccessSurface::Download,
+            /*
+             * 🛑 §8.7.7's ceiling applies here too, and §8.7.19 is what makes
+             * the mount unambiguous: "only the **primary** component mount MAY
+             * emit `pdf`, `epub` and `htmlzip`", and §8.7.3 puts the primary
+             * mount at `mount_path=''` — enforced at publish time, which fails
+             * closed when it does not hold.
+             *
+             * So the ceiling asked about is the root mount's, and it has to be
+             * asked: a PDF is the **whole version** in one file, so a
+             * `restricted` primary component on a project that was later
+             * declassified would hand over everything the document path now
+             * refuses page by page. That is the same declassification §8.7.7
+             * describes, on the surface where it costs the most.
+             *
+             * {@see ManifestReader::ceilingFor()} answers `restricted` when the
+             * manifest names no root mount, so a manifest that somehow has none
+             * refuses rather than downloading.
+             */
+            componentMinAccess: $this->manifests->ceilingFor((string) $resolved->publishedManifestId, ''),
             reader: $reader->context,
         );
 

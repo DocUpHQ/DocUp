@@ -7,9 +7,12 @@ declare(strict_types=1);
 
 namespace App\Serving;
 
+use App\Access\EffectiveAccess;
 use App\Artifacts\ArtifactIngestor;
 use App\Artifacts\ArtifactStore;
+use App\Artifacts\ChromeInjector;
 use App\Artifacts\FileManifest;
+use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
 use App\Support\Uuid;
 use Illuminate\Support\Facades\Cache;
@@ -42,9 +45,45 @@ use Illuminate\Support\Facades\DB;
  */
 final class ManifestReader
 {
+    /**
+     * 🛑 The **shape** of the cached composition entry, carried in its key.
+     *
+     * {@see self::composition()} caches `mounts_json` with `rememberForever`
+     * against an immutable manifest id, so an entry written by an older DocUp
+     * is read by a newer one for ever — there is no TTL and nothing invalidates
+     * it, by design. This reader dropped §8.7.7's `min_access` from Phase 13
+     * until 2026-12-06, so every deployed installation holds entries with three
+     * keys per mount where the gate now needs four. Restoring the field alone
+     * would have left those installations serving from the stale entries, and
+     * because an absent ceiling fails **closed** it would then have 404'd every
+     * composed document on upgrade rather than serving it unprotected. Bumping
+     * this is how the fix actually lands: the old keys are simply never
+     * addressed again.
+     *
+     * 🛑 Not an epoch, and §10.8 is the reason it must not be one. An epoch
+     * tracks a change in the **data** and lives on the row the data came from;
+     * this tracks a change in the shape **this class** writes into the cache,
+     * which no row knows about and no domain event bumps. Putting it in §10.8's
+     * registry would make the registry claim a protection the database cannot
+     * provide. {@see ChromeInjector::VERSION} is the same device
+     * for the same reason — and like that constant, this one is bumped by the
+     * change that alters the shape, in the same commit.
+     */
+    private const string COMPOSITION_SHAPE = '2';
+
     public function __construct(
         private readonly ArtifactStore $store,
         private readonly OrganisationContext $context,
+        /*
+         * 🛑 The one mount matcher, not a second one. {@see self::ceilingForPath()}
+         * has to know which component answers a path, and §4.3/7 gives mount
+         * resolution exactly one call site — so it asks the Resolver rather
+         * than reaching for `SegmentPrefix` itself. A longest-segment-prefix
+         * match written twice is two answers to "which component owns this
+         * URL", and this is the surface where those two answers decide who may
+         * read it.
+         */
+        private readonly Resolver $resolver,
     ) {}
 
     /**
@@ -58,12 +97,113 @@ final class ManifestReader
      * is right only while there is exactly one mount. Reading the flag costs
      * nothing and stops being a guess in Phase 13.
      *
+     * 🛑 `min_access` is carried because §8.7.7 needs it: the ceiling is
+     * "denormalised into the published manifest, and **re-evaluated on every
+     * request after mount matching**". It is read through
+     * {@see self::ceilingFor()} rather than by indexing this array, so the
+     * fail-closed default has one home.
+     *
      * @param  string  $manifestId  raw 16 bytes
-     * @return list<array{mount_path: string, build_id: string|null, is_primary: bool}>
+     * @return list<array{mount_path: string, build_id: string|null, is_primary: bool, min_access: string}>
      */
     public function mounts(string $manifestId): array
     {
         return $this->composition($manifestId)['mounts'];
+    }
+
+    /**
+     * 🛑 §8.7.7's ceiling for whichever component answers `$path`, or null
+     * when none does.
+     *
+     * For every caller that holds a version and a path but has not matched a
+     * mount of its own: the document proxy, §8.12.13's Tier B subrequest
+     * endpoint, the addons payload and the analytics beacon. The last three are
+     * each specified as "authorised identically to the HTML" (§8.15.2 and
+     * §8.12.13's "the same decision §12.3 would make for the document") and
+     * each was passing four of §12.3's five inputs. The match happens here,
+     * once, through the same {@see Resolver} the document path uses — which is
+     * what lets the proxy supply the ceiling to its **existing** gate call
+     * instead of making a second one, and §20.3 is why that matters: two
+     * authorisations for one reader request are two rows for one page view.
+     *
+     * 🛑 **Null is "§8.7.7 does not apply", not "no ceiling needed".** The
+     * requirement is explicit that the ceiling is re-evaluated *after mount
+     * matching*; where nothing is published there is no manifest and where no
+     * mount matches there is no component, so there is no snapshot to consult
+     * and the other four conjuncts decide alone — as they did before this
+     * method existed. That is why this one may return null while
+     * {@see self::ceilingFor()} may not: here null means no component was
+     * identified, and there it would mean one was identified and then ignored.
+     *
+     * @param  string|null  $manifestId  raw 16 bytes, or null when the version
+     *                                   has nothing published
+     * @param  string  $path  relative to the version root, as
+     *                        {@see Route::$remainder} spells it
+     */
+    public function ceilingForPath(?string $manifestId, string $path): ?AccessLevel
+    {
+        if ($manifestId === null) {
+            return null;
+        }
+
+        $match = $this->resolver->resolveMount($this->mounts($manifestId), $path);
+
+        if ($match === null) {
+            return null;
+        }
+
+        return $this->ceilingFor($manifestId, $match->mountPath);
+    }
+
+    /**
+     * 🛑 §8.7.7's ceiling for one **matched** mount — the single place it is
+     * read, and it never answers "no ceiling".
+     *
+     * > "`components.min_access` MUST be a confidentiality **ceiling owned by
+     * > the source**: validated when a mount is created, denormalised into the
+     * > published manifest, and **re-evaluated on every request after mount
+     * > matching**."
+     *
+     * Three things live here rather than at each caller:
+     *
+     * 🛑 **It returns a level, never null.** The first implementation lived in
+     * `DocumentController` as `AccessLevel::tryFrom($row['min_access'] ?? '')`
+     * behind an `if ($ceiling !== null)`, and that nullability is what let the
+     * whole requirement die quietly when this reader stopped carrying the
+     * field: the guard simply stopped entering and nothing failed. A
+     * non-nullable answer means a caller cannot skip the conjunct by accident
+     * — it has to pass *something* to {@see EffectiveAccess}, and
+     * the only value available is the right one.
+     *
+     * 🛑 **A mount path this manifest does not name is `restricted`.** Callers
+     * reach here with a path {@see Resolver::resolveMount()} already matched
+     * against this same array, so it is unreachable in practice — and it is the
+     * strictest level anyway, because the one way to arrive here with an
+     * unknown path is for the two reads to have disagreed, and a disagreement
+     * about which component answers a URL is not a thing to resolve in favour
+     * of the reader.
+     *
+     * 🛑 **The lattice is re-checked even though {@see self::loadMounts()}
+     * already did.** It costs one `tryFrom` and it puts the fail-closed rule
+     * where somebody reading the gate will see it, rather than only in the
+     * loader forty lines away. The `@return` shape above is what keeps the
+     * **key** honest — Larastan rejects a loader that stops emitting it, which
+     * is the static half of the regression this method exists to stop.
+     *
+     * @param  string  $manifestId  raw 16 bytes
+     * @param  string  $mountPath  as {@see MountMatch::$mountPath} spells it —
+     *                             relative to the version root, `''` for the
+     *                             primary mount
+     */
+    public function ceilingFor(string $manifestId, string $mountPath): AccessLevel
+    {
+        foreach ($this->mounts($manifestId) as $mount) {
+            if ($mount['mount_path'] === $mountPath) {
+                return AccessLevel::tryFrom($mount['min_access']) ?? AccessLevel::Restricted;
+            }
+        }
+
+        return AccessLevel::Restricted;
     }
 
     /**
@@ -127,13 +267,16 @@ final class ManifestReader
      * small read" is how they go.
      *
      * @param  string  $manifestId  raw 16 bytes
-     * @return array{mounts: list<array{mount_path: string, build_id: string|null, is_primary: bool}>, shadow_redirects: array<string, string>}
+     * @return array{mounts: list<array{mount_path: string, build_id: string|null, is_primary: bool, min_access: string}>, shadow_redirects: array<string, string>}
      */
     private function composition(string $manifestId): array
     {
-        /** @var array{mounts: list<array{mount_path: string, build_id: string|null, is_primary: bool}>, shadow_redirects: array<string, string>} */
+        /** @var array{mounts: list<array{mount_path: string, build_id: string|null, is_primary: bool, min_access: string}>, shadow_redirects: array<string, string>} */
         return Cache::rememberForever(
-            'manifest:composition:'.bin2hex($manifestId),
+            // 🛑 The shape version first, so an entry written before
+            // `min_access` was restored is unaddressable. See
+            // {@see self::COMPOSITION_SHAPE}.
+            'manifest:composition:'.self::COMPOSITION_SHAPE.':'.bin2hex($manifestId),
             fn (): array => [
                 'mounts' => $this->loadMounts($manifestId),
                 'shadow_redirects' => $this->loadShadowRedirects($manifestId),
@@ -211,7 +354,7 @@ final class ManifestReader
 
     /**
      * @param  string  $manifestId  raw 16 bytes
-     * @return list<array{mount_path: string, build_id: string|null, is_primary: bool}>
+     * @return list<array{mount_path: string, build_id: string|null, is_primary: bool, min_access: string}>
      */
     private function loadMounts(string $manifestId): array
     {
@@ -247,6 +390,7 @@ final class ManifestReader
 
             $path = $mount['mount_path'] ?? null;
             $build = $mount['build_id'] ?? null;
+            $ceiling = $mount['min_access'] ?? null;
 
             if (! is_string($path)) {
                 continue;
@@ -265,6 +409,32 @@ final class ManifestReader
                  * no downloads, which is a 404 the operator can act on.
                  */
                 'is_primary' => ($mount['is_primary'] ?? false) === true,
+
+                /*
+                 * 🛑 §8.7.7's ceiling, and absent means the **strictest**
+                 * level — the opposite default from `is_primary` directly
+                 * above, which is deliberate rather than an oversight.
+                 *
+                 * The two flags fail in opposite directions because they
+                 * decide opposite things. A missing `is_primary` must not
+                 * promote an arbitrary mount to the one that emits downloads,
+                 * so absent is "not primary". A missing `min_access` decides
+                 * who may read the mount **at all**, so absent must be
+                 * `restricted`: a truncated restore then stops serving the
+                 * component, which is a 404 an operator can act on, rather
+                 * than serving it to everybody, which is a disclosure nobody
+                 * observes. §8.7.7 calls the alternative "a declassification
+                 * primitive".
+                 *
+                 * 🛑 And the value is checked against the lattice, not merely
+                 * for being a string: `AccessLevel::tryFrom()` returning null
+                 * is how `'Members'`, `'private'` or a truncated `'restric'`
+                 * in a hand-edited manifest becomes the strictest ceiling
+                 * instead of none at all.
+                 */
+                'min_access' => is_string($ceiling) && AccessLevel::tryFrom($ceiling) instanceof AccessLevel
+                    ? $ceiling
+                    : AccessLevel::Restricted->value,
             ];
         }
 
