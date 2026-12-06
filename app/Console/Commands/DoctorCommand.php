@@ -856,18 +856,29 @@ final class DoctorCommand extends Command
              * third wrong version of this sentence — broken-link records are
              * deliberately outside, and an operator who assumed otherwise would
              * be surprised by a table that fills with no consent anywhere.
+             *
+             * 🛑 And the fourth wrong version, caught in review before it
+             * shipped: the unset-signal case used to read "so nothing
+             * visitor-linked records", which the SERVER cannot promise. It
+             * never reads the signal name — `AddonsPayload` drops it from the
+             * payload, so DocUp's own chrome asserts nothing, and that is the
+             * true statement. A hand-made request is a different matter and
+             * {@see \App\Analytics\AnalyticsGate} says so at length. Every
+             * sentence in this row is therefore about what a reader's browser
+             * does, which is the only thing this configuration decides.
              */
             $this->recordPass(
                 'Analytics consent',
                 sprintf(
                     'mode `required`: every visitor-linked write needs a consent assertion from the client. '
                     .'Page views and page feedback are sent only when window.%s === true in the reader\'s '
-                    .'browser; a search query is recorded only when the chrome carries that same consent on '
-                    .'the search request (a search still answers in full either way, and a non-browser '
-                    .'caller that asserts nothing is answered and not counted). Broken-link records are '
-                    .'outside consent by §8.17.1\'s amended scope: they carry no visitor identifier, and '
-                    .'they follow the two analytics switches alone.',
-                    is_string($signal) && $signal !== '' ? $signal : '(unset — so nothing visitor-linked records)',
+                    .'browser; a search query is recorded only when the search request asserts that same '
+                    .'consent, which the chrome does from the document\'s own origin and only then (a '
+                    .'search still answers in full either way, so a caller that asserts nothing is answered '
+                    .'and not counted). Broken-link records are outside consent by §8.17.1\'s amended '
+                    .'scope: they carry no visitor identifier, and they follow the two analytics switches '
+                    .'alone.',
+                    is_string($signal) && $signal !== '' ? $signal : '(unset — so this installation\'s chrome asserts nothing and no reader\'s browser records)',
                 ),
                 'SPEC 8.17.1',
             );

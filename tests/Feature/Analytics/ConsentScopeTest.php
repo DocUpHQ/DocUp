@@ -451,6 +451,133 @@ final class ConsentScopeTest extends TestCase
         );
     }
 
+    // ------------------------------------------------------------------ 10
+
+    /**
+     * 🛑 A third-party page cannot assert consent for somebody else's reader.
+     *
+     * The case the first version of this change missed, and the reason the
+     * asymmetry argument in {@see AnalyticsGate} had to be rewritten.
+     * `GET /_/search` is a public read, so any page on the internet can cause a
+     * reader's browser to issue one — an `<img src>` is enough, and the
+     * response being unreadable cross-origin does not matter because the row is
+     * written before anything is returned. With only the parameter checked, the
+     * attacker's chosen query would be recorded against **the reader's**
+     * truncated network, which is the precise thing `required` exists to
+     * prevent, and the reader consented to nothing.
+     *
+     * 🛑 `same-site` is refused as well, and on this product that is not
+     * paranoia: §2 states that built documentation is "attacker-controlled HTML
+     * and JavaScript served from your own domain" and §8.1.4 puts every
+     * project's documentation on one registrable domain, so a hostile build is
+     * same-site with its neighbours' readers.
+     *
+     * An absent header is refused for the fail-closed reason
+     * {@see AnalyticsContract::FETCH_SITE} gives — and because the attack needs
+     * a browser, so accepting absence would leave the hole open for exactly the
+     * readers whose browser does not report the site.
+     */
+    public function test_only_the_documents_own_origin_may_assert_consent(): void
+    {
+        $cases = [
+            'cross-site' => 'a third-party page causing a reader\'s browser to assert',
+            'same-site' => 'a hostile sibling documentation host (§2, §8.1.4)',
+            'none' => 'a direct navigation, which the chrome never makes',
+            '' => 'a client that reports no site at all',
+        ];
+
+        foreach ($cases as $site => $why) {
+            $response = $this->search('deadlock', consent: '1', server: ['HTTP_SEC_FETCH_SITE' => $site]);
+
+            $response->assertOk();
+            $this->assertNotSame([], $this->resultsOf($response), 'still answered: '.$why);
+
+            $this->assertSame(
+                0,
+                $this->recordedQueries(),
+                '🛑 '.$why.' must not be able to assert consent (Sec-Fetch-Site: '.$site.')',
+            );
+        }
+
+        /*
+         * The control, in the same breath: the chrome's own fetch, which is
+         * same-origin, still records. Without it this case would pass against a
+         * gate that had stopped recording searches altogether.
+         */
+        $this->search('deadlock', consent: '1')->assertOk();
+
+        $this->assertSame(1, $this->recordedQueries(), 'the document\'s own origin asserts');
+    }
+
+    // ------------------------------------------------------------------ 11
+
+    /**
+     * 🛑 The direct-gate cases must not be passing on a default user agent.
+     *
+     * `Request::create()` supplies `HTTP_USER_AGENT: Symfony` when a test does
+     * not, and `BotFilter` happens not to match it. So the cases that ask the
+     * gate directly would pass whether or not {@see self::bare()} set a user
+     * agent — until `matomo/device-detector` learns about Symfony's HTTP
+     * client, at which point they would fail for a reason with nothing to do
+     * with consent.
+     *
+     * This asserts the premise instead of trusting it: `bare()` is a reader to
+     * the bot filter, and the framework's default is **not**. If the second
+     * assertion ever fails, the signature list has changed and the comment in
+     * `bare()` needs rewriting — which is a better outcome than three
+     * consent cases quietly going green for the wrong reason.
+     */
+    public function test_the_direct_gate_cases_are_not_passing_on_a_default_user_agent(): void
+    {
+        $bots = app(BotFilter::class);
+
+        $this->assertFalse(
+            $bots->isBot($this->bare()),
+            'bare() must look like a reader, or every direct-gate case asserts nothing',
+        );
+
+        $this->assertSame(
+            'Symfony',
+            Request::create('https://'.$this->fixture->host, 'GET')->userAgent(),
+            'the framework default these cases must not rely on',
+        );
+    }
+
+    // ------------------------------------------------------------------ 12
+
+    /**
+     * 🛑 Neither edge driver may strip the header the assertion now depends on.
+     *
+     * §8.9.5 has nginx blank a named list of inbound headers unconditionally —
+     * `X-Accel-Redirect`, `X-DocUp-Project` and the rest — because a request
+     * arriving with one set would reach the application looking trusted. That
+     * list is exactly where somebody would add `Sec-Fetch-Site` while tidying,
+     * and the consequence would be invisible: every search would still answer,
+     * the consent platform would still work, and `search_queries` would simply
+     * stop filling. Caddy manipulates no headers at all today, so the
+     * assertion is that neither file mentions this one.
+     *
+     * The real-edge proof is CI's two edge-driver jobs; this is the cheap guard
+     * that fails in the pull request instead of in an operator's figures.
+     */
+    public function test_neither_edge_driver_strips_the_fetch_site_header(): void
+    {
+        foreach (['deploy/nginx.conf', 'deploy/Caddyfile'] as $relative) {
+            $config = (string) file_get_contents(base_path($relative));
+
+            $this->assertStringNotContainsStringIgnoringCase(
+                'sec_fetch_site',
+                $config,
+                '🛑 '.$relative.' must not blank the header §8.17.1\'s assertion rests on',
+            );
+            $this->assertStringNotContainsStringIgnoringCase(
+                AnalyticsContract::FETCH_SITE,
+                $config,
+                '🛑 '.$relative.' must not touch the header §8.17.1\'s assertion rests on',
+            );
+        }
+    }
+
     // ------------------------------------------------------------------ fin
 
     /**
@@ -517,6 +644,14 @@ final class ConsentScopeTest extends TestCase
             [
                 'REMOTE_ADDR' => '198.51.100.7',
                 'HTTP_USER_AGENT' => self::BROWSER,
+                /*
+                 * 🛑 What a browser sends on the chrome's own search fetch, and
+                 * {@see AnalyticsContract::FETCH_SITE} is why the gate insists
+                 * on it. Set here rather than per case so that every case which
+                 * is *about* consent is asking about consent; the cases about
+                 * this header override it explicitly.
+                 */
+                'HTTP_SEC_FETCH_SITE' => AnalyticsContract::FETCH_SITE_OWN_ORIGIN,
                 ...$server,
             ],
         );
@@ -524,10 +659,33 @@ final class ConsentScopeTest extends TestCase
         return TestResponse::fromBaseResponse($this->app->handle($request));
     }
 
-    /** A request carrying nothing: no parameter, no headers worth reading. */
+    /**
+     * A request carrying no consent parameter, but otherwise a reader's.
+     *
+     * 🛑 The user agent and the fetch-site header are **not** decoration, and
+     * leaving them out is how the direct-gate cases pass while asserting
+     * nothing. Review flagged this and its diagnosis was wrong — it said those
+     * cases *fail* without a user agent, and they passed — but the point stands
+     * and is worse than the diagnosis: `Request::create()` defaults
+     * `HTTP_USER_AGENT` to the literal `Symfony`, which the bot filter happens
+     * not to match today. So the cases passed on a coincidence in
+     * `matomo/device-detector`'s signature list, and the day it learns about
+     * Symfony's HTTP client they would have failed for a reason with nothing to
+     * do with consent. Stated explicitly here, and
+     * {@see self::test_the_direct_gate_cases_are_not_passing_on_a_default_user_agent()}
+     * makes the coincidence impossible to re-introduce.
+     */
     private function bare(): Request
     {
-        return Request::create('https://'.$this->fixture->host.SearchContract::PATH, 'GET');
+        return Request::create(
+            'https://'.$this->fixture->host.SearchContract::PATH,
+            'GET',
+            server: [
+                'REMOTE_ADDR' => '198.51.100.7',
+                'HTTP_USER_AGENT' => self::BROWSER,
+                'HTTP_SEC_FETCH_SITE' => AnalyticsContract::FETCH_SITE_OWN_ORIGIN,
+            ],
+        );
     }
 
     private function target(): AnalyticsTarget

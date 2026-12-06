@@ -161,6 +161,39 @@ final class DoctorTest extends TestCase
     }
 
     /**
+     * 🛑 The fourth wrong version of this row, caught in review before it
+     * shipped: with no signal name configured, the row may not promise that
+     * nothing records.
+     *
+     * The line read "unset — so nothing visitor-linked records", and the server
+     * cannot promise that. It never reads the signal name at all: what the name
+     * governs is `AddonsPayload`'s payload, so what is actually true is that
+     * DocUp's own chrome asserts nothing and therefore no reader's browser
+     * produces a visitor-linked event. A hand-made request is a separate matter
+     * that `AnalyticsGate` documents at length.
+     *
+     * It is a case of its own rather than another assertion on the case above,
+     * because this row's whole history is of sentences that were true of the
+     * common path and false as stated — and that distinction only shows up when
+     * the configuration is the degenerate one.
+     */
+    public function test_the_consent_row_does_not_over_claim_when_no_signal_is_configured(): void
+    {
+        config()->set('analytics.consent.signal', '');
+
+        $report = $this->row('Analytics consent');
+
+        $this->assertSame('pass', $report['status'], $report['detail']);
+        $this->assertStringContainsString('unset', $report['detail']);
+        $this->assertStringNotContainsString(
+            'nothing visitor-linked records',
+            $report['detail'],
+            '🛑 the server does not read the signal name, so it cannot promise this',
+        );
+        $this->assertStringContainsString('chrome asserts nothing', $report['detail']);
+    }
+
+    /**
      * One named row of `docup:doctor --json`.
      *
      * 🛑 The JSON output and not the table, for the reason

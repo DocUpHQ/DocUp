@@ -274,15 +274,32 @@ counter. It records which *document* links to which missing *document*, and
 there is nothing in it about a reader to consent to. The two analytics switches
 still gate it.
 
-🛑 And the limit, stated rather than implied: an assertion forged by hand
-bypasses this, because the check can only ever be a claim the client makes. The
-asymmetry is what makes that tolerable. A forged "I consented" lets someone
-record their own searches and page views — which they could have recorded by
-consenting. A forged "I did not consent" merely suppresses measurement, which
-costs you a number and costs nobody any privacy. What bounds the first is the
-rollup shape: a forged request can add a view to a path, and cannot learn
-anything, reach a private version or create a per-reader record, because no such
-record exists to create.
+🛑 **Only the document's own origin may assert.** A search URL is a plain `GET`,
+so any page on the internet can cause a reader's browser to fetch one — and
+without this rule a third-party page could attach `consent=1` and have *your
+reader's* truncated network recorded against a query that reader never typed.
+DocUp therefore accepts the assertion only when the browser reports the request
+as coming from the document's own origin, using a header (`Sec-Fetch-Site`) that
+page scripts are forbidden to set or remove.
+
+Two consequences worth knowing:
+
+- A **sibling documentation host** cannot assert for its neighbours. Your
+  projects share a registrable domain and built documentation is
+  attacker-controlled HTML, so "same site" is not "same project" here.
+- A browser that does not send that header records no search queries. Chrome has
+  sent it since 76, Firefox since 90 and Safari since 16.4, all older than the
+  browsers DocUp supports — so this costs you an uncounted search from a reader
+  on a browser outside that window, and never a wrong figure.
+
+🛑 And the limit, stated rather than implied: an assertion forged by hand still
+bypasses this, because the check can only ever be a claim the client makes. A
+forged "I did not consent" merely suppresses measurement, which costs you a
+number and costs nobody any privacy. A forged "I consented" records something
+that should not have been recorded, and what bounds it is the rollup shape: a
+counter on one row per day, project, page-or-query and visitor, from which
+nothing is learned, nothing is disclosed, no private version is reachable and no
+per-reader record is created, because no such record exists to create.
 
 In `assumed` mode the runtime sends without checking a signal, and you are
 asserting a lawful basis established elsewhere.

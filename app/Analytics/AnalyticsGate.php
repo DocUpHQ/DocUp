@@ -57,17 +57,27 @@ use Illuminate\Http\Request;
  *
  * 🛑 The limit is stated rather than left to be discovered: a **forged**
  * assertion bypasses this, because no server-side check can distinguish a
- * forged request from a consented one. The asymmetry is what makes that
- * tolerable rather than fatal, and it was already the accepted standard for the
- * beacon before it was the standard here. A forged "I consented" lets a caller
- * record their own searches and page views — which they could have recorded by
- * consenting. A forged "I did not consent" merely suppresses measurement, which
- * costs the operator a number and costs nobody any privacy. What bounds the
- * first is the §8.11.8 penalty box in front of these endpoints and the rollup
- * shape behind them, which caps what any one truncated address can contribute
- * to a day at one row per path. It is written in
- * `docs/operator/docs/analytics.md` too, because an operator relying on consent
- * needs to know whose enforcement it is.
+ * forged request from a consented one. A forged "I did not consent" merely
+ * suppresses measurement, which costs the operator a number and costs nobody
+ * any privacy. A forged "I consented" records something that should not have
+ * been recorded, and what bounds it is the §8.11.8 penalty box in front of
+ * these endpoints and the rollup shape behind them: a counter on one row per
+ * (day, project, path-or-query, visitor), from which nothing is learned,
+ * nothing is disclosed and no private version is reachable.
+ *
+ * 🛑 **AMENDED (2026-12-06) — the first version of this paragraph said a forged
+ * assertion "lets a caller record their own searches, which they could have
+ * recorded by consenting", and that was wrong in a way worth keeping.** Review
+ * found the case it missed: `GET /_/search` is a public read, so a third-party
+ * page can cause **another reader's** browser to issue one with `consent=1`
+ * attached, and the row is then keyed by that reader's truncated network. The
+ * forgery was never limited to the forger's own traffic, so the symmetry
+ * argument was doing work it could not do — it had been written into §8.17.1 as
+ * the justification for accepting a client assertion at all.
+ * {@see AnalyticsContract::FETCH_SITE} is the check that closes it, and the
+ * claim above is now about what a forgery can *achieve* rather than about whose
+ * traffic it can touch. It is written in `docs/operator/docs/analytics.md` too,
+ * because an operator relying on consent needs to know whose enforcement it is.
  */
 final readonly class AnalyticsGate
 {
@@ -257,7 +267,23 @@ final readonly class AnalyticsGate
             return true;
         }
 
-        return $request->query(AnalyticsContract::CONSENT) === AnalyticsContract::CONSENT_GIVEN;
+        if ($request->query(AnalyticsContract::CONSENT) !== AnalyticsContract::CONSENT_GIVEN) {
+            return false;
+        }
+
+        /*
+         * 🛑 And the assertion has to come from the document's own origin.
+         *
+         * `GET /_/search` is a public read that any third-party page can cause
+         * a reader's browser to issue, so without this the parameter would be a
+         * claim about a stranger's consent on a request that stranger never
+         * made — and the row would be keyed by the stranger's truncated
+         * network. {@see AnalyticsContract::FETCH_SITE} carries the whole
+         * argument, including why `same-site` is refused on this product in
+         * particular and why an absent header is refused too.
+         */
+        return trim((string) $request->header(AnalyticsContract::FETCH_SITE))
+            === AnalyticsContract::FETCH_SITE_OWN_ORIGIN;
     }
 
     /**
