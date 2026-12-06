@@ -225,16 +225,39 @@ final class QueryRedactor
      * `inet_pton` leaves it alone; `fe80::1` does not match the pattern and is
      * an address, so this removes it.
      *
-     * The candidate net is deliberately wide - any run of hex digits, colons
-     * and dots containing at least one colon - because the cost of handing
-     * `inet_pton` something that is not an address is one failed parse, while
-     * the cost of not offering it one is a reader's address in a column the
-     * schema test swears holds none.
+     * The candidate net is wide - any run of hex digits, colons and dots
+     * containing at least one colon - because the cost of handing `inet_pton`
+     * something that is not an address is one failed parse, while the cost of
+     * not offering it one is a reader's address in a column the schema test
+     * swears holds none.
+     *
+     * 🛑 But it must match a WHOLE token, and the first version of this method
+     * did not - which made it a privacy regression rather than a fix. Without
+     * the boundary assertions, `token_GHIJKLMNOPQRSTdead::1` matched the
+     * `dead::1` INSIDE it and became `token_ghijklmnopqrst[ip]`: the opaque
+     * run left behind was then 20 characters, under the 24 the `[token]`
+     * pattern needs, so twenty characters of somebody's pasted credential went
+     * into the column. The previous behaviour stored `[token]::1`, which was
+     * wrong in a far cheaper direction.
+     *
+     * It also ate ordinary text: `std::string` became `st[ip]string`.
+     *
+     * So the candidate may not be preceded or followed by anything that would
+     * make it part of a larger identifier. `:` and `.` are in the lookbehind
+     * as well as the word characters, so a match cannot begin halfway through
+     * an address either.
+     *
+     * 🛑 `]` is in the lookbehind to keep {@see self::redact()} IDEMPOTENT,
+     * which the corpus asserts. Without it, re-redacting this method's own
+     * output turned `[token]::1` into `[token][ip]` - a second pass inventing
+     * an address that was never there, and a transform whose result depends on
+     * how many times it has run. `[` is deliberately NOT in it, so a bracketed
+     * literal of the kind a URL carries, `[fe80::1]`, is still removed.
      */
     private static function redactAddresses(string $value): string
     {
         $replaced = preg_replace_callback(
-            '~[0-9A-Fa-f:]*:[0-9A-Fa-f:.]*~',
+            '~(?<![0-9A-Za-z_:.\]-])[0-9A-Fa-f:]*:[0-9A-Fa-f:.]*(?![0-9A-Za-z_-])~',
             static fn (array $match): string => @inet_pton($match[0]) === false ? $match[0] : '[ip]',
             $value,
         );

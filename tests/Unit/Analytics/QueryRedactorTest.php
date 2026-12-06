@@ -127,6 +127,36 @@ final class QueryRedactorTest extends TestCase
             'meeting at 12:30 today',
         ];
 
+        /*
+         * 🛑 The address pass must match a WHOLE token, and these two are the
+         * corpus cases for the day it did not.
+         *
+         * The first version of `redactAddresses()` had no boundary assertions,
+         * so it found the `dead::1` inside an opaque token and produced
+         * `token_ghijklmnopqrst[ip]` - leaving a 20-character run, under the 24
+         * the `[token]` pattern needs, so twenty characters of a pasted
+         * credential reached the column. The fix for an IPv6 leak had opened a
+         * credential one.
+         *
+         * `[token]::1` is the correct answer here and is not a cosmetic
+         * difference: the secret is gone and what remains identifies nothing.
+         */
+        yield 'an address-shaped tail inside an opaque token' => [
+            'why does token_GHIJKLMNOPQRSTdead::1 fail',
+            'why does [token]::1 fail',
+        ];
+
+        yield 'a C++ scope operator is not an address' => [
+            'std::string compare',
+            'std::string compare',
+        ];
+
+        /* A bracketed literal, as a URL carries one, is still an address. */
+        yield 'a bracketed IPv6 literal' => [
+            'connect to [fe80::1] please',
+            'connect to [[ip]] please',
+        ];
+
         yield 'a card-length digit run' => [
             'refund 4111 1111 1111 1111 please',
             'refund [number] please',
