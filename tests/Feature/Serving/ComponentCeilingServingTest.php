@@ -485,10 +485,47 @@ final class ComponentCeilingServingTest extends TestCase
         // restricted anyway: what is under test is the default, not the value.
         $this->forgetCeilingOf('');
 
-        $this->assertNotSame(
-            200,
-            $this->read('/en/v1/')->getStatusCode(),
-            '🛑 an unreadable ceiling must fail closed',
+        /*
+         * 🛑 The named refusal, not merely "not 200", and the distinction
+         * is the whole value of this test.
+         *
+         * `assertNotSame(200, ...)` passed on a 500 as readily as on a 404 —
+         * so the day a missing `min_access` reached
+         * `AccessLevel::tryFrom(null)` and raised a `TypeError`, this test
+         * would have gone on passing while reporting that the ceiling failed
+         * closed. It does not: {@see ManifestReader::loadMounts()} normalises
+         * an absent or unrecognised value to `restricted` before anything
+         * reads it. Asserting the decision header is what holds it to that
+         * rather than to any non-200, and it is the outcome
+         * `composition-003` names.
+         *
+         * Both readers, because the ceiling is `restricted` and that is
+         * above `members`: a member holding a credential is refused by the
+         * ceiling and not by the absence of one, which is the direction a
+         * loose assertion cannot distinguish.
+         */
+        $refusedToMember = $this->read('/en/v1/', $this->asMember());
+
+        $refusedToMember->assertNotFound();
+        // 🛑 BY the ceiling, not by crashing: `assertHeader()` takes no
+        // message, so the reason is here rather than in a third argument
+        // Laravel would ignore.
+        $refusedToMember->assertHeader(ReaderGate::DECISION_HEADER, 'deny:component_min_access');
+
+        /*
+         * And anonymously it is a 401 challenge rather than a 404, because
+         * the gate offers the credential before it judges the ceiling it
+         * cannot yet evaluate — the same pair as
+         * {@see self::test_a_restricted_component_is_not_served_to_an_anonymous_reader()}
+         * one screen up. Asserted rather than left loose for the same reason
+         * as above: 401 and 500 are both "not 200".
+         */
+        $refusedAnonymously = $this->read('/en/v1/');
+
+        $refusedAnonymously->assertStatus(401);
+        $refusedAnonymously->assertHeader(
+            ReaderGate::DECISION_HEADER,
+            'challenge:authentication_required',
         );
     }
 
