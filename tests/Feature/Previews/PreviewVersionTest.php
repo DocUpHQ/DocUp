@@ -1,0 +1,402 @@
+<?php
+
+// SPDX-FileCopyrightText: 2026 The DocUp contributors
+// SPDX-License-Identifier: Apache-2.0
+
+declare(strict_types=1);
+
+namespace Tests\Feature\Previews;
+
+use App\Auth\AccessLevel;
+use App\Auth\OrganisationContext;
+use App\Composition\Components;
+use App\Composition\Mounts;
+use App\Composition\SelectorKind;
+use App\Models\Component;
+use App\Models\ComponentMount;
+use App\Models\Organisation;
+use App\Models\Project;
+use App\Models\ProjectVersion;
+use App\Models\Repository;
+use App\Models\VersionPreview;
+use App\Previews\PreviewEffect;
+use App\Previews\PreviewRefused;
+use App\Previews\PreviewRequest;
+use App\Previews\PreviewVersions;
+use App\Support\Uuid;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Carbon;
+use Tests\TestCase;
+
+/**
+ * §8.20.1's ephemeral version, and the three ways it could quietly be wrong.
+ *
+ * 🛑 The requirement is one sentence — "an ephemeral project version cloning
+ * the base version's mounts and re-pinning **only** the affected mount" — and
+ * each clause fails silently if it is wrong. A preview that re-pins nothing
+ * shows the reviewer the base version and looks correct. One that re-pins
+ * everything shows them changes nobody made and looks correct. One that
+ * widens visibility serves private documentation from a host whose only
+ * protection was being hard to guess, and looks correct until it does not.
+ *
+ * So each clause gets a test that fails if the clause is dropped.
+ */
+final class PreviewVersionTest extends TestCase
+{
+    use DatabaseTransactions;
+
+    private OrganisationContext $context;
+
+    private Organisation $organisation;
+
+    /** The repository the pull request is against. */
+    private Repository $changed;
+
+    /** A second repository, feeding a mount that must be left alone. */
+    private Repository $untouched;
+
+    private Component $changedComponent;
+
+    private Component $untouchedComponent;
+
+    private Project $project;
+
+    private ProjectVersion $base;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->context = app(OrganisationContext::class);
+        $this->context->spanAllOrganisations();
+
+        $this->organisation = Organisation::query()->create([
+            'name' => 'Preview Co',
+            'slug' => 'preview-'.bin2hex(random_bytes(4)),
+        ]);
+
+        $this->context->for($this->organisation->id);
+
+        $this->changed = $this->repository('platform');
+        $this->untouched = $this->repository('handbook');
+
+        $components = new Components;
+
+        $this->changedComponent = $components->register(
+            organisationId: $this->organisation->id,
+            key: 'api-'.bin2hex(random_bytes(3)),
+            name: 'API',
+            minAccess: AccessLevel::Public,
+        );
+        $components->attachSource($this->changedComponent, $this->changed, 'docs/api');
+
+        $this->untouchedComponent = $components->register(
+            organisationId: $this->organisation->id,
+            key: 'guides-'.bin2hex(random_bytes(3)),
+            name: 'Guides',
+            minAccess: AccessLevel::Public,
+        );
+        $components->attachSource($this->untouchedComponent, $this->untouched, 'docs/guides');
+
+        $this->project = Project::query()->create([
+            'slug' => 'docs-'.bin2hex(random_bytes(3)),
+            'name' => 'Docs',
+            'visibility' => 'public',
+        ]);
+
+        $this->base = $this->version('latest', AccessLevel::Public);
+
+        $mounts = new Mounts;
+        $mounts->attach($this->base, $this->changedComponent, mountPath: 'api', isPrimary: true);
+        $mounts->attach(
+            $this->base,
+            $this->untouchedComponent,
+            mountPath: 'guides',
+            isPrimary: false,
+            selector: SelectorKind::TrackBranch,
+            selectorValue: 'main',
+        );
+    }
+
+    public function test_a_preview_clones_every_mount_and_repins_only_the_changed_one(): void
+    {
+        $outcome = (new PreviewVersions)->openOrUpdate($this->project, $this->request(), $this->base);
+
+        self::assertSame(PreviewEffect::Opened, $outcome->effect);
+        self::assertInstanceOf(ProjectVersion::class, $outcome->version);
+        self::assertSame('preview', $outcome->version->kind);
+
+        $cloned = $this->mountsOf($outcome->version);
+
+        self::assertCount(2, $cloned, 'both of the base version\'s mounts must be cloned');
+
+        /* The affected mount: pinned to the head commit. */
+        self::assertSame('pinned_ref', $cloned['api']->selector_kind);
+        self::assertSame(self::HEAD_SHA, $cloned['api']->selector_value);
+
+        /*
+         * 🛑 The untouched mount keeps the base's selector verbatim. This is
+         * the assertion that fails if "only" is dropped from §8.20.1 — a
+         * clone that re-pinned everything would show `pinned_ref` here and a
+         * reviewer would see the handbook frozen at a commit from the other
+         * repository, which does not even contain it.
+         */
+        self::assertSame('track_branch', $cloned['guides']->selector_kind);
+        self::assertSame('main', $cloned['guides']->selector_value);
+    }
+
+    /**
+     * 🛑 §8.7.7's component ceiling survives the clone.
+     *
+     * A cloned mount whose `min_access_snapshot` fell to its column default
+     * would serve a restricted component anonymously from the preview host.
+     * That is the same defect class Phase 13 shipped on the serving path, so
+     * it is asserted here rather than assumed.
+     */
+    public function test_a_clone_carries_the_mounts_access_ceiling_verbatim(): void
+    {
+        ComponentMount::query()
+            ->where('project_version_id', $this->base->id)
+            ->where('mount_path', 'api')
+            ->update(['min_access_snapshot' => AccessLevel::Restricted->value]);
+
+        $outcome = (new PreviewVersions)->openOrUpdate($this->project, $this->request(), $this->base);
+
+        self::assertInstanceOf(ProjectVersion::class, $outcome->version);
+
+        self::assertSame(
+            AccessLevel::Restricted->value,
+            $this->mountsOf($outcome->version)['api']->min_access_snapshot->value,
+            'a restricted component must stay restricted inside a preview',
+        );
+    }
+
+    /**
+     * 🛑 Visibility is inherited, never widened.
+     *
+     * §8.20 says nothing about a preview's access level, and the tempting
+     * reading of that silence is "public, the host is unguessable". This test
+     * is what fails if anyone takes it.
+     */
+    public function test_a_preview_of_a_members_version_is_not_public(): void
+    {
+        $members = $this->version('v2', AccessLevel::Members);
+
+        $outcome = (new PreviewVersions)->openOrUpdate($this->project, $this->request(), $members);
+
+        self::assertInstanceOf(ProjectVersion::class, $outcome->version);
+        self::assertSame(AccessLevel::Members, $outcome->version->visibility);
+    }
+
+    /**
+     * 🛑 A preview must not appear in the reader's version switcher.
+     *
+     * The distinct host of §8.20.1 does not achieve this on its own: the
+     * switcher is rendered from a project's version list, not from the host,
+     * so a listed preview would advertise a pull request from the production
+     * site.
+     */
+    public function test_a_preview_version_is_not_listed_and_not_published(): void
+    {
+        $outcome = (new PreviewVersions)->openOrUpdate($this->project, $this->request(), $this->base);
+
+        self::assertInstanceOf(ProjectVersion::class, $outcome->version);
+        self::assertTrue($outcome->version->active, 'a preview must serve');
+        self::assertFalse($outcome->version->listed, 'a preview must not be in the version list');
+        self::assertFalse($outcome->version->published, 'publication belongs to the build');
+    }
+
+    /**
+     * 🛑 A redelivered or re-pushed pull request moves its preview; it does
+     * not acquire a second one.
+     *
+     * Two preview versions for one pull request would both serve, both count
+     * against §8.20.3's cap, and only one would ever be torn down.
+     */
+    public function test_a_second_delivery_repoints_the_same_preview(): void
+    {
+        $previews = new PreviewVersions;
+
+        $first = $previews->openOrUpdate($this->project, $this->request(), $this->base);
+
+        $moved = $previews->openOrUpdate(
+            $this->project,
+            $this->request(headSha: str_repeat('b', 40)),
+            $this->base,
+        );
+
+        self::assertSame(PreviewEffect::RePointed, $moved->effect);
+        self::assertSame($first->preview->id, $moved->preview->id);
+        self::assertSame($first->version?->id, $moved->version?->id);
+
+        self::assertSame(1, VersionPreview::query()->where('project_id', $this->project->id)->count());
+
+        self::assertInstanceOf(ProjectVersion::class, $moved->version);
+        self::assertSame(
+            str_repeat('b', 40),
+            $this->mountsOf($moved->version)['api']->selector_value,
+            'the re-point must move the pin to the new head commit',
+        );
+
+        /* Still two mounts, not four: the clone replaces rather than merges. */
+        self::assertCount(2, $this->mountsOf($moved->version));
+    }
+
+    /**
+     * 🛑 §8.20.2's fork decision is re-made on every re-point.
+     *
+     * A pull request can be retargeted from a branch to a fork. A re-point
+     * that moved the head commit while leaving `from_fork` false would hand
+     * that commit the repository's credentials.
+     */
+    public function test_retargeting_a_pull_request_to_a_fork_updates_the_fork_flag(): void
+    {
+        $previews = new PreviewVersions;
+
+        $opened = $previews->openOrUpdate($this->project, $this->request(fromFork: false), $this->base);
+        self::assertFalse($opened->preview->from_fork);
+
+        $moved = $previews->openOrUpdate(
+            $this->project,
+            $this->request(headSha: str_repeat('c', 40), fromFork: true),
+            $this->base,
+        );
+
+        self::assertTrue($moved->preview->refresh()->from_fork);
+    }
+
+    /**
+     * 🛑 §8.20.4: closing stops the serving **now**, and only the artifacts
+     * wait seven days.
+     *
+     * A closed pull request whose documentation stays readable until a cron
+     * fires is the requirement not being met for however long that is.
+     */
+    public function test_closing_a_pull_request_stops_the_preview_immediately(): void
+    {
+        $previews = new PreviewVersions;
+
+        $opened = $previews->openOrUpdate($this->project, $this->request(), $this->base);
+
+        $closedAt = Carbon::parse('2026-12-06 11:00:00', 'UTC');
+        $closed = $previews->close($opened->preview, $closedAt);
+
+        self::assertSame(PreviewEffect::Closed, $closed->effect);
+
+        self::assertInstanceOf(ProjectVersion::class, $closed->version);
+        self::assertFalse($closed->version->refresh()->active, 'a closed preview must stop serving at once');
+
+        $preview = $closed->preview->refresh();
+        self::assertSame('closed', $preview->state);
+        self::assertSame(
+            $closedAt->copy()->addDays(PreviewVersions::ARTIFACT_DAYS)->toDateTimeString(),
+            $preview->artifacts_purge_after?->toDateTimeString(),
+            'artifacts expire seven days after close, not at close',
+        );
+        self::assertNull($preview->artifacts_purged_at, 'nothing is purged by closing');
+    }
+
+    /**
+     * A project with nothing built yet is not an error the pull request's
+     * author can act on, so it refuses with a reason rather than a trace.
+     */
+    public function test_a_project_with_no_version_refuses_with_a_reason(): void
+    {
+        $empty = Project::query()->create([
+            'slug' => 'empty-'.bin2hex(random_bytes(3)),
+            'name' => 'Empty',
+            'visibility' => 'public',
+        ]);
+
+        try {
+            (new PreviewVersions)->openOrUpdate($empty, $this->request());
+            self::fail('a project with no version must refuse');
+        } catch (PreviewRefused $refused) {
+            self::assertSame('no_base_version', $refused->reason);
+        }
+    }
+
+    /**
+     * 🛑 The slug cannot contain `--`, because `HostMatcher` splits a preview
+     * label on its last one to recover `<project>--<version>`. A branch
+     * called `feature--login` is attacker-chosen on a fork pull request.
+     */
+    public function test_the_version_slug_is_derived_from_the_number_not_the_branch(): void
+    {
+        $request = $this->request(headRef: 'feature--login');
+
+        self::assertSame('pr-41', $request->versionSlug());
+        self::assertStringNotContainsString('--', $request->versionSlug());
+    }
+
+    private const string HEAD_SHA = 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2';
+
+    private function request(
+        ?string $headSha = null,
+        bool $fromFork = false,
+        string $headRef = 'feature/login',
+    ): PreviewRequest {
+        return new PreviewRequest(
+            repositoryId: $this->changed->id,
+            provider: 'github',
+            repositoryFullName: 'docup/platform',
+            number: 41,
+            headRef: $headRef,
+            headSha: $headSha ?? self::HEAD_SHA,
+            fromFork: $fromFork,
+            baseRef: 'main',
+        );
+    }
+
+    private function repository(string $name): Repository
+    {
+        $repository = new Repository;
+        $repository->forceFill([
+            'id' => Uuid::v7(),
+            'organisation_id' => $this->organisation->id,
+            'provider' => 'github',
+            'provider_host' => 'github.com',
+            'clone_url' => "https://github.com/docup/{$name}.git",
+            'normalised_url' => "https://github.com/docup/{$name}",
+            'default_branch' => 'main',
+            'provider_repo_id' => (string) random_int(1000, 99999),
+        ])->save();
+
+        return $repository;
+    }
+
+    private function version(string $slug, AccessLevel $visibility): ProjectVersion
+    {
+        $version = new ProjectVersion;
+        $version->forceFill([
+            'id' => Uuid::v7(),
+            'organisation_id' => $this->organisation->id,
+            'project_id' => $this->project->id,
+            'slug' => $slug,
+            'kind' => 'channel',
+            'language' => 'en',
+            'active' => true,
+            'listed' => true,
+            'published' => false,
+            'visibility' => $visibility->value,
+        ])->save();
+
+        return $version;
+    }
+
+    /**
+     * The preview's mounts, keyed by mount path.
+     *
+     * @return array<string, ComponentMount>
+     */
+    private function mountsOf(ProjectVersion $version): array
+    {
+        $byPath = [];
+
+        foreach (ComponentMount::query()->where('project_version_id', $version->id)->get() as $mount) {
+            $byPath[$mount->mount_path] = $mount;
+        }
+
+        return $byPath;
+    }
+}

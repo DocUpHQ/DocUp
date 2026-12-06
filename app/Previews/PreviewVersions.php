@@ -1,0 +1,477 @@
+<?php
+
+// SPDX-FileCopyrightText: 2026 The DocUp contributors
+// SPDX-License-Identifier: Apache-2.0
+
+declare(strict_types=1);
+
+namespace App\Previews;
+
+use App\Audit\ActorType;
+use App\Audit\Audit;
+use App\Builds\RepositoryFanout;
+use App\Models\ComponentMount;
+use App\Models\ComponentSource;
+use App\Models\Project;
+use App\Models\ProjectVersion;
+use App\Models\VersionPreview;
+use App\Support\Uuid;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * The one place a preview version is created, re-pointed or expired (§8.20).
+ *
+ * 🛑 Sole call site, in the §4.3/7 sense. A preview is a servable project
+ * version whose build runs without credentials, and both of those properties
+ * are decided here: a second place that created preview versions would be a
+ * second place that decides whether a fork's head commit gets a deploy key.
+ * The architecture test asserts there is only one.
+ *
+ * What a preview is, precisely (§8.20.1): an ephemeral `project_versions` row
+ * of kind `preview`, carrying a **copy** of the base version's component
+ * mounts with exactly one of them re-pinned to the pull request's head
+ * commit. Everything else about it — resolution, access, caching, the
+ * manifest pointer — is the ordinary machinery, unchanged.
+ */
+final readonly class PreviewVersions
+{
+    /**
+     * Open a preview, or re-point the one this pull request already has.
+     *
+     * 🛑 Idempotent on `(project, provider, repository, number)`, which is a
+     * unique index rather than a check-then-write. Providers redeliver, and
+     * `synchronize` arrives once per push: the second delivery must move the
+     * existing preview rather than create a rival one, because two preview
+     * versions for one pull request would both serve, both count against
+     * §8.20.3's cap, and only one would ever be torn down.
+     *
+     * @param  ProjectVersion|null  $base  the version to clone; the project's default when null
+     *
+     * @throws PreviewRefused when the project has no version to clone
+     */
+    public function openOrUpdate(Project $project, PreviewRequest $request, ?ProjectVersion $base = null): PreviewOutcome
+    {
+        $base ??= $this->defaultVersionFor($project);
+
+        if (! $base instanceof ProjectVersion) {
+            throw PreviewRefused::noBaseVersion($project, $request);
+        }
+
+        return DB::transaction(function () use ($project, $request, $base): PreviewOutcome {
+            $existing = VersionPreview::query()
+                ->where('project_id', $project->id)
+                ->where('provider', $request->provider)
+                ->where('repository_full_name', $request->repositoryFullName)
+                ->where('number', $request->number)
+                ->first();
+
+            if ($existing instanceof VersionPreview) {
+                return $this->rePoint($existing, $request, $base);
+            }
+
+            return $this->create($project, $request, $base);
+        });
+    }
+
+    /**
+     * §8.20.4: the pull request closed, so the preview stops serving now and
+     * its artifacts go in seven days.
+     *
+     * 🛑 Unpublished and deactivated in the same statement that records the
+     * closure, inside the caller's transaction. "Previews MUST expire after
+     * the pull request closes" is an availability statement about the
+     * *documentation*, not about a sweep that runs later — a closed pull
+     * request whose preview is still readable until a cron fires is the
+     * requirement not being met for however long that is.
+     *
+     * The artifacts are the part that waits, and only the artifacts.
+     */
+    public function close(VersionPreview $preview, ?\DateTimeInterface $at = null): PreviewOutcome
+    {
+        $closedAt = $at === null ? now() : Carbon::instance($at);
+
+        return DB::transaction(function () use ($preview, $closedAt): PreviewOutcome {
+            /*
+             * Narrowed rather than asserted: the relation is typed loosely at
+             * the Eloquent boundary, and a preview whose version has already
+             * been purged must still be markable as closed. The version is
+             * the part that may be absent; the closure record is not.
+             */
+            $version = $preview->version instanceof ProjectVersion ? $preview->version : null;
+
+            if ($version instanceof ProjectVersion) {
+                $version->forceFill([
+                    'active' => false,
+                    'published' => false,
+                    'listed' => false,
+                ])->save();
+            }
+
+            $preview->forceFill([
+                'state' => 'closed',
+                'closed_at' => $closedAt,
+                'artifacts_purge_after' => $closedAt->copy()->addDays(self::ARTIFACT_DAYS),
+            ])->save();
+
+            Audit::record(
+                action: 'preview.closed',
+                actorType: ActorType::System,
+                subjectType: 'version_preview',
+                subjectId: $preview->id,
+                organisationId: $preview->organisation_id,
+                payload: [
+                    'provider' => $preview->provider,
+                    'repository' => $preview->repository_full_name,
+                    'number' => $preview->number,
+                    'artifacts_purge_after' => $preview->artifacts_purge_after?->toIso8601String(),
+                ],
+            );
+
+            return new PreviewOutcome($preview, $version, PreviewEffect::Closed);
+        });
+    }
+
+    /**
+     * 🛑 §8.20.4's seven days, as a named constant rather than a literal at
+     * the one call site, because §20.3's retention table states it too and
+     * the two must not drift. The operator-facing default lives there; this
+     * is the code that honours it.
+     */
+    public const int ARTIFACT_DAYS = 7;
+
+    private function create(Project $project, PreviewRequest $request, ProjectVersion $base): PreviewOutcome
+    {
+        $version = new ProjectVersion;
+        $version->forceFill([
+            'id' => Uuid::v7(),
+            'organisation_id' => $project->organisation_id,
+            'project_id' => $project->id,
+            'slug' => $request->versionSlug(),
+            'ref_name' => $request->headRef,
+            'ref_kind' => 'branch',
+            'ref_commit_sha' => $request->headSha,
+            'ref_seen_at' => now(),
+            'kind' => 'preview',
+
+            /*
+             * §8.6.12: `en`, for the same reason a discovered ref gets `en` —
+             * a branch carries no language, and a pull request from a branch
+             * called `fr-typos` is not a French translation.
+             */
+            'language' => 'en',
+
+            /*
+             * 🛑 Active, UNLISTED, unpublished.
+             *
+             * `listed` false is the interesting one and it is doing real
+             * work: a listed version appears in the reader's version
+             * switcher and in `hreflang`, so a listed preview would advertise
+             * a pull request's documentation from the *production* site. The
+             * host is distinct (§8.20.1) but the switcher is rendered per
+             * version list, not per host, so the separation of domains does
+             * not by itself achieve this.
+             *
+             * `published` false because §8.8.4's pointer flip belongs to the
+             * build; a version born published with no manifest is a 404 that
+             * claims to be a page.
+             */
+            'active' => true,
+            'listed' => false,
+            'published' => false,
+
+            /*
+             * 🛑 Inherited from the base, never widened.
+             *
+             * §8.20 says nothing about a preview's visibility, and silence is
+             * not permission to publish. A preview of a `members` version
+             * holds the same bytes as the version it clones, so it carries
+             * the same access level; `EffectiveAccess` then decides exactly
+             * as it would for the base. The tempting alternative — public,
+             * because "it is only a preview and the host is unguessable" —
+             * is §8.2.2's reasoning in reverse and makes the preview host a
+             * way to read private documentation.
+             */
+            'visibility' => $base->visibility->value,
+
+            /*
+             * Manual, so nothing auto-publishes a preview on top of a
+             * reader-facing pointer. The preview's own publication is the
+             * build's, on its own version.
+             */
+            'publish_mode' => 'manual',
+        ])->save();
+
+        $mounts = $this->cloneMounts($base, $version, $request);
+
+        $preview = new VersionPreview;
+        $preview->forceFill([
+            'id' => Uuid::v7(),
+            'organisation_id' => $project->organisation_id,
+            'project_id' => $project->id,
+            'project_version_id' => $version->id,
+            'base_version_id' => $base->id,
+            'integration_id' => $request->integrationId,
+            'component_mount_id' => $mounts['affected'],
+            'provider' => $request->provider,
+            'repository_full_name' => $request->repositoryFullName,
+            'number' => $request->number,
+            'head_ref' => $request->headRef,
+            'head_sha' => $request->headSha,
+            'from_fork' => $request->fromFork,
+            'state' => 'open',
+        ])->save();
+
+        Audit::record(
+            action: 'preview.opened',
+            actorType: ActorType::System,
+            subjectType: 'version_preview',
+            subjectId: $preview->id,
+            organisationId: $project->organisation_id,
+            payload: [
+                'provider' => $request->provider,
+                'repository' => $request->repositoryFullName,
+                'number' => $request->number,
+                'head_sha' => $request->headSha,
+                'from_fork' => $request->fromFork,
+                'base_version' => $base->slug,
+                'visibility' => $version->visibility->value,
+                'mounts_cloned' => $mounts['cloned'],
+                'mounts_repinned' => $mounts['repinned'],
+            ],
+        );
+
+        return new PreviewOutcome($preview, $version, PreviewEffect::Opened);
+    }
+
+    /**
+     * A push to an open pull request: same version, new commit.
+     *
+     * 🛑 The mounts are re-cloned from the base rather than left alone,
+     * because the base itself moves. A pull request open for three weeks
+     * against a project whose other components have been re-pinned twice
+     * would otherwise keep previewing against three-week-old siblings and
+     * show a reviewer a conflict that does not exist, or hide one that does.
+     */
+    private function rePoint(VersionPreview $preview, PreviewRequest $request, ProjectVersion $base): PreviewOutcome
+    {
+        $version = $preview->version;
+
+        if (! $version instanceof ProjectVersion) {
+            throw PreviewRefused::versionVanished($preview);
+        }
+
+        $version->forceFill([
+            'ref_name' => $request->headRef,
+            'ref_commit_sha' => $request->headSha,
+            'ref_seen_at' => now(),
+
+            /*
+             * Re-opened pull requests exist, and a provider sends `reopened`
+             * as its own event. Clearing the closure here means the one path
+             * that re-points a preview is also the one that revives it,
+             * rather than a `reopen` method that would have to repeat every
+             * decision above.
+             */
+            'active' => true,
+            'listed' => false,
+
+            /* Visibility is re-inherited: the base's may have changed. */
+            'visibility' => $base->visibility->value,
+        ])->save();
+
+        $mounts = $this->cloneMounts($base, $version, $request);
+
+        $preview->forceFill([
+            'base_version_id' => $base->id,
+            'component_mount_id' => $mounts['affected'],
+            'head_ref' => $request->headRef,
+            'head_sha' => $request->headSha,
+
+            /*
+             * 🛑 `from_fork` is re-decided here, and only here, because a
+             * pull request genuinely can be retargeted. It is stored rather
+             * than read at build time (see the migration), so this is the
+             * single moment the answer can change — and an update that
+             * moved a preview to a fork head while leaving `from_fork`
+             * false would hand that commit the repository's credentials.
+             */
+            'from_fork' => $request->fromFork,
+
+            'state' => 'open',
+            'closed_at' => null,
+            'artifacts_purge_after' => null,
+        ])->save();
+
+        Audit::record(
+            action: 'preview.repointed',
+            actorType: ActorType::System,
+            subjectType: 'version_preview',
+            subjectId: $preview->id,
+            organisationId: $preview->organisation_id,
+            payload: [
+                'head_sha' => $request->headSha,
+                'from_fork' => $request->fromFork,
+                'base_version' => $base->slug,
+                'mounts_cloned' => $mounts['cloned'],
+                'mounts_repinned' => $mounts['repinned'],
+            ],
+        );
+
+        return new PreviewOutcome($preview, $version, PreviewEffect::RePointed);
+    }
+
+    /**
+     * §8.20.1's clone: every mount of the base, with **one** re-pinned.
+     *
+     * 🛑 Replace, do not merge. The preview's mounts are deleted and rewritten
+     * from the base on every re-point, so a mount removed from the base
+     * disappears from the preview too. A merge would leave it mounted, and a
+     * reviewer would be reading a component the project no longer composes.
+     *
+     * @return array{cloned: int, affected: string|null, repinned: int}
+     */
+    private function cloneMounts(ProjectVersion $base, ProjectVersion $preview, PreviewRequest $request): array
+    {
+        ComponentMount::query()->where('project_version_id', $preview->id)->delete();
+
+        $sources = ComponentMount::query()
+            ->where('project_version_id', $base->id)
+            ->orderBy('mount_path')
+            ->get();
+
+        $affectedComponentIds = $this->affectedComponentIds($request);
+
+        $affected = null;
+        $cloned = 0;
+        $repinned = 0;
+
+        foreach ($sources as $source) {
+            $isAffected = $this->mountIsAffected($source, $affectedComponentIds);
+
+            $clone = new ComponentMount;
+            $clone->forceFill([
+                'id' => Uuid::v7(),
+                'organisation_id' => $preview->organisation_id,
+                'project_version_id' => $preview->id,
+                'component_id' => $source->component_id,
+                'mount_path' => $source->mount_path,
+                'base_url_mode' => $source->base_url_mode,
+
+                /*
+                 * 🛑 The re-pin, and the only difference between a preview's
+                 * mounts and its base's. `pinned_ref` at the head commit:
+                 * the pull request's own code, not whatever the base's
+                 * selector would resolve to now.
+                 *
+                 * Every other mount keeps the base's selector verbatim,
+                 * which is §8.20.1's "re-pinning **only** the affected
+                 * mount" — a preview that re-resolved its siblings would
+                 * show a reviewer changes nobody in the pull request made.
+                 */
+                'selector_kind' => $isAffected ? 'pinned_ref' : $source->selector_kind,
+                'selector_value' => $isAffected ? $request->headSha : $source->selector_value,
+                'mirror_fallback' => $isAffected ? null : $source->mirror_fallback,
+
+                'is_required' => $source->is_required,
+                'is_primary' => $source->is_primary,
+                'shadowing_override' => $source->shadowing_override,
+
+                /*
+                 * 🛑 Copied verbatim, never defaulted. This is §8.7.7's
+                 * component access ceiling: a Restricted component inside a
+                 * public version stays Restricted. A clone that let this
+                 * fall to its column default would serve a restricted
+                 * component anonymously from the preview host — the same
+                 * defect class as the one Phase 13 shipped on the serving
+                 * path.
+                 */
+                'min_access_snapshot' => $source->min_access_snapshot,
+            ])->save();
+
+            $cloned++;
+
+            if ($isAffected) {
+                $repinned++;
+
+                /*
+                 * The first, for the comment and for `version_previews`.
+                 * `$repinned` is what the audit records, because a project
+                 * mounting one component twice has two re-pinned mounts and
+                 * a single id would quietly describe half the change.
+                 */
+                $affected ??= $clone->id;
+            }
+        }
+
+        return ['cloned' => $cloned, 'affected' => $affected, 'repinned' => $repinned];
+    }
+
+    /**
+     * Whether this mount is one the pull request changes.
+     *
+     * 🛑 Matched on the resolved repository, through the component's active
+     * sources — the same path {@see RepositoryFanout} takes to
+     * find consuming projects. Not on a parsed `owner/name`, which would be
+     * string equality against five providers' spellings.
+     *
+     * Note "one" rather than "the": a project may mount the same component
+     * twice at different paths, and a component may draw from several
+     * repositories. Every mount the pull request's repository feeds is
+     * re-pinned, because a reviewer looking at only one of two mounts of
+     * their own change would not know the other was stale.
+     *
+     * @param  list<string>  $affectedComponentIds  raw 16-byte ids
+     */
+    private function mountIsAffected(ComponentMount $mount, array $affectedComponentIds): bool
+    {
+        return in_array($mount->component_id, $affectedComponentIds, true);
+    }
+
+    /**
+     * Which components the pull request's repository feeds.
+     *
+     * Resolved once per clone rather than per mount: a project with twenty
+     * mounts would otherwise ask the same question twenty times.
+     *
+     * @return list<string> raw 16-byte component ids
+     */
+    private function affectedComponentIds(PreviewRequest $request): array
+    {
+        $ids = [];
+
+        /*
+         * Iterated rather than plucked-and-cast. `pluck()` gives a collection
+         * of `mixed`, and the obvious `->map(strval(...))` is a coercion that
+         * level 9 refuses for a good reason here: these are raw 16-byte
+         * binary ids compared with `in_array(..., strict: true)`, so a value
+         * that arrived as anything but a string would silently match nothing
+         * and the preview would clone its mounts without re-pinning any of
+         * them — a preview of the base version, presented as a preview of
+         * the pull request.
+         */
+        $sources = ComponentSource::query()
+            ->where('repository_id', $request->repositoryId)
+            ->where('state', 'active')
+            ->get(['component_id']);
+
+        foreach ($sources as $source) {
+            $ids[] = $source->component_id;
+        }
+
+        return array_values(array_unique($ids));
+    }
+
+    private function defaultVersionFor(Project $project): ?ProjectVersion
+    {
+        return ProjectVersion::query()
+            ->where('project_id', $project->id)
+            ->whereNull('deleted_at')
+            ->where('kind', '!=', 'preview')
+            ->where('active', true)
+            ->orderByRaw('published DESC')
+            ->orderByRaw("kind = 'release' DESC")
+            ->orderBy('created_at')
+            ->first();
+    }
+}

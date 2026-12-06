@@ -1,0 +1,71 @@
+<?php
+
+// SPDX-FileCopyrightText: 2026 The DocUp contributors
+// SPDX-License-Identifier: Apache-2.0
+
+declare(strict_types=1);
+
+namespace App\Previews;
+
+/**
+ * One pull request, as five providers agree on it.
+ *
+ * 🛑 A value object rather than a provider payload, because §8.20 has to hold
+ * identically for GitHub's `pull_request`, GitLab's `merge_request`, Gitea's
+ * near-copy of GitHub's and Bitbucket's two incompatible shapes. The
+ * adapters' job is to produce one of these; everything after this point is
+ * provider-agnostic and therefore testable without a payload fixture per
+ * provider per event.
+ *
+ * 🛑 `repositoryId` is the link, not `repositoryFullName`. The name is the
+ * provider's string and is kept only for addressing the provider again and
+ * for the comment; matching a mount on it would mean parsing five providers'
+ * spellings of `owner/name` and comparing them against a normalised clone
+ * URL, which is a string-equality bug waiting for a vanity host or a trailing
+ * `.git`. The webhook path has already resolved a `repositories` row by the
+ * time it builds one of these, so the resolved identity is what travels.
+ *
+ * {@see PreviewVersions} is the only consumer.
+ */
+final readonly class PreviewRequest
+{
+    /**
+     * @param  string  $repositoryId  raw 16 bytes; 🛑 the authoritative link to the repository
+     * @param  string  $provider  the integration's provider key, e.g. `github`
+     * @param  string  $repositoryFullName  the provider's own `owner/name`, unparsed
+     * @param  int  $number  the pull request number at the provider
+     * @param  string  $headRef  the source branch name
+     * @param  string  $headSha  40 lowercase hex characters
+     * @param  bool  $fromFork  🛑 §8.20.2: whether the head is outside the base repository
+     * @param  string|null  $baseRef  the target branch, where the provider sent one
+     * @param  string|null  $integrationId  raw 16 bytes, or null for a generic delivery
+     */
+    public function __construct(
+        public string $repositoryId,
+        public string $provider,
+        public string $repositoryFullName,
+        public int $number,
+        public string $headRef,
+        public string $headSha,
+        public bool $fromFork,
+        public ?string $baseRef = null,
+        public ?string $integrationId = null,
+    ) {}
+
+    /**
+     * The version slug a preview is served under.
+     *
+     * 🛑 `pr-<number>`, and the shape is not cosmetic. `HostMatcher` splits a
+     * preview label on its **last** `--` to recover `<project>--<version>`,
+     * so a version slug containing `--` would be attributed to the wrong
+     * project. A decimal number cannot contain one.
+     *
+     * Deliberately not derived from `headRef`: a branch called
+     * `feature--login` would produce exactly that collision, and a branch
+     * name is attacker-chosen on a fork pull request.
+     */
+    public function versionSlug(): string
+    {
+        return 'pr-'.$this->number;
+    }
+}
