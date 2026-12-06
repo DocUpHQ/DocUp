@@ -1,0 +1,147 @@
+# SPDX-FileCopyrightText: 2026 The DocUp contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# CodeRabbit configuration.
+#
+# DocUp uses CodeRabbit's free open-source tier, which is rate limited. The
+# settings here spend that budget deliberately rather than automatically.
+#
+# 🛑 Reviews are MANUAL. `auto_review.enabled: false` is the whole point of
+# this file. The default behaviour cost us a phase: CodeRabbit reviews on open
+# and on every push, and `auto_pause_after_reviewed_commits` (default 5) then
+# pauses the review once a branch outruns it. On PR #31 that happened at
+# commit 7 of 17 — so nine commits went unreviewed, four of them repairs to
+# defects CodeRabbit had itself reported, and one of those repairs was wrong.
+# The pause was announced, but only by editing the walkthrough comment in
+# place, which produces no notification and is easy to miss.
+#
+# The failure was ours, not the tool's: a phase branch here lands a commit
+# every twenty minutes, which is exactly the "influx of new commits" the pause
+# exists for. Automatic review and this way of working do not fit together.
+#
+# So: review when a branch is ready to be reviewed, by comment.
+#
+#   @coderabbitai review        one incremental review of what is new
+#   @coderabbitai full review   re-review everything from scratch
+#   @coderabbitai resume        re-enable automatic review on this PR only
+#
+# https://docs.coderabbit.ai/reference/configuration
+
+language: en-GB
+
+tone_instructions: >-
+  Argue from the repository's own specification. When a finding contradicts
+  `_docs/01-CORE-SPECIFICATION.md`, cite the section number. State the failing
+  input and the resulting behaviour rather than describing the code back.
+
+reviews:
+  # More findings per review, because each review now costs a manual trigger
+  # and a slice of a rate-limited budget. On the evidence of PR #31 the
+  # precision is worth the volume: of roughly thirty findings, two were wrong.
+  profile: assertive
+
+  # 🛑 Comment, do not request changes.
+  #
+  # CLAUDE.md §9: phase pull requests have no human reviewer, and a bot
+  # holding `CHANGES_REQUESTED` on a green branch is friction with no
+  # authority behind it — it cannot be satisfied by anyone but itself, and
+  # "merged with unresolved threads" then becomes the normal case, which
+  # teaches us to ignore the signal we are paying for.
+  request_changes_workflow: false
+
+  auto_review:
+    enabled: false
+
+    # Belt and braces. With `enabled: false` these are unreachable, and they
+    # are set anyway so that anyone who flips the switch above gets the
+    # behaviour this file was written for rather than the defaults that
+    # caused the problem.
+    auto_incremental_review: false
+    auto_pause_after_reviewed_commits: 1000
+    drafts: false
+
+  # Noise, on a project that writes its own reasoning into the code.
+  in_progress_fortune: false
+  poem: false
+
+  tools:
+    # 🛑 Our own gates own these, at thresholds CI fails on when they drop
+    # (§9.4). CodeRabbit's copies run at their own defaults — PHPStan at
+    # `default` level against a repository that is level 8 everywhere and
+    # level 9 in the serving, authentication, artifact and configuration
+    # namespaces — so they can only ever re-report what Pint and Larastan
+    # already decided, or disagree with a threshold that is committed
+    # configuration. PHPMD was the one source of genuine noise on PR #31.
+    phpmd:
+      enabled: false
+    phpstan:
+      enabled: false
+    phpcs:
+      enabled: false
+
+    # Kept: these found things our stack does not look for.
+    ast-grep:
+      enabled: true
+    gitleaks:
+      enabled: true
+    actionlint:
+      enabled: true
+    yamllint:
+      enabled: true
+    markdownlint:
+      enabled: true
+
+  path_instructions:
+    - path: "**/*.php"
+      instructions: >-
+        Cite `_docs/01-CORE-SPECIFICATION.md` section numbers (§8.9.6 style)
+        when a finding touches a specified requirement. A comment marked 🛑
+        records a security boundary or a deliberate decision: if the code and
+        that comment disagree, say which one is wrong rather than assuming the
+        comment is stale. Do not report formatting, import order or
+        fully-qualified-name style — Laravel Pint gates those and runs before
+        every commit. Do not propose `(int) config(...)`; narrowing a config
+        read through an `is_numeric` check first is this repository's required
+        idiom at PHPStan level 9. Comments here explain why, never what, so a
+        comment that only restates the code is a finding.
+    - path: "app/{Serving,Auth,Artifacts,Config,Egress,Source,Credentials,Logging,Builds,Webhooks,Automation,Composition,Collections,Domains,Tls,Analytics}/**/*.php"
+      instructions: >-
+        PHPStan level 9 applies here (`phpstan-strict.neon`). These namespaces
+        hold the serving, authentication, artifact and configuration paths, so
+        weigh findings about unvalidated input, missing authorisation and
+        incorrect ordering of checks above everything else. Several classes are
+        `final readonly` and are the single permitted call site for their
+        concern (§4.3/7): do not propose extracting an interface or injecting a
+        test double, because an architecture test fails on a second call site.
+    - path: "database/migrations/**/*.php"
+      instructions: >-
+        Primary keys are UUIDv7 stored as `BINARY(16)`. Exactly one
+        `AUTO_INCREMENT` column is allowlisted in the entire schema (§9.1), and
+        CI fails on a second. Security tokens are CSPRNG, stored hashed, and
+        never UUIDv7 (§9.1.4). Every column must carry a data classification or
+        CI fails (§8.22.7). Flag any column width change on a hot table that
+        would cross a MySQL length-prefix boundary and therefore rebuild rather
+        than alter instantly (§10.9).
+    - path: "tests/**/*.php"
+      instructions: >-
+        Pest. Every requirement marked 🛑 in the specification needs at least
+        one test that would fail if the requirement were violated — so a test
+        that passes against a deliberately broken implementation is a finding.
+        Prefer pointing out a missing boundary case over restyling an existing
+        assertion.
+    - path: "docs/operator/**/*.md"
+      instructions: >-
+        This is operator-facing documentation about privacy, retention and
+        access. Check every factual claim against the code that implements it
+        and report any claim the implementation does not support, including
+        ones that understate what is stored. An overstatement here is a
+        compliance problem rather than a typo.
+    - path: ".github/workflows/**"
+      instructions: >-
+        Gate thresholds are committed configuration and CI fails when one
+        decreases (§9.4). A change that lowers, skips or conditionally bypasses
+        a gate is a finding even when it makes the build pass.
+
+knowledge_base:
+  learnings:
+    scope: local
