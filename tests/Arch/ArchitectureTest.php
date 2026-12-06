@@ -2912,4 +2912,76 @@ final class ArchitectureTest extends TestCase
             'SPEC 8.12.4: a third way to build an assertion is a third place the hop can be forgotten',
         );
     }
+
+    /**
+     * 🛑 No first-party source file contains a NUL byte.
+     *
+     * This exists because it happened, in `App\Analytics\VisitorHash` — the
+     * class that computes the visitor identifier — and **every other gate in
+     * this project passed it**. The constant was written as a raw NUL inside
+     * single quotes instead of the two-character escape `"\0"` in double
+     * quotes. PHP read the same byte either way, so the tests asserting the
+     * exact HMAC passed, Larastan level 9 passed, Pint passed, and CI was
+     * green. Nothing was functionally wrong.
+     *
+     * What was wrong is that the file stopped being text. `git diff` renders
+     * "Binary file ... differs" and shows no change; `grep` answers "Binary
+     * file matches" and prints no line; a reviewer reading the diff of a
+     * security-critical file sees nothing at all. The defect is not in what
+     * the program does, it is in what a human can still see — which is why no
+     * behavioural test could have caught it and why this one greps bytes.
+     *
+     * It was found by accident, searching the tree for something else.
+     *
+     * The roots are wider than {@see self::sourceFiles()} on purpose: the
+     * first occurrence of this mistake was in a test file, and a test nobody
+     * can diff is as bad as a class nobody can diff.
+     */
+    public function test_no_first_party_source_file_contains_a_nul_byte(): void
+    {
+        $offenders = [];
+
+        foreach (['app', 'config', 'database', 'routes', 'bootstrap', 'tests', 'resources'] as $root) {
+            $dir = base_path($root);
+
+            if (! is_dir($dir)) {
+                continue;
+            }
+
+            /** @var \SplFileInfo $file */
+            foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($dir)) as $file) {
+                if (! $file->isFile()) {
+                    continue;
+                }
+
+                /*
+                 * Text extensions only. A fixture image or a font is binary by
+                 * nature and asserting otherwise would make this test a
+                 * nuisance that gets deleted rather than a tripwire.
+                 */
+                if (! in_array($file->getExtension(), ['php', 'js', 'mjs', 'ts', 'vue', 'css', 'json', 'neon', 'md', 'stub'], true)) {
+                    continue;
+                }
+
+                $contents = (string) file_get_contents($file->getPathname());
+
+                if (str_contains($contents, "\0")) {
+                    $offenders[] = str_replace(
+                        DIRECTORY_SEPARATOR,
+                        '/',
+                        str_replace(base_path().DIRECTORY_SEPARATOR, '', $file->getPathname()),
+                    );
+                }
+            }
+        }
+
+        sort($offenders);
+
+        $this->assertSame(
+            [],
+            $offenders,
+            'A NUL byte makes the file binary to git and grep: a diff of it shows a reviewer nothing. '
+                .'Write the two-character escape "\0" in a double-quoted string instead of the raw byte.',
+        );
+    }
 }
