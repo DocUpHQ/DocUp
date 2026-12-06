@@ -224,6 +224,46 @@ final class BrokenLinkTest extends TestCase
     }
 
     /**
+     * 🛑 Consent does **not** gate this, and the decision is asserted rather
+     * than left as an absence of code.
+     *
+     * §8.17.1's scope was amended on 2026-12-06 so that
+     * `DOCUP_ANALYTICS_CONSENT_MODE=required` governs every **visitor-linked**
+     * write — page views and page feedback on the beacon, and the search-query
+     * rollup on the search request. This table was put to the same question
+     * separately and answered the other way, so the answer needs a test or the
+     * next person to read the amendment will "fix" it.
+     *
+     * The reason is not that the write is server-side: that is the reasoning
+     * the amendment rejected for search queries, and it would be no better
+     * here. It is that the row holds no personal data to consent to — a
+     * project, a day, the missing path, a trimmed referring URL and a counter.
+     * It records which *document* links to which missing *document*. Consent
+     * under ePrivacy Article 5(3) is consent to storing or accessing
+     * information in the reader's terminal equipment, and this row puts nothing
+     * there and takes nothing from it.
+     *
+     * `required` is set explicitly rather than relied on as the default,
+     * because a default that changed would make this test assert nothing while
+     * continuing to pass.
+     */
+    public function test_a_broken_link_is_recorded_in_required_consent_mode_with_no_assertion(): void
+    {
+        config()->set('analytics.consent.mode', 'required');
+
+        $this->assertSame(404, $this->document('/en/v1/moved.html')->getStatusCode());
+
+        $rows = $this->brokenLinks();
+
+        $this->assertCount(
+            1,
+            $rows,
+            '§8.17.1: a row with no visitor identifier has nothing for consent to govern',
+        );
+        $this->assertSame('/en/v1/moved.html', $rows[0]->path);
+    }
+
+    /**
      * 🛑 A crawler's 404 is not a broken-link report.
      *
      * The opposite reason to the traffic figures: a crawler following a stale

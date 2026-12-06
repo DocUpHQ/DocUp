@@ -136,6 +136,36 @@ final class AnalyticsContract
     public const string HELPFUL = 'helpful';
 
     /**
+     * 🛑 §8.17.1's consent assertion, carried by a request that would have been
+     * sent anyway — today only §8.16.10's search request.
+     *
+     * It is defined **here** rather than in `App\Search\SearchContract` even
+     * though the search endpoint is where it arrives, because the thing that
+     * reads it is {@see AnalyticsGate} and the rule it belongs to is §8.17.1's,
+     * not §8.16.10's. One definition, owned by the requirement that needs it:
+     * a copy in the search contract would be a second place for the name to
+     * drift, on a parameter whose whole value is that client and server agree
+     * about it.
+     *
+     * 🛑 The beacon does **not** carry it, and that asymmetry is the rule
+     * rather than an exception to it — {@see ConsentEvidence} is where the two
+     * shapes are written down.
+     */
+    public const string CONSENT = 'consent';
+
+    /**
+     * The only value that asserts consent: the string `1`.
+     *
+     * 🛑 Strictly, in the same way `resources/js/chrome/docup.js` requires its
+     * signal to be `=== true` and for the same reason. A truthiness test would
+     * read `pending` as consent, and `0`, `no` and `false` are all non-empty
+     * strings. The grammar matches §8.17.2's objection headers — `Sec-GPC: 1`,
+     * `DNT: 1` — so an operator reading an access log sees one convention
+     * rather than two.
+     */
+    public const string CONSENT_GIVEN = '1';
+
+    /**
      * The whole vocabulary lives in {@see AnalyticsEvent}, which is a closed
      * set rather than a list of constants — see that enum for why the
      * difference matters at the one `match` that dispatches on it.

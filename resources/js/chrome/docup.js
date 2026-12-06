@@ -888,6 +888,16 @@ class SearchModal {
          */
         this.project = payload?.project?.slug ?? null
 
+        /*
+         * 🛑 §8.17.1's consent block, kept because a search is measured too.
+         *
+         * `search_queries` carries the same daily visitor hash a page view
+         * does, so `required` has to govern it — and the server cannot see
+         * `window`, so the assertion travels on the request. See
+         * {@link consentParameter} and `App\Analytics\ConsentEvidence`.
+         */
+        this.analytics = payload?.analytics ?? null
+
         /* §8.16.10's search-as-you-type bookkeeping — see {@link query}. */
         this.timer = null
         this.inflight = null
@@ -1127,7 +1137,7 @@ class SearchModal {
 
         try {
             const response = await fetch(
-                this.config.endpoint + '?q=' + encodeURIComponent(term),
+                this.config.endpoint + '?q=' + encodeURIComponent(term) + this.consentParameter(),
                 {
                     headers: { Accept: 'application/json' },
                     credentials: 'same-origin',
@@ -1177,6 +1187,37 @@ class SearchModal {
         }
 
         this.announce()
+    }
+
+    /**
+     * §8.17.1's consent assertion, as a query-string fragment or nothing.
+     *
+     * 🛑 A search is a request the reader made to get an answer, so unlike the
+     * beacon it goes out whether or not consent was given — its arrival says
+     * nothing, and the assertion has to be explicit. The server counterpart is
+     * `App\Analytics\AnalyticsGate` asked with `ConsentEvidence::Parameter`;
+     * the one rule both halves express is in `App\Analytics\ConsentEvidence`.
+     *
+     * 🛑 **Nothing is sent when consent is absent, rather than `consent=0`.**
+     * Absence and a denial mean the same thing to the server — no row — and the
+     * name is spelled in exactly one place in this file, so a value that
+     * stood for "withheld" would be a second thing for the two sides to
+     * disagree about for no gain. It also keeps the request byte-identical to
+     * the one an older runtime sends, which is what makes this additive
+     * (§8.1.11): a reader whose cache holds last week's chrome still searches,
+     * and simply is not counted.
+     *
+     * `analytics.enabled` is checked as well as consent because it already
+     * combines both of §8.17.1's switches (`App\Addons\AddonsPayload`): an
+     * installation or project that measures nothing has no reason to carry an
+     * assertion about measurement, and the server would refuse it first anyway.
+     */
+    consentParameter() {
+        if (!this.analytics?.enabled || !hasAnalyticsConsent(this.analytics)) {
+            return ''
+        }
+
+        return '&consent=1'
     }
 
     render(results) {

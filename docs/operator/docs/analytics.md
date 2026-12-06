@@ -220,13 +220,19 @@ configuration still claims it is on. Your project's Analytics page states the
 threshold in force **and how many queries it withheld**, so a short list is
 visibly short rather than mistakeable for an empty one.
 
-## Consent is enforced in the reader's browser
+## Consent is asserted by the reader's browser and checked by DocUp
 
 This is a boundary worth understanding before you rely on it.
 
 Consent is state held in the reader's browser by **your** consent-management
-platform. A server cannot observe it. So DocUp defines a contract and the chrome
-runtime enforces it:
+platform. A server cannot observe it, so DocUp cannot establish it — what DocUp
+can do, and does, is refuse to record anything visitor-linked until the client
+asserts it. One rule, stated once:
+
+> In `required` mode, a request contributes to a visitor-linked rollup only if
+> the client asserted consent for it.
+
+DocUp defines a contract and the chrome runtime enforces it:
 
 ```
 DOCUP_ANALYTICS_CONSENT_MODE=required     # the default
@@ -238,30 +244,45 @@ In `required` mode the runtime sends nothing unless `window.docupAnalyticsConsen
 the string `pending` has not consented, and `'no'` is truthy. Point the signal
 name at whatever global your consent platform already sets.
 
-🛑 A documentation site with no consent platform therefore records no
-**browser-sent** events — no page views and no page feedback. That is the
-failure direction, and it is the one you want, but it is not the whole story
-and the difference is yours to account for:
+🛑 A documentation site with no consent platform therefore records **nothing
+visitor-linked** — no page views, no page feedback and no search queries. That
+is the failure direction, and it is the one you want.
 
-- **Search queries are recorded without consulting consent.** A search is a
-  request the reader made to DocUp, answered by the server, and the server
-  cannot see browser state — so the query is written to a visitor-hashed
-  `search_queries` rollup whenever both analytics switches are on and the
-  reader is neither a bot nor sending `Sec-GPC`/`DNT`. Those rows carry a daily
-  visitor hash.
-- **Broken-link reports are recorded without consulting consent**, and without
-  the objection headers either. They carry no visitor identifier.
+The assertion reaches DocUp in two shapes, because the two kinds of request are
+not alike:
 
-Consent, in other words, gates the two things the **browser** sends and nothing
-else. If you need an installation that records nothing at all until a reader
-agrees, the control for that is `DOCUP_ANALYTICS_ENABLED` and the two project
-switches — not the consent mode.
+- **Page views and page feedback** are sent by the beacon, a request that exists
+  only to measure. The runtime does not send it without consent, so its arrival
+  is the assertion.
+- **Search queries** are recorded by the server when a search answers, because
+  the query must be redacted before it is stored and the server is the only
+  place that holds it unredacted. A search is a request the reader made to get
+  an answer, so it is sent whether or not they consented — the chrome therefore
+  carries the assertion on it as `consent=1`, and without that parameter the
+  search is answered in full and recorded nowhere.
 
-🛑 And the limit, stated rather than implied: a request forged by hand bypasses
-this, because the check is in the client. What bounds that is the rollup shape —
-a forged beacon can add a view to a path, and cannot learn anything, reach a
-private version or create a per-reader record, because no such record exists to
-create.
+🛑 **A search always answers.** Consent decides whether it is counted, never
+whether it is served. A reader who refuses your consent dialog gets identical
+results, and so does an API client, a script or anything else that has never
+heard of the parameter — answered in full, counted by nothing.
+
+**Broken-link reports are outside consent**, and this is the one exception, so
+it is stated rather than implied. They are recorded without a consent assertion
+and without the objection headers, because the row holds no visitor identifier
+at all: a project, a day, the missing path, the trimmed referring URL and a
+counter. It records which *document* links to which missing *document*, and
+there is nothing in it about a reader to consent to. The two analytics switches
+still gate it.
+
+🛑 And the limit, stated rather than implied: an assertion forged by hand
+bypasses this, because the check can only ever be a claim the client makes. The
+asymmetry is what makes that tolerable. A forged "I consented" lets someone
+record their own searches and page views — which they could have recorded by
+consenting. A forged "I did not consent" merely suppresses measurement, which
+costs you a number and costs nobody any privacy. What bounds the first is the
+rollup shape: a forged request can add a view to a path, and cannot learn
+anything, reach a private version or create a per-reader record, because no such
+record exists to create.
 
 In `assumed` mode the runtime sends without checking a signal, and you are
 asserting a lawful basis established elsewhere.
