@@ -11,6 +11,8 @@ use App\Source\Provider;
 use App\Webhooks\DeliveryHeaders;
 use App\Webhooks\PayloadParser;
 use App\Webhooks\ProviderProfile;
+use App\Webhooks\PullRequestAction;
+use App\Webhooks\PullRequestEvent;
 use App\Webhooks\PushEvent;
 use App\Webhooks\Untrusted;
 
@@ -92,5 +94,75 @@ final readonly class GitHubPayload implements PayloadParser
             payloadTruncated: $truncated,
             refDeleted: $deleted,
         )];
+    }
+
+    /**
+     * GitHub's `pull_request` event (§8.20.5).
+     *
+     * 🛑 `synchronize`, with no `d`. GitHub spells it the American way and
+     * Gitea spells it `synchronized`; this adapter accepts only GitHub's
+     * spelling because a payload claiming to be GitHub's with Gitea's
+     * vocabulary is not a payload worth guessing about.
+     *
+     * 🛑 The actions deliberately **not** here are the majority: `edited`,
+     * `labeled`, `assigned`, `review_requested`, `ready_for_review`,
+     * `converted_to_draft` and the rest say nothing about the head commit.
+     * Treating any of them as a synchronise would rebuild the preview on
+     * every label change and spend §8.20.3's fan-out cap on nothing.
+     *
+     * @param  array<array-key, mixed>  $payload
+     */
+    public function parsePullRequest(array $payload, ?string $event, DeliveryHeaders $headers): ?PullRequestEvent
+    {
+        if ($event !== 'pull_request') {
+            return null;
+        }
+
+        $action = match (Untrusted::string($payload, 'action')) {
+            'opened' => PullRequestAction::Opened,
+            'synchronize' => PullRequestAction::Synchronised,
+            'reopened' => PullRequestAction::Reopened,
+            'closed' => PullRequestAction::Closed,
+            default => null,
+        };
+
+        if ($action === null) {
+            return null;
+        }
+
+        $profile = ProviderProfile::for(Provider::GitHub);
+
+        $baseRepositoryId = Untrusted::string($payload, 'repository.id');
+        $headRepositoryId = Untrusted::string($payload, 'pull_request.head.repo.id');
+
+        /*
+         * 🛑 Two signals, and the stricter wins (§8.20.2).
+         *
+         * `head.repo.fork` is true for a pull request from any fork, which
+         * includes a fork *inside* the same organisation that this
+         * installation may well track and trust. The id comparison is the
+         * one that answers the actual question — "is the head somewhere
+         * other than the repository whose credentials we hold?" — and it is
+         * the one that still works when `fork` is absent, which it is when
+         * the head repository has been deleted between the push and the
+         * delivery. Either saying "outside" is enough.
+         */
+        $fromFork = Untrusted::bool($payload, 'pull_request.head.repo.fork')
+            || $headRepositoryId === null
+            || $baseRepositoryId === null
+            || $headRepositoryId !== $baseRepositoryId;
+
+        return new PullRequestEvent(
+            deliveryId: $profile->deliveryId($headers),
+            repositoryIdentifier: $baseRepositoryId,
+            repositoryFullName: Untrusted::string($payload, 'repository.full_name') ?? '',
+            number: Untrusted::int($payload, 'number') ?? 0,
+            action: $action,
+            headRef: Untrusted::string($payload, 'pull_request.head.ref') ?? '',
+            headSha: Untrusted::string($payload, 'pull_request.head.sha') ?? '',
+            fromFork: $fromFork,
+            baseRef: Untrusted::string($payload, 'pull_request.base.ref'),
+            title: Untrusted::string($payload, 'pull_request.title'),
+        );
     }
 }

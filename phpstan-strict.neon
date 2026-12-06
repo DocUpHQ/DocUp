@@ -188,6 +188,18 @@ parameters:
         # app/Analytics, where level 8 had nothing to say about it. Raising a
         # gate, not lowering one.
         - app/Analytics
+        # Phase 32. §8.20.2 is the reason, and it is a one-line requirement
+        # with a large blast radius: "Preview builds MUST receive no
+        # credentials and no user-defined environment variables." The value
+        # that decides it is `version_previews.from_fork`, written once at
+        # admission and read by the build, so a nullable or loosely typed
+        # answer here is the difference between a fork's head commit getting
+        # a deploy key and not. §8.20.1's visibility inheritance is in the
+        # same namespace and has the same character: a type error that
+        # widened a cloned version's access level publishes private
+        # documentation on a host designed to be unguessable rather than
+        # unreadable.
+        - app/Previews
 
     excludePaths:
         analyseAndScan:

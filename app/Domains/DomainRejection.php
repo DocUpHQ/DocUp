@@ -97,6 +97,19 @@ enum DomainRejection: string
     /** Reclaiming a tombstoned host, or verifying, needs a current token. */
     case TokenStale = 'domain.token_stale';
 
+    /**
+     * 🛑 §8.20.1: a preview apex serves previews and nothing else.
+     *
+     * The preview host's label is `<project>--<version>`, so a project mounted
+     * on the preview apex by hand would answer there under a name the preview
+     * machinery also generates — and §8.20.1's whole point is that the
+     * registrable domain previews are served from is distinct from the one
+     * documentation is served from. A mount that blurred the two would put
+     * ordinary documentation behind `no-store` and `noindex`, and put a
+     * pull request's documentation on a host readers are told to trust.
+     */
+    case PreviewApexNotMountable = 'domain.preview_apex_not_mountable';
+
     public function identifier(): string
     {
         return $this->value;

@@ -45,7 +45,7 @@ final class ComposedContentKeyTest extends TestCase
 
         $plan = $this->plan([[$source, $repository, 'main', $commit, '']]);
 
-        $composed = ComposedContentKey::compute($organisation, $plan);
+        $composed = ComposedContentKey::compute($organisation, $plan, false);
 
         $mounted = ContentKey::compute(
             organisationId: $organisation,
@@ -54,6 +54,7 @@ final class ComposedContentKeyTest extends TestCase
             configDigest: $plan->configDigest,
             envDigest: $plan->envDigest,
             pipelineVersion: $plan->pipelineVersion,
+            untrustedSource: false,
         );
 
         $this->assertNotSame($mounted, $composed);
@@ -74,8 +75,8 @@ final class ComposedContentKeyTest extends TestCase
         $b = [Uuid::v7(), Uuid::v7(), 'main', str_repeat('b', 40), 'docs/b'];
 
         $this->assertSame(
-            ComposedContentKey::compute($organisation, $this->plan([$a, $b])),
-            ComposedContentKey::compute($organisation, $this->plan([$b, $a])),
+            ComposedContentKey::compute($organisation, $this->plan([$a, $b]), false),
+            ComposedContentKey::compute($organisation, $this->plan([$b, $a]), false),
         );
     }
 
@@ -85,8 +86,8 @@ final class ComposedContentKeyTest extends TestCase
         $plan = $this->plan([[Uuid::v7(), Uuid::v7(), 'main', str_repeat('a', 40), '']]);
 
         $this->assertNotSame(
-            ComposedContentKey::compute(Uuid::v7(), $plan),
-            ComposedContentKey::compute(Uuid::v7(), $plan),
+            ComposedContentKey::compute(Uuid::v7(), $plan, false),
+            ComposedContentKey::compute(Uuid::v7(), $plan, false),
         );
     }
 
@@ -98,8 +99,8 @@ final class ComposedContentKeyTest extends TestCase
         $b = [Uuid::v7(), Uuid::v7(), 'main', str_repeat('b', 40), 'docs/b'];
 
         $this->assertNotSame(
-            ComposedContentKey::compute($organisation, $this->plan([$a])),
-            ComposedContentKey::compute($organisation, $this->plan([$a, $b])),
+            ComposedContentKey::compute($organisation, $this->plan([$a]), false),
+            ComposedContentKey::compute($organisation, $this->plan([$a, $b]), false),
         );
     }
 
@@ -109,21 +110,32 @@ final class ComposedContentKeyTest extends TestCase
         $organisation = Uuid::v7();
         $source = [Uuid::v7(), Uuid::v7(), 'main', str_repeat('a', 40), 'docs'];
 
-        $base = ComposedContentKey::compute($organisation, $this->plan([$source]));
+        $base = ComposedContentKey::compute($organisation, $this->plan([$source]), false);
 
         $moved = $source;
         $moved[3] = str_repeat('b', 40);
 
-        $this->assertNotSame($base, ComposedContentKey::compute($organisation, $this->plan([$moved])));
+        $this->assertNotSame($base, ComposedContentKey::compute($organisation, $this->plan([$moved]), false));
 
         $this->assertNotSame(
             $base,
-            ComposedContentKey::compute($organisation, $this->plan([$source], configDigest: 'other')),
+            ComposedContentKey::compute($organisation, $this->plan([$source], configDigest: 'other'), false),
         );
 
         $this->assertNotSame(
             $base,
-            ComposedContentKey::compute($organisation, $this->plan([$source], envDigest: 'other')),
+            ComposedContentKey::compute($organisation, $this->plan([$source], envDigest: 'other'), false),
+        );
+
+        /*
+         * 🛑 §8.5.10's trust level, which was NOT an input until Phase 32.
+         * A composed preview of a pull request and a composed build of the
+         * same merged sources had one key, so whichever finished first was
+         * published for both.
+         */
+        $this->assertNotSame(
+            $base,
+            ComposedContentKey::compute($organisation, $this->plan([$source]), true),
         );
     }
 

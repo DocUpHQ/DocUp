@@ -10,6 +10,7 @@ namespace App\Builds\Sandbox;
 use App\Builds\BuildConfig;
 use App\Builds\Exceptions\SandboxMisconfigured;
 use App\Builds\Stage;
+use App\Models\BuildRequest;
 
 /**
  * The isolation declaration of §8.5.11, resolved once and asserted at boot.
@@ -141,16 +142,36 @@ final readonly class SandboxPolicy
      * which is exactly the property that makes giving it a network
      * acceptable when giving the generator one may not be.
      *
-     * `open` is never upgraded or downgraded: an operator who declared it
-     * gets it, having passed the boot assertion above to say so.
+     * `open` is never upgraded or downgraded **for a trusted source**: an
+     * operator who declared it gets it, having passed the boot assertion
+     * above to say so.
+     *
+     * 🛑 `$untrustedSource` is the exception §8.5.10 requires, and it is the
+     * clause of that requirement nothing implemented: "Fork and pull-request
+     * builds ... MUST have egress force-downgraded to the allowlist."
+     * `open` is the one mode where this bites — an operator who declared
+     * `open` for their own trusted builds was also giving unreviewed code
+     * from a pull request the whole internet, which is the exfiltration
+     * path the allowlist exists to close. `none` and `allowlist` are already
+     * at or inside the allowlist, so the downgrade has nothing to do; it is
+     * a downgrade and never an upgrade, so an operator running `none` does
+     * not find a fork build with more network than their own.
+     *
+     * @param  bool  $untrustedSource  {@see BuildRequest::untrustedSource()}
      */
-    public function egressFor(Stage $stage): EgressMode
+    public function egressFor(Stage $stage, bool $untrustedSource = false): EgressMode
     {
-        if ($this->egress === EgressMode::None && $stage === Stage::Fetch) {
+        $mode = $this->egress;
+
+        if ($untrustedSource && $mode === EgressMode::Open) {
+            $mode = EgressMode::Allowlist;
+        }
+
+        if ($mode === EgressMode::None && $stage === Stage::Fetch) {
             return EgressMode::Allowlist;
         }
 
-        return $this->egress;
+        return $mode;
     }
 
     /**

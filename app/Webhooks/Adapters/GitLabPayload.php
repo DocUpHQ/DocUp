@@ -12,6 +12,8 @@ use App\Versions\RefKind;
 use App\Webhooks\DeliveryHeaders;
 use App\Webhooks\PayloadParser;
 use App\Webhooks\ProviderProfile;
+use App\Webhooks\PullRequestAction;
+use App\Webhooks\PullRequestEvent;
 use App\Webhooks\PushEvent;
 use App\Webhooks\Untrusted;
 
@@ -122,5 +124,91 @@ final readonly class GitLabPayload implements PayloadParser
             payloadTruncated: $truncated,
             refDeleted: $deleted,
         )];
+    }
+
+    /**
+     * GitLab's `merge_request` hook (§8.20.5).
+     *
+     * 🛑 **`update` is not a synchronise, and this is the divergence that
+     * costs the most to get wrong.** GitLab's documented action list is
+     * `open`, `close`, `reopen`, `update`, `approval`, `approved`,
+     * `unapproval`, `unapproved`, `merge` — and `update` covers *every*
+     * change to a merge request: a label, a title, a reviewer, a draft
+     * toggle, setting auto-merge. A push to the source branch is also an
+     * `update`, and the only thing distinguishing it is
+     * `object_attributes.oldrev`, which GitLab sends "only ... for the
+     * update action when there are actual code changes" (verified against
+     * the current webhook-events documentation, 2026-12-04).
+     *
+     * So an adapter that mapped `update` to Synchronised would rebuild a
+     * preview every time somebody typed in the description — spending
+     * §8.20.3's per-pull-request cap on cosmetic edits — while one that
+     * ignored `update` entirely would never rebuild on a push at all.
+     * `oldrev` is the discriminator, and it is read nowhere else.
+     *
+     * 🛑 `iid`, not `id`. `object_attributes.id` is GitLab's global merge
+     * request id; `iid` is the per-project number a reader sees as `!41` and
+     * the one §8.20.1's `pr-<number>` slug must use. Using `id` would give
+     * every project in the installation a different, enormous and unstable
+     * preview slug.
+     *
+     * @param  array<array-key, mixed>  $payload
+     */
+    public function parsePullRequest(array $payload, ?string $event, DeliveryHeaders $headers): ?PullRequestEvent
+    {
+        if (Untrusted::string($payload, 'object_kind') !== 'merge_request') {
+            return null;
+        }
+
+        $raw = Untrusted::string($payload, 'object_attributes.action');
+        $movedCode = Untrusted::string($payload, 'object_attributes.oldrev') !== null;
+
+        $action = match ($raw) {
+            'open' => PullRequestAction::Opened,
+            'reopen' => PullRequestAction::Reopened,
+            'close', 'merge' => PullRequestAction::Closed,
+            'update' => $movedCode ? PullRequestAction::Synchronised : null,
+            default => null,
+        };
+
+        if ($action === null) {
+            return null;
+        }
+
+        /*
+         * 🛑 The **target** project, which is also what
+         * {@see self::parse()} reads for a push, so one GitLab project
+         * yields one identifier whichever hook fires. `source_project_id`
+         * belongs to the contributor on a fork merge request.
+         */
+        $targetProjectId = Untrusted::string($payload, 'object_attributes.target_project_id')
+            ?? Untrusted::string($payload, 'project_id')
+            ?? Untrusted::string($payload, 'project.id');
+
+        $sourceProjectId = Untrusted::string($payload, 'object_attributes.source_project_id');
+
+        /*
+         * 🛑 §8.20.2 by project-id comparison, because GitLab's
+         * merge-request hook has no fork flag of any kind — not on
+         * `object_attributes`, not on `project`, not on the deprecated
+         * `repository`. The two project ids are the whole signal, so a
+         * payload missing either is treated as a fork.
+         */
+        $fromFork = $sourceProjectId === null
+            || $targetProjectId === null
+            || $sourceProjectId !== $targetProjectId;
+
+        return new PullRequestEvent(
+            deliveryId: ProviderProfile::for(Provider::GitLab)->deliveryId($headers),
+            repositoryIdentifier: $targetProjectId,
+            repositoryFullName: Untrusted::string($payload, 'project.path_with_namespace') ?? '',
+            number: Untrusted::int($payload, 'object_attributes.iid') ?? 0,
+            action: $action,
+            headRef: Untrusted::string($payload, 'object_attributes.source_branch') ?? '',
+            headSha: Untrusted::string($payload, 'object_attributes.last_commit.id') ?? '',
+            fromFork: $fromFork,
+            baseRef: Untrusted::string($payload, 'object_attributes.target_branch'),
+            title: Untrusted::string($payload, 'object_attributes.title'),
+        );
     }
 }

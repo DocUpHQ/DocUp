@@ -152,6 +152,16 @@ arch()->preset()->laravel()
         // `version.slug_reserved` reaches an operator's tooling, which is
         // the kind of thing that belongs beside the code producing it.
         'App\Versions',
+        // Phase 32, and the same argument for the tenth namespace.
+        // `PreviewEffect` is §8.20's vocabulary and means nothing outside it:
+        // its three cases exist because an opened preview posts a comment, a
+        // re-pointed one edits the comment it already posted and a closed one
+        // says the documentation is gone — three different things to say to a
+        // provider, which a shared App\Enums would file as "a preview state".
+        // `PreviewRefused` carries a reason identifier that reaches a
+        // provider status check, so a shared App\Exceptions would import the
+        // preview namespace into a namespace everything else depends on.
+        'App\Previews',
         // Phase 11, and the argument is unchanged for a seventh namespace.
         // `AutomationTrigger` and `AutomationAction` are §8.6.8's vocabulary
         // and mean nothing outside it — `AutomationAction::isValidFor()`

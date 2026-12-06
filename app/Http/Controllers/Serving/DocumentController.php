@@ -432,6 +432,13 @@ final class DocumentController
              * which is the direction §9.3.2 cares about.
              */
             rulePubliclyCacheable: $decision->rulePubliclyCacheable,
+            /*
+             * 🛑 §8.20.1: "with `no-store` and `noindex`". Taken from the
+             * version rather than from the host, so there is no route that
+             * serves a preview cacheably — SnapshotVersion::$kind records why
+             * the host is the wrong place to decide it.
+             */
+            versionIsPreview: $version->isPreview(),
             cacheTags: CachePolicy::tagsFor(
                 mountId: Uuid::toText($mount->id),
                 projectId: Uuid::toText($mount->project->id),
@@ -484,7 +491,20 @@ final class DocumentController
             path: $file->key,
             contentType: $entry['content_type'],
             etag: $etag,
-            indexable: $mount->isIndexable,
+            /*
+             * 🛑 §8.20.1's `noindex`, and §8.11.6 already says it in the
+             * other direction: "serving aliases and preview hosts MUST emit
+             * `Disallow: /` and `X-Robots-Tag: noindex`". A preview version
+             * is never indexable whatever its mount's `mode` column says.
+             *
+             * Usually that column already says so: `is_indexable` is derived
+             * from `mode = 'canonical'` and `domain_mounts_canonical_unique`
+             * allows one canonical mount per project, so a preview mount is
+             * a serving mount. This is the case it catches anyway — a project
+             * whose *first* mount is a preview takes canonical and would be
+             * indexable, which is one ordering away from being true.
+             */
+            indexable: $mount->isIndexable && ! $version->isPreview(),
             frameAncestors: $mount->project->frameAncestors,
         ) + [
             RejectNonCanonicalPath::RESOLVER_HEADER => $route->matchedRule,
@@ -984,7 +1004,14 @@ final class DocumentController
     ): Response {
         $directives = CachePolicy::forAbsence(
             projectIsPublic: $mount->project->visibility === 'public',
-            versionIsPublic: $version->visibility === 'public',
+            /*
+             * §8.20.1's `no-store` covers a preview's refusals too, not only
+             * its content. An ordinary 404 is edge-cacheable for sixty
+             * seconds (§8.11.8), and sixty seconds of cached "no such page"
+             * on a preview is a cache telling anyone watching which paths a
+             * pull request has not added yet. Cheap to exclude, so excluded.
+             */
+            versionIsPublic: $version->visibility === 'public' && ! $version->isPreview(),
             rulePubliclyCacheable: $decision->rulePubliclyCacheable,
         );
 

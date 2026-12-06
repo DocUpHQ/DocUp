@@ -329,7 +329,7 @@ final class BuildPipeline
          * build somewhere already has these inputs, so publish THAT one
          * here". The first produces no publish and the second produces one.
          */
-        $reusable = $this->reusableBuildFor($version, $component, $source, $plan, $slots !== []);
+        $reusable = $this->reusableBuildFor($request, $version, $component, $source, $plan, $slots !== []);
 
         if ($reusable instanceof Build) {
             return $this->publishReused($request, $version, $reusable);
@@ -356,7 +356,7 @@ final class BuildPipeline
              * version publishes it, which is the outcome §8.7.9 asks for
              * and the one a plain `superseded` would have silently denied.
              */
-            $raced = $this->reusableBuildFor($version, $component, $source, $plan, $slots !== []);
+            $raced = $this->reusableBuildFor($request, $version, $component, $source, $plan, $slots !== []);
 
             if ($raced instanceof Build) {
                 return $this->publishReused($request, $version, $raced);
@@ -378,7 +378,7 @@ final class BuildPipeline
              */
             $concurrent = Build::query()
                 ->where('organisation_id', $version->organisation_id)
-                ->where('content_key', $this->contentKeyFor($version, $component, $source, $plan, $slots !== []) ?? '')
+                ->where('content_key', $this->contentKeyFor($request, $version, $component, $source, $plan, $slots !== []) ?? '')
                 ->whereIn('state', ['queued', 'running'])
                 ->exists();
 
@@ -475,13 +475,17 @@ final class BuildPipeline
 
             /*
              * 🛑 §8.5.25's component variables, read once and never during
-             * `fetch`. A fork build gets nothing at all — "withheld entirely
-             * from fork and pull-request builds regardless of the `public`
-             * flag".
+             * `fetch`. A fork **or pull-request** build gets nothing at all
+             * — "withheld entirely from fork and pull-request builds
+             * regardless of the `public` flag" (§8.5.10, §8.20.2).
+             *
+             * This read `from_fork` alone, so a pull request from a branch
+             * of the repository itself — the common case — received every
+             * component variable including the secret ones.
              */
             $variables = ComponentEnvironment::forComponent(
                 $component,
-                $build->buildRequest?->from_fork === true,
+                $build->buildRequest?->untrustedSource() === true,
             );
 
             $fragment = $this->fragmentFor($plan, $toolchain, $variables);
@@ -789,15 +793,23 @@ final class BuildPipeline
      * The `where` is here as well, because a key collision across tenants
      * would be a cross-tenant artifact disclosure and "the hash makes that
      * impossible" is a claim this query should not have to rely on.
+     *
+     * 🛑 Scoped to the TRUST LEVEL by the key too, for the same reason and
+     * by the same mechanism — {@see ContentKey} states it. An untrusted
+     * build has no component variables, so its bytes are not
+     * interchangeable with a trusted build's of the same commit, and this
+     * method's whole job is to decide that two sets of bytes are
+     * interchangeable.
      */
     private function reusableBuildFor(
+        BuildRequest $request,
         ProjectVersion $version,
         Component $component,
         ComponentSource $source,
         BuildPlan $plan,
         bool $composed = false,
     ): ?Build {
-        $key = $this->contentKeyFor($version, $component, $source, $plan, $composed);
+        $key = $this->contentKeyFor($request, $version, $component, $source, $plan, $composed);
 
         if ($key === null) {
             return null;
@@ -820,16 +832,27 @@ final class BuildPipeline
      * is one extra build.
      */
     private function contentKeyFor(
+        BuildRequest $request,
         ProjectVersion $version,
         Component $component,
         ComponentSource $source,
         BuildPlan $plan,
         bool $composed = false,
     ): ?string {
+        /*
+         * 🛑 Derived here, once, from the same predicate the other two
+         * control points use. {@see BuildRequest::untrustedSource()} exists
+         * so "the three control points cannot drift apart" — the credential
+         * withholding, the variable withholding, and now the key. A fourth
+         * answer to "is this build trusted?" computed locally is exactly
+         * the drift that predicate was written to prevent.
+         */
+        $untrusted = $request->untrustedSource();
+
         if ($composed) {
             // §8.7.12's build has several components, so §8.7.9's key is
             // over the ordered set of them. See ComposedContentKey.
-            return ComposedContentKey::compute($version->organisation_id, $plan);
+            return ComposedContentKey::compute($version->organisation_id, $plan, $untrusted);
         }
 
         /*
@@ -856,6 +879,7 @@ final class BuildPipeline
             configDigest: $plan->configDigest,
             envDigest: $plan->envDigest,
             pipelineVersion: $plan->pipelineVersion,
+            untrustedSource: $untrusted,
             mountPath: ContentKey::mountPathFor($this->mountFor($version, $component), $component),
         );
     }
@@ -947,7 +971,7 @@ final class BuildPipeline
                  * unidentifiable build is never reused rather than being
                  * reused by accident.
                  */
-                'content_key' => $this->contentKeyFor($version, $component, $source, $plan)
+                'content_key' => $this->contentKeyFor($request, $version, $component, $source, $plan)
                     ?? hash('sha256', 'docup.build:'.bin2hex($buildId)),
                 'plan_digest' => $plan->digestBytes(),
                 'env_digest' => $plan->envDigest,
@@ -1201,6 +1225,13 @@ final class BuildPipeline
     ): RunOutcome {
         $buildId = bin2hex($build->id);
 
+        /*
+         * 🛑 §8.5.10's egress downgrade, read per stage from the one
+         * predicate rather than from `from_fork` here and something else
+         * elsewhere. {@see BuildRequest::untrustedSource()}
+         */
+        $untrusted = $build->buildRequest?->untrustedSource() === true;
+
         $spec = new RunSpecification(
             buildId: $buildId,
             stage: Stage::Fetch,
@@ -1244,7 +1275,7 @@ final class BuildPipeline
              * through the same CONNECT tunnel — verified on all five
              * providers in ADR 0011, with the filter honoured.
              */
-            egress: $this->policy->egressFor(Stage::Fetch),
+            egress: $this->policy->egressFor(Stage::Fetch, $untrusted),
             acceptsStdin: true,
 
             /*
@@ -1662,6 +1693,13 @@ final class BuildPipeline
     ): RunOutcome {
         $buildId = bin2hex($build->id);
 
+        /*
+         * 🛑 §8.5.10's egress downgrade, read per stage from the one
+         * predicate rather than from `from_fork` here and something else
+         * elsewhere. {@see BuildRequest::untrustedSource()}
+         */
+        $untrusted = $build->buildRequest?->untrustedSource() === true;
+
         $spec = new RunSpecification(
             buildId: $buildId,
             stage: Stage::Environment,
@@ -1674,7 +1712,7 @@ final class BuildPipeline
             volume: BuildConfig::string('volume_prefix', 'docup-build-').$buildId,
             workdir: $toolchain->sourceDir,
             timeoutSeconds: Stage::Environment->timeoutSeconds(),
-            egress: $this->policy->egressFor(Stage::Environment),
+            egress: $this->policy->egressFor(Stage::Environment, $untrusted),
             script: $script,
             shell: $toolchain->semantics->shell(),
         );
@@ -1820,6 +1858,13 @@ final class BuildPipeline
     ): RunOutcome {
         $buildId = bin2hex($build->id);
 
+        /*
+         * 🛑 §8.5.10's egress downgrade, read per stage from the one
+         * predicate rather than from `from_fork` here and something else
+         * elsewhere. {@see BuildRequest::untrustedSource()}
+         */
+        $untrusted = $build->buildRequest?->untrustedSource() === true;
+
         $spec = new RunSpecification(
             buildId: $buildId,
             stage: Stage::Build,
@@ -1852,7 +1897,7 @@ final class BuildPipeline
              * now it exists, the generator gets the mode the operator
              * declared, and `none` remains a supported — stricter — choice.
              */
-            egress: $this->policy->egressFor(Stage::Build),
+            egress: $this->policy->egressFor(Stage::Build, $untrusted),
             exportPath: BuildEnvironment::OUTPUT_PATH,
             releaseWorkspace: true,
             script: $toolchain->buildScript(),
@@ -2114,8 +2159,16 @@ final class BuildPipeline
          * of the opt-in being survivable. Two controls rather than one,
          * because the refusal and the withholding fail differently and
          * neither should be the only thing standing there.
+         *
+         * 🛑 **And pull-request builds, which this missed.** The test was
+         * `from_fork`, so a pull request opened from a branch of the
+         * repository itself passed it and was handed the credential — the
+         * majority of pull requests, in a check whose own comment quoted
+         * the requirement that covers them. {@see BuildRequest::untrustedSource()}
+         * is now the one definition of what §8.5.10 means by "fork and
+         * pull-request".
          */
-        if ($build->buildRequest?->from_fork === true) {
+        if ($build->buildRequest?->untrustedSource() === true) {
             return null;
         }
 

@@ -84,6 +84,7 @@ number.
 | `runner` | §8.5.13 the typed run specification and fixed argv template, §8.5.7 credential separation, §8.5.21 log caps | 06, 07 |
 | `provider` | §8.12.4 the installation-scope narrowing, §8.12.18 framework-enforced protocol validation, §8.12.19 the binding lifecycle, §8.12.23 the disclosure boundary | 23, 26b |
 | `branding` | §8.14.2 the token grammar, §8.14.3 structured chrome content, §8.14.8 no tenant code below installation, §8.14.11 the asset pipeline, §8.14.13 email slots, §8.14.16 frame-ancestors | 27 |
+| `preview` | §8.20.1 containment by construction and the `no-store`/`noindex` guarantee, §8.20.2 and §8.5.10 credential and egress withholding for fork **and pull-request** builds, §8.7.7 the component ceiling surviving a clone | 32 |
 | `composition` | §8.7.7 the component ceiling re-evaluated after mount matching, §8.7.19 the primary mount's claim on offline formats, §8.15.2 derived surfaces authorised identically to the HTML, §8.12.13 the Tier B subrequest that gates the files | 13, 14, 21, 31 |
 
 ### Phase 05 restated the `git_url` expectations
@@ -256,3 +257,126 @@ Append to `corpus.json`. Give it the next free `id` in its category, name the re
 in `defends`, and state `expect` as a status code or a stable error identifier. If the case
 needs a binary or XML artefact, add the named mutation to the relevant builder rather than
 committing the artefact.
+
+### Phase 32 added twenty-four `preview` cases, and nine of them record defects that shipped
+
+§9.4 names *composition*, *domains* and *resolver/edge* among the security-critical
+phases, and Phase 32 touches all three.
+
+Seven cases describe controls that were designed in: containment by omission from the
+routing snapshot (`preview-001`), `no-store` decided from the version rather than the
+host (`-002`), the preview apex refusing a hand-mounted project (`-003`), a slug taken
+from the pull-request number so a contributor-chosen branch name cannot move
+`HostMatcher`'s `--` boundary (`-004`), the component access ceiling copied verbatim
+through the clone (`-005`), and "unknown means fork" on both the provider adapters
+(`-006`) and DocUp's own generic contract (`-007`).
+
+🛑 **Five record defects that existed in committed code**, which is what makes them
+worth keeping rather than embarrassing:
+
+- `preview-008` — §8.5.10 says "Fork **and pull-request** builds MUST receive no
+  secrets at all" and the implementation tested `from_fork` alone, so a pull request
+  from a branch of the repository itself — the common case — ran with the
+  organisation's git credential and every component variable.
+- `preview-009` — §8.5.10's "egress force-downgraded to the allowlist" was implemented
+  for neither forks nor pull requests, so an installation declaring `open` gave
+  unreviewed code the whole internet. Reachable without a single secret.
+- `preview-010` — re-pointing a preview past a widened base left the previous, narrower
+  manifest as the published pointer, serving it at the new access level until a
+  replacement build published and indefinitely if that build failed.
+- `preview-011` — the affected mount was pinned by **ref**, and a ref name is namespaced
+  to a repository. A fork pull request from a branch called `develop` resolved the base
+  repository's own `develop`: a preview that built, looked right, and showed a reviewer
+  content the contributor never wrote. The contributor chooses the branch name, so the
+  collision is theirs to arrange.
+- `preview-012` — Gitea's `deleted` action was unmapped, leaving a deleted pull
+  request's preview with no possible terminal event and therefore no retention clock.
+  Repeat to accumulate artifacts nothing will ever reclaim.
+
+Two more defend the delivery path rather than the lifecycle: §8.20.3's fan-out cap
+(`preview-013`), which an outside contributor reaches by opening one pull request
+against a widely mounted component, and the repository cross-check on the
+pull-request path (`preview-014`) — a verified signature proves the sender holds the
+integration's secret, not that the payload describes that integration's repository.
+
+`preview-015` is §8.20.4's retention, which a redelivered `closed` would otherwise
+extend for ever — a rolling seven days that the sender controls with no privilege
+beyond the webhook the integration already trusts.
+
+§8.20.5 added seven more, and they are a different kind: **the requirement itself
+makes their failures invisible.** "Degrading gracefully — never failing a build —
+when a provider's API rate limit is hit" means every error on this path is
+swallowed by design, so a wrong string, a wrong path or a wrong classification
+produces no symptom anywhere except an audit row nobody is reading.
+
+- `preview-016` — **a shipped defect.** The first implementation tested for 429
+  alone. GitHub's primary and secondary limits arrive as **403** with
+  `x-ratelimit-remaining: 0`, so a rate-limited installation was told its
+  credential had been rejected — and the operator's response to that is to
+  rotate a token that was working.
+- `preview-017` — the bound on that fix, and the reason it is not simply "any
+  403". A revoked token is a 403 too, with quota remaining; classifying it as a
+  rate limit means a genuinely broken credential never reaches anybody, which is
+  the worse of the two mistakes because a rate limit clears itself.
+- `preview-018` — an unreachable provider API must not fail the delivery. A
+  self-hosted provider behind a VPN the application container cannot see is an
+  ordinary operator mistake whose cost here would be that no preview is ever
+  built.
+- `preview-019` — five providers, five status vocabularies. GitHub's `failure`
+  sent to GitLab, which wants `failed`, is a 400 the requirement obliges us to
+  swallow: the feature then does not work for that provider, silently, with every
+  test green.
+- `preview-020` — one comment edited, not one per push. GitHub's edit path has no
+  issue number in it and the plausible alternative is a 404, which degrades
+  silently; thirty pushes would leave thirty comments and no error.
+
+Two defend §8.20.1's host, which round one contained without ever provisioning:
+
+- `preview-021` — project slugs are unique **per organisation**, so two tenants
+  want one `docs--pr-41` hostname. The trap is the `domains` row's state:
+  `canServe()` lets an installation-owned host serve while `pending`, and
+  §8.10.5's unique index is carried by `claimed_host`, which is NULL exactly
+  while a row is unproven — so the consistent-looking choice would have left two
+  tenants servable on one hostname with the loader picking by row order.
+- `preview-022` — **a shipped defect.** The containment runs one way only:
+  previews are filtered out of documentation hosts, and nothing filters
+  documentation out of a preview host. Round one created no mount at all, so this
+  was unreachable until the provisioning existed; with a mount and no
+  `version_scope` the pull request's domain also serves the project's production
+  version.
+
+And one defends §8.5.10's trust boundary, which §8.7.9's build reuse crossed:
+
+- `preview-023` — **a shipped defect, and the worst of the phase.** The content
+  key covered component, commit, configuration digest, environment digest,
+  pipeline version and mount path, and not the trust level. An untrusted build
+  receives *no* component variables (§8.5.25, "regardless of the `public`
+  flag"), so it emits different bytes — while the key asserted the bytes were
+  identical and `reusableBuildFor()` acted on that assertion. A preview of a
+  branch reaching `published` first meant the production documentation served
+  the variable-free build. The inverse is a disclosure rather than a
+  defacement: a trusted build with a variable's value in its HTML, reused for a
+  preview of a fork, hands that value to whoever opened the pull request. It
+  was widened by the very commit that fixed §8.5.10's pull-request half — until
+  then only a fork reached the untrusted branch, which is a narrower population
+  than *every pull request*. Found by review, not by a test, which is the
+  honest record: the fix has four tests now and had none then.
+
+And one defends §8.20.5's own signal, which the first implementation posted once and never updated:
+
+- `preview-024` — **a shipped defect.** The announcement happened at
+  *delivery* only, when the build had merely been enqueued, so `pending` was
+  the honest state then and nothing ever said otherwise. The check sat at
+  `pending` until the contributor pushed again. A signal that only ever says
+  "working" is worse than no signal, because it looks like information.
+  Invisible to the suite because every test called the announcer directly, so
+  all of them passed with nothing calling it on completion — the same shape as
+  `preview-022`'s unreachable mount and `wantsBuild()`'s missing caller, which
+  makes three in one phase. The fix must also decline to announce for
+  `superseded` and `skipped`, or a late-settling older build writes `pending`
+  over a newer build's `success` and the check goes backwards.
+
+Each of the twenty-four maps to a named test in `PreviewCorpusTest`, which fails when a case has
+no proof and when a proof names a method that no longer exists. That is the device
+`PolicyCorpusTest` established in Phase 26a, and §18.23's applied consequence requires
+it of every phase §9.4 calls security-critical.
