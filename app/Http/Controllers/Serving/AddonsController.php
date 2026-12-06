@@ -24,6 +24,7 @@ use App\Serving\CachePolicy;
 use App\Serving\CanonicalLocation;
 use App\Serving\CanonicalLocations;
 use App\Serving\CanonicalPath;
+use App\Serving\ManifestReader;
 use App\Serving\RejectionReason;
 use App\Serving\Resolver;
 use App\Serving\RouteKind;
@@ -106,6 +107,7 @@ final readonly class AddonsController
     public function __construct(
         private RoutingSnapshotLoader $snapshots,
         private Resolver $resolver,
+        private ManifestReader $manifests,
         private ReaderGate $gate,
         private ReaderResolver $readers,
         private AddonsPayload $payload,
@@ -177,7 +179,28 @@ final readonly class AddonsController
         if ($version instanceof SnapshotVersion) {
             /*
              * 🛑 §8.15.2's "authorised identically to the HTML": the same gate,
-             * the same four inputs, on the same surface the payload is for.
+             * the same **five** inputs, on the same surface the payload is for.
+             *
+             * It said four until this fix, and the missing one was §8.7.7's
+             * ceiling — the input that only exists once a mount has matched.
+             * "Identically to the HTML" is a claim this file makes about
+             * itself, so a payload that carried the nav, the flyout and the
+             * canonical locations of a page the document path refuses made the
+             * claim false. {@see ManifestReader::ceilingForPath()} is how it
+             * is kept, and it answers null where no component owns the path —
+             * so the branded-404 payload of a project with nothing published
+             * is unaffected.
+             *
+             * 🛑 **Not applied to the two calls below**, and that is a
+             * decision rather than an omission: {@see self::authorisedVersions()}
+             * and {@see self::mayDescribeProject()} ask "may this reader be
+             * told this version exists" at the version root, which is a
+             * different question from "may this reader read this page". §8.12.9
+             * already makes path-scoped rules best-effort on derived surfaces.
+             * Applying the primary mount's ceiling to the flyout's version list
+             * is a change to what the flyout shows and wants its own tests;
+             * it is recorded as a follow-up in the build log rather than done
+             * here on the way past.
              */
             $decision = $this->gate->authorise(
                 mount: $mount,
@@ -185,6 +208,10 @@ final readonly class AddonsController
                 language: $route->language,
                 path: $route->remainder,
                 surface: AccessSurface::Addons,
+                componentMinAccess: $this->manifests->ceilingForPath(
+                    $version->publishedManifestId,
+                    $route->remainder,
+                ),
                 reader: $reader->context,
             );
 
