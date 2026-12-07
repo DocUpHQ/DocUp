@@ -6,6 +6,8 @@
 declare(strict_types=1);
 
 use App\Auth\Capability;
+use App\Http\Controllers\Api\ApiTokenController;
+use App\Http\Controllers\Api\ApiTokenRotationController;
 use App\Http\Controllers\Api\AutomationRuleController;
 use App\Http\Controllers\Api\BuildCancelController;
 use App\Http\Controllers\Api\BuildController;
@@ -625,6 +627,58 @@ Route::prefix('api/v3')
         Route::delete('projects/{project}/redirects/{rule}', [RedirectRuleController::class, 'destroy'])
             ->middleware('token.can:'.Capability::ProjectUpdate->value)
             ->name('api.v3.projects.redirects.destroy');
+
+        /*
+         * §8.19.2's bearer tokens (§8.19.1, §8.13.6).
+         *
+         * 🛑 `token.mint` and `token.revoke` are ORGANISATION-scoped
+         * capabilities (`Capability::appliesAtScope()`), which is what makes a
+         * project- or collection-scoped credential unable to reach this family
+         * at all: `ApiToken::reaches()` refuses every action broader than a
+         * narrowed token's scope, and its own comment names minting as the
+         * example — "one mint call and the holder has the credential they were
+         * not given". The clamp in `ApiTokens::mintOnBehalfOf()` is the second,
+         * independent derivation of the same rule, applied to the capability
+         * list rather than to the scope, and it is the one that catches the
+         * case this middleware cannot see: an ORGANISATION-scoped credential
+         * deliberately issued with two capabilities out of forty.
+         *
+         * 🛑 Revocation takes `token.revoke` and everything else takes
+         * `token.mint`, including reading the list. There is no `token.view`,
+         * and inventing one would be a schema change in a phase that does not
+         * need it: §8.13.6's two capabilities are mint and revoke, a holder
+         * reading their own credentials is doing it in order to manage them,
+         * and the rows are the holder's own either way — the controller scopes
+         * every lookup to `user_id`.
+         */
+        Route::get('tokens', [ApiTokenController::class, 'index'])
+            ->middleware('token.can:'.Capability::TokenMint->value)
+            ->name('api.v3.tokens.index');
+
+        Route::post('tokens', [ApiTokenController::class, 'store'])
+            ->middleware('token.can:'.Capability::TokenMint->value)
+            ->name('api.v3.tokens.store');
+
+        Route::get('tokens/{token}', [ApiTokenController::class, 'show'])
+            ->middleware('token.can:'.Capability::TokenMint->value)
+            ->name('api.v3.tokens.show');
+
+        /*
+         * POST, not PATCH: rotation mints a new row and returns a secret, so it
+         * is neither idempotent nor an edit of the thing addressed. A CI system
+         * retrying a PATCH on a timeout would be asking for a second secret
+         * without knowing it. Its own single-action controller for the reason
+         * `WebhookEndpointRotationController` is: the Pest `laravel` preset
+         * holds a controller to the resource verbs, and rotation is not one.
+         */
+        Route::post('tokens/{token}/rotate', ApiTokenRotationController::class)
+            ->middleware('token.can:'.Capability::TokenMint->value)
+            ->name('api.v3.tokens.rotate');
+
+        Route::delete('tokens/{token}', [ApiTokenController::class, 'destroy'])
+            ->middleware('token.can:'.Capability::TokenRevoke->value)
+            ->name('api.v3.tokens.destroy');
+
         Route::get('projects/{project}/schedules', [BuildScheduleController::class, 'index'])
             ->middleware('token.can:'.Capability::ProjectView->value)
             ->name('api.v3.schedules.index');

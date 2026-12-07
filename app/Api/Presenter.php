@@ -10,6 +10,7 @@ namespace App\Api;
 use App\Auth\MfaEnforcement;
 use App\Domains\DnsInstructions;
 use App\Domains\HeaderPolicies;
+use App\Models\ApiToken;
 use App\Models\AutomationRule;
 use App\Models\BuildSchedule;
 use App\Models\Collection;
@@ -574,6 +575,55 @@ final class Presenter
                 : Uuid::toText($delivery->replay_of_id),
             'body' => $delivery->body,
             'created_at' => $delivery->created_at?->toJSON(),
+        ];
+    }
+
+    /**
+     * §8.19.2's bearer token, as metadata (§8.19.1).
+     *
+     * 🛑 **Nothing here is derived from the secret, and the key set is
+     * asserted whole by `TokenApiTest`.** `token_hash` is obvious; the trap is
+     * `token_hash_prefix`, which looks like a harmless display aid and is a
+     * published fragment of the hash — it would let somebody holding a stolen
+     * listing test guesses offline without ever presenting one to this
+     * installation. A positive list is used rather than a `$hidden` array for
+     * exactly that reason: a column added to this table in a later phase is
+     * absent from the response until somebody names it here, instead of
+     * present until somebody remembers to hide it.
+     *
+     * 🛑 The **plaintext is never here**, in any branch. It is returned once,
+     * by the mint and rotate endpoints, from the value the service hands back —
+     * which is the only moment it exists in this process.
+     *
+     * `usable` is published because the three columns it is computed from do
+     * not add up to it in an obvious way (§8.13.6: a token with no expiry is
+     * not usable, which reads backwards), and a client that computed it itself
+     * would get a different answer than the authenticator does.
+     *
+     * @return array<string, mixed>
+     */
+    public static function apiToken(ApiToken $token): array
+    {
+        return [
+            'id' => $token->uuid,
+            'name' => $token->name,
+            'scope' => $token->scope_type->value,
+            'scope_id' => $token->scope_id === null ? null : Uuid::toText($token->scope_id),
+            'capabilities' => $token->capabilities,
+            /*
+             * §8.13.6's binding, in the canonical form it is compared in — so
+             * what a client reads back is the binding in force rather than the
+             * spelling somebody typed. See `ApiTokens::binding()`.
+             */
+            'cidr_allowlist' => $token->cidrRanges(),
+            'usable' => $token->isUsable(),
+            'expires_at' => $token->expires_at?->toJSON(),
+            'last_used_at' => $token->last_used_at?->toJSON(),
+            'revoked_at' => $token->revoked_at?->toJSON(),
+            'rotated_from' => $token->rotated_from_id === null
+                ? null
+                : Uuid::toText($token->rotated_from_id),
+            'created_at' => $token->created_at?->toJSON(),
         ];
     }
 

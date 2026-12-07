@@ -3314,4 +3314,95 @@ final class ArchitectureTest extends TestCase
                 .implode("\n  ", $undeclared),
         );
     }
+
+    /**
+     * 🛑 §8.19.2: no API controller may mint or rotate a token without the
+     * credential clamp.
+     *
+     * `ApiTokens::mint()` refuses to exceed the capabilities of the **user**
+     * minting, which is the whole rule in the dashboard and half of it over
+     * the API: there the actor is a credential, and an operator's reason for
+     * issuing a narrow one is that it is narrower than they are. A CI token
+     * carrying `token.mint` would otherwise have minted everything its human
+     * holds, and the narrowing would have bought nothing.
+     *
+     * 🛑 The rule is **mechanical rather than curated**, for the reason this
+     * file states throughout: the clamp lives in a differently named method
+     * (`mintOnBehalfOf`), so a controller that calls `mint()` directly is
+     * reaching past it — and the alternative to a grep is a reviewer
+     * remembering which of two near-identical method names is the safe one.
+     *
+     * An optional `?ApiToken $credential = null` parameter on `mint()` was the
+     * other design and is worse for exactly this reason: `credential: null` in
+     * a controller fails nothing, reads as deliberate, and is invisible in a
+     * diff.
+     */
+    public function test_no_api_controller_mints_a_token_without_the_credential_clamp(): void
+    {
+        $reaching = [];
+
+        foreach ($this->sourceFiles() as $file) {
+            if (! str_contains($file, DIRECTORY_SEPARATOR.'Http'.DIRECTORY_SEPARATOR.'Controllers'.DIRECTORY_SEPARATOR)) {
+                continue;
+            }
+
+            $code = $this->code($file);
+
+            /*
+             * Only files that reach this service. `WebhookEndpointRotationController`
+             * calls `->rotate()` on a different one, correctly, and a rule that
+             * could not tell them apart would be a rule somebody suppresses.
+             */
+            if (! str_contains($code, 'App\Auth\ApiTokens')) {
+                continue;
+            }
+
+            if (preg_match('/->mint\(|->rotate\(/', $code) === 1) {
+                $reaching[] = str_replace(base_path().DIRECTORY_SEPARATOR, '', $file);
+            }
+        }
+
+        sort($reaching);
+
+        $this->assertSame(
+            [],
+            $reaching,
+            'SPEC 8.19.2: these controllers call ApiTokens::mint() or rotate() directly, which '
+                ."clamps a new token to the HOLDER's capabilities and not to the credential's "
+                .'- so a narrow CI token carrying token.mint could issue a broad one. Use '
+                .'mintOnBehalfOf() or rotateOnBehalfOf(): '
+                .implode(', ', $reaching),
+        );
+    }
+
+    /**
+     * 🛑 Every credential-bearing mint path applies **both** clamps.
+     *
+     * Counted rather than curated. The capability clamp and the scope clamp are
+     * different questions — two credentials can request identical capability
+     * lists and differ only in reach — so a third `…OnBehalfOf` method added
+     * in a later phase with one of the two is the failure this counts. The
+     * numbers are compared rather than the bodies parsed because a parser over
+     * method bodies is a second thing to get wrong, and the count is exact.
+     */
+    public function test_every_credential_bearing_mint_path_applies_both_clamps(): void
+    {
+        $code = $this->code(base_path('app/Auth/ApiTokens.php'));
+
+        $paths = preg_match_all('/public function \w+OnBehalfOf\(/', $code);
+
+        $this->assertGreaterThanOrEqual(2, $paths, 'the mint and the rotate paths');
+
+        $this->assertSame(
+            $paths,
+            preg_match_all('/self::assertWithin\(/', $code),
+            '🛑 §8.19.2: a credential-bearing path that does not clamp capabilities',
+        );
+
+        $this->assertSame(
+            $paths,
+            preg_match_all('/self::scopeReaches\(/', $code),
+            '🛑 §8.13.6: a credential-bearing path that does not clamp scope',
+        );
+    }
 }

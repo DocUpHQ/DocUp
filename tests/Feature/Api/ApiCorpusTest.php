@@ -61,6 +61,8 @@ final class ApiCorpusTest extends TestCase
         'api-017' => [HeaderPolicyApiTest::class, 'test_a_value_carrying_a_newline_is_refused'],
         'api-018' => [HeaderPolicyApiTest::class, 'test_a_header_that_carries_a_serving_decision_is_refused'],
         'api-019' => [RedirectApiTest::class, 'test_a_target_the_organisation_has_not_proven_is_refused'],
+        'api-020' => [TokenApiTest::class, 'test_a_narrow_credential_cannot_mint_a_capability_its_holder_holds'],
+        'api-021' => [TokenApiTest::class, 'test_a_rotation_is_clamped_to_the_credential_that_asks'],
     ];
 
     /**
@@ -248,9 +250,9 @@ final class ApiCorpusTest extends TestCase
         }
 
         $this->assertGreaterThanOrEqual(
-            19,
+            21,
             count($cases),
-            'Phase 33 has nineteen `api` cases across eight rounds; the corpus is append-only (§9.4)',
+            'Phase 33 has twenty-one `api` cases across nine rounds; the corpus is append-only (§9.4)',
         );
 
         return $cases;

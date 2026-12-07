@@ -65,6 +65,7 @@ final class FloorCoverageTest extends TestCase
         'outgoing webhook endpoints' => 'webhook-endpoints',
         'webhook delivery log' => 'webhook-endpoints/*/deliveries',
         'webhook delivery replay' => 'webhook-endpoints/*/deliveries/*/replay',
+        'tokens' => 'tokens',
     ];
 
     /**
@@ -82,7 +83,6 @@ final class FloorCoverageTest extends TestCase
         'reader policies' => '§8.12.9',
         'share credentials' => '§8.12.14',
         'notification subscriptions' => '§8.18.2',
-        'tokens' => '§8.19.2',
         'audit export' => '§8.22.9',
     ];
 
@@ -91,7 +91,7 @@ final class FloorCoverageTest extends TestCase
      * fails when it increases, for §9.4's reason: a gate that can be relaxed
      * to make a phase pass is not a gate.
      */
-    private const OWED_CEILING = 9;
+    private const OWED_CEILING = 8;
 
     /**
      * Paths above §8.19.1's floor, each with the reason it exists. §8.19.1
@@ -114,6 +114,7 @@ final class FloorCoverageTest extends TestCase
         'domains/*/verify' => '§8.10.4 proof of control',
         'domain-claims/*/verify' => '§8.10.5 claim verification',
         'webhook-endpoints/*/rotate' => '§8.19.4 signing secret rotation',
+        'tokens/*/rotate' => '§8.13.6 overlap rotation',
         'builds/*/cancel' => '§8.5.6 cancellation',
         'teams/*/members' => 'the membership sub-resource of the teams family',
         'collections/*/projects' => 'the membership sub-resource of collections',

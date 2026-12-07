@@ -142,7 +142,7 @@ final class ApiTokens
             throw TokenRejected::expiryTooFar();
         }
 
-        $scopeId = $scope === Scope::Installation ? null : ($scopeId ?? $organisation->id);
+        $scopeId = self::effectiveScopeId($scope, $scopeId, $organisation->id);
 
         /*
          * 🛑 §8.13.6's "optional CIDR binding", **validated and
@@ -473,6 +473,204 @@ final class ApiTokens
         }
 
         return $joined;
+    }
+
+    /**
+     * 🛑 Mint on behalf of the **credential** that asked (§8.19.2).
+     *
+     * ## Why this is a second method and not a flag on {@see self::mint()}
+     *
+     * `mint()` clamps a new token to the capabilities of the **person** minting
+     * it, which is the correct and complete rule in the dashboard: there the
+     * actor *is* the user, resolved from a session. Over §8.19.1's API the actor
+     * is a token, and a token's own capability set may be deliberately much
+     * narrower than its holder's — an operator issues a CI credential carrying
+     * `project.version.publish` and `token.mint` and nothing else, for somebody
+     * who is an organisation administrator. Minting through the holder alone
+     * would have let that credential issue a token holding everything its human
+     * holds, and the narrowing the operator took the trouble to apply would
+     * have bought nothing.
+     *
+     * 🛑 So the credential is a **parameter of a different method**, rather
+     * than an optional argument to the one `mint()` already is. An optional
+     * argument is a control that is correct everywhere it is called and is not
+     * called everywhere: the next controller passes `null` and nothing fails.
+     * `ArchitectureTest::test_no_api_controller_mints_a_token_without_the_credential_clamp()`
+     * makes that mechanical — a class under `App\Http\Controllers` that
+     * reaches this service and calls `mint()` or `rotate()` directly fails CI.
+     *
+     * 🛑 The holder and the organisation are read **from the credential**
+     * rather than accepted as arguments, which closes two more escalations in
+     * the same shape: a caller cannot mint for another user, and cannot mint
+     * into another tenant. §8.9.4 already forbids trusting a request to resolve
+     * a tenant; this is the same rule one layer in.
+     *
+     * @param  list<Capability>  $capabilities
+     * @return array{0: ApiToken, 1: string} the token and its plaintext
+     *
+     * @throws TokenRejected
+     */
+    public function mintOnBehalfOf(
+        ApiToken $credential,
+        string $name,
+        array $capabilities,
+        ?Carbon $expiresAt = null,
+        Scope $scope = Scope::Organisation,
+        ?string $scopeId = null,
+        ?string $cidrAllowlist = null,
+    ): array {
+        $holder = $credential->user;
+
+        if (! $holder instanceof User) {
+            /*
+             * Unreachable while the foreign key holds. Refused rather than
+             * allowed to reach `mint()` as a null, because a type error inside
+             * a transaction is a 500 and this is a refusal.
+             */
+            throw TokenRejected::notYours();
+        }
+
+        $organisation = Organisation::query()->find($credential->organisation_id);
+
+        if (! $organisation instanceof Organisation) {
+            throw TokenRejected::notYours();
+        }
+
+        self::assertWithin($credential, $capabilities);
+
+        /*
+         * 🛑 Resolved BEFORE the comparison, through the same helper the insert
+         * uses. A scope id compared in one spelling and stored in another would
+         * be a clamp guarding a value the row does not hold.
+         */
+        $scopeId = self::effectiveScopeId($scope, $scopeId, $organisation->id);
+
+        if (! self::scopeReaches($credential, $scope, $scopeId)) {
+            throw TokenRejected::exceedsCredentialScope($credential->scope_type, $scope);
+        }
+
+        return $this->mint(
+            user: $holder,
+            organisation: $organisation,
+            name: $name,
+            capabilities: $capabilities,
+            expiresAt: $expiresAt,
+            scope: $scope,
+            scopeId: $scopeId,
+            cidrAllowlist: $cidrAllowlist,
+        );
+    }
+
+    /**
+     * 🛑 Rotate on behalf of the credential that asked (§8.19.2).
+     *
+     * Rotation is a mint, so it carries the same escalation: a narrow
+     * credential that could rotate a broad token of the same holder would be
+     * handed a **plaintext** for the broad one. The clamp is therefore applied
+     * to the capabilities being carried forward, not to a request body — the
+     * caller names no capabilities at all here, which is exactly why the check
+     * is easy to omit and worth stating.
+     *
+     * @return array{0: ApiToken, 1: string} the successor and its plaintext
+     *
+     * @throws TokenRejected
+     */
+    public function rotateOnBehalfOf(
+        ApiToken $credential,
+        ApiToken $token,
+        ?Carbon $expiresAt = null,
+        ?Carbon $overlapUntil = null,
+    ): array {
+        $holder = $credential->user;
+
+        if (! $holder instanceof User) {
+            throw TokenRejected::notYours();
+        }
+
+        $capabilities = [];
+
+        foreach ($token->capabilities as $value) {
+            $capability = Capability::tryFrom($value);
+
+            /*
+             * A value this build no longer defines is left out rather than
+             * refused here: {@see self::rotate()} refuses it a moment later and
+             * says why, and omitting it cannot widen anything — an undefined
+             * value is not a capability the successor could carry.
+             */
+            if ($capability !== null) {
+                $capabilities[] = $capability;
+            }
+        }
+
+        self::assertWithin($credential, $capabilities);
+
+        if (! self::scopeReaches($credential, $token->scope_type, $token->scope_id)) {
+            throw TokenRejected::exceedsCredentialScope($credential->scope_type, $token->scope_type);
+        }
+
+        return $this->rotate($token, $holder, $expiresAt, $overlapUntil);
+    }
+
+    /**
+     * 🛑 Every capability asked for must be one the credential itself carries.
+     *
+     * One implementation, read by both credential-bearing paths, because the
+     * second copy is the one that compares against the holder by mistake.
+     *
+     * @param  list<Capability>  $capabilities
+     *
+     * @throws TokenRejected
+     */
+    private static function assertWithin(ApiToken $credential, array $capabilities): void
+    {
+        foreach ($capabilities as $capability) {
+            if (! $credential->grants($capability)) {
+                throw TokenRejected::exceedsCredential($capability);
+            }
+        }
+    }
+
+    /**
+     * 🛑 Whether a credential may mint at a scope, which is **never wider than
+     * its own** (§8.13.6, §8.19.2).
+     *
+     * Asked of the credential's own `scope_type` through a `match` with no
+     * default, so a fifth {@see Scope} case is a compile-time hole rather than
+     * a silent pass — the shape §8.19.1's floor has had to close repeatedly
+     * this phase.
+     *
+     * A collection- or project-scoped credential may mint only at its own level
+     * and its own id, which makes the result a copy of itself. That is
+     * deliberately all it may do: the useful narrowing is the one the operator
+     * already applied, and a "narrower than a project" scope does not exist.
+     */
+    private static function scopeReaches(ApiToken $credential, Scope $scope, ?string $scopeId): bool
+    {
+        return match ($credential->scope_type) {
+            /* The broadest there is; §8.13.6 forbids it holding administrative capability. */
+            Scope::Installation => true,
+            /* Anything inside the organisation, and never the installation. */
+            Scope::Organisation => $scope !== Scope::Installation,
+            Scope::Collection, Scope::Project => $scope === $credential->scope_type
+                && $scopeId !== null
+                && $credential->scope_id !== null
+                && hash_equals($credential->scope_id, $scopeId),
+        };
+    }
+
+    /**
+     * §8.13.6's scope id, resolved in ONE place.
+     *
+     * 🛑 Read by {@see self::mint()} to store it and by
+     * {@see self::mintOnBehalfOf()} to compare it against the credential's. A
+     * second copy of this line would be a clamp guarding one value while the
+     * insert wrote another, which is the two-reader failure this phase has
+     * found eight times.
+     */
+    private static function effectiveScopeId(Scope $scope, ?string $scopeId, string $organisationId): ?string
+    {
+        return $scope === Scope::Installation ? null : ($scopeId ?? $organisationId);
     }
 
     /** Revoke a token, auditing the revocation. */

@@ -2985,6 +2985,22 @@
             "input": "POST /api/v3/projects/{project}/redirects with to=https://evil.example/collect, http://evil.example/ or //evil.example/collect",
             "expect": "422",
             "note": "🛑 A redirect rule is a traffic primitive. §8.11.2 requires an absolute target to be refused at save time or permitted only to a hostname the same organisation has verified, \"so a redirect rule cannot become an open redirect or a traffic-exfiltration primitive\" — and the URL doing the redirecting is a documentation hostname readers already trust, often behind SSO, so the inbound request carries whatever the reader's session sends. The protocol-relative form is listed separately because it is the one that reads as a path: `//evil.example/collect` has no scheme, passes a naïve \"starts with a slash\" check, and is an absolute URL to every browser. Phase 20 built this refusal in `Redirects::normaliseTarget()`; §8.19.1's endpoint is the first request path that reaches it, so an endpoint that wrote the row itself rather than going through the service would be an open redirect on every hostname in the installation."
+        },
+        {
+            "id": "api-020",
+            "category": "api",
+            "defends": "8.19.2",
+            "input": "POST /api/v3/tokens asking for a capability the acting credential does not carry, presented by a deliberately narrow credential that holds token.mint and whose HOLDER is an organisation administrator",
+            "expect": "422 token.exceeds_credential",
+            "note": "🛑 The control existed and was the wrong one. `ApiTokens::mint()` has refused to exceed the minter's capabilities since Phase 02, resolved against the USER through `RoleResolver::capabilitiesAnywhereIn()` - which is the complete rule in the dashboard, where the actor is a person. Over §8.19.1's API the actor is a credential, and the whole reason an operator issues a narrow one is that it is narrower than they are: a CI token carrying `project.version.publish` and `token.mint`, held by an administrator, could have minted a token holding everything that administrator holds. One call, and the narrowing bought nothing. §8.13.6's prohibition on installation-administrative capability would have survived, which is what makes this easy to miss - the escalation stays inside the organisation and looks like a legitimate mint. The clamp is a separate method (`ApiTokens::mintOnBehalfOf()`) rather than an optional argument, because an optional `credential: null` in a controller fails nothing and reads as deliberate; an architecture test fails CI when a controller reaches past it."
+        },
+        {
+            "id": "api-021",
+            "category": "api",
+            "defends": "8.19.2",
+            "input": "POST /api/v3/tokens/{token}/rotate against a BROADER token of the same holder, presented by a narrow credential holding token.mint",
+            "expect": "422 token.exceeds_credential",
+            "note": "🛑 The same escalation reached without naming a single capability. Rotation mints, and it returns a PLAINTEXT: a narrow credential permitted to rotate a broad token of its own holder is handed a working broad credential, and §8.13.6's `notYours()` does not refuse it because the holder is the same person. The request body carries no capability list at all, which is exactly why a clamp written for the mint endpoint would have been omitted here - there is nothing in the request that looks like a privilege to check. `ApiTokens::rotateOnBehalfOf()` therefore clamps the capabilities being CARRIED FORWARD, and an architecture test counts the clamps against the credential-bearing paths so a third such path cannot ship with one of the two."
         }
     ]
 }
