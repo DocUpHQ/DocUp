@@ -271,10 +271,28 @@ final readonly class Redirects
             );
         }
 
-        if (str_contains($from, ':splat') && $kind !== RedirectKind::Prefix) {
+        if (str_contains($from, ':splat') && ! $kind->carriesSplat()) {
             throw RedirectRefused::of(
                 RedirectRejection::SplatNotAvailable,
                 $kind->value.' rules have no remainder to put in :splat',
+            );
+        }
+
+        /*
+         * 🛑 Trailing only, and refused rather than tolerated.
+         *
+         * Both matchers strip a `:splat` off the **end** of the pattern and
+         * treat what is left as a literal prefix. A pattern with the splat in
+         * the middle is therefore stored happily and then matches nothing at
+         * all — a redirect an operator can see in the dashboard and cannot
+         * get to fire, with no error anywhere to explain it. Read the Docs
+         * takes the same position for the same reason: "Prefix and infix
+         * wildcards are not supported."
+         */
+        if (str_contains($from, ':splat') && ! str_ends_with($from, ':splat')) {
+            throw RedirectRefused::of(
+                RedirectRejection::PatternMalformed,
+                ':splat must be the end of the pattern; "'.$from.'" would match nothing',
             );
         }
 
@@ -300,7 +318,7 @@ final readonly class Redirects
             return $scope;
         }
 
-        if ($kind === RedirectKind::Prefix && str_contains($from, ':splat') && ! str_contains($to, ':splat')) {
+        if ($kind->carriesSplat() && str_contains($from, ':splat') && ! str_contains($to, ':splat')) {
             /*
              * 🛑 A prefix rule whose target drops the splat sends every
              * page in a section to one page. That is occasionally what

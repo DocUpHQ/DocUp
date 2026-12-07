@@ -22,6 +22,7 @@ use App\Notifications\NotificationEvent;
 use App\Notifications\Notifications;
 use App\Serving\CanonicalPath;
 use App\Source\SourceRejection;
+use App\Versions\VersioningScheme;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Support\Facades\Schema;
 use Tests\Support\WebhookSurface;
@@ -3670,6 +3671,162 @@ final class ArchitectureTest extends TestCase
             $stale,
             'these are produced now and the declaration is stale; delete the entry and lower the '
                 .'ceiling: '.implode(', ', $stale),
+        );
+    }
+
+    /**
+     * 🛑 SPEC 8.6.9: every versioning-scheme literal is one of the three.
+     *
+     * The scheme is read out of the routing snapshot as a `string` and
+     * compared as a raw literal in six files — `Resolver`, `PreviewHosts`,
+     * `CrossReferenceController`, `DocumentController` and two flyouts. A
+     * comparison against `'single-version'` or `'multi_versions'` never
+     * matches, never errors and never appears in a log: it routes every
+     * request down the other branch, which for `single_version` means
+     * consuming two path segments that are not there.
+     *
+     * `VersioningScheme` is the declaration and this is its second reader, so
+     * the enum is load-bearing without the six readers having to be rewritten
+     * to take it — which would change a hot-path accessor in a level-9
+     * namespace for a phase that is about importing. The pattern is
+     * deliberately wider than the three values: it matches the **shape** of a
+     * scheme literal so that a near-miss is a hit.
+     */
+    public function test_every_versioning_scheme_literal_is_a_declared_one(): void
+    {
+        $declared = VersioningScheme::values();
+        $offenders = [];
+
+        foreach ($this->sourceFiles() as $file) {
+            $relative = str_replace(DIRECTORY_SEPARATOR, '/', str_replace(base_path().DIRECTORY_SEPARATOR, '', $file));
+
+            if (! str_starts_with($relative, 'app/')) {
+                continue;
+            }
+
+            // The enum declares them; the migration creates the column's set.
+            if ($relative === 'app/Versions/VersioningScheme.php') {
+                continue;
+            }
+
+            if (preg_match_all("/'((?:lang|multi|single)[_a-z-]*version[_a-z-]*)'/", $this->code($file), $matches) === 0) {
+                continue;
+            }
+
+            foreach (array_unique($matches[1]) as $literal) {
+                if (! in_array($literal, $declared, true)) {
+                    $offenders[] = $relative.": '".$literal."'";
+                }
+            }
+        }
+
+        $this->assertSame(
+            [],
+            $offenders,
+            'SPEC 8.6.9 has exactly three schemes and `App\Versions\VersioningScheme` declares them; '
+                .'a literal that is not one of them is a comparison that silently never matches: '
+                .implode('; ', $offenders),
+        );
+    }
+
+    /**
+     * 🛑 SPEC 8.6.14 and SPEC 8.6.2: each version-pointer column has one writer.
+     *
+     * Phase 34 needed `projects.default_version_id` set, because its exit
+     * criterion is reproducing a Read the Docs project's `stable`/`latest`
+     * pointers — and found that no write path existed for an operator at all,
+     * while two classes wrote the column directly. Counting the writers of
+     * the neighbouring column found three, each correct in a different
+     * respect and none correct in all of them:
+     *
+     *  - `AutomationEngine` bumped no routing epoch and wrote no audit row of
+     *    its own, for either column. It recorded `automation.rule.fired`,
+     *    which names the rule and so reads as though the change were
+     *    recorded.
+     *  - `VersionController` bumped the epoch for `listed` and wrote no audit
+     *    row, against SPEC 8.22.4's "at least one audit event … in one
+     *    transaction".
+     *  - `DogfoodProvisioner` did neither, for `default_version_id`.
+     *
+     * Both columns are carried in the routing snapshot and cached on the
+     * routing epoch, so a write without a bump is a change readers do not see
+     * until the TTL expires — and SPEC 8.9.7's empty-path redirect reads the
+     * pointer, so for `/` it is the difference between landing on the version
+     * the operator chose and landing on the one before it.
+     *
+     * The needles are the **mutation** shapes, not the creation ones. A row
+     * created with a `listed` value is `RefSync` discovering a version, and
+     * SPEC 8.6.3's latch decides what that value is; the thing this test is
+     * about is a later change to one column, which is what a single-key
+     * `forceFill`, an attribute assignment and a single-key `update` all are.
+     * `default_version_id` is banned in any array literal, because a project
+     * exists before any version does and so nothing may create one with it.
+     */
+    public function test_each_version_pointer_column_has_one_writer(): void
+    {
+        /**
+         * 🛑 The assignment needle is a regex with `(?!=)` on the end, and
+         * that negative lookahead is the whole of it. Written as the plain
+         * string `->listed =` it matches `->listed ===` as well, so the first
+         * run of this test reported five offenders of which four were
+         * comparisons — `$project->default_version_id === null` in a guard. A
+         * gate that cries wolf four times out of five is a gate somebody
+         * turns off.
+         *
+         * @var array<string, array{owner: string, needles: list<string>}>
+         */
+        $owned = [
+            'default_version_id' => [
+                'owner' => 'app/Versions/DefaultVersionPointer.php',
+                'needles' => ["/'default_version_id'\s*=>/", '/->default_version_id\s*=(?!=)/'],
+            ],
+            'listed' => [
+                'owner' => 'app/Versions/VersionOperations.php',
+                'needles' => [
+                    "/forceFill\(\['listed'\s*=>/",
+                    "/update\(\['listed'\s*=>/",
+                    '/->listed\s*=(?!=)/',
+                ],
+            ],
+        ];
+
+        $offenders = [];
+
+        foreach ($this->sourceFiles() as $file) {
+            $relative = str_replace(DIRECTORY_SEPARATOR, '/', str_replace(base_path().DIRECTORY_SEPARATOR, '', $file));
+
+            /*
+             * Migrations create and backfill the columns, factories and
+             * seeders populate fixtures. Neither interprets the column, which
+             * is what this test is about.
+             */
+            if (str_starts_with($relative, 'database/')) {
+                continue;
+            }
+
+            $source = $this->code($file);
+
+            foreach ($owned as $column => $rule) {
+                if ($relative === $rule['owner']) {
+                    continue;
+                }
+
+                foreach ($rule['needles'] as $needle) {
+                    if (preg_match($needle, $source) === 1) {
+                        $offenders[] = $relative.' writes '.$column;
+
+                        break;
+                    }
+                }
+            }
+        }
+
+        $this->assertSame(
+            [],
+            $offenders,
+            'SPEC 8.6.14 and SPEC 8.6.2: one writer per version-pointer column, so the audit row '
+                .'and the routing-epoch bump cannot be forgotten at a second call site: '
+                .implode('; ', $offenders),
         );
     }
 }

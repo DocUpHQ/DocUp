@@ -65,6 +65,88 @@ final readonly class DefaultVersionPointer
     }
 
     /**
+     * §8.6.14's operator half: point the default at a named version.
+     *
+     * 🛑 **§8.6.14 asks for three behaviours and the floor had one.** The
+     * sentence quoted in this class's docblock is "The pointer MUST be
+     * settable by an operator **and** by an automation rule, MUST be
+     * re-pointed automatically with an audit event…". Until Phase 34 only the
+     * third existed. `AutomationEngine` wrote the column
+     * directly with no `routing_epoch` bump, and nothing at all offered the
+     * operator half — so `docup:import:rtd`, whose exit criterion is
+     * reproducing a Read the Docs project's `stable`/`latest` pointers, had
+     * no write path to call. Found by needing it, which is the only way a
+     * missing write path is ever found: every test that wanted a default
+     * pointer set the column itself.
+     *
+     * Returns true when the pointer moved, false when it already named this
+     * version — a no-op write would be a routing-cache flush any caller
+     * could trigger in a loop, which is the same reason
+     * `Projects::setVisibility()` returns early.
+     *
+     * @param  string|null  $actorId  raw 16 bytes, or null when the system did it
+     *
+     * @throws VersionRefused when the version belongs to another project, or
+     *                        is not active
+     */
+    public function set(Project $project, ProjectVersion $version, ?string $actorId = null): bool
+    {
+        if ($version->project_id !== $project->id) {
+            throw VersionRefused::of(VersionRejection::NotInProject, $version->slug);
+        }
+
+        /*
+         * 🛑 Refused rather than written, because {@see self::currentTarget()}
+         * treats a pointer at an inactive version as dead: the next
+         * `reconcile()` — which runs after any deactivation, wipe or
+         * disappeared ref — would move it straight back off. A write that the
+         * next scheduled pass silently undoes is worse than a refusal,
+         * because the operator sees it succeed.
+         */
+        if (! $version->active) {
+            throw VersionRefused::of(VersionRejection::DefaultMustBeActive, $version->slug);
+        }
+
+        if ($project->default_version_id === $version->id) {
+            return false;
+        }
+
+        $previous = $project->default_version_id;
+
+        $project->forceFill(['default_version_id' => $version->id])->save();
+
+        Audit::record(
+            action: 'version.default_set',
+            actorType: $actorId === null ? ActorType::System : ActorType::User,
+            organisationId: $project->organisation_id,
+            actorId: $actorId,
+            subjectType: 'project',
+            subjectId: $project->id,
+            payload: [
+                'from' => $previous === null ? null : bin2hex($previous),
+                'to' => bin2hex($version->id),
+                'slug' => $version->slug,
+            ],
+        );
+
+        /*
+         * 🛑 The half the automation path was missing. `default_version_id` is
+         * selected into the routing snapshot and cached on the routing epoch
+         * (§8.9.10), and §8.9.7's empty-path redirect reads it — so without
+         * this bump `/` goes on redirecting to the previous default for the
+         * snapshot's whole TTL while the column says otherwise.
+         */
+        Invalidation::bumpRouting(
+            projectId: $project->id,
+            cause: 'version pointer change',
+            organisationId: $project->organisation_id,
+            actorId: $actorId,
+        );
+
+        return true;
+    }
+
+    /**
      * Re-point the default if it no longer names a usable version.
      *
      * Returns true when the pointer moved. Called after anything that can

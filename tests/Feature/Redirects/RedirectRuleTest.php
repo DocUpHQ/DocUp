@@ -125,36 +125,123 @@ final class RedirectRuleTest extends TestCase
      * 🛑 §8.11.3's runtime half: "a runtime chain exceeding the hop cap
      * 404s".
      *
-     * A `prefix` rule whose target falls under its own pattern is a loop no
-     * graph over literals can see — the save-time detector drops templated
-     * edges on purpose, because `/b/:splat` is not a path. This is the case
-     * the hop cap exists for.
+     * A chain across **different** templated rules is a loop no graph over
+     * literals can see — the save-time detector drops templated edges on
+     * purpose, because `/b/:splat` is not a path. This is the case the hop cap
+     * exists for, and five rules in a line is longer than the cap.
+     *
+     * 🛑 **AMENDED IN PLACE (Phase 34, 2026-12-07) — this test used to assert
+     * the cap against ONE rule, and that was the defect rather than the
+     * behaviour.** It stood up `/loop/:splat` → `/loop/x/:splat` and asserted
+     * a 404 on the grounds that every target matches the pattern again. It
+     * does — but only because the engine re-fed its own output through the
+     * same rule, and `/api/:splat` → `/api/v1/:splat` is structurally
+     * identical and is the commonest section move there is. It is also the
+     * shape Read the Docs' own documentation gives as the recipe for
+     * redirecting a directory, which is how Phase 34 found it: the most
+     * ordinary redirect in an imported project stopped resolving. Each rule
+     * now fires at most once per request (§8.11.3, amended), so the cap is
+     * asserted against what it is for — a chain somebody wrote across several
+     * rules.
      */
     public function test_a_runtime_chain_past_the_hop_cap_matches_nothing(): void
     {
         $engine = new RedirectEngine;
 
+        $rules = [];
+
         /*
-         * `/loop/:splat` → `/loop/x/:splat` grows the path forever: every
-         * target matches the pattern again, and no two hops repeat a path,
-         * so the revisit check never fires and only the cap stops it.
+         * Five distinct rules in a line: `/a1/x` → `/a2/x` → … → `/a6/x`.
+         * No rule repeats, so fire-once does not stop it; no path repeats, so
+         * the revisit check does not either. Only the cap does.
          */
-        $set = new RedirectSet([
-            [
-                'id' => 'r1',
-                'position' => 1,
+        for ($step = 1; $step <= 5; $step++) {
+            $rules[] = [
+                'id' => 'r'.$step,
+                'position' => $step,
                 'kind' => 'prefix',
                 'forced' => false,
-                'from' => '/loop/:splat',
-                'to' => '/loop/x/:splat',
+                'from' => '/a'.$step.'/:splat',
+                'to' => '/a'.($step + 1).'/:splat',
                 'status' => 301,
-            ],
-        ], regexEnabled: true);
+            ];
+        }
+
+        $set = new RedirectSet($rules, regexEnabled: true);
 
         $this->assertNull(
-            $engine->follow($set, '/loop/page.html'),
+            $engine->follow($set, '/a1/page.html'),
             '🛑 a chain past the cap must match nothing, so the caller 404s',
         );
+
+        /*
+         * 🛑 Three rules resolve, not four, and the arithmetic is worth
+         * stating because it is easy to read the cap as "four rewrites". The
+         * loop needs one pass in which **nothing** matches to settle, so
+         * `MAX_HOPS` of 4 buys three rewrites and a confirming pass. A fourth
+         * matching rule exhausts the cap with a rule still matching, which
+         * §8.11.3 answers with a 404 rather than serving the hop.
+         */
+        $this->assertSame(
+            '/a4/page.html',
+            $engine->follow(new RedirectSet(array_slice($rules, 0, 3), regexEnabled: true), '/a1/page.html')?->to,
+        );
+    }
+
+    /**
+     * 🛑 §8.11.3 as amended in Phase 34: a rule fires at most once per request.
+     *
+     * `/api/:splat` → `/api/v1/:splat` is "we versioned the API docs". Its
+     * target falls under its own pattern, so re-feeding the result through the
+     * same rule produced `/api/v1/v1/v1/…` and then, at the hop cap, a 404 —
+     * a loop the engine manufactured and then refused.
+     *
+     * 🛑 **What terminates it is not the engine, it is §8.11.1's order.** The
+     * existence probe runs *before* the unforced pass, so the browser's next
+     * request for `/api/v1/projects.html` finds the file and never consults
+     * the rules again. That is exactly how Read the Docs serves the same rule
+     * ("redirects only apply on pages that don't exist"), and it is why the
+     * single-pass reading is the correct one here rather than a chain.
+     *
+     * Server-side looping is impossible by construction either way: the fired
+     * set grows strictly over a finite rule list, so the cap above is a
+     * latency bound and not the loop guard it used to be.
+     */
+    public function test_a_rule_whose_target_falls_under_its_own_pattern_fires_once(): void
+    {
+        $engine = new RedirectEngine;
+
+        foreach (['prefix', 'version_agnostic'] as $kind) {
+            $set = new RedirectSet([
+                [
+                    'id' => 'r1',
+                    'position' => 1,
+                    'kind' => $kind,
+                    'forced' => false,
+                    'from' => '/api/:splat',
+                    'to' => '/api/v1/:splat',
+                    'status' => 301,
+                ],
+            ], regexEnabled: true);
+
+            $match = $kind === 'prefix'
+                ? $engine->follow($set, '/api/projects.html')
+                : $engine->follow($set, '/en/latest/api/projects.html', 'en', 'latest');
+
+            $this->assertSame(
+                $kind === 'prefix' ? '/api/v1/projects.html' : '/en/latest/api/v1/projects.html',
+                $match?->to,
+                $kind.': one rewrite, not four and a 404',
+            );
+
+            /*
+             * `->hops` and not `?->hops`: the assertion above narrows $match
+             * to non-null, and phpstan-phpunit knows it. A redundant nullsafe
+             * is a level-8 error here, which is the analyser being right —
+             * `?->` where null is impossible reads as a case somebody handled.
+             */
+            $this->assertSame(1, $match->hops, $kind.': and it is reported as one hop');
+        }
     }
 
     /** A chain inside the cap is followed and reported as one redirect. */
@@ -332,6 +419,126 @@ final class RedirectRuleTest extends TestCase
         } catch (RedirectRefused $refused) {
             $this->assertSame(RedirectRejection::SplatMissing, $refused->rejection);
             $this->assertStringContainsString('every page under', $refused->getMessage());
+        }
+    }
+
+    /**
+     * 🛑 §8.11.2 as amended in Phase 34: a version-agnostic rule takes `:splat`.
+     *
+     * Read the Docs' own documented way to move a directory across every
+     * version is its *Page* type with a trailing wildcard — `/api/*` →
+     * `/api/v1/:splat` — and §8.21.1 requires that rule to import as one rule
+     * rather than as a regular expression behind a kill switch or as a
+     * hundred per-version rules that go stale.
+     *
+     * The assertion is on **two** versions and two languages from one rule,
+     * because that is what "version-agnostic" is for, and on the remainder
+     * surviving, because the pattern without the splat is a different rule
+     * that must not also match.
+     */
+    public function test_a_version_agnostic_rule_carries_a_trailing_splat(): void
+    {
+        $this->redirects->create(
+            $this->project,
+            RedirectKind::VersionAgnostic,
+            '/api/:splat',
+            '/api/v1/:splat',
+        );
+
+        $set = $this->redirects->setFor((string) $this->project->id, 1);
+        $engine = new RedirectEngine;
+
+        $this->assertSame(
+            '/en/latest/api/v1/projects.html',
+            $engine->follow($set, '/en/latest/api/projects.html', 'en', 'latest')?->to,
+        );
+
+        $this->assertSame(
+            '/ja/v2.0/api/v1/deep/page/',
+            $engine->follow($set, '/ja/v2.0/api/deep/page/', 'ja', 'v2.0')?->to,
+            'one rule, every version and every language',
+        );
+
+        $this->assertSame(
+            '/en/latest/api/v1/',
+            $engine->follow($set, '/en/latest/api/', 'en', 'latest')?->to,
+            'the section root matches with an empty remainder, as a prefix rule does',
+        );
+
+        $this->assertNull(
+            $engine->follow($set, '/en/latest/guide/intro.html', 'en', 'latest'),
+            'a path outside the scope is left alone',
+        );
+    }
+
+    /**
+     * 🛑 And the non-splat form still means **exactly** that page.
+     *
+     * A version-agnostic rule without a splat is Read the Docs' plain page
+     * redirect, and it must not start behaving like a prefix now that the
+     * kind can carry one.
+     */
+    public function test_a_version_agnostic_rule_without_a_splat_is_still_one_page(): void
+    {
+        $this->redirects->create(
+            $this->project,
+            RedirectKind::VersionAgnostic,
+            '/example.html',
+            '/examples/intro.html',
+        );
+
+        $set = $this->redirects->setFor((string) $this->project->id, 1);
+        $engine = new RedirectEngine;
+
+        $this->assertSame(
+            '/en/stable/examples/intro.html',
+            $engine->follow($set, '/en/stable/example.html', 'en', 'stable')?->to,
+        );
+
+        $this->assertNull(
+            $engine->follow($set, '/en/stable/example.html.orig', 'en', 'stable'),
+            'the page, not a prefix of it',
+        );
+    }
+
+    /**
+     * 🛑 A version-agnostic target that drops the remainder is refused too.
+     *
+     * The same refusal `prefix` has had since Phase 20, and the reason Phase
+     * 34 moved the question onto `RedirectKind::carriesSplat()`: `Redirects`
+     * asks it twice, and adding the second kind at one call site and not the
+     * other would have stored a rule sending every page under a section to
+     * one page.
+     */
+    public function test_a_version_agnostic_rule_that_discards_its_remainder_is_refused(): void
+    {
+        try {
+            $this->redirects->create($this->project, RedirectKind::VersionAgnostic, '/api/:splat', '/api/v1/');
+            $this->fail('accepted');
+        } catch (RedirectRefused $refused) {
+            $this->assertSame(RedirectRejection::SplatMissing, $refused->rejection);
+        }
+    }
+
+    /**
+     * 🛑 An infix splat is refused rather than stored.
+     *
+     * Both matchers strip the splat off the **end** and treat the rest as a
+     * literal prefix, so `/a/:splat/b` stores cleanly and then matches
+     * nothing at all — a rule an operator can see and cannot get to fire,
+     * with no error anywhere to explain it. Read the Docs refuses the same
+     * shape: "Prefix and infix wildcards are not supported."
+     */
+    public function test_an_infix_splat_is_refused_for_both_kinds_that_carry_one(): void
+    {
+        foreach ([RedirectKind::Prefix, RedirectKind::VersionAgnostic] as $kind) {
+            try {
+                $this->redirects->create($this->project, $kind, '/a/:splat/b', '/c/:splat');
+                $this->fail($kind->value.' accepted an infix splat');
+            } catch (RedirectRefused $refused) {
+                $this->assertSame(RedirectRejection::PatternMalformed, $refused->rejection);
+                $this->assertStringContainsString('must be the end of the pattern', $refused->getMessage());
+            }
         }
     }
 

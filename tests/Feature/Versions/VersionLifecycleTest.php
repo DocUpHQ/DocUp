@@ -17,6 +17,7 @@ use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Support\Uuid;
 use App\Versions\ChannelResolver;
+use App\Versions\DefaultVersionPointer;
 use App\Versions\PageExistence;
 use App\Versions\TranslationGroup;
 use App\Versions\VersionOperations;
@@ -189,6 +190,172 @@ final class VersionLifecycleTest extends TestCase
             DB::table('audit_events')->where('action', 'version.default_repointed')->count(),
             '🛑 §8.6.14 asks for the audit event by name',
         );
+    }
+
+    /**
+     * 🛑 §8.6.14's operator half, which had no write path until Phase 34.
+     *
+     * "The pointer MUST be settable by an operator **and** by an automation
+     * rule": the automation rule wrote the column directly, nothing offered
+     * the operator anything, and every test that wanted a default pointer
+     * set the column itself — which is why thirty-three phases did not notice.
+     * `docup:import:rtd` is what needed it, because reproducing a Read the
+     * Docs project's `stable`/`latest` pointers is one of Phase 34's exit
+     * criteria.
+     */
+    public function test_the_default_pointer_is_settable_and_audited_and_invalidates(): void
+    {
+        $main = $this->version('latest', refName: 'main', refKind: 'branch');
+        $release = $this->version('v2.0', refName: 'v2.0', refKind: 'tag');
+
+        $pointer = new DefaultVersionPointer;
+
+        $this->assertTrue($pointer->set($this->project, $main));
+        $this->assertSame($main->id, $this->project->refresh()->default_version_id);
+
+        $epoch = (int) DB::table('projects')->where('id', $this->project->id)->value('routing_epoch');
+        $events = DB::table('audit_events')->where('action', 'version.default_set')->count();
+
+        $this->assertTrue($pointer->set($this->project, $release), 'the pointer moves');
+        $this->assertSame($release->id, $this->project->refresh()->default_version_id);
+
+        $this->assertSame(
+            $events + 1,
+            DB::table('audit_events')->where('action', 'version.default_set')->count(),
+            '§8.22.4: a state-changing action emits an audit event',
+        );
+
+        /*
+         * 🛑 The half the automation path was missing. The pointer is carried
+         * in the routing snapshot and §8.9.7's empty-path redirect reads it,
+         * so without the bump `/` keeps landing on the previous default for
+         * the snapshot's whole TTL while the column says otherwise.
+         */
+        $this->assertGreaterThan(
+            $epoch,
+            (int) DB::table('projects')->where('id', $this->project->id)->value('routing_epoch'),
+            '🛑 §8.9.10: the routing epoch moves or readers do not see the change',
+        );
+    }
+
+    /**
+     * 🛑 A second set to the same version writes nothing.
+     *
+     * An epoch bump invalidates every cached routing snapshot for the
+     * project, so a no-op write would be a cache flush any caller could
+     * trigger in a loop — the same reason `Projects::setVisibility()` returns
+     * early.
+     */
+    public function test_setting_the_pointer_it_already_holds_is_not_a_cache_flush(): void
+    {
+        $main = $this->version('latest', refName: 'main', refKind: 'branch');
+
+        $pointer = new DefaultVersionPointer;
+        $pointer->set($this->project, $main);
+
+        $epoch = (int) DB::table('projects')->where('id', $this->project->id)->value('routing_epoch');
+
+        $this->assertFalse($pointer->set($this->project->refresh(), $main));
+
+        $this->assertSame(
+            $epoch,
+            (int) DB::table('projects')->where('id', $this->project->id)->value('routing_epoch'),
+        );
+    }
+
+    /**
+     * 🛑 A pointer at an inactive version is refused, not written.
+     *
+     * `reconcile()` treats an inactive target as dead and moves the pointer
+     * off it, so the write would be undone at an unrelated moment later —
+     * after a deactivation elsewhere, or a disappeared ref. An operator who
+     * sees the call succeed and the setting vanish has no way to connect the
+     * two.
+     */
+    public function test_the_pointer_refuses_an_inactive_version(): void
+    {
+        $dormant = $this->version('v1.0', active: false, refName: 'v1.0', refKind: 'tag');
+
+        try {
+            (new DefaultVersionPointer)->set($this->project, $dormant);
+            $this->fail('an inactive version was accepted as the default');
+        } catch (VersionRefused $refused) {
+            $this->assertSame(
+                VersionRejection::DefaultMustBeActive->identifier(),
+                $refused->rejection->identifier(),
+            );
+        }
+
+        $this->assertNull($this->project->refresh()->default_version_id);
+    }
+
+    /** 🛑 And a version of another project, which nothing in the types relates. */
+    public function test_the_pointer_refuses_a_version_of_another_project(): void
+    {
+        $other = Project::query()->create([
+            'slug' => 'other-'.bin2hex(random_bytes(3)),
+            'name' => 'Other',
+            'visibility' => 'public',
+        ]);
+
+        $stranger = new ProjectVersion;
+        $stranger->forceFill([
+            'id' => Uuid::v7(),
+            'organisation_id' => $this->organisation->id,
+            'project_id' => $other->id,
+            'slug' => 'latest',
+            'language' => 'en',
+            'kind' => 'channel',
+            'active' => true,
+            'listed' => true,
+            'published' => false,
+            'visibility' => 'public',
+        ])->save();
+
+        try {
+            (new DefaultVersionPointer)->set($this->project, $stranger);
+            $this->fail('a version of another project was accepted');
+        } catch (VersionRefused $refused) {
+            $this->assertSame(
+                VersionRejection::NotInProject->identifier(),
+                $refused->rejection->identifier(),
+            );
+        }
+    }
+
+    /**
+     * 🛑 §8.6.2's `listed`, with the audit row §8.22.4 requires.
+     *
+     * Three classes wrote this column before Phase 34 and each was correct in
+     * a different respect: the automation engine bumped no epoch and wrote no
+     * audit row, the API handler bumped the epoch and wrote no audit row, and
+     * nothing wrote both. Hiding a version removes it from the flyout, the
+     * sitemap, `llms.txt` and search for every reader, so "who did that, and
+     * when" is a question an incident review will ask.
+     */
+    public function test_hiding_a_version_is_audited_and_invalidates(): void
+    {
+        $version = $this->version('latest', refName: 'main', refKind: 'branch');
+
+        $epoch = (int) DB::table('projects')->where('id', $this->project->id)->value('routing_epoch');
+        $events = DB::table('audit_events')->where('action', 'version.hidden')->count();
+
+        $this->assertTrue($this->operations->setListed($version, false));
+
+        $this->assertFalse((bool) $version->refresh()->listed);
+
+        $this->assertSame(
+            $events + 1,
+            DB::table('audit_events')->where('action', 'version.hidden')->count(),
+        );
+
+        $this->assertGreaterThan(
+            $epoch,
+            (int) DB::table('projects')->where('id', $this->project->id)->value('routing_epoch'),
+            '🛑 `listed` is carried in the routing snapshot',
+        );
+
+        $this->assertFalse($this->operations->setListed($version, false), 'already hidden');
     }
 
     /**

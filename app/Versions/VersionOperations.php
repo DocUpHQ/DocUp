@@ -326,6 +326,68 @@ final readonly class VersionOperations
     }
 
     /**
+     * §8.6.2's `listed`, and the one writer of the column.
+     *
+     * 🛑 Hidden is not private: the version still serves by direct URL, and
+     * only the flyout, sitemap, `llms.txt` and search lose it. What makes
+     * this a write that needs a home rather than a `forceFill` at the call
+     * site is that `listed` is carried in the **routing snapshot**
+     * (`RoutingSnapshotLoader` selects it, `SnapshotVersion` holds it), so a
+     * change to it without a `routing_epoch` bump is a change readers do not
+     * see until the snapshot's TTL expires — a version unhidden by an
+     * automation rule that stays missing from the flyout for minutes, with
+     * nothing in the logs to say why.
+     *
+     * 🛑 **This is the third of the four writes {@see AutomationEngine} made
+     * directly, found in Phase 34 while the importer needed the fourth.** The
+     * class's own comment above `MakePublic` records the first — a visibility
+     * change with no `authz_epoch` bump — and the fix for it was this same
+     * move, to {@see self::setVisibility()}. `Hide`/`Show` and `SetDefault`
+     * were left behind, because the audit event the automation path *did*
+     * write (`automation.rule.fired`) names the rule and so reads, at a
+     * glance, as though the change were recorded. It was: the invalidation
+     * was not, and an epoch bump is not something an audit row implies.
+     *
+     * The generalisable shape is the one this build keeps meeting: a control
+     * correct everywhere it is called, and not called everywhere. The counter
+     * is to leave one writer per column, which is what this method and
+     * {@see DefaultVersionPointer::set()} now are.
+     *
+     * @param  string|null  $actorId  raw 16 bytes, or null when the system did it
+     * @return bool whether anything changed
+     */
+    public function setListed(ProjectVersion $version, bool $listed, ?string $actorId = null): bool
+    {
+        if ($version->listed === $listed) {
+            return false;
+        }
+
+        return DB::transaction(function () use ($version, $listed, $actorId): bool {
+            $version->forceFill(['listed' => $listed])->save();
+
+            // §8.22.4: the mutation and its audit row in one transaction.
+            Audit::record(
+                action: $listed ? 'version.listed' : 'version.hidden',
+                actorType: $actorId === null ? ActorType::System : ActorType::User,
+                organisationId: $version->organisation_id,
+                actorId: $actorId,
+                subjectType: 'project_version',
+                subjectId: $version->id,
+                payload: ['slug' => $version->slug],
+            );
+
+            Invalidation::bumpRouting(
+                projectId: $version->project_id,
+                cause: 'version pointer change',
+                organisationId: $version->organisation_id,
+                actorId: $actorId,
+            );
+
+            return true;
+        });
+    }
+
+    /**
      * 🛑 §12.3's version-level access level, with §8.6.3's latch attached.
      *
      * The one writer of `project_versions.visibility`. {@see AutomationEngine}

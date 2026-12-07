@@ -25,11 +25,23 @@ final readonly class RedirectEngine
      * 🛑 §8.11.3's runtime hop cap.
      *
      * Save-time cycle detection covers the literal rule graph, and that is
-     * not everything: a `prefix` rule whose target falls under its own
-     * pattern, or two `regex` rules whose outputs feed each other, make a
-     * loop no graph over literals can see. Four is generous — a chain
-     * longer than that is a rule set nobody understands — and the
-     * requirement is that it 404s rather than looping.
+     * not everything: two `regex` rules whose outputs feed each other, or a
+     * line of templated rules, make a chain no graph over literals can see.
+     * Four is generous — longer than that is a rule set nobody understands —
+     * and the requirement is that it 404s rather than looping.
+     *
+     * 🛑 **Four hops is three rewrites.** The loop needs one pass in which
+     * nothing matches before it can settle, so a fourth matching rule
+     * exhausts the cap with a rule still matching and 404s rather than
+     * serving the hop. Said here because "four" reads as four rewrites.
+     *
+     * 🛑 **AMENDED IN PLACE (Phase 34, 2026-12-07) — this is no longer the
+     * loop guard.** A single rule whose target fell under its own pattern used
+     * to be cited here as the case the cap exists for, and `follow()` now
+     * fires each rule at most once instead: the fired set grows strictly over
+     * a finite rule list, so server-side looping is impossible by
+     * construction and this constant is a latency bound on genuine multi-rule
+     * chains. `follow()` carries the reasoning.
      */
     public const int MAX_HOPS = 4;
 
@@ -67,8 +79,35 @@ final readonly class RedirectEngine
         $budget = RegexGuard::MAX_EVALUATIONS_PER_REQUEST;
         $settled = null;
 
+        /*
+         * 🛑 **Each rule fires at most once per request**, and this is the
+         * whole of §8.11.3 as amended in Phase 34.
+         *
+         * A prefix or version-agnostic rule whose target falls **under its own
+         * pattern** is the commonest section move there is — `/api/:splat` →
+         * `/api/v1/:splat`, "we versioned the API docs", and the shape Read
+         * the Docs' own documentation gives as the recipe for redirecting a
+         * directory. Re-feeding the result through the same rule turns one
+         * rewrite into `/api/v1/v1/v1/…`, four hops, and then a 404: a loop
+         * the engine manufactured and then refused.
+         *
+         * Phase 34 found it from the other end, as a Read the Docs import
+         * whose most ordinary redirect stopped resolving. §8.11.3's hop cap is
+         * for a chain across **different** rules, A→B→C, and that is untouched
+         * — as is the revisited-path check below, which is what catches two
+         * regex rules feeding each other. What is excluded is only the rule
+         * that has already acted, and a rule that has acted has already moved
+         * the path.
+         *
+         * Firing once is correct for all six kinds rather than a carve-out for
+         * two: `exact` cannot match its own target (`SelfRedirect` refuses
+         * it), the two URL-style kinds are idempotent, and a single regex
+         * feeding itself is the same manufactured loop.
+         */
+        $fired = [];
+
         for ($hop = 1; $hop <= self::MAX_HOPS; $hop++) {
-            $match = $this->once($rules, $current, $language, $version, $budget, $set->regexEnabled);
+            $match = $this->once($rules, $current, $language, $version, $budget, $set->regexEnabled, $fired);
 
             if ($match === null) {
                 /*
@@ -79,7 +118,9 @@ final readonly class RedirectEngine
                 return $settled;
             }
 
-            [$target, $status, $rule] = $match;
+            [$target, $status, $rule, $firedId] = $match;
+
+            $fired[$firedId] = true;
 
             /*
              * 🛑 A cross-origin target ends the chain immediately. There is
@@ -123,7 +164,9 @@ final readonly class RedirectEngine
      * @param  int  $budget  §8.11.4's evaluation cap, decremented by regex rules only
      * @param  bool  $regexEnabled  §8.11.4's kill switch, **as the set was
      *                              built**, not as configuration reads now
-     * @return array{0: string, 1: int, 2: string}|null
+     * @param  array<string, true>  $fired  rules that have already acted on this
+     *                                      request, keyed by id; see `follow()`
+     * @return array{0: string, 1: int, 2: string, 3: string}|null
      */
     private function once(
         array $rules,
@@ -132,11 +175,17 @@ final readonly class RedirectEngine
         string $version,
         int &$budget,
         bool $regexEnabled,
+        array $fired = [],
     ): ?array {
         foreach ($rules as $rule) {
             $kind = RedirectKind::tryFrom($rule['kind']);
 
             if ($kind === null) {
+                continue;
+            }
+
+            // §8.11.3: a rule that has already acted has already moved the path.
+            if (isset($fired[$rule['id']])) {
                 continue;
             }
 
@@ -170,7 +219,7 @@ final readonly class RedirectEngine
             $target = $this->apply($kind, $rule, $path, $language, $version);
 
             if ($target !== null) {
-                return [$target, $rule['status'], $rule['kind'].'#'.$rule['position']];
+                return [$target, $rule['status'], $rule['kind'].'#'.$rule['position'], $rule['id']];
             }
         }
 
@@ -211,13 +260,31 @@ final readonly class RedirectEngine
     }
 
     /**
-     * A page that moved in every version.
+     * A page — or a section — that moved in every version.
      *
      * 🛑 The pattern is written **without** `{lang}/{version}` and the
      * engine supplies what the request carried, so one rule covers every
      * version that exists and every version that will. A request with no
      * version segment has nothing to re-attach and is left alone, rather
      * than being redirected to a path missing its prefix.
+     *
+     * 🛑 **`:splat` since Phase 34, and §8.11.2 is amended in place to say
+     * so.** Read the Docs' *Page* redirect is this type, and its own
+     * documentation gives a trailing wildcard as the recommended way to move
+     * a directory: `/api/*` → `/api/v1/:splat`, applying to every version.
+     * Without a splat here that one rule imports as either a regular
+     * expression — which sits behind §8.11.4's installation-wide kill switch,
+     * so an operator could turn off URLs that used to work — or as one
+     * `prefix` rule per language and version, which is up to a hundred rules
+     * for one, goes stale the next time a version is created, and can exhaust
+     * `Redirects::MAX_RULES_PER_PROJECT`. A migration that degrades as the
+     * project grows is not "a migrating team keeps its URLs" (§8.21).
+     *
+     * The splat must be **trailing**, which is both what Read the Docs
+     * supports ("Prefix and infix wildcards are not supported") and what the
+     * prefix matcher above already assumed — a mid-pattern `:splat` was
+     * silently treated as a literal and matched nothing. `Redirects` now
+     * refuses it at save time rather than storing a rule that cannot fire.
      */
     private function versionAgnostic(string $from, string $to, string $path, string $language, string $version): ?string
     {
@@ -234,11 +301,24 @@ final readonly class RedirectEngine
         $within = substr($path, strlen($prefix));
         $within = $within === '' ? '/' : $within;
 
-        if ($within !== $from) {
+        if (! str_ends_with($from, ':splat')) {
+            return $within === $from ? $prefix.$to : null;
+        }
+
+        $stem = substr($from, 0, -6);
+
+        if (! str_starts_with($within, $stem)) {
             return null;
         }
 
-        return $prefix.$to;
+        /*
+         * The remainder is substituted into the target and the request's own
+         * `{lang}/{version}` is re-attached in front of it, exactly as the
+         * non-splat branch does: the target is written version-relative too,
+         * so `/api/:splat` → `/api/v1/:splat` means "under whatever version
+         * asked".
+         */
+        return $prefix.str_replace(':splat', substr($within, strlen($stem)), $to);
     }
 
     /**

@@ -15,6 +15,7 @@ use App\Builds\SafePattern;
 use App\Models\AutomationRule;
 use App\Models\Project;
 use App\Models\ProjectVersion;
+use App\Versions\DefaultVersionPointer;
 use App\Versions\SyncOutcome;
 use App\Versions\VersionOperations;
 use App\Webhooks\PushEvent;
@@ -43,6 +44,20 @@ final readonly class AutomationEngine
     public function __construct(
         private VersionOperations $versions,
         private ?BuildRequestSink $builds = null,
+
+        /*
+         * 🛑 §8.6.14's "settable by an automation rule" half, routed through
+         * the class that owns the column rather than written here. Phase 34
+         * found this method writing `default_version_id` directly with no
+         * `routing_epoch` bump — the same defect, in the same `match`, that
+         * the comment above `MakePublic` records having already been fixed
+         * once for `visibility`.
+         *
+         * Defaulted rather than required so the five existing construction
+         * sites keep working, which is the idiom {@see VersionOperations}
+         * already uses for the same class.
+         */
+        private DefaultVersionPointer $pointer = new DefaultVersionPointer,
     ) {}
 
     /**
@@ -191,11 +206,21 @@ final readonly class AutomationEngine
             AutomationAction::Activate => $this->versions->setActive([$version], true, $actorId),
             AutomationAction::Deactivate => $this->versions->setActive([$version], false, $actorId),
 
-            // §8.6.2's `listed`. 🛑 Hidden is not private: the version still
-            // serves by direct URL, and only the flyout, sitemap, llms.txt
-            // and search lose it.
-            AutomationAction::Hide => $this->setListed($version, false),
-            AutomationAction::Show => $this->setListed($version, true),
+            /*
+             * §8.6.2's `listed`. 🛑 Hidden is not private: the version still
+             * serves by direct URL, and only the flyout, sitemap, llms.txt
+             * and search lose it.
+             *
+             * 🛑 Through {@see VersionOperations::setListed()}, for the same
+             * reason as `MakePublic` below. This method held the only copy and
+             * it had no `routing_epoch` bump — and `listed` is carried in the
+             * routing snapshot, so a version unhidden by a rule stayed absent
+             * from the flyout, the sitemap and `llms.txt` for the snapshot's
+             * whole TTL, with the `automation.rule.fired` event recorded and
+             * nothing to say why the reader could not see it.
+             */
+            AutomationAction::Hide => $this->versions->setListed($version, false, $actorId),
+            AutomationAction::Show => $this->versions->setListed($version, true, $actorId),
 
             /*
              * 🛑 Through {@see VersionOperations::setVisibility()}, which this
@@ -207,7 +232,15 @@ final readonly class AutomationEngine
             AutomationAction::MakePublic => $this->versions->setVisibility($version, AccessLevel::Public, $actorId),
             AutomationAction::MakePrivate => $this->versions->setVisibility($version, AccessLevel::Restricted, $actorId),
 
-            AutomationAction::SetDefault => $this->setDefault($project, $version),
+            /*
+             * 🛑 Through {@see DefaultVersionPointer::set()}, which is
+             * §8.6.14's own wording: the pointer is "settable by an operator
+             * **and** by an automation rule". Phase 34 found that the
+             * automation half wrote the column here with no audit row of its
+             * own and no `routing_epoch` bump, so `/` went on redirecting to
+             * the previous default until the snapshot expired.
+             */
+            AutomationAction::SetDefault => $this->pointer->set($project, $version, $actorId),
             AutomationAction::Build => $this->builds?->requestBuild($version, 'repository_fanout'),
             AutomationAction::DeleteVersion => $this->versions->delete($version, $actorId),
         };
@@ -229,15 +262,5 @@ final readonly class AutomationEngine
                 'trigger' => $rule->trigger->value,
             ],
         );
-    }
-
-    private function setListed(ProjectVersion $version, bool $listed): void
-    {
-        $version->forceFill(['listed' => $listed])->save();
-    }
-
-    private function setDefault(Project $project, ProjectVersion $version): void
-    {
-        $project->forceFill(['default_version_id' => $version->id])->save();
     }
 }

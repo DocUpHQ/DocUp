@@ -240,6 +240,81 @@ final class ResourceApiTest extends TestCase
      * preview slug stores a mount that silently serves nothing, and an operator
      * reading their own configuration back would see the preview named there.
      */
+    /**
+     * 🛑 §8.6.9's versioning scheme, settable at creation and readable back.
+     *
+     * Nothing in `app/` had ever written `projects.versioning_scheme` before
+     * Phase 34: `RoutingSnapshotLoader` selects it and five files branch on
+     * it, and every project ever created took the migration's default. Read
+     * the Docs has the same three schemes, so a migrating single-version
+     * project whose documentation serves at `/install.html` needed the column
+     * set or every one of its URLs would 404 behind a `/en/latest/` prefix it
+     * never had.
+     *
+     * Readable as well as writable, because a field a client can send and not
+     * read back gives it no way to check the thing landed.
+     */
+    public function test_a_project_is_created_with_a_versioning_scheme_and_reads_it_back(): void
+    {
+        [, $token] = $this->tenantWithProject();
+
+        $created = $this->withToken($token)
+            ->postJson('/api/v3/projects', [
+                'slug' => 'single-'.bin2hex(random_bytes(3)),
+                'name' => 'Single',
+                'versioning_scheme' => 'single_version',
+            ])
+            ->assertCreated()
+            ->json('data');
+
+        $this->assertIsArray($created);
+        $this->assertSame('single_version', $created['versioning_scheme']);
+
+        $this->assertSame(
+            'single_version',
+            DB::table('projects')->where('slug', $created['slug'])->value('versioning_scheme'),
+        );
+
+        $this->assertSame(
+            'single_version',
+            $this->withToken($token)
+                ->getJson('/api/v3/projects/'.$created['id'])
+                ->assertOk()
+                ->json('data.versioning_scheme'),
+        );
+    }
+
+    /** 🛑 And the default is the two-segment grammar, not whatever was sent last. */
+    public function test_a_project_created_without_a_scheme_takes_the_two_segment_grammar(): void
+    {
+        [, $token] = $this->tenantWithProject();
+
+        $created = $this->withToken($token)
+            ->postJson('/api/v3/projects', [
+                'slug' => 'plain-'.bin2hex(random_bytes(3)),
+                'name' => 'Plain',
+            ])
+            ->assertCreated()
+            ->json('data');
+
+        $this->assertIsArray($created);
+        $this->assertSame('lang_and_version', $created['versioning_scheme']);
+    }
+
+    /** An undeclared scheme is a 422, from the enum rather than a string list. */
+    public function test_an_undeclared_versioning_scheme_is_refused(): void
+    {
+        [, $token] = $this->tenantWithProject();
+
+        $this->withToken($token)
+            ->postJson('/api/v3/projects', [
+                'slug' => 'bad-'.bin2hex(random_bytes(3)),
+                'name' => 'Bad',
+                'versioning_scheme' => 'single-version',
+            ])
+            ->assertStatus(422);
+    }
+
     public function test_a_mount_scoped_to_a_preview_version_is_refused_with_422(): void
     {
         [$organisationId, $token, $project] = $this->tenantWithProject();

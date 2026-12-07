@@ -56,6 +56,27 @@ enum VersionRejection: string
      */
     case KindNotCreatable = 'kind_not_creatable';
 
+    /**
+     * 🛑 §8.6.14's pointer names a version **of this project**.
+     *
+     * Checked because `DefaultVersionPointer::set()` takes both and nothing
+     * in the types relates them: a caller holding the right version of the
+     * wrong project writes a `default_version_id` the routing snapshot will
+     * never find, and §8.9.7's empty-path redirect then 404s with the column
+     * populated — a fault that looks like a resolver bug.
+     */
+    case NotInProject = 'not_in_project';
+
+    /**
+     * 🛑 §8.6.14's pointer may only name an **active** version.
+     *
+     * Not a style rule: `DefaultVersionPointer::currentTarget()` treats an
+     * inactive target as dead, so the next `reconcile()` moves the pointer
+     * off it. Accepting the write would make the operator's setting disappear
+     * at an unrelated moment later.
+     */
+    case DefaultMustBeActive = 'default_must_be_active';
+
     /** `version.<reason>`, as §8.5.15 spells an identifier. */
     public function identifier(): string
     {
