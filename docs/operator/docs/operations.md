@@ -108,6 +108,37 @@ listed under [Branding and themes](branding.md#weakening-options-in-one-place).
 They are not environment flags: they are settings a project administrator can
 change, each audited and each shown in the settings UI as a weakening.
 
+## Feature flags
+
+A small registry, scoped three ways: the installation (an environment
+variable), an organisation, and a project. The narrowest scope that has an
+override wins, so a capability can be switched on for one tenant and off for
+one of its projects.
+
+| Flag | What it does | Scopes | Default |
+|---|---|---|---|
+| `telemetry` | Sends the aggregate telemetry payload | installation | off |
+| `advisory_check` | Checks for DocUp security advisories | installation | off |
+| `analytics` | Collects page-view rollups | installation, project | off |
+
+Analytics is listed and **delegated**: the decision belongs to the analytics
+gate and its consent hook, which were built for it, and the registry refuses to
+answer for it rather than becoming a second source of truth about a privacy
+setting.
+
+Every change of an override is audited (`feature_flag.<flag>.enabled`,
+`.disabled`, `.cleared`), in the same transaction as the change. Setting a flag
+to the value it already has writes nothing: a flip is a change, not a save.
+
+🛑 One invariant, and `docup:doctor` fails if it is broken: **no security
+control sits behind a flag that defaults open.** Each flag declares whether it
+governs a control and which of its two values leaves that control absent, and
+the registry refuses to resolve a flag whose default is that value. The check
+needs the declaration because "open" is not always `true` — for telemetry the
+protection is that DocUp phones nobody, so the open value is `true` and the
+default is `false`; for a flag that switches a protection on, open would be
+`false`.
+
 ## Proving the audit log was not altered
 
 Two commands, and the difference between them is the whole point.

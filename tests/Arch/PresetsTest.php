@@ -422,6 +422,19 @@ arch()->preset()->laravel()
          * different meanings for the same `.env` value.
          */
         'App\Unsafe',
+
+        /*
+         * 🛑 `Feature` is §8.22.10's key set and `FeatureScope` is its
+         * resolution order.
+         *
+         * Neither means anything away from the registry: `Feature::cases()`
+         * is what `FeatureRegistryTest` walks to prove no security flag
+         * defaults open, and `FeatureScope::storable()` is the statement that
+         * installation scope lives in the environment rather than in a row.
+         * A shared App\Enums would file §8.22.10's invariant as "an enum about
+         * features".
+         */
+        'App\Features',
     ]);
 
 arch()->preset()->strict()

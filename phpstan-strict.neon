@@ -251,6 +251,12 @@ parameters:
         # the four phases before this one, and level 8 is content with a
         # `mixed` compared to a literal.
         - app/Unsafe
+        # Phase 35. §8.22.10's invariant is a comparison between a declared
+        # default and a declared open value, both read out of configuration as
+        # `mixed`. Level 8 is content with `mixed === mixed`, which is the one
+        # check in this namespace that must not be loose: a security control
+        # absent by default is what the clause forbids.
+        - app/Features
 
     excludePaths:
         analyseAndScan:

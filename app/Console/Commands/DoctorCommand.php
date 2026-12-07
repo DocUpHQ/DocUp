@@ -19,6 +19,8 @@ use App\Branding\ThemeAssets;
 use App\Builds\Runner\Spool;
 use App\Builds\Sandbox\EgressAllowlist;
 use App\Builds\Sandbox\SandboxPolicy;
+use App\Features\Exceptions\FeatureRegistryInvalid;
+use App\Features\Features;
 use App\Models\RoleAssignment;
 use App\Readers\Containment;
 use App\Readers\EpochFeed;
@@ -62,6 +64,7 @@ final class DoctorCommand extends Command
     {
         $this->checkOrigins();
         $this->checkUnsafeModes();
+        $this->checkFeatureFlags();
         $this->checkDatabase();
         $this->checkArgon();
         $this->checkInstallationOwner();
@@ -274,6 +277,43 @@ final class DoctorCommand extends Command
      * keeps serving private bytes after an operator has made them private, and
      * the operator who chose it did so for throughput.
      */
+    /**
+     * 🛑 §8.22.10's invariant, reported rather than only thrown.
+     *
+     * "No security control sits behind a flag that defaults open." `Features`
+     * throws on an unsound declaration at resolution, and
+     * `FeatureRegistryTest` fails CI on one, so reaching production needs both
+     * to be bypassed. This is the third place, and it is the one an operator
+     * reads: a `doctor` run at a deploy says the registry is sound before
+     * anything asks it for a flag.
+     *
+     * A FAILURE, not a warning. Every other finding here describes an
+     * installation that works and could work better; this one describes a
+     * declaration that makes a privacy control absent by default.
+     */
+    private function checkFeatureFlags(): void
+    {
+        $features = app(Features::class);
+
+        try {
+            $features->assertRegistryIsSound();
+        } catch (FeatureRegistryInvalid $invalid) {
+            $this->recordFail('Feature flag registry', $invalid->getMessage(), 'SPEC 8.22.10');
+
+            return;
+        }
+
+        $rows = $features->rows();
+
+        $overrides = array_sum(array_column($rows, 'overrides'));
+
+        $this->recordPass(
+            'Feature flag registry',
+            count($rows).' flags declared, none defaulting open, '.$overrides.' scope override(s)',
+            'SPEC 8.22.10',
+        );
+    }
+
     /**
      * 🛑 §8.5.14's digest pinning, and the §20.4 flag that was supposed to
      * cover its absence.
