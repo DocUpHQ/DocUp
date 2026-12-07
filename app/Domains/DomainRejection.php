@@ -94,6 +94,24 @@ enum DomainRejection: string
     /** A per-domain response header outside §8.10.22's allowlist. */
     case HeaderNotAllowed = 'domain.header_not_allowed';
 
+    /**
+     * 🛑 A header value carrying CR, LF or any other control character.
+     *
+     * This is response splitting, not tidiness. A value containing `\r\n`
+     * ends the header the operator meant to set and begins whatever the
+     * writer put next — further headers, then a body — on a response the
+     * reader's browser attributes to the organisation's own hostname. The
+     * refusal is at the write because the edge is not the place to discover
+     * it: by then the bytes are already in a response.
+     */
+    case HeaderValueUnsafe = 'domain.header_value_unsafe';
+
+    /** A single header value longer than §8.10.22's cap. */
+    case HeaderValueTooLarge = 'domain.header_value_too_large';
+
+    /** All of a domain's header values together, over the cap. */
+    case HeaderBudgetExceeded = 'domain.header_budget_exceeded';
+
     /** Reclaiming a tombstoned host, or verifying, needs a current token. */
     case TokenStale = 'domain.token_stale';
 

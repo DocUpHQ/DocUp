@@ -24,6 +24,7 @@ use App\Http\Controllers\Api\DomainClaimProofController;
 use App\Http\Controllers\Api\DomainController;
 use App\Http\Controllers\Api\DomainMountController;
 use App\Http\Controllers\Api\DomainProofController;
+use App\Http\Controllers\Api\HeaderPolicyController;
 use App\Http\Controllers\Api\OrganisationController;
 use App\Http\Controllers\Api\ProjectController;
 use App\Http\Controllers\Api\ProjectSearchController;
@@ -357,6 +358,23 @@ Route::prefix('api/v3')
             ->middleware('token.can:'.Capability::OrganisationDomainManage->value)
             ->name('api.v3.domains.mounts.destroy');
 
+        /*
+         * §8.10.22's per-domain response headers (§8.19.1). `PUT` on the
+         * header name rather than `POST` to a collection: the table's unique
+         * index is `(domain_id, name)`, so re-applying a domain's
+         * configuration has to be idempotent.
+         */
+        Route::get('domains/{domain}/header-policies', [HeaderPolicyController::class, 'index'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.domains.header-policies.index');
+
+        Route::put('domains/{domain}/header-policies/{name}', [HeaderPolicyController::class, 'update'])
+            ->middleware('token.can:'.Capability::OrganisationDomainManage->value)
+            ->name('api.v3.domains.header-policies.update');
+
+        Route::delete('domains/{domain}/header-policies/{name}', [HeaderPolicyController::class, 'destroy'])
+            ->middleware('token.can:'.Capability::OrganisationDomainManage->value)
+            ->name('api.v3.domains.header-policies.destroy');
         Route::get('domain-claims', [DomainClaimController::class, 'index'])
             ->middleware('token.can:'.Capability::OrganisationView->value)
             ->name('api.v3.domain-claims.index');

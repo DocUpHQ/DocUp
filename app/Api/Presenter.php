@@ -9,6 +9,7 @@ namespace App\Api;
 
 use App\Auth\MfaEnforcement;
 use App\Domains\DnsInstructions;
+use App\Domains\HeaderPolicies;
 use App\Models\AutomationRule;
 use App\Models\BuildSchedule;
 use App\Models\Collection;
@@ -21,6 +22,7 @@ use App\Models\ComponentVariable;
 use App\Models\Domain;
 use App\Models\DomainClaim;
 use App\Models\DomainMount;
+use App\Models\HttpHeaderPolicy;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
@@ -351,6 +353,31 @@ final class Presenter
         }
 
         return $body;
+    }
+
+    /**
+     * §8.10.22's per-domain response header.
+     *
+     * 🛑 `emitted_at_edge` is published, and it is `false`. An operator who
+     * sets a Content-Security-Policy and receives a `200` would otherwise have
+     * no way to learn that no response carries it yet — see
+     * {@see HeaderPolicies::EMITTED_AT_EDGE} for why the write half landed
+     * first. A field is how a client finds out; a comment in the source is not.
+     *
+     * @return array<string, mixed>
+     */
+    public static function headerPolicy(HttpHeaderPolicy $policy): array
+    {
+        return [
+            'id' => $policy->uuid,
+            'domain_id' => Uuid::toText($policy->domain_id),
+            'name' => $policy->name,
+            'value' => $policy->value,
+            'enabled' => $policy->enabled,
+            'emitted_at_edge' => HeaderPolicies::EMITTED_AT_EDGE,
+            'created_at' => $policy->created_at?->toJSON(),
+            'updated_at' => $policy->updated_at?->toJSON(),
+        ];
     }
 
     /**
