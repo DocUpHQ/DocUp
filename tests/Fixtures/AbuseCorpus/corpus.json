@@ -3113,6 +3113,86 @@
       "input": "docup:install is asked to create the first administrator on an installation using the documented password hashing",
       "expect": "the account is created with the configured driver's hash",
       "note": "🛑 The same method hashed with bcrypt() while §8.12.16 sets hashing.driver to argon2id, and Eloquent's hashed cast calls Hash::verifyConfiguration() on anything that already looks hashed - so a $2y$ string threw 'Could not verify the hashed value's configuration' and the first-run wizard could not create an administrator at all. The comment beside the call claimed the Argon2id parameters; nothing checked that the code agreed with the comment. A comment is not a test, and a comment that is wrong is worse than no comment because it stops the next reader looking. Hash::make() uses the configured driver, and the test that drives the command end to end is what would have caught either defect."
+    },
+    {
+      "id": "portability-001",
+      "category": "portability",
+      "defends": "8.21.4",
+      "input": "docup:export --static is run on a project holding a version no anonymous reader may read",
+      "expect": "the version is absent from the tree and named in skipped_non_public",
+      "note": "The worst thing this phase could ship. A static tree enforces no access control at all, so a default that wrote out a restricted version would turn SPEC 12.3 into a folder anybody with the archive can read - and the operator would have no way to notice, because the bytes look the same as the public ones. --include-private is the only way in, and the manifest then says in words that the tree enforces nothing."
+    },
+    {
+      "id": "portability-002",
+      "category": "portability",
+      "defends": "12.3",
+      "input": "an exporter decides readability from projects.visibility and project_versions.visibility instead of asking EffectiveAccess",
+      "expect": "the architecture test on the app/Access path fails the build",
+      "note": "The exporter's first draft did exactly this. The expression is right for a project with no reader policy and wrong from the moment there is one: SPEC 12.3 is a conjunction of five things and a policy rule can both grant anonymous read to a version whose column says restricted and deny one whose column says public. So a hand-written lattice disagrees with the gate precisely on the projects whose operator configured access, and it disagrees silently, because the agreeing cases are the ones anybody writes a test for. SPEC 4.3/7's sole-call-site test is what refused it."
+    },
+    {
+      "id": "portability-003",
+      "category": "portability",
+      "defends": "8.10.4",
+      "input": "a bundle exported from an installation that had proven a custom domain is imported elsewhere",
+      "expect": "the domain exists with state pending, a fresh verification token and no domain_mounts row",
+      "note": "A bundle is a file somebody can mail. Carrying verified_at or the verification token would make 'I have a copy of your bundle' into 'I may serve your hostname' - SPEC 8.10.4 requires proof of control before any byte is served for a custom hostname, and a migration is exactly when that matters, because the host is still pointed at the old provider while the operator tests the new one."
+    },
+    {
+      "id": "portability-004",
+      "category": "portability",
+      "defends": "8.21.1",
+      "input": "a Read the Docs project lists maintainers, and the API publishes no email address for any of them",
+      "expect": "each username is reported as a finding and no invitation is issued",
+      "note": "An invitation sent to a guessed address is an access grant sent to a stranger. API v3 carries a username and nothing else, on every endpoint, so the address can only come from the operator - and an importer that derived one from the username, or from the repository's commit metadata, would be inventing a recipient for a credential."
+    },
+    {
+      "id": "portability-005",
+      "category": "portability",
+      "defends": "8.21.3",
+      "input": "docup:import --preserve-ids reads a bundle whose project identifier already exists on this installation",
+      "expect": "portability.identifier_collision, and the whole import is rolled back",
+      "note": "The alternative is an import that silently became an update. Re-keying is the default for that reason; --preserve-ids exists for a disaster restore onto an empty installation and must mean 'these identifiers or none', because a merge against the wrong row is the one outcome here that deleting a project does not undo."
+    },
+    {
+      "id": "portability-006",
+      "category": "portability",
+      "defends": "8.21.3",
+      "input": "a bundle path in a descriptor or a digest line contains ..",
+      "expect": "portability.slug_unsafe or portability.bundle_malformed, before any file is opened",
+      "note": "The exporter is the one place that writes to an operator-supplied directory with the application's own privileges, and the importer reads a directory that arrived from somewhere else. SPEC 8.4 already refuses a traversing entry at ingest, so this is a second line - which is the point: 'it cannot happen upstream' is the sentence that precedes it happening."
+    },
+    {
+      "id": "portability-007",
+      "category": "portability",
+      "defends": "8.21.3",
+      "input": "a bundle whose MANIFEST.sha256 no longer matches a file on disk is imported",
+      "expect": "the mismatching paths are named and nothing is read until --skip-digest-check is given",
+      "note": "A truncated transfer is the failure a bundle is most likely to arrive with and it is invisible at import time: the JSON parses, the project is created, and somebody finds out when a reader opens half a page. The check is before the first row rather than after, because an import that got halfway is worse than one that did not start."
+    },
+    {
+      "id": "portability-008",
+      "category": "portability",
+      "defends": "8.21.2",
+      "input": "a Read the Docs subproject is aliased page, which SPEC 8.2.6 reserves as a path segment",
+      "expect": "the member is mounted at a derived alias and a 301 prefix rule keeps the original path",
+      "note": "Read the Docs allows aliases SPEC 8.2.6 refuses - page, projects and the two reserved first segments, plus anything colliding with one of the parent's own version slugs. The subproject imports either way, so the failure is silent: inbound links to /projects/page/ 404 while the operator sees a project that migrated. Only the four alias-shaped refusals are worked around; a cross-tenant project or an unmounted parent is reported, because a redirect to a URL that still does not serve is worse than a finding."
+    },
+    {
+      "id": "redirect-007",
+      "category": "redirect",
+      "defends": "8.11.2",
+      "input": "a clean_url or html_extension rule is created at the root scope, where from and to are the same prefix",
+      "expect": "the rule is created; a derived-target rule is not a literal edge and the cycle graph must not see one",
+      "note": "A shipped defect, found in Phase 34 and committed in Phase 20. SPEC 8.11.2 names six redirect kinds and two of them had never been creatable: the cycle detector was fed every stored rule as a literal from -> to edge, so clean_url with from '/' and to '/' was a self-loop and came back as redirect.cycle_detected. For clean_url and html_extension the target is derived from the matched path at serve time, so the stored 'to' is a scope and not a destination - the edge does not exist. Nothing noticed for fourteen phases because the importer was the first caller to ask for those two kinds; every earlier test created exact, prefix or version_agnostic rules, which do have literal edges and were therefore right. A kind nothing constructs is a kind nothing tests."
+    },
+    {
+      "id": "redirect-008",
+      "category": "redirect",
+      "defends": "8.11.2",
+      "input": "clean_url and html_extension rules are created on overlapping scopes",
+      "expect": "redirect.cycle_detected, named by the overlap rather than by a graph edge",
+      "note": "The other half of the same fix, and the reason the first half is not simply 'stop checking derived rules'. /guide/page.html -> /guide/page/ -> /guide/page.html is a real loop that burns the hop cap on every request to any page under the scope, and the literal cycle graph structurally cannot see it: neither rule stores the path it will produce. So the refusal has to compare the two scopes instead of the two targets, both directions, because a prefix overlap is not symmetric as written. A disjoint pair is allowed, because a site that serves one subtree with extensions and another without is a configuration and not a mistake."
     }
   ]
 }

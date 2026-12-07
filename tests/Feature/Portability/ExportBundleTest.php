@@ -35,9 +35,11 @@ use App\Versions\DefaultVersionPointer;
 use App\Versions\VersioningScheme;
 use App\Versions\VersionOperations;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Symfony\Component\Console\Output\BufferedOutput;
 use Tests\TestCase;
 
 /**
@@ -203,6 +205,101 @@ final class ExportBundleTest extends TestCase
         $this->assertSame(
             [BundleFormat::ARTIFACT_DIR.'/en/stable/index.html'],
             (new BundleReader($this->scratch))->mismatchedDigests(),
+        );
+    }
+
+    /**
+     * 🛑 A digest line may not climb out of the bundle (§8.21.3).
+     *
+     * The digest file is the one part of a bundle whose paths are followed
+     * without ever having been a `bundle.json` row, so it is the natural way
+     * in: `hash_file()` on a traversing path reads whatever it resolves to,
+     * and the reply says whether it matched. §8.4 refuses a traversing entry
+     * at ingest, but a bundle never passes through the ingestor — so this is
+     * the only line of defence on this path, not a second one.
+     */
+    public function test_a_digest_line_that_climbs_out_of_the_bundle_is_refused(): void
+    {
+        $this->publishedVersion('stable', ['html/index.html']);
+
+        $this->exporter()->export($this->project, $this->scratch);
+
+        file_put_contents(
+            $this->scratch.'/'.BundleFormat::DIGESTS,
+            str_repeat('0', 64).'  ../../../etc/passwd'."\n",
+        );
+
+        try {
+            (new BundleReader($this->scratch))->mismatchedDigests();
+            $this->fail('a traversing digest line must be refused, not resolved and reported as a mismatch');
+        } catch (PortabilityRefused $refused) {
+            $this->assertSame(PortabilityRejection::BundleMalformed->identifier(), $refused->identifier());
+            $this->assertStringContainsString('may not traverse', $refused->getMessage());
+        }
+    }
+
+    /**
+     * 🛑 A damaged bundle is not read at all until the check is waived.
+     *
+     * The check sits before the first row rather than after the last, because
+     * an import that got halfway is worse than one that never started: the
+     * JSON parses, the project appears, and the truncation surfaces when a
+     * reader opens half a page. `--skip-digest-check` is the deliberate way
+     * past it and says so in the output.
+     */
+    public function test_a_tampered_bundle_is_not_imported_until_the_check_is_waived(): void
+    {
+        $this->publishedVersion('stable', ['html/index.html']);
+
+        $this->exporter()->export($this->project, $this->scratch);
+
+        file_put_contents(
+            $this->scratch.'/'.BundleFormat::ARTIFACT_DIR.'/en/stable/index.html',
+            'half a file',
+        );
+
+        $receiver = Organisation::query()->create([
+            'name' => 'Receiving Co',
+            'slug' => 'recv-'.bin2hex(random_bytes(4)),
+        ]);
+
+        /*
+         * 🛑 `Artisan::call()` with a buffered output rather than
+         * `$this->artisan()`, the convention `PolicyLinterTest` documents:
+         * the latter is typed `PendingCommand|int`, which Larastan refuses a
+         * method call on, and its mocked output also swallows the report this
+         * test is asserting about.
+         */
+        $damaged = new BufferedOutput;
+
+        $this->assertSame(1, Artisan::call('docup:import', [
+            'from' => $this->scratch,
+            '--organisation' => $receiver->slug,
+            '--commit' => true,
+        ], $damaged));
+
+        $this->assertStringContainsString('MANIFEST.sha256', $damaged->fetch());
+
+        $this->assertNull(
+            Project::query()->where('organisation_id', $receiver->id)->where('slug', 'handbook')->first(),
+            'the damaged bundle must not have been read at all',
+        );
+
+        $waived = new BufferedOutput;
+
+        $this->assertSame(0, Artisan::call('docup:import', [
+            'from' => $this->scratch,
+            '--organisation' => $receiver->slug,
+            '--skip-digest-check' => true,
+            '--commit' => true,
+        ], $waived));
+
+        $this->assertStringContainsString('COMMITTED', $waived->fetch());
+
+        $this->assertInstanceOf(
+            Project::class,
+            Project::query()->where('organisation_id', $receiver->id)->where('slug', 'handbook')->first(),
+            'and waiving the check deliberately must still work',
         );
     }
 

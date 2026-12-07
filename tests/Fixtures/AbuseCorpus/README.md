@@ -76,7 +76,7 @@ number.
 | `cache_deception` | §9.3.2, and the two real Read the Docs advisories (§3.3) | 04 |
 | `host` | §8.9.3 host resolution order, §8.10.7 confusable rejection | 04, 18 |
 | `archive` | §8.8.2 the single `ArtifactIngestor`, §8.4.5 the output contract | 03 |
-| `redirect` | §8.11.3 cycle detection, §8.11.4 regex containment | 20 |
+| `redirect` | §8.11.3 cycle detection, §8.11.4 regex containment, §8.11.2 all six kinds being creatable — a derived target is not a literal edge | 20 |
 | `config` | §8.4.9 out-of-sandbox parsing under hard caps | 09 |
 | `saml` | §8.12.18 framework-enforced protocol validation | 25 |
 | `git_url` | §8.3.4 protocol and SSRF rejection | 05 |
@@ -86,6 +86,7 @@ number.
 | `branding` | §8.14.2 the token grammar, §8.14.3 structured chrome content, §8.14.8 no tenant code below installation, §8.14.11 the asset pipeline, §8.14.13 email slots, §8.14.16 frame-ancestors | 27 |
 | `preview` | §8.20.1 containment by construction and the `no-store`/`noindex` guarantee, §8.20.2 and §8.5.10 credential and egress withholding for fork **and pull-request** builds, §8.7.7 the component ceiling surviving a clone | 32 |
 | `composition` | §8.7.7 the component ceiling re-evaluated after mount matching, §8.7.19 the primary mount's claim on offline formats, §8.15.2 derived surfaces authorised identically to the HTML, §8.12.13 the Tier B subrequest that gates the files | 13, 14, 21, 31 |
+| `portability` | §8.21.1 the import that must not invent a recipient for an invitation, §8.21.2 the subproject alias Read the Docs allows and §8.2.6 refuses, §8.21.3 the bundle's collision policy and its traversal and digest refusals, §8.21.4 the exit path that enforces no access control at all, §8.10.4 the domain claim that travels without its proof, §12.3 the one access decision an exporter must not restate | 34 |
 | `api` | §8.2.3 team membership as an input to a mount decision, §8.5.12 a component variable that would reconfigure the sandbox, §8.7.25 a secret declassified by a flag, §8.7.8 the owning team a deletion would erase, §8.10.22 a per-domain header that would split a response or override a serving decision, §8.11.2 a redirect target the organisation has not proven, §8.13.6 the token scope compared on every request, §8.18.1 the catalogue event nobody produces and the one fact under two names, §8.18.2 the subject-addressed event that must not widen to owners, §8.18.3 the channels an event may not leave over and the chat integration that would have been a second egress path, §8.18.4 the four senders that each chose their own recipients and the digest that outran an unsubscribe, §8.18.5 the SMTP refusal that could fail a build or vanish, §8.19.1 the resource floor's 404 and 422 contracts, the undeclared response field a subset check would publish and the second presenter that drifts in silence and the capability reachable only by clicking, the first-run wizard that granted no role so nobody could create the first organisation and hashed with the wrong driver so it could not create an account at all, §8.19.2 scoped bearer authentication with its documented limits and the mint and rotation clamps against the acting credential rather than its holder, §8.19.4 the signed outgoing webhook with its rotating secret and its queue payload, §8.19.7 the five read commands with no machine-readable output and the inventory that goes stale in the direction nobody tests, §8.20.2 a preview version named in a domain mount's version scope | 33 |
 
 ### Phase 05 restated the `git_url` expectations
@@ -487,3 +488,48 @@ generalisable rule is §18.23's shape once more: **a fake that stands in for a
 serialisation boundary cannot witness a serialisation bug.** The suite was green while no
 webhook-triggered or scheduled build could be enqueued on the configured `database`
 queue.
+
+### Phase 34 opened the `portability` category, and the two defects it found are filed under `redirect`
+
+Eight `portability` cases, and the division between them is worth reading before the
+next phase touches either side of it. The export half defends §8.21.4 and §12.3: a
+static tree enforces no access control whatsoever, so the only thing standing between
+§12.3 and a folder anybody with the archive can read is the exporter's decision about
+which versions go in it — and `portability-002` records that the first draft of that
+decision read the two `visibility` columns directly instead of asking
+`EffectiveAccess`. That expression is right for a project with no reader policy and
+wrong from the moment there is one, which is to say it is right on exactly the projects
+nobody configures and wrong on the ones somebody did. §4.3/7's sole-call-site test
+refused it; `App\Access\PublicReadability` is where the question went instead.
+
+The import half defends §8.21.1 to §8.21.3 and §8.10.4, and three of its four cases are
+about what a bundle is: a file somebody can mail. `portability-003` is the sharpest —
+carrying `verified_at` or a verification token across an export would turn "I have a
+copy of your bundle" into "I may serve your hostname", at precisely the moment it
+matters most, because during a migration the host is still pointed at the old provider.
+`portability-004` is the same shape one level up: Read the Docs API v3 publishes a
+username and no email address anywhere, so an importer that derived an address would be
+inventing a recipient for an access grant.
+
+🛑 The two cases that record defects in committed code are `redirect-007` and
+`redirect-008`, filed under `redirect` against §8.11.2 because that is the requirement
+that must not regress — Phase 34 is where they were found, and, as with the
+`composition` cases above, a defect fix does not take a phase number. Two of §8.11.2's
+six redirect kinds had never been creatable since Phase 20: `clean_url` and
+`html_extension` derive their target from the matched path at serve time, so the stored
+`to` is a scope rather than a destination, but the cycle detector was fed every stored
+rule as a literal edge and a root-scoped rule is therefore a self-loop. Fourteen phases
+passed without noticing because the Read the Docs importer was the first caller that
+ever asked for a derived-target rule; every earlier test created `exact`, `prefix` or
+`version_agnostic` rules, which do have literal edges and were therefore answered
+correctly. **A kind nothing constructs is a kind nothing tests** — which is the same
+lesson as §18.23's, arriving from the write side rather than the read side.
+
+`redirect-008` is why the fix is not simply "stop checking derived rules".
+`/guide/page.html` → `/guide/page/` → `/guide/page.html` is a real loop that burns the
+hop cap on every request under the scope, and the literal cycle graph structurally
+cannot see it, because neither rule stores the path it will produce. So the refusal
+compares the two scopes rather than the two targets, in both directions, since a prefix
+overlap is not symmetric as written — and a disjoint pair stays allowed, because a site
+that serves one subtree with extensions and another without is a configuration, not a
+mistake.
