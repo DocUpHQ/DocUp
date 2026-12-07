@@ -59,6 +59,8 @@ final class OpenApi
         'api.v3.webhook-endpoints.deliveries.replay' => 200,
         'api.v3.collections.projects.store' => 201,
         'api.v3.components.variables.update' => 200,
+        // §8.12.25 creates nothing: a 201 would promise a resource at a URL.
+        'api.v3.projects.policy-simulations.store' => 200,
         'api.v3.domains.header-policies.update' => 200,
     ];
 

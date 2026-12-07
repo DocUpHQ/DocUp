@@ -29,6 +29,7 @@ use App\Http\Controllers\Api\DomainMountController;
 use App\Http\Controllers\Api\DomainProofController;
 use App\Http\Controllers\Api\HeaderPolicyController;
 use App\Http\Controllers\Api\OpenApiController;
+use App\Http\Controllers\Api\PolicySimulationController;
 use App\Http\Controllers\Api\OrganisationController;
 use App\Http\Controllers\Api\ProjectController;
 use App\Http\Controllers\Api\ProjectSearchController;
@@ -621,6 +622,21 @@ Route::prefix('api/v3')
             ->name('api.v3.automation-rules.destroy');
 
         /* §8.5.4's native per-version cron. */
+        /*
+         * §8.12.25's policy simulator, which exists here because §8.19.1's
+         * parity clause required it: `DashboardParityTest` named
+         * `project.policy.simulate` as the one capability an operator could
+         * reach by clicking and a script could not.
+         *
+         * A POST for a question that changes nothing — the simulated subject
+         * is an identifier, and §9.3 keeps identifiers out of query strings
+         * and therefore out of access logs. §8.22.5's audit row makes it
+         * non-idempotent in the sense that matters anyway.
+         */
+        Route::post('projects/{project}/policy-simulations', PolicySimulationController::class)
+            ->middleware('token.can:'.Capability::ProjectPolicySimulate->value)
+            ->name('api.v3.projects.policy-simulations.store');
+
         /*
          * §8.11.2's redirect rules (§8.19.1). No PATCH of a pattern: §8.11.3's
          * cycle detection runs over the whole rule set at creation, so an edit

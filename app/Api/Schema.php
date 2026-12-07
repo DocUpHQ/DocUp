@@ -348,6 +348,26 @@ final class Schema
             'rotated_from' => 'string',
             'created_at' => 'string',
         ],
+        /*
+         * §8.12.25's answer. No `id`: a simulation is a question asked and
+         * answered, not a row, so there is nothing to address later — the
+         * audit trail is where it persists (§8.22.5).
+         */
+        'policySimulation' => [
+            'summary' => 'string',
+            'resolved' => 'boolean',
+            'route_rule' => 'string',
+            'rejection' => 'string',
+            'redirect_to' => 'string',
+            'project_slug' => 'string',
+            'version_slug' => 'string',
+            'language' => 'string',
+            'mount_relative_path' => 'string',
+            'identity_label' => 'string',
+            'identity_groups' => 'array',
+            'unsimulatable' => 'array',
+            'decision' => 'array',
+        ],
         'dns' => [
             'host' => 'string',
             'is_apex' => 'boolean',
@@ -429,6 +449,7 @@ final class Schema
         'api.v3.organisations.store' => 'organisation',
         'api.v3.projects.destroy' => '-',
         'api.v3.projects.index' => 'project[]',
+        'api.v3.projects.policy-simulations.store' => 'policySimulation',
         'api.v3.projects.redirects.destroy' => '-',
         'api.v3.projects.redirects.index' => 'redirectRule[]',
         'api.v3.projects.redirects.show' => 'redirectRule',

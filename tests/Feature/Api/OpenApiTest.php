@@ -30,6 +30,7 @@ use Illuminate\Routing\Route as RouteDefinition;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Testing\TestResponse;
+use Symfony\Component\HttpFoundation\Response;
 use Tests\Support\FakeDnsRecords;
 use Tests\TestCase;
 
@@ -512,8 +513,10 @@ final class OpenApiTest extends TestCase
 
         // ---- the domain surfaces
 
+        $host = 'docs.'.$slug.'.example';
+
         $domain = $this->created('api.v3.domains.store', '/api/v3/domains', [
-            'host' => 'docs.'.$slug.'.example',
+            'host' => $host,
         ], $token);
 
         $this->assertResponse(
@@ -552,6 +555,22 @@ final class OpenApiTest extends TestCase
             'name' => 'The Suite',
             'parent_project' => $portal,
         ], $token);
+
+        /*
+         * §8.12.25's simulation, asked against the hostname the domain block
+         * just proved and mounted. It has to come after the mount, because a
+         * host with no routing snapshot is a question about nothing — which
+         * the simulator answers honestly and the contract still validates,
+         * but an unresolved answer would leave `decision` null and prove less.
+         */
+        $this->assertResponse(
+            'api.v3.projects.policy-simulations.store',
+            'POST',
+            $this->withToken($token)->postJson(
+                '/api/v3/projects/'.$portal.'/policy-simulations',
+                ['host' => $host, 'path' => '/en/latest/'],
+            ),
+        );
 
         $this->created(
             'api.v3.collections.projects.store',
@@ -700,7 +719,7 @@ final class OpenApiTest extends TestCase
      * Returns the resource identifier where there is one, so the fixture reads
      * as a script rather than as a sequence of assertions.
      */
-    /** @param  TestResponse<\Symfony\Component\HttpFoundation\Response>  $response */
+    /** @param  TestResponse<Response>  $response */
     private function assertResponse(string $name, string $method, TestResponse $response): string
     {
         $this->walked[$name] = 1;
@@ -950,6 +969,7 @@ final class OpenApiTest extends TestCase
                 Capability::ProjectUpdate,
                 Capability::ProjectVisibilityUpdate,
                 Capability::ProjectVersionPublish,
+                Capability::ProjectPolicySimulate,
                 Capability::TokenMint,
                 Capability::TokenRevoke,
             ],

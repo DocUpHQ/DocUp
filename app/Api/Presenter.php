@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Api;
 
+use App\Access\SimulationAnswer;
 use App\Auth\MfaEnforcement;
 use App\Domains\DnsInstructions;
 use App\Domains\HeaderPolicies;
@@ -655,6 +656,73 @@ final class Presenter
             'is_apex' => $instructions->isApex,
             'records' => $instructions->records,
             'alternatives' => $instructions->alternatives,
+        ];
+    }
+
+    /**
+     * §8.12.25's sentence, for the page and for the API alike.
+     *
+     * 🛑 One shape, because §8.19.1's parity clause made the dashboard's
+     * simulator and the API's the same question asked by two credentials.
+     * It lived in `PolicySimulatorController` as a private method until the
+     * API equivalent existed, and copying it would have been the second
+     * presenter `ArchitectureTest` now refuses.
+     *
+     * 🛑 `rule` carries the **position**, which is what §8.12.25 asks for
+     * ("by rule 7") and what §8.12.6's first-match-wins makes meaningful. The
+     * label comes with it because a position alone is a number an operator has
+     * to go and look up.
+     *
+     * @return array<string, mixed>
+     */
+    public static function policySimulation(SimulationAnswer $answer): array
+    {
+        $decision = $answer->decision;
+
+        return [
+            'summary' => $answer->summary(),
+            'resolved' => $answer->reachedAVersion(),
+            'route_rule' => $answer->routeRule,
+            'rejection' => $answer->rejection,
+            'redirect_to' => $answer->redirectTo,
+            'project_slug' => $answer->projectSlug,
+            'version_slug' => $answer->versionSlug,
+            'language' => $answer->language,
+            'mount_relative_path' => $answer->mountRelativePath,
+            'identity_label' => $answer->identityLabel,
+            'identity_groups' => $answer->identityGroups,
+            'unsimulatable' => array_map(
+                static fn ($leaf): string => $leaf->value,
+                $answer->unsimulatable,
+            ),
+            'decision' => $decision === null ? null : [
+                'allowed' => $decision->allowed,
+                'status' => $decision->status,
+                'reason' => $decision->reason->value,
+                'required' => $decision->required->value,
+                'established' => $decision->established->value,
+                'challenge' => $decision->mayChallenge(),
+                'publicly_cacheable' => $decision->rulePubliclyCacheable,
+                'satisfied_by' => $decision->satisfiedBy?->value,
+                'satisfied_by_binding' => $answer->satisfiedByBinding,
+                'rule' => $decision->rule === null ? null : [
+                    'position' => $decision->rule->position,
+                    'label' => $decision->rule->label,
+                    'allow' => $decision->rule->allow,
+                ],
+                /*
+                 * 🛑 The shadow rule is shown because §8.12.22's linter is
+                 * about reachability changes and this is the one place an
+                 * operator can see one coming: a shadow rule that would have
+                 * matched is the next edit's behaviour, visible before the
+                 * edit.
+                 */
+                'shadow_rule' => $decision->shadowRule === null ? null : [
+                    'position' => $decision->shadowRule->position,
+                    'label' => $decision->shadowRule->label,
+                    'allow' => $decision->shadowRule->allow,
+                ],
+            ],
         ];
     }
 }

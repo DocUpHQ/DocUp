@@ -3025,6 +3025,14 @@
             "input": "A second presenter for a resource that already has one: an endpoint building the response body itself instead of calling App\\Api\\Presenter",
             "expect": "the architecture test fails naming the file, and the contract walk fails naming the fields that differ",
             "note": "🛑 Found twice in one walk, both wrong for several phases. Organisation creation answered four of the seven fields every other organisation response answers - including neither half of §8.13.4's MFA pair, whose whole point is that one half alone is misleading - and the dashboard's project and version reads named the identifier `uuid` where every sibling names it `id`. Nothing failed, because an endpoint's tests assert the fields it answers and nobody compares two endpoints. This is §4.3's single-call-site rule at the presentation boundary: the drift is silent by construction, so the tripwire has to be mechanical - a controller that answers a `data` envelope must mention the presenter, and inside the API surface only the presenter may name a resource's identifier."
+        },
+        {
+            "id": "api-025",
+            "category": "api",
+            "defends": "8.19.1",
+            "input": "A capability an operator can exercise by clicking and a script cannot - here project.policy.simulate, which answers questions about OTHER identities' access",
+            "expect": "the parity test fails naming the capability, until an API route is gated on it",
+            "note": "🛑 §8.19.1's parity clause, and the abuse is not the gap itself but what the gap makes people do. A capability reachable only through a session means automation has to drive a browser or hold a human's credentials, and the second is what actually happens: §8.12.22's nightly reachability checking had no first-party way to run, so the alternative was a scripted login. The simulator is the sharp case because it answers questions about OTHER identities - a credential that may read a project must not thereby enumerate which readers reach which pages, which is a map of the organisation's membership assembled one 200 at a time. So the API equivalent is gated on its own capability rather than folded into project.view, and the audit row names the token rather than a user, because a credential that could ask the question without leaving the row is the surface an attacker prefers."
         }
     ]
 }
