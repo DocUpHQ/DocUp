@@ -44,6 +44,7 @@ nav:
       - Analytics and feedback: operator/docs/analytics.md
       - Webhooks: operator/docs/webhooks.md
       - Notifications: operator/docs/notifications.md
+      - Command line: operator/docs/cli.md
       - Running it: operator/docs/operations.md
   - Writing for DocUp:
       - Overview: author/docs/index.md

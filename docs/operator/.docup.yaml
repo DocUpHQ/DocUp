@@ -20,4 +20,5 @@ nav:
   - Analytics and feedback: analytics.html
   - Webhooks: webhooks.html
   - Notifications: notifications.html
+  - Command line: cli.html
   - Running it: operations.html

@@ -3081,6 +3081,22 @@
       "input": "A subscriber on a weekly digest unsubscribes an hour after an event is held for them",
       "expect": "the digest is not sent, and the held item is drained rather than retried for ever",
       "note": "🛑 The gate order is the whole design, and both plausible orders have this bug. Asking the cadence before the suppression queues a digest item for an address that has already unsubscribed, and that item is mailed days later by a worker with no knowledge that an unsubscribe ever happened - an unsubscribe the user watched succeed. Asking suppression only at deferral is the same bug a week long: the item passed the gate when it was queued and the worker trusts it. So suppression is asked twice, at the deferral and again at the send, and the digest worker claims its rows with a conditional UPDATE before sending so two overlapping ticks cannot mail one summary twice. A suppressed digest is drained, not retried, because retrying for ever against a dead mailbox is the hammering the suppression exists to stop."
+    },
+    {
+      "id": "api-032",
+      "category": "api",
+      "defends": "8.19.7",
+      "input": "A monitoring system is pointed at every DocUp read command and asked to parse the answer",
+      "expect": "every command that only reports offers --json, and a command added later that does not is a failing test rather than a gap",
+      "note": "🛑 Five read commands had no machine-readable output at all: docup:readers:rotate --status, docup:containment, docup:tls:probe, docup:search-retention and docup:domains:verify. Each was correct; none was reachable by a script, so an operator monitoring TLS expiry or reclaimable index space had to scrape a human table that §8.19.7 explicitly does not promise. The finding is not the five, though - it is that nothing would have noticed a sixth. A list of read commands is a list somebody forgets to extend, and the test passes while the requirement is violated. So the declaration is inverted: a command is a read, and therefore owes --json, unless it is declared a writer or a gate with the reason it owes none. The default outcome of forgetting is now a failure."
+    },
+    {
+      "id": "api-033",
+      "category": "api",
+      "defends": "8.19.7",
+      "input": "A later phase ships docup:backup, and the operator manual still says it is not built yet",
+      "expect": "the inventory test fails on the day the command lands, naming it",
+      "note": "🛑 An inventory can go stale in both directions and only one of them is usually tested. A documented command that has been deleted is the loud failure - somebody puts it in a cron entry and it errors. A command that exists while the page says 'not built yet' is the quiet one: the operator never looks for it, and the gap persists for phases. So every absent entry in §8.19.7's minimum set names the command it will become, and the test asserts that name is NOT registered. The committed ceiling of ten unbuilt commands may shrink and must never grow, and the specification's twenty names are typed out a second time in the test so that shortening the inventory to make the ceiling fit is itself a failure."
     }
   ]
 }

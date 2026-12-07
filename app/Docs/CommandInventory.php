@@ -1,0 +1,284 @@
+<?php
+
+// SPDX-FileCopyrightText: 2026 The DocUp contributors
+// SPDX-License-Identifier: Apache-2.0
+
+declare(strict_types=1);
+
+namespace App\Docs;
+
+use Illuminate\Support\Facades\Artisan;
+use Symfony\Component\Console\Command\Command as SymfonyCommand;
+
+/**
+ * §8.19.7's command inventory, read from the registry rather than written down.
+ *
+ * ## 🛑 Why this is a class and not a table in a markdown file
+ *
+ * §8.19.7 asks for three things at once: `--json` on **every** read command, a
+ * stability promise, and the whole set "inventoried in one place in the
+ * documentation". A hand-written inventory satisfies the third and quietly
+ * breaks the first two, because the page and the registry are then two sources
+ * of truth and the page is the one that goes stale — which is exactly what
+ * §8.7.13's mode matrix did before {@see GeneratedBlocks} existed.
+ *
+ * So the page is generated from the registry, and
+ * `Tests\Feature\Cli\CliInventoryTest` holds that registry to the promise.
+ *
+ * 🛑 Written as a plain name rather than `{@see}`, because Pint's
+ * `fully_qualified_strict_types` fixer turns a `{@see}` reference into a real
+ * `use` statement — and the Pest `laravel` preset then refuses application code
+ * depending on a test class, correctly. `ContainmentCommand` records the same
+ * trap for the same reason.
+ *
+ * ## 🛑 The declaration is inverted on purpose
+ *
+ * A command is assumed to be a **read**, and therefore to owe `--json`, unless
+ * it appears in {@see self::WRITERS} or {@see self::GATES} with the reason it
+ * does not. The other arrangement — a list of reads — fails silently: a new
+ * read command simply never gets added to it, and the test passes while the
+ * requirement is violated. This phase has found that shape fifteen times, in
+ * audiences, in presenters, in capability sets and in route tables; a control
+ * that is correct everywhere it is called and is not called everywhere.
+ *
+ * Inverting it makes the default outcome a failure, which is the only
+ * arrangement where forgetting is visible.
+ */
+final class CommandInventory
+{
+    /** Everything first-party carries this prefix; the rest is the framework's. */
+    public const string PREFIX = 'docup:';
+
+    /**
+     * Commands that change something, and the reason each owes no `--json`.
+     *
+     * 🛑 A reason per entry, not a bare list. §6 of the operating rules puts
+     * it plainly for code comments and it applies with more force to an
+     * allowlist: "a constraint whose reason is missing gets deleted by someone
+     * who cannot see what it was protecting". An entry here with no reason is
+     * an entry nobody can audit.
+     *
+     * @var array<string, string>
+     */
+    public const array WRITERS = [
+        'docup:install' => 'Writes the installation. Its output is a transcript of what it did, and there is nothing to poll afterwards because the thing it reports on is the filesystem it just changed.',
+        'docup:dogfood' => 'Provisions DocUp’s own documentation as a project. A development and release-gate tool; its answer is the project it created.',
+        'docup:runner' => 'The build worker. A long-running claim loop with no terminal state to report — its output is a log, and §8.5 puts the machine-readable build record in the database rather than on stdout.',
+        'docup:readers:maintain' => 'Retires expired grant keys and prunes reader sessions on the scheduler’s behalf. What it did is in the audit log, which is where §8.22 requires it to be readable from.',
+        'docup:reingest-chrome' => 'Re-ingests the reader chrome bundle after an upgrade. One side effect, reported as a count.',
+        'docup:search-index' => 'Rebuilds the search index for a version. §8.16.9 makes the index generation the observable, and `docup:search-retention --json` is what reads it.',
+        'docup:tls:account' => 'Registers or rotates the ACME account key. §8.10.14 keeps the key material out of every output, so there is nothing to serialise.',
+        'docup:tls:certificate' => 'Requests or renews one certificate. `docup:tls:probe --json` is the read half, and it is the half §8.10.17 makes authoritative.',
+        'docup:audit:export' => 'Writes the signed export to a path. The export file **is** the machine-readable output, and a second serialisation of it on stdout would be a second format to keep in step (§8.22.9).',
+    ];
+
+    /**
+     * Commands whose whole interface is an exit code, and why.
+     *
+     * 🛑 A gate is not a read. `--check` answers one question with `0` or `1`,
+     * and that answer is already machine-readable — a document describing it
+     * would be a second thing to parse, and the thing a CI job wants is the
+     * status. §8.19.7's "`--json` on every read command" does not reach these,
+     * and stretching it to would mean inventing output nobody consumes.
+     *
+     * @var array<string, string>
+     */
+    public const array GATES = [
+        'docup:docs:render' => '`--check` reports a stale generated block as a non-zero exit. The difference itself goes to stderr for a human; CI wants the status.',
+        'docup:branding-reference' => '`--check` reports a branding reference page that has drifted from the token registry (§8.15.3).',
+        'docup:branding-sync' => '`--check` reports a theme whose compiled tokens no longer match the registry (§8.14.2).',
+    ];
+
+    /**
+     * §8.19.7's minimum set: the name the specification uses, and what answers it.
+     *
+     * `command` is the registered name where one exists, `null` where it does
+     * not. `expect` is the name the absent one will carry, which is what lets
+     * `CliInventoryTest` fail the day it lands without
+     * this table being updated — an absent entry that has quietly become
+     * present is the same stale-allowlist failure as a present one that has
+     * been renamed.
+     *
+     * @var array<string, array{command: string|null, expect: string|null, note: string}>
+     */
+    public const array MINIMUM_SET = [
+        'install' => ['command' => 'docup:install', 'expect' => null, 'note' => ''],
+        'doctor' => ['command' => 'docup:doctor', 'expect' => null, 'note' => ''],
+        'audit:verify' => ['command' => 'docup:audit:verify', 'expect' => null, 'note' => ''],
+        'audit:export' => ['command' => 'docup:audit:export', 'expect' => null, 'note' => ''],
+        'backup' => ['command' => null, 'expect' => 'docup:backup', 'note' => 'Phase 36. §15.3’s backup set has an **ordering** that matters, and a `docup:backup` that predated the restore drill would be a promise nothing verifies.'],
+        'restore' => ['command' => null, 'expect' => 'docup:restore', 'note' => 'Phase 36, with the CI restore drill that proves it serves byte-identical content.'],
+        'upgrade' => ['command' => null, 'expect' => 'docup:upgrade', 'note' => 'Phase 36, with §15.4’s expand/contract rule and its pre-flight checks.'],
+        'migrate --pretend' => ['command' => 'migrate', 'expect' => null, 'note' => 'The framework’s own, deliberately not wrapped. §15.4 reads its SQL to apply the expand/contract rule, and a wrapper would be a second place for the rule to be wrong.'],
+        'keys:rotate' => ['command' => null, 'expect' => 'docup:keys:rotate', 'note' => 'Phase 36. 🛑 Not `docup:readers:rotate`, which advances §8.12.11’s grant keypair: §15.2 asks for the `APP_KEY` escrow path and whether data keys are re-wrapped online, which is a different key and a different question.'],
+        'retention:report' => ['command' => null, 'expect' => 'docup:retention:report', 'note' => 'Phase 35, reading §8.22.8’s one retention table.'],
+        'dsar:export' => ['command' => null, 'expect' => 'docup:dsar:export', 'note' => 'Phase 35, verified complete by §8.22.7’s column-coverage test against the data classification.'],
+        'erase' => ['command' => null, 'expect' => 'docup:erase', 'note' => 'Phase 35, and its exit criterion is that `audit:verify` still passes afterwards.'],
+        'reindex' => ['command' => 'docup:search-index', 'expect' => null, 'note' => 'Named for what it indexes. §8.16.9 scopes a rebuild to a version rather than the installation, so a bare `reindex` would promise more than the command does.'],
+        'gc' => ['command' => 'docup:purge', 'expect' => null, 'note' => 'Named for what it does. §15’s two-phase collection with quarantine lands in Phase 36 and will extend this command rather than add a second one.'],
+        'auth:list' => ['command' => 'docup:auth:list', 'expect' => null, 'note' => ''],
+        'auth:probe' => ['command' => 'docup:auth:probe', 'expect' => null, 'note' => ''],
+        'domains:verify' => ['command' => 'docup:domains:verify', 'expect' => null, 'note' => ''],
+        'import:rtd' => ['command' => null, 'expect' => 'docup:import:rtd', 'note' => 'Phase 34, covering §20.4’s projects, versions, redirects, subprojects and translations.'],
+        'export' => ['command' => null, 'expect' => 'docup:export', 'note' => 'Phase 34. `--project` for the portable bundle, `--static` for the browsable tree that works with no DocUp present.'],
+        'import' => ['command' => null, 'expect' => 'docup:import', 'note' => 'Phase 34, with the UUID collision policy (re-key by default, preserve behind a flag).'],
+    ];
+
+    /**
+     * How many of §8.19.7's minimum set are not built yet.
+     *
+     * 🛑 A committed ceiling that may shrink and must never grow. Phases 34
+     * through 36 each take a bite out of this; a phase that added a
+     * twenty-first requirement to the specification without building it would
+     * have to amend §8.19.7 to do so, which is the conversation that should
+     * happen rather than a number quietly going up.
+     */
+    public const int ABSENT_CEILING = 10;
+
+    /**
+     * Every first-party command, with what it offers.
+     *
+     * @return list<array{name: string, description: string, json: bool, kind: string, reason: string}>
+     */
+    public static function commands(): array
+    {
+        $out = [];
+
+        foreach (self::registry() as $name => $command) {
+            $out[] = [
+                'name' => $name,
+                'description' => $command->getDescription(),
+                'json' => $command->getDefinition()->hasOption('json'),
+                'kind' => self::kindOf($name),
+                'reason' => self::WRITERS[$name] ?? self::GATES[$name] ?? '',
+            ];
+        }
+
+        return $out;
+    }
+
+    /**
+     * The commands that owe `--json` and do not offer it.
+     *
+     * This is the method §8.19.7's first clause is tested through: anything it
+     * returns is a read command without machine-readable output.
+     *
+     * @return list<string>
+     */
+    public static function readsWithoutJson(): array
+    {
+        return array_values(array_map(
+            static fn (array $command): string => $command['name'],
+            array_filter(
+                self::commands(),
+                static fn (array $command): bool => $command['kind'] === 'read' && $command['json'] === false,
+            ),
+        ));
+    }
+
+    /** @return list<string> Declared exemptions that name no registered command. */
+    public static function staleExemptions(): array
+    {
+        $registered = array_keys(self::registry());
+
+        return array_values(array_filter(
+            [...array_keys(self::WRITERS), ...array_keys(self::GATES)],
+            static fn (string $name): bool => ! in_array($name, $registered, true),
+        ));
+    }
+
+    /** The inventory table, for `docs/operator/docs/cli.md`. */
+    public static function toMarkdown(): string
+    {
+        $out = "| Command | What it does | `--json` |\n";
+        $out .= "|---|---|---|\n";
+
+        foreach (self::commands() as $command) {
+            $out .= '| `'.$command['name'].'`'
+                .' | '.self::cell($command['description'])
+                .' | '.self::jsonCell($command)
+                ." |\n";
+        }
+
+        return $out;
+    }
+
+    /** §8.19.7's minimum set against what is registered, for the same page. */
+    public static function minimumSetToMarkdown(): string
+    {
+        $out = "| §8.19.7 asks for | Provided by | Note |\n";
+        $out .= "|---|---|---|\n";
+
+        foreach (self::MINIMUM_SET as $asked => $entry) {
+            $provided = $entry['command'] === null
+                ? '— *not built yet*'
+                : '`php artisan '.$entry['command'].'`';
+
+            $out .= '| `'.$asked.'`'
+                .' | '.$provided
+                .' | '.self::cell($entry['note'])
+                ." |\n";
+        }
+
+        return $out;
+    }
+
+    /**
+     * Every registered first-party command, keyed by name and sorted.
+     *
+     * Sorted because the output is committed to a page and compared by
+     * `docup:docs:render --check`: registry order is an implementation detail
+     * of the autoloader, and a reordering would read as a documentation
+     * change.
+     *
+     * @return array<string, SymfonyCommand>
+     */
+    private static function registry(): array
+    {
+        $commands = [];
+
+        foreach (Artisan::all() as $name => $command) {
+            if (! str_starts_with($name, self::PREFIX)) {
+                continue;
+            }
+
+            $commands[$name] = $command;
+        }
+
+        ksort($commands);
+
+        return $commands;
+    }
+
+    /** `write`, `gate` or `read` — read being the default, per this class's docblock. */
+    private static function kindOf(string $name): string
+    {
+        if (array_key_exists($name, self::WRITERS)) {
+            return 'write';
+        }
+
+        if (array_key_exists($name, self::GATES)) {
+            return 'gate';
+        }
+
+        return 'read';
+    }
+
+    /** @param array{name: string, description: string, json: bool, kind: string, reason: string} $command */
+    private static function jsonCell(array $command): string
+    {
+        if ($command['json']) {
+            return 'yes';
+        }
+
+        return $command['kind'] === 'gate' ? 'gate — exit code' : 'no — writes';
+    }
+
+    /** A markdown table cell: pipes escaped, newlines flattened. */
+    private static function cell(string $text): string
+    {
+        return $text === ''
+            ? '—'
+            : str_replace(['|', "\n"], ['\|', ' '], $text);
+    }
+}

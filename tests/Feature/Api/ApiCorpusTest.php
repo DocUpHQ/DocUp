@@ -10,6 +10,7 @@ namespace Tests\Feature\Api;
 use Tests\Arch\ArchitectureTest;
 use Tests\Feature\Access\PolicyCorpusTest;
 use Tests\Feature\Auth\TokenScopeTest;
+use Tests\Feature\Cli\CliInventoryTest;
 use Tests\Feature\Notifications\DigestAndBounceTest;
 use Tests\Feature\Notifications\NotificationDispatchTest;
 use Tests\Feature\Versions\VersionVisibilityTest;
@@ -76,6 +77,8 @@ final class ApiCorpusTest extends TestCase
         'api-029' => [OutgoingWebhookTest::class, 'test_a_chat_shaped_endpoint_is_delivered_by_the_same_signed_path'],
         'api-030' => [DigestAndBounceTest::class, 'test_a_permanent_smtp_refusal_records_a_hard_bounce_and_does_not_escape'],
         'api-031' => [DigestAndBounceTest::class, 'test_an_unsubscribe_between_the_deferral_and_the_send_stops_the_digest'],
+        'api-032' => [CliInventoryTest::class, 'test_every_read_command_offers_json'],
+        'api-033' => [CliInventoryTest::class, 'test_an_absent_entry_has_not_quietly_landed'],
     ];
 
     /**
@@ -123,6 +126,15 @@ final class ApiCorpusTest extends TestCase
          * `TransportException` from a dead mailbox able to fail a build.
          */
         'api-026', 'api-027', 'api-030',
+
+        /*
+         * Round six: five read commands with no machine-readable output, and
+         * §8.19.7 asking for `--json` on every one of them since Phase 02.
+         * Recorded here rather than as a near-miss because an operator
+         * monitoring TLS expiry had to scrape a table the same requirement
+         * says is free to change.
+         */
+        'api-032',
     ];
 
     /**
@@ -274,9 +286,9 @@ final class ApiCorpusTest extends TestCase
         }
 
         $this->assertGreaterThanOrEqual(
-            31,
+            33,
             count($cases),
-            'Phase 33 has twenty-five `api` cases across thirteen rounds; the corpus is append-only (§9.4)',
+            'Phase 33 has thirty-three `api` cases across fifteen rounds; the corpus is append-only (§9.4)',
         );
 
         return $cases;

@@ -1,0 +1,134 @@
+# The command line
+
+Everything DocUp can be told to do from a shell is here. This page is the
+inventory, and the table below is generated from the application's own command
+registry — so a command that exists and is missing from this page fails CI
+rather than going unmentioned.
+
+```bash
+# Inside the application container
+php artisan docup:doctor --json
+```
+
+## The stability promise
+
+🛑 **The CLI is a public interface.** People put these commands in cron, in
+systemd units, in Ansible playbooks and in runbooks that nobody rereads. So:
+
+1. **A command's name does not change** inside a major version. If a command is
+   renamed, the old name keeps working and says what to use instead.
+2. **An option is not removed or given a new meaning** inside a major version.
+   New options are added with defaults that preserve the previous behaviour.
+3. **`--json` output is a contract.** Keys are added, never removed or
+   repurposed, inside a major version. Parse it by key and ignore what you do
+   not recognise.
+4. **Exit codes are part of the interface.** `0` is success. Non-zero is
+   failure. A command that reports a problem it was *asked* to look for — a
+   stale generated block, an unclassified column, a failed mail check — exits
+   non-zero, because that is what makes it usable as a gate.
+5. **Human output is not a contract.** The tables, colours and wording of the
+   default output change whenever they can be made clearer. If you are parsing
+   it, use `--json`.
+
+Anything not on this list is not promised. In particular, the *order* of rows
+in human output, the exact wording of a warning, and the presence of a
+progress bar are all free to change.
+
+## Reading versus writing
+
+Every command that only reports offers `--json`. A command that changes
+something may offer it too, and then describes what it did.
+
+🛑 A handful of commands are **gates** rather than reads: `--check` is their
+whole interface and their answer is the exit code. They do not offer `--json`
+because there is nothing to parse — a stale generated block is a `1`, and a
+machine asking the question wants the status, not a document.
+
+## The inventory
+
+<!-- BEGIN GENERATED: command-inventory -->
+
+| Command | What it does | `--json` |
+|---|---|---|
+| `docup:analytics-retention` | Purge expired analytics rollups and destroy rotated visitor salts (§8.17.3, §8.17.4) | yes |
+| `docup:audit:anchor` | Write daily signed anchors over the audit chains (SPEC 8.22.1) | yes |
+| `docup:audit:export` | Export the audit log as NDJSON (SPEC 8.22.1) | no — writes |
+| `docup:audit:verify` | Verify the audit hash chains and daily anchors (SPEC 8.22.1) | yes |
+| `docup:auth:list` | List every authentication binding, its state and its warnings (§8.12.2) | yes |
+| `docup:auth:probe` | Probe authentication bindings and record the verdict (§8.12.19) | yes |
+| `docup:branding-reference` | Generate §8.14.14’s api_only reference payload and its rendered chrome | gate — exit code |
+| `docup:branding-sync` | Record §8.14.1’s token registry in token_definitions (§10.7) | gate — exit code |
+| `docup:classify` | Check that every database column carries a data classification (SPEC 8.22.7) | yes |
+| `docup:containment` | Plan and record §8.12.22’s private-asset containment self-test | yes |
+| `docup:docs:render` | Render the generated blocks of DocUp's own documentation | gate — exit code |
+| `docup:doctor` | Check this installation for misconfiguration (SPEC 8.1.9) | yes |
+| `docup:dogfood` | Compose DocUp's own manual from its three documentation repositories | no — writes |
+| `docup:domains:verify` | Re-verify custom domains' DNS proof (§8.10.6) | yes |
+| `docup:install` | Prepare this installation for first use (SPEC 8.1.8) | no — writes |
+| `docup:notifications:digest` | Send the SPEC 8.18.4 notification digests that are due | yes |
+| `docup:policy:lint` | Re-validate every reader access rule and alert on reachability changes (SPEC 8.12.22) | yes |
+| `docup:previews:purge` | Discard the artifacts of previews closed more than 7 days ago (§8.20.4) | yes |
+| `docup:purge` | Hard-purge rows past the SPEC 8.22.6 recovery window | yes |
+| `docup:readers:maintain` | Sweep expired reader sessions and handoff codes, and advance the grant key rotation | no — writes |
+| `docup:readers:rotate` | Advance the Ed25519 grant signing key rotation by one state (SPEC 8.12.11) | yes |
+| `docup:reingest-chrome` | Re-apply §8.15.1’s chrome tags to artifacts stamped with an older injector (§8.15.4) | no — writes |
+| `docup:repositories:poll` | Advertise refs for repositories with no working webhook (SPEC 8.5.3) | yes |
+| `docup:runner` | Run build containers from the spool (SPEC 8.5.13). Holds the runtime socket; holds no credentials. | no — writes |
+| `docup:schedules:run` | Fire the SPEC 8.5.3 build schedules that are due | yes |
+| `docup:search-index` | Index the default, stable and latest versions of every project for §8.16 search | no — writes |
+| `docup:search-retention` | Sweep orphaned search document generations and report reclaimable space (§8.16.11) | yes |
+| `docup:tls:account` | Register an ACME account and seal its key (§8.10.14, §8.10.15) | no — writes |
+| `docup:tls:certificate` | Obtain or import a certificate and serve it from the database (§8.10.14) | no — writes |
+| `docup:tls:probe` | Handshake with every serving domain and record expiry, issuer and error (§8.10.17) | yes |
+| `docup:webhooks:deliver` | Dispatch the SPEC 8.19.4 webhook deliveries that are due | yes |
+| `docup:webhooks:prune` | Remove webhook deliveries past the SPEC 20.3 retention window | yes |
+
+<!-- END GENERATED: command-inventory -->
+
+## What the specification asks for, and what is here
+
+§8.19.7 names a minimum set. Most of it exists; the rest belongs to parts of
+DocUp that are not built yet, and is listed here rather than left to be
+discovered:
+
+<!-- BEGIN GENERATED: command-minimum-set -->
+
+| §8.19.7 asks for | Provided by | Note |
+|---|---|---|
+| `install` | `php artisan docup:install` | — |
+| `doctor` | `php artisan docup:doctor` | — |
+| `audit:verify` | `php artisan docup:audit:verify` | — |
+| `audit:export` | `php artisan docup:audit:export` | — |
+| `backup` | — *not built yet* | Phase 36. §15.3’s backup set has an **ordering** that matters, and a `docup:backup` that predated the restore drill would be a promise nothing verifies. |
+| `restore` | — *not built yet* | Phase 36, with the CI restore drill that proves it serves byte-identical content. |
+| `upgrade` | — *not built yet* | Phase 36, with §15.4’s expand/contract rule and its pre-flight checks. |
+| `migrate --pretend` | `php artisan migrate` | The framework’s own, deliberately not wrapped. §15.4 reads its SQL to apply the expand/contract rule, and a wrapper would be a second place for the rule to be wrong. |
+| `keys:rotate` | — *not built yet* | Phase 36. 🛑 Not `docup:readers:rotate`, which advances §8.12.11’s grant keypair: §15.2 asks for the `APP_KEY` escrow path and whether data keys are re-wrapped online, which is a different key and a different question. |
+| `retention:report` | — *not built yet* | Phase 35, reading §8.22.8’s one retention table. |
+| `dsar:export` | — *not built yet* | Phase 35, verified complete by §8.22.7’s column-coverage test against the data classification. |
+| `erase` | — *not built yet* | Phase 35, and its exit criterion is that `audit:verify` still passes afterwards. |
+| `reindex` | `php artisan docup:search-index` | Named for what it indexes. §8.16.9 scopes a rebuild to a version rather than the installation, so a bare `reindex` would promise more than the command does. |
+| `gc` | `php artisan docup:purge` | Named for what it does. §15’s two-phase collection with quarantine lands in Phase 36 and will extend this command rather than add a second one. |
+| `auth:list` | `php artisan docup:auth:list` | — |
+| `auth:probe` | `php artisan docup:auth:probe` | — |
+| `domains:verify` | `php artisan docup:domains:verify` | — |
+| `import:rtd` | — *not built yet* | Phase 34, covering §20.4’s projects, versions, redirects, subprojects and translations. |
+| `export` | — *not built yet* | Phase 34. `--project` for the portable bundle, `--static` for the browsable tree that works with no DocUp present. |
+| `import` | — *not built yet* | Phase 34, with the UUID collision policy (re-key by default, preserve behind a flag). |
+
+<!-- END GENERATED: command-minimum-set -->
+
+A test holds both tables to the registry in both directions, so this page
+cannot quietly disagree with the application.
+
+## Scheduling
+
+Everything that needs to run periodically is already on DocUp's own scheduler.
+You need exactly one thing in cron:
+
+```cron
+* * * * * cd /path/to/docup && php artisan schedule:run >> /dev/null 2>&1
+```
+
+See [Running it](operations.html) for what that scheduler actually runs and
+which parts of DocUp stop working if it does not.
