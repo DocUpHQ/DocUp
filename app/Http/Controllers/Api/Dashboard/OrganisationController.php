@@ -9,6 +9,7 @@ namespace App\Http\Controllers\Api\Dashboard;
 
 use App\Api\Presenter;
 use App\Auth\Capability;
+use App\Auth\InstallationOwners;
 use App\Organisations\Organisations;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -27,10 +28,19 @@ use Illuminate\Http\Request;
  * criterion pass would be lowering a gate to make a phase pass, which rule 4
  * of CLAUDE.md names outright.
  *
- * So the floor is satisfied by the two credentials that may hold it: this
- * endpoint, for the dashboard, and §8.19.7's CLI, for a provisioning script on
- * the host. Everything **inside** a tenant — which is everything a tenant's
- * own automation needs — is reachable with a token.
+ * So the floor is satisfied by this endpoint, and what §8.19.7's CLI
+ * contributes is **the owner rather than the organisation**: `docup:install`
+ * grants `installation_owner` to the account it creates, and that account
+ * creates the organisation here. Everything **inside** a tenant — which is
+ * everything a tenant's own automation needs — is reachable with a token.
+ *
+ * 🛑 Phase 33 found that nothing granted the role at all, so for thirty-two
+ * phases this endpoint was reachable by nobody on a fresh installation while
+ * `docup:doctor` reported it healthy. {@see InstallationOwners} is
+ * the one place that writes and counts the role now, and the doctor fails
+ * without one. A non-interactive CLI organisation-create for a provisioning
+ * script with no terminal is owed to Phase 36 — recorded in §17's correction
+ * to this phase's exit criterion rather than left to be rediscovered.
  *
  * 🛑 No `tenant` middleware and no organisation in the path: there is no tenant
  * yet. {@see Organisations::create()} spans organisations explicitly, because

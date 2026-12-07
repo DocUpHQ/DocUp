@@ -3097,6 +3097,22 @@
       "input": "A later phase ships docup:backup, and the operator manual still says it is not built yet",
       "expect": "the inventory test fails on the day the command lands, naming it",
       "note": "🛑 An inventory can go stale in both directions and only one of them is usually tested. A documented command that has been deleted is the loud failure - somebody puts it in a cron entry and it errors. A command that exists while the page says 'not built yet' is the quiet one: the operator never looks for it, and the gap persists for phases. So every absent entry in §8.19.7's minimum set names the command it will become, and the test asserts that name is NOT registered. The committed ceiling of ten unbuilt commands may shrink and must never grow, and the specification's twenty names are typed out a second time in the test so that shortening the inventory to make the ceiling fit is itself a failure."
+    },
+    {
+      "id": "api-034",
+      "category": "api",
+      "defends": "8.19.1",
+      "input": "A self-hoster installs DocUp, signs in as the administrator docup:install created, and tries to create the first organisation",
+      "expect": "it succeeds, and docup:doctor fails on an installation where it would not",
+      "note": "🛑 §12 gives installation.organisation.create to installation_owner alone and §8.13.6 forbids any bearer token from holding it, so the first organisation can only be created by a signed-in installation owner. Nothing in app/ had ever written that role: docup:install created a users row and stopped. A correctly installed DocUp therefore had an administrator who could not create the first organisation through the dashboard, the API or anything else - and docup:doctor reported the installation healthy. It survived thirty-two phases because every test that needed the role inserted it directly, which is this phase's recurring shape at its plainest: a control exercised only where the test also stages it is a control nothing checks. The fix is one class that both writes and counts the role, a doctor check that fails without an owner, and a test that drives the real command rather than the service."
+    },
+    {
+      "id": "api-035",
+      "category": "api",
+      "defends": "8.19.1",
+      "input": "docup:install is asked to create the first administrator on an installation using the documented password hashing",
+      "expect": "the account is created with the configured driver's hash",
+      "note": "🛑 The same method hashed with bcrypt() while §8.12.16 sets hashing.driver to argon2id, and Eloquent's hashed cast calls Hash::verifyConfiguration() on anything that already looks hashed - so a $2y$ string threw 'Could not verify the hashed value's configuration' and the first-run wizard could not create an administrator at all. The comment beside the call claimed the Argon2id parameters; nothing checked that the code agreed with the comment. A comment is not a test, and a comment that is wrong is worse than no comment because it stops the next reader looking. Hash::make() uses the configured driver, and the test that drives the command end to end is what would have caught either defect."
     }
   ]
 }

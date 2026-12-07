@@ -8,11 +8,15 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Audit\Audit;
+use App\Auth\InstallationOwners;
+use App\Auth\Role;
+use App\Auth\Scope;
 use App\Models\User;
 use App\Support\Origins;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 
 use function Laravel\Prompts\confirm;
@@ -255,18 +259,55 @@ DOCUP_AUDIT_KEY='.$key.'
             return;
         }
 
-        User::query()->create([
-            'name' => $name,
-            'email' => $email,
-            // Hashed with the SPEC 8.12.16 Argon2id parameters from
-            // config/hashing.php, which deliberately override Laravel's weak
-            // m=1024 default.
-            'password' => bcrypt($password),
-            'remember_token' => Str::random(60),
-        ]);
+        /*
+         * 🛑 The account and its role in ONE transaction, and §17's Phase 33
+         * exit criterion is why this is not a detail. Until Phase 33 this
+         * method created a `users` row and nothing else — no role assignment
+         * anywhere. §12 gives `installation.organisation.create` to
+         * `installation_owner` alone, §8.13.6 forbids any bearer token from
+         * holding it, and nothing else in `app/` has ever written an
+         * `installation_owner` row. So a correctly installed DocUp had an
+         * administrator who could not create the first organisation, through
+         * the dashboard or the API, and the product could not be bootstrapped
+         * at all.
+         *
+         * It was invisible because every test that needed the role inserted it
+         * directly, which is the shape this phase has now found sixteen times:
+         * a control that is correct everywhere it is exercised and is exercised
+         * only where it is also staged.
+         *
+         * One transaction, because a crash between the two leaves exactly the
+         * state that was broken — an account with no role — and the `exists()`
+         * guard above would then refuse to try again.
+         */
+        DB::transaction(function () use ($name, $email, $password): void {
+            $user = User::query()->create([
+                'name' => $name,
+                'email' => $email,
+                /*
+                 * 🛑 `Hash::make()`, which uses the configured driver, and NOT
+                 * `bcrypt()`. §8.12.16 sets `hashing.driver` to `argon2id`
+                 * with parameters that deliberately override Laravel's weak
+                 * m=1024 default, and Eloquent's `hashed` cast calls
+                 * `Hash::verifyConfiguration()` on anything that already looks
+                 * hashed. A `$2y$` string from `bcrypt()` therefore throws
+                 * `Could not verify the hashed value's configuration` — so this
+                 * method could not create an administrator at all on a default
+                 * installation, which is the first thing a self-hoster does.
+                 *
+                 * The comment that stood here claimed the Argon2id parameters
+                 * while the code called bcrypt. The comment was protecting the
+                 * right thing; nothing checked that the code agreed with it.
+                 */
+                'password' => Hash::make($password),
+                'remember_token' => Str::random(60),
+            ]);
 
-        $this->line('  <fg=green>ok</>    administrator created');
-        $this->line('        <fg=gray>Sign-in arrives in Phase 02; the account exists and waits for it.</>');
+            app(InstallationOwners::class)->grant($user, 'docup:install');
+        });
+
+        $this->line("  <fg=green>ok</>    administrator created, as this installation's owner");
+        $this->line('        <fg=gray>Installation owner: the one role that may create the first organisation.</>');
     }
 
     private function reportNextSteps(): void

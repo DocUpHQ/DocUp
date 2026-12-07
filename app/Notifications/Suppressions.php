@@ -123,8 +123,8 @@ final class Suppressions
      */
     public function resume(string $address, ?NotificationEvent $event = null, ?string $actorId = null): int
     {
-        $removed = (int) $this->context->acrossAllOrganisations(
-            fn (): int => (int) NotificationSuppression::query()
+        $removed = $this->context->acrossAllOrganisations(function () use ($address, $event): int {
+            $deleted = NotificationSuppression::query()
                 ->where('address', $address)
                 ->where('reason', SuppressionReason::Unsubscribed->value)
                 ->when(
@@ -132,8 +132,18 @@ final class Suppressions
                     fn ($query) => $query->whereNull('event'),
                     fn ($query) => $query->where('event', $event?->value),
                 )
-                ->delete(),
-        );
+                ->delete();
+
+            /*
+             * 🛑 `Builder::delete()` is typed `mixed`, and §9.4 runs this
+             * namespace at level 9, which refuses the cast. Not a formality:
+             * the audit row below records `removed` as a count, and a
+             * `->delete()` answering anything else would have it claim a
+             * number nothing measured. The caller decides whether to tell the
+             * user that something happened from exactly this value.
+             */
+            return is_int($deleted) ? $deleted : 0;
+        });
 
         if ($removed > 0) {
             Audit::record(

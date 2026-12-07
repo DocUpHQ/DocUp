@@ -11,6 +11,7 @@ use Tests\Arch\ArchitectureTest;
 use Tests\Feature\Access\PolicyCorpusTest;
 use Tests\Feature\Auth\TokenScopeTest;
 use Tests\Feature\Cli\CliInventoryTest;
+use Tests\Feature\Install\InstallationOwnerTest;
 use Tests\Feature\Notifications\DigestAndBounceTest;
 use Tests\Feature\Notifications\NotificationDispatchTest;
 use Tests\Feature\Versions\VersionVisibilityTest;
@@ -79,6 +80,8 @@ final class ApiCorpusTest extends TestCase
         'api-031' => [DigestAndBounceTest::class, 'test_an_unsubscribe_between_the_deferral_and_the_send_stops_the_digest'],
         'api-032' => [CliInventoryTest::class, 'test_every_read_command_offers_json'],
         'api-033' => [CliInventoryTest::class, 'test_an_absent_entry_has_not_quietly_landed'],
+        'api-034' => [InstallationOwnerTest::class, 'test_the_installer_grants_the_role_to_the_account_it_creates'],
+        'api-035' => [InstallationOwnerTest::class, 'test_the_installer_grants_the_role_to_the_account_it_creates'],
     ];
 
     /**
@@ -135,6 +138,17 @@ final class ApiCorpusTest extends TestCase
          * says is free to change.
          */
         'api-032',
+
+        /*
+         * Round seven, and the oldest pair this phase has found: §8.1.8's
+         * first-run wizard created a `users` row with no role, so nobody could
+         * create the first organisation on a fresh installation — and hashed
+         * it with `bcrypt()` under §8.12.16's `argon2id` driver, so the step
+         * threw rather than skipping. Shipped in Phase 01, invisible for
+         * thirty-two phases because every test that needed the role inserted
+         * it directly.
+         */
+        'api-034', 'api-035',
     ];
 
     /**
@@ -286,9 +300,9 @@ final class ApiCorpusTest extends TestCase
         }
 
         $this->assertGreaterThanOrEqual(
-            33,
+            35,
             count($cases),
-            'Phase 33 has thirty-three `api` cases across fifteen rounds; the corpus is append-only (§9.4)',
+            'Phase 33 has thirty-five `api` cases across sixteen rounds; the corpus is append-only (§9.4)',
         );
 
         return $cases;
