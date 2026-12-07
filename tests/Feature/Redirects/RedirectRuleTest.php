@@ -599,6 +599,97 @@ final class RedirectRuleTest extends TestCase
         }
     }
 
+    // ------------------------------------- §8.11.2's derived-target kinds
+
+    /**
+     * 🛑 **A shipped defect: neither URL-style kind could be created.**
+     *
+     * §8.11.2's `clean_url` and `html_extension` take a **scope**, not a
+     * destination — {@see Redirects::normaliseTarget()} says so in its own
+     * comment, and returns early rather than validating `/` as a target. The
+     * cycle detector three statements earlier did not share that knowledge,
+     * read the scope as a literal edge, and refused `/ → /` as a self-loop.
+     * So two of the six redirect types had been impossible to create at any
+     * scope since Phase 20, including through the API, and the root scope is
+     * the commonest one there is.
+     *
+     * Found by §8.21.1's importer, because `html_to_clean_url` is what a Read
+     * the Docs project has after a theme switch to directory URLs. Fixed by
+     * reading {@see RedirectKind::derivesTarget()} at the cycle check as well
+     * as at target normalisation — one declaration, two enforcers.
+     */
+    public function test_a_clean_url_rule_is_creatable_at_the_root_scope(): void
+    {
+        $rule = $this->redirects->create($this->project, RedirectKind::CleanUrl, '/', '/');
+
+        $this->assertSame(RedirectKind::CleanUrl, $rule->kind);
+        $this->assertSame('/', $rule->from_pattern);
+        $this->assertSame('/', $rule->to_target);
+    }
+
+    public function test_an_html_extension_rule_is_creatable_at_the_root_scope(): void
+    {
+        $rule = $this->redirects->create($this->project, RedirectKind::HtmlExtension, '/', '/');
+
+        $this->assertSame(RedirectKind::HtmlExtension, $rule->kind);
+        $this->assertSame('/', $rule->to_target);
+    }
+
+    public function test_two_derived_target_rules_of_the_same_kind_coexist(): void
+    {
+        $this->redirects->create($this->project, RedirectKind::CleanUrl, '/guides/', '/guides/');
+        $second = $this->redirects->create($this->project, RedirectKind::CleanUrl, '/reference/', '/reference/');
+
+        $this->assertSame('/reference/', $second->to_target);
+    }
+
+    /**
+     * 🛑 One scope cannot be both. The pair is a contradiction rather than
+     * a loop — §8.11.3's fire-once rule means the request terminates — but
+     * half the project's URLs would land wherever the lower position said,
+     * while the operator reads their configuration as if both applied. The
+     * cycle detector structurally cannot see it, because neither rule has a
+     * literal edge to put in the graph.
+     */
+    public function test_the_opposite_derivation_on_an_overlapping_scope_is_refused(): void
+    {
+        $this->redirects->create($this->project, RedirectKind::CleanUrl, '/', '/');
+
+        try {
+            $this->redirects->create($this->project, RedirectKind::HtmlExtension, '/', '/');
+            $this->fail('one scope cannot be both clean_url and html_extension');
+        } catch (RedirectRefused $refused) {
+            $this->assertSame(RedirectRejection::CycleDetected->value, $refused->identifier());
+        }
+    }
+
+    public function test_the_opposite_derivation_on_a_disjoint_scope_is_allowed(): void
+    {
+        $this->redirects->create($this->project, RedirectKind::CleanUrl, '/guides/', '/guides/');
+
+        $other = $this->redirects->create($this->project, RedirectKind::HtmlExtension, '/api/', '/api/');
+
+        $this->assertSame('/api/', $other->to_target);
+    }
+
+    /**
+     * 🛑 The relaxation above must not relax the thing §17 names: "an
+     * A→B→A cycle is rejected at save time". A derived-target rule in the
+     * set must not hide a literal cycle formed by rules that have one.
+     */
+    public function test_a_literal_cycle_is_still_refused_beside_a_derived_target_rule(): void
+    {
+        $this->redirects->create($this->project, RedirectKind::CleanUrl, '/', '/');
+        $this->redirects->create($this->project, RedirectKind::Exact, '/a.html', '/b.html');
+
+        try {
+            $this->redirects->create($this->project, RedirectKind::Exact, '/b.html', '/a.html');
+            $this->fail('A→B→A must still be refused at save time');
+        } catch (RedirectRefused $refused) {
+            $this->assertSame(RedirectRejection::CycleDetected->value, $refused->identifier());
+        }
+    }
+
     /** A hostname with a proven claim, which is what §8.11.2 gates on. */
     private function provenHost(string $host, ?string $organisationId = null): Domain
     {

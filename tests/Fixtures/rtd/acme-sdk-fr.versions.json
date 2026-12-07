@@ -1,0 +1,31 @@
+{
+  "count": 2,
+  "next": null,
+  "previous": null,
+  "results": [
+    {
+      "id": 90031,
+      "slug": "stable",
+      "verbose_name": "stable",
+      "identifier": "4f2c1a9d7e3b5c80a1d2e3f405162738495a6b7c",
+      "ref": "2.4.1",
+      "built": true,
+      "active": true,
+      "hidden": false,
+      "type": "tag",
+      "privacy_level": "public"
+    },
+    {
+      "id": 90032,
+      "slug": "latest",
+      "verbose_name": "latest",
+      "identifier": "main",
+      "ref": null,
+      "built": true,
+      "active": true,
+      "hidden": false,
+      "type": "branch",
+      "privacy_level": "public"
+    }
+  ]
+}

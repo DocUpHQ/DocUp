@@ -1,0 +1,16 @@
+{
+  "id": 4182,
+  "name": "Acme CLI",
+  "slug": "acme-cli",
+  "language": { "code": "en", "name": "English" },
+  "repository": { "url": "https://github.com/acme/acme-cli", "type": "git" },
+  "default_version": "latest",
+  "default_branch": "main",
+  "subproject_of": "acme-sdk",
+  "translation_of": null,
+  "urls": { "documentation": "https://docs.acme.example/projects/cli/en/latest/" },
+  "tags": ["cli"],
+  "users": [{ "username": "acme-docs" }],
+  "privacy_level": "public",
+  "versioning_scheme": "multiple_versions_without_translations"
+}

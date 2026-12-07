@@ -1,0 +1,91 @@
+{
+  "count": 6,
+  "next": null,
+  "previous": null,
+  "results": [
+    {
+      "pk": 7301,
+      "created": "2024-02-11T09:00:00.000000Z",
+      "modified": "2024-02-11T09:00:00.000000Z",
+      "project": "acme-sdk",
+      "type": "page",
+      "from_url": "/install.html",
+      "to_url": "/getting-started/install.html",
+      "http_status": 301,
+      "position": 0,
+      "force": false,
+      "enabled": true,
+      "description": "the install page moved under getting-started"
+    },
+    {
+      "pk": 7302,
+      "created": "2024-02-11T09:05:00.000000Z",
+      "modified": "2024-02-11T09:05:00.000000Z",
+      "project": "acme-sdk",
+      "type": "page",
+      "from_url": "/guides/*",
+      "to_url": "/how-to/:splat",
+      "http_status": 301,
+      "position": 1,
+      "force": false,
+      "enabled": true,
+      "description": "the whole guides directory became how-to"
+    },
+    {
+      "pk": 7303,
+      "created": "2024-05-02T14:22:00.000000Z",
+      "modified": "2024-05-02T14:22:00.000000Z",
+      "project": "acme-sdk",
+      "type": "exact",
+      "from_url": "/en/1.0/legacy.html",
+      "to_url": "/en/stable/history.html",
+      "http_status": 302,
+      "position": 2,
+      "force": false,
+      "enabled": true,
+      "description": ""
+    },
+    {
+      "pk": 7304,
+      "created": "2025-01-19T11:40:00.000000Z",
+      "modified": "2025-01-19T11:40:00.000000Z",
+      "project": "acme-sdk",
+      "type": "html_to_clean_url",
+      "from_url": "",
+      "to_url": "",
+      "http_status": 301,
+      "position": 3,
+      "force": false,
+      "enabled": true,
+      "description": "we switched the theme to directory URLs"
+    },
+    {
+      "pk": 7305,
+      "created": "2025-06-30T16:02:00.000000Z",
+      "modified": "2025-06-30T16:02:00.000000Z",
+      "project": "acme-sdk",
+      "type": "page",
+      "from_url": "/faq.html",
+      "to_url": "/support/faq.html",
+      "http_status": 301,
+      "position": 4,
+      "force": true,
+      "enabled": true,
+      "description": "forced, because an old faq.html is still published"
+    },
+    {
+      "pk": 7306,
+      "created": "2026-03-08T07:15:00.000000Z",
+      "modified": "2026-03-08T07:15:00.000000Z",
+      "project": "acme-sdk",
+      "type": "sphinx_html",
+      "from_url": "",
+      "to_url": "",
+      "http_status": 302,
+      "position": 5,
+      "force": false,
+      "enabled": true,
+      "description": "a type Read the Docs does not document"
+    }
+  ]
+}

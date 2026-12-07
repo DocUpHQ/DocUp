@@ -1,0 +1,31 @@
+{
+  "id": 4181,
+  "name": "Acme SDK",
+  "slug": "acme-sdk",
+  "created": "2021-03-04T10:12:44.102919Z",
+  "modified": "2026-11-28T08:41:02.556311Z",
+  "language": { "code": "en", "name": "English" },
+  "programming_language": { "code": "py", "name": "Python" },
+  "repository": { "url": "https://github.com/acme/acme-sdk", "type": "git" },
+  "default_version": "stable",
+  "default_branch": "main",
+  "subproject_of": null,
+  "translation_of": null,
+  "urls": {
+    "documentation": "https://docs.acme.example/en/stable/",
+    "home": "https://app.readthedocs.org/projects/acme-sdk/",
+    "builds": "https://app.readthedocs.org/projects/acme-sdk/builds/",
+    "versions": "https://app.readthedocs.org/projects/acme-sdk/versions/"
+  },
+  "tags": ["sdk", "python"],
+  "users": [{ "username": "acme-docs" }, { "username": "rbrennan" }],
+  "privacy_level": "public",
+  "versioning_scheme": "multiple_versions_with_translations",
+  "_links": {
+    "_self": "https://app.readthedocs.org/api/v3/projects/acme-sdk/",
+    "versions": "https://app.readthedocs.org/api/v3/projects/acme-sdk/versions/",
+    "redirects": "https://app.readthedocs.org/api/v3/projects/acme-sdk/redirects/",
+    "subprojects": "https://app.readthedocs.org/api/v3/projects/acme-sdk/subprojects/",
+    "translations": "https://app.readthedocs.org/api/v3/projects/acme-sdk/translations/"
+  }
+}

@@ -3709,6 +3709,20 @@ final class ArchitectureTest extends TestCase
                 continue;
             }
 
+            /*
+             * 🛑 The one file where two vocabularies legitimately meet.
+             * {@see \App\Portability\RtdProject::scheme()} maps Read the
+             * Docs' three names — `multiple_versions_with_translations` and
+             * its siblings, which this sweep's regex matches because they
+             * contain "multi" and "version" — onto §8.6.9's three. Excluding
+             * the single mapping file keeps the sweep over the rest of
+             * `App\Portability`, where a stray DocUp literal would still be
+             * an error.
+             */
+            if ($relative === 'app/Portability/RtdProject.php') {
+                continue;
+            }
+
             if (preg_match_all("/'((?:lang|multi|single)[_a-z-]*version[_a-z-]*)'/", $this->code($file), $matches) === 0) {
                 continue;
             }

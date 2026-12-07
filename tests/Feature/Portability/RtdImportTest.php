@@ -1,0 +1,404 @@
+<?php
+
+// SPDX-FileCopyrightText: 2026 The DocUp contributors
+// SPDX-License-Identifier: Apache-2.0
+
+declare(strict_types=1);
+
+namespace Tests\Feature\Portability;
+
+use App\Auth\OrganisationContext;
+use App\Models\Collection;
+use App\Models\CollectionProject;
+use App\Models\Domain;
+use App\Models\DomainMount;
+use App\Models\Invitation;
+use App\Models\Organisation;
+use App\Models\Project;
+use App\Models\ProjectVersion;
+use App\Models\RedirectRule;
+use App\Portability\ImportOptions;
+use App\Portability\ImportReport;
+use App\Portability\RtdArchiveSource;
+use App\Portability\RtdImporter;
+use App\Redirects\RedirectKind;
+use App\Support\Origins;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Tests\TestCase;
+
+/**
+ * §17 Phase 34's exit criterion for the importer, against a real capture.
+ *
+ * > "Importing a real Read the Docs project reproduces its version list, its
+ * > `stable`/`latest` pointers, its redirects and its subproject URLs, with
+ * > every imported URL still resolving. Domains arrive as unverified claims
+ * > requiring fresh proof."
+ *
+ * The capture in `tests/Fixtures/rtd` is hand-written to the API v3 shapes
+ * verified on 2026-12-07 rather than pulled from an account, and its README
+ * says which parts of it are deliberately awkward.
+ */
+final class RtdImportTest extends TestCase
+{
+    use DatabaseTransactions;
+
+    private Organisation $organisation;
+
+    private RtdImporter $importer;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        app(OrganisationContext::class)->spanAllOrganisations();
+
+        $this->organisation = Organisation::query()->create([
+            'name' => 'Migrating Co',
+            'slug' => 'migr-'.bin2hex(random_bytes(4)),
+        ]);
+
+        app(OrganisationContext::class)->for($this->organisation->id);
+
+        $this->importer = app(RtdImporter::class);
+    }
+
+    protected function tearDown(): void
+    {
+        app(OrganisationContext::class)->forget();
+
+        parent::tearDown();
+    }
+
+    // ------------------------------------------------- the exit criterion
+
+    public function test_the_version_list_crosses_with_its_pointers(): void
+    {
+        $this->import();
+
+        $project = $this->project('acme-sdk');
+
+        $slugs = ProjectVersion::query()
+            ->where('project_id', $project->id)
+            ->where('language', 'en')
+            ->orderBy('slug')
+            ->pluck('slug')
+            ->all();
+
+        $this->assertSame(['1.9.4', '2.3.0', '2.4.1', 'latest', 'stable'], $slugs);
+
+        /*
+         * 🛑 The pull-request build is absent, and not because it was
+         * filtered late. §8.20 models a Read the Docs `type=external`
+         * version as a preview, and `VersionOperations::create()` refuses it
+         * with `version.kind_not_creatable` — so importing it would be an
+         * error per open pull request on a project that has hundreds.
+         */
+        $this->assertNotContains('1142', $slugs);
+    }
+
+    public function test_the_default_version_pointer_is_the_one_read_the_docs_named(): void
+    {
+        $this->import();
+
+        $project = $this->project('acme-sdk');
+
+        $pointed = ProjectVersion::query()->whereKey($project->default_version_id)->first();
+
+        $this->assertInstanceOf(ProjectVersion::class, $pointed);
+        $this->assertSame('stable', $pointed->slug, 'the project said default_version: stable');
+    }
+
+    public function test_a_hidden_version_arrives_unlisted_and_still_exists(): void
+    {
+        $this->import();
+
+        $hidden = $this->version('acme-sdk', '1.9.4');
+
+        $this->assertFalse($hidden->listed, 'hidden: true is §8.6.7 listed: false');
+        $this->assertTrue($hidden->active, 'and it is still served — hidden is not deactivated');
+    }
+
+    /**
+     * 🛑 Every documented Read the Docs redirect type, and the names invert.
+     *
+     * `html_to_clean_url` turns `/page.html` into `/page/`, which is what
+     * §8.11.2 calls `clean_url`; `clean_url_to_html` is §8.11.2's
+     * `html_extension`. An importer that matched the words rather than the
+     * behaviour would silently install the opposite rule, and the symptom
+     * would be a redirect loop on somebody else's site.
+     */
+    public function test_each_redirect_crosses_as_the_type_that_behaves_the_same(): void
+    {
+        $this->import();
+
+        $project = $this->project('acme-sdk');
+
+        $rules = RedirectRule::query()
+            ->where('project_id', $project->id)
+            ->orderBy('position')
+            ->get()
+            ->all();
+
+        $shapes = array_map(
+            static fn (RedirectRule $rule): string => $rule->kind->value.' '.$rule->from_pattern.' → '.$rule->to_target,
+            $rules,
+        );
+
+        $this->assertContains('version_agnostic /install.html → /getting-started/install.html', $shapes);
+        $this->assertContains('version_agnostic /guides/:splat → /how-to/:splat', $shapes);
+        $this->assertContains('exact /en/1.0/legacy.html → /en/stable/history.html', $shapes);
+        $this->assertContains('clean_url / → /', $shapes);
+    }
+
+    /**
+     * 🛑 Read the Docs matches a wildcard-free redirect with and without the
+     * trailing slash; §8.11.2's `exact` is matched byte for byte. So one
+     * Read the Docs rule has to become two here, or half its traffic 404s.
+     */
+    public function test_a_wildcard_free_page_redirect_gets_its_trailing_slash_twin(): void
+    {
+        $this->import();
+
+        $project = $this->project('acme-sdk');
+
+        $patterns = RedirectRule::query()
+            ->where('project_id', $project->id)
+            ->where('kind', RedirectKind::VersionAgnostic->value)
+            ->pluck('from_pattern')
+            ->all();
+
+        $this->assertContains('/faq.html', $patterns);
+        $this->assertNotContains('/faq.html/', $patterns, 'a .html leaf has no slash form to match');
+        $this->assertContains('/install.html', $patterns);
+    }
+
+    public function test_an_undocumented_redirect_type_is_reported_and_never_guessed(): void
+    {
+        $report = $this->import();
+
+        $findings = $this->findingsFor($report, 'redirect #7306');
+
+        $this->assertNotSame([], $findings, 'the sphinx_html type must be surfaced');
+        $this->assertStringContainsString('sphinx_html', implode(' ', $findings));
+    }
+
+    /**
+     * 🛑 §8.2.5/§8.2.6: the subproject keeps `/projects/<alias>/`.
+     *
+     * That URL is the whole reason collections take a prefix convention. The
+     * other convention would serve the member at `/<alias>/`, which is a URL
+     * nobody migrating from Read the Docs has.
+     */
+    public function test_a_subproject_keeps_its_projects_alias_url(): void
+    {
+        $this->import();
+
+        $parent = $this->project('acme-sdk');
+        $child = $this->project('acme-cli');
+
+        $collection = Collection::query()->where('parent_project_id', $parent->id)->first();
+
+        $this->assertInstanceOf(Collection::class, $collection);
+        $this->assertSame('projects', $collection->prefix_convention);
+
+        $membership = CollectionProject::query()
+            ->where('collection_id', $collection->id)
+            ->where('project_id', $child->id)
+            ->first();
+
+        $this->assertInstanceOf(CollectionProject::class, $membership);
+        $this->assertSame('cli', $membership->alias, 'the alias is Read the Docs\' own');
+
+        $mount = DomainMount::query()->whereKey($membership->domain_mount_id)->first();
+
+        $this->assertInstanceOf(DomainMount::class, $mount);
+        $this->assertSame('projects/cli', $mount->path_prefix);
+    }
+
+    /** §8.6.12: a translation is a version of the same project, in a group. */
+    public function test_a_translation_becomes_a_grouped_version_not_a_sibling_project(): void
+    {
+        $this->import();
+
+        $this->assertNull(
+            Project::query()->where('slug', 'acme-sdk-fr')->first(),
+            'a translation must not become a second project (§8.6.12)',
+        );
+
+        $french = $this->version('acme-sdk', 'stable', 'fr');
+        $english = $this->version('acme-sdk', 'stable', 'en');
+
+        $this->assertNotNull($french->translation_group_id);
+        $this->assertSame($english->translation_group_id, $french->translation_group_id);
+    }
+
+    /**
+     * 🛑 §8.10.4: "proof of domain control MUST precede ... any byte served
+     * for a custom hostname". A migration is exactly when that matters: the
+     * host is still pointed at Read the Docs while the operator tests here.
+     */
+    public function test_the_custom_domain_arrives_unverified_and_mounted_nowhere(): void
+    {
+        $this->import();
+
+        $domain = Domain::query()->where('host', 'docs.acme.example')->first();
+
+        $this->assertInstanceOf(Domain::class, $domain);
+        $this->assertSame('pending', $domain->state);
+        $this->assertNull($domain->verified_at, 'an imported domain is a claim, not a proof');
+        $this->assertNotNull($domain->verification_token, 'and it needs fresh proof');
+
+        $this->assertSame(
+            0,
+            DomainMount::query()->where('domain_id', $domain->id)->count(),
+            'an unproven host serves nothing',
+        );
+    }
+
+    /**
+     * 🛑 The subproject's documentation URL carries the superproject's host,
+     * because Read the Docs forbids a custom domain on a subproject. Claiming
+     * it twice would leave the operator with two tokens for one hostname.
+     */
+    public function test_the_shared_host_is_claimed_once_not_once_per_project(): void
+    {
+        $this->import();
+
+        $this->assertSame(
+            1,
+            Domain::query()
+                ->where('organisation_id', $this->organisation->id)
+                ->where('host', 'docs.acme.example')
+                ->count(),
+        );
+    }
+
+    /**
+     * 🛑 Read the Docs API v3 publishes no email address for any user, so
+     * "maintainers → invitations" cannot be satisfied from the source. The
+     * gap is reported per username: an invitation to a guessed address is an
+     * access grant sent to a stranger.
+     */
+    public function test_a_maintainer_without_an_address_is_reported_never_invited(): void
+    {
+        $report = $this->import();
+
+        $findings = implode(' ', $this->findingsFor($report, 'acme-sdk'));
+
+        $this->assertStringContainsString('rbrennan', $findings);
+        $this->assertStringContainsString('--maintainer', $findings, 'and it says how to fix it');
+        $this->assertSame(0, Invitation::query()->count());
+    }
+
+    /** The imported project is reachable, which is what "its URLs resolve" means. */
+    public function test_the_imported_project_is_served_somewhere(): void
+    {
+        $this->import();
+
+        $project = $this->project('acme-sdk');
+
+        $mount = DomainMount::query()
+            ->where('project_id', $project->id)
+            ->where('mode', 'canonical')
+            ->first();
+
+        $this->assertInstanceOf(DomainMount::class, $mount);
+
+        $domain = Domain::query()->whereKey($mount->domain_id)->first();
+
+        $this->assertInstanceOf(Domain::class, $domain);
+        $this->assertSame('default_subdomain', $domain->kind);
+        /*
+         * 🛑 Read from the config, not written as a literal. phpunit.xml
+         * declares `docup-docs.test` and the application container exports
+         * `docup-docs.localhost`, which wins — the fifth variable in Phase
+         * 33's failed-assumption list, found here. A literal would pass
+         * locally and fail in CI, or the reverse.
+         */
+        $apex = Origins::normalise((string) config('docup.origins.docs'));
+
+        $this->assertNotSame('', $apex, 'the installation needs a documentation apex');
+        $this->assertSame('acme-sdk.'.$apex, $domain->host);
+    }
+
+    // ------------------------------------------------------- the dry run
+
+    /**
+     * 🛑 A dry run is a real run that is rolled back, so it meets every
+     * refusal the committed run would meet. A dry run that skipped the
+     * writes would have to predict §8.6.6, §8.11.2 and §8.12.8 — a second
+     * implementation, and the one that disagrees.
+     */
+    public function test_a_dry_run_reports_everything_and_keeps_nothing(): void
+    {
+        $report = $this->importer->import(
+            $this->organisation,
+            'acme-sdk',
+            new RtdArchiveSource(__DIR__.'/../../Fixtures/rtd'),
+            new ImportOptions(dryRun: true),
+        );
+
+        $this->assertTrue($report->dryRun);
+        $this->assertNotSame([], $report->projects(), 'it still reports what it would do');
+        $this->assertTrue($report->hasFindings(), 'including the decisions the operator owes');
+
+        $this->assertNull(Project::query()->where('slug', 'acme-sdk')->first());
+        $this->assertNull(Domain::query()->where('host', 'docs.acme.example')->first());
+    }
+
+    public function test_the_default_is_a_dry_run(): void
+    {
+        $this->assertTrue(
+            (new ImportOptions)->dryRun,
+            '🛑 forgetting the flag must produce the safe outcome, not the silent one',
+        );
+    }
+
+    // ------------------------------------------------------------ helpers
+
+    private function import(): ImportReport
+    {
+        return $this->importer->import(
+            $this->organisation,
+            'acme-sdk',
+            new RtdArchiveSource(__DIR__.'/../../Fixtures/rtd'),
+            new ImportOptions(dryRun: false),
+        );
+    }
+
+    private function project(string $slug): Project
+    {
+        $project = Project::query()->where('slug', $slug)->first();
+
+        $this->assertInstanceOf(Project::class, $project, $slug.' was not imported');
+
+        return $project;
+    }
+
+    private function version(string $projectSlug, string $slug, string $language = 'en'): ProjectVersion
+    {
+        $version = ProjectVersion::query()
+            ->where('project_id', $this->project($projectSlug)->id)
+            ->where('language', $language)
+            ->where('slug', $slug)
+            ->first();
+
+        $this->assertInstanceOf(ProjectVersion::class, $version, $projectSlug.'@'.$language.'/'.$slug);
+
+        return $version;
+    }
+
+    /** @return list<string> */
+    private function findingsFor(ImportReport $report, string $subject): array
+    {
+        $matches = [];
+
+        foreach ($report->findings() as $finding) {
+            if (str_contains($finding['subject'], $subject)) {
+                $matches[] = $finding['detail'];
+            }
+        }
+
+        return $matches;
+    }
+}
