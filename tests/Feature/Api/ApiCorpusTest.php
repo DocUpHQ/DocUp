@@ -54,6 +54,8 @@ final class ApiCorpusTest extends TestCase
         'api-010' => [OutgoingWebhookTest::class, 'test_a_queued_delivery_survives_the_payload_encoder'],
         'api-011' => [OutgoingWebhookTest::class, 'test_a_rotation_keeps_the_previous_secret_verifying_until_the_overlap_closes'],
         'api-012' => [OutgoingWebhookTest::class, 'test_a_mail_only_event_cannot_be_subscribed_to'],
+        'api-013' => [ResourceBreadthTest::class, 'test_a_team_that_owns_a_component_cannot_be_deleted'],
+        'api-014' => [ResourceBreadthTest::class, 'test_a_user_with_no_role_in_the_organisation_cannot_be_added'],
     ];
 
     /**
@@ -166,6 +168,16 @@ final class ApiCorpusTest extends TestCase
      * §8.13.6 is permitted alongside §8.18 and §8.19 because the token family
      * is defined there and §8.19.2 only points at it: a case about token scope
      * that cited §8.19.2 would send a reader to the wrong paragraph.
+     *
+     * 🛑 Sections from earlier phases are permitted where §8.19.1's floor
+     * built the **first write path** for the resource they govern, and the
+     * list names them one at a time rather than widening to a prefix. A rule
+     * nothing could violate because nothing could write the row is a rule
+     * whose first real test is the endpoint that can — so a case about
+     * §8.7.8's owning team belongs in the `api` category, where a later phase
+     * touching the API will find it, while the note carries the section a
+     * later phase touching §8.7 would grep for. A stray case defending a
+     * section no Phase 33 endpoint reaches still fails this test.
      */
     public function test_every_case_defends_a_phase_33_section(): void
     {
@@ -175,6 +187,8 @@ final class ApiCorpusTest extends TestCase
             '8.19.1', '8.19.2', '8.19.4', '8.19.7',
             /* §8.20.2's 422, owed to this phase by Phase 32's amendment. */
             '8.20.2',
+            /* §8.19.1's floor is the first write path for both of these. */
+            '8.2.3', '8.7.8',
         ];
 
         $stray = [];
@@ -229,9 +243,9 @@ final class ApiCorpusTest extends TestCase
         }
 
         $this->assertGreaterThanOrEqual(
-            12,
+            14,
             count($cases),
-            'Phase 33 has twelve `api` cases across four rounds; the corpus is append-only (§9.4)',
+            'Phase 33 has fourteen `api` cases across five rounds; the corpus is append-only (§9.4)',
         );
 
         return $cases;

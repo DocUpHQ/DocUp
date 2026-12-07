@@ -38,6 +38,15 @@ use Illuminate\Support\Facades\DB;
 final readonly class Collections
 {
     /**
+     * The values `collections.prefix_convention` can hold (\u00a78.2.6).
+     *
+     * Read from here rather than written at each call site, because the API,
+     * the dashboard and \u00a78.21.1's importer all set it, and the enum column is
+     * the one that would reject a fourth opinion.
+     */
+    public const CONVENTIONS = ['projects', 'alias'];
+
+    /**
      * Create a collection.
      *
      * @param  string|null  $actorId  raw 16 bytes, or null when the system did it
@@ -225,6 +234,10 @@ final readonly class Collections
      */
     public function changeConvention(Collection $collection, string $convention, ?string $actorId = null): void
     {
+        if (! in_array($convention, self::CONVENTIONS, true)) {
+            throw CollectionRefused::of(CollectionRejection::ConventionUnknown, $convention);
+        }
+
         if ($collection->prefix_convention === $convention) {
             return;
         }
@@ -238,27 +251,21 @@ final readonly class Collections
             CollectionAlias::assertUsable($member->alias, $convention);
         }
 
-        $parentMount = $this->parentMountOf($collection);
+        /*
+         * 🛑 Only when there is something to re-hang. A collection with no
+         * members has no URL to move, so demanding a mounted parent to change
+         * its convention would make `prefix_convention` settable at creation
+         * (§8.2.6 allows either value there) and unchangeable afterwards until
+         * a portal project exists — which is the wrong way round: the whole
+         * point of deciding early is that nothing is serving yet.
+         */
+        $parentMount = $members === [] ? null : $this->parentMountOf($collection);
 
         DB::transaction(function () use ($collection, $convention, $members, $parentMount, $actorId): void {
             $collection->forceFill(['prefix_convention' => $convention])->save();
 
-            foreach ($members as $member) {
-                $prefix = $this->prefixFor($collection, $parentMount, $member->alias);
-
-                $this->assertNoVersionCollision($collection, $member->alias, $prefix, $parentMount);
-
-                if (! is_string($member->domain_mount_id)) {
-                    continue;
-                }
-
-                try {
-                    DomainMount::query()
-                        ->whereKey($member->domain_mount_id)
-                        ->update(['path_prefix' => $prefix, 'updated_at' => now()]);
-                } catch (UniqueConstraintViolationException) {
-                    throw CollectionRefused::of(CollectionRejection::PrefixTaken, $prefix);
-                }
+            if ($parentMount instanceof DomainMount) {
+                $this->rehang($collection, $parentMount, $members);
             }
 
             Audit::record(
@@ -271,6 +278,39 @@ final readonly class Collections
                 payload: ['prefix_convention' => $convention, 'members' => count($members)],
             );
         });
+    }
+
+    /**
+     * Move every member's prefix to the collection's current convention.
+     *
+     * Extracted so the parent mount is non-nullable here: a collection with no
+     * members has no parent mount to resolve ({@see self::changeConvention()}
+     * says why), and a nullable mount inside the loop would be a type the
+     * compiler has to be reassured about on every use.
+     *
+     * @param  list<CollectionProject>  $members
+     *
+     * @throws CollectionRefused
+     */
+    private function rehang(Collection $collection, DomainMount $parentMount, array $members): void
+    {
+        foreach ($members as $member) {
+            $prefix = $this->prefixFor($collection, $parentMount, $member->alias);
+
+            $this->assertNoVersionCollision($collection, $member->alias, $prefix, $parentMount);
+
+            if (! is_string($member->domain_mount_id)) {
+                continue;
+            }
+
+            try {
+                DomainMount::query()
+                    ->whereKey($member->domain_mount_id)
+                    ->update(['path_prefix' => $prefix, 'updated_at' => now()]);
+            } catch (UniqueConstraintViolationException) {
+                throw CollectionRefused::of(CollectionRejection::PrefixTaken, $prefix);
+            }
+        }
     }
 
     /**
@@ -459,5 +499,41 @@ final readonly class Collections
         }
 
         return $mount;
+    }
+
+    /**
+     * Delete a collection.
+     *
+     * 🛑 Refused while it still has members, for the reason
+     * {@see CollectionRejection::StillHasMembers} gives. Nothing cascades here
+     * on purpose: `collection_projects` rows own `domain_mounts` rows, and a
+     * cascade would delete reader-facing routing from a foreign key rather
+     * than from a decision.
+     *
+     * @param  string|null  $actorId  raw 16 bytes, or null for the system
+     *
+     * @throws CollectionRefused
+     */
+    public function delete(Collection $collection, ?string $actorId = null): void
+    {
+        $members = CollectionProject::query()->where('collection_id', $collection->id)->count();
+
+        if ($members > 0) {
+            throw CollectionRefused::of(CollectionRejection::StillHasMembers, (string) $members);
+        }
+
+        DB::transaction(function () use ($collection, $actorId): void {
+            $collection->delete();
+
+            Audit::record(
+                action: 'collection.deleted',
+                actorType: $actorId === null ? ActorType::System : ActorType::User,
+                organisationId: $collection->organisation_id,
+                actorId: $actorId,
+                subjectType: 'collection',
+                subjectId: $collection->id,
+                payload: ['slug' => $collection->slug],
+            );
+        });
     }
 }

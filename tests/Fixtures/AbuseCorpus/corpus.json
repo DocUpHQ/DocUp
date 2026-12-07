@@ -2929,6 +2929,22 @@
             "input": "POST /api/v3/webhook-endpoints subscribing to `member.invited` or `user.password_reset`, or a row edited by hand to claim one",
             "expect": "422",
             "note": "🛑 §8.18.1's catalogue is one list of events reaching four channels, and two of its entries carry a bearer credential: an invitation holds a join token and a password reset holds a reset token. A webhook destination is a URL an operator typed, which is not the trust boundary a mailbox the subject owns is — so a webhook of either would post a credential to third-party plumbing by design. The rule is asked of the **event** (`NotificationEvent::deliverableToWebhook()`) rather than checked against a list at the fan-out, so a case added in a later phase is covered the moment it exists; a list at the call site is a list someone forgets to extend, which is the failure shape this phase found five times. Refused at the write so an operator reads the refusal, and refused again at the fan-out because a row can also arrive by import, by fixture or by hand during an upgrade."
+        },
+        {
+            "id": "api-013",
+            "category": "api",
+            "defends": "8.7.8",
+            "input": "DELETE /api/v3/teams/{team} on a team that is the `owner_team_id` of a component",
+            "expect": "422",
+            "note": "🛑 A declassification primitive whose audit event says `team.deleted`. §8.7.8 makes mounting a component a team does not own conditional on an explicit `component_grants` row, and `MountPolicy::permitsActor()` implements that by reading `components.owner_team_id` — where **null means organisation-owned, which every project admin may mount**. `components.owner_team_id` is `ON DELETE SET NULL`, so deleting the owning team converts a component only one team could mount into one anybody can, and the only record of the change is a row that stopped saying who owned it. Found by building the first write path for teams: the column and the policy had both been correct since Phase 05 and nothing could delete a team. Refused rather than cascaded, because the operator has to say what the new owner is — a deletion that silently re-owned the component to the organisation would be the same widening with a nicer name. The same refusal covers grants the team holds, which cascade and would otherwise be swept away by an unrelated act."
+        },
+        {
+            "id": "api-014",
+            "category": "api",
+            "defends": "8.2.3",
+            "input": "POST /api/v3/teams/{team}/members naming the id of a user who holds no role in this organisation",
+            "expect": "422",
+            "note": "🛑 §12.1 says team membership and permission resolution are different things, and they are — except that `MountPolicy::permitsActor()` reads `team_members` to answer §8.7.8. So adding somebody to a team does grant them something: permission to mount what that team owns. `users` is installation-scoped by design (one human, many tenants), which means a user id is not evidence of belonging here and `organisation.team.manage` would otherwise be a membership oracle for the whole user table as well as a cross-tenant grant. The check asks `RoleResolver::rolesAnywhere()`, which is the same union §12.1 uses everywhere else, rather than a bespoke query: §8.2.3's order is invite, role, team, and an endpoint that could skip the first two would be a second way into an organisation."
         }
     ]
 }

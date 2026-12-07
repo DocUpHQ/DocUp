@@ -9,8 +9,11 @@ use App\Auth\Capability;
 use App\Http\Controllers\Api\BuildCancelController;
 use App\Http\Controllers\Api\BuildController;
 use App\Http\Controllers\Api\BuildLogController;
+use App\Http\Controllers\Api\CollectionController;
+use App\Http\Controllers\Api\CollectionProjectController;
 use App\Http\Controllers\Api\ComponentCeilingController;
 use App\Http\Controllers\Api\ComponentController;
+use App\Http\Controllers\Api\ComponentGrantController;
 use App\Http\Controllers\Api\ComponentMountController;
 use App\Http\Controllers\Api\ComponentSourceController;
 use App\Http\Controllers\Api\DomainClaimController;
@@ -23,7 +26,10 @@ use App\Http\Controllers\Api\ProjectController;
 use App\Http\Controllers\Api\ProjectSearchController;
 use App\Http\Controllers\Api\ProjectVisibilityController;
 use App\Http\Controllers\Api\RepositoryController;
+use App\Http\Controllers\Api\TeamController;
+use App\Http\Controllers\Api\TeamMemberController;
 use App\Http\Controllers\Api\VersionController;
+use App\Http\Controllers\Api\VersionManifestController;
 use App\Http\Controllers\Api\VersionPinController;
 use App\Http\Controllers\Api\VersionRollbackController;
 use App\Http\Controllers\Api\VersionUploadController;
@@ -404,6 +410,114 @@ Route::prefix('api/v3')
         Route::post('webhook-endpoints/{endpoint}/deliveries/{delivery}/replay', WebhookDeliveryReplayController::class)
             ->middleware('token.can:'.Capability::OrganisationWebhookManage->value)
             ->name('api.v3.webhook-endpoints.deliveries.replay');
+
+        /*
+         * §8.2.3's teams.
+         *
+         * 🛑 Writes take `organisation.team.manage` and reads take
+         * `organisation.view`, with no project-scoped alternative — a team
+         * spans projects, so a project-scoped capability reaching it would let
+         * a maintainer add themselves to the team that owns somebody else's
+         * component (§8.7.8, and {@see MountPolicy::permitsActor()} is the
+         * reader that would then permit the mount).
+         */
+        Route::get('teams', [TeamController::class, 'index'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.teams.index');
+
+        Route::post('teams', [TeamController::class, 'store'])
+            ->middleware('token.can:'.Capability::OrganisationTeamManage->value)
+            ->name('api.v3.teams.store');
+
+        Route::get('teams/{team}', [TeamController::class, 'show'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.teams.show');
+
+        Route::patch('teams/{team}', [TeamController::class, 'update'])
+            ->middleware('token.can:'.Capability::OrganisationTeamManage->value)
+            ->name('api.v3.teams.update');
+
+        Route::delete('teams/{team}', [TeamController::class, 'destroy'])
+            ->middleware('token.can:'.Capability::OrganisationTeamManage->value)
+            ->name('api.v3.teams.destroy');
+
+        Route::get('teams/{team}/members', [TeamMemberController::class, 'index'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.teams.members.index');
+
+        Route::post('teams/{team}/members', [TeamMemberController::class, 'store'])
+            ->middleware('token.can:'.Capability::OrganisationTeamManage->value)
+            ->name('api.v3.teams.members.store');
+
+        Route::delete('teams/{team}/members/{member}', [TeamMemberController::class, 'destroy'])
+            ->middleware('token.can:'.Capability::OrganisationTeamManage->value)
+            ->name('api.v3.teams.members.destroy');
+
+        /*
+         * §8.7.8's component grants, nested under the component they protect.
+         * The reason they are not nested under the team is on
+         * {@see ComponentGrantController}.
+         */
+        Route::get('components/{component}/grants', [ComponentGrantController::class, 'index'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.components.grants.index');
+
+        Route::post('components/{component}/grants', [ComponentGrantController::class, 'store'])
+            ->middleware('token.can:'.Capability::OrganisationComponentManage->value)
+            ->name('api.v3.components.grants.store');
+
+        Route::delete('components/{component}/grants/{grant}', [ComponentGrantController::class, 'destroy'])
+            ->middleware('token.can:'.Capability::OrganisationComponentManage->value)
+            ->name('api.v3.components.grants.destroy');
+
+        /*
+         * §8.2.5's collections and their membership.
+         */
+        Route::get('collections', [CollectionController::class, 'index'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.collections.index');
+
+        Route::post('collections', [CollectionController::class, 'store'])
+            ->middleware('token.can:'.Capability::OrganisationCollectionManage->value)
+            ->name('api.v3.collections.store');
+
+        Route::get('collections/{collection}', [CollectionController::class, 'show'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.collections.show');
+
+        Route::patch('collections/{collection}', [CollectionController::class, 'update'])
+            ->middleware('token.can:'.Capability::OrganisationCollectionManage->value)
+            ->name('api.v3.collections.update');
+
+        Route::delete('collections/{collection}', [CollectionController::class, 'destroy'])
+            ->middleware('token.can:'.Capability::OrganisationCollectionManage->value)
+            ->name('api.v3.collections.destroy');
+
+        Route::get('collections/{collection}/projects', [CollectionProjectController::class, 'index'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.collections.projects.index');
+
+        Route::post('collections/{collection}/projects', [CollectionProjectController::class, 'store'])
+            ->middleware('token.can:'.Capability::OrganisationCollectionManage->value)
+            ->name('api.v3.collections.projects.store');
+
+        Route::delete('collections/{collection}/projects/{member}', [CollectionProjectController::class, 'destroy'])
+            ->middleware('token.can:'.Capability::OrganisationCollectionManage->value)
+            ->name('api.v3.collections.projects.destroy');
+
+        /*
+         * §8.8's manifests, read-only. `project.view` rather than
+         * `project.update`: a manifest is a record of a composition that has
+         * already happened, and the controller explains why nothing may write
+         * one through the API.
+         */
+        Route::get('projects/{project}/versions/{version}/manifests', [VersionManifestController::class, 'index'])
+            ->middleware('token.can:'.Capability::ProjectView->value)
+            ->name('api.v3.versions.manifests.index');
+
+        Route::get('projects/{project}/versions/{version}/manifests/{manifest}', [VersionManifestController::class, 'show'])
+            ->middleware('token.can:'.Capability::ProjectView->value)
+            ->name('api.v3.versions.manifests.show');
 
     });
 

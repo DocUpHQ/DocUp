@@ -9,7 +9,10 @@ namespace App\Api;
 
 use App\Auth\MfaEnforcement;
 use App\Domains\DnsInstructions;
+use App\Models\Collection;
+use App\Models\CollectionProject;
 use App\Models\Component;
+use App\Models\ComponentGrant;
 use App\Models\ComponentMount;
 use App\Models\ComponentSource;
 use App\Models\Domain;
@@ -18,7 +21,11 @@ use App\Models\DomainMount;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
+use App\Models\ProjectVersionManifest;
 use App\Models\Repository;
+use App\Models\Team;
+use App\Models\TeamMember;
+use App\Models\User;
 use App\Models\WebhookDelivery;
 use App\Models\WebhookEndpoint;
 use App\Support\Uuid;
@@ -189,6 +196,120 @@ final class Presenter
              * re-validation exists to answer.
              */
             'min_access_snapshot' => $mount->min_access_snapshot->value,
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public static function team(Team $team): array
+    {
+        return [
+            'id' => $team->uuid,
+            'name' => $team->name,
+            'slug' => $team->slug,
+            'created_at' => $team->created_at?->toJSON(),
+        ];
+    }
+
+    /**
+     * Membership of a team (§8.2.3).
+     *
+     * 🛑 The user's name and email are published, and nothing else about them.
+     * §8.22's classification puts `team_members.user_id` at `pseudonymous`, and
+     * a membership listing that returned the whole user row would publish MFA
+     * state and sign-in history to anybody holding `organisation.team.manage`
+     * — a capability about naming groups of people, not about auditing them.
+     *
+     * @return array<string, mixed>
+     */
+    public static function teamMember(TeamMember $member, ?User $user = null): array
+    {
+        return [
+            'id' => $member->uuid,
+            'team_id' => Uuid::toText($member->team_id),
+            'user_id' => Uuid::toText($member->user_id),
+            'name' => $user?->name,
+            'email' => $user?->email,
+            'created_at' => $member->created_at?->toJSON(),
+        ];
+    }
+
+    /**
+     * §8.7.8's cross-team mounting permission.
+     *
+     * @return array<string, mixed>
+     */
+    public static function componentGrant(ComponentGrant $grant): array
+    {
+        return [
+            'id' => $grant->uuid,
+            'component_id' => Uuid::toText($grant->component_id),
+            'team_id' => Uuid::toText($grant->team_id),
+            'capability' => $grant->capability,
+            'granted_by' => $grant->granted_by === null
+                ? null
+                : Uuid::toText($grant->granted_by),
+            'created_at' => $grant->created_at?->toJSON(),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public static function collection(Collection $collection): array
+    {
+        return [
+            'id' => $collection->uuid,
+            'slug' => $collection->slug,
+            'name' => $collection->name,
+            'prefix_convention' => $collection->prefix_convention,
+            'parent_project_id' => $collection->parent_project_id === null
+                ? null
+                : Uuid::toText($collection->parent_project_id),
+            'created_at' => $collection->created_at?->toJSON(),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public static function collectionProject(CollectionProject $membership): array
+    {
+        return [
+            'id' => $membership->uuid,
+            'collection_id' => Uuid::toText($membership->collection_id),
+            'project_id' => Uuid::toText($membership->project_id),
+            'alias' => $membership->alias,
+            'position' => $membership->position,
+            /*
+             * §8.2.5's subproject URL is served by a domain mount, and whether
+             * one exists is the difference between a member of a collection and
+             * a member that is reachable. Published because an operator
+             * debugging a 404 under `/projects/<alias>/` needs to know which.
+             */
+            'domain_mount_id' => $membership->domain_mount_id === null
+                ? null
+                : Uuid::toText($membership->domain_mount_id),
+        ];
+    }
+
+    /**
+     * §8.8's composed manifest for one version.
+     *
+     * 🛑 `mounts_json`, `nav_json` and `xref_json` are published whole. They
+     * are the composition's own record of what was assembled from where, which
+     * is what makes §8.8's drift gate auditable from outside — and they contain
+     * nothing a reader of the documentation could not infer by reading it. The
+     * fields are deliberately not reshaped: a caller comparing two revisions
+     * needs the bytes the composer wrote, not a presentation of them.
+     *
+     * @return array<string, mixed>
+     */
+    public static function versionManifest(ProjectVersionManifest $manifest): array
+    {
+        return [
+            'id' => $manifest->uuid,
+            'project_version_id' => Uuid::toText($manifest->project_version_id),
+            'revision' => $manifest->revision,
+            'mounts' => $manifest->mounts_json,
+            'nav' => $manifest->nav_json,
+            'xref' => $manifest->xref_json,
+            'created_at' => $manifest->created_at?->toJSON(),
         ];
     }
 

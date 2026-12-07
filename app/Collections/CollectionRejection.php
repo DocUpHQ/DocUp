@@ -100,6 +100,25 @@ enum CollectionRejection: string
     /** Members of one collection must live in one organisation (§8.2.1). */
     case CrossTenant = 'collection.cross_tenant';
 
+    /**
+     * The collection still has members.
+     *
+     * Deleting it would take down every `/projects/<alias>/` URL it serves
+     * (§8.2.5) in one act whose audit event names only the collection. Detach
+     * the members first: each detachment removes its own domain mount and says
+     * so, which is the record an operator needs when a reader reports a 404.
+     */
+    case StillHasMembers = 'collection.still_has_members';
+
+    /**
+     * Not a value `collections.prefix_convention` can hold.
+     *
+     * §8.2.6 names `projects` and `alias`. The column is an enum, so an
+     * unrecognised convention is a MySQL truncation error at write time — a
+     * 500 for an operator who mistyped a documented word.
+     */
+    case ConventionUnknown = 'collection.convention_unknown';
+
     public function identifier(): string
     {
         return $this->value;

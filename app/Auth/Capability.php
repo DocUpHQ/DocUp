@@ -88,6 +88,17 @@ enum Capability: string
     case OrganisationDomainManage = 'organisation.domain.manage';
 
     /**
+     * 🛑 Organisation-scoped, because a collection spans projects.
+     *
+     * §8.2.5 makes a collection a grouping of projects served under one
+     * portal, so attaching a project to one changes URLs the collection's
+     * owner is responsible for rather than URLs the project's maintainer is.
+     * A project-scoped capability would let anybody who may edit a project
+     * hang it under somebody else's portal.
+     */
+    case OrganisationCollectionManage = 'organisation.collection.manage';
+
+    /**
      * 🛑 Organisation-scoped even though an endpoint may name one project.
      *
      * An outgoing webhook is a destination for the installation's events
@@ -200,6 +211,7 @@ enum Capability: string
             self::OrganisationComponentManage => 'Register components, attach their sources and set the §8.7.7 access ceiling.',
             self::OrganisationDomainManage => 'Add, prove, mount and release custom domains (§8.10).',
             self::OrganisationWebhookManage => 'Register outgoing webhook endpoints, rotate their secrets and replay deliveries (§8.19.4).',
+            self::OrganisationCollectionManage => 'Create collections and decide which projects they present (§8.2.5, §8.2.6).',
             self::ProjectView => 'View a project in the dashboard.',
             self::ProjectCreate => 'Create projects within an organisation.',
             self::ProjectUpdate => 'Change project settings other than visibility.',
@@ -282,6 +294,7 @@ enum Capability: string
             self::OrganisationComponentManage,
             self::OrganisationDomainManage,
             self::OrganisationWebhookManage => Scope::Organisation,
+            self::OrganisationCollectionManage => Scope::Organisation,
 
             self::ProjectCreate => Scope::Organisation,
 
