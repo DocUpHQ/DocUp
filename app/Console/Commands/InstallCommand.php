@@ -13,6 +13,7 @@ use App\Auth\Role;
 use App\Auth\Scope;
 use App\Models\User;
 use App\Support\Origins;
+use App\Unsafe\UnsafeMode;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -168,7 +169,7 @@ DOCUP_AUDIT_KEY='.$key.'
                 $this->stringConfig('docup.origins.app'),
                 $this->stringConfig('docup.origins.docs'),
                 $this->stringConfig('docup.origins.preview'),
-                (bool) config('docup.unsafe.single_origin'),
+                UnsafeMode::SingleOrigin->isOn(),
             );
         } catch (\Throwable $e) {
             $this->line('  <fg=red>FAIL</>  origin separation');
@@ -177,7 +178,7 @@ DOCUP_AUDIT_KEY='.$key.'
             return false;
         }
 
-        if ((bool) config('docup.unsafe.single_origin')) {
+        if (UnsafeMode::SingleOrigin->isOn()) {
             $this->line('  <fg=yellow>warn</>  DOCUP_UNSAFE_SINGLE_ORIGIN is set: all projects forced public (SPEC 8.1.5)');
         } else {
             $this->line('  <fg=green>ok</>    origin separation (SPEC 8.1.4)');

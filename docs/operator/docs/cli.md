@@ -86,6 +86,7 @@ machine asking the question wants the status, not a document.
 | `docup:tls:account` | Register an ACME account and seal its key (§8.10.14, §8.10.15) | no — writes |
 | `docup:tls:certificate` | Obtain or import a certificate and serve it from the database (§8.10.14) | no — writes |
 | `docup:tls:probe` | Handshake with every serving domain and record expiry, issuer and error (§8.10.17) | yes |
+| `docup:unsafe:report` | Report the SPEC 20.4 unsafe-modes registry and audit any change of posture | yes |
 | `docup:webhooks:deliver` | Dispatch the SPEC 8.19.4 webhook deliveries that are due | yes |
 | `docup:webhooks:prune` | Remove webhook deliveries past the SPEC 20.3 retention window | yes |
 

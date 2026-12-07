@@ -19,6 +19,7 @@ use App\Auth\Providers\Drivers\PublicDriver;
 use App\Auth\Providers\Drivers\ReaderTokenDriver;
 use App\Auth\Providers\Drivers\SamlDriver;
 use App\Auth\Providers\Drivers\SharedLinkDriver;
+use App\Unsafe\UnsafeMode;
 
 /**
  * 🛑 §8.12.2's registry: what makes `auth_provider_bindings.type` a free string
@@ -265,7 +266,9 @@ final class DriverRegistry
             return $named;
         }
 
-        if (config('docup.unsafe.allow_unlisted_auth_types') === true) {
+        // §8.22.11: one registry, one parse. UnsafeMode's docblock records
+        // what the three different spellings of this read used to mean.
+        if (UnsafeMode::AllowUnlistedAuthTypes->isOn()) {
             return true;
         }
 

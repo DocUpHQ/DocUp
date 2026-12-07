@@ -245,6 +245,12 @@ parameters:
         # untyped `DB::selectOne()` property reads in the chain writer, fixed
         # in the same commit rather than ignored.
         - app/Audit
+        # Phase 35. Every case in this namespace decides whether a security
+        # control is REMOVED. The parse is the whole class: a `mixed` that is
+        # loosely true is how `(bool) "no"` opened a code-execution hatch for
+        # the four phases before this one, and level 8 is content with a
+        # `mixed` compared to a literal.
+        - app/Unsafe
 
     excludePaths:
         analyseAndScan:

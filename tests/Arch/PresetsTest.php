@@ -407,6 +407,21 @@ arch()->preset()->laravel()
          * erasure is irreversible and has no recovery window.
          */
         'App\DataProtection',
+
+        /*
+         * 🛑 `UnsafeMode` IS §20.4's registry, not an enum about flags.
+         *
+         * §8.22.11 requires one registry where each escape hatch declares five
+         * things, and the enum's cases are that registry: the architecture
+         * test that fails CI on a sixth hatch reads `UnsafeMode::cases()`, and
+         * so do the dashboard banners, the `doctor` findings and the audit
+         * reconciliation. In a shared App\Enums it would sit beside everybody
+         * else's enums, where the next case gets appended by whoever is
+         * editing enums rather than by whoever is removing a security control
+         * — which is the arrangement that produced five flags with three
+         * different meanings for the same `.env` value.
+         */
+        'App\Unsafe',
     ]);
 
 arch()->preset()->strict()

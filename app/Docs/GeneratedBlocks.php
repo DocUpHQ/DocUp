@@ -14,6 +14,7 @@ use App\Branding\TokenRegistry;
 use App\Composition\ModeBehaviour;
 use App\Composition\SinglePass\Composer;
 use App\Redirects\UrlCases;
+use App\Unsafe\UnsafeMode;
 
 /**
  * The blocks of DocUp's own documentation that are generated, not written.
@@ -62,6 +63,18 @@ final class GeneratedBlocks
              * alternative — §8.7.13's matrix was prose that had drifted —
              * and the fix was to generate it.
              */
+            /*
+             * 🛑 §8.22.11: "All installation-level escape hatches MUST live in
+             * one 'unsafe modes' registry". `docs/operator/docs/branding.md`
+             * has pointed at this page for that registry since Phase 24 and
+             * the page did not carry it until Phase 35 — the documentation
+             * promised a list that existed only as five `env()` calls. It is
+             * generated from `UnsafeMode` so it cannot drift from the enum
+             * the banners, the audit events and `doctor` all read.
+             */
+            'docs/operator/docs/operations.md' => [
+                'unsafe-modes' => UnsafeMode::toMarkdown(...),
+            ],
             'docs/operator/docs/redirects.md' => [
                 'url-cases' => UrlCases::toMarkdown(...),
             ],

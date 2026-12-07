@@ -63,6 +63,51 @@ disaster — every reader re-signs in — but losing `APP_KEY` while keeping the
 database means the installation holds a signing key it cannot open, which
 `docup:doctor` reports as a failure rather than as an outage.
 
+## Unsafe modes
+
+Five environment flags remove a protection the rest of DocUp assumes is there.
+They are all here, and nowhere else:
+
+<!-- BEGIN GENERATED: unsafe-modes -->
+
+| Flag | Disables / degrades | Audit event |
+|---|---|---|
+| `DOCUP_UNSAFE_SINGLE_ORIGIN` | Forces every project public; disables private sharing; disables tenant CSS and tenant JS; disables shared-origin mounts | `unsafe_mode.single_origin.{enabled,disabled}` |
+| `DOCUP_ACKNOWLEDGE_UNSANDBOXED` | Permits runc with open egress, which production boot otherwise refuses; leaves repository code sharing this host kernel with an unrestricted network | `unsafe_mode.acknowledge_unsandboxed.{enabled,disabled}` |
+| `DOCUP_DANGEROUSLY_ALLOW_UNLISTED_AUTH_TYPES` | Permits project-scope configuration of driver types outside the allowlist | `unsafe_mode.allow_unlisted_auth_types.{enabled,disabled}` |
+| `DOCUP_ALLOW_RAW_HTML_BRANDING` | Permits installation-scope raw head HTML, which is code execution | `unsafe_mode.allow_raw_html_branding.{enabled,disabled}` |
+| `DOCUP_ALLOW_UNVERIFIED_BUILD_IMAGES` | Permits build images outside the digest-pinned allowlist | `unsafe_mode.allow_unverified_build_images.{enabled,disabled}` |
+
+<!-- END GENERATED: unsafe-modes -->
+
+Each one, when it is set, does three things whether you want them or not: it
+shows a permanent banner on the dashboard saying what is now true of the
+installation, it produces its own `docup:doctor` finding telling you how to
+close it, and it writes an audit event when the posture changes.
+
+```powershell
+php artisan docup:unsafe:report
+```
+
+That prints the table above with this installation's state beside each row,
+and it is what writes the audit event. The scheduler runs it hourly, which is
+also the limit of what the audit log can honestly claim: a flag is edited in a
+`.env` on a host rather than flipped through DocUp, so there is no request and
+no actor to record. The event says when the posture was **observed**, not when
+somebody changed it, and a flag opened and closed again inside the hour is not
+recorded at all.
+
+🛑 A value that is neither a yes nor a no is read as **closed** and fails
+`doctor`. `DOCUP_ALLOW_RAW_HTML_BRANDING=no` means off, as you would expect —
+but it is worth knowing that it did not always: the value reaches PHP as the
+string `"no"`, and the obvious way to read it treats that as true. Write
+`true`, `1`, `yes` or `on` to open a hatch, and unset it to close one.
+
+Per-project and per-component weakening options are a different thing and are
+listed under [Branding and themes](branding.md#weakening-options-in-one-place).
+They are not environment flags: they are settings a project administrator can
+change, each audited and each shown in the settings UI as a weakening.
+
 ## Proving the audit log was not altered
 
 Two commands, and the difference between them is the whole point.

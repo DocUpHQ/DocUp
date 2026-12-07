@@ -8,6 +8,30 @@ declare(strict_types=1);
 use Illuminate\Support\Facades\Schedule;
 
 /*
+| 🛑 §20.4's closing invariant: "and every flip is audited".
+|
+| A `.env` flag is not flipped through the application — it is edited on a host
+| and the process restarted — so there is no request to attach an event to.
+| `docup:unsafe:report` reconciles instead: it compares the posture it observes
+| with the last posture the audit log records, and writes an event when they
+| differ. `App\Unsafe\UnsafeModes` records what that can and cannot honestly
+| mean.
+|
+| Hourly rather than daily, and this is the whole reason for the cadence: the
+| window between runs is the window in which a flag can be opened and closed
+| again unaudited. An hour is short enough that doing it deliberately means
+| timing a deploy against this schedule; a day is not. The run is two queries
+| and usually no writes, so the cadence costs nothing.
+|
+| Before the anchors, so a flip observed during the day is anchored with it.
+*/
+Schedule::command('docup:unsafe:report')
+    ->hourly()
+    ->timezone('UTC')
+    ->withoutOverlapping()
+    ->onOneServer();
+
+/*
 |---------------------------------------------------------------------------
 | Scheduled work
 |---------------------------------------------------------------------------

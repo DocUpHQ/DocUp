@@ -23,6 +23,7 @@ use App\Search\SearchDriver;
 use App\Search\SearchEngine;
 use App\Search\SearchTransport;
 use App\Support\Origins;
+use App\Unsafe\UnsafeMode;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Foundation\Application;
@@ -238,7 +239,7 @@ final class AppServiceProvider extends ServiceProvider
             config('docup.origins.app'),
             config('docup.origins.docs'),
             config('docup.origins.preview'),
-            (bool) config('docup.unsafe.single_origin'),
+            UnsafeMode::SingleOrigin->isOn(),
         );
     }
 

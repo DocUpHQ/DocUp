@@ -13,6 +13,7 @@ use App\Auth\Providers\AuthComponent;
 use App\Auth\Providers\BindingContext;
 use App\Auth\Providers\ProbeResult;
 use App\Auth\Providers\ReaderPresentation;
+use App\Unsafe\UnsafeMode;
 
 /**
  * §8.12.17's `portal_session`: the reader established a session through
@@ -85,7 +86,7 @@ final class PortalSessionDriver implements AuthComponent
          * portal-session binding on such an installation is configuration that
          * cannot do anything — and a probe that passed would say otherwise.
          */
-        if (config('docup.unsafe.single_origin') === true) {
+        if (UnsafeMode::SingleOrigin->isOn()) {
             return ProbeResult::fail(
                 'DOCUP_UNSAFE_SINGLE_ORIGIN forces every project public (§8.1.5), '
                 .'so a reader session cannot guard anything',
