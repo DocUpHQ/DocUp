@@ -251,6 +251,20 @@ arch()->preset()->laravel()
         // one. phpstan-strict.neon also raises app/Redirects to level 9.
         'App\Redirects',
         /*
+         * Phase 34, and the argument is the same one a fourteenth time.
+         * `PortabilityRejection`'s values are §8.1.11 public contract —
+         * `portability.bundle_unsupported` is what `docup:import` answers a
+         * bundle it cannot read — and `PortabilityRefused` carries one, so a
+         * shared App\Exceptions would import the portability namespace into
+         * a namespace everything else depends on. The value objects
+         * (`RtdProject`, `RtdVersion`, `RtdRedirect`, `MappedRedirect`) are
+         * Read the Docs' vocabulary and mean nothing outside this namespace:
+         * `RtdRedirect::$pk` is their primary key's name, not ours, and a
+         * shared App\Enums would file somebody else's API shape beside our
+         * own domain.
+         */
+        'App\Portability',
+        /*
          * Phase 21, and here the argument is stronger than for any of the
          * thirteen before it. §12.3 requires `EffectiveAccess` to be the
          * **sole** call site for a reader access decision, enforced by an
@@ -426,6 +440,21 @@ arch()->preset()->strict()
          * namespace — nothing else in App\Search may sleep.
          */
         'App\Search\Engines\MeilisearchEngine',
+        /*
+         * 🛑 Phase 34, same rule and a fifth genuine wait. Read the Docs
+         * API v3 rate-limits at sixty requests a minute authenticated and
+         * FIVE anonymous, and publishes no header to pace against — so the
+         * only way not to be refused is to space the requests out. A
+         * migration that discovered the limit by being refused would leave
+         * the tenant half-built, which §8.21.1's whole point is to avoid.
+         *
+         * Bounded by the page cap (forty pages) rather than by a deadline,
+         * and the sleeper is injectable so the suite drives the pacing
+         * without waiting twelve seconds per request. One named class —
+         * `RtdArchiveSource`, which is the source every test uses, never
+         * waits at all.
+         */
+        'App\Portability\RtdApiSource',
         // The framework base controller is abstract and exists to be extended,
         // so the preset's final-class rule cannot apply to it.
         'App\Http\Controllers\Controller',

@@ -70,23 +70,49 @@ final readonly class Redirects
         $from = $this->normalisePattern($kind, $from);
         $to = $this->normaliseTarget($kind, $from, $to, (string) $project->organisation_id);
 
-        $existing = $this->literalEdges($project);
+        $stored = $this->storedRules($project);
 
-        if (count($existing) >= self::MAX_RULES_PER_PROJECT) {
+        if (count($stored) >= self::MAX_RULES_PER_PROJECT) {
             throw RedirectRefused::of(
                 RedirectRejection::TooManyRules,
                 self::MAX_RULES_PER_PROJECT.' rules is the cap for one project',
             );
         }
 
-        $cycle = CycleDetector::cycleFor($existing, ['from' => $from, 'to' => $to]);
+        /*
+         * 🛑 The cycle graph is built from LITERAL edges only, and the two
+         * derived-target kinds have none.
+         *
+         * {@see self::normaliseTarget()} two methods down already says it:
+         * for `clean_url` and `html_extension` the operator supplies a
+         * **scope**, not a destination, and "validating it as a target would
+         * refuse `/`, which is the commonest scope there is". The cycle
+         * detector did not know that, because the knowledge was not shared —
+         * so it read `/ → /` as a self-loop and `redirect.cycle_detected`
+         * made **both** of §8.11.2's URL-style kinds impossible to create,
+         * at any scope, since Phase 20. Found by §8.21.1's importer, where
+         * `html_to_clean_url` is one of the six types Read the Docs offers
+         * and the one a theme switch produces.
+         *
+         * The termination argument for these two is runtime, not static, and
+         * it is now a property of the engine rather than a hope: §8.11.3
+         * fires each rule at most once per request, and §8.11.1's existence
+         * probe stops a rewrite whose target is not published. A static
+         * detector cannot model a rule whose target is computed from the
+         * request, so it must not pretend to.
+         */
+        if (! $kind->derivesTarget()) {
+            $cycle = CycleDetector::cycleFor($this->literalEdges($stored), ['from' => $from, 'to' => $to]);
 
-        if ($cycle !== null) {
-            throw RedirectRefused::of(
-                RedirectRejection::CycleDetected,
-                implode(' → ', $cycle),
-            );
+            if ($cycle !== null) {
+                throw RedirectRefused::of(
+                    RedirectRejection::CycleDetected,
+                    implode(' → ', $cycle),
+                );
+            }
         }
+
+        $this->assertNoOppositeDerivation($kind, $from, $to, $stored);
 
         $rule = new RedirectRule;
 
@@ -271,10 +297,28 @@ final readonly class Redirects
             );
         }
 
-        if (str_contains($from, ':splat') && $kind !== RedirectKind::Prefix) {
+        if (str_contains($from, ':splat') && ! $kind->carriesSplat()) {
             throw RedirectRefused::of(
                 RedirectRejection::SplatNotAvailable,
                 $kind->value.' rules have no remainder to put in :splat',
+            );
+        }
+
+        /*
+         * 🛑 Trailing only, and refused rather than tolerated.
+         *
+         * Both matchers strip a `:splat` off the **end** of the pattern and
+         * treat what is left as a literal prefix. A pattern with the splat in
+         * the middle is therefore stored happily and then matches nothing at
+         * all — a redirect an operator can see in the dashboard and cannot
+         * get to fire, with no error anywhere to explain it. Read the Docs
+         * takes the same position for the same reason: "Prefix and infix
+         * wildcards are not supported."
+         */
+        if (str_contains($from, ':splat') && ! str_ends_with($from, ':splat')) {
+            throw RedirectRefused::of(
+                RedirectRejection::PatternMalformed,
+                ':splat must be the end of the pattern; "'.$from.'" would match nothing',
             );
         }
 
@@ -300,7 +344,7 @@ final readonly class Redirects
             return $scope;
         }
 
-        if ($kind === RedirectKind::Prefix && str_contains($from, ':splat') && ! str_contains($to, ':splat')) {
+        if ($kind->carriesSplat() && str_contains($from, ':splat') && ! str_contains($to, ':splat')) {
             /*
              * 🛑 A prefix rule whose target drops the splat sends every
              * page in a section to one page. That is occasionally what
@@ -367,24 +411,106 @@ final readonly class Redirects
     }
 
     /**
-     * The literal edges of a project's rule graph, for §8.11.3.
+     * Every stored rule's kind and pair, read once per create.
      *
-     * @return list<array{from: string, to: string}>
+     * The kind comes back because two of the three things `create()` asks of
+     * the existing set depend on it: the cycle graph excludes the kinds whose
+     * target is derived, and the opposite-derivation check looks only at
+     * those. A query per question would be three reads of one fact.
+     *
+     * @return list<array{kind: RedirectKind, from: string, to: string}>
      */
-    private function literalEdges(Project $project): array
+    private function storedRules(Project $project): array
     {
-        $edges = [];
+        $rules = [];
 
         foreach (
             RedirectRule::query()
                 ->where('project_id', $project->id)
                 ->orderBy('position')
-                ->get(['from_pattern', 'to_target']) as $rule
+                ->get(['kind', 'from_pattern', 'to_target']) as $rule
         ) {
-            $edges[] = ['from' => (string) $rule->from_pattern, 'to' => (string) $rule->to_target];
+            $rules[] = [
+                'kind' => $rule->kind,
+                'from' => (string) $rule->from_pattern,
+                'to' => (string) $rule->to_target,
+            ];
+        }
+
+        return $rules;
+    }
+
+    /**
+     * The subset of stored rules that have a literal destination.
+     *
+     * @param  list<array{kind: RedirectKind, from: string, to: string}>  $stored
+     * @return list<array{from: string, to: string}>
+     */
+    private function literalEdges(array $stored): array
+    {
+        $edges = [];
+
+        foreach ($stored as $rule) {
+            if ($rule['kind']->derivesTarget()) {
+                continue;
+            }
+
+            $edges[] = ['from' => $rule['from'], 'to' => $rule['to']];
         }
 
         return $edges;
+    }
+
+    /**
+     * 🛑 One scope cannot be both `clean_url` and `html_extension`.
+     *
+     * The pair is a contradiction, not a loop: `clean_url` rewrites
+     * `/page.html` to `/page/` and `html_extension` rewrites it straight
+     * back. §8.11.3's fire-once rule means the request terminates rather
+     * than spinning, so the symptom is not an outage — it is that half the
+     * project's URLs end up at whichever rule has the lower position, and
+     * the operator reads their own configuration as if both applied.
+     * Refused here because the cycle detector above structurally cannot see
+     * it: neither rule has a literal edge to put in the graph.
+     *
+     * @param  list<array{kind: RedirectKind, from: string, to: string}>  $stored
+     *
+     * @throws RedirectRefused
+     */
+    private function assertNoOppositeDerivation(
+        RedirectKind $kind,
+        string $from,
+        string $to,
+        array $stored,
+    ): void {
+        if (! $kind->derivesTarget()) {
+            return;
+        }
+
+        $opposite = $kind === RedirectKind::CleanUrl ? RedirectKind::HtmlExtension : RedirectKind::CleanUrl;
+
+        foreach ($stored as $rule) {
+            if ($rule['kind'] !== $opposite) {
+                continue;
+            }
+
+            if ($this->scopesOverlap($rule['to'], $to)) {
+                throw RedirectRefused::of(
+                    RedirectRejection::CycleDetected,
+                    $opposite->value.' already covers "'.$rule['to'].'", which '.$kind->value
+                        .' would undo for "'.$to.'"',
+                );
+            }
+        }
+    }
+
+    /** Whether either scope contains the other, on a segment boundary. */
+    private function scopesOverlap(string $a, string $b): bool
+    {
+        $a = rtrim($a, '/').'/';
+        $b = rtrim($b, '/').'/';
+
+        return str_starts_with($a, $b) || str_starts_with($b, $a);
     }
 
     private function nextPosition(Project $project): int

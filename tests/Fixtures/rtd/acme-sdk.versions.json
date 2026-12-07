@@ -1,0 +1,79 @@
+{
+  "count": 6,
+  "next": null,
+  "previous": null,
+  "results": [
+    {
+      "id": 90011,
+      "slug": "stable",
+      "verbose_name": "stable",
+      "identifier": "4f2c1a9d7e3b5c80a1d2e3f405162738495a6b7c",
+      "ref": "2.4.1",
+      "built": true,
+      "active": true,
+      "hidden": false,
+      "type": "tag",
+      "privacy_level": "public"
+    },
+    {
+      "id": 90012,
+      "slug": "latest",
+      "verbose_name": "latest",
+      "identifier": "main",
+      "ref": null,
+      "built": true,
+      "active": true,
+      "hidden": false,
+      "type": "branch",
+      "privacy_level": "public"
+    },
+    {
+      "id": 90013,
+      "slug": "2.4.1",
+      "verbose_name": "2.4.1",
+      "identifier": "4f2c1a9d7e3b5c80a1d2e3f405162738495a6b7c",
+      "ref": null,
+      "built": true,
+      "active": true,
+      "hidden": false,
+      "type": "tag",
+      "privacy_level": "public"
+    },
+    {
+      "id": 90014,
+      "slug": "2.3.0",
+      "verbose_name": "2.3.0",
+      "identifier": "9a8b7c6d5e4f30211102f3e4d5c6b7a8f9081726",
+      "ref": null,
+      "built": true,
+      "active": true,
+      "hidden": false,
+      "type": "tag",
+      "privacy_level": "public"
+    },
+    {
+      "id": 90015,
+      "slug": "1.9.4",
+      "verbose_name": "1.9.4",
+      "identifier": "0f1e2d3c4b5a69788796a5b4c3d2e1f00112233a",
+      "ref": null,
+      "built": true,
+      "active": true,
+      "hidden": true,
+      "type": "tag",
+      "privacy_level": "public"
+    },
+    {
+      "id": 90016,
+      "slug": "1142",
+      "verbose_name": "1142",
+      "identifier": "c0ffee11deadbeef2233445566778899aabbccdd",
+      "ref": null,
+      "built": true,
+      "active": true,
+      "hidden": false,
+      "type": "external",
+      "privacy_level": "public"
+    }
+  ]
+}

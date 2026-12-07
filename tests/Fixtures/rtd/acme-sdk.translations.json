@@ -1,0 +1,26 @@
+{
+  "count": 1,
+  "next": null,
+  "previous": null,
+  "results": [
+    {
+      "id": 4183,
+      "name": "Acme SDK",
+      "slug": "acme-sdk-fr",
+      "language": { "code": "fr", "name": "French" },
+      "repository": { "url": "https://github.com/acme/acme-sdk", "type": "git" },
+      "default_version": "stable",
+      "default_branch": "main",
+      "subproject_of": null,
+      "translation_of": "acme-sdk",
+      "urls": {
+        "documentation": "https://docs.acme.example/fr/stable/",
+        "home": "https://app.readthedocs.org/projects/acme-sdk-fr/"
+      },
+      "tags": [],
+      "users": [{ "username": "acme-docs" }],
+      "privacy_level": "public",
+      "versioning_scheme": "multiple_versions_with_translations"
+    }
+  ]
+}

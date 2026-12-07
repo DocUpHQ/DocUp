@@ -38,6 +38,7 @@ use App\Models\User;
 use App\Models\WebhookDelivery;
 use App\Models\WebhookEndpoint;
 use App\Support\Uuid;
+use App\Versions\VersioningScheme;
 
 /**
  * The shape of every API v3 response body, in one place.
@@ -100,6 +101,15 @@ final class Presenter
             'description' => $project->description,
             'visibility' => $project->visibility->value,
             'merge_policy' => $project->merge_policy,
+            /*
+             * §8.6.9's scheme, which decides how many segments of §7.3's
+             * grammar this project's URLs carry. Readable because it is
+             * settable at creation and nowhere else (Phase 34): a client that
+             * can send a field and not read it back has no way to check it
+             * landed, and for this field "did it land" is the difference
+             * between `/install.html` and `/en/latest/install.html`.
+             */
+            'versioning_scheme' => VersioningScheme::of($project->getAttribute('versioning_scheme'))->value,
             'created_at' => $project->created_at?->toJSON(),
         ];
     }

@@ -1,0 +1,19 @@
+{
+  "count": 1,
+  "next": null,
+  "previous": null,
+  "results": [
+    {
+      "id": 90041,
+      "slug": "latest",
+      "verbose_name": "latest",
+      "identifier": "main",
+      "ref": null,
+      "built": true,
+      "active": true,
+      "hidden": false,
+      "type": "branch",
+      "privacy_level": "public"
+    }
+  ]
+}

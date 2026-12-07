@@ -64,6 +64,9 @@ machine asking the question wants the status, not a document.
 | `docup:doctor` | Check this installation for misconfiguration (SPEC 8.1.9) | yes |
 | `docup:dogfood` | Compose DocUp's own manual from its three documentation repositories | no — writes |
 | `docup:domains:verify` | Re-verify custom domains' DNS proof (§8.10.6) | yes |
+| `docup:export` | Export a portable bundle or a static HTML tree (SPEC 8.21.3, SPEC 8.21.4) | yes |
+| `docup:import` | Import a portable bundle with the SPEC 8.21.3 collision policy | yes |
+| `docup:import:rtd` | Import a Read the Docs project, keeping its URLs (SPEC 8.21.1) | yes |
 | `docup:install` | Prepare this installation for first use (SPEC 8.1.8) | no — writes |
 | `docup:notifications:digest` | Send the SPEC 8.18.4 notification digests that are due | yes |
 | `docup:policy:lint` | Re-validate every reader access rule and alert on reachability changes (SPEC 8.12.22) | yes |
@@ -112,9 +115,9 @@ discovered:
 | `auth:list` | `php artisan docup:auth:list` | — |
 | `auth:probe` | `php artisan docup:auth:probe` | — |
 | `domains:verify` | `php artisan docup:domains:verify` | — |
-| `import:rtd` | — *not built yet* | Phase 34, covering §20.4’s projects, versions, redirects, subprojects and translations. |
-| `export` | — *not built yet* | Phase 34. `--project` for the portable bundle, `--static` for the browsable tree that works with no DocUp present. |
-| `import` | — *not built yet* | Phase 34, with the UUID collision policy (re-key by default, preserve behind a flag). |
+| `import:rtd` | `php artisan docup:import:rtd` | §8.21.1, not §20.4, which this entry used to cite: §20.4 is the unsafe-flag registry. Built in Phase 34 — projects, versions with their pointers, redirects, subprojects as §8.2.5 collections and translations as §8.6.12 version groups. 🛑 Its default is a dry run and `--commit` writes. |
+| `export` | `php artisan docup:export` | Phase 34 (§8.21.3, §8.21.4). `--project` writes the portable bundle; `--static` writes the browsable tree that works with no DocUp present. 🛑 A non-public version is skipped unless `--include-private` is given, because a static tree enforces nothing. |
+| `import` | `php artisan docup:import` | Phase 34 (§8.21.3), with the UUID collision policy: re-key by default, `--preserve-ids` behind a flag, and that flag REFUSES rather than overwrites when an identifier is taken. Checks MANIFEST.sha256 before reading a row. |
 
 <!-- END GENERATED: command-minimum-set -->
 

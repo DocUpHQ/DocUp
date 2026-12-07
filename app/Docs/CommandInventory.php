@@ -119,9 +119,9 @@ final class CommandInventory
         'auth:list' => ['command' => 'docup:auth:list', 'expect' => null, 'note' => ''],
         'auth:probe' => ['command' => 'docup:auth:probe', 'expect' => null, 'note' => ''],
         'domains:verify' => ['command' => 'docup:domains:verify', 'expect' => null, 'note' => ''],
-        'import:rtd' => ['command' => null, 'expect' => 'docup:import:rtd', 'note' => 'Phase 34, covering §20.4’s projects, versions, redirects, subprojects and translations.'],
-        'export' => ['command' => null, 'expect' => 'docup:export', 'note' => 'Phase 34. `--project` for the portable bundle, `--static` for the browsable tree that works with no DocUp present.'],
-        'import' => ['command' => null, 'expect' => 'docup:import', 'note' => 'Phase 34, with the UUID collision policy (re-key by default, preserve behind a flag).'],
+        'import:rtd' => ['command' => 'docup:import:rtd', 'expect' => null, 'note' => '§8.21.1, not §20.4, which this entry used to cite: §20.4 is the unsafe-flag registry. Built in Phase 34 — projects, versions with their pointers, redirects, subprojects as §8.2.5 collections and translations as §8.6.12 version groups. 🛑 Its default is a dry run and `--commit` writes.'],
+        'export' => ['command' => 'docup:export', 'expect' => null, 'note' => 'Phase 34 (§8.21.3, §8.21.4). `--project` writes the portable bundle; `--static` writes the browsable tree that works with no DocUp present. 🛑 A non-public version is skipped unless `--include-private` is given, because a static tree enforces nothing.'],
+        'import' => ['command' => 'docup:import', 'expect' => null, 'note' => 'Phase 34 (§8.21.3), with the UUID collision policy: re-key by default, `--preserve-ids` behind a flag, and that flag REFUSES rather than overwrites when an identifier is taken. Checks MANIFEST.sha256 before reading a row.'],
     ];
 
     /**
@@ -133,7 +133,7 @@ final class CommandInventory
      * have to amend §8.19.7 to do so, which is the conversation that should
      * happen rather than a number quietly going up.
      */
-    public const int ABSENT_CEILING = 10;
+    public const int ABSENT_CEILING = 7;
 
     /**
      * Every first-party command, with what it offers.

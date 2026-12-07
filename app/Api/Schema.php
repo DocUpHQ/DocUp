@@ -94,6 +94,7 @@ final class Schema
             'description' => 'string',
             'visibility' => 'string',
             'merge_policy' => 'string',
+            'versioning_scheme' => 'string',
             // §8.15.4's per-project chrome warning, on the dashboard's own
             // reads only: a health probe does not belong behind every
             // automated listing.

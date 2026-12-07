@@ -15,6 +15,7 @@ use App\Http\Middleware\AuthenticateApiToken;
 use App\Models\ApiToken;
 use App\Models\Project;
 use App\Projects\Projects;
+use App\Versions\VersioningScheme;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -66,6 +67,13 @@ final class ProjectController
              * lattice has one definition and this cannot drift from it.
              */
             'visibility' => ['sometimes', Rule::enum(AccessLevel::class)],
+            /*
+             * §8.6.9's three schemes, settable only here: it decides how many
+             * segments of §7.3's grammar the project's URLs carry, so changing
+             * it later would change every URL the project has.
+             * {@see Projects::create()} carries the argument.
+             */
+            'versioning_scheme' => ['sometimes', Rule::enum(VersioningScheme::class)],
         ]);
 
         $token = $request->attributes->get(AuthenticateApiToken::ATTRIBUTE);
@@ -89,6 +97,9 @@ final class ProjectController
                 ? AccessLevel::from((string) $validated['visibility'])
                 : AccessLevel::Members,
             actorId: $this->actor($request),
+            versioningScheme: isset($validated['versioning_scheme'])
+                ? VersioningScheme::from((string) $validated['versioning_scheme'])
+                : VersioningScheme::LangAndVersion,
         );
 
         return new JsonResponse(['data' => Presenter::project($project)], 201);

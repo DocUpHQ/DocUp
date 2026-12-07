@@ -14,6 +14,7 @@ use App\Collections\CollectionAlias;
 use App\Models\DomainMount;
 use App\Models\Project;
 use App\Support\Invalidation;
+use App\Versions\VersioningScheme;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 
@@ -42,6 +43,21 @@ final class Projects
     /**
      * Create a project.
      *
+     * 🛑 `$versioningScheme` is settable **here and nowhere else**, and that
+     * is deliberate rather than an omission. §8.6.9's scheme decides how many
+     * segments of §7.3's grammar a request consumes, so changing it on a live
+     * project changes every URL the project has — which is a redirect
+     * decision, not an edit, exactly as {@see self::update()} says of the
+     * slug. A project being created has no URLs to keep.
+     *
+     * Phase 34 added it because nothing in `app/` had ever written the column:
+     * `RoutingSnapshotLoader` selects it and five files branch on it, and
+     * every project ever created took the migration's default. Read the Docs
+     * has the same three schemes, so an imported single-version project whose
+     * documentation serves at `/install.html` needed the column set or every
+     * one of its URLs would have 404ed behind a `/en/latest/` prefix it never
+     * had.
+     *
      * @throws ProjectRefused
      */
     public function create(
@@ -51,10 +67,11 @@ final class Projects
         ?string $description = null,
         AccessLevel $visibility = AccessLevel::Members,
         ?string $actorId = null,
+        VersioningScheme $versioningScheme = VersioningScheme::LangAndVersion,
     ): Project {
         $this->assertSlugUsable($slug);
 
-        return DB::transaction(function () use ($organisationId, $slug, $name, $description, $visibility, $actorId): Project {
+        return DB::transaction(function () use ($organisationId, $slug, $name, $description, $visibility, $actorId, $versioningScheme): Project {
             $project = new Project;
 
             try {
@@ -64,6 +81,7 @@ final class Projects
                     'name' => $name,
                     'description' => $description,
                     'visibility' => $visibility->value,
+                    'versioning_scheme' => $versioningScheme->value,
                 ])->save();
             } catch (UniqueConstraintViolationException) {
                 /*

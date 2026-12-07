@@ -30,6 +30,24 @@ return [
 
     /*
     |---------------------------------------------------------------------------
+    | Read the Docs import (SPEC 8.21.1)
+    |---------------------------------------------------------------------------
+    | 🛑 The token is read HERE and `docup:import:rtd` has no `--token`
+    | option, deliberately. A command-line argument is visible in `ps`, in the
+    | shell's history file and in the audit trail of whatever invoked it — and a
+    | migration is typed by a person under time pressure, often on a shared
+    | box, which is precisely the situation where that matters.
+    |
+    | Null is a supported mode rather than an oversight: a public project's
+    | API v3 resources are readable without a credential, at five requests a
+    | minute rather than sixty.
+    */
+    'rtd' => [
+        'token' => env('DOCUP_RTD_TOKEN'),
+    ],
+
+    /*
+    |---------------------------------------------------------------------------
     | Unsafe modes (SPEC 8.22.11, 20.4)
     |---------------------------------------------------------------------------
     | 🛑 One registry. Every installation-level escape hatch lives here, and an

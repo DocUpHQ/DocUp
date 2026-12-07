@@ -42,17 +42,42 @@ enum RedirectKind: string
     case Prefix = 'prefix';
 
     /**
-     * A page that moved in **every** version at once.
+     * A page — or, with a trailing `:splat`, a section — that moved in
+     * **every** version at once.
      *
      * The pattern and the target are written without the language and
      * version segments, and the engine supplies the ones the request
      * carried. One rule covers `/en/v1/`, `/en/v2/` and `/ja/latest/`, and
      * goes on covering `/en/v3/` the day it exists.
      *
-     * 🛑 This is the type Read the Docs has no equivalent of, and it is the
-     * one a real reorganisation needs most: a documentation set that renames
-     * a page renames it everywhere, and a per-version rule set is a thing
-     * somebody has to remember to extend.
+     * 🛑 **CORRECTED IN PLACE (Phase 34, 2026-12-07).** ~~This is the type
+     * Read the Docs has no equivalent of~~ — it is not. Read the Docs' *Page*
+     * redirect is exactly this type: its own documentation says "Page
+     * Redirects let you redirect a page across all versions of your
+     * documentation" and "`From URL` doesn't need to include the
+     * `/<language>/<version>` prefix". §20.5's shim table already lists
+     * `/page/<filename>` as a Read the Docs compatibility surface, so this
+     * document knew; the comment did not. **What the error would have cost:**
+     * it is the comment an importer author reads while deciding what `page`
+     * maps to, and believing it means mapping Read the Docs' commonest
+     * redirect type onto `exact` — one rule per version, every one of them
+     * stale the next time a version is created.
+     *
+     * 🛑 **One genuine difference remains and it is the opposite way round:**
+     * a Read the Docs page redirect is version-agnostic but **not**
+     * language-agnostic ("Page redirects don't apply to translations … which
+     * need their own redirect rules"), while this type is both. Since each
+     * Read the Docs translation is a separate *project* whose versions become
+     * **languages** of one DocUp project (§8.6.12), an imported page redirect
+     * is therefore *widened* across languages. For an unforced rule that is
+     * invisible: §8.11.1 evaluates unforced rules only after the existence
+     * probe, so a translated page that exists is never redirected away from.
+     * For a `forced` rule it is a real behaviour change, which is why the
+     * importer reports those rather than importing them silently.
+     *
+     * This is still the type a real reorganisation needs most: a
+     * documentation set that renames a page renames it everywhere, and a
+     * per-version rule set is a thing somebody has to remember to extend.
      */
     case VersionAgnostic = 'version_agnostic';
 
@@ -75,6 +100,23 @@ enum RedirectKind: string
      * the containment is six separate controls rather than a timeout.
      */
     case Regex = 'regex';
+
+    /**
+     * Whether this kind's pattern may end in `:splat`.
+     *
+     * 🛑 Two kinds, asked here rather than compared at each call site, which
+     * is the device this build keeps having to reach for: `Redirects` asks
+     * twice — once to refuse a splat where there is no remainder, once to
+     * refuse a target that drops one — and before Phase 34 both were written
+     * as `=== self::Prefix`. Adding the second kind at one of the two call
+     * sites and not the other would have stored a version-agnostic section
+     * rule whose target silently discarded the remainder, sending every page
+     * under the section to one page.
+     */
+    public function carriesSplat(): bool
+    {
+        return $this === self::Prefix || $this === self::VersionAgnostic;
+    }
 
     /**
      * Whether this kind computes its target rather than being given one.

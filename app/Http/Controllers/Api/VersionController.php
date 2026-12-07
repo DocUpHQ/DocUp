@@ -13,7 +13,6 @@ use App\Http\Controllers\Api\Concerns\ResolvesTokenActor;
 use App\Http\Controllers\Api\Dashboard\ProjectVersionController;
 use App\Models\Project;
 use App\Models\ProjectVersion;
-use App\Support\Invalidation;
 use App\Versions\VersionOperations;
 use App\Versions\VersionOrder;
 use Illuminate\Http\JsonResponse;
@@ -130,24 +129,27 @@ final class VersionController
             $resolved = $resolved->fresh() ?? $resolved;
         }
 
-        if (array_key_exists('listed', $validated) && (bool) $validated['listed'] !== (bool) $resolved->listed) {
+        if (array_key_exists('listed', $validated)) {
             /*
-             * 🛑 §8.6.2's `listed`, written directly because it has no epoch
-             * consequence: "hidden is not private — a hidden version serves by
-             * direct URL but is absent from the flyout, sitemap, llms.txt and
-             * search". Those four read the routing snapshot, so the routing
-             * epoch is what has to move, and `setActive()` is the operation
-             * that owns access. Bumped below.
+             * 🛑 Through {@see VersionOperations::setListed()} since Phase 34,
+             * and the reason is §8.22.4 rather than tidiness.
+             *
+             * This handler did the write itself, and it did the half that was
+             * easy to see was missing: §8.6.2's `listed` is carried in the
+             * routing snapshot, so it bumped the routing epoch. What it did
+             * not write was an **audit row**, and §8.22.4 is categorical —
+             * "Each state-changing action MUST emit at least one audit event,
+             * and the mutation and its audit row MUST commit in **one
+             * transaction**". Hiding a version removes it from the flyout, the
+             * sitemap, `llms.txt` and search for every reader, and until
+             * Phase 34 nothing recorded who did that or when.
+             *
+             * Phase 34 found it by counting the writers of this column while
+             * giving `default_version_id` one: there were three, each correct
+             * in a different respect and none correct in all of them.
              */
-            $resolved->listed = (bool) $validated['listed'];
-            $resolved->save();
-
-            Invalidation::bumpRouting(
-                projectId: (string) $resolved->project_id,
-                cause: 'version_listed',
-                organisationId: (string) $resolved->organisation_id,
-                actorId: $this->actor($request),
-            );
+            $this->versions->setListed($resolved, (bool) $validated['listed'], $this->actor($request));
+            $resolved = $resolved->fresh() ?? $resolved;
         }
 
         if (array_key_exists('slug', $validated) && (string) $validated['slug'] !== $resolved->slug) {
