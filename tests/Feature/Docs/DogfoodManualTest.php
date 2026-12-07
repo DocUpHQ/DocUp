@@ -58,6 +58,43 @@ final class DogfoodManualTest extends TestCase
     }
 
     /**
+     * 🛑 The plan's page list is read from the guide, not kept beside it.
+     *
+     * Phase 33 added two operator pages, put them in all three navigation
+     * files, and missed this list. The only thing that noticed was the
+     * fallback comparison above, and it noticed by failing a day later --
+     * a page could go missing from the plain build the same way and be
+     * reported as a build that works.
+     *
+     * §8.7.6 makes each guide's own `.docup.yaml` nav the declaration, so this
+     * asserts the plan agrees with that rather than asserting two
+     * hand-written lists agree with each other. In order, because the nav is
+     * presentation order and a silent reordering is a navigation change.
+     */
+    public function test_the_plan_agrees_with_every_guides_own_declared_nav(): void
+    {
+        foreach (DogfoodPlan::guides() as $guide) {
+            /** @var array{nav?: list<array<string, string>>} $parsed */
+            $parsed = Yaml::parseFile(base_path($guide['directory'].'/.docup.yaml'));
+
+            $declared = [];
+
+            foreach ($parsed['nav'] ?? [] as $entry) {
+                foreach ($entry as $href) {
+                    $declared[] = pathinfo((string) $href, PATHINFO_FILENAME);
+                }
+            }
+
+            $this->assertSame(
+                $guide['pages'],
+                $declared,
+                $guide['key'].': DogfoodPlan and .docup.yaml disagree about which pages '
+                    .'this guide has, and §8.7.6 makes .docup.yaml the declaration',
+            );
+        }
+    }
+
+    /**
      * 🛑 Each guide is independently buildable, which is what makes it a
      * repository rather than a directory.
      *

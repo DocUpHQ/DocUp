@@ -77,15 +77,43 @@ final class CliInventoryTest extends TestCase
      * **implemented**, for the commands this phase touched plus `docup:doctor`,
      * which §17's Phase 33 exit criterion names.
      *
-     * @var array<string, array<string, bool>>
+     * `exit` is the status the command owes; null where its status reports a
+     * finding rather than its own success.
+     *
+     * @var array<string, array{arguments: array<string, bool>, exit: int|null}>
      */
     private const array INVOKED = [
-        'docup:containment' => [],
-        'docup:readers:rotate' => ['--status' => true],
-        'docup:tls:probe' => [],
-        'docup:search-retention' => [],
-        'docup:domains:verify' => [],
-        'docup:doctor' => [],
+        'docup:containment' => ['arguments' => [], 'exit' => 0],
+        'docup:readers:rotate' => ['arguments' => ['--status' => true], 'exit' => 0],
+        'docup:tls:probe' => ['arguments' => [], 'exit' => 0],
+        'docup:search-retention' => ['arguments' => [], 'exit' => 0],
+        'docup:domains:verify' => ['arguments' => [], 'exit' => 0],
+
+        /*
+         * 🛑 null, and not 0: `docup:doctor` exits non-zero when it finds a
+         * problem, which is the whole reason it is worth running from cron.
+         * Pinning 0 here would assert that the database this suite runs
+         * against is a healthy installation -- a claim about the fixture, not
+         * about the command -- and it would be a gate that the next real
+         * finding breaks.
+         *
+         * The repair that suggests itself -- grant an installation owner in
+         * `setUp()` so 0 becomes true -- is the one to refuse. It is the exact
+         * device that hid the defect §12's role had for thirty-two phases: every
+         * test that needed the role inserted it, so nothing noticed that
+         * nothing granted it. A test that stages the missing thing cannot see
+         * it missing.
+         *
+         * The exit code is not left untested: it is covered in both
+         * directions by Tests\Feature\Install\InstallationOwnerTest, which
+         * asserts non-zero with no installation owner and zero with one, and
+         * by Tests\Feature\Notifications\MailDoctorTest for §17's Phase 33
+         * mail criterion. What this test owns is the JSON document, and the
+         * harder case for it is exactly a command that is reporting a
+         * failure: it must still answer in JSON rather than switching to a
+         * human sentence.
+         */
+        'docup:doctor' => ['arguments' => [], 'exit' => null],
     ];
 
     // ------------------------------------------------- the --json requirement
@@ -106,12 +134,14 @@ final class CliInventoryTest extends TestCase
 
     public function test_a_declared_json_flag_is_a_working_one(): void
     {
-        foreach (self::INVOKED as $command => $arguments) {
+        foreach (self::INVOKED as $command => $expected) {
             $output = new BufferedOutput;
 
-            $exit = Artisan::call($command, [...$arguments, '--json' => true], $output);
+            $exit = Artisan::call($command, [...$expected['arguments'], '--json' => true], $output);
 
-            $this->assertSame(0, $exit, $command.' --json must succeed');
+            if ($expected['exit'] !== null) {
+                $this->assertSame($expected['exit'], $exit, $command.' --json must succeed');
+            }
 
             $printed = trim($output->fetch());
 

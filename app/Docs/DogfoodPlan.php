@@ -51,7 +51,7 @@ final class DogfoodPlan
                 'mount' => '',
                 'directory' => 'docs/operator',
                 'repository' => 'https://github.com/DocUpHQ/docup-docs-operator',
-                'pages' => ['index', 'installing', 'composition', 'redirects', 'access', 'providers', 'oidc', 'saml', 'directories', 'assurance', 'branding', 'addons', 'search', 'analytics', 'webhooks', 'operations'],
+                'pages' => ['index', 'installing', 'composition', 'redirects', 'access', 'providers', 'oidc', 'saml', 'directories', 'assurance', 'branding', 'addons', 'search', 'analytics', 'webhooks', 'notifications', 'cli', 'operations'],
             ],
             [
                 'key' => 'docup-author',
