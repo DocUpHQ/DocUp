@@ -163,6 +163,54 @@ final class DogfoodManualTest extends TestCase
     }
 
     /**
+     * 🛑 No page links to a sibling by the extension it is served under.
+     *
+     * MkDocs rewrites a `.md` link to wherever that page ends up and leaves a
+     * `.html` one alone. So `webhooks.html` resolves in the composed site --
+     * where §8.7.6's nav hrefs really are `.html`, which is what makes the
+     * mistake feel right -- and 404s in the plain fallback. Phase 33 wrote two
+     * of them, in `cli.md` and `notifications.md`.
+     *
+     * `mkdocs build --strict` does catch it, and that is the problem: it
+     * catches it six minutes into a job that cannot run outside CI, because
+     * §8.5.13 gives only the `runner` container the runtime socket. This is
+     * the same assertion in a test that runs anywhere, for the cost of a
+     * regex.
+     *
+     * Root-relative links are left alone deliberately: `/_/x/<component>/...`
+     * is the one spelling that is correct in both builds, which is why it is
+     * the documented way to cross a component boundary.
+     */
+    public function test_no_page_links_to_a_sibling_by_its_served_extension(): void
+    {
+        $offenders = [];
+
+        foreach (DogfoodPlan::sourcePages() as $page) {
+            $body = (string) file_get_contents(base_path($page));
+
+            $found = preg_match_all(
+                '#\]\((?![/\#]|[a-z][a-z0-9+.-]*:)([^)]*\.html(?:\#[^)]*)?)\)#',
+                $body,
+                $matches,
+            );
+
+            if ($found > 0) {
+                foreach ($matches[1] as $link) {
+                    $offenders[] = $page.' -> '.$link;
+                }
+            }
+        }
+
+        $this->assertSame(
+            [],
+            $offenders,
+            'a relative `.html` link resolves in the composed site and 404s in the plain '
+                .'build; write the `.md` source path and let MkDocs rewrite it: '
+                .implode(', ', $offenders),
+        );
+    }
+
+    /**
      * 🛑 The generated blocks are current.
      *
      * §8.7.13's matrix is the one that matters: an operator switches

@@ -130,5 +130,5 @@ You need exactly one thing in cron:
 * * * * * cd /path/to/docup && php artisan schedule:run >> /dev/null 2>&1
 ```
 
-See [Running it](operations.html) for what that scheduler actually runs and
+See [Running it](operations.md) for what that scheduler actually runs and
 which parts of DocUp stop working if it does not.

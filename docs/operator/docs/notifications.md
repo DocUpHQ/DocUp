@@ -47,7 +47,7 @@ decided once rather than invented later, and the build log records which ones.
 | Channel | What it is |
 |---|---|
 | `mail` | Email, which is the default for everything |
-| `webhook` | A signed HTTP POST to a destination you registered — see [Webhooks](webhooks.html) |
+| `webhook` | A signed HTTP POST to a destination you registered — see [Webhooks](webhooks.md) |
 | `log` | A line in the application log, for an installation with no SMTP |
 
 Slack and Microsoft Teams are the **webhook** channel with a different body
