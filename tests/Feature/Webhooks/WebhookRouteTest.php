@@ -10,6 +10,7 @@ namespace Tests\Feature\Webhooks;
 use App\Http\Controllers\WebhookController;
 use Illuminate\Routing\Route as RoutingRoute;
 use Illuminate\Support\Facades\Route;
+use Tests\Support\WebhookSurface;
 use Tests\TestCase;
 
 /**
@@ -108,10 +109,25 @@ final class WebhookRouteTest extends TestCase
             }
         }
 
+        [$ingress, $managed] = WebhookSurface::partition($paths);
+
         $this->assertSame(
-            ['_/webhook/{integration}'],
-            array_values(array_unique($paths)),
+            [WebhookSurface::INGRESS],
+            $ingress,
             '§8.19.3 forbids an unsigned generic endpoint; this is how a second one would be found',
+        );
+
+        /*
+         * 🛑 §8.19.4's management surface, from the same declaration the
+         * architecture rule asserts against. The prefix is supplied here
+         * because the live route table carries the group's, and the source
+         * text the other test greps does not.
+         */
+        $this->assertSame(
+            WebhookSurface::management('api/v3'),
+            $managed,
+            '§8.19.4: a registered webhook route outside the `_/` ingress namespace must be '
+                .'one of the management routes declared in Tests\Support\WebhookSurface',
         );
     }
 

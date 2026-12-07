@@ -21,6 +21,7 @@ use App\Serving\CanonicalPath;
 use App\Source\SourceRejection;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Support\Facades\Schema;
+use Tests\Support\WebhookSurface;
 use Tests\TestCase;
 
 /**
@@ -1415,8 +1416,7 @@ final class ArchitectureTest extends TestCase
      */
     public function test_no_route_file_declares_a_second_webhook_endpoint(): void
     {
-        $ingress = [];
-        $managed = [];
+        $declared = [];
 
         foreach ($this->sourceFiles() as $file) {
             $relative = str_replace(DIRECTORY_SEPARATOR, '/', str_replace(base_path().DIRECTORY_SEPARATOR, '', $file));
@@ -1430,46 +1430,30 @@ final class ArchitectureTest extends TestCase
                     continue;
                 }
 
-                if (str_starts_with($matches[1], '_/')) {
-                    $ingress[] = $matches[1];
-
-                    continue;
-                }
-
-                $managed[] = $matches[1];
+                $declared[] = $matches[1];
             }
         }
 
-        sort($ingress);
-        sort($managed);
+        [$ingress, $managed] = WebhookSurface::partition($declared);
 
         $this->assertSame(
-            ['_/webhook/{integration}'],
+            [WebhookSurface::INGRESS],
             $ingress,
             'SPEC 8.19.3 forbids an unsigned generic endpoint; exactly one signed delivery route may exist',
         );
 
         /*
-         * §8.19.4's management surface, every route of it, so a tenth entry is
-         * a decision somebody records here rather than a route nothing notices.
-         * None of these receives a delivery: each sits inside the `api/v3`
-         * group behind `api.token` and a `token.can:` capability.
+         * 🛑 Against {@see WebhookSurface}, which the live-route-table test
+         * reads too. Round four of this phase added nine management routes and
+         * updated this list only, so the other test failed in CI with the same
+         * message about the same requirement — two copies of one expectation,
+         * which is what the shared declaration is for.
          */
         $this->assertSame(
-            [
-                'webhook-endpoints',
-                'webhook-endpoints',
-                'webhook-endpoints/{endpoint}',
-                'webhook-endpoints/{endpoint}',
-                'webhook-endpoints/{endpoint}',
-                'webhook-endpoints/{endpoint}/deliveries',
-                'webhook-endpoints/{endpoint}/deliveries/{delivery}',
-                'webhook-endpoints/{endpoint}/deliveries/{delivery}/replay',
-                'webhook-endpoints/{endpoint}/rotate',
-            ],
+            WebhookSurface::management(),
             $managed,
             'SPEC 8.19.4: a webhook route outside the `_/` ingress namespace must be '
-                .'one of the management routes declared here',
+                .'one of the management routes declared in Tests\Support\WebhookSurface',
         );
     }
 

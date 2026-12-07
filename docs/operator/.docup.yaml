@@ -18,4 +18,5 @@ nav:
   - Reader chrome: addons.html
   - Search: search.html
   - Analytics and feedback: analytics.html
+  - Webhooks: webhooks.html
   - Running it: operations.html

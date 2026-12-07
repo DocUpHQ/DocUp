@@ -12,6 +12,7 @@ nav:
   - Reader chrome: addons.md
   - Search: search.md
   - Analytics and feedback: analytics.md
+  - Webhooks: webhooks.md
   - Running it: operations.md
 
 # 🛑 Three pages are in `.docup.yaml`'s nav and missing from THIS one:
@@ -28,6 +29,10 @@ nav:
 #
 # Phase 29 added `search.md` to BOTH, because the phase wrote it.
 # Phase 31 added `analytics.md` to BOTH, for the same reason.
+# Phase 33 added `webhooks.md` to all FOUR, which is the number this manual's
+# page list is declared in: here, `.docup.yaml`, the root `mkdocs.yml` and
+# `DogfoodPlan::guides()`. Only the last two are compared by a test
+# (`DogfoodManualTest`), which is why the three pages above drifted.
 
 # 🛑 Flat .html URLs, not MkDocs' default directory URLs.
 #
