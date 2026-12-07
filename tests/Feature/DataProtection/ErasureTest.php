@@ -1,0 +1,523 @@
+<?php
+
+// SPDX-FileCopyrightText: 2026 The DocUp contributors
+// SPDX-License-Identifier: Apache-2.0
+
+declare(strict_types=1);
+
+namespace Tests\Feature\DataProtection;
+
+use App\Audit\ActorType;
+use App\Audit\Audit;
+use App\Auth\OrganisationContext;
+use App\DataProtection\DataSubject;
+use App\DataProtection\ErasureAction;
+use App\DataProtection\PersonalDataRegister;
+use App\Models\Organisation;
+use App\Models\Project;
+use App\Models\User;
+use App\Support\Uuid;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
+use Symfony\Component\Console\Output\BufferedOutput;
+use Tests\TestCase;
+
+/**
+ * 🛑 Phase 35's erasure exit criterion, both halves of it.
+ *
+ * "`docup:erase` leaves no platform personal data **while `audit:verify` still
+ * passes**."
+ *
+ * Those two requirements are in tension, and the tension is the whole point of
+ * §8.22.5: "denormalising a name into the chained payload makes 'erasure
+ * removes all personal data' and 'the chain still verifies' mutually
+ * exclusive. It is a Phase-00 immutable, not a late discovery." So the chain
+ * hashes `actor_id` and the label lives in a separate mutable table that
+ * erasure overwrites — and a test that asserted only the first half would pass
+ * on an implementation that deleted the `users` row and broke every audit
+ * reference to it.
+ */
+final class ErasureTest extends TestCase
+{
+    use DatabaseTransactions;
+
+    private OrganisationContext $context;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->context = app(OrganisationContext::class);
+        $this->context->spanAllOrganisations();
+    }
+
+    /**
+     * 🛑 Not one personal value of the subject's survives, column by column.
+     *
+     * Driven by the register rather than by a list written here: every column
+     * the register declares is read back after the erasure and asserted to
+     * hold no original value. A column added to the register is covered the
+     * moment it is added, which is the same property `ColumnCoverageTest` gives
+     * the export.
+     */
+    public function test_erasure_leaves_no_declared_personal_value(): void
+    {
+        $subject = $this->subjectWithDataEverywhere();
+
+        $output = new BufferedOutput;
+        $this->assertSame(
+            0,
+            Artisan::call('docup:erase', ['subject' => $subject['email'], '--confirm' => true], $output),
+            $output->fetch(),
+        );
+
+        $survivors = [];
+
+        foreach (PersonalDataRegister::tablesFor(DataSubject::User) as $table) {
+            $entry = PersonalDataRegister::table($table);
+            $via = $entry['via'];
+
+            if ($via === null) {
+                continue;
+            }
+
+            $rows = $entry['match'] === 'email'
+                ? DB::table($table)->where($via, $subject['email'])->get()
+                : DB::table($table)->where($via, $subject['id'])->get();
+
+            foreach ($rows as $row) {
+                /** @var array<string, mixed> $values */
+                $values = (array) $row;
+
+                foreach ($entry['columns'] as $column => $declared) {
+                    if ($declared['action'] === ErasureAction::Retain) {
+                        continue;
+                    }
+
+                    $value = $values[$column] ?? null;
+                    $original = $subject['originals'][$table.'.'.$column] ?? null;
+
+                    if ($original !== null && $value === $original) {
+                        $survivors[] = $table.'.'.$column;
+                    }
+                }
+            }
+        }
+
+        $this->assertSame(
+            [],
+            $survivors,
+            '🛑 these personal values survived `docup:erase`, so "erasure removes all platform personal '
+                .'data" is false and nothing in the product would have said so: '.implode(', ', $survivors),
+        );
+    }
+
+    /**
+     * 🛑 And `audit:verify` still passes.
+     *
+     * The other half, and the half an implementation that deleted the `users`
+     * row would fail. The audit events written before the erasure refer to the
+     * subject's key; the chain covers them; the key must still mean something.
+     */
+    public function test_the_audit_chain_still_verifies_after_an_erasure(): void
+    {
+        $subject = $this->subjectWithDataEverywhere();
+
+        // An event naming the subject as actor, written while they existed.
+        Audit::record(
+            action: 'project.visibility_changed',
+            actorType: ActorType::User,
+            organisationId: $subject['organisation'],
+            actorId: $subject['id'],
+            subjectType: 'project',
+            subjectId: Uuid::v7(),
+        );
+
+        $before = new BufferedOutput;
+        $this->assertSame(0, Artisan::call('docup:audit:verify', [], $before), $before->fetch());
+
+        $this->assertSame(
+            0,
+            Artisan::call('docup:erase', ['subject' => $subject['email'], '--confirm' => true], new BufferedOutput),
+        );
+
+        $after = new BufferedOutput;
+        $this->assertSame(
+            0,
+            Artisan::call('docup:audit:verify', [], $after),
+            '🛑 §8.22.5: erasure broke the audit chain, which means a name reached the hashed payload: '
+                .$after->fetch(),
+        );
+    }
+
+    /**
+     * 🛑 The account survives as an opaque identifier, holding no name.
+     *
+     * §8.22.5's model made concrete. Deleting the row would satisfy "no
+     * personal data" and leave every `actor_id` in the audit log pointing at
+     * nothing — so the row stays, the name goes, and the label beside it is
+     * tombstoned.
+     */
+    public function test_the_account_survives_without_a_name(): void
+    {
+        $subject = $this->subjectWithDataEverywhere();
+
+        Artisan::call('docup:erase', ['subject' => $subject['email'], '--confirm' => true], new BufferedOutput);
+
+        $user = DB::table('users')->where('id', $subject['id'])->first(['name', 'email', 'display_timezone']);
+
+        $this->assertNotNull($user, '§8.22.5: the row every audit event refers to must survive');
+
+        /** @var object{name: string, email: string, display_timezone: string|null} $user */
+        $this->assertSame('Erased user', $user->name);
+        $this->assertStringEndsWith('@erased.invalid', $user->email, 'RFC 2606 reserves `.invalid`');
+        $this->assertStringNotContainsString($subject['email'], $user->email);
+        $this->assertNull($user->display_timezone);
+
+        $label = DB::table('actor_labels')->where('actor_id', $subject['id'])->first(['label', 'tombstoned_at']);
+
+        $this->assertNotNull($label);
+
+        /** @var object{label: string, tombstoned_at: string|null} $label */
+        $this->assertSame('Erased user', $label->label);
+        $this->assertNotNull(
+            $label->tombstoned_at,
+            '§8.22.5: an overwritten label without a tombstone is indistinguishable from a label somebody set',
+        );
+    }
+
+    /**
+     * 🛑 Two erasures on one installation both succeed.
+     *
+     * `users.email` is UNIQUE, so a single constant replacement would make the
+     * second erasure fail on a duplicate key — and fail at the END, after the
+     * first erasure had committed and the operator had been told it worked.
+     */
+    public function test_a_second_erasure_does_not_collide_on_the_unique_email(): void
+    {
+        $first = $this->subjectWithDataEverywhere();
+        $second = $this->subjectWithDataEverywhere();
+
+        $this->assertSame(
+            0,
+            Artisan::call('docup:erase', ['subject' => $first['email'], '--confirm' => true], new BufferedOutput),
+        );
+        $this->assertSame(
+            0,
+            Artisan::call('docup:erase', ['subject' => $second['email'], '--confirm' => true], new BufferedOutput),
+            'a second erasure collided on `users.email`, which is UNIQUE',
+        );
+
+        $emails = DB::table('users')
+            ->whereIn('id', [$first['id'], $second['id']])
+            ->pluck('email')
+            ->all();
+
+        $this->assertCount(2, array_unique($emails));
+    }
+
+    /**
+     * 🛑 §8.22.9's tombstone is written, and names no name.
+     *
+     * The record of erasure is the one record erasure must leave. It is also
+     * the most tempting place to break §8.22.5 — a tombstone reading "erased
+     * Jane Smith" would retain exactly the value it exists to record the
+     * removal of.
+     */
+    public function test_the_tombstone_records_the_erasure_and_no_personal_data(): void
+    {
+        $subject = $this->subjectWithDataEverywhere();
+
+        Artisan::call('docup:erase', ['subject' => $subject['email'], '--confirm' => true], new BufferedOutput);
+
+        /*
+         * The binary identifiers rendered, because the point of the assertion
+         * below is to read EVERY value the row holds and find no name in any
+         * of them — and raw `BINARY(16)` is not valid UTF-8, so a bundle
+         * including it could not be encoded to search.
+         */
+        $tombstone = DB::table('erasure_requests')
+            ->select([
+                DB::raw('BIN_TO_UUID(`id`) AS `id`'),
+                DB::raw('BIN_TO_UUID(`subject_id`) AS `subject_id`'),
+                DB::raw('BIN_TO_UUID(`requested_by`) AS `requested_by`'),
+                'subject_type',
+                'actor_label',
+                'tables_affected',
+                'rows_deleted',
+                'values_overwritten',
+                'operator_actions',
+                'content_procedure_acknowledged',
+                'erased_at',
+            ])
+            ->where('subject_type', 'user')
+            ->where('subject_id', $subject['id'])
+            ->first();
+
+        $this->assertNotNull($tombstone, '§8.22.9: erasure leaves a tombstone');
+
+        /** @var object{actor_label: string|null, tables_affected: string, operator_actions: string, rows_deleted: int, values_overwritten: int, content_procedure_acknowledged: int} $tombstone */
+        $encoded = json_encode((array) $tombstone, JSON_THROW_ON_ERROR);
+
+        $this->assertStringNotContainsString($subject['email'], $encoded, 'the tombstone holds the erased address');
+        $this->assertStringNotContainsString($subject['name'], $encoded, 'the tombstone holds the erased name');
+
+        $this->assertSame('console', $tombstone->actor_label, 'a role, never a name');
+        $this->assertGreaterThan(0, $tombstone->values_overwritten);
+
+        /*
+         * 🛑 False, and it must be. §8.22.9's content half is the operator's
+         * responsibility, and a command that marked it done because it printed
+         * the procedure would be the product marking the operator's homework.
+         */
+        $this->assertSame(0, (int) $tombstone->content_procedure_acknowledged);
+
+        /*
+         * §8.22.9's boundary, recorded. An empty list is a real answer and
+         * means the automatic erasure was complete — so the assertion is that
+         * the key exists and decodes, not that it has entries.
+         */
+        /** @var list<string> $actions */
+        $actions = json_decode($tombstone->operator_actions, true, 512, JSON_THROW_ON_ERROR);
+        $this->assertSame([], array_filter($actions, static fn (string $a): bool => $a === ''));
+    }
+
+    /**
+     * 🛑 Without `--confirm` nothing happens, and the boundary is printed.
+     *
+     * §8.22.9 asks for the boundary to be stated honestly. A statement that
+     * lives only in the operator documentation is a statement nobody reads at
+     * the moment it matters, so it is printed before the irreversible step
+     * rather than after it.
+     */
+    public function test_a_rehearsal_erases_nothing_and_states_the_boundary(): void
+    {
+        $subject = $this->subjectWithDataEverywhere();
+
+        $output = new BufferedOutput;
+        $this->assertSame(0, Artisan::call('docup:erase', ['subject' => $subject['email']], $output));
+
+        $printed = $output->fetch();
+
+        $this->assertStringContainsString('Not erased', $printed);
+        $this->assertStringContainsString('git provenance', $printed, 'the content half of the boundary');
+        $this->assertStringContainsString('audit log is NOT erased', $printed);
+        $this->assertStringContainsString('--confirm', $printed);
+
+        $user = DB::table('users')->where('id', $subject['id'])->first(['name', 'email']);
+        $this->assertNotNull($user);
+
+        /** @var object{name: string, email: string} $user */
+        $this->assertSame($subject['name'], $user->name, 'a rehearsal erased something');
+        $this->assertSame($subject['email'], $user->email);
+
+        $this->assertSame(
+            0,
+            DB::table('erasure_requests')->where('subject_id', $subject['id'])->count(),
+            'a rehearsal wrote a tombstone, so the record says an erasure happened that did not',
+        );
+    }
+
+    /**
+     * 🛑 A soft-deleted account is still reached.
+     *
+     * An account inside §8.22.6's recovery window holds every personal column
+     * it ever did. A lookup that respected the soft delete would report "no
+     * user matches" about a row holding a name and an address, which is the
+     * precise failure §8.22.6 describes: `deleted_at` as a state rather than a
+     * window.
+     */
+    public function test_a_soft_deleted_account_is_still_erasable(): void
+    {
+        $subject = $this->subjectWithDataEverywhere();
+
+        DB::table('users')->where('id', $subject['id'])->update(['deleted_at' => now()]);
+
+        $this->assertSame(
+            0,
+            Artisan::call('docup:erase', ['subject' => $subject['email'], '--confirm' => true], new BufferedOutput),
+            '§8.22.6: a soft-deleted account still holds everything and must still be erasable',
+        );
+
+        $user = DB::table('users')->where('id', $subject['id'])->first(['name']);
+        $this->assertNotNull($user);
+
+        /** @var object{name: string} $user */
+        $this->assertSame('Erased user', $user->name);
+    }
+
+    /** The export answers for the same subject, and finds what erasure would reach. */
+    public function test_the_export_reports_the_rows_erasure_would_reach(): void
+    {
+        $subject = $this->subjectWithDataEverywhere();
+
+        $output = new BufferedOutput;
+        $this->assertSame(
+            0,
+            Artisan::call('docup:dsar:export', ['subject' => $subject['email'], '--json' => true], $output),
+        );
+
+        /** @var array{subject: array{type: string}, tables: array<string, array{rows: list<array<string, mixed>>}>, boundary: list<string>} $bundle */
+        $bundle = json_decode($output->fetch(), true, 512, JSON_THROW_ON_ERROR);
+
+        $this->assertSame('user', $bundle['subject']['type']);
+        $this->assertNotSame([], $bundle['boundary'], '§8.22.9: the bundle states its own boundary');
+
+        // Every table the register ties to a user appears, held or not.
+        foreach (PersonalDataRegister::tablesFor(DataSubject::User) as $table) {
+            $this->assertArrayHasKey(
+                $table,
+                $bundle['tables'],
+                '"we hold nothing here" is an answer a subject-access request is entitled to',
+            );
+        }
+
+        $this->assertCount(1, $bundle['tables']['users']['rows']);
+        $this->assertSame($subject['email'], $bundle['tables']['users']['rows'][0]['email']);
+        $this->assertNotSame([], $bundle['tables']['notification_subscriptions']['rows']);
+    }
+
+    /**
+     * One account with a row in every user-tied table the register names.
+     *
+     * 🛑 Every table, deliberately. A fixture covering three of eleven would
+     * make the coverage assertion above pass while proving nothing about the
+     * other eight — and the eight are exactly where a forgotten column hides.
+     *
+     * @return array{id: string, email: string, name: string, organisation: string, originals: array<string, mixed>}
+     */
+    private function subjectWithDataEverywhere(): array
+    {
+        $organisation = new Organisation;
+        $organisation->forceFill([
+            'id' => Uuid::v7(),
+            'name' => 'Erasure',
+            'slug' => 'erase-'.bin2hex(random_bytes(5)),
+        ])->save();
+
+        $this->context->for($organisation->id);
+
+        $project = new Project;
+        $project->forceFill([
+            'id' => Uuid::v7(),
+            'organisation_id' => $organisation->id,
+            'slug' => 'p-'.bin2hex(random_bytes(4)),
+            'name' => 'Erasure',
+        ])->save();
+
+        $id = Uuid::v7();
+        $email = 'subject-'.bin2hex(random_bytes(5)).'@example.test';
+        $name = 'Subject '.bin2hex(random_bytes(3));
+
+        $user = new User;
+        $user->forceFill([
+            'id' => $id,
+            'name' => $name,
+            'email' => $email,
+            'password' => 'irrelevant-'.bin2hex(random_bytes(8)),
+            'display_timezone' => 'Europe/London',
+        ])->save();
+
+        DB::table('actor_labels')->insert([
+            'id' => Uuid::v7(),
+            'actor_id' => $id,
+            'label' => $name,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        DB::table('invitations')->insert([
+            'id' => Uuid::v7(),
+            'organisation_id' => $organisation->id,
+            'email' => $email,
+            'token_hash' => hash('sha256', bin2hex(random_bytes(16))),
+            'token_hash_prefix' => bin2hex(random_bytes(6)),
+            'role' => 'org_member',
+            'invited_by' => $id,
+            'scope_type' => 'organisation',
+            'scope_id' => $organisation->id,
+            'expires_at' => now()->addDays(14),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        DB::table('password_reset_tokens')->insert([
+            'email' => $email,
+            'token' => hash('sha256', bin2hex(random_bytes(16))),
+            'created_at' => now(),
+        ]);
+
+        DB::table('notification_subscriptions')->insert([
+            'id' => Uuid::v7(),
+            'organisation_id' => $organisation->id,
+            'user_id' => $id,
+            'channel' => 'mail',
+            'digest' => 'daily',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        DB::table('notification_digest_items')->insert([
+            'id' => Uuid::v7(),
+            'organisation_id' => $organisation->id,
+            'user_id' => $id,
+            'event' => 'build.failed',
+            'payload' => json_encode(['build' => Uuid::toText(Uuid::v7())], JSON_THROW_ON_ERROR),
+            'digest' => 'daily',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        DB::table('notification_suppressions')->insert([
+            'id' => Uuid::v7(),
+            'organisation_id' => $organisation->id,
+            'address' => $email,
+            'reason' => 'unsubscribed',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        DB::table('sessions')->insert([
+            'id' => bin2hex(random_bytes(20)),
+            'user_id' => $id,
+            'ip_address' => '203.0.113.7',
+            'user_agent' => 'Mozilla/5.0 (erasure fixture)',
+            'payload' => base64_encode('irrelevant'),
+            'last_activity' => now()->getTimestamp(),
+        ]);
+
+        DB::table('break_glass_grants')->insert([
+            'id' => Uuid::v7(),
+            'organisation_id' => $organisation->id,
+            'project_id' => $project->id,
+            'user_id' => $id,
+            'reason' => 'Opened for '.$name,
+            'opened_at' => now(),
+            'expires_at' => now()->addHours(2),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $this->context->spanAllOrganisations();
+
+        return [
+            'id' => $id,
+            'email' => $email,
+            'name' => $name,
+            'organisation' => $organisation->id,
+            'originals' => [
+                'users.name' => $name,
+                'users.email' => $email,
+                'users.display_timezone' => 'Europe/London',
+                'actor_labels.label' => $name,
+                'invitations.email' => $email,
+                'password_reset_tokens.email' => $email,
+                'notification_suppressions.address' => $email,
+                'sessions.ip_address' => '203.0.113.7',
+                'sessions.user_agent' => 'Mozilla/5.0 (erasure fixture)',
+                'break_glass_grants.reason' => 'Opened for '.$name,
+            ],
+        ];
+    }
+}

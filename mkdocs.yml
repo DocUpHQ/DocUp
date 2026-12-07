@@ -45,6 +45,7 @@ nav:
       - Webhooks: operator/docs/webhooks.md
       - Notifications: operator/docs/notifications.md
       - Migrating in and leaving: operator/docs/migrating.md
+      - Data protection and retention: operator/docs/data-protection.md
       - Command line: operator/docs/cli.md
       - Running it: operator/docs/operations.md
   - Writing for DocUp:

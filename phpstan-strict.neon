@@ -224,6 +224,19 @@ parameters:
         # soft-deleted row being destroyed at thirty days and being destroyed
         # at one.
         - app/Retention
+        # Phase 35. §8.22.9's erasure is IRREVERSIBLE and there is no
+        # recovery window: `docup:erase --confirm` destroys now. A type error
+        # here has two failure directions and both are permanent — erasing
+        # the wrong subject, or reporting an erasure that silently skipped a
+        # table. The second is the one level 8 would let through: a nullable
+        # column name or a loosely typed register entry produces a query that
+        # matches nothing, a count of zero, and a report that reads as "we
+        # hold nothing about this person".
+        #
+        # §8.22.7 also makes this namespace the thing a compliance claim
+        # rests on — "verified complete … by an automated column-coverage
+        # test" — and the register the test reads is a typed constant here.
+        - app/DataProtection
 
     excludePaths:
         analyseAndScan:

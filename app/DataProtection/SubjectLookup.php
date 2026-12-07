@@ -1,0 +1,103 @@
+<?php
+
+// SPDX-FileCopyrightText: 2026 The DocUp contributors
+// SPDX-License-Identifier: Apache-2.0
+
+declare(strict_types=1);
+
+namespace App\DataProtection;
+
+use App\Auth\OrganisationContext;
+use App\Support\Uuid;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Resolves "who" for `docup:dsar:export` and `docup:erase`.
+ *
+ * 🛑 Separate from both commands, so the two cannot disagree about who a name
+ * means. An export that answered for one person and an erasure that erased
+ * another would be the worst failure in this namespace, and it is the kind that
+ * arrives from two plausible lookups written a week apart.
+ *
+ * 🛑 **Soft-deleted accounts are found.** An account deleted through the
+ * dashboard is inside §8.22.6's recovery window and still holds every personal
+ * column it ever did — so "export what you hold about me" must find it, and
+ * "erase me" must reach it. A lookup that respected the soft delete would
+ * answer "we hold nothing" about a row that holds everything, which is the
+ * precise shape of the failure §8.22.6 describes.
+ */
+final class SubjectLookup
+{
+    public function __construct(private readonly OrganisationContext $context) {}
+
+    /**
+     * Find a subject by email address or canonical UUID.
+     *
+     * @return array{id: string, email: string|null}|null the raw 16-byte key, and the address where the
+     *                                                    subject has one
+     */
+    public function find(DataSubject $subject, string $needle): ?array
+    {
+        /** @var array{id: string, email: string|null}|null $found */
+        $found = $this->context->acrossAllOrganisations(
+            fn (): ?array => match ($subject) {
+                DataSubject::User => $this->user($needle),
+                DataSubject::ReaderIdentity => $this->reader($needle),
+                DataSubject::Installation => null,
+            },
+        );
+
+        return $found;
+    }
+
+    /**
+     * A dashboard account, by address or key, soft-deleted included.
+     *
+     * @return array{id: string, email: string|null}|null
+     */
+    private function user(string $needle): ?array
+    {
+        $bytes = Uuid::tryToBytes($needle);
+
+        $row = $bytes === null
+            ? DB::table('users')->where('email', $needle)->first(['id', 'email'])
+            : DB::table('users')->where('id', $bytes)->first(['id', 'email']);
+
+        if ($row === null) {
+            return null;
+        }
+
+        /** @var object{id: string, email: string} $row */
+        return ['id' => $row->id, 'email' => $row->email];
+    }
+
+    /**
+     * A reader identity, by key only.
+     *
+     * 🛑 There is no address to look one up by, and that is §8.12's design
+     * rather than an omission: a reader identity holds a `subject_hash` from
+     * the operator's identity provider, never the subject itself. Accepting an
+     * email here would mean either storing one or hashing a guess with the
+     * wrong binding's parameters — so the caller gives the identity's id, which
+     * is what the dashboard shows them.
+     *
+     * @return array{id: string, email: string|null}|null
+     */
+    private function reader(string $needle): ?array
+    {
+        $bytes = Uuid::tryToBytes($needle);
+
+        if ($bytes === null) {
+            return null;
+        }
+
+        $row = DB::table('reader_identities')->where('id', $bytes)->first(['id']);
+
+        if ($row === null) {
+            return null;
+        }
+
+        /** @var object{id: string} $row */
+        return ['id' => $row->id, 'email' => null];
+    }
+}

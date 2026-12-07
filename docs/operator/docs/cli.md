@@ -64,6 +64,8 @@ machine asking the question wants the status, not a document.
 | `docup:doctor` | Check this installation for misconfiguration (SPEC 8.1.9) | yes |
 | `docup:dogfood` | Compose DocUp's own manual from its three documentation repositories | no — writes |
 | `docup:domains:verify` | Re-verify custom domains' DNS proof (§8.10.6) | yes |
+| `docup:dsar:export` | Export every personal-data column held about one subject (SPEC 8.22.7) | yes |
+| `docup:erase` | Erase one subject's platform personal data, leaving the audit chain verifiable (SPEC 8.22.9) | yes |
 | `docup:export` | Export a portable bundle or a static HTML tree (SPEC 8.21.3, SPEC 8.21.4) | yes |
 | `docup:import` | Import a portable bundle with the SPEC 8.21.3 collision policy | yes |
 | `docup:import:rtd` | Import a Read the Docs project, keeping its URLs (SPEC 8.21.1) | yes |
@@ -109,8 +111,8 @@ discovered:
 | `migrate --pretend` | `php artisan migrate` | The framework’s own, deliberately not wrapped. §15.4 reads its SQL to apply the expand/contract rule, and a wrapper would be a second place for the rule to be wrong. |
 | `keys:rotate` | — *not built yet* | Phase 36. 🛑 Not `docup:readers:rotate`, which advances §8.12.11’s grant keypair: §15.2 asks for the `APP_KEY` escrow path and whether data keys are re-wrapped online, which is a different key and a different question. |
 | `retention:report` | `php artisan docup:retention:report` | Phase 35 (§8.22.8). Renders the ONE retention table: the period in force per class, §20.3’s bounds, the variable that governs it, and which job sweeps it. 🛑 It names the classes nothing sweeps rather than omitting them, because a published period with no job behind it is the quietly-false compliance claim the clause exists to prevent. |
-| `dsar:export` | — *not built yet* | Phase 35, verified complete by §8.22.7’s column-coverage test against the data classification. |
-| `erase` | — *not built yet* | Phase 35, and its exit criterion is that `audit:verify` still passes afterwards. |
+| `dsar:export` | `php artisan docup:dsar:export` | Phase 35 (§8.22.7). Every personal-data column held about one subject, read from the classification register rather than from a list in the command. 🛑 `ColumnCoverageTest` joins the two, so a column classified as personal data with no export entry fails CI — which is what “verified complete” means here. `--reader` for a reader identity, which is a different data subject (§8.22.9). |
+| `erase` | `php artisan docup:erase` | Phase 35 (§8.22.9). Erases PLATFORM personal data; 🛑 refuses without `--confirm` and prints the erasure boundary first, because what erasure does NOT reach — documentation content, git provenance, analytics visitor hashes — is the part an operator must understand BEFORE an irreversible step. Leaves §8.22.9’s tombstone, and `audit:verify` still passes afterwards (§8.22.5). |
 | `reindex` | `php artisan docup:search-index` | Named for what it indexes. §8.16.9 scopes a rebuild to a version rather than the installation, so a bare `reindex` would promise more than the command does. |
 | `gc` | `php artisan docup:purge` | Named for what it does. §15’s two-phase collection with quarantine lands in Phase 36 and will extend this command rather than add a second one. |
 | `auth:list` | `php artisan docup:auth:list` | — |

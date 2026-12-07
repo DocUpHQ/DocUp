@@ -388,6 +388,25 @@ arch()->preset()->laravel()
          * for a figure measured in copies.
          */
         'App\Retention',
+        /*
+         * Phase 35. `DataSubject` and `ErasureAction` are enums, so the preset
+         * would file them under App\Enums.
+         *
+         * 🛑 Both only mean anything beside the register they annotate.
+         * `DataSubject`'s three cases ARE §8.22.9's erasure boundary — a
+         * dashboard account, a reader identity whose analytics hashes make
+         * erasure impossible by design, and an installation-level value held
+         * by a third party — and `ErasureAction`'s four are what erasure does
+         * to a column, including the two that leave personal data in place
+         * with a stated reason. A shared App\Enums would file the erasure
+         * boundary as "an enum about data", beside everybody else's, where the
+         * next case gets appended by whoever is editing enums rather than by
+         * whoever is answering a subject-access request.
+         *
+         * phpstan-strict.neon also raises app/DataProtection to level 9:
+         * erasure is irreversible and has no recovery window.
+         */
+        'App\DataProtection',
     ]);
 
 arch()->preset()->strict()

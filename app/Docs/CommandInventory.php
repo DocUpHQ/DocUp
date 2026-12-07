@@ -112,8 +112,8 @@ final class CommandInventory
         'migrate --pretend' => ['command' => 'migrate', 'expect' => null, 'note' => 'The framework’s own, deliberately not wrapped. §15.4 reads its SQL to apply the expand/contract rule, and a wrapper would be a second place for the rule to be wrong.'],
         'keys:rotate' => ['command' => null, 'expect' => 'docup:keys:rotate', 'note' => 'Phase 36. 🛑 Not `docup:readers:rotate`, which advances §8.12.11’s grant keypair: §15.2 asks for the `APP_KEY` escrow path and whether data keys are re-wrapped online, which is a different key and a different question.'],
         'retention:report' => ['command' => 'docup:retention:report', 'expect' => null, 'note' => 'Phase 35 (§8.22.8). Renders the ONE retention table: the period in force per class, §20.3’s bounds, the variable that governs it, and which job sweeps it. 🛑 It names the classes nothing sweeps rather than omitting them, because a published period with no job behind it is the quietly-false compliance claim the clause exists to prevent.'],
-        'dsar:export' => ['command' => null, 'expect' => 'docup:dsar:export', 'note' => 'Phase 35, verified complete by §8.22.7’s column-coverage test against the data classification.'],
-        'erase' => ['command' => null, 'expect' => 'docup:erase', 'note' => 'Phase 35, and its exit criterion is that `audit:verify` still passes afterwards.'],
+        'dsar:export' => ['command' => 'docup:dsar:export', 'expect' => null, 'note' => 'Phase 35 (§8.22.7). Every personal-data column held about one subject, read from the classification register rather than from a list in the command. 🛑 `ColumnCoverageTest` joins the two, so a column classified as personal data with no export entry fails CI — which is what “verified complete” means here. `--reader` for a reader identity, which is a different data subject (§8.22.9).'],
+        'erase' => ['command' => 'docup:erase', 'expect' => null, 'note' => 'Phase 35 (§8.22.9). Erases PLATFORM personal data; 🛑 refuses without `--confirm` and prints the erasure boundary first, because what erasure does NOT reach — documentation content, git provenance, analytics visitor hashes — is the part an operator must understand BEFORE an irreversible step. Leaves §8.22.9’s tombstone, and `audit:verify` still passes afterwards (§8.22.5).'],
         'reindex' => ['command' => 'docup:search-index', 'expect' => null, 'note' => 'Named for what it indexes. §8.16.9 scopes a rebuild to a version rather than the installation, so a bare `reindex` would promise more than the command does.'],
         'gc' => ['command' => 'docup:purge', 'expect' => null, 'note' => 'Named for what it does. §15’s two-phase collection with quarantine lands in Phase 36 and will extend this command rather than add a second one.'],
         'auth:list' => ['command' => 'docup:auth:list', 'expect' => null, 'note' => ''],
@@ -133,7 +133,7 @@ final class CommandInventory
      * have to amend §8.19.7 to do so, which is the conversation that should
      * happen rather than a number quietly going up.
      */
-    public const int ABSENT_CEILING = 6;
+    public const int ABSENT_CEILING = 4;
 
     /**
      * Every first-party command, with what it offers.

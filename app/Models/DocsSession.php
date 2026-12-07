@@ -60,6 +60,21 @@ final class DocsSession extends Model
     use HasUuidKey;
 
     /**
+     * The table, named here because a model is one of the two places allowed
+     * to name it.
+     *
+     * 🛑 `ArchitectureTest::test_only_the_readers_namespace_reads_the_session_tables()`
+     * forbids the string outside `app/Readers` and `app/Models` — one answer
+     * to "is this session still live". §8.22.7 then requires §8.22.9's erasure
+     * to reach `docs_sessions.last_seen_at` and to be PROVED complete against
+     * the data classification, so `App\DataProtection\PersonalDataRegister`
+     * references this constant rather than naming the table a second time: the
+     * name keeps one source and the rule is kept rather than exempted from.
+     * The register ends a session; it never decides whether one is live.
+     */
+    public const string TABLE = 'docs_sessions';
+
+    /**
      * 🛑 Everything, for the reason {@see ReaderIdentity} gives: one writer
      * ({@see ReaderSessions}), explicit fills, and no path by
      * which a request payload reaches a column that decides who may read.
