@@ -177,6 +177,19 @@ arch()->preset()->laravel()
         // would separate the identifiers from the code that produces them
         // and the schemes from the thing that distinguishes them.
         'App\Webhooks',
+        // Phase 33, and the argument is unchanged for a thirteenth namespace.
+        // `NotificationEvent` is §8.18.1's event catalogue, and the catalogue
+        // is deliberately ONE list reaching all four of §8.18.3's channels —
+        // email, signed outgoing webhook, chat integration and the `log`
+        // driver. `deliverableToWebhook()` expresses which events may leave
+        // the installation over a webhook at all, which is a fact about the
+        // event and the channel together and would read as nothing in a
+        // shared App\Enums; `isProjectScoped()` is what a project-scoped
+        // destination is filtered by. Its identifiers are also §8.1.11
+        // public contract: `build.failed` appears in a signed delivery body,
+        // in an endpoint's `events` list and in an operator's alert rule, so
+        // they belong beside the code that produces them.
+        'App\Notifications',
         // Phase 13, and the argument is unchanged for a ninth namespace.
         // `CompositionRejection`'s values are §8.1.11 public contract —
         // `composition.min_access_ceiling_exceeded` reaches an operator's
@@ -321,6 +334,26 @@ arch()->preset()->laravel()
          * the whole of what §8.15.6 asked to be written down.
          */
         'App\Addons',
+        /*
+         * Phase 33, and the argument has not changed for a sixteenth and
+         * seventeenth namespace. §8.19.1 puts the error bodies of
+         * `ProjectRejection` and `OrganisationRejection` into the public REST
+         * contract — `project.slug_taken` and `project.still_mounted` are what
+         * a provisioning script branches on — so they are §8.1.11 public
+         * contract exactly as the fifteen above are, and `ProjectRefused` and
+         * `OrganisationRefused` each carry one.
+         *
+         * 🛑 These two namespaces exist at all because **nothing created a
+         * project or an organisation before this phase**: the dashboard listed
+         * and showed them, the API published to them, and every row in the
+         * product came from a factory. So `Projects::setVisibility()` moved out
+         * of its controller rather than being copied — it is four things in one
+         * transaction (the column, the audit row, `authz_epoch` and
+         * `routing_epoch`) and §8.19.1's parity rule guarantees a second
+         * caller.
+         */
+        'App\Projects',
+        'App\Organisations',
     ]);
 
 arch()->preset()->strict()
@@ -430,6 +463,18 @@ arch()
     ->toBeFinal();
 
 /*
+| 🛑 App\Api holds the REST API's own contract — §8.19.1's response shapes today
+| and its OpenAPI document next — and it exists because the Pest `laravel` preset
+| holds everything under App\Http\Controllers to the resource verbs. Stated here
+| rather than left uncovered: a new top-level namespace that no preset names is a
+| namespace with no rules, and nothing would say so.
+*/
+arch()
+    ->expect('App\Api')
+    ->toUseStrictTypes()
+    ->toBeFinal();
+
+/*
 | DocUp's own structural expectations. SPEC 4.3/7 requires one ArtifactIngestor,
 | one Resolver, one EffectiveAccess and one HardenedEgressClient, each the sole
 | call site. Those classes arrive in Phases 03, 04, 21 and 05; what can be
@@ -444,12 +489,26 @@ arch()
 arch()
     ->expect('App\Support')
     ->toBeFinal()
-    // PHP enums are implicitly final and the keyword is a syntax error on one,
-    // so the rule is inapplicable rather than relaxed. §10.8's registry lives
-    // in App\Support because it is cross-cutting: every epoch belongs to a
-    // different concern, which is the whole reason the specification insists
-    // there be only one of it.
-    ->ignoring(['App\Support\Epoch']);
+    ->ignoring([
+        // PHP enums are implicitly final and the keyword is a syntax error on
+        // one, so the rule is inapplicable rather than relaxed. §10.8's
+        // registry lives in App\Support because it is cross-cutting: every
+        // epoch belongs to a different concern, which is the whole reason the
+        // specification insists there be only one of it.
+        'App\Support\Epoch',
+
+        /*
+         * 🛑 An interface, where `final` is also a syntax error — the same
+         * inapplicability as the enum above, not a relaxation. §8.19.1's
+         * refusal contract needs a *type* the exception renderer can match on,
+         * because twenty-odd services each published a stable `identifier()`
+         * from an unrelated `\RuntimeException` subclass and a list of `catch`
+         * branches is a list somebody forgets to extend. It is in App\Support
+         * for the reason `Epoch` is: every refusing service belongs to a
+         * different concern and the contract belongs to none of them.
+         */
+        'App\Support\Refusal',
+    ]);
 
 /*
 | 🛑 Restating what the two exemptions above still leave in force for

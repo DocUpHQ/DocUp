@@ -1,0 +1,763 @@
+<?php
+
+// SPDX-FileCopyrightText: 2026 The DocUp contributors
+// SPDX-License-Identifier: Apache-2.0
+
+declare(strict_types=1);
+
+namespace App\Api;
+
+use App\Access\SimulationAnswer;
+use App\Auth\MfaEnforcement;
+use App\Domains\DnsInstructions;
+use App\Domains\HeaderPolicies;
+use App\Models\ApiToken;
+use App\Models\AutomationRule;
+use App\Models\BuildSchedule;
+use App\Models\Collection;
+use App\Models\CollectionProject;
+use App\Models\Component;
+use App\Models\ComponentGrant;
+use App\Models\ComponentMount;
+use App\Models\ComponentSource;
+use App\Models\ComponentVariable;
+use App\Models\Domain;
+use App\Models\DomainClaim;
+use App\Models\DomainMount;
+use App\Models\HttpHeaderPolicy;
+use App\Models\NotificationSubscription;
+use App\Models\Organisation;
+use App\Models\Project;
+use App\Models\ProjectVersion;
+use App\Models\ProjectVersionManifest;
+use App\Models\RedirectRule;
+use App\Models\Repository;
+use App\Models\Team;
+use App\Models\TeamMember;
+use App\Models\User;
+use App\Models\WebhookDelivery;
+use App\Models\WebhookEndpoint;
+use App\Support\Uuid;
+
+/**
+ * The shape of every API v3 response body, in one place.
+ *
+ * 🛑 In `App\Api` rather than beside the controllers, because the Pest `laravel`
+ * preset holds everything under `App\Http\Controllers` to the resource verbs —
+ * correctly: a class in that namespace with ten public methods reads as a
+ * controller with ten routes. The response contract is not a controller, and
+ * §8.19.1's OpenAPI document will want a home next to it.
+ *
+ * 🛑 **One home, because §8.19.1 requires the OpenAPI document to be validated
+ * in CI against live responses.** A `present()` private per controller is the
+ * same body written eight times, and the first one to drift from the schema
+ * drifts silently — a resource whose `GET` and `POST` disagree about a field
+ * name is a contract a generated client cannot satisfy. It also means an action
+ * extracted to its own controller (§8.7.7's ceiling, §8.10.4's proof) keeps
+ * returning the body its sibling returns, rather than a second rendering of the
+ * same row.
+ *
+ * 🛑 **Identifiers are canonical UUID text, never raw bytes.** §9.1 makes every
+ * primary key a `BINARY(16)`, which is not valid UTF-8 and would make the
+ * response unserialisable — so the conversion happens here, once, rather than
+ * being remembered per field.
+ *
+ * Static methods rather than an injected service: this has no state and no
+ * dependencies, and making it injectable would invite a future author to put a
+ * database read in it.
+ */
+final class Presenter
+{
+    /** @return array<string, mixed> */
+    public static function organisation(Organisation $organisation): array
+    {
+        return [
+            'id' => $organisation->uuid,
+            'name' => $organisation->name,
+            'slug' => $organisation->slug,
+            'default_timezone' => $organisation->default_timezone,
+            /*
+             * Both halves of §8.13.4, because one of them alone is misleading:
+             * the tenant's own switch, and whether the installation requires
+             * enforcement regardless. An operator reading `false` with no
+             * second field would conclude enforcement is off. Read through
+             * {@see MfaEnforcement} because §8.13.4's ordering rule has one
+             * home and an architecture test keeps it there.
+             */
+            'mfa_required' => MfaEnforcement::organisationRequires($organisation),
+            'mfa_required_by_installation' => MfaEnforcement::installationRequires(),
+            'created_at' => $organisation->created_at?->toJSON(),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public static function project(Project $project): array
+    {
+        return [
+            'id' => $project->uuid,
+            'slug' => $project->slug,
+            'name' => $project->name,
+            'description' => $project->description,
+            'visibility' => $project->visibility->value,
+            'merge_policy' => $project->merge_policy,
+            'created_at' => $project->created_at?->toJSON(),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public static function version(ProjectVersion $version): array
+    {
+        return [
+            'id' => $version->uuid,
+            'project_id' => Uuid::toText($version->project_id),
+            'slug' => $version->slug,
+            'kind' => $version->kind,
+            'language' => $version->language,
+            'active' => $version->active,
+            'listed' => $version->listed,
+            'published' => $version->published,
+            'visibility' => $version->visibility->value,
+            'publish_mode' => $version->publish_mode,
+            'pinned' => $version->pinned,
+            'published_manifest_id' => $version->published_manifest_id === null
+                ? null
+                : Uuid::toText($version->published_manifest_id),
+            'created_at' => $version->created_at?->toJSON(),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public static function repository(Repository $repository): array
+    {
+        return [
+            'id' => $repository->uuid,
+            'provider' => $repository->provider->value,
+            'provider_host' => $repository->provider_host,
+            'provider_repo_id' => $repository->provider_repo_id,
+            /*
+             * 🛑 `clone_url` is published and the credential is not, which is
+             * the §8.3.8 distinction: the normalised URL is `host[:port]/path`
+             * with no userinfo, and `clone_url` is what was typed minus
+             * anything the policy stripped. Neither can carry a secret —
+             * `GitUrlPolicy` refuses a URL with userinfo in it (§14.2) — so
+             * publishing them is safe, and saying so here is cheaper than
+             * somebody checking again.
+             */
+            'normalised_url' => $repository->normalised_url,
+            'clone_url' => $repository->clone_url,
+            'submodules_enabled' => $repository->submodules_enabled,
+            'state' => $repository->state,
+            'webhook_state' => $repository->webhook_state,
+            'created_at' => $repository->created_at?->toJSON(),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public static function component(Component $component): array
+    {
+        return [
+            'id' => $component->uuid,
+            'key' => $component->key,
+            'name' => $component->name,
+            'min_access' => $component->min_access->value,
+            'owner_team_id' => $component->owner_team_id === null
+                ? null
+                : Uuid::toText($component->owner_team_id),
+            'default_base_url_mode' => $component->default_base_url_mode,
+            'state' => $component->state,
+            'created_at' => $component->created_at?->toJSON(),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public static function componentSource(ComponentSource $source): array
+    {
+        return [
+            'id' => $source->uuid,
+            'component_id' => Uuid::toText($source->component_id),
+            'repository_id' => Uuid::toText($source->repository_id),
+            'source_path' => $source->source_path,
+            'module' => $source->module,
+            'priority' => $source->priority,
+            'path_filters' => $source->path_filters,
+            'state' => $source->state,
+            'created_at' => $source->created_at?->toJSON(),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public static function componentMount(ComponentMount $mount): array
+    {
+        return [
+            'id' => $mount->uuid,
+            'component_id' => Uuid::toText($mount->component_id),
+            'mount_path' => $mount->mount_path,
+            'is_primary' => $mount->is_primary,
+            'is_required' => $mount->is_required,
+            'base_url_mode' => $mount->base_url_mode,
+            'selector_kind' => $mount->selector_kind,
+            'selector_value' => $mount->selector_value,
+            'mirror_fallback' => $mount->mirror_fallback,
+            'shadowing_override' => $mount->shadowing_override,
+            /*
+             * §8.7.7's snapshot, not the component's current ceiling. A caller
+             * comparing the two is asking the question that requirement's
+             * re-validation exists to answer.
+             */
+            'min_access_snapshot' => $mount->min_access_snapshot->value,
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public static function team(Team $team): array
+    {
+        return [
+            'id' => $team->uuid,
+            'name' => $team->name,
+            'slug' => $team->slug,
+            'created_at' => $team->created_at?->toJSON(),
+        ];
+    }
+
+    /**
+     * Membership of a team (§8.2.3).
+     *
+     * 🛑 The user's name and email are published, and nothing else about them.
+     * §8.22's classification puts `team_members.user_id` at `pseudonymous`, and
+     * a membership listing that returned the whole user row would publish MFA
+     * state and sign-in history to anybody holding `organisation.team.manage`
+     * — a capability about naming groups of people, not about auditing them.
+     *
+     * @return array<string, mixed>
+     */
+    public static function teamMember(TeamMember $member, ?User $user = null): array
+    {
+        return [
+            'id' => $member->uuid,
+            'team_id' => Uuid::toText($member->team_id),
+            'user_id' => Uuid::toText($member->user_id),
+            'name' => $user?->name,
+            'email' => $user?->email,
+            'created_at' => $member->created_at?->toJSON(),
+        ];
+    }
+
+    /**
+     * §8.7.8's cross-team mounting permission.
+     *
+     * @return array<string, mixed>
+     */
+    public static function componentGrant(ComponentGrant $grant): array
+    {
+        return [
+            'id' => $grant->uuid,
+            'component_id' => Uuid::toText($grant->component_id),
+            'team_id' => Uuid::toText($grant->team_id),
+            'capability' => $grant->capability,
+            'granted_by' => $grant->granted_by === null
+                ? null
+                : Uuid::toText($grant->granted_by),
+            'created_at' => $grant->created_at?->toJSON(),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public static function collection(Collection $collection): array
+    {
+        return [
+            'id' => $collection->uuid,
+            'slug' => $collection->slug,
+            'name' => $collection->name,
+            'prefix_convention' => $collection->prefix_convention,
+            'parent_project_id' => $collection->parent_project_id === null
+                ? null
+                : Uuid::toText($collection->parent_project_id),
+            'created_at' => $collection->created_at?->toJSON(),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public static function collectionProject(CollectionProject $membership): array
+    {
+        return [
+            'id' => $membership->uuid,
+            'collection_id' => Uuid::toText($membership->collection_id),
+            'project_id' => Uuid::toText($membership->project_id),
+            'alias' => $membership->alias,
+            'position' => $membership->position,
+            /*
+             * §8.2.5's subproject URL is served by a domain mount, and whether
+             * one exists is the difference between a member of a collection and
+             * a member that is reachable. Published because an operator
+             * debugging a 404 under `/projects/<alias>/` needs to know which.
+             */
+            'domain_mount_id' => $membership->domain_mount_id === null
+                ? null
+                : Uuid::toText($membership->domain_mount_id),
+        ];
+    }
+
+    /**
+     * §8.8's composed manifest for one version.
+     *
+     * 🛑 `mounts_json`, `nav_json` and `xref_json` are published whole. They
+     * are the composition's own record of what was assembled from where, which
+     * is what makes §8.8's drift gate auditable from outside — and they contain
+     * nothing a reader of the documentation could not infer by reading it. The
+     * fields are deliberately not reshaped: a caller comparing two revisions
+     * needs the bytes the composer wrote, not a presentation of them.
+     *
+     * @return array<string, mixed>
+     */
+    public static function versionManifest(ProjectVersionManifest $manifest): array
+    {
+        return [
+            'id' => $manifest->uuid,
+            'project_version_id' => Uuid::toText($manifest->project_version_id),
+            'revision' => $manifest->revision,
+            'mounts' => $manifest->mounts_json,
+            'nav' => $manifest->nav_json,
+            'xref' => $manifest->xref_json,
+            'created_at' => $manifest->created_at?->toJSON(),
+        ];
+    }
+
+    /**
+     * §8.7.25's build environment variable.
+     *
+     * 🛑 **A secret's value is absent, and so is its length.** The requirement
+     * is "never returned by any API or UI" — and a length is a fact about a
+     * secret that narrows a guess, which is why `value` is simply missing for
+     * a secret rather than present and redacted to a fixed-width mask that
+     * leaks nothing, or a variable-width one that leaks everything.
+     *
+     * `has_value` is published instead, because the question a caller actually
+     * has is whether the variable is set at all — a secret with no ciphertext
+     * is a row the build path skips, and without this field it would look
+     * identical to a configured one.
+     *
+     * @return array<string, mixed>
+     */
+    public static function componentVariable(ComponentVariable $variable): array
+    {
+        $body = [
+            'id' => $variable->uuid,
+            'component_id' => Uuid::toText($variable->component_id),
+            'name' => $variable->name,
+            'public' => $variable->is_public,
+            'has_value' => $variable->is_public
+                ? $variable->public_value !== null
+                : $variable->ciphertext !== null,
+            'created_at' => $variable->created_at?->toJSON(),
+            'updated_at' => $variable->updated_at?->toJSON(),
+        ];
+
+        if ($variable->is_public) {
+            $body['value'] = $variable->public_value;
+        }
+
+        return $body;
+    }
+
+    /**
+     * §8.11.2's redirect rule.
+     *
+     * @return array<string, mixed>
+     */
+    public static function redirectRule(RedirectRule $rule): array
+    {
+        return [
+            'id' => $rule->uuid,
+            'project_id' => Uuid::toText($rule->project_id),
+            'position' => $rule->position,
+            'kind' => $rule->kind->value,
+            'forced' => $rule->forced,
+            'from_pattern' => $rule->from_pattern,
+            'to_target' => $rule->to_target,
+            'status' => $rule->status,
+            'enabled' => $rule->enabled,
+            'description' => $rule->description,
+            'created_at' => $rule->created_at?->toJSON(),
+            'updated_at' => $rule->updated_at?->toJSON(),
+        ];
+    }
+
+    /**
+     * §8.10.22's per-domain response header.
+     *
+     * 🛑 `emitted_at_edge` is published, and it is `false`. An operator who
+     * sets a Content-Security-Policy and receives a `200` would otherwise have
+     * no way to learn that no response carries it yet — see
+     * {@see HeaderPolicies::EMITTED_AT_EDGE} for why the write half landed
+     * first. A field is how a client finds out; a comment in the source is not.
+     *
+     * @return array<string, mixed>
+     */
+    public static function headerPolicy(HttpHeaderPolicy $policy): array
+    {
+        return [
+            'id' => $policy->uuid,
+            'domain_id' => Uuid::toText($policy->domain_id),
+            'name' => $policy->name,
+            'value' => $policy->value,
+            'enabled' => $policy->enabled,
+            'emitted_at_edge' => HeaderPolicies::EMITTED_AT_EDGE,
+            'created_at' => $policy->created_at?->toJSON(),
+            'updated_at' => $policy->updated_at?->toJSON(),
+        ];
+    }
+
+    /**
+     * §8.6.8's automation rule.
+     *
+     * @return array<string, mixed>
+     */
+    public static function automationRule(AutomationRule $rule): array
+    {
+        return [
+            'id' => $rule->uuid,
+            'project_id' => Uuid::toText($rule->project_id),
+            'position' => $rule->position,
+            'label' => $rule->label,
+            'trigger' => $rule->trigger->value,
+            'action' => $rule->action->value,
+            'ref_kind' => $rule->ref_kind,
+            'ref_pattern' => $rule->ref_pattern,
+            'path_globs' => $rule->path_globs,
+            'commit_message_pattern' => $rule->commit_message_pattern,
+            'pr_label' => $rule->pr_label,
+            'enabled' => $rule->enabled,
+            'continue_matching' => $rule->continue_matching,
+            'last_fired_at' => $rule->last_fired_at?->toJSON(),
+        ];
+    }
+
+    /**
+     * §8.5.4's build schedule.
+     *
+     * `next_run_at` is the field that makes this resource usable: it is the
+     * only way a caller can tell a working schedule from a cron expression
+     * that matches nothing, without waiting for the time it did not fire.
+     *
+     * @return array<string, mixed>
+     */
+    public static function buildSchedule(BuildSchedule $schedule): array
+    {
+        return [
+            'id' => $schedule->uuid,
+            'project_id' => Uuid::toText($schedule->project_id),
+            'project_version_id' => $schedule->project_version_id === null
+                ? null
+                : Uuid::toText($schedule->project_version_id),
+            'cron_expression' => $schedule->cron_expression,
+            'timezone' => $schedule->timezone,
+            'enabled' => $schedule->enabled,
+            'last_run_at' => $schedule->last_run_at?->toJSON(),
+            'next_run_at' => $schedule->next_run_at?->toJSON(),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public static function domain(Domain $domain): array
+    {
+        return [
+            'id' => $domain->uuid,
+            'host' => $domain->host,
+            'kind' => $domain->kind,
+            'state' => $domain->state,
+            'verification_method' => $domain->verification_method,
+            /*
+             * The challenge token is returned on purpose. §8.10.4 has the
+             * operator publish it in DNS, so it is public by construction —
+             * {@see \App\Domains\Challenge} is where the comment explaining
+             * that it is not a secret lives.
+             */
+            'verification_token' => $domain->verification_token,
+            'shared_origin' => $domain->shared_origin,
+            'verified_at' => $domain->verified_at?->toJSON(),
+            'last_checked_at' => $domain->last_checked_at?->toJSON(),
+            'failing_since' => $domain->failing_since?->toJSON(),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public static function domainClaim(DomainClaim $claim): array
+    {
+        return [
+            'id' => $claim->uuid,
+            'apex' => $claim->apex,
+            'state' => $claim->state,
+            // Published in DNS by design — see self::domain()'s note.
+            'token' => $claim->token,
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public static function domainMount(DomainMount $mount): array
+    {
+        /** @var list<string>|null $scope */
+        $scope = is_string($mount->version_scope)
+            ? (array) json_decode($mount->version_scope, true, 512, JSON_THROW_ON_ERROR)
+            : null;
+
+        return [
+            'id' => $mount->uuid,
+            'domain_id' => Uuid::toText($mount->domain_id),
+            'project_id' => Uuid::toText($mount->project_id),
+            'path_prefix' => $mount->path_prefix,
+            'mode' => $mount->mode,
+            'exposure' => $mount->mount_exposure,
+            'is_indexable' => $mount->is_indexable,
+            'version_scope' => $scope,
+            'position' => $mount->position,
+        ];
+    }
+
+    /**
+     * An outgoing webhook endpoint (§8.19.4, §8.19.1).
+     *
+     * 🛑 **No secret, ever.** The signing secret is returned exactly once, by
+     * the call that minted or rotated it, and this method is the reason that
+     * promise holds everywhere else: every read path in the API goes through
+     * here, so there is one place to check rather than four.
+     * `secret_rotated_at` and `secret_overlap_until` publish what an operator
+     * needs to reason about a rotation without publishing the thing itself.
+     *
+     * @return array<string, mixed>
+     */
+    public static function webhookEndpoint(WebhookEndpoint $endpoint): array
+    {
+        return [
+            'id' => $endpoint->uuid,
+            'url' => $endpoint->url,
+            'label' => $endpoint->label,
+            'events' => $endpoint->events,
+            'shape' => $endpoint->shape->value,
+            'project_id' => $endpoint->project_id === null ? null : Uuid::toText($endpoint->project_id),
+            'state' => $endpoint->state,
+            'consecutive_failures' => $endpoint->consecutive_failures,
+            'secret_rotated_at' => $endpoint->rotated_at?->toJSON(),
+            'secret_overlap_until' => $endpoint->hasOverlappingSecret()
+                ? $endpoint->previous_expires_at?->toJSON()
+                : null,
+            'last_delivery_at' => $endpoint->last_delivery_at?->toJSON(),
+            'last_success_at' => $endpoint->last_success_at?->toJSON(),
+            'created_at' => $endpoint->created_at?->toJSON(),
+        ];
+    }
+
+    /**
+     * One row of §8.19.4's delivery log.
+     *
+     * 🛑 The **body is published** and that is deliberate: an operator
+     * debugging a receiver needs to see what was sent, byte for byte, and
+     * §8.19.4's replay is only meaningful if they can tell what they are
+     * replaying. `App\Webhooks\Outgoing\NotificationPayload` is what makes it
+     * safe to publish — the body carries identifiers and never a credential —
+     * and the capability required to read this is the same
+     * `organisation.webhook.manage` that could read it off the receiver.
+     *
+     * @return array<string, mixed>
+     */
+    /**
+     * One §8.18.4 preference.
+     *
+     * 🛑 No address and no user identifier. §8.18.4 makes a recipient list
+     * personal data with its own retention (§8.22.8), and the endpoint that
+     * publishes this already answers only for the token's own holder — so
+     * naming the user in the body would add nothing a client does not know
+     * and would make a preference list a membership list.
+     *
+     * @return array<string, mixed>
+     */
+    public static function notificationSubscription(NotificationSubscription $subscription): array
+    {
+        return [
+            'id' => $subscription->uuid,
+            /*
+             * Null is the wildcard, published as null rather than as "*" or
+             * an empty string: {@see NotificationSubscription::covers()} reads
+             * it that way and a client that round-trips this value must get
+             * the same meaning back.
+             */
+            'event' => $subscription->event?->value,
+            'channel' => $subscription->channel->value,
+            'digest' => $subscription->digest->value,
+            'project_id' => $subscription->project_id === null
+                ? null
+                : Uuid::toText($subscription->project_id),
+            'created_at' => $subscription->created_at?->toJSON(),
+            'updated_at' => $subscription->updated_at?->toJSON(),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public static function webhookDelivery(WebhookDelivery $delivery): array
+    {
+        return [
+            'id' => $delivery->uuid,
+            'endpoint_id' => Uuid::toText($delivery->endpoint_id),
+            'event' => $delivery->event,
+            'state' => $delivery->state,
+            'attempts' => $delivery->attempts,
+            'response_status' => $delivery->response_status,
+            'failure' => $delivery->failure,
+            'next_attempt_at' => $delivery->next_attempt_at?->toJSON(),
+            'last_attempt_at' => $delivery->last_attempt_at?->toJSON(),
+            'delivered_at' => $delivery->delivered_at?->toJSON(),
+            'dead_lettered_at' => $delivery->dead_lettered_at?->toJSON(),
+            'replay_of' => $delivery->replay_of_id === null
+                ? null
+                : Uuid::toText($delivery->replay_of_id),
+            'body' => $delivery->body,
+            'created_at' => $delivery->created_at?->toJSON(),
+        ];
+    }
+
+    /**
+     * §8.19.2's bearer token, as metadata (§8.19.1).
+     *
+     * 🛑 **Nothing here is derived from the secret, and the key set is
+     * asserted whole by `TokenApiTest`.** `token_hash` is obvious; the trap is
+     * `token_hash_prefix`, which looks like a harmless display aid and is a
+     * published fragment of the hash — it would let somebody holding a stolen
+     * listing test guesses offline without ever presenting one to this
+     * installation. A positive list is used rather than a `$hidden` array for
+     * exactly that reason: a column added to this table in a later phase is
+     * absent from the response until somebody names it here, instead of
+     * present until somebody remembers to hide it.
+     *
+     * 🛑 The **plaintext is never here**, in any branch. It is returned once,
+     * by the mint and rotate endpoints, from the value the service hands back —
+     * which is the only moment it exists in this process.
+     *
+     * `usable` is published because the three columns it is computed from do
+     * not add up to it in an obvious way (§8.13.6: a token with no expiry is
+     * not usable, which reads backwards), and a client that computed it itself
+     * would get a different answer than the authenticator does.
+     *
+     * @return array<string, mixed>
+     */
+    public static function apiToken(ApiToken $token): array
+    {
+        return [
+            'id' => $token->uuid,
+            'name' => $token->name,
+            'scope' => $token->scope_type->value,
+            'scope_id' => $token->scope_id === null ? null : Uuid::toText($token->scope_id),
+            'capabilities' => $token->capabilities,
+            /*
+             * §8.13.6's binding, in the canonical form it is compared in — so
+             * what a client reads back is the binding in force rather than the
+             * spelling somebody typed. See `ApiTokens::binding()`.
+             */
+            'cidr_allowlist' => $token->cidrRanges(),
+            'usable' => $token->isUsable(),
+            'expires_at' => $token->expires_at?->toJSON(),
+            'last_used_at' => $token->last_used_at?->toJSON(),
+            'revoked_at' => $token->revoked_at?->toJSON(),
+            'rotated_from' => $token->rotated_from_id === null
+                ? null
+                : Uuid::toText($token->rotated_from_id),
+            'created_at' => $token->created_at?->toJSON(),
+        ];
+    }
+
+    /**
+     * §8.10.8's per-case DNS instructions for a hostname.
+     *
+     * The apex and the advertised ingress addresses come from configuration,
+     * never from the request: they describe *this installation*, and a caller
+     * who could name them would be told where to point their CNAME by their own
+     * input.
+     *
+     * @return array<string, mixed>
+     */
+    public static function dns(Domain $domain): array
+    {
+        $apex = config('docup.origins.docs');
+
+        /** @var list<string> $addresses */
+        $addresses = array_values(array_map('strval', (array) config('domains.ingress_addresses', [])));
+
+        $instructions = DnsInstructions::for(
+            $domain,
+            is_string($apex) && $apex !== '' ? $apex : 'localhost',
+            $addresses,
+        );
+
+        return [
+            'host' => $instructions->host,
+            'is_apex' => $instructions->isApex,
+            'records' => $instructions->records,
+            'alternatives' => $instructions->alternatives,
+        ];
+    }
+
+    /**
+     * §8.12.25's sentence, for the page and for the API alike.
+     *
+     * 🛑 One shape, because §8.19.1's parity clause made the dashboard's
+     * simulator and the API's the same question asked by two credentials.
+     * It lived in `PolicySimulatorController` as a private method until the
+     * API equivalent existed, and copying it would have been the second
+     * presenter `ArchitectureTest` now refuses.
+     *
+     * 🛑 `rule` carries the **position**, which is what §8.12.25 asks for
+     * ("by rule 7") and what §8.12.6's first-match-wins makes meaningful. The
+     * label comes with it because a position alone is a number an operator has
+     * to go and look up.
+     *
+     * @return array<string, mixed>
+     */
+    public static function policySimulation(SimulationAnswer $answer): array
+    {
+        $decision = $answer->decision;
+
+        return [
+            'summary' => $answer->summary(),
+            'resolved' => $answer->reachedAVersion(),
+            'route_rule' => $answer->routeRule,
+            'rejection' => $answer->rejection,
+            'redirect_to' => $answer->redirectTo,
+            'project_slug' => $answer->projectSlug,
+            'version_slug' => $answer->versionSlug,
+            'language' => $answer->language,
+            'mount_relative_path' => $answer->mountRelativePath,
+            'identity_label' => $answer->identityLabel,
+            'identity_groups' => $answer->identityGroups,
+            'unsimulatable' => array_map(
+                static fn ($leaf): string => $leaf->value,
+                $answer->unsimulatable,
+            ),
+            'decision' => $decision === null ? null : [
+                'allowed' => $decision->allowed,
+                'status' => $decision->status,
+                'reason' => $decision->reason->value,
+                'required' => $decision->required->value,
+                'established' => $decision->established->value,
+                'challenge' => $decision->mayChallenge(),
+                'publicly_cacheable' => $decision->rulePubliclyCacheable,
+                'satisfied_by' => $decision->satisfiedBy?->value,
+                'satisfied_by_binding' => $answer->satisfiedByBinding,
+                'rule' => $decision->rule === null ? null : [
+                    'position' => $decision->rule->position,
+                    'label' => $decision->rule->label,
+                    'allow' => $decision->rule->allow,
+                ],
+                /*
+                 * 🛑 The shadow rule is shown because §8.12.22's linter is
+                 * about reachability changes and this is the one place an
+                 * operator can see one coming: a shadow rule that would have
+                 * matched is the next edit's behaviour, visible before the
+                 * edit.
+                 */
+                'shadow_rule' => $decision->shadowRule === null ? null : [
+                    'position' => $decision->shadowRule->position,
+                    'label' => $decision->shadowRule->label,
+                    'allow' => $decision->shadowRule->allow,
+                ],
+            ],
+        ];
+    }
+}

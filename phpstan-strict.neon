@@ -44,6 +44,14 @@ parameters:
         # it because §8.6.15's `delete_version` is the one operation in
         # DocUp that destroys reader-visible URLs.
         - app/Webhooks
+        # Phase 33. §9.4 does not name notifications, and the reason this is
+        # here anyway is one method: `NotificationEvent::deliverableToWebhook()`
+        # decides which of §8.18.1's events may LEAVE the installation over
+        # §8.19.4's channel, and two of them carry bearer credentials. A type
+        # error there is a credential posted to a third party rather than a
+        # crash, which is §9.4's own argument. Raising a gate is permitted;
+        # lowering one is not.
+        - app/Notifications
         - app/Automation
         # Phase 13. §8.7.7 calls an unchecked component mount "a
         # declassification primitive in a product whose headline feature is

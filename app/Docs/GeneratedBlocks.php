@@ -115,6 +115,24 @@ final class GeneratedBlocks
             'docs/operator/docs/addons.md' => [
                 'readthedocs-mapping' => ReadTheDocsMapping::toMarkdown(...),
             ],
+            /*
+             * 🛑 §8.19.7 asks for the CLI to be "inventoried in one place in
+             * the documentation", and generating it is what makes the page the
+             * one place rather than the second one. A hand-written inventory
+             * beside a command registry is two registries, and the page is the
+             * one that goes stale — the same failure §8.7.13's matrix had
+             * before this mechanism existed, with a sharper consequence here:
+             * an operator writes a cron entry from this page once and does not
+             * come back to check that the command still exists.
+             *
+             * The minimum-set table is generated for the opposite reason. It
+             * records what §8.19.7 asks for and DocUp does not yet have, and a
+             * hand-written version of that list is a list nobody shortens.
+             */
+            'docs/operator/docs/cli.md' => [
+                'command-inventory' => CommandInventory::toMarkdown(...),
+                'command-minimum-set' => CommandInventory::minimumSetToMarkdown(...),
+            ],
         ];
     }
 

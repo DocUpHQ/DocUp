@@ -5,8 +5,9 @@
 
 declare(strict_types=1);
 
-use App\Http\Controllers\Api\ProjectController as ApiProjectController;
-use App\Http\Controllers\Api\ProjectVersionController as ApiProjectVersionController;
+use App\Http\Controllers\Api\Dashboard\OrganisationController as ApiOrganisationController;
+use App\Http\Controllers\Api\Dashboard\ProjectController as ApiProjectController;
+use App\Http\Controllers\Api\Dashboard\ProjectVersionController as ApiProjectVersionController;
 use App\Http\Controllers\BreakGlassController;
 use App\Http\Controllers\Health\LiveController;
 use App\Http\Controllers\Health\ReadyController;
@@ -24,6 +25,7 @@ use App\Http\Controllers\Readers\OidcStartController;
 use App\Http\Controllers\Readers\SamlAcsController;
 use App\Http\Controllers\Readers\SamlStartController;
 use App\Http\Controllers\SchemaController;
+use App\Http\Controllers\UnsubscribeController;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
@@ -347,6 +349,19 @@ Route::middleware(['auth', 'tenant'])
 | tenant from it (§8.21.2, §8.9.4). One API surface, two credential types — the
 | dashboard is a first-party client, not a third-party one.
 */
+/*
+| 🛑 Creating an organisation, and the one §8.19.1 resource no bearer token can
+| reach. §8.13.6 forbids a token holding an installation-scope administrative
+| capability, and `installation.organisation.create` is one — so this sits on
+| the session credential, outside the `tenant` middleware and outside the
+| `{organisation}` prefix below, because there is no tenant yet. The
+| controller's docblock carries the §1.1 amendment this forced on Phase 33's
+| exit criterion.
+*/
+Route::middleware('auth')
+    ->post('api/v3/organisations', [ApiOrganisationController::class, 'store'])
+    ->name('api.v3.organisations.store');
+
 Route::middleware(['auth', 'tenant'])
     ->prefix('api/v3/organisations/{organisation}')
     ->name('api.v3.organisations.')
@@ -363,3 +378,22 @@ Route::middleware(['auth', 'tenant'])
         Route::get('projects/{project}/versions', [ApiProjectVersionController::class, 'index'])
             ->name('projects.versions.index');
     });
+
+/*
+|------------------------------------------------------------------------------
+| §8.18.4's unsubscribe
+|------------------------------------------------------------------------------
+| 🛑 Outside every authenticated group, and reachable with no session at all.
+| The person following this link is in a mail client and has already decided;
+| an unsubscribe behind a login is an unsubscribe that becomes a spam report,
+| and a spam report costs the installation's domain its deliverability for
+| everybody. `signed` is the authorisation: the URL carries an HMAC over
+| itself, minted by `UnsubscribeLinks` and nowhere else.
+|
+| Both verbs, because RFC 8058's one-click `List-Unsubscribe-Post` makes a POST
+| while a plain click makes a GET, and a header that advertises an endpoint
+| which then refuses the method is worse than no header.
+*/
+Route::match(['get', 'post'], '_/notifications/unsubscribe/{user}/{event?}', UnsubscribeController::class)
+    ->middleware('signed')
+    ->name('notifications.unsubscribe');

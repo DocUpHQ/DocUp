@@ -10,7 +10,9 @@ namespace App\Versions;
 use App\Artifacts\ArtifactReaper;
 use App\Audit\ActorType;
 use App\Audit\Audit;
+use App\Auth\AccessLevel;
 use App\Automation\AutomationAction;
+use App\Automation\AutomationEngine;
 use App\Models\Build;
 use App\Models\Project;
 use App\Models\ProjectVersion;
@@ -50,6 +52,113 @@ final readonly class VersionOperations
         private ChannelResolver $channels = new ChannelResolver,
         private DefaultVersionPointer $defaultPointer = new DefaultVersionPointer,
     ) {}
+
+    /**
+     * Create a version by hand (§8.6, §8.19.1).
+     *
+     * 🛑 **The manual counterpart to {@see RefSync}, which is how versions
+     * normally appear.** A version tracking a git ref is discovered; one created
+     * here is not, and the difference is `ref_name` being null — a version with
+     * no ref is never reconciled away when a branch disappears (§8.6.9), which
+     * is what makes it usable as the target of a §8.19.6 direct artifact upload
+     * from somebody else's CI. That is the case this method exists for.
+     *
+     * 🛑 The slug rules are {@see self::rename()}'s, asked in the same order and
+     * for the same reasons: refused rather than normalised, because an operator
+     * who typed `Release 2.0` and silently got `release-2.0` has a slug they did
+     * not choose in URLs they will quote.
+     *
+     * @param  string  $kind  `channel` or `release`; §8.20.1's `preview` is refused
+     * @param  string|null  $actorId  raw 16 bytes, or null when the system did it
+     *
+     * @throws VersionRefused
+     */
+    public function create(
+        Project $project,
+        string $slug,
+        string $kind = 'channel',
+        string $language = 'en',
+        bool $active = true,
+        bool $listed = true,
+        ?string $actorId = null,
+    ): ProjectVersion {
+        if (! in_array($kind, ['channel', 'release'], true)) {
+            throw VersionRefused::of(VersionRejection::KindNotCreatable, $kind);
+        }
+
+        $normalised = VersionSlug::normalise($slug);
+
+        if ($normalised !== $slug) {
+            throw VersionRefused::of(VersionRejection::SlugNotNormalised, 'try "'.$normalised.'"');
+        }
+
+        if (VersionSlug::isReserved($normalised)) {
+            throw VersionRefused::of(VersionRejection::SlugReserved, $normalised);
+        }
+
+        $taken = ProjectVersion::query()
+            ->where('project_id', $project->id)
+            ->where('language', $language)
+            ->where('slug', $normalised)
+            ->exists();
+
+        if ($taken) {
+            throw VersionRefused::of(VersionRejection::SlugTaken, $normalised);
+        }
+
+        return DB::transaction(function () use ($project, $normalised, $kind, $language, $active, $listed, $actorId): ProjectVersion {
+            $version = new ProjectVersion;
+
+            $version->forceFill([
+                'id' => Uuid::v7(),
+                'organisation_id' => $project->organisation_id,
+                'project_id' => $project->id,
+                'slug' => $normalised,
+                'kind' => $kind,
+                'language' => $language,
+                'active' => $active,
+                'listed' => $listed,
+                /*
+                 * 🛑 Not `visibility`, deliberately. §10.4 defaults a version to
+                 * the strictest level and §12.3 evaluates the project's own
+                 * visibility first anyway, so taking a level from the caller
+                 * here would be a second place a version can be made public —
+                 * one that bypasses §8.2.10's kill switch being the single
+                 * switch. Widening a version is its own call.
+                 */
+                'publish_mode' => ProjectVersion::defaultPublishModeFor($kind),
+            ])->save();
+
+            Audit::record(
+                action: 'version.created',
+                actorType: $actorId === null ? ActorType::System : ActorType::User,
+                organisationId: $project->organisation_id,
+                actorId: $actorId,
+                subjectType: 'project_version',
+                subjectId: $version->id,
+                payload: ['slug' => $normalised, 'kind' => $kind, 'language' => $language],
+            );
+
+            /*
+             * 🛑 §8.6.4's channels are recomputed, because a new version can
+             * become `stable` or `latest` the moment it exists — and the
+             * pointer is what the flyout and `/en/stable/` resolve through.
+             * Omitting this would leave a project whose newest release is not
+             * the one `stable` points at until something else happened to
+             * trigger a resolve.
+             */
+            $this->reconcilePointers($version, $actorId);
+
+            Invalidation::bumpRouting(
+                projectId: (string) $project->id,
+                cause: 'version_created',
+                organisationId: (string) $project->organisation_id,
+                actorId: $actorId,
+            );
+
+            return $version;
+        });
+    }
 
     /**
      * §8.6.6: rename a version, leaving a 301 behind.
@@ -214,6 +323,87 @@ final readonly class VersionOperations
         }
 
         return $changed;
+    }
+
+    /**
+     * 🛑 §12.3's version-level access level, with §8.6.3's latch attached.
+     *
+     * The one writer of `project_versions.visibility`. {@see AutomationEngine}
+     * had the only copy, and it was missing two things that §10.8's table
+     * requires of a **visibility change**:
+     *
+     *  - 🛑 **No `authz_epoch` bump.** §10.8 names "visibility change" among the
+     *    four causes, and without the bump a version made *private* stays
+     *    readable from the decision caches — one request at Tier A/B, and a
+     *    grant's whole TTL at Tier C (§8.12.11). §8.6.3 is explicit that making
+     *    a project public must never retroactively expose a version; the same
+     *    sentence read the other way is this one, and the disclosure direction
+     *    is the one that had no invalidation.
+     *  - No audit row of its own. The automation path recorded
+     *    `automation.rule.fired`, which names the rule rather than the change,
+     *    so a change made any other way would have recorded nothing at all.
+     *
+     * 🛑 **§8.6.3's latch travels with the write and is NOT cleared by going
+     * public.** "A newly discovered version MUST inherit `private` whenever the
+     * project has **ever** had a non-public access rule." *Ever*: a rule that
+     * made one version public must not make the next branch be born public too.
+     * So `has_ever_been_guarded` is set when a version goes non-public and never
+     * unset — which is exactly why the latch belongs here rather than at each
+     * call site, where the second caller forgets it and §8.6.3 silently stops
+     * holding.
+     *
+     * @param  string|null  $actorId  raw 16 bytes, or null when the system did it
+     * @return bool whether anything changed
+     */
+    public function setVisibility(ProjectVersion $version, AccessLevel $level, ?string $actorId = null): bool
+    {
+        if ($version->visibility === $level) {
+            return false;
+        }
+
+        $previous = $version->visibility;
+
+        DB::transaction(function () use ($version, $level, $actorId, $previous): void {
+            $version->forceFill(['visibility' => $level->value])->save();
+
+            if ($level !== AccessLevel::Public) {
+                $project = $version->project;
+
+                if ($project instanceof Project && $project->has_ever_been_guarded !== true) {
+                    $project->forceFill(['has_ever_been_guarded' => true])->save();
+                }
+            }
+
+            Audit::record(
+                action: 'version.visibility_changed',
+                actorType: $actorId === null ? ActorType::System : ActorType::User,
+                organisationId: $version->organisation_id,
+                actorId: $actorId,
+                subjectType: 'project_version',
+                subjectId: $version->id,
+                /*
+                 * Both levels by value, unlike the field-name-only payloads
+                 * elsewhere in this class. §8.22.5 makes the payload
+                 * uneditable, and "who could read this, before and after" is
+                 * the whole question an incident review brings here.
+                 */
+                payload: [
+                    'slug' => $version->slug,
+                    'from' => $previous->value,
+                    'to' => $level->value,
+                ],
+            );
+
+            Invalidation::bumpAuthz(
+                projectId: $version->project_id,
+                // §10.8's own word for this cause.
+                cause: 'visibility change',
+                organisationId: $version->organisation_id,
+                actorId: $actorId,
+            );
+        });
+
+        return true;
     }
 
     /**

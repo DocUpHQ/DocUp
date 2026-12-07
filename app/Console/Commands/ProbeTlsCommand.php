@@ -28,7 +28,9 @@ use Illuminate\Console\Command;
  */
 final class ProbeTlsCommand extends Command
 {
-    protected $signature = 'docup:tls:probe {--host= : Probe one hostname instead of every active domain}';
+    protected $signature = 'docup:tls:probe
+        {--host= : Probe one hostname instead of every active domain}
+        {--json : Machine-readable output}';
 
     protected $description = 'Handshake with every serving domain and record expiry, issuer and error (§8.10.17)';
 
@@ -39,6 +41,21 @@ final class ProbeTlsCommand extends Command
         $probes = is_string($host) && $host !== ''
             ? $this->one($prober, $host)
             : $prober->run();
+
+        if ($this->option('json') === true) {
+            $this->line((string) json_encode([
+                'probes' => array_map(static fn (TlsProbe $probe): array => [
+                    'host' => $probe->host,
+                    'ok' => $probe->ok(),
+                    'issuer' => $probe->issuer,
+                    'not_after' => $probe->notAfter?->toIso8601String(),
+                    'fingerprint' => $probe->fingerprint,
+                    'error' => $probe->error,
+                ], $probes),
+            ], JSON_THROW_ON_ERROR));
+
+            return self::SUCCESS;
+        }
 
         $failed = 0;
 

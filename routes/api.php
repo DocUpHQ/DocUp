@@ -6,13 +6,49 @@
 declare(strict_types=1);
 
 use App\Auth\Capability;
+use App\Http\Controllers\Api\ApiTokenController;
+use App\Http\Controllers\Api\ApiTokenRotationController;
+use App\Http\Controllers\Api\AutomationRuleController;
 use App\Http\Controllers\Api\BuildCancelController;
 use App\Http\Controllers\Api\BuildController;
 use App\Http\Controllers\Api\BuildLogController;
+use App\Http\Controllers\Api\BuildScheduleController;
+use App\Http\Controllers\Api\CollectionController;
+use App\Http\Controllers\Api\CollectionProjectController;
+use App\Http\Controllers\Api\ComponentCeilingController;
+use App\Http\Controllers\Api\ComponentController;
+use App\Http\Controllers\Api\ComponentGrantController;
+use App\Http\Controllers\Api\ComponentMountController;
+use App\Http\Controllers\Api\ComponentSourceController;
+use App\Http\Controllers\Api\ComponentVariableController;
+use App\Http\Controllers\Api\DiscoveryController;
+use App\Http\Controllers\Api\DomainClaimController;
+use App\Http\Controllers\Api\DomainClaimProofController;
+use App\Http\Controllers\Api\DomainController;
+use App\Http\Controllers\Api\DomainMountController;
+use App\Http\Controllers\Api\DomainProofController;
+use App\Http\Controllers\Api\HeaderPolicyController;
+use App\Http\Controllers\Api\NotificationSubscriptionController;
+use App\Http\Controllers\Api\OpenApiController;
+use App\Http\Controllers\Api\OrganisationController;
+use App\Http\Controllers\Api\PolicySimulationController;
+use App\Http\Controllers\Api\ProjectController;
 use App\Http\Controllers\Api\ProjectSearchController;
+use App\Http\Controllers\Api\ProjectVisibilityController;
+use App\Http\Controllers\Api\RedirectRuleController;
+use App\Http\Controllers\Api\RepositoryController;
+use App\Http\Controllers\Api\TeamController;
+use App\Http\Controllers\Api\TeamMemberController;
+use App\Http\Controllers\Api\VersionController;
+use App\Http\Controllers\Api\VersionManifestController;
 use App\Http\Controllers\Api\VersionPinController;
 use App\Http\Controllers\Api\VersionRollbackController;
 use App\Http\Controllers\Api\VersionUploadController;
+use App\Http\Controllers\Api\VersionVisibilityController;
+use App\Http\Controllers\Api\WebhookDeliveryController;
+use App\Http\Controllers\Api\WebhookDeliveryReplayController;
+use App\Http\Controllers\Api\WebhookEndpointController;
+use App\Http\Controllers\Api\WebhookEndpointRotationController;
 use App\Http\Controllers\WebhookController;
 use App\Search\SearchContract;
 use Illuminate\Support\Facades\Route;
@@ -40,6 +76,22 @@ use Illuminate\Support\Facades\Route;
 Route::prefix('api/v3')
     ->middleware(['api.token', 'throttle:api'])
     ->group(function (): void {
+        /*
+         * §8.19.2's documented rate limits, and the credential's own
+         * description. No `token.can:` — see the controller: a token refused a
+         * description of itself refuses the operator the answer to why it is
+         * being refused.
+         */
+        Route::get('/', DiscoveryController::class)->name('api.v3.discovery');
+
+        /*
+         * §8.19.1's OpenAPI document, generated from this route table. No
+         * `token.can:` for the discovery document's reason: a narrow
+         * credential refused the description of the endpoints it may not use
+         * is refused the answer to why it is being refused.
+         */
+        Route::get('openapi.json', OpenApiController::class)->name('api.v3.openapi');
+
         Route::prefix('projects/{project}/versions/{version}')->group(function (): void {
             /*
              * SPEC 8.21.6's direct artifact upload. POST rather than PUT: each
@@ -102,6 +154,611 @@ Route::prefix('api/v3')
         Route::get(SearchContract::API_ROUTE, ProjectSearchController::class)
             ->middleware('token.can:'.Capability::ProjectView->value)
             ->name('api.v3.search');
+        /*
+        |----------------------------------------------------------------------
+        | §8.19.1's resource floor (Phase 33)
+        |----------------------------------------------------------------------
+        | 🛑 Every route here names its capability, and the pairing is tested
+        | rather than reviewed. `TokenScopeTest` walks this table and fails if a
+        | **project**-scoped capability sits on a route naming none of
+        | `RequireTokenCapability::PROJECT_BEARING_PARAMETERS` — because
+        | `ApiToken::reaches()` can only confine a narrowed token to a project
+        | the route actually names, and a mismatch would make the scope check
+        | pass vacuously. That is the §8.13.6 defect this phase opened with, so
+        | the pairing is machine-checked from here on.
+        |
+        | 🛑 A **listing** takes `organisation.view`, not `project.view`. The
+        | index enumerates the token's whole organisation (§8.2.1), so a token
+        | scoped to one project has no business reading it — and because
+        | `organisation.view` is organisation-scoped, `reaches()` refuses such a
+        | token here without the route needing to know what a narrowed token is.
+        | `project.view` on an unparameterised listing would have been the
+        | vacuous pairing above.
+        */
+        Route::get('organisation', [OrganisationController::class, 'show'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.organisation.show');
+
+        Route::patch('organisation', [OrganisationController::class, 'update'])
+            ->middleware('token.can:'.Capability::OrganisationUpdate->value)
+            ->name('api.v3.organisation.update');
+
+        Route::get('projects', [ProjectController::class, 'index'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.projects.index');
+
+        /*
+         * 🛑 `project.create` is **organisation**-scoped despite its name, and
+         * this route is why that is a `match` arm in `Capability` rather than a
+         * prefix comparison: its subject is the organisation, because the
+         * project does not exist yet. A derivation from the namespace would
+         * classify it as project-scoped and then refuse every token on a route
+         * that names no project — creation would be unreachable.
+         */
+        Route::post('projects', [ProjectController::class, 'store'])
+            ->middleware('token.can:'.Capability::ProjectCreate->value)
+            ->name('api.v3.projects.store');
+
+        Route::get('projects/{project}', [ProjectController::class, 'show'])
+            ->middleware('token.can:'.Capability::ProjectView->value)
+            ->name('api.v3.projects.show');
+
+        Route::patch('projects/{project}', [ProjectController::class, 'update'])
+            ->middleware('token.can:'.Capability::ProjectUpdate->value)
+            ->name('api.v3.projects.update');
+
+        /*
+         * Its own route and its own capability. §12.2 separates
+         * `project.visibility.update` from `project.update` because changing
+         * who may read documentation is not the same act as renaming it — and
+         * folding it into the `PATCH` body would have granted the second to
+         * everyone holding the first.
+         */
+        Route::put('projects/{project}/visibility', ProjectVisibilityController::class)
+            ->middleware('token.can:'.Capability::ProjectVisibilityUpdate->value)
+            ->name('api.v3.projects.visibility');
+
+        Route::delete('projects/{project}', [ProjectController::class, 'destroy'])
+            ->middleware('token.can:'.Capability::ProjectDelete->value)
+            ->name('api.v3.projects.destroy');
+
+        /*
+         * §8.6's versions. Writes take `project.update` rather than a
+         * version-specific capability: §12.2's matrix is a thing an operator
+         * has to understand, and a capability per sub-resource would make it
+         * unreadable. Publishing and rollback DO have their own, because those
+         * two change what readers see.
+         */
+        Route::get('projects/{project}/versions', [VersionController::class, 'index'])
+            ->middleware('token.can:'.Capability::ProjectView->value)
+            ->name('api.v3.versions.index');
+
+        Route::post('projects/{project}/versions', [VersionController::class, 'store'])
+            ->middleware('token.can:'.Capability::ProjectUpdate->value)
+            ->name('api.v3.versions.store');
+
+        Route::get('projects/{project}/versions/{version}', [VersionController::class, 'show'])
+            ->middleware('token.can:'.Capability::ProjectView->value)
+            ->name('api.v3.versions.show');
+
+        Route::patch('projects/{project}/versions/{version}', [VersionController::class, 'update'])
+            ->middleware('token.can:'.Capability::ProjectUpdate->value)
+            ->name('api.v3.versions.update');
+
+        Route::delete('projects/{project}/versions/{version}', [VersionController::class, 'destroy'])
+            ->middleware('token.can:'.Capability::ProjectUpdate->value)
+            ->name('api.v3.versions.destroy');
+
+        /*
+         * 🛑 Its own route and §12.3's own capability, for the reason the
+         * project's visibility has one: changing who may read documentation is
+         * not editing it. Added because `project_versions.visibility` defaults
+         * to `restricted` and nothing in §8.19.1's floor could change it — so a
+         * version created and published through the API was a 404 for every
+         * reader. See the controller.
+         */
+        Route::put('projects/{project}/versions/{version}/visibility', VersionVisibilityController::class)
+            ->middleware('token.can:'.Capability::ProjectVisibilityUpdate->value)
+            ->name('api.v3.versions.visibility');
+
+        /* §8.7's composition, per version. */
+        Route::get('projects/{project}/versions/{version}/mounts', [ComponentMountController::class, 'index'])
+            ->middleware('token.can:'.Capability::ProjectView->value)
+            ->name('api.v3.mounts.index');
+
+        Route::post('projects/{project}/versions/{version}/mounts', [ComponentMountController::class, 'store'])
+            ->middleware('token.can:'.Capability::ProjectUpdate->value)
+            ->name('api.v3.mounts.store');
+
+        Route::delete('projects/{project}/versions/{version}/mounts/{mount}', [ComponentMountController::class, 'destroy'])
+            ->middleware('token.can:'.Capability::ProjectUpdate->value)
+            ->name('api.v3.mounts.destroy');
+
+        /*
+         * §8.5.1's repositories and §8.7's components are **organisation**
+         * resources, not project ones: a component is mounted by many projects
+         * (§8.7.1) and a repository feeds many components (§8.7.2), so neither
+         * has one project to be scoped to. That is also why they take the three
+         * capabilities this phase added rather than `project.update` — a token
+         * confined to one project must not be able to edit a component its
+         * neighbours mount.
+         */
+        Route::get('repositories', [RepositoryController::class, 'index'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.repositories.index');
+
+        Route::post('repositories', [RepositoryController::class, 'store'])
+            ->middleware('token.can:'.Capability::OrganisationRepositoryManage->value)
+            ->name('api.v3.repositories.store');
+
+        Route::get('repositories/{repository}', [RepositoryController::class, 'show'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.repositories.show');
+
+        Route::delete('repositories/{repository}', [RepositoryController::class, 'destroy'])
+            ->middleware('token.can:'.Capability::OrganisationRepositoryManage->value)
+            ->name('api.v3.repositories.destroy');
+
+        Route::get('components', [ComponentController::class, 'index'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.components.index');
+
+        Route::post('components', [ComponentController::class, 'store'])
+            ->middleware('token.can:'.Capability::OrganisationComponentManage->value)
+            ->name('api.v3.components.store');
+
+        Route::get('components/{component}', [ComponentController::class, 'show'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.components.show');
+
+        Route::patch('components/{component}', [ComponentController::class, 'update'])
+            ->middleware('token.can:'.Capability::OrganisationComponentManage->value)
+            ->name('api.v3.components.update');
+
+        /*
+         * 🛑 §8.7.7's ceiling has its own route because loosening it "MUST be a
+         * separate audited action that re-validates every existing mount". A
+         * field in the `PATCH` body would have made that re-validation a side
+         * effect of a rename.
+         */
+        Route::put('components/{component}/min-access', ComponentCeilingController::class)
+            ->middleware('token.can:'.Capability::OrganisationComponentManage->value)
+            ->name('api.v3.components.min-access');
+
+        Route::delete('components/{component}', [ComponentController::class, 'destroy'])
+            ->middleware('token.can:'.Capability::OrganisationComponentManage->value)
+            ->name('api.v3.components.destroy');
+
+        Route::get('components/{component}/sources', [ComponentSourceController::class, 'index'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.components.sources.index');
+
+        Route::post('components/{component}/sources', [ComponentSourceController::class, 'store'])
+            ->middleware('token.can:'.Capability::OrganisationComponentManage->value)
+            ->name('api.v3.components.sources.store');
+
+        Route::delete('components/{component}/sources/{source}', [ComponentSourceController::class, 'destroy'])
+            ->middleware('token.can:'.Capability::OrganisationComponentManage->value)
+            ->name('api.v3.components.sources.destroy');
+
+        /* §8.10's hostnames. */
+        Route::get('domains', [DomainController::class, 'index'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.domains.index');
+
+        Route::post('domains', [DomainController::class, 'store'])
+            ->middleware('token.can:'.Capability::OrganisationDomainManage->value)
+            ->name('api.v3.domains.store');
+
+        Route::get('domains/{domain}', [DomainController::class, 'show'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.domains.show');
+
+        /*
+         * POST and not PUT: §8.10.4's proof talks to the network and records an
+         * attempt whether it passes or not (§8.10.6 retains every check for 400
+         * days), so the call is not idempotent and must not claim to be.
+         */
+        Route::post('domains/{domain}/verify', DomainProofController::class)
+            ->middleware('token.can:'.Capability::OrganisationDomainManage->value)
+            ->name('api.v3.domains.verify');
+
+        /* 🛑 §8.10.9's release into a 90-day tombstone, not a delete. */
+        Route::delete('domains/{domain}', [DomainController::class, 'destroy'])
+            ->middleware('token.can:'.Capability::OrganisationDomainManage->value)
+            ->name('api.v3.domains.destroy');
+
+        Route::get('domains/{domain}/mounts', [DomainMountController::class, 'index'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.domains.mounts.index');
+
+        /* 🛑 §8.20.2's owed 422 is returned from here — see the controller. */
+        Route::post('domains/{domain}/mounts', [DomainMountController::class, 'store'])
+            ->middleware('token.can:'.Capability::OrganisationDomainManage->value)
+            ->name('api.v3.domains.mounts.store');
+
+        Route::delete('domains/{domain}/mounts/{mount}', [DomainMountController::class, 'destroy'])
+            ->middleware('token.can:'.Capability::OrganisationDomainManage->value)
+            ->name('api.v3.domains.mounts.destroy');
+
+        /*
+         * §8.10.22's per-domain response headers (§8.19.1). `PUT` on the
+         * header name rather than `POST` to a collection: the table's unique
+         * index is `(domain_id, name)`, so re-applying a domain's
+         * configuration has to be idempotent.
+         */
+        Route::get('domains/{domain}/header-policies', [HeaderPolicyController::class, 'index'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.domains.header-policies.index');
+
+        Route::put('domains/{domain}/header-policies/{name}', [HeaderPolicyController::class, 'update'])
+            ->middleware('token.can:'.Capability::OrganisationDomainManage->value)
+            ->name('api.v3.domains.header-policies.update');
+
+        Route::delete('domains/{domain}/header-policies/{name}', [HeaderPolicyController::class, 'destroy'])
+            ->middleware('token.can:'.Capability::OrganisationDomainManage->value)
+            ->name('api.v3.domains.header-policies.destroy');
+        Route::get('domain-claims', [DomainClaimController::class, 'index'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.domain-claims.index');
+
+        Route::post('domain-claims', [DomainClaimController::class, 'store'])
+            ->middleware('token.can:'.Capability::OrganisationDomainManage->value)
+            ->name('api.v3.domain-claims.store');
+
+        Route::post('domain-claims/{claim}/verify', DomainClaimProofController::class)
+            ->middleware('token.can:'.Capability::OrganisationDomainManage->value)
+            ->name('api.v3.domain-claims.verify');
+
+        /*
+         * §8.19.4's outgoing webhooks: the endpoints, their delivery log and
+         * replay.
+         *
+         * 🛑 The reads take `organisation.view` and every write takes
+         * `organisation.webhook.manage`, including the replay — because a
+         * replay sends a body to a third party, which is the same act as
+         * registering the destination and not the same as reading the log.
+         */
+        Route::get('webhook-endpoints', [WebhookEndpointController::class, 'index'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.webhook-endpoints.index');
+
+        Route::post('webhook-endpoints', [WebhookEndpointController::class, 'store'])
+            ->middleware('token.can:'.Capability::OrganisationWebhookManage->value)
+            ->name('api.v3.webhook-endpoints.store');
+
+        Route::get('webhook-endpoints/{endpoint}', [WebhookEndpointController::class, 'show'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.webhook-endpoints.show');
+
+        Route::patch('webhook-endpoints/{endpoint}', [WebhookEndpointController::class, 'update'])
+            ->middleware('token.can:'.Capability::OrganisationWebhookManage->value)
+            ->name('api.v3.webhook-endpoints.update');
+
+        Route::delete('webhook-endpoints/{endpoint}', [WebhookEndpointController::class, 'destroy'])
+            ->middleware('token.can:'.Capability::OrganisationWebhookManage->value)
+            ->name('api.v3.webhook-endpoints.destroy');
+
+        Route::post('webhook-endpoints/{endpoint}/rotate', WebhookEndpointRotationController::class)
+            ->middleware('token.can:'.Capability::OrganisationWebhookManage->value)
+            ->name('api.v3.webhook-endpoints.rotate');
+
+        Route::get('webhook-endpoints/{endpoint}/deliveries', [WebhookDeliveryController::class, 'index'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.webhook-endpoints.deliveries.index');
+
+        Route::get('webhook-endpoints/{endpoint}/deliveries/{delivery}', [WebhookDeliveryController::class, 'show'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.webhook-endpoints.deliveries.show');
+
+        Route::post('webhook-endpoints/{endpoint}/deliveries/{delivery}/replay', WebhookDeliveryReplayController::class)
+            ->middleware('token.can:'.Capability::OrganisationWebhookManage->value)
+            ->name('api.v3.webhook-endpoints.deliveries.replay');
+
+        /*
+         * §8.2.3's teams.
+         *
+         * 🛑 Writes take `organisation.team.manage` and reads take
+         * `organisation.view`, with no project-scoped alternative — a team
+         * spans projects, so a project-scoped capability reaching it would let
+         * a maintainer add themselves to the team that owns somebody else's
+         * component (§8.7.8, and {@see MountPolicy::permitsActor()} is the
+         * reader that would then permit the mount).
+         */
+        Route::get('teams', [TeamController::class, 'index'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.teams.index');
+
+        Route::post('teams', [TeamController::class, 'store'])
+            ->middleware('token.can:'.Capability::OrganisationTeamManage->value)
+            ->name('api.v3.teams.store');
+
+        Route::get('teams/{team}', [TeamController::class, 'show'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.teams.show');
+
+        Route::patch('teams/{team}', [TeamController::class, 'update'])
+            ->middleware('token.can:'.Capability::OrganisationTeamManage->value)
+            ->name('api.v3.teams.update');
+
+        Route::delete('teams/{team}', [TeamController::class, 'destroy'])
+            ->middleware('token.can:'.Capability::OrganisationTeamManage->value)
+            ->name('api.v3.teams.destroy');
+
+        Route::get('teams/{team}/members', [TeamMemberController::class, 'index'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.teams.members.index');
+
+        Route::post('teams/{team}/members', [TeamMemberController::class, 'store'])
+            ->middleware('token.can:'.Capability::OrganisationTeamManage->value)
+            ->name('api.v3.teams.members.store');
+
+        Route::delete('teams/{team}/members/{member}', [TeamMemberController::class, 'destroy'])
+            ->middleware('token.can:'.Capability::OrganisationTeamManage->value)
+            ->name('api.v3.teams.members.destroy');
+
+        /*
+         * §8.7.8's component grants, nested under the component they protect.
+         * The reason they are not nested under the team is on
+         * {@see ComponentGrantController}.
+         */
+        Route::get('components/{component}/grants', [ComponentGrantController::class, 'index'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.components.grants.index');
+
+        Route::post('components/{component}/grants', [ComponentGrantController::class, 'store'])
+            ->middleware('token.can:'.Capability::OrganisationComponentManage->value)
+            ->name('api.v3.components.grants.store');
+
+        Route::delete('components/{component}/grants/{grant}', [ComponentGrantController::class, 'destroy'])
+            ->middleware('token.can:'.Capability::OrganisationComponentManage->value)
+            ->name('api.v3.components.grants.destroy');
+
+        /*
+         * §8.2.5's collections and their membership.
+         */
+        Route::get('collections', [CollectionController::class, 'index'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.collections.index');
+
+        Route::post('collections', [CollectionController::class, 'store'])
+            ->middleware('token.can:'.Capability::OrganisationCollectionManage->value)
+            ->name('api.v3.collections.store');
+
+        Route::get('collections/{collection}', [CollectionController::class, 'show'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.collections.show');
+
+        Route::patch('collections/{collection}', [CollectionController::class, 'update'])
+            ->middleware('token.can:'.Capability::OrganisationCollectionManage->value)
+            ->name('api.v3.collections.update');
+
+        Route::delete('collections/{collection}', [CollectionController::class, 'destroy'])
+            ->middleware('token.can:'.Capability::OrganisationCollectionManage->value)
+            ->name('api.v3.collections.destroy');
+
+        Route::get('collections/{collection}/projects', [CollectionProjectController::class, 'index'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.collections.projects.index');
+
+        Route::post('collections/{collection}/projects', [CollectionProjectController::class, 'store'])
+            ->middleware('token.can:'.Capability::OrganisationCollectionManage->value)
+            ->name('api.v3.collections.projects.store');
+
+        Route::delete('collections/{collection}/projects/{member}', [CollectionProjectController::class, 'destroy'])
+            ->middleware('token.can:'.Capability::OrganisationCollectionManage->value)
+            ->name('api.v3.collections.projects.destroy');
+
+        /*
+         * §8.8's manifests, read-only. `project.view` rather than
+         * `project.update`: a manifest is a record of a composition that has
+         * already happened, and the controller explains why nothing may write
+         * one through the API.
+         */
+        Route::get('projects/{project}/versions/{version}/manifests', [VersionManifestController::class, 'index'])
+            ->middleware('token.can:'.Capability::ProjectView->value)
+            ->name('api.v3.versions.manifests.index');
+
+        Route::get('projects/{project}/versions/{version}/manifests/{manifest}', [VersionManifestController::class, 'show'])
+            ->middleware('token.can:'.Capability::ProjectView->value)
+            ->name('api.v3.versions.manifests.show');
+
+        /*
+         * §8.7.25's build environment variables, under the component they are
+         * scoped to.
+         *
+         * 🛑 Writes take `organisation.component.manage` and reads take
+         * `organisation.view`, and the read returns no secret value
+         * ({@see Presenter::componentVariable()}) — so the pairing is honest:
+         * `organisation.view` is a capability to see what is configured, not
+         * what it is configured to.
+         */
+        Route::get('components/{component}/variables', [ComponentVariableController::class, 'index'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.components.variables.index');
+
+        /*
+         * `PUT` on the name, because the resource is `(component, name)` and a
+         * CI step re-applying a component's configuration has to be
+         * idempotent. The reason is on the controller.
+         */
+        Route::put('components/{component}/variables/{name}', [ComponentVariableController::class, 'update'])
+            ->middleware('token.can:'.Capability::OrganisationComponentManage->value)
+            ->name('api.v3.components.variables.update');
+
+        Route::delete('components/{component}/variables/{name}', [ComponentVariableController::class, 'destroy'])
+            ->middleware('token.can:'.Capability::OrganisationComponentManage->value)
+            ->name('api.v3.components.variables.destroy');
+
+        /*
+         * §8.6.8's automation rules.
+         *
+         * 🛑 `project.update` for the writes, not a capability of their own.
+         * §12.2's matrix has to stay readable, and the actions these rules
+         * take — activate, hide, set default — are each reachable through
+         * `project.update` already. The two that are not (`make_public`,
+         * `make_private`) are the reason {@see AutomationEngine} re-runs
+         * §8.6.3's guarded-inheritance check when a rule fires rather than
+         * trusting the rule's author, so a rule cannot grant its creator a
+         * declassification they did not hold.
+         */
+        Route::get('projects/{project}/automation-rules', [AutomationRuleController::class, 'index'])
+            ->middleware('token.can:'.Capability::ProjectView->value)
+            ->name('api.v3.automation-rules.index');
+
+        Route::post('projects/{project}/automation-rules', [AutomationRuleController::class, 'store'])
+            ->middleware('token.can:'.Capability::ProjectUpdate->value)
+            ->name('api.v3.automation-rules.store');
+
+        Route::get('projects/{project}/automation-rules/{rule}', [AutomationRuleController::class, 'show'])
+            ->middleware('token.can:'.Capability::ProjectView->value)
+            ->name('api.v3.automation-rules.show');
+
+        Route::patch('projects/{project}/automation-rules/{rule}', [AutomationRuleController::class, 'update'])
+            ->middleware('token.can:'.Capability::ProjectUpdate->value)
+            ->name('api.v3.automation-rules.update');
+
+        Route::delete('projects/{project}/automation-rules/{rule}', [AutomationRuleController::class, 'destroy'])
+            ->middleware('token.can:'.Capability::ProjectUpdate->value)
+            ->name('api.v3.automation-rules.destroy');
+
+        /* §8.5.4's native per-version cron. */
+        /*
+         * §8.12.25's policy simulator, which exists here because §8.19.1's
+         * parity clause required it: `DashboardParityTest` named
+         * `project.policy.simulate` as the one capability an operator could
+         * reach by clicking and a script could not.
+         *
+         * A POST for a question that changes nothing — the simulated subject
+         * is an identifier, and §9.3 keeps identifiers out of query strings
+         * and therefore out of access logs. §8.22.5's audit row makes it
+         * non-idempotent in the sense that matters anyway.
+         */
+        Route::post('projects/{project}/policy-simulations', PolicySimulationController::class)
+            ->middleware('token.can:'.Capability::ProjectPolicySimulate->value)
+            ->name('api.v3.projects.policy-simulations.store');
+
+        /*
+         * §8.11.2's redirect rules (§8.19.1). No PATCH of a pattern: §8.11.3's
+         * cycle detection runs over the whole rule set at creation, so an edit
+         * is a delete and a create — see the controller.
+         */
+        Route::get('projects/{project}/redirects', [RedirectRuleController::class, 'index'])
+            ->middleware('token.can:'.Capability::ProjectView->value)
+            ->name('api.v3.projects.redirects.index');
+
+        Route::post('projects/{project}/redirects', [RedirectRuleController::class, 'store'])
+            ->middleware('token.can:'.Capability::ProjectUpdate->value)
+            ->name('api.v3.projects.redirects.store');
+
+        Route::get('projects/{project}/redirects/{rule}', [RedirectRuleController::class, 'show'])
+            ->middleware('token.can:'.Capability::ProjectView->value)
+            ->name('api.v3.projects.redirects.show');
+
+        Route::patch('projects/{project}/redirects/{rule}', [RedirectRuleController::class, 'update'])
+            ->middleware('token.can:'.Capability::ProjectUpdate->value)
+            ->name('api.v3.projects.redirects.update');
+
+        Route::delete('projects/{project}/redirects/{rule}', [RedirectRuleController::class, 'destroy'])
+            ->middleware('token.can:'.Capability::ProjectUpdate->value)
+            ->name('api.v3.projects.redirects.destroy');
+
+        /*
+         * §8.19.2's bearer tokens (§8.19.1, §8.13.6).
+         *
+         * 🛑 `token.mint` and `token.revoke` are ORGANISATION-scoped
+         * capabilities (`Capability::appliesAtScope()`), which is what makes a
+         * project- or collection-scoped credential unable to reach this family
+         * at all: `ApiToken::reaches()` refuses every action broader than a
+         * narrowed token's scope, and its own comment names minting as the
+         * example — "one mint call and the holder has the credential they were
+         * not given". The clamp in `ApiTokens::mintOnBehalfOf()` is the second,
+         * independent derivation of the same rule, applied to the capability
+         * list rather than to the scope, and it is the one that catches the
+         * case this middleware cannot see: an ORGANISATION-scoped credential
+         * deliberately issued with two capabilities out of forty.
+         *
+         * 🛑 Revocation takes `token.revoke` and everything else takes
+         * `token.mint`, including reading the list. There is no `token.view`,
+         * and inventing one would be a schema change in a phase that does not
+         * need it: §8.13.6's two capabilities are mint and revoke, a holder
+         * reading their own credentials is doing it in order to manage them,
+         * and the rows are the holder's own either way — the controller scopes
+         * every lookup to `user_id`.
+         */
+        Route::get('tokens', [ApiTokenController::class, 'index'])
+            ->middleware('token.can:'.Capability::TokenMint->value)
+            ->name('api.v3.tokens.index');
+
+        Route::post('tokens', [ApiTokenController::class, 'store'])
+            ->middleware('token.can:'.Capability::TokenMint->value)
+            ->name('api.v3.tokens.store');
+
+        Route::get('tokens/{token}', [ApiTokenController::class, 'show'])
+            ->middleware('token.can:'.Capability::TokenMint->value)
+            ->name('api.v3.tokens.show');
+
+        /*
+         * POST, not PATCH: rotation mints a new row and returns a secret, so it
+         * is neither idempotent nor an edit of the thing addressed. A CI system
+         * retrying a PATCH on a timeout would be asking for a second secret
+         * without knowing it. Its own single-action controller for the reason
+         * `WebhookEndpointRotationController` is: the Pest `laravel` preset
+         * holds a controller to the resource verbs, and rotation is not one.
+         */
+        Route::post('tokens/{token}/rotate', ApiTokenRotationController::class)
+            ->middleware('token.can:'.Capability::TokenMint->value)
+            ->name('api.v3.tokens.rotate');
+
+        Route::delete('tokens/{token}', [ApiTokenController::class, 'destroy'])
+            ->middleware('token.can:'.Capability::TokenRevoke->value)
+            ->name('api.v3.tokens.destroy');
+
+        Route::get('projects/{project}/schedules', [BuildScheduleController::class, 'index'])
+            ->middleware('token.can:'.Capability::ProjectView->value)
+            ->name('api.v3.schedules.index');
+
+        Route::post('projects/{project}/schedules', [BuildScheduleController::class, 'store'])
+            ->middleware('token.can:'.Capability::ProjectUpdate->value)
+            ->name('api.v3.schedules.store');
+
+        Route::get('projects/{project}/schedules/{schedule}', [BuildScheduleController::class, 'show'])
+            ->middleware('token.can:'.Capability::ProjectView->value)
+            ->name('api.v3.schedules.show');
+
+        Route::patch('projects/{project}/schedules/{schedule}', [BuildScheduleController::class, 'update'])
+            ->middleware('token.can:'.Capability::ProjectUpdate->value)
+            ->name('api.v3.schedules.update');
+
+        Route::delete('projects/{project}/schedules/{schedule}', [BuildScheduleController::class, 'destroy'])
+            ->middleware('token.can:'.Capability::ProjectUpdate->value)
+            ->name('api.v3.schedules.destroy');
+
+        /*
+         * §8.18.4's preference centre, which §8.19.1's floor lists as
+         * "notification subscriptions".
+         *
+         * 🛑 `OrganisationView` on all three verbs, including the writes, and
+         * that is not a mistake. A subscription is the token holder's own
+         * statement about their own mailbox — there is no capability in §12 for
+         * it because it is not access to a resource — so the honest
+         * precondition is being able to see the organisation whose events they
+         * are. {@see NotificationSubscriptionController} has no parameter that
+         * could name another person, which is what keeps `view` from being a
+         * write capability in disguise.
+         */
+        Route::get('notification-subscriptions', [NotificationSubscriptionController::class, 'index'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.notification-subscriptions.index');
+
+        Route::post('notification-subscriptions', [NotificationSubscriptionController::class, 'store'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.notification-subscriptions.store');
+
+        Route::delete('notification-subscriptions/{subscription}', [NotificationSubscriptionController::class, 'destroy'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.notification-subscriptions.destroy');
+
     });
 
 /*

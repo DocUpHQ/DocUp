@@ -86,6 +86,7 @@ number.
 | `branding` | §8.14.2 the token grammar, §8.14.3 structured chrome content, §8.14.8 no tenant code below installation, §8.14.11 the asset pipeline, §8.14.13 email slots, §8.14.16 frame-ancestors | 27 |
 | `preview` | §8.20.1 containment by construction and the `no-store`/`noindex` guarantee, §8.20.2 and §8.5.10 credential and egress withholding for fork **and pull-request** builds, §8.7.7 the component ceiling surviving a clone | 32 |
 | `composition` | §8.7.7 the component ceiling re-evaluated after mount matching, §8.7.19 the primary mount's claim on offline formats, §8.15.2 derived surfaces authorised identically to the HTML, §8.12.13 the Tier B subrequest that gates the files | 13, 14, 21, 31 |
+| `api` | §8.2.3 team membership as an input to a mount decision, §8.5.12 a component variable that would reconfigure the sandbox, §8.7.25 a secret declassified by a flag, §8.7.8 the owning team a deletion would erase, §8.10.22 a per-domain header that would split a response or override a serving decision, §8.11.2 a redirect target the organisation has not proven, §8.13.6 the token scope compared on every request, §8.18.1 the catalogue event nobody produces and the one fact under two names, §8.18.2 the subject-addressed event that must not widen to owners, §8.18.3 the channels an event may not leave over and the chat integration that would have been a second egress path, §8.18.4 the four senders that each chose their own recipients and the digest that outran an unsubscribe, §8.18.5 the SMTP refusal that could fail a build or vanish, §8.19.1 the resource floor's 404 and 422 contracts, the undeclared response field a subset check would publish and the second presenter that drifts in silence and the capability reachable only by clicking, the first-run wizard that granted no role so nobody could create the first organisation and hashed with the wrong driver so it could not create an account at all, §8.19.2 scoped bearer authentication with its documented limits and the mint and rotation clamps against the acting credential rather than its holder, §8.19.4 the signed outgoing webhook with its rotating secret and its queue payload, §8.19.7 the five read commands with no machine-readable output and the inventory that goes stale in the direction nobody tests, §8.20.2 a preview version named in a domain mount's version scope | 33 |
 
 ### Phase 05 restated the `git_url` expectations
 
@@ -380,3 +381,109 @@ Each of the twenty-four maps to a named test in `PreviewCorpusTest`, which fails
 no proof and when a proof names a method that no longer exists. That is the device
 `PolicyCorpusTest` established in Phase 26a, and §18.23's applied consequence requires
 it of every phase §9.4 calls security-critical.
+
+### Phase 33 opened the `api` category, and its first three cases all record one defect
+
+§9.4 names *authorisation* among the security-critical phases, and the API surface is
+where authorisation is reached with a credential rather than a session.
+
+`api-001`, `-002` and `-003` are three faces of a single omission: `api_tokens.scope_type`
+and `scope_id` were written at mint in Phase 02, recorded in the audit payload, shown to
+the operator, and read by **nothing** on any request path for thirty-one phases. That is
+the exact state Phase 26b found `cidr_allowlist` in — same table, same consequence, same
+shape of fix — and the pattern is worth naming: *a column written by the thing that
+creates a credential and read by nothing that uses one is not a control, however
+carefully it is validated at the write.*
+
+What hid it is the part worth keeping. `RequireTokenCapability` re-resolves the
+**holder's** roles against the addressed project, and a `project_admin`'s role rows are
+project-scoped — so a project admin's token really was confined to their own project, and
+any test written with that fixture passes. The hole was open only for a holder whose
+authority is wider than the token they minted: an `org_admin` narrowing a credential for
+one project's CI, which is precisely what least privilege asks them to do. The careful
+operator got nothing for being careful, and `ApiTokens::mint()` carried a comment
+asserting otherwise.
+
+The three cases are separate because each needs its own gate:
+
+- `api-001` — the capability-gated path, refused 403 `out_of_scope` rather than the
+  capability refusal's `forbidden`, because an operator told only "forbidden" widens the
+  capability list and is still refused.
+- `api-002` — the build state and log pair, which carry no capability middleware at all
+  (§8.5.22 makes anonymous access a per-project setting, so the route must be reachable
+  without a credential). The scope check lives in `BuildAccess` instead, and answers 404
+  so a narrowed token cannot distinguish "in a project you cannot read" from "absent".
+- `api-003` — actions **broader** than the scope, which have no project to compare at
+  all. 🛑 `project.create` is the trap: it sits in the `project.` namespace while its
+  subject is the organisation, because the project does not exist yet.
+
+Round two added three more, and the first of them is a **debt**, not a discovery.
+`api-004` is the 422 Phase 32 recorded as owed to this phase, with the risk written down:
+*"the risk is that Phase 33 builds the endpoint without the check."* It would have. The
+endpoint is the first write path where §10.5's `version_scope` can be set at all, and the
+check went into `Domains::mount()` rather than into the controller's validation rules —
+because a rule on the endpoint guards one door while the dashboard, the Read the Docs
+importer and §8.19.7's CLI stand open, which is this phase's recurring failure shape for
+the fourth time.
+
+`api-005` and `api-006` are the two **contracts** the resource floor rests on, and they are
+corpus cases rather than ordinary tests because both fail silently in the direction that
+leaks:
+
+- `api-005` — absent row, other tenant's row and malformed identifier answer the same
+  **bytes**, not merely the same status. §8.2.2 wants "forbidden" and "no such thing"
+  indistinguishable, and two 404s with different bodies are distinguishable. The API
+  routes carry no `SubstituteBindings` (see `bootstrap/app.php` for why: hoisting the
+  API's middleware into the priority list once put `throttle:api` ahead of
+  authentication and silently degraded §8.19.2's per-token limit to the anonymous
+  per-IP one), so this contract is one trait's to keep rather than the framework's.
+- `api-006` — every service refusal is 422 with its stable identifier and **never** the
+  exception message, from one renderer keyed on the `Refusal` interface. Sixty `catch`
+  blocks is sixty chances to answer 500 instead, and a 500 is what a provisioning script
+  retries — so a deterministic refusal would be retried for ever. The interface arrived
+  in this phase and the identifiers did not: twenty-odd services had published one since
+  the phase that built them, each from an unrelated `\RuntimeException` subclass with no
+  common ancestor. An architecture test now requires any throwable in `app/` with an
+  `identifier()` method to declare it, and that test immediately found one the author had
+  mis-filed as a value object — which is the argument for the rule being mechanical.
+
+Round three added `api-007` and `api-008`, and round three's lesson is that a column with
+one writer is still a control with no caller. §8.19.1's floor needed an endpoint for
+`project_versions.visibility`; the search for one found that `AutomationEngine` held the
+**only** writer and that it did not bump §10.8's `authz_epoch` — so a version made
+private went on being readable out of the decision caches for a request at Tier A/B and
+for a grant's whole TTL at Tier C. §8.6.3 is written in the exposure direction ("making a
+project public must never retroactively expose a version"); read in the **disclosure**
+direction it is `api-007`, and that direction had no invalidation at all.
+
+Round four is §8.19.4's outgoing webhooks, and three of its four cases are properties of
+the signature rather than of DocUp:
+
+- `api-009` — the body is signed **raw**, so a third-party receiver's whole
+  implementation is one `hash_hmac` call. Signing `timestamp.body` the way GitHub and
+  Stripe do is a signing string to assemble, and an assembly error fails verification in
+  a way that looks like a wrong secret — which is how operators end up disabling
+  verification. Replay protection moves inside the signed body as a result, because
+  §8.19.4's exponential backoff means a legitimate attempt can arrive eight hours late
+  and a receiver enforcing a freshness window would reject exactly those retries. The
+  proof is a listener written from the specification sentence that shares no code with
+  the application: a test that verified by calling DocUp's own signer would pass for any
+  self-consistent scheme, including one nobody else could implement.
+- `api-011` — the rotation overlap must **end**. Without one, rotating breaks every
+  receiver until a human updates it, so the honest operator never rotates; with one that
+  does not expire, a compromised secret signs for ever. It closes by the clock rather
+  than by a cleanup job having run.
+- `api-012` — two entries in §8.18.1's catalogue carry bearer credentials (an invitation
+  token, a reset token), and a webhook destination is a URL an operator typed. The rule
+  is asked of the event rather than checked against a list at the fan-out, so a case
+  added in a later phase is covered the moment it exists.
+
+`api-010` is the round's shipped defect, and the oldest one this phase has found. A queued
+job carrying a UUIDv7 as raw `BINARY(16)` bytes cannot be enqueued **at all** on a driver
+that serialises: Laravel `json_encode`s the serialised payload and the bytes are not valid
+UTF-8. It shipped in Phase 11 and nothing caught it, because every test of every build
+trigger used `Queue::fake()` or the `sync` driver and neither serialises. The
+generalisable rule is §18.23's shape once more: **a fake that stands in for a
+serialisation boundary cannot witness a serialisation bug.** The suite was green while no
+webhook-triggered or scheduled build could be enqueued on the configured `database`
+queue.

@@ -11,6 +11,7 @@ use App\Auth\OrganisationContext;
 use App\Builds\BuildPipeline;
 use App\Models\BuildRequest;
 use App\Previews\PreviewProgress;
+use App\Support\Uuid;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 
@@ -46,8 +47,29 @@ final class RunBuild implements ShouldQueue
     /** §8.5.16: the pipeline owns retry, not the queue. */
     public int $tries = 1;
 
-    /** @param string $requestId raw 16 bytes */
-    public function __construct(private readonly string $requestId) {}
+    /**
+     * 🛑 **The canonical UUID text, not the raw 16 bytes** — and this is a
+     * fix, not a preference.
+     *
+     * Laravel serialises a queued job and then `json_encode`s the payload. A
+     * `BINARY(16)` key is not valid UTF-8, so a job carrying one throws
+     * `InvalidPayloadException` **at dispatch** on every real driver. The
+     * `sync` driver does not serialise and `Queue::fake()` does not either,
+     * so every test of every trigger passed while no webhook-triggered or
+     * scheduled build could be enqueued at all. Phase 33 found it the first
+     * time it pushed its own job onto the database queue; see
+     * `api-010` in the abuse corpus.
+     *
+     * Accepting either form keeps all three call sites unchanged, and
+     * {@see self::requestId()} still answers in bytes, so what crosses the
+     * wire is the only thing that changed.
+     */
+    private readonly string $requestId;
+
+    public function __construct(string $requestId)
+    {
+        $this->requestId = Uuid::toText($requestId);
+    }
 
     public function handle(
         BuildPipeline $pipeline,
@@ -63,7 +85,7 @@ final class RunBuild implements ShouldQueue
          */
         /** @var BuildRequest|null $request */
         $request = $context->acrossAllOrganisations(
-            fn (): ?BuildRequest => BuildRequest::query()->find($this->requestId),
+            fn (): ?BuildRequest => BuildRequest::query()->find($this->requestId()),
         );
 
         if (! $request instanceof BuildRequest) {
@@ -100,9 +122,15 @@ final class RunBuild implements ShouldQueue
         $previews->announce($request->refresh());
     }
 
-    /** For a test asserting WHICH request was enqueued. */
+    /**
+     * The request's raw key, for the pipeline and for a test asserting WHICH
+     * request was enqueued.
+     *
+     * Converted on read rather than stored, so the payload stays JSON-safe
+     * and every existing caller keeps the bytes it expects.
+     */
     public function requestId(): string
     {
-        return $this->requestId;
+        return Uuid::toBytes($this->requestId);
     }
 }

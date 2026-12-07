@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace App\Redirects;
 
+use App\Support\Refusal;
+
 /**
  * A redirect rule that will not be saved.
  *
@@ -15,7 +17,7 @@ namespace App\Redirects;
  * inspected is one somebody eventually does not inspect — and what goes
  * unchecked here is §8.11.2's open redirect.
  */
-final class RedirectRefused extends \RuntimeException
+final class RedirectRefused extends \RuntimeException implements Refusal
 {
     public function __construct(
         public readonly RedirectRejection $rejection,

@@ -29,13 +29,18 @@ use Illuminate\Console\Command;
 final class SearchRetentionCommand extends Command
 {
     protected $signature = 'docup:search-retention
-        {--optimize : Run OPTIMIZE TABLE on search_documents. It LOCKS: maintenance window only (§10.9)}';
+        {--optimize : Run OPTIMIZE TABLE on search_documents. It LOCKS: maintenance window only (§10.9)}
+        {--json : Machine-readable output}';
 
     protected $description = 'Sweep orphaned search document generations and report reclaimable space (§8.16.11)';
 
     public function handle(SearchRetention $retention): int
     {
         $swept = $retention->sweep();
+
+        if ($this->option('json') === true) {
+            return $this->asJson($retention, $swept);
+        }
 
         $this->line(sprintf(
             '  swept %d orphaned build generations, %d documents deleted',
@@ -74,6 +79,36 @@ final class SearchRetentionCommand extends Command
             $retention->optimize();
             $this->line('  done');
         }
+
+        return self::SUCCESS;
+    }
+
+    /**
+     * The same facts as the human output, keyed.
+     *
+     * 🛑 `reclaimable_warning` is published rather than left to the reader to
+     * derive from `free_ratio`. §8.16.11's threshold is a measured number, and a
+     * monitoring system that recomputed it against its own guess would alert on
+     * the wrong one — which is §8.12.15's "MUST NOT be restated as a number
+     * anywhere else" applied to the one place it is allowed to appear.
+     *
+     * @param  array{generations: int, documents: int}  $swept
+     */
+    private function asJson(SearchRetention $retention, array $swept): int
+    {
+        $footprint = $retention->tableFootprint();
+        $optimized = (bool) $this->option('optimize');
+
+        if ($optimized) {
+            $retention->optimize();
+        }
+
+        $this->line((string) json_encode([
+            'swept' => $swept,
+            'footprint' => $footprint,
+            'reclaimable_warning' => $footprint['free_ratio'] >= 0.20,
+            'optimized' => $optimized,
+        ], JSON_THROW_ON_ERROR));
 
         return self::SUCCESS;
     }

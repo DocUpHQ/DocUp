@@ -208,7 +208,21 @@ final class TenancyScopeTest extends TestCase
         ])->save();
     }
 
-    /** Installation-wide work sees every tenant, which is the whole purpose. */
+    /**
+     * Installation-wide work sees every tenant, which is the whole purpose.
+     *
+     * 🛑 Narrowed to the two organisations this test created rather than
+     * counting the installation. The suite runs under `DatabaseTransactions`
+     * against a long-lived database, so an installation-wide count also
+     * asserts that nothing was ever left behind in that database -- a
+     * property of the fixture, not of the scope. In Phase 33 it failed on one
+     * project row a manual API walk had committed, which said nothing about
+     * tenancy and cost an afternoon to read.
+     *
+     * The claim still needs spanning to hold: under either organisation's
+     * context the global scope ANDs `organisation_id`, so a scoped query
+     * answers with one slug and this assertion fails.
+     */
     public function test_spanning_all_organisations_sees_every_project(): void
     {
         $this->context->for($this->alpha->id);
@@ -219,7 +233,13 @@ final class TenancyScopeTest extends TestCase
 
         $this->context->spanAllOrganisations();
 
-        $this->assertSame(2, Project::query()->count());
+        $seen = Project::query()
+            ->whereIn('organisation_id', [$this->alpha->id, $this->beta->id])
+            ->orderBy('slug')
+            ->pluck('slug')
+            ->all();
+
+        $this->assertSame(['a', 'b'], $seen);
     }
 
     /**

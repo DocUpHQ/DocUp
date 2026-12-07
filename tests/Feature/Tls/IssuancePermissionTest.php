@@ -319,7 +319,7 @@ final class IssuancePermissionTest extends TestCase
             'an unproven hostname is not certifiable (§8.10.4)',
         );
 
-        $this->domains->verify($domain, $this->verifierFor($domain));
+        $this->domains->prove($domain, $this->verifierFor($domain));
 
         /*
          * The per-host verdict was cached as a denial a moment ago. Caddy
@@ -412,7 +412,7 @@ final class IssuancePermissionTest extends TestCase
     {
         $domain = $this->domains->add($this->organisation->id, $host);
 
-        return $this->domains->verify($domain, $this->verifierFor($domain));
+        return $this->domains->prove($domain, $this->verifierFor($domain));
     }
 
     /** A verifier that sees exactly the record {@see DnsInstructions} printed. */

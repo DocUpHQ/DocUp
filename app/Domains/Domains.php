@@ -7,12 +7,15 @@ declare(strict_types=1);
 
 namespace App\Domains;
 
+use App\Audit\ActorType;
+use App\Audit\Audit;
 use App\Auth\OrganisationContext;
 use App\Models\Domain;
 use App\Models\DomainClaim;
 use App\Models\DomainMount;
 use App\Models\DomainTombstone;
 use App\Models\Project;
+use App\Models\ProjectVersion;
 use App\Support\Invalidation;
 use App\Support\Uuid;
 use App\Tls\PermittedHosts;
@@ -89,9 +92,20 @@ final readonly class Domains
     /**
      * Run §8.10.4's proofs and, on success, make the host servable.
      *
+     * 🛑 `prove()`, not `verify()`, and the name is load-bearing. §8.19.3 has
+     * exactly one call site for `SignatureScheme::verify()` and the gate that
+     * enforces it greps `app/` for the bare literal `->verify(` — a proxy whose
+     * own comment in `ArchitectureTest` records two previous phases renaming
+     * their method rather than widening the allowlist, because "an allowlist
+     * that grows by one legitimate case per phase stops being a gate". Phase 33
+     * is the third, and it was the first caller of this method inside `app/`:
+     * Phase 18 shipped the service with no HTTP surface, so nothing in `app/`
+     * had ever called it. Renaming here keeps the gate narrow and reads better
+     * against §8.10.4's own word, which is *proof*.
+     *
      * @throws DomainRefused when the proof is absent or the resolvers disagreed
      */
-    public function verify(Domain $domain, DomainVerifier $verifier): Domain
+    public function prove(Domain $domain, DomainVerifier $verifier): Domain
     {
         $result = $verifier->check($domain);
 
@@ -248,7 +262,7 @@ final readonly class Domains
      * @throws DomainRefused when the apex's TXT record is absent, or another
      *                       organisation proved it first
      */
-    public function verifyParent(DomainClaim $claim, DomainVerifier $verifier): DomainClaim
+    public function proveParent(DomainClaim $claim, DomainVerifier $verifier): DomainClaim
     {
         if (! $verifier->checkClaim($claim)) {
             throw DomainRefused::of(DomainRejection::ProofMissing, Challenge::txtName($claim->apex));
@@ -279,8 +293,24 @@ final readonly class Domains
      *
      * @throws DomainRefused
      */
-    public function mount(Domain $domain, Project $project, string $pathPrefix = '', string $exposure = 'inherit'): DomainMount
-    {
+    /**
+     * Mount a project on a proven domain (§8.10.2, §8.10.3).
+     *
+     * @param  list<string>|null  $versionScope  §10.5's allowlist of version
+     *                                           slugs; null exposes every
+     *                                           version the project serves
+     * @param  string|null  $actorId  raw 16 bytes, or null when the system did it
+     *
+     * @throws DomainRefused
+     */
+    public function mount(
+        Domain $domain,
+        Project $project,
+        string $pathPrefix = '',
+        string $exposure = 'inherit',
+        ?array $versionScope = null,
+        ?string $actorId = null,
+    ): DomainMount {
         /*
          * 🛑 §8.20.1's distinct registrable domain, enforced at the one
          * write path that could breach it.
@@ -304,6 +334,8 @@ final readonly class Domains
             );
         }
 
+        $versionScope = $this->assertScopeNamesNoPreview($project, $versionScope);
+
         $hasCanonical = DomainMount::query()
             ->where('project_id', $project->id)
             ->where('mode', 'canonical')
@@ -319,6 +351,17 @@ final readonly class Domains
             'path_prefix' => $pathPrefix,
             'mode' => $hasCanonical ? 'serve' : 'canonical',
             'mount_exposure' => $exposure,
+            /*
+             * Encoded here rather than cast on the model, because
+             * {@see \App\Previews\PreviewHosts} already writes this column with
+             * an explicit `json_encode` and {@see \App\Serving\RoutingSnapshotLoader}
+             * reads it with an explicit decode. Adding an array cast would
+             * change what the other writer produces for no gain; two writers
+             * agreeing is worth more than one of them being prettier.
+             */
+            'version_scope' => $versionScope === null
+                ? null
+                : json_encode($versionScope, JSON_THROW_ON_ERROR),
             'position' => 0,
         ]);
 
@@ -339,7 +382,237 @@ final readonly class Domains
 
         $this->bumpRouting($domain);
 
+        /*
+         * 🛑 Audited, and it was not before this phase. Putting a project on a
+         * hostname decides who can reach which documentation at which address —
+         * §8.22.1's audit log is for exactly that — and until Phase 33 the only
+         * caller was `PreviewHosts`, so the omission had no operator-visible
+         * consequence and nothing made it visible. An endpoint makes it one.
+         */
+        Audit::record(
+            action: 'domain.mounted',
+            actorType: $actorId === null ? ActorType::System : ActorType::User,
+            organisationId: $domain->organisation_id,
+            actorId: $actorId,
+            subjectType: 'domain_mount',
+            subjectId: $mount->id,
+            payload: [
+                'host' => $domain->host,
+                'project' => Uuid::toText($project->id),
+                'path_prefix' => $pathPrefix,
+                'mode' => $mount->mode,
+                'exposure' => $exposure,
+                'version_scope' => $versionScope,
+            ],
+        );
+
+        /*
+         * 🛑 Refreshed before returning, because `is_indexable` and
+         * `canonical_for_project_id` are **generated** columns (§10.5) and an
+         * `INSERT` does not bring them back. Returned unrefreshed, the API's
+         * 201 body carried `is_indexable: null` for a mount that is indexable —
+         * a derived field misreported at exactly the moment a provisioning
+         * script reads it.
+         */
+        $mount->refresh();
+
         return $mount;
+    }
+
+    /**
+     * Detach a project from a hostname.
+     *
+     * 🛑 §8.10.2's invariant is maintained **by promotion, not by refusal.**
+     * That clause makes "exactly one canonical mount" true "from the moment a
+     * project exists", so a project that still has mounts must still have a
+     * canonical one. Detaching the canonical mount and leaving the rest would
+     * produce a project whose every remaining mount is `serve` — each emitting
+     * `rel=canonical` to a mount that no longer exists and each deriving
+     * `is_indexable = false`, so the project would be reachable on three
+     * hostnames and indexable on none. Refusing instead would be the other
+     * defensible answer and is rejected: there is no promote endpoint for the
+     * operator to use first, so the refusal would be a dead end rather than a
+     * correction.
+     *
+     * The successor is the lowest `position`, then the lowest id — a total
+     * order, because a tie broken arbitrarily is a canonical host that depends
+     * on row order.
+     *
+     * @param  string|null  $actorId  raw 16 bytes, or null when the system did it
+     */
+    public function unmount(DomainMount $mount, ?string $actorId = null): void
+    {
+        $domain = $mount->domain;
+
+        if (! $domain instanceof Domain) {
+            /*
+             * Unreachable: `domain_mounts.domain_id` is a non-nullable foreign
+             * key. Asserted rather than assumed, and deliberately **not** a
+             * `DomainRefused` — a refusal identifier is part of the public API
+             * contract (§8.19.1) and this is a broken row, not a decision a
+             * caller can act on. The alternative is `?->` on the three calls
+             * below, each of which would then silently skip its invalidation
+             * and leave a detached mount still being served.
+             */
+            throw new \LogicException('domain_mounts row with no domain: '.Uuid::toText($mount->id));
+        }
+
+        $projectId = $mount->project_id;
+        $wasCanonical = $mount->mode === 'canonical';
+
+        $promoted = DB::transaction(function () use ($mount, $projectId, $wasCanonical): ?DomainMount {
+            $mount->delete();
+
+            if (! $wasCanonical) {
+                return null;
+            }
+
+            $successor = DomainMount::query()
+                ->where('project_id', $projectId)
+                ->orderBy('position')
+                ->orderBy('id')
+                ->first();
+
+            if (! $successor instanceof DomainMount) {
+                return null;
+            }
+
+            $successor->forceFill(['mode' => 'canonical'])->save();
+
+            return $successor;
+        });
+
+        // 🛑 §8.10.20's derived flag, every time the mount set of a hostname
+        // changes — the same reason {@see self::mount()} calls it.
+        SharedOrigin::reconcile($domain);
+
+        /*
+         * The detached project is bumped explicitly, because
+         * {@see self::bumpRouting()} walks the domain's *current* mounts and
+         * the one that named this project has just gone. Without this line the
+         * project a host no longer serves would keep serving it from a cached
+         * snapshot until the epoch moved for some other reason — a detachment
+         * that appears to do nothing.
+         */
+        Invalidation::bumpRouting($projectId, 'domain', $mount->organisation_id);
+
+        $this->bumpRouting($domain);
+
+        /*
+         * 🛑 The **audit** log, not the domain ledger, and the distinction is
+         * the enum's. `domain_events.event` is a closed set describing a
+         * hostname's own lifecycle — claimed, verified, released, reclaimed,
+         * `mode_changed` — and a detachment is none of those: the hostname is
+         * unchanged, a project stopped being served on it. Widening that enum
+         * to carry mount bookkeeping would make a hash-chained lifecycle record
+         * into a general-purpose event table. §8.22.1's dashboard audit log is
+         * where an operator's configuration changes belong, which is also where
+         * {@see \App\Composition\Mounts} records the component equivalents.
+         */
+        Audit::record(
+            action: 'domain.unmounted',
+            actorType: $actorId === null ? ActorType::System : ActorType::User,
+            organisationId: $mount->organisation_id,
+            actorId: $actorId,
+            subjectType: 'domain_mount',
+            subjectId: $mount->id,
+            payload: [
+                'host' => $domain->host,
+                'project' => Uuid::toText($projectId),
+                'path_prefix' => $mount->path_prefix,
+                'was_canonical' => $wasCanonical,
+            ],
+        );
+
+        /*
+         * The promotion, on the other hand, IS a `mode_changed` — the ledger's
+         * own words for it — because it changes which hostname is the canonical
+         * answer for a project, which is exactly what §10.5 says this chain
+         * records.
+         */
+        if ($wasCanonical && $promoted instanceof DomainMount) {
+            /*
+             * The **promoted** mount's own hostname, which is usually not the
+             * one just detached: the chain is read by host, and recording the
+             * detached host here would file the promotion under the hostname it
+             * did not happen on.
+             */
+            $successorDomain = $promoted->domain;
+            $successorHost = $successorDomain instanceof Domain
+                ? $successorDomain->host
+                : $domain->host;
+
+            $this->ledger->record(
+                $mount->organisation_id,
+                $promoted->domain_id,
+                $successorHost,
+                'mode_changed',
+                [
+                    'project' => Uuid::toText($projectId),
+                    'to' => 'canonical',
+                    'because' => 'the canonical mount was detached',
+                ],
+            );
+        }
+    }
+
+    /**
+     * 🛑 §8.20.2: a preview version may not be named in a mount's version scope.
+     *
+     * The refusal names the **first** offending slug rather than listing them
+     * all, because the fix is per slug and a caller correcting a list wants to
+     * know which entry to remove. An unknown slug is deliberately NOT refused:
+     * §10.5's scope is an allowlist of names, a version may be created after
+     * the mount (a provisioning script that mounts first and builds second is
+     * the normal shape), and refusing a name that does not exist yet would make
+     * ordering a hidden requirement.
+     *
+     * @param  list<string>|null  $versionScope
+     * @return list<string>|null the scope, with duplicates removed and order kept
+     *
+     * @throws DomainRefused
+     */
+    private function assertScopeNamesNoPreview(Project $project, ?array $versionScope): ?array
+    {
+        if ($versionScope === null) {
+            return null;
+        }
+
+        $slugs = array_values(array_unique(array_filter(
+            array_map('trim', $versionScope),
+            static fn (string $slug): bool => $slug !== '',
+        )));
+
+        if ($slugs === []) {
+            /*
+             * An empty allowlist would expose nothing, which is a mount that
+             * serves 404 for every version. Treated as "no scope" rather than
+             * refused, because `[]` is what a client's empty form field
+             * produces and the intent is unambiguous.
+             */
+            return null;
+        }
+
+        /** @var list<string> $previews */
+        $previews = array_values(
+            ProjectVersion::query()
+                ->where('project_id', $project->id)
+                ->where('kind', 'preview')
+                ->whereIn('slug', $slugs)
+                ->pluck('slug')
+                ->all(),
+        );
+
+        foreach ($slugs as $slug) {
+            if (in_array($slug, $previews, true)) {
+                throw DomainRefused::of(
+                    DomainRejection::PreviewVersionNotMountable,
+                    "{$slug} is a pull-request preview; previews are served only from the preview apex",
+                );
+            }
+        }
+
+        return $slugs;
     }
 
     /**

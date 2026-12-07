@@ -48,7 +48,8 @@ final class ContainmentCommand extends Command
         {--record : Store a verdict; requires --status}
         {--status= : The status the edge answered with no credentials}
         {--host= : The host that was probed, for the verdict}
-        {--negative= : The status the edge answered WITH credentials, when the probe tested both halves}';
+        {--negative= : The status the edge answered WITH credentials, when the probe tested both halves}
+        {--json : Machine-readable output of the stored verdict}';
 
     protected $description = 'Plan and record §8.12.22’s private-asset containment self-test';
 
@@ -63,9 +64,25 @@ final class ContainmentCommand extends Command
         }
 
         /* Neither flag: report what is known, which is what an operator wants. */
-        $this->line('state='.$containment->state());
-
         $verdict = $containment->verdict();
+
+        /*
+         * 🛑 `--json` reports and does not probe, exactly as the human output
+         * does. The fetching is `deploy/containment-self-test.sh`'s, for the
+         * reason in this class's docblock — §8.3.9 denies the loopback address
+         * the edge listens on — and a `--json` that quietly did its own request
+         * would be a second egress path dressed as an output format.
+         */
+        if ($this->option('json') === true) {
+            $this->line((string) json_encode([
+                'state' => $containment->state(),
+                'verdict' => $verdict,
+            ], JSON_THROW_ON_ERROR));
+
+            return self::SUCCESS;
+        }
+
+        $this->line('state='.$containment->state());
 
         if ($verdict !== null) {
             $this->line('status='.$verdict['status']);

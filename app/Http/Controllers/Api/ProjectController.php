@@ -7,84 +7,120 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api;
 
-use App\Addons\ChromeHealth;
-use App\Auth\Capability;
-use App\Http\Middleware\ResolveOrganisation;
+use App\Api\Presenter;
+use App\Auth\AccessLevel;
+use App\Http\Controllers\Api\Concerns\ResolvesApiSubjects;
+use App\Http\Controllers\Api\Concerns\ResolvesTokenActor;
+use App\Http\Middleware\AuthenticateApiToken;
+use App\Models\ApiToken;
 use App\Models\Project;
+use App\Projects\Projects;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 /**
- * The API surface for projects.
+ * Projects, as §8.19.1's floor requires them (§8.2).
  *
- * 🛑 §8.2.2 names the UI, the API **and direct identifier access** as three
- * routes that must all answer 404. This is the second and third: `{project}`
- * binds by UUID as well as by slug, so asking for a known identifier from
- * another organisation resolves nothing and 404s — knowing the key does not
- * help, which is the whole point of the requirement listing identifier access
- * separately.
+ * 🛑 **Nothing created a project before this phase.** The dashboard had `index`
+ * and `show`; the API had the publish endpoints. Every `Project` row in the
+ * product came from a factory — which is why {@see Projects} exists and why
+ * `setVisibility()` moved into it rather than being copied here.
+ *
+ * 🛑 The listing is **not** filtered by the holder's roles, and that needs
+ * saying because it looks like an omission. §8.2.1's global scope confines it
+ * to the token's organisation, and {@see ApiToken::reaches()}
+ * confines a narrowed token to its own subject — but a token scoped to the
+ * organisation legitimately lists every project in it, because `organisation
+ * .view` is what it holds. Per-project role filtering belongs to the dashboard,
+ * where a person browses; a credential that was granted the organisation is not
+ * browsing.
  */
 final class ProjectController
 {
+    use ResolvesApiSubjects;
+    use ResolvesTokenActor;
+
+    public function __construct(private readonly Projects $projects) {}
+
+    /** Every project in the token's organisation (§8.2.1). */
     public function index(Request $request): JsonResponse
     {
-        $projects = Project::query()->orderBy('slug')->get();
+        /** @var list<Project> $projects */
+        $projects = array_values(Project::query()->orderBy('slug')->get()->all());
 
         return new JsonResponse([
-            'data' => $projects->map(fn (Project $project): array => $this->present($project))->all(),
+            'data' => array_map(fn (Project $project): array => Presenter::project($project), $projects),
         ]);
     }
 
-    /**
-     * @param  string  $organisationSlug  the `{organisation}` route parameter.
-     *                                    Unused — {@see ResolveOrganisation}
-     *                                    has already resolved and authorised it — but
-     *                                    declared because route parameters bind by
-     *                                    POSITION. Omitting it made Laravel pass the
-     *                                    slug as $project, which failed with a
-     *                                    TypeError rather than anything that reads
-     *                                    like a routing mistake.
-     */
-    public function show(Request $request, string $organisationSlug, Project $project): JsonResponse
+    /** Create a project (§8.2). */
+    public function store(Request $request): JsonResponse
     {
-        // `=== true`, not a nullable bool: abort_unless() treats null as
-        // falsy and would 404 anyway, but relying on that makes the
-        // security of this line depend on a coercion rule nobody checks.
-        abort_unless($request->user()?->can(Capability::ProjectView->value, $project) === true, 404);
+        $validated = $request->validate([
+            'slug' => ['required', 'string', 'max:64'],
+            'name' => ['required', 'string', 'min:1', 'max:255'],
+            'description' => ['sometimes', 'nullable', 'string', 'max:2000'],
+            /*
+             * Validated against the enum rather than a string list, so §12.3's
+             * lattice has one definition and this cannot drift from it.
+             */
+            'visibility' => ['sometimes', Rule::enum(AccessLevel::class)],
+        ]);
 
-        return new JsonResponse(['data' => $this->present($project)]);
+        $token = $request->attributes->get(AuthenticateApiToken::ATTRIBUTE);
+
+        if (! $token instanceof ApiToken) {
+            abort(401);
+        }
+
+        $project = $this->projects->create(
+            organisationId: $token->organisation_id,
+            slug: (string) $validated['slug'],
+            name: (string) $validated['name'],
+            description: isset($validated['description']) ? (string) $validated['description'] : null,
+            /*
+             * 🛑 `members` when unstated, which is {@see Projects::create()}'s
+             * own default repeated here only to be explicit about it. §8.2.10
+             * makes visibility the kill switch, and a resource whose default is
+             * `public` is one where forgetting a field publishes documentation.
+             */
+            visibility: isset($validated['visibility'])
+                ? AccessLevel::from((string) $validated['visibility'])
+                : AccessLevel::Members,
+            actorId: $this->actor($request),
+        );
+
+        return new JsonResponse(['data' => Presenter::project($project)], 201);
     }
 
-    /**
-     * 🛑 The internal key is never exposed. `uuid` is the canonical text form
-     * from ADR 0006's presentation boundary; the raw 16 bytes stay inside the
-     * application, where they are the only thing that queries correctly.
-     *
-     * @return array<string, mixed>
-     */
-    private function present(Project $project): array
+    public function show(Request $request, string $project): JsonResponse
     {
-        return [
-            'uuid' => $project->uuid,
-            'slug' => $project->slug,
-            'name' => $project->name,
-            'description' => $project->description,
-            'visibility' => $project->visibility->value,
+        return new JsonResponse(['data' => Presenter::project($this->locate(Project::class, $project))]);
+    }
 
-            /*
-             * 🛑 §8.15.4's per-project warning, which the requirement asks to
-             * be "surfaced" and which nothing surfaced until Phase 28:
-             * "An artifact that cannot be injected MUST fall back to
-             * `chrome_mode: api_only` for that build, surfaced as a
-             * **per-project warning naming the affected files**."
-             *
-             * Here rather than on a page of its own, because the question an
-             * operator is asking — "why has my documentation no version
-             * switcher" — is a question about the project. §8.15.3's
-             * per-build warning is on the build endpoint, where a build's
-             * own facts live.
-             */
-            'chrome' => app(ChromeHealth::class)->forProject($project),
-        ];
+    /** Change a project's descriptive fields (§8.2). */
+    public function update(Request $request, string $project): JsonResponse
+    {
+        $resolved = $this->locate(Project::class, $project);
+
+        $validated = $request->validate([
+            'name' => ['sometimes', 'string', 'min:1', 'max:255'],
+            'description' => ['sometimes', 'nullable', 'string', 'max:2000'],
+        ]);
+
+        /** @var array{name?: string, description?: string|null} $changes */
+        $changes = $validated;
+
+        return new JsonResponse([
+            'data' => Presenter::project($this->projects->update($resolved, $changes, $this->actor($request))),
+        ]);
+    }
+
+    public function destroy(Request $request, string $project): JsonResponse
+    {
+        $this->projects->delete($this->locate(Project::class, $project), $this->actor($request));
+
+        return new JsonResponse(null, 204);
     }
 }

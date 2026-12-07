@@ -5,8 +5,9 @@
 
 declare(strict_types=1);
 
-namespace App\Http\Controllers\Api;
+namespace App\Http\Controllers\Api\Dashboard;
 
+use App\Api\Presenter;
 use App\Auth\Capability;
 use App\Models\Project;
 use App\Models\ProjectVersion;
@@ -104,15 +105,15 @@ final class ProjectVersionController
     private function present(ProjectVersion $version): array
     {
         return [
-            'uuid' => $version->uuid,
-            'slug' => $version->slug,
-            'kind' => $version->kind,
-            'language' => $version->language,
-
-            'active' => $version->active,
-            'listed' => $version->listed,
-            'published' => $version->published,
-            'visibility' => $version->visibility->value,
+            /*
+             * 🛑 {@see Presenter::version()} and then this endpoint's two
+             * additions. It was a local shape until §8.19.1's contract walk
+             * compared the two: it answered `uuid` where every other version
+             * response answers `id`, and omitted `project_id`, `publish_mode`,
+             * `pinned`, `published_manifest_id` and `created_at`. One resource
+             * name, two shapes, and nothing looking at either.
+             */
+            ...Presenter::version($version),
 
             'ref' => $version->ref_name === null ? null : [
                 'name' => $version->ref_name,

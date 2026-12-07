@@ -79,6 +79,7 @@ final class FailureCatalogue
         'version.slug_reserved' => 'That version slug is reserved (§8.6.6). `_` is where this installation\'s own endpoints live, and anything shaped like a language code (`en`, `fr`, `pt-br`) is refused because a project using the language-and-version URL scheme puts a language in the same position — a version slugged `fr` becomes unreachable the day somebody adds a French translation.',
         'version.duplicate_language_in_group' => 'Two of those versions are in the same language, so they cannot be translations of each other (§8.6.12). A translation group holds one version per language — that is what makes a language switcher unambiguous.',
         'version.slug_taken' => 'Another version of this project already uses that slug in this language. Slugs are unique per project and language, which is what makes `/en/v2/` and `/ja/v2/` two different pages rather than a collision.',
+        'version.kind_not_creatable' => 'Only `channel` and `release` versions can be created. A `preview` version belongs to a pull request (§8.20.1): the pull-request machinery creates it, expires it when the pull request closes and deletes its artifacts seven days later — so one made by hand would never be torn down and would serve on no host.',
 
         // ------------------------------------------------- the author's code
         'user.build_command_failed' => 'The documentation generator exited with an error. The build log holds its output; the last few lines are usually the cause.',

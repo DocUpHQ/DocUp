@@ -115,6 +115,29 @@ Schedule::command('docup:webhooks:prune')
     ->onOneServer();
 
 /*
+| 🛑 §8.19.4's retry sweep, every minute.
+|
+| A failed delivery re-dispatches itself with the backoff delay, so this tick
+| normally finds nothing. It exists for the deliveries whose job was LOST — a
+| queue flushed during a deploy, a worker killed mid-release, a Valkey restart
+| with no persistence. Without it, such a delivery sits `pending` with a past
+| `next_attempt_at` and nothing ever looks at it again, which is a silent
+| failure of the mechanism §8.19.4 asks for.
+|
+| Every minute rather than hourly because the first backoff step is 30
+| seconds: a sweeper coarser than the schedule it is backing up would turn a
+| lost first retry into an hour's delay on the notification an operator most
+| wants promptly, which is a build failure.
+|
+| Cheap when idle — one indexed query on `(state, next_attempt_at)` — and
+| `withoutOverlapping` bounds the cost if a tick ever takes longer than one.
+*/
+Schedule::command('docup:webhooks:deliver')
+    ->everyMinute()
+    ->withoutOverlapping()
+    ->onOneServer();
+
+/*
 | 🛑 §8.10.6's daily re-verification.
 |
 | "Verified domains MUST be re-verified daily with exponential backoff against
@@ -332,5 +355,32 @@ Schedule::command('docup:analytics-retention')
 Schedule::command('docup:previews:purge')
     ->dailyAt('04:00')
     ->timezone('UTC')
+    ->withoutOverlapping()
+    ->onOneServer();
+
+/*
+| §8.18.4's digests.
+|
+| 🛑 Hourly rather than daily, and that is not an hourly email. The worker asks
+| "what is owed now" — an item held under the `daily` cadence becomes due 24
+| hours after it was queued, not at midnight — so an hourly tick is what makes
+| somebody's digest arrive about a day after their first held event rather than
+| whenever the clock next passes a fixed hour. An installation whose worker was
+| down overnight owes the digest the moment it comes back, which a `dailyAt()`
+| schedule would postpone by up to a day.
+|
+| Both cadences on the same tick, because the weekly one is the same query with
+| a different interval and a second schedule entry would be a second thing to
+| remember when a cadence is added to `DigestCadence`.
+|
+| Cheap when idle: one indexed query on `(digest, sent_at, id)`.
+*/
+Schedule::command('docup:notifications:digest --cadence=daily')
+    ->hourly()
+    ->withoutOverlapping()
+    ->onOneServer();
+
+Schedule::command('docup:notifications:digest --cadence=weekly')
+    ->hourly()
     ->withoutOverlapping()
     ->onOneServer();

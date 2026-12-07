@@ -14,5 +14,5 @@
             "import_functions": false
         }
     },
-    "exclude": ["bootstrap/cache", "storage", "vendor", "node_modules"]
+    "exclude": ["bootstrap/cache", "storage", "vendor", "node_modules", "_scratch"]
 }

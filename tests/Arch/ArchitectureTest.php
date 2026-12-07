@@ -9,6 +9,7 @@ namespace Tests\Arch;
 
 use App\Access\AccessLeaf;
 use App\Analytics\AnalyticsContract;
+use App\Api\Presenter;
 use App\Artifacts\RejectionCode;
 use App\Auth\Providers\DriverRegistry;
 use App\Auth\Providers\EdgeAssertion;
@@ -17,10 +18,13 @@ use App\Builds\BuildEnvironment;
 use App\Builds\Toolchain\ToolchainPresets;
 use App\Logging\RedactSecrets;
 use App\Models\ReaderIdentity;
+use App\Notifications\NotificationEvent;
+use App\Notifications\Notifications;
 use App\Serving\CanonicalPath;
 use App\Source\SourceRejection;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Support\Facades\Schema;
+use Tests\Support\WebhookSurface;
 use Tests\TestCase;
 
 /**
@@ -1211,32 +1215,74 @@ final class ArchitectureTest extends TestCase
      *
      * The rule is narrow on purpose: `hash_hmac` is legitimate elsewhere
      * (SPEC 8.19.4's outgoing signatures, SPEC 8.12's tokens). What may not
-     * happen twice is a webhook signature comparison, which is why the
-     * allowlist is one file.
+     * happen twice is a webhook signature comparison.
+     *
+     * 🛑 **Two allowlists since Phase 33, and the asymmetry is the rule.**
+     * §8.19.4's outgoing signer lives under `app/Webhooks/` and computes an
+     * HMAC, so the single-list version of this test failed for it — and the
+     * tempting fix was to add it beside `RawBodyVerifier` and move on, which
+     * would have let a comparison be written there later with nothing
+     * objecting. What the requirement is about is **comparing**: a verifier
+     * is a constant-time compare, and signing is not. So the compare list
+     * stays at one file, the compute list has the signer added, and the last
+     * assertion holds the signer to the claim that earns its place — it must
+     * contain no comparison at all. A verifier written into it fails here.
      */
     public function test_only_the_raw_body_verifier_compares_a_webhook_signature(): void
     {
-        $allowed = ['app/Webhooks/RawBodyVerifier.php'];
-        $offenders = [];
+        /* May compare a signature: the one verifier, and nothing else. */
+        $mayCompare = ['app/Webhooks/RawBodyVerifier.php'];
+
+        /* May compute one: the verifier, and §8.19.4's outgoing signer. */
+        $mayCompute = ['app/Webhooks/RawBodyVerifier.php', 'app/Webhooks/Outgoing/Signature.php'];
+
+        $comparing = [];
+        $computing = [];
 
         foreach ($this->sourceFiles() as $file) {
             $relative = str_replace(DIRECTORY_SEPARATOR, '/', str_replace(base_path().DIRECTORY_SEPARATOR, '', $file));
 
-            if (! str_starts_with($relative, 'app/Webhooks/') || in_array($relative, $allowed, true)) {
+            if (! str_starts_with($relative, 'app/Webhooks/')) {
                 continue;
             }
 
             $code = $this->code($file);
 
-            if (str_contains($code, 'hash_hmac') || str_contains($code, 'hash_equals')) {
-                $offenders[] = $relative;
+            if (str_contains($code, 'hash_equals') && ! in_array($relative, $mayCompare, true)) {
+                $comparing[] = $relative;
+            }
+
+            if (str_contains($code, 'hash_hmac') && ! in_array($relative, $mayCompute, true)) {
+                $computing[] = $relative;
             }
         }
 
         $this->assertSame(
             [],
-            $offenders,
-            'SPEC 11.1: one shared raw-body verifier, and these compute their own: '.implode(', ', $offenders),
+            $comparing,
+            'SPEC 11.1: one shared raw-body verifier, and these compare their own signature: '
+                .implode(', ', $comparing),
+        );
+
+        $this->assertSame(
+            [],
+            $computing,
+            'SPEC 11.1: these compute a webhook HMAC outside the verifier and the '
+                .'§8.19.4 signer: '.implode(', ', $computing),
+        );
+
+        /*
+         * 🛑 The signer earns its place on the compute list by not comparing.
+         * Asserted rather than trusted, because the allowlist above is the
+         * only thing standing between "signs outgoing bodies" and "verifies
+         * incoming ones" — and the second one would be an authentication
+         * decision taken in a class nobody reviews for that.
+         */
+        $this->assertStringNotContainsString(
+            'hash_equals',
+            $this->code(base_path('app/Webhooks/Outgoing/Signature.php')),
+            '🛑 SPEC 11.1: the outgoing signer is allowed to compute an HMAC because '
+                .'it never compares one; a comparison there is a second verifier',
         );
     }
 
@@ -1354,10 +1400,26 @@ final class ArchitectureTest extends TestCase
      * case the route table cannot: a route registered behind a condition —
      * an environment check, a config flag, a `local`-only group — that the
      * test suite does not satisfy and production does.
+     *
+     * 🛑 **Two halves since Phase 33, because "webhook" stopped meaning
+     * "ingress".** §8.19.4's outgoing endpoints are *managed* through the
+     * credentialed API — nine routes whose paths contain the word and which
+     * receive no delivery from anybody — so a single equality against one
+     * ingress path would have failed for them, and the tempting fix (drop
+     * `webhook-endpoints` from the pattern) would have retired the gate for
+     * every future route whose name starts that way.
+     *
+     * So the ingress namespace is asserted separately: the `_/` prefix is the
+     * installation's own, it is where the one signed delivery route lives,
+     * and nothing else may appear there. Everything else that mentions a
+     * webhook is held against a **declared** list — which is still a
+     * tripwire, because a new unsigned ingress at `webhooks/generic` lands in
+     * that half and fails it. A developer adding a webhook route has to write
+     * down which half it is in and why.
      */
     public function test_no_route_file_declares_a_second_webhook_endpoint(): void
     {
-        $declarations = [];
+        $declared = [];
 
         foreach ($this->sourceFiles() as $file) {
             $relative = str_replace(DIRECTORY_SEPARATOR, '/', str_replace(base_path().DIRECTORY_SEPARATOR, '', $file));
@@ -1367,16 +1429,34 @@ final class ArchitectureTest extends TestCase
             }
 
             foreach (explode("\n", (string) file_get_contents($file)) as $line) {
-                if (preg_match('/Route::\w+\(\s*[\'"]([^\'"]*(?:webhook|hook)[^\'"]*)[\'"]/i', $line, $matches) === 1) {
-                    $declarations[] = $matches[1];
+                if (preg_match('/Route::\w+\(\s*[\'"]([^\'"]*(?:webhook|hook)[^\'"]*)[\'"]/i', $line, $matches) !== 1) {
+                    continue;
                 }
+
+                $declared[] = $matches[1];
             }
         }
 
+        [$ingress, $managed] = WebhookSurface::partition($declared);
+
         $this->assertSame(
-            ['_/webhook/{integration}'],
-            $declarations,
-            'SPEC 8.19.3 forbids an unsigned generic endpoint; exactly one signed route may exist',
+            [WebhookSurface::INGRESS],
+            $ingress,
+            'SPEC 8.19.3 forbids an unsigned generic endpoint; exactly one signed delivery route may exist',
+        );
+
+        /*
+         * 🛑 Against {@see WebhookSurface}, which the live-route-table test
+         * reads too. Round four of this phase added nine management routes and
+         * updated this list only, so the other test failed in CI with the same
+         * message about the same requirement — two copies of one expectation,
+         * which is what the shared declaration is for.
+         */
+        $this->assertSame(
+            WebhookSurface::management(),
+            $managed,
+            'SPEC 8.19.4: a webhook route outside the `_/` ingress namespace must be '
+                .'one of the management routes declared in Tests\Support\WebhookSurface',
         );
     }
 
@@ -3171,6 +3251,425 @@ final class ArchitectureTest extends TestCase
             AnalyticsContract::PATH_BYTES,
             'SPEC 8.17.3: a path truncated below the resolver limit is hashed after truncation, so two '
                 .'distinct pages merge into one rollup row. Keep these equal.',
+        );
+    }
+
+    /**
+     * 🛑 SPEC 8.19.1: every refusal a service can throw is mappable by the API.
+     *
+     * The API answers a service refusal with its own stable identifier, and it
+     * does that by catching one interface. The alternative is a list of `catch`
+     * branches, one per unrelated `\RuntimeException` subclass — and a list is
+     * a thing a later phase forgets to extend, so the first endpoint to call a
+     * service built after the list was written would answer 500 for a refusal
+     * the service had stated perfectly well.
+     *
+     * So the implication is asserted mechanically rather than curated: a
+     * throwable in `app/` that already publishes a stable identifier MUST
+     * declare `Refusal`. Nothing has to remember to add it to a registry,
+     * because there is no registry.
+     *
+     * Grepped rather than reflected, for the reason this whole file is: a test
+     * that depends on the classes loading stops protecting the thing it was
+     * written for exactly when something fails to load.
+     */
+    public function test_every_refusal_that_publishes_an_identifier_declares_the_refusal_interface(): void
+    {
+        $undeclared = [];
+
+        foreach ($this->sourceFiles() as $file) {
+            if (! str_contains($file, DIRECTORY_SEPARATOR.'app'.DIRECTORY_SEPARATOR)) {
+                continue;
+            }
+
+            $code = $this->code($file);
+
+            if (! str_contains($code, 'public function identifier(): string')) {
+                continue;
+            }
+
+            /*
+             * 🛑 Throwables only, and the filter is narrower than it looks.
+             * `SkipDecision` publishes an identifier and is a `readonly` value
+             * object describing an outcome the pipeline records, so it is
+             * correctly out of scope. `BuildFailure` publishes one and **is**
+             * thrown — this test said otherwise in its first draft and was
+             * wrong, which is the argument for the rule being mechanical: a
+             * curated exemption list would have carried that mistake.
+             */
+            if (preg_match('/\bextends\s+\\\\?[A-Za-z_][A-Za-z0-9_]*(Exception|Error)\b/', $code) !== 1) {
+                continue;
+            }
+
+            if (! str_contains($code, 'implements Refusal')) {
+                $undeclared[] = str_replace(base_path().DIRECTORY_SEPARATOR, '', $file);
+            }
+        }
+
+        sort($undeclared);
+
+        $this->assertSame(
+            [],
+            $undeclared,
+            "SPEC 8.19.1: these throwables publish a stable identifier but do not declare \n"
+                ."App\\Support\\Refusal, so ApiController cannot map them and the endpoint that first \n"
+                ."calls them answers 500 for a refusal the service stated:\n  "
+                .implode("\n  ", $undeclared),
+        );
+    }
+
+    /**
+     * 🛑 §8.19.2: no API controller may mint or rotate a token without the
+     * credential clamp.
+     *
+     * `ApiTokens::mint()` refuses to exceed the capabilities of the **user**
+     * minting, which is the whole rule in the dashboard and half of it over
+     * the API: there the actor is a credential, and an operator's reason for
+     * issuing a narrow one is that it is narrower than they are. A CI token
+     * carrying `token.mint` would otherwise have minted everything its human
+     * holds, and the narrowing would have bought nothing.
+     *
+     * 🛑 The rule is **mechanical rather than curated**, for the reason this
+     * file states throughout: the clamp lives in a differently named method
+     * (`mintOnBehalfOf`), so a controller that calls `mint()` directly is
+     * reaching past it — and the alternative to a grep is a reviewer
+     * remembering which of two near-identical method names is the safe one.
+     *
+     * An optional `?ApiToken $credential = null` parameter on `mint()` was the
+     * other design and is worse for exactly this reason: `credential: null` in
+     * a controller fails nothing, reads as deliberate, and is invisible in a
+     * diff.
+     */
+    public function test_no_api_controller_mints_a_token_without_the_credential_clamp(): void
+    {
+        $reaching = [];
+
+        foreach ($this->sourceFiles() as $file) {
+            if (! str_contains($file, DIRECTORY_SEPARATOR.'Http'.DIRECTORY_SEPARATOR.'Controllers'.DIRECTORY_SEPARATOR)) {
+                continue;
+            }
+
+            $code = $this->code($file);
+
+            /*
+             * Only files that reach this service. `WebhookEndpointRotationController`
+             * calls `->rotate()` on a different one, correctly, and a rule that
+             * could not tell them apart would be a rule somebody suppresses.
+             */
+            if (! str_contains($code, 'App\Auth\ApiTokens')) {
+                continue;
+            }
+
+            if (preg_match('/->mint\(|->rotate\(/', $code) === 1) {
+                $reaching[] = str_replace(base_path().DIRECTORY_SEPARATOR, '', $file);
+            }
+        }
+
+        sort($reaching);
+
+        $this->assertSame(
+            [],
+            $reaching,
+            'SPEC 8.19.2: these controllers call ApiTokens::mint() or rotate() directly, which '
+                ."clamps a new token to the HOLDER's capabilities and not to the credential's "
+                .'- so a narrow CI token carrying token.mint could issue a broad one. Use '
+                .'mintOnBehalfOf() or rotateOnBehalfOf(): '
+                .implode(', ', $reaching),
+        );
+    }
+
+    /**
+     * 🛑 Every credential-bearing mint path applies **both** clamps.
+     *
+     * Counted rather than curated. The capability clamp and the scope clamp are
+     * different questions — two credentials can request identical capability
+     * lists and differ only in reach — so a third `…OnBehalfOf` method added
+     * in a later phase with one of the two is the failure this counts. The
+     * numbers are compared rather than the bodies parsed because a parser over
+     * method bodies is a second thing to get wrong, and the count is exact.
+     */
+    public function test_every_credential_bearing_mint_path_applies_both_clamps(): void
+    {
+        $code = $this->code(base_path('app/Auth/ApiTokens.php'));
+
+        $paths = preg_match_all('/public function \w+OnBehalfOf\(/', $code);
+
+        $this->assertGreaterThanOrEqual(2, $paths, 'the mint and the rotate paths');
+
+        $this->assertSame(
+            $paths,
+            preg_match_all('/self::assertWithin\(/', $code),
+            '🛑 §8.19.2: a credential-bearing path that does not clamp capabilities',
+        );
+
+        $this->assertSame(
+            $paths,
+            preg_match_all('/self::scopeReaches\(/', $code),
+            '🛑 §8.13.6: a credential-bearing path that does not clamp scope',
+        );
+    }
+
+    /**
+     * 🛑 §4.3's single-call-site rule, applied to the presentation boundary.
+     *
+     * A controller that builds a resource body by hand is a second presenter
+     * for a resource that already has one, and it drifts silently: every test
+     * of that endpoint asserts the fields it does answer, so nothing fails
+     * when it stops answering one. Phase 33's contract walk found two of
+     * them — the organisation creation endpoint answered four of seven fields,
+     * and the dashboard's project and version reads answered `uuid` where
+     * every other response answers `id` — and both had been wrong for phases.
+     *
+     * Mechanical, and deliberately crude: a controller that emits a `data`
+     * envelope must mention {@see Presenter}. It cannot tell a hand
+     * rolled body from a presented one inside a method, but it does not need
+     * to — the class that writes a resource body and has never heard of the
+     * presenter is the whole failure, and that is a grep.
+     */
+    public function test_no_api_controller_builds_a_resource_body_by_hand(): void
+    {
+        $offenders = [];
+        $checked = 0;
+
+        foreach ($this->sourceFiles() as $file) {
+            if (! str_contains($file, DIRECTORY_SEPARATOR.'Controllers'.DIRECTORY_SEPARATOR)) {
+                continue;
+            }
+
+            $code = $this->code($file);
+
+            if (! str_contains($code, "'data' =>")) {
+                continue;
+            }
+
+            $checked++;
+
+            if (! str_contains($code, 'Presenter::')) {
+                $offenders[] = str_replace(base_path().DIRECTORY_SEPARATOR, '', $file);
+            }
+        }
+
+        $this->assertGreaterThan(10, $checked, 'No controller emitting a data envelope was found.');
+
+        $this->assertSame(
+            [],
+            $offenders,
+            'SPEC 4.3/8.19.1: these controllers answer a `data` envelope without going through '
+                .'App\Api\Presenter, so the resource has two shapes and only one of them is in '
+                .'the OpenAPI contract: '.implode(', ', $offenders),
+        );
+    }
+
+    /**
+     * 🛑 The presentation of a resource happens in one file.
+     *
+     * The companion to the rule above, from the other end: inside the API
+     * surface, `Presenter` is the only place permitted to name a resource's
+     * identifier field. The rule catches what the first one cannot — a hand
+     * rolled body in a class that *does* use the presenter somewhere else,
+     * which is exactly how the dashboard's project and version reads looked.
+     *
+     * 🛑 Scoped to the API surface on purpose, and the boundary is the point:
+     * Inertia page props are an interface between this repository's PHP and
+     * this repository's Vue, released together and versioned together, so
+     * renaming a prop costs one commit. An API field is a published promise to
+     * clients nobody here controls (§8.19.1's stability), and `uuid` where
+     * every sibling says `id` is the kind of inconsistency a client works
+     * around permanently.
+     */
+    public function test_only_the_presenter_names_a_resource_identifier_in_a_body(): void
+    {
+        $offenders = [];
+
+        $surface = DIRECTORY_SEPARATOR.'Api'.DIRECTORY_SEPARATOR;
+        $checked = 0;
+
+        foreach ($this->sourceFiles() as $file) {
+            if (! str_contains($file, $surface)) {
+                continue;
+            }
+
+            if (str_ends_with($file, 'Api'.DIRECTORY_SEPARATOR.'Presenter.php')) {
+                continue;
+            }
+
+            $checked++;
+
+            $code = $this->code($file);
+
+            /*
+             * `'uuid' => $x->uuid` specifically: the pattern that made the
+             * dashboard's two reads name the identifier differently from every
+             * other response. A model attribute called `uuid` is fine; naming
+             * a response field after it is what ADR 0006 settled against.
+             */
+            if (preg_match("/'uuid'\s*=>\s*\\$\w+->uuid/", $code) === 1) {
+                $offenders[] = str_replace(base_path().DIRECTORY_SEPARATOR, '', $file);
+            }
+        }
+
+        $this->assertGreaterThan(20, $checked, 'No API surface file was found, so this proved nothing.');
+
+        $this->assertSame(
+            [],
+            $offenders,
+            'SPEC ADR 0006: an API response field named `uuid` rather than `id`. One resource, one '
+                .'identifier name, published by App\Api\Presenter: '.implode(', ', $offenders),
+        );
+    }
+
+    /**
+     * 🛑 §4.3 applied to notifications: one dispatcher, and it is the sole
+     * call site.
+     *
+     * The requirement this protects is §8.18.4's — a preference centre,
+     * digests, unsubscribe handling and bounce handling — all four of which
+     * live in {@see Notifications}. Phase 33 found FOUR other
+     * senders: `BuildGovernor` looped over project owners, `BreakGlass`
+     * called the facade with installation owners, and `DomainFailing` and
+     * `PolicyReachabilityChanged` each carried a static `dispatch()` that
+     * resolved owners for itself. None of the four could consult a
+     * subscription, honour an unsubscribe or hold anything for a digest, and
+     * nothing in the codebase could be read to answer "who is told about a
+     * certificate failure".
+     *
+     * A fifth would be the same bug again, which is why this is mechanical
+     * rather than a note in a docblock.
+     */
+    public function test_only_the_notification_dispatcher_sends_a_notification(): void
+    {
+        $offenders = [];
+        $checked = 0;
+
+        foreach ($this->sourceFiles() as $file) {
+            $relative = str_replace(base_path().DIRECTORY_SEPARATOR, '', $file);
+
+            // The subsystem itself, which is where sending is supposed to be.
+            if (str_contains($relative, 'app'.DIRECTORY_SEPARATOR.'Notifications')) {
+                continue;
+            }
+
+            $contents = (string) file_get_contents($file);
+            $checked++;
+
+            /*
+             * `->notify(` and the facade's fan-out. Fortify's own password
+             * reset and email verification go through the framework's
+             * `Notifiable` from inside `vendor`, which this does not read —
+             * the rule is about first-party code choosing its own recipients.
+             */
+            foreach (['->notify(', '->notifyNow(', 'Notification::send(', 'Notification::sendNow('] as $needle) {
+                if (str_contains($contents, $needle)) {
+                    $offenders[] = $relative.' ('.$needle.')';
+                }
+            }
+        }
+
+        $this->assertGreaterThan(200, $checked, 'the sweep must actually have read the tree');
+
+        $this->assertSame(
+            [],
+            $offenders,
+            'SPEC 8.18.4 / 4.3: a notification sent outside App\Notifications\Notifications '
+                .'cannot consult a subscription, honour an unsubscribe or reach a digest. '
+                .'Dispatch the catalogue event instead: '.implode(', ', $offenders),
+        );
+    }
+
+    /**
+     * 🛑 §8.18.1's catalogue is a promise; an event nobody dispatches is a
+     * promise in a table.
+     *
+     * A subscriber can tick `certificate.issuance_failing` in the preference
+     * centre today and will never hear anything, because nothing produces it.
+     * That is indistinguishable from a broken mailer from the outside, so the
+     * gap is DECLARED with a reason and a ceiling that can only shrink — not
+     * left to be discovered by somebody who trusted the list.
+     *
+     * Each entry names the phase that owns the fact. §17's phases after 33
+     * produce several of them; the ceiling is what makes "later" an obligation
+     * rather than a hope.
+     */
+    public function test_every_catalogue_event_has_a_producer_or_a_declared_reason(): void
+    {
+        /*
+         * 🛑 Reduce this, never raise it. CI fails when a committed threshold
+         * decreases nowhere — it fails when one is RAISED, which is the
+         * direction that hides work.
+         */
+        $unproduced = [
+            'QuotaExceeded' => 'quotas are §8.17 and no limit is enforced yet, so nothing can exceed one',
+            'DomainVerificationExpiring' => '§8.10.7 expiry; `Reverification` produces the failing half and the clock half has no sweep',
+            'CertificateIssuanceFailing' => '§8.11 issuance; `TlsCertificateCommand` records the failure in the ledger and has no hook here yet',
+            'MemberInvited' => '§8.3.6 invitations send their own transactional mail with a join token; folding it in needs the Subject audience wired through the invite flow',
+            'PasswordReset' => "Fortify's own notification, which carries a reset token; §8.18.3 makes it mail-only and it has no catalogue producer",
+            'MfaEnrolled' => '§8.13.9 enrolment; the audit row exists and the notification does not',
+            'IdpBindingCreated' => '§8.13.2 bindings; the audit row exists and the notification does not',
+            'AuditExportReady' => '§8.22.9 export is synchronous today, so "ready" is the command returning',
+            'ErasureCompleted' => '§8.22.9 erasure is synchronous today, for the same reason',
+        ];
+
+        $ceiling = 9;
+
+        $this->assertLessThanOrEqual(
+            $ceiling,
+            count($unproduced),
+            'the declared gap may shrink and not grow',
+        );
+
+        $produced = [];
+
+        foreach ($this->sourceFiles() as $file) {
+            $relative = str_replace(base_path().DIRECTORY_SEPARATOR, '', $file);
+
+            /*
+             * The catalogue's own namespace is excluded: a `match` arm naming
+             * every case is not a producer, and counting it would make this
+             * test pass by definition.
+             */
+            if (str_contains($relative, 'app'.DIRECTORY_SEPARATOR.'Notifications')) {
+                continue;
+            }
+
+            $contents = (string) file_get_contents($file);
+
+            foreach (NotificationEvent::cases() as $case) {
+                if (str_contains($contents, 'NotificationEvent::'.$case->name)) {
+                    $produced[$case->name] = true;
+                }
+            }
+        }
+
+        $missing = [];
+
+        foreach (NotificationEvent::cases() as $case) {
+            if (array_key_exists($case->name, $produced)) {
+                continue;
+            }
+
+            if (array_key_exists($case->name, $unproduced)) {
+                continue;
+            }
+
+            $missing[] = $case->value;
+        }
+
+        $this->assertSame(
+            [],
+            $missing,
+            'SPEC 8.18.1: a catalogue event nobody dispatches is a preference an operator can '
+                .'tick that then delivers silence. Produce it, or declare it with its reason: '
+                .implode(', ', $missing),
+        );
+
+        // And the other direction: a declared gap that has since been filled.
+        $stale = array_values(array_intersect(array_keys($unproduced), array_keys($produced)));
+
+        $this->assertSame(
+            [],
+            $stale,
+            'these are produced now and the declaration is stale; delete the entry and lower the '
+                .'ceiling: '.implode(', ', $stale),
         );
     }
 }

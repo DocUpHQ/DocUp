@@ -94,6 +94,24 @@ enum DomainRejection: string
     /** A per-domain response header outside §8.10.22's allowlist. */
     case HeaderNotAllowed = 'domain.header_not_allowed';
 
+    /**
+     * 🛑 A header value carrying CR, LF or any other control character.
+     *
+     * This is response splitting, not tidiness. A value containing `\r\n`
+     * ends the header the operator meant to set and begins whatever the
+     * writer put next — further headers, then a body — on a response the
+     * reader's browser attributes to the organisation's own hostname. The
+     * refusal is at the write because the edge is not the place to discover
+     * it: by then the bytes are already in a response.
+     */
+    case HeaderValueUnsafe = 'domain.header_value_unsafe';
+
+    /** A single header value longer than §8.10.22's cap. */
+    case HeaderValueTooLarge = 'domain.header_value_too_large';
+
+    /** All of a domain's header values together, over the cap. */
+    case HeaderBudgetExceeded = 'domain.header_budget_exceeded';
+
     /** Reclaiming a tombstoned host, or verifying, needs a current token. */
     case TokenStale = 'domain.token_stale';
 
@@ -109,6 +127,29 @@ enum DomainRejection: string
      * pull request's documentation on a host readers are told to trust.
      */
     case PreviewApexNotMountable = 'domain.preview_apex_not_mountable';
+
+    /**
+     * 🛑 §8.20.2's 422, owed to Phase 33 by Phase 32's amendment.
+     *
+     * "A preview version **cannot** be attached to a custom domain — the UI
+     * refuses and the API returns 422." Phase 32 recorded that the criterion
+     * had no surface to be returned from, because §8.19.1's domain endpoints
+     * did not exist yet, and that the substance was met another way:
+     * `RoutingSnapshotLoader` omits preview versions from every host whose
+     * kind is not `preview`, so a preview is absent from the resolver by
+     * construction. That amendment also recorded the risk — "that Phase 33
+     * builds the endpoint without the check".
+     *
+     * 🛑 Containment by omission is not enough once `version_scope` exists.
+     * §10.5's scope is an **allowlist**, and a caller naming a preview slug in
+     * it is asking for exactly the attachment §8.20.2 forbids. The loader
+     * would still omit the version, so the mount would be silently inert — a
+     * configuration that was accepted, is stored, and does nothing. That is
+     * worse than a refusal: an operator who was told "created" believes
+     * `docs.customer.com` now serves the pull request, and the next person to
+     * widen the loader's filter makes it true.
+     */
+    case PreviewVersionNotMountable = 'domain.preview_version_not_mountable';
 
     public function identifier(): string
     {

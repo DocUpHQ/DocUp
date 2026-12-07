@@ -62,6 +62,54 @@ enum Capability: string
     case OrganisationRoleAssign = 'organisation.role.assign';
     case OrganisationTeamManage = 'organisation.team.manage';
 
+    /**
+     * The three shared objects §8.19.1 makes reachable through the API, and the
+     * reason they are organisation capabilities rather than project ones.
+     *
+     * 🛑 A repository, a component and a domain all outlive and span projects.
+     * §8.7.1 makes component identity repository-independent precisely so one
+     * component can be mounted in many projects, and §8.10.3 lets one domain
+     * carry mounts for several — so there is no project whose capability could
+     * own any of them. Folding them into {@see self::OrganisationUpdate} was
+     * the alternative and it would make the §12.2 matrix lie: "change
+     * organisation settings" is not "connect a git remote", and an operator
+     * reading the matrix would have no way to grant one without the other.
+     *
+     * 🛑 They arrive in Phase 33 and not earlier for the reason Phase 02 gave
+     * for not inventing {@see self::ProjectVersionPublish}: §4.3 forbids a
+     * capability before the thing it governs is reachable. Until this phase
+     * nothing outside a test could connect a repository, register a component
+     * or add a domain — the services existed and had no caller.
+     */
+    case OrganisationRepositoryManage = 'organisation.repository.manage';
+
+    case OrganisationComponentManage = 'organisation.component.manage';
+
+    case OrganisationDomainManage = 'organisation.domain.manage';
+
+    /**
+     * 🛑 Organisation-scoped, because a collection spans projects.
+     *
+     * §8.2.5 makes a collection a grouping of projects served under one
+     * portal, so attaching a project to one changes URLs the collection's
+     * owner is responsible for rather than URLs the project's maintainer is.
+     * A project-scoped capability would let anybody who may edit a project
+     * hang it under somebody else's portal.
+     */
+    case OrganisationCollectionManage = 'organisation.collection.manage';
+
+    /**
+     * 🛑 Organisation-scoped even though an endpoint may name one project.
+     *
+     * An outgoing webhook is a destination for the installation's events
+     * (§8.19.4), and the decision it encodes is "events about us may leave for
+     * this URL" — which is an organisation's decision even when the endpoint
+     * is then narrowed to one project. A project-scoped capability would let a
+     * project maintainer open an egress path the organisation never agreed to,
+     * and §12.2's inheritance means they would already hold it.
+     */
+    case OrganisationWebhookManage = 'organisation.webhook.manage';
+
     // --------------------------------------------------------------------- project
     case ProjectView = 'project.view';
     case ProjectCreate = 'project.create';
@@ -159,6 +207,11 @@ enum Capability: string
             self::OrganisationMemberRemove => 'Remove members from an organisation.',
             self::OrganisationRoleAssign => 'Assign organisation-scoped roles.',
             self::OrganisationTeamManage => 'Create teams and manage their membership.',
+            self::OrganisationRepositoryManage => 'Connect and disconnect source repositories (§8.3).',
+            self::OrganisationComponentManage => 'Register components, attach their sources and set the §8.7.7 access ceiling.',
+            self::OrganisationDomainManage => 'Add, prove, mount and release custom domains (§8.10).',
+            self::OrganisationWebhookManage => 'Register outgoing webhook endpoints, rotate their secrets and replay deliveries (§8.19.4).',
+            self::OrganisationCollectionManage => 'Create collections and decide which projects they present (§8.2.5, §8.2.6).',
             self::ProjectView => 'View a project in the dashboard.',
             self::ProjectCreate => 'Create projects within an organisation.',
             self::ProjectUpdate => 'Change project settings other than visibility.',
@@ -192,6 +245,86 @@ enum Capability: string
             self::InstallationIdpManage,
             self::InstallationAuditExport => true,
             default => false,
+        };
+    }
+
+    /**
+     * 🛑 The point in §8.13.1's chain that an exercise of this capability acts
+     * **on** — which is what makes §8.13.6's "scoped" token mean something.
+     *
+     * A token carries a scope (`installation`, `organisation`, `collection`,
+     * `project`); a request carries a capability. Comparing the two is how a
+     * credential minted for one project is refused on another, and the
+     * comparison needs to know what the action's subject is. Derived from the
+     * capability rather than declared per route, because a per-route
+     * declaration is a thing a new route can omit and still look finished.
+     *
+     * 🛑 **Exhaustive, with no `default`, on purpose.** A capability added in a
+     * later phase without an answer here is a PHPStan failure, not a silent
+     * `Scope::Project` that would narrow an organisation-wide action or a
+     * silent `Scope::Organisation` that would widen a project one. Compare
+     * {@see self::isInstallationAdministrative()}, which may safely default
+     * because "not administrative" is the harmless answer; here neither
+     * direction is harmless.
+     *
+     * 🛑 {@see self::ProjectCreate} is **organisation**-scoped despite its
+     * `project.` namespace, which is exactly why this is a `match` and not a
+     * prefix comparison on the string value. Its subject is the organisation
+     * the project will belong to: the project does not exist yet, so a
+     * project-scoped token cannot be asked whether it reaches it, and reading
+     * the namespace would have let a token scoped to one project create more.
+     */
+    public function appliesAtScope(): Scope
+    {
+        return match ($this) {
+            self::InstallationSettingsUpdate,
+            self::InstallationUserManage,
+            self::InstallationOrganisationCreate,
+            self::InstallationIdpManage,
+            self::InstallationAuditExport => Scope::Installation,
+
+            self::OrganisationView,
+            self::OrganisationUpdate,
+            self::OrganisationDelete,
+            self::OrganisationMemberInvite,
+            self::OrganisationMemberRemove,
+            self::OrganisationRoleAssign,
+            self::OrganisationTeamManage,
+            self::OrganisationRepositoryManage,
+            self::OrganisationComponentManage,
+            self::OrganisationDomainManage,
+            self::OrganisationWebhookManage => Scope::Organisation,
+            self::OrganisationCollectionManage => Scope::Organisation,
+
+            self::ProjectCreate => Scope::Organisation,
+
+            self::ProjectView,
+            self::ProjectUpdate,
+            self::ProjectDelete,
+            self::ProjectRoleAssign,
+            self::ProjectVisibilityUpdate,
+            self::ProjectPolicySimulate,
+            self::ProjectInheritanceOverride,
+            self::ProjectVersionPublish,
+            self::ProjectVersionRollback => Scope::Project,
+
+            /*
+             * The audit log is organisation-wide and §8.22 has no per-project
+             * view of it, so a project-scoped token cannot hold a narrowed
+             * version of this: it is refused outright rather than silently
+             * answering with the whole organisation's record.
+             */
+            self::AuditRead => Scope::Organisation,
+
+            /*
+             * Minting is an organisation action because a token's scope is
+             * chosen at mint (§8.13.6) — a project-scoped token that could mint
+             * would be one step from an organisation-scoped one, which is the
+             * escalation {@see \App\Auth\ApiTokens::mint()} refuses by capability
+             * and this refuses by scope.
+             */
+            self::TokenMint,
+            self::TokenRevoke => Scope::Organisation,
         };
     }
 }

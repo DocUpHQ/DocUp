@@ -7,15 +7,12 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
-use App\Audit\ActorType;
-use App\Audit\Audit;
 use App\Auth\AccessLevel;
 use App\Auth\Capability;
 use App\Models\Project;
-use App\Support\Invalidation;
+use App\Projects\Projects;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 /**
@@ -33,6 +30,8 @@ use Illuminate\Validation\Rule;
  */
 final class ProjectVisibilityController
 {
+    public function __construct(private readonly Projects $projects) {}
+
     /**
      * Change a project's visibility (§8.2.10, §8.13.5, §8.22.4).
      *
@@ -55,65 +54,27 @@ final class ProjectVisibilityController
             'visibility' => ['required', Rule::enum(AccessLevel::class)],
         ]);
 
-        $was = $project->visibility;
-        $now = AccessLevel::from((string) $validated['visibility']);
-
-        if ($was !== $now) {
-            DB::transaction(function () use ($project, $was, $now, $request): void {
-                $project->visibility = $now;
-                $project->save();
-
-                // §8.22.4: the mutation and its audit row in one transaction.
-                Audit::record(
-                    action: 'project.visibility.changed',
-                    actorType: ActorType::User,
-                    organisationId: $project->organisation_id,
-                    // Not nullsafe: the `auth` middleware guarantees a user
-                    // here, and PHPStan knows it. A `?->` would imply this can
-                    // be a system action, which it cannot.
-                    actorId: $request->user()->id,
-                    subjectType: 'project',
-                    subjectId: $project->id,
-                    payload: ['from' => $was->value, 'to' => $now->value],
-                );
-
-                /*
-                 * 🛑 Both epochs, inside the same transaction (§10.8, Phase 21).
-                 *
-                 * §10.8 lists "visibility change" among the four things that
-                 * bump `authz_epoch`, and §8.12.13 calls a change to this
-                 * column "an access-stopping event requiring an epoch bump".
-                 * Until Phase 21 there was no decision for it to invalidate,
-                 * so the omission cost nothing; now there is, and it would
-                 * cost everything the bound is for — §8.12.15 promises a
-                 * policy or visibility change "takes effect on the **next
-                 * request**", and the decision caches key on this number.
-                 *
-                 * 🛑 And `routing_epoch` too, which is the half that is easy to
-                 * miss: `projects.visibility` is carried in the **routing
-                 * snapshot**, cached on the routing epoch (§8.9.10). Bumping
-                 * only the authorisation epoch would re-key the policy cache
-                 * and leave `EffectiveAccess` deciding against the visibility
-                 * the snapshot still held — a project flipped to `members` that
-                 * went on serving publicly for the snapshot's TTL, which is
-                 * precisely the stale-read-in-the-unsafe-direction §8.12.14
-                 * refuses.
-                 */
-                Invalidation::bumpAuthz(
-                    projectId: (string) $project->id,
-                    cause: 'visibility',
-                    organisationId: (string) $project->organisation_id,
-                    actorId: (string) $request->user()->id,
-                );
-
-                Invalidation::bumpRouting(
-                    projectId: (string) $project->id,
-                    cause: 'visibility',
-                    organisationId: (string) $project->organisation_id,
-                    actorId: (string) $request->user()->id,
-                );
-            });
-        }
+        /*
+         * 🛑 The write itself moved to {@see Projects::setVisibility()} in
+         * Phase 33, and the move is the requirement rather than tidiness.
+         * §8.19.1: "every capability reachable in the dashboard MUST be
+         * reachable through the API" — so this column now has two callers, and
+         * what it has to do is not one line. It is the column write, the audit
+         * row, `authz_epoch` and `routing_epoch`, all four in one transaction.
+         * A second copy behind the API would have been a second place to
+         * remember the routing bump, and the symptom of forgetting it is a
+         * project flipped to `members` that goes on serving publicly for the
+         * snapshot's TTL — which looks exactly like it working.
+         *
+         * Not nullsafe: the `auth` middleware guarantees a user here, and
+         * PHPStan knows it. A `?->` would imply this can be a system action,
+         * which it cannot.
+         */
+        $this->projects->setVisibility(
+            $project,
+            AccessLevel::from((string) $validated['visibility']),
+            $request->user()->id,
+        );
 
         return redirect()->route('organisations.projects.show', [
             'organisation' => $organisationSlug,

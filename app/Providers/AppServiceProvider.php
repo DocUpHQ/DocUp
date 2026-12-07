@@ -7,13 +7,16 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Api\RateLimits;
 use App\Auth\OrganisationContext;
 use App\Branding\Assets\AssetStore;
 use App\Branding\StylesheetStore;
+use App\Domains\DomainVerifier;
 use App\Egress\MeilisearchTransport;
 use App\Http\Middleware\AuthenticateApiToken;
 use App\Listeners\StampAuthenticatedSession;
 use App\Models\ApiToken;
+use App\Notifications\AttachUnsubscribeHeader;
 use App\Search\Engines\MeilisearchEngine;
 use App\Search\Engines\MysqlFulltextEngine;
 use App\Search\SearchDriver;
@@ -24,6 +27,7 @@ use Illuminate\Auth\Events\Login;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Http\Request;
+use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\URL;
@@ -68,6 +72,23 @@ final class AppServiceProvider extends ServiceProvider
         $this->app->bind(StylesheetStore::class, static fn (): StylesheetStore => StylesheetStore::make());
 
         /*
+         * 🛑 §8.10.4's proof of control, built from the installation's **own**
+         * configuration — the same reason the two stores above are bound by
+         * class name rather than contextually. A verifier a caller could
+         * influence is a verifier that proves nothing, and the whole output of
+         * §8.10.4 is "this organisation may serve this hostname".
+         *
+         * Bound rather than constructed inside the endpoint, because
+         * `DomainVerifier::fromConfig()` called in a controller is a seam a
+         * test cannot reach: proving a hostname needs two agreeing resolvers
+         * that both see a record, which only a fake can arrange. The binding
+         * keeps the production path identical and gives a test one place to
+         * substitute — and §8.10.6's re-verification job, which already
+         * constructs its own, is unaffected.
+         */
+        $this->app->bind(DomainVerifier::class, static fn (): DomainVerifier => DomainVerifier::fromConfig());
+
+        /*
          * 🛑 §8.16.1's seam, bound to the configured driver.
          *
          * > "Search MUST sit behind one `SearchEngine` seam with MySQL InnoDB
@@ -98,6 +119,14 @@ final class AppServiceProvider extends ServiceProvider
         // §8.13.3: regenerate and stamp on every authentication path.
         Event::listen(Login::class, StampAuthenticatedSession::class);
 
+        /*
+         * §8.18.4's unsubscribe headers. Registered globally and gated inside
+         * the listener on {@see AttachUnsubscribeHeader::during()}, so only
+         * mail that {@see Notifications} sent carries a link offering to stop
+         * mail that {@see Notifications} sends.
+         */
+        Event::listen(MessageSending::class, AttachUnsubscribeHeader::class);
+
         $this->assertOriginSeparation();
         $this->hardenFrameworkDefaults();
         $this->defineRateLimiters();
@@ -124,6 +153,13 @@ final class AppServiceProvider extends ServiceProvider
      * 500: Laravel 11 removed the `RouteServiceProvider` that used to define
      * `api` by default, so an API route group that names it has to supply it.
      *
+     * 🛑 **The numbers live in {@see RateLimits} and not here**, because
+     * §8.19.2 says "documented" and a limit nobody can read is not. Four
+     * integer literals in this method were documented nowhere a caller could
+     * reach, so a CI script learned its budget by being refused — and a
+     * published copy that could drift from the enforced one would be worse
+     * than silence.
+     *
      * The numbers are deliberately generous. A publish uploads a whole
      * documentation tree, so a build pipeline makes very few requests and a
      * tight limit would only break someone's monorepo pushing twenty components
@@ -142,10 +178,13 @@ final class AppServiceProvider extends ServiceProvider
              * §8.21.2's bearer must not travel in a query string.
              */
             $perToken = $token instanceof ApiToken
-                ? Limit::perMinute(120)->by('token:'.bin2hex($token->id))
-                : Limit::perMinute(30)->by('anon:'.(string) $request->ip());
+                ? Limit::perMinute(RateLimits::PER_TOKEN_PER_MINUTE)->by('token:'.bin2hex($token->id))
+                : Limit::perMinute(RateLimits::ANONYMOUS_PER_MINUTE)->by('anon:'.(string) $request->ip());
 
-            return [$perToken, Limit::perMinute(600)->by('ip:'.(string) $request->ip())];
+            return [
+                $perToken,
+                Limit::perMinute(RateLimits::PER_ADDRESS_PER_MINUTE)->by('ip:'.(string) $request->ip()),
+            ];
         });
 
         /*

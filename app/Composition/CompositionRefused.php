@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace App\Composition;
 
+use App\Support\Refusal;
+
 /**
  * A composition write that will not be performed.
  *
@@ -19,7 +21,7 @@ namespace App\Composition;
  * primitive in a product whose headline feature is per-project
  * authentication". A thrown refusal cannot be ignored by omission.
  */
-final class CompositionRefused extends \RuntimeException
+final class CompositionRefused extends \RuntimeException implements Refusal
 {
     private function __construct(
         public readonly CompositionRejection $rejection,

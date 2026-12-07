@@ -1,0 +1,709 @@
+<?php
+
+// SPDX-FileCopyrightText: 2026 The DocUp contributors
+// SPDX-License-Identifier: Apache-2.0
+
+declare(strict_types=1);
+
+namespace App\Api;
+
+/**
+ * The declared shape of every API v3 response (§8.19.1).
+ *
+ * 🛑 §8.19.1 requires "an OpenAPI document validated in CI against live
+ * responses", and the word that does the work is **validated**. A document
+ * generated from the responses cannot be validated against them: it agrees by
+ * construction, and the drift it exists to catch is invisible. So the contract
+ * is declared here, independently, and {@see OpenApi} publishes it while
+ * `OpenApiTest` compares it with bodies the real kernel produced.
+ *
+ * 🛑 **The structural half is NOT declared, deliberately.** Paths, methods,
+ * path parameters and the capability each route requires are read from the
+ * route table by {@see OpenApi}, because those are facts about the
+ * application rather than promises about it — a declared copy would be a
+ * second reader that disagrees the first time somebody adds a route, which is
+ * the failure shape this phase has found nine times. What a generator cannot
+ * know, and what therefore has to be written down, is which resource a route
+ * answers with and what that resource's fields are.
+ *
+ * 🛑 **Null is permitted everywhere and the key set is exact.** That asymmetry
+ * is chosen rather than sloppy: a nullable column is a schema question the
+ * database already answers, and asserting non-null in a contract test makes
+ * the test fail on fixture data rather than on drift — the flake §9.4 warns
+ * about. A renamed, added or removed field, or a field whose type changes, is
+ * real drift and fails. `id` is the one exception: a resource without a
+ * non-empty identifier is not addressable, so it cannot be null.
+ */
+final class Schema
+{
+    /** A route that answers 204 with no body at all. */
+    public const string NO_BODY = '-';
+
+    /**
+     * A response this contract does not describe, each with its reason below.
+     *
+     * 🛑 A committed ceiling, like `FloorCoverageTest::OWED_CEILING`: it may
+     * decrease and CI fails when it increases, because a gate that can be
+     * relaxed to make a route pass is not a gate.
+     */
+    public const string UNDESCRIBED = '?';
+
+    public const int UNDESCRIBED_CEILING = 7;
+
+    /**
+     * Suffix marking a field that may be **absent**, not merely null.
+     *
+     * §8.7.9's `componentVariable.value` is the case that forced it: a
+     * private variable's value is never published, so the key is not there at
+     * all. An exact key-set comparison has to be able to say that, and the
+     * alternative — dropping the field from the contract — would mean the one
+     * response that does carry a secret-bearing field is the one nothing
+     * checks.
+     *
+     * 🛑 Absent is not the same as null and the document says so: a marked
+     * field is left out of the schema's `required` list, and an unmarked one
+     * is in it. A caller may rely on an unmarked key existing.
+     */
+    public const string OPTIONAL = '?';
+
+    /**
+     * Every resource representation, by the {@see Presenter} method that emits
+     * it.
+     *
+     * Keyed by the presenter method name rather than by a prettier noun, so
+     * `OpenApiTest` can assert the two sets are equal by reflection — a
+     * presenter method with no schema, or a schema with no presenter, is a
+     * contract nobody is checking.
+     *
+     * @var array<string, array<string, string>>
+     */
+    public const array RESOURCES = [
+        'organisation' => [
+            'id' => 'string',
+            'name' => 'string',
+            'slug' => 'string',
+            'default_timezone' => 'string',
+            'mfa_required' => 'boolean',
+            'mfa_required_by_installation' => 'boolean',
+            'created_at' => 'string',
+        ],
+        'project' => [
+            'id' => 'string',
+            'slug' => 'string',
+            'name' => 'string',
+            'description' => 'string',
+            'visibility' => 'string',
+            'merge_policy' => 'string',
+            // §8.15.4's per-project chrome warning, on the dashboard's own
+            // reads only: a health probe does not belong behind every
+            // automated listing.
+            'chrome' => 'array?',
+            'created_at' => 'string',
+        ],
+        'version' => [
+            'id' => 'string',
+            'project_id' => 'string',
+            'slug' => 'string',
+            'kind' => 'string',
+            'language' => 'string',
+            'active' => 'boolean',
+            'listed' => 'boolean',
+            'published' => 'boolean',
+            'visibility' => 'string',
+            'publish_mode' => 'string',
+            'pinned' => 'boolean',
+            'published_manifest_id' => 'string',
+            'created_at' => 'string',
+            // §8.6.15's upstream ref and §8.6.x's wipe, on the dashboard's
+            // own reads only.
+            'ref' => 'array?',
+            'wiped_at' => 'string?',
+        ],
+        'repository' => [
+            'id' => 'string',
+            'provider' => 'string',
+            'provider_host' => 'string',
+            'provider_repo_id' => 'string',
+            'normalised_url' => 'string',
+            'clone_url' => 'string',
+            'submodules_enabled' => 'boolean',
+            'state' => 'string',
+            'webhook_state' => 'string',
+            'created_at' => 'string',
+        ],
+        'component' => [
+            'id' => 'string',
+            'key' => 'string',
+            'name' => 'string',
+            'min_access' => 'string',
+            'owner_team_id' => 'string',
+            'default_base_url_mode' => 'string',
+            'state' => 'string',
+            'created_at' => 'string',
+        ],
+        'componentSource' => [
+            'id' => 'string',
+            'component_id' => 'string',
+            'repository_id' => 'string',
+            'source_path' => 'string',
+            'module' => 'string',
+            'priority' => 'integer',
+            'path_filters' => 'array',
+            'state' => 'string',
+            'created_at' => 'string',
+        ],
+        'componentMount' => [
+            'id' => 'string',
+            'component_id' => 'string',
+            'mount_path' => 'string',
+            'is_primary' => 'boolean',
+            'is_required' => 'boolean',
+            'base_url_mode' => 'string',
+            'selector_kind' => 'string',
+            'selector_value' => 'string',
+            'mirror_fallback' => 'boolean',
+            'shadowing_override' => 'boolean',
+            'min_access_snapshot' => 'string',
+        ],
+        'team' => [
+            'id' => 'string',
+            'name' => 'string',
+            'slug' => 'string',
+            'created_at' => 'string',
+        ],
+        'teamMember' => [
+            'id' => 'string',
+            'team_id' => 'string',
+            'user_id' => 'string',
+            'name' => 'string',
+            'email' => 'string',
+            'created_at' => 'string',
+        ],
+        'componentGrant' => [
+            'id' => 'string',
+            'component_id' => 'string',
+            'team_id' => 'string',
+            'capability' => 'string',
+            'granted_by' => 'string',
+            'created_at' => 'string',
+        ],
+        'collection' => [
+            'id' => 'string',
+            'slug' => 'string',
+            'name' => 'string',
+            'prefix_convention' => 'string',
+            'parent_project_id' => 'string',
+            'created_at' => 'string',
+        ],
+        'collectionProject' => [
+            'id' => 'string',
+            'collection_id' => 'string',
+            'project_id' => 'string',
+            'alias' => 'string',
+            'position' => 'integer',
+            'domain_mount_id' => 'string',
+        ],
+        'versionManifest' => [
+            'id' => 'string',
+            'project_version_id' => 'string',
+            'revision' => 'integer',
+            'mounts' => 'array',
+            'nav' => 'array',
+            'xref' => 'array',
+            'created_at' => 'string',
+        ],
+        'componentVariable' => [
+            'id' => 'string',
+            'component_id' => 'string',
+            'name' => 'string',
+            'public' => 'boolean',
+            'has_value' => 'boolean',
+            // 🛑 §8.7.9: present only while `public` is true. The marker is
+            // what keeps the key set exact without weakening it to a subset
+            // check, which would stop noticing a value published by mistake.
+            'value' => 'string?',
+            'created_at' => 'string',
+            'updated_at' => 'string',
+        ],
+        'redirectRule' => [
+            'id' => 'string',
+            'project_id' => 'string',
+            'position' => 'integer',
+            'kind' => 'string',
+            'forced' => 'boolean',
+            'from_pattern' => 'string',
+            'to_target' => 'string',
+            'status' => 'integer',
+            'enabled' => 'boolean',
+            'description' => 'string',
+            'created_at' => 'string',
+            'updated_at' => 'string',
+        ],
+        'headerPolicy' => [
+            'id' => 'string',
+            'domain_id' => 'string',
+            'name' => 'string',
+            'value' => 'string',
+            'enabled' => 'boolean',
+            'emitted_at_edge' => 'boolean',
+            'created_at' => 'string',
+            'updated_at' => 'string',
+        ],
+        'automationRule' => [
+            'id' => 'string',
+            'project_id' => 'string',
+            'position' => 'integer',
+            'label' => 'string',
+            'trigger' => 'string',
+            'action' => 'string',
+            'ref_kind' => 'string',
+            'ref_pattern' => 'string',
+            'path_globs' => 'array',
+            'commit_message_pattern' => 'string',
+            'pr_label' => 'string',
+            'enabled' => 'boolean',
+            'continue_matching' => 'boolean',
+            'last_fired_at' => 'string',
+        ],
+        'buildSchedule' => [
+            'id' => 'string',
+            'project_id' => 'string',
+            'project_version_id' => 'string',
+            'cron_expression' => 'string',
+            'timezone' => 'string',
+            'enabled' => 'boolean',
+            'last_run_at' => 'string',
+            'next_run_at' => 'string',
+        ],
+        'domain' => [
+            'id' => 'string',
+            'host' => 'string',
+            'kind' => 'string',
+            'state' => 'string',
+            'verification_method' => 'string',
+            'verification_token' => 'string',
+            'shared_origin' => 'boolean',
+            'verified_at' => 'string',
+            'last_checked_at' => 'string',
+            'failing_since' => 'string',
+        ],
+        'domainClaim' => [
+            'id' => 'string',
+            'apex' => 'string',
+            'state' => 'string',
+            'token' => 'string',
+        ],
+        'domainMount' => [
+            'id' => 'string',
+            'domain_id' => 'string',
+            'project_id' => 'string',
+            'path_prefix' => 'string',
+            'mode' => 'string',
+            'exposure' => 'string',
+            'is_indexable' => 'boolean',
+            'version_scope' => 'string',
+            'position' => 'integer',
+        ],
+        'webhookEndpoint' => [
+            'id' => 'string',
+            'url' => 'string',
+            'label' => 'string',
+            'events' => 'array',
+            'shape' => 'string',
+            'project_id' => 'string',
+            'state' => 'string',
+            'consecutive_failures' => 'integer',
+            'secret_rotated_at' => 'string',
+            'secret_overlap_until' => 'string',
+            'last_delivery_at' => 'string',
+            'last_success_at' => 'string',
+            'created_at' => 'string',
+        ],
+        'notificationSubscription' => [
+            'id' => 'string',
+            'event' => 'string',
+            'channel' => 'string',
+            'digest' => 'string',
+            'project_id' => 'string',
+            'created_at' => 'string',
+            'updated_at' => 'string',
+        ],
+        'webhookDelivery' => [
+            'id' => 'string',
+            'endpoint_id' => 'string',
+            'event' => 'string',
+            'state' => 'string',
+            'attempts' => 'integer',
+            'response_status' => 'integer',
+            'failure' => 'string',
+            'next_attempt_at' => 'string',
+            'last_attempt_at' => 'string',
+            'delivered_at' => 'string',
+            'dead_lettered_at' => 'string',
+            'replay_of' => 'string',
+            'body' => 'string',
+            'created_at' => 'string',
+        ],
+        'apiToken' => [
+            'id' => 'string',
+            'name' => 'string',
+            'scope' => 'string',
+            'scope_id' => 'string',
+            'capabilities' => 'array',
+            'cidr_allowlist' => 'array',
+            'usable' => 'boolean',
+            'expires_at' => 'string',
+            'last_used_at' => 'string',
+            'revoked_at' => 'string',
+            'rotated_from' => 'string',
+            'created_at' => 'string',
+        ],
+        /*
+         * §8.12.25's answer. No `id`: a simulation is a question asked and
+         * answered, not a row, so there is nothing to address later — the
+         * audit trail is where it persists (§8.22.5).
+         */
+        'policySimulation' => [
+            'summary' => 'string',
+            'resolved' => 'boolean',
+            'route_rule' => 'string',
+            'rejection' => 'string',
+            'redirect_to' => 'string',
+            'project_slug' => 'string',
+            'version_slug' => 'string',
+            'language' => 'string',
+            'mount_relative_path' => 'string',
+            'identity_label' => 'string',
+            'identity_groups' => 'array',
+            'unsimulatable' => 'array',
+            'decision' => 'array',
+        ],
+        'dns' => [
+            'host' => 'string',
+            'is_apex' => 'boolean',
+            'records' => 'array',
+            'alternatives' => 'array',
+        ],
+    ];
+
+    /**
+     * Which resource each route answers with, by route name.
+     *
+     * `name[]` is a list under `data`, `name` is a single one, `-` is 204 and
+     * `?` is undescribed with a reason in {@see self::UNDESCRIBED_REASONS}.
+     *
+     * Keyed by route **name** and not by path, because the name is what the
+     * route table already guarantees unique and what `operationId` is built
+     * from. `OpenApiTest` asserts both directions against the live route
+     * table, so a route added without an entry fails and an entry for a route
+     * that no longer exists fails too.
+     *
+     * @var array<string, string>
+     */
+    public const array RESPONSES = [
+        'api.v3.automation-rules.destroy' => '-',
+        'api.v3.automation-rules.index' => 'automationRule[]',
+        'api.v3.automation-rules.show' => 'automationRule',
+        'api.v3.automation-rules.store' => 'automationRule',
+        'api.v3.automation-rules.update' => 'automationRule',
+        'api.v3.builds.cancel' => '?',
+        'api.v3.builds.log' => '?',
+        'api.v3.builds.show' => '?',
+        'api.v3.collections.destroy' => '-',
+        'api.v3.collections.index' => 'collection[]',
+        'api.v3.collections.projects.destroy' => '-',
+        'api.v3.collections.projects.index' => 'collectionProject[]',
+        'api.v3.collections.projects.store' => 'collectionProject',
+        'api.v3.collections.show' => 'collection',
+        'api.v3.collections.store' => 'collection',
+        'api.v3.collections.update' => 'collection',
+        'api.v3.components.destroy' => '-',
+        'api.v3.components.grants.destroy' => '-',
+        'api.v3.components.grants.index' => 'componentGrant[]',
+        'api.v3.components.grants.store' => 'componentGrant',
+        'api.v3.components.index' => 'component[]',
+        'api.v3.components.min-access' => 'component',
+        'api.v3.components.show' => 'component',
+        'api.v3.components.sources.destroy' => '-',
+        'api.v3.components.sources.index' => 'componentSource[]',
+        'api.v3.components.sources.store' => 'componentSource',
+        'api.v3.components.store' => 'component',
+        'api.v3.components.update' => 'component',
+        'api.v3.components.variables.destroy' => '-',
+        'api.v3.components.variables.index' => 'componentVariable[]',
+        'api.v3.components.variables.update' => 'componentVariable',
+        'api.v3.discovery' => '?',
+        'api.v3.openapi' => '?',
+        'api.v3.domain-claims.index' => 'domainClaim[]',
+        'api.v3.domain-claims.store' => 'domainClaim',
+        'api.v3.domain-claims.verify' => 'domainClaim',
+        'api.v3.domains.destroy' => '-',
+        'api.v3.domains.header-policies.destroy' => '-',
+        'api.v3.domains.header-policies.index' => 'headerPolicy[]',
+        'api.v3.domains.header-policies.update' => 'headerPolicy',
+        'api.v3.domains.index' => 'domain[]',
+        'api.v3.domains.mounts.destroy' => '-',
+        'api.v3.domains.mounts.index' => 'domainMount[]',
+        'api.v3.domains.mounts.store' => 'domainMount',
+        'api.v3.domains.show' => 'domain',
+        'api.v3.domains.store' => 'domain',
+        'api.v3.domains.verify' => 'domain',
+        'api.v3.mounts.destroy' => '-',
+        'api.v3.mounts.index' => 'componentMount[]',
+        'api.v3.mounts.store' => 'componentMount',
+        'api.v3.organisation.show' => 'organisation',
+        'api.v3.organisation.update' => 'organisation',
+        'api.v3.organisations.projects.index' => 'project[]',
+        'api.v3.organisations.projects.show' => 'project',
+        'api.v3.organisations.projects.versions.index' => 'version[]',
+        'api.v3.organisations.store' => 'organisation',
+        'api.v3.projects.destroy' => '-',
+        'api.v3.projects.index' => 'project[]',
+        'api.v3.projects.policy-simulations.store' => 'policySimulation',
+        'api.v3.projects.redirects.destroy' => '-',
+        'api.v3.projects.redirects.index' => 'redirectRule[]',
+        'api.v3.projects.redirects.show' => 'redirectRule',
+        'api.v3.projects.redirects.store' => 'redirectRule',
+        'api.v3.projects.redirects.update' => 'redirectRule',
+        'api.v3.projects.show' => 'project',
+        'api.v3.projects.store' => 'project',
+        'api.v3.projects.update' => 'project',
+        'api.v3.projects.visibility' => 'project',
+        'api.v3.repositories.destroy' => '-',
+        'api.v3.repositories.index' => 'repository[]',
+        'api.v3.repositories.show' => 'repository',
+        'api.v3.repositories.store' => 'repository',
+        'api.v3.schedules.destroy' => '-',
+        'api.v3.schedules.index' => 'buildSchedule[]',
+        'api.v3.schedules.show' => 'buildSchedule',
+        'api.v3.schedules.store' => 'buildSchedule',
+        'api.v3.schedules.update' => 'buildSchedule',
+        'api.v3.search' => '?',
+        'api.v3.teams.destroy' => '-',
+        'api.v3.teams.index' => 'team[]',
+        'api.v3.teams.members.destroy' => '-',
+        'api.v3.teams.members.index' => 'teamMember[]',
+        'api.v3.teams.members.store' => 'teamMember',
+        'api.v3.teams.show' => 'team',
+        'api.v3.teams.store' => 'team',
+        'api.v3.teams.update' => 'team',
+        'api.v3.tokens.destroy' => '-',
+        'api.v3.tokens.index' => 'apiToken[]',
+        'api.v3.tokens.rotate' => 'apiToken',
+        'api.v3.tokens.show' => 'apiToken',
+        'api.v3.tokens.store' => 'apiToken',
+        'api.v3.versions.destroy' => '-',
+        'api.v3.versions.index' => 'version[]',
+        'api.v3.versions.manifests.index' => 'versionManifest[]',
+        'api.v3.versions.manifests.show' => 'versionManifest',
+        'api.v3.versions.rollback' => 'version',
+        'api.v3.versions.show' => 'version',
+        'api.v3.versions.store' => 'version',
+        'api.v3.versions.unpin' => 'version',
+        'api.v3.versions.update' => 'version',
+        'api.v3.versions.uploads.store' => '?',
+        'api.v3.versions.visibility' => 'version',
+        'api.v3.webhook-endpoints.deliveries.index' => 'webhookDelivery[]',
+        'api.v3.webhook-endpoints.deliveries.replay' => 'webhookDelivery',
+        'api.v3.webhook-endpoints.deliveries.show' => 'webhookDelivery',
+        'api.v3.webhook-endpoints.destroy' => '-',
+        'api.v3.notification-subscriptions.destroy' => self::NO_BODY,
+        'api.v3.notification-subscriptions.index' => 'notificationSubscription[]',
+        'api.v3.notification-subscriptions.store' => 'notificationSubscription',
+        'api.v3.webhook-endpoints.index' => 'webhookEndpoint[]',
+        'api.v3.webhook-endpoints.rotate' => 'webhookEndpoint',
+        'api.v3.webhook-endpoints.show' => 'webhookEndpoint',
+        'api.v3.webhook-endpoints.store' => 'webhookEndpoint',
+        'api.v3.webhook-endpoints.update' => 'webhookEndpoint',
+    ];
+
+    /**
+     * Why a response is undescribed, so the ceiling is readable rather than a
+     * number.
+     *
+     * @var array<string, string>
+     */
+    public const array UNDESCRIBED_REASONS = [
+        'api.v3.discovery' => 'publishes the installation and the credential, not a resource',
+        'api.v3.openapi' => 'is this document; describing itself inside itself buys nothing',
+        'api.v3.builds.show' => "§8.5.22's build state has no Presenter method; builds are not a §8.19.1 family",
+        'api.v3.builds.log' => "§8.5.22's log is a text document with caps, not a resource",
+        'api.v3.builds.cancel' => "§8.5.23 answers with the cancellation's effect",
+        'api.v3.search' => "§8.16.10's hits are a result set, not a resource",
+        'api.v3.versions.uploads.store' => '§8.19.6 answers with the build the upload created',
+    ];
+
+    /**
+     * Top-level members a response carries **besides** `data`.
+     *
+     * 🛑 Declared rather than tolerated. Several endpoints publish the rules
+     * they enforce — §8.10.22's permitted header names, §8.11.2's kinds and
+     * caps, §8.19.2's mintable capability set — because a client that cannot
+     * ask discovers them one 422 at a time. Those members are part of the
+     * contract, so an endpoint that stopped publishing one would be a silent
+     * breaking change, and `OpenApiTest` asserts the whole top-level key set.
+     *
+     * @var array<string, list<string>>
+     */
+    public const array EXTRAS = [
+        'api.v3.tokens.index' => ['capabilities', 'mintable', 'scopes', 'limits'],
+        'api.v3.tokens.store' => ['token'],
+        'api.v3.tokens.rotate' => ['token'],
+        /*
+         * 🛑 The signing secret and its note, and the pair is deliberate: the
+         * secret is answered **once**, so the note beside it is what tells an
+         * integrator that re-reading the endpoint will not return it. Declared
+         * here rather than tolerated, because an envelope key carrying a
+         * secret is the last one that should be invisible to the contract.
+         */
+        'api.v3.webhook-endpoints.store' => ['secret', 'secret_note'],
+        'api.v3.webhook-endpoints.rotate' => ['secret', 'secret_note'],
+        /*
+         * §8.10.8's instructions, beside the domain rather than inside it: an
+         * operator needs the record to publish before the domain is anything,
+         * and the `dns` block is a declared resource of its own, which the
+         * contract walk validates like any other.
+         */
+        'api.v3.domains.store' => ['dns'],
+        'api.v3.domains.show' => ['dns'],
+        /*
+         * The vocabulary listings: a value set the API itself defines, beside
+         * the rows, so a client offers the operator the choices this
+         * installation actually accepts rather than a copy that drifts. The
+         * same device as `tokens.index`'s `capabilities` above.
+         */
+        /*
+         * §8.6.4's ordering facts, which a client needs to render a version
+         * flyout the same way the resolver reads it: the comparator and the
+         * two channel slugs. Beside the rows because they are the project's
+         * properties, not each version's.
+         */
+        'api.v3.organisations.projects.versions.index' => ['meta'],
+        'api.v3.collections.index' => ['prefix_conventions'],
+        'api.v3.components.grants.index' => ['capabilities', 'owner_team_id'],
+        'api.v3.automation-rules.index' => ['actions_by_trigger', 'ref_kinds'],
+        'api.v3.webhook-endpoints.index' => ['events'],
+        /*
+         * §8.18.4's preference centre needs three vocabularies before it can
+         * offer a choice: the catalogue, the channels and the cadences. Beside
+         * the rows for `tokens.index`'s reason — a client that shipped its own
+         * copy would offer this installation's operators an event it does not
+         * have, or omit one it does.
+         */
+        'api.v3.notification-subscriptions.index' => ['events', 'channels', 'cadences'],
+        'api.v3.webhook-endpoints.deliveries.index' => ['limit'],
+        'api.v3.components.variables.index' => ['limits'],
+        'api.v3.domains.header-policies.index' => ['permitted_names', 'limits', 'emitted_at_edge'],
+        'api.v3.projects.redirects.index' => ['kinds', 'statuses', 'limits'],
+    ];
+
+    /** The resource a route answers with, without the list marker, or null. */
+    public static function resourceOf(string $route): ?string
+    {
+        $declared = self::RESPONSES[$route] ?? null;
+
+        if ($declared === null || $declared === self::NO_BODY || $declared === self::UNDESCRIBED) {
+            return null;
+        }
+
+        return str_ends_with($declared, '[]') ? substr($declared, 0, -2) : $declared;
+    }
+
+    /** Whether a route answers with a list rather than one resource. */
+    public static function isCollection(string $route): bool
+    {
+        return str_ends_with(self::RESPONSES[$route] ?? '', '[]');
+    }
+
+    /**
+     * Every way a value fails to be the declared resource, or an empty list.
+     *
+     * Returns reasons rather than a boolean so a failing contract test names
+     * the field, which is the difference between a five-minute fix and a
+     * bisect.
+     *
+     * @return list<string>
+     */
+    public static function violations(string $resource, mixed $value): array
+    {
+        $declared = self::RESOURCES[$resource] ?? null;
+
+        if ($declared === null) {
+            return ['no schema is declared for ['.$resource.']'];
+        }
+
+        if (! is_array($value)) {
+            return [$resource.': the body is '.get_debug_type($value).' rather than an object'];
+        }
+
+        $reasons = [];
+
+        $actual = array_values(array_filter(array_keys($value), 'is_string'));
+        $missing = array_values(array_diff(self::requiredFieldsOf($resource), $actual));
+        $surplus = array_values(array_diff($actual, array_keys($declared)));
+
+        if ($missing !== []) {
+            $reasons[] = $resource.': the response is missing ['.implode(', ', $missing).']';
+        }
+
+        if ($surplus !== []) {
+            $reasons[] = $resource.': the response carries undeclared ['.implode(', ', $surplus).']';
+        }
+
+        foreach ($declared as $field => $type) {
+            if (! array_key_exists($field, $value) || $value[$field] === null) {
+                continue;
+            }
+
+            $holds = match (self::typeOf($type)) {
+                'string' => is_string($value[$field]),
+                'integer' => is_int($value[$field]),
+                'boolean' => is_bool($value[$field]),
+                'array' => is_array($value[$field]),
+                default => true,
+            };
+
+            if (! $holds) {
+                $reasons[] = $resource.'.'.$field.': declared '.self::typeOf($type)
+                    .', answered '.get_debug_type($value[$field]);
+            }
+        }
+
+        if (array_key_exists('id', $declared)
+            && (! isset($value['id']) || ! is_string($value['id']) || $value['id'] === '')) {
+            $reasons[] = $resource.'.id: a resource with no identifier is not addressable';
+        }
+
+        return $reasons;
+    }
+
+    /**
+     * The fields of a resource a caller may rely on existing.
+     *
+     * Published as the schema's `required` list, so the document and
+     * {@see self::violations()} read the same declaration rather than two
+     * copies of it.
+     *
+     * @return list<string>
+     */
+    public static function requiredFieldsOf(string $resource): array
+    {
+        $required = [];
+
+        foreach (self::RESOURCES[$resource] ?? [] as $field => $type) {
+            if (! str_ends_with($type, self::OPTIONAL)) {
+                $required[] = $field;
+            }
+        }
+
+        return $required;
+    }
+
+    /** The declared type, with the optional marker removed. */
+    public static function typeOf(string $declared): string
+    {
+        return str_ends_with($declared, self::OPTIONAL)
+            ? substr($declared, 0, -strlen(self::OPTIONAL))
+            : $declared;
+    }
+}

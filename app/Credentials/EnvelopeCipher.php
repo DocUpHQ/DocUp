@@ -277,6 +277,35 @@ final readonly class EnvelopeCipher
         ]);
     }
 
+    /**
+     * The AAD for a §8.19.4 outgoing-webhook signing secret.
+     *
+     * A fourth domain string, for the reason {@see variableAad()} gives: four
+     * record types sealed by one cipher under one KEK, and a shared prefix
+     * would mean a ciphertext lifted from one table opening in another.
+     *
+     * 🛑 The direction is what makes this separate from
+     * {@see webhookAad()} rather than a reuse of it. An incoming secret
+     * proves a stranger may trigger a build; an outgoing one proves DocUp
+     * wrote a body. A ciphertext that opened in both tables would let
+     * somebody who can write one row turn a destination they control into a
+     * build trigger they control, which is the §14.2 pivot the two tables
+     * exist to keep apart.
+     *
+     * No project id is bound in, deliberately: an endpoint may be re-scoped
+     * from organisation-wide to one project by an operator correcting a
+     * mistake, and an envelope that stopped opening on an edit would make the
+     * correction destroy the secret.
+     */
+    public static function outgoingWebhookAad(string $endpointId, string $organisationId): string
+    {
+        return implode('|', [
+            'docup.webhook_endpoint.v'.self::VERSION,
+            bin2hex($organisationId),
+            bin2hex($endpointId),
+        ]);
+    }
+
     /** @return list<string> the current KEK first, then each previous one */
     private function candidateKeks(): array
     {

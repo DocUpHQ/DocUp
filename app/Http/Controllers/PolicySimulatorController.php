@@ -11,8 +11,8 @@ use App\Access\AccessSurface;
 use App\Access\PolicySimulator;
 use App\Access\ReaderGate;
 use App\Access\SimulatedIdentity;
-use App\Access\SimulationAnswer;
 use App\Access\SimulationRefused;
+use App\Api\Presenter;
 use App\Audit\ActorType;
 use App\Audit\Audit;
 use App\Auth\Capability;
@@ -164,7 +164,7 @@ final class PolicySimulatorController
                 'surface' => $validated['surface'] ?? 'proxy',
             ],
             'refused' => $refused,
-            'answer' => $answer === null ? null : $this->present($answer),
+            'answer' => $answer === null ? null : Presenter::policySimulation($answer),
         ]);
     }
 
@@ -322,66 +322,5 @@ final class PolicySimulatorController
                 'label' => $user->name,
             ])
             ->all());
-    }
-
-    /**
-     * §8.12.25's sentence, as the page's props.
-     *
-     * 🛑 `rule` carries the **position**, which is what §8.12.25 asks for
-     * ("by rule 7") and what §8.12.6's first-match-wins makes meaningful. The
-     * label comes with it because a position alone is a number an operator has
-     * to go and look up.
-     *
-     * @return array<string, mixed>
-     */
-    private function present(SimulationAnswer $answer): array
-    {
-        $decision = $answer->decision;
-
-        return [
-            'summary' => $answer->summary(),
-            'resolved' => $answer->reachedAVersion(),
-            'route_rule' => $answer->routeRule,
-            'rejection' => $answer->rejection,
-            'redirect_to' => $answer->redirectTo,
-            'project_slug' => $answer->projectSlug,
-            'version_slug' => $answer->versionSlug,
-            'language' => $answer->language,
-            'mount_relative_path' => $answer->mountRelativePath,
-            'identity_label' => $answer->identityLabel,
-            'identity_groups' => $answer->identityGroups,
-            'unsimulatable' => array_map(
-                static fn ($leaf): string => $leaf->value,
-                $answer->unsimulatable,
-            ),
-            'decision' => $decision === null ? null : [
-                'allowed' => $decision->allowed,
-                'status' => $decision->status,
-                'reason' => $decision->reason->value,
-                'required' => $decision->required->value,
-                'established' => $decision->established->value,
-                'challenge' => $decision->mayChallenge(),
-                'publicly_cacheable' => $decision->rulePubliclyCacheable,
-                'satisfied_by' => $decision->satisfiedBy?->value,
-                'satisfied_by_binding' => $answer->satisfiedByBinding,
-                'rule' => $decision->rule === null ? null : [
-                    'position' => $decision->rule->position,
-                    'label' => $decision->rule->label,
-                    'allow' => $decision->rule->allow,
-                ],
-                /*
-                 * 🛑 The shadow rule is shown because §8.12.22's linter is
-                 * about reachability changes and this is the one place an
-                 * operator can see one coming: a shadow rule that would have
-                 * matched is the next edit's behaviour, visible before the
-                 * edit.
-                 */
-                'shadow_rule' => $decision->shadowRule === null ? null : [
-                    'position' => $decision->shadowRule->position,
-                    'label' => $decision->shadowRule->label,
-                    'allow' => $decision->shadowRule->allow,
-                ],
-            ],
-        ];
     }
 }

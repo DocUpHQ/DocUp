@@ -142,6 +142,37 @@ enum CompositionRejection: string
      */
     case CeilingTighteningWouldOrphanMounts = 'composition.ceiling_tightening_would_orphan_mounts';
 
+    /**
+     * 🛑 §8.7.8's grant would permit nothing, because the component is
+     * organisation-owned and every project admin may already mount it.
+     *
+     * Refused rather than stored, because the row is a lie an auditor cannot
+     * see through: a `component_grants` row reads as "these teams, and only
+     * these teams, may mount this", and beside a null `owner_team_id` it means
+     * nothing of the kind. Set an owner first.
+     */
+    case GrantPointless = 'composition.grant_pointless';
+
+    /** The grantee already owns the component; owning is the permission. */
+    case GrantToOwningTeam = 'composition.grant_to_owning_team';
+
+    /** Reported from the unique index, never from a prior SELECT. */
+    case GrantExists = 'composition.grant_exists';
+
+    /** No such team in this organisation. */
+    case GrantTeamUnknown = 'composition.grant_team_unknown';
+
+    /**
+     * The verb is not one `component_grants.capability` can hold.
+     *
+     * §10's schema names `mount` and `admin`; the shipped column is
+     * `enum('mount')`, narrowed deliberately so that widening it is a
+     * migration rather than a reinterpretation. The endpoint publishes the
+     * permitted set with the refusal, so §8.19.1's OpenAPI document and the
+     * column cannot disagree.
+     */
+    case GrantCapabilityUnknown = 'composition.grant_capability_unknown';
+
     public function identifier(): string
     {
         return $this->value;

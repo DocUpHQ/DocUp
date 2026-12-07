@@ -88,8 +88,33 @@
             Declared here, they were silently ignored and the suite ran
             against the development database.
 
-            The variables below are ones nothing else sets, so they do take
-            effect. DB_HOST stays environment-provided: "db" in the container,
+            🛑 FAILED ASSUMPTION (Phase 33, 2026-12-07). This comment used
+            to end "the variables below are ones nothing else sets, so they do
+            take effect", and FOUR of them are set by the application
+            container, so they are silently ignored exactly as APP_ENV and
+            DB_DATABASE were:
+
+              CACHE_STORE      declared array  -> actually redis
+              SESSION_DRIVER   declared array  -> actually database
+              QUEUE_CONNECTION declared sync   -> actually database
+              DOCUP_APP_HOST   declared .test  -> actually .localhost
+
+            Measured by reading getenv() inside the container. The consequence
+            is not cosmetic: CACHE_STORE means limiter and cache state is
+            SHARED across tests and across runs, which made the first draft of
+            tests/Feature/Api/RateLimitTest.php pass alone and fail on a second
+            run inside the same minute. That file now declares its own limiter
+            key rather than relying on isolation it does not have.
+
+            The fix is to pin them in tests/bootstrap.php, which is the one
+            mechanism that works, with an assertion beside
+            DatabaseIsolationTest's. It is NOT done here because
+            QUEUE_CONNECTION=sync would start executing jobs that tests
+            currently only enqueue, and that is a change with a whole-suite
+            blast radius rather than a line in a phase about the API. Recorded
+            in the build log as owed, with this measurement.
+
+            DB_HOST stays environment-provided: "db" in the container,
             127.0.0.1 in CI.
         -->
         <env name="DOCUP_APP_HOST" value="docup.test"/>

@@ -18,6 +18,8 @@ use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Models\User;
 use App\Notifications\BuildFailed;
+use App\Notifications\CatalogueNotification;
+use App\Notifications\NotificationEvent;
 use App\Notifications\WebhookTriggeringDisabled;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -272,6 +274,59 @@ final class BuildGovernorTest extends TestCase
      * stale in-memory model would make several of these tests pass
      * against a governor that did nothing at all.
      */
+    /**
+     * §8.18.1's "first successful build", which had no producer before Phase 33.
+     *
+     * 🛑 Once and not on every green build. A notification on every success is
+     * a notification people filter, and a filtered channel no longer carries
+     * the one that mattered.
+     */
+    public function test_the_first_success_of_a_version_is_announced_once(): void
+    {
+        $governor = new BuildGovernor;
+
+        $governor->record($this->succeededBuild($this->version));
+
+        Notification::assertSentTo(
+            $this->owner,
+            CatalogueNotification::class,
+            static fn (CatalogueNotification $notification): bool => $notification
+                ->toArray(new \stdClass)['event'] === NotificationEvent::BuildFirstSuccess->value,
+        );
+
+        Notification::fake();
+
+        $governor->record($this->succeededBuild($this->version));
+
+        Notification::assertNothingSent();
+    }
+
+    /**
+     * §8.18.1's "build recovered", and why it is asked before the counter is
+     * reset: the counter is the only evidence that there was anything to
+     * recover from.
+     */
+    public function test_a_success_after_failures_is_announced_as_a_recovery(): void
+    {
+        $governor = new BuildGovernor;
+
+        $governor->record($this->succeededBuild($this->version));   // first success
+        $governor->record($this->failedBuild($this->version, 'user', 'user.build_command_failed'));
+
+        Notification::fake();
+
+        $governor->record($this->succeededBuild($this->version));
+
+        Notification::assertSentTo(
+            $this->owner,
+            CatalogueNotification::class,
+            static fn (CatalogueNotification $notification): bool => $notification
+                ->toArray(new \stdClass)['event'] === NotificationEvent::BuildRecovered->value,
+        );
+
+        $this->assertSame(0, $this->freshProject()->consecutive_build_failures);
+    }
+
     private function freshProject(): Project
     {
         $project = $this->project->fresh();

@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace App\Builds;
 
+use App\Support\Refusal;
+
 /**
  * A typed failure: a §8.5.15 class, a stable identifier, and the stage.
  *
@@ -20,7 +22,7 @@ namespace App\Builds;
  * object that must be inspected is one somebody does not inspect, and what
  * goes uninspected here is whether a build failed.
  */
-final class BuildFailure extends \RuntimeException
+final class BuildFailure extends \RuntimeException implements Refusal
 {
     private function __construct(
         public readonly FailureClass $class,

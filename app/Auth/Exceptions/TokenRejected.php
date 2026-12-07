@@ -9,6 +9,8 @@ namespace App\Auth\Exceptions;
 
 use App\Auth\ApiTokens;
 use App\Auth\Capability;
+use App\Auth\Scope;
+use App\Support\Refusal;
 
 /**
  * A token could not be minted (§8.13.6).
@@ -16,17 +18,57 @@ use App\Auth\Capability;
  * These are for the person minting, who is authenticated and acting
  * deliberately, so they are specific and say what to do instead.
  *
- * 🛑 None of this is ever shown to a token bearer. A failed authentication gets
- * one generic answer, because distinguishing "expired" from "revoked" from
- * "never existed" tells an attacker which of their stolen tokens is worth more
- * effort — which is why {@see ApiTokens::find()} returns null rather than
- * throwing any of these.
+ * 🛑 None of this is ever shown to a token bearer presenting a credential that
+ * failed. A failed authentication gets one generic answer, because
+ * distinguishing "expired" from "revoked" from "never existed" tells an
+ * attacker which of their stolen tokens is worth more effort — which is why
+ * {@see ApiTokens::find()} returns null rather than throwing any of these.
+ *
+ * 🛑 **A {@see Refusal} since Phase 33, and the type is the whole point.**
+ * Until §8.19.1 there was no HTTP path to the minter, so the dashboard rendered
+ * the message and no identifier was needed. `bootstrap/app.php` maps a
+ * `Refusal` to `{"error": "<identifier>"}` with a 422 and everything else to a
+ * 500, so the token endpoint would otherwise have answered 500 for twelve
+ * refusals this class states perfectly well — and a 500 is the answer a CI
+ * script retries.
+ *
+ * 🛑 **The message does not reach the caller; `userMessage()` does.** The
+ * messages below are paragraphs written for an operator reading a log, and the
+ * handler publishes the identifier alone unless a refusal deliberately says
+ * something short and safe. Where the identifier is not enough to act on — a
+ * clamp refuses one capability out of six, a binding has one malformed entry —
+ * the detail names it, because a caller told only `token.exceeds_credential`
+ * would have to bisect their own request to find out which one.
  */
-final class TokenRejected extends \RuntimeException
+final class TokenRejected extends \RuntimeException implements Refusal
 {
+    /**
+     * @param  string|null  $detail  the one short, safe sentence a caller gets
+     *                               over HTTP, or null for the identifier alone
+     */
+    public function __construct(
+        public readonly TokenRejection $rejection,
+        string $message,
+        public readonly ?string $detail = null,
+    ) {
+        parent::__construct($message);
+    }
+
+    public function identifier(): string
+    {
+        return $this->rejection->identifier();
+    }
+
+    /** The detail the API may publish, or null. */
+    public function userMessage(): ?string
+    {
+        return $this->detail;
+    }
+
     public static function noCapabilities(): self
     {
         return new self(
+            TokenRejection::NoCapabilities,
             'A token must grant at least one capability. One granting nothing is a credential '
             .'that can only ever fail, and it will be debugged as a bug rather than recognised '
             .'as a mistake at mint time.'
@@ -36,34 +78,104 @@ final class TokenRejected extends \RuntimeException
     public static function installationAdministrative(Capability $capability): self
     {
         return new self(
+            TokenRejection::InstallationAdministrative,
             '🛑 §8.13.6: no token may hold installation-scope administrative capability, and '
             ."[{$capability->value}] is one.\n\n"
             .'Checked at mint rather than at use because such a token is dangerous the moment it '
             .'exists: it only has to leak once. Administrative actions need an interactive '
-            .'session with step-up re-authentication (§8.13.5).'
+            .'session with step-up re-authentication (§8.13.5).',
+            $capability->value.' is installation-scope administrative and no token may hold it.',
         );
     }
 
     public static function exceedsMinter(Capability $capability): self
     {
         return new self(
+            TokenRejection::ExceedsMinter,
             "You cannot mint a token holding [{$capability->value}] because you do not hold it "
             ."yourself.\n\nOtherwise minting is an escalation primitive: grant a token more than "
-            .'you have, then act as the token.'
+            .'you have, then act as the token.',
+            'You do not hold '.$capability->value.' yourself.',
+        );
+    }
+
+    /**
+     * 🛑 §8.19.2: a token may not exceed the **credential** that minted it.
+     *
+     * The escalation this phase found and did not ship. {@see ApiTokens::mint()}
+     * clamps to the minting *user*, which is the right rule in the dashboard
+     * where the actor is a person. Over §8.19.1's API the actor is a token, and
+     * an operator issuing a deliberately narrow CI credential that happens to
+     * carry `token.mint` would have handed it the power to mint everything its
+     * human holds — so the narrowing they took the trouble to apply would have
+     * bought nothing.
+     */
+    public static function exceedsCredential(Capability $capability): self
+    {
+        return new self(
+            TokenRejection::ExceedsCredential,
+            "This credential cannot mint a token holding [{$capability->value}], because the "
+            ."credential does not carry it.\n\nIts holder may well hold it. That is not the "
+            .'question: a token acting on its own is bounded by its own capability list, or a '
+            .'narrow credential carrying [token.mint] is a broad one with an extra step.',
+            'This credential does not carry '.$capability->value.'.',
+        );
+    }
+
+    /**
+     * 🛑 §8.13.6 and §8.19.2: a minted token may not reach further than the
+     * credential minting it.
+     *
+     * Separate from the capability clamp because the capability lists can be
+     * identical and only the reach differ: a token scoped to one project,
+     * minting an organisation-scoped copy of itself, widens nothing a
+     * capability comparison would see.
+     */
+    public static function exceedsCredentialScope(Scope $credentialScope, Scope $requested): self
+    {
+        return new self(
+            TokenRejection::ExceedsCredentialScope,
+            "A credential scoped to [{$credentialScope->value}] cannot mint a token scoped to "
+            ."[{$requested->value}].\n\nScope may narrow and never widen. Otherwise the narrowing "
+            .'is undone by one call, and a credential issued for one project is an '
+            .'organisation-wide credential with an extra step.',
+            'Scope may only narrow: this credential is scoped to '.$credentialScope->value.'.',
+        );
+    }
+
+    public static function capabilityUnknown(string $value): self
+    {
+        return new self(
+            TokenRejection::CapabilityUnknown,
+            '"'.$value.'" is not a capability this build defines. The vocabulary a token may '
+            ."hold is published by the token endpoint, filtered by §8.13.6's prohibition, so it "
+            .'never has to be guessed.',
+            'Not a capability this build defines.',
+        );
+    }
+
+    public static function scopeUnknown(string $value): self
+    {
+        return new self(
+            TokenRejection::ScopeUnknown,
+            '"'.$value.'" is not a scope this build defines.',
+            'Not a scope this build defines.',
         );
     }
 
     public static function expiryInThePast(): self
     {
-        return new self('A token cannot expire in the past.');
+        return new self(TokenRejection::ExpiryInThePast, 'A token cannot expire in the past.');
     }
 
     public static function expiryTooFar(): self
     {
         return new self(
+            TokenRejection::ExpiryTooFar,
             'Token lifetime is capped at '.ApiTokens::MAXIMUM_LIFETIME_DAYS.' days (§8.13.6). '
             .'Use overlap rotation for continuity rather than a longer life: a credential nobody '
-            .'has had to re-examine for a year is one nobody knows the scope of.'
+            .'has had to re-examine for a year is one nobody knows the scope of.',
+            'Token lifetime is capped at '.ApiTokens::MAXIMUM_LIFETIME_DAYS.' days.',
         );
     }
 
@@ -78,19 +190,28 @@ final class TokenRejected extends \RuntimeException
     public static function cidrInvalid(string $entry): self
     {
         return new self(
+            TokenRejection::CidrInvalid,
             '"'.$entry.'" is not an address or a CIDR range.'."\n\n"
             .'A token bound to an unparseable range is bound to nothing, and every request with '
             .'it would be refused with exactly the answer a stolen token gets — so this is '
-            .'refused here, while you are still looking at the field.'
+            .'refused here, while you are still looking at the field.',
+            /*
+             * The caller's own input, echoed back. Safe for the reason the
+             * field is: they typed it one request ago, and the alternative is
+             * an operator bisecting a ten-entry list against an identifier.
+             */
+            'Not an address or a CIDR range.',
         );
     }
 
     public static function cidrTooMany(int $limit): self
     {
         return new self(
+            TokenRejection::CidrTooMany,
             'A token may be bound to at most '.$limit.' ranges. Every entry is compared on every '
             .'request this token makes; a list longer than that is a network boundary rather than '
-            .'a credential binding, and belongs in the proxy.'
+            .'a credential binding, and belongs in the proxy.',
+            'A token may be bound to at most '.$limit.' ranges.',
         );
     }
 
@@ -105,9 +226,10 @@ final class TokenRejected extends \RuntimeException
     public static function notYours(): self
     {
         return new self(
+            TokenRejection::NotYours,
             'Only the holder of a token may rotate it.'."\n\n"
             .'Rotation returns a new plaintext, so rotating another user\'s token would hand you '
-            .'a credential that acts as them. Revoke it instead, which needs no secret.'
+            .'a credential that acts as them. Revoke it instead, which needs no secret.',
         );
     }
 
@@ -122,10 +244,11 @@ final class TokenRejected extends \RuntimeException
     public static function notRotatable(): self
     {
         return new self(
+            TokenRejection::NotRotatable,
             'Only a live token can be rotated.'."\n\n"
             .'Rotation carries a token\'s capabilities onto a new secret while the old one '
             .'finishes its life. A revoked token has no life to finish and was turned off on '
-            .'purpose; an expired one has already stopped working. Mint a new token.'
+            .'purpose; an expired one has already stopped working. Mint a new token.',
         );
     }
 
@@ -139,10 +262,11 @@ final class TokenRejected extends \RuntimeException
     public static function alreadyRotated(): self
     {
         return new self(
+            TokenRejection::AlreadyRotated,
             'That token has already been rotated, and its successor is the live one.'."\n\n"
             .'A family holds at most two working secrets: rotating again would leave three, and '
             .'the point of rotation is to know how many are out there. Rotate the successor, or '
-            .'revoke this one now if the overlap is no longer wanted.'
+            .'revoke this one now if the overlap is no longer wanted.',
         );
     }
 
@@ -156,10 +280,11 @@ final class TokenRejected extends \RuntimeException
     public static function overlapExtended(): self
     {
         return new self(
+            TokenRejection::OverlapExtended,
             'An overlap window can only end sooner than the old token already would.'."\n\n"
             .'Extending it would prolong the secret you are replacing, and rotating in a circle '
             .'would reach past the '.ApiTokens::MAXIMUM_LIFETIME_DAYS.'-day cap one window at a '
-            .'time.'
+            .'time.',
         );
     }
 }

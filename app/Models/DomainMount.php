@@ -11,6 +11,10 @@ use App\Auth\Tenancy;
 use App\Auth\TenancyPosture;
 use App\Concerns\BelongsToOrganisation;
 use App\Concerns\HasUuidKey;
+use App\Domains\DomainRejection;
+use App\Domains\Domains;
+use App\Previews\PreviewHosts;
+use App\Serving\RoutingSnapshotLoader;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -45,6 +49,16 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string $mode §8.10.2; canonical, serve or redirect
  * @property string $mount_exposure 🛑 §12.3's lattice plus `inherit`; narrowing only
  * @property-read bool $is_indexable derived from `mode = 'canonical'`
+ * @property string|null $version_scope §10.5's version allowlist, JSON; null is
+ *                                      every version. 🛑 Deliberately uncast —
+ *                                      {@see PreviewHosts} writes
+ *                                      it with an explicit `json_encode` and
+ *                                      {@see RoutingSnapshotLoader}
+ *                                      reads it with an explicit decode, and two
+ *                                      writers agreeing matters more than one of
+ *                                      them being prettier. 🛑 §8.20.2 refuses a
+ *                                      preview slug here; see
+ *                                      {@see DomainRejection::PreviewVersionNotMountable}.
  * @property int $position
  */
 #[Tenancy(TenancyPosture::OrganisationScoped)]
@@ -80,5 +94,20 @@ final class DomainMount extends Model
     public function project(): BelongsTo
     {
         return $this->belongsTo(Project::class);
+    }
+
+    /**
+     * The hostname this mount hangs off.
+     *
+     * Added in Phase 33 for {@see Domains::unmount()}, which has
+     * to reconcile §8.10.20's shared-origin flag on the *domain* after removing
+     * one of its mounts. Resolving it by key there instead would have put a
+     * second lookup of this foreign key in a service that already has the row.
+     *
+     * @return BelongsTo<Domain, $this>
+     */
+    public function domain(): BelongsTo
+    {
+        return $this->belongsTo(Domain::class);
     }
 }

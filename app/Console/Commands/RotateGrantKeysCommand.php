@@ -33,17 +33,24 @@ use Illuminate\Console\Command;
 final class RotateGrantKeysCommand extends Command
 {
     protected $signature = 'docup:readers:rotate
-        {--status : Print the current key states and change nothing}';
+        {--status : Print the current key states and change nothing}
+        {--json : Machine-readable output}';
 
     protected $description = 'Advance the Ed25519 grant signing key rotation by one state (SPEC 8.12.11)';
 
     public function handle(GrantKeys $keys): int
     {
+        $json = $this->option('json') === true;
+
         if ($this->option('status')) {
-            return $this->status();
+            return $json ? $this->statusAsJson([]) : $this->status();
         }
 
         $moved = $keys->rotate();
+
+        if ($json) {
+            return $this->statusAsJson($moved);
+        }
 
         foreach ($moved as $change) {
             $this->line($change);
@@ -60,6 +67,36 @@ final class RotateGrantKeysCommand extends Command
             );
             $this->line('  again, so every verifier holds the key before the first grant under it.');
         }
+
+        return self::SUCCESS;
+    }
+
+    /**
+     * The key states, keyed, with whatever this invocation moved.
+     *
+     * 🛑 `jwks_cache_seconds` is published rather than documented, because the
+     * interval between the two invocations is the operator's whole decision and
+     * a provisioning script has no other way to learn it. §8.12.15 forbids
+     * restating a revocation bound as a number elsewhere, so the registry's own
+     * constant is what answers.
+     *
+     * @param  list<string>  $moved
+     */
+    private function statusAsJson(array $moved): int
+    {
+        $rows = GrantSigningKey::query()->orderBy('created_at')->get();
+
+        $this->line((string) json_encode([
+            'moved' => $moved,
+            'jwks_cache_seconds' => GrantKeys::JWKS_CACHE_SECONDS,
+            'keys' => $rows->map(static fn (GrantSigningKey $key): array => [
+                'kid' => $key->kid,
+                'state' => $key->state->value,
+                'activated_at' => $key->activated_at?->toIso8601String(),
+                'retiring_at' => $key->retiring_at?->toIso8601String(),
+                'retired_at' => $key->retired_at?->toIso8601String(),
+            ])->all(),
+        ], JSON_THROW_ON_ERROR));
 
         return self::SUCCESS;
     }

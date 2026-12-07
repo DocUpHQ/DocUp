@@ -13,6 +13,8 @@ use App\Models\Build;
 use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Notifications\BuildFailed;
+use App\Notifications\NotificationEvent;
+use App\Notifications\Notifications;
 use App\Notifications\WebhookTriggeringDisabled;
 use Illuminate\Support\Facades\DB;
 
@@ -46,6 +48,37 @@ use Illuminate\Support\Facades\DB;
 final class BuildGovernor
 {
     /**
+     * The terminal states that mean the build worked.
+     *
+     * 🛑 One declaration read by both {@see self::failureClassOf()} and
+     * {@see self::isFirstSuccessOf()}. Two lists would be two readings of
+     * "succeeded", and the one that drifted would make a first-success email
+     * fire on the second success — or never.
+     *
+     * @var list<string>
+     */
+    private const array SUCCEEDED = ['published', 'success_unpublished'];
+
+    /**
+     * §8.18's dispatcher, resolved on first use rather than injected.
+     *
+     * 🛑 Not a constructor argument, and the reason is §17.4's interface
+     * freeze rather than taste: this class is constructed as a **default
+     * parameter value** in `BuildPipeline` and `BuildTrigger` (`new
+     * BuildGovernor`), so a required argument would break both signatures —
+     * two Phase 06 interfaces that Phase 33 has no business reshaping to add
+     * a notification channel. `app()` here is the same idiom
+     * `BelongsToOrganisation` uses for the tenancy context, for the same
+     * reason: the dependency is real, the construction site is not reachable.
+     */
+    private ?Notifications $notifications = null;
+
+    private function notifications(): Notifications
+    {
+        return $this->notifications ??= app(Notifications::class);
+    }
+
+    /**
      * Record a terminal build and apply §8.5.17.
      *
      * Called once per build, from the pipeline, after the state is final.
@@ -76,7 +109,31 @@ final class BuildGovernor
          * branch is still something its author asked to be told about.
          */
         if ($failure !== null && $failure->isAuthorActionable()) {
-            $this->notify($project, new BuildFailed($build, $project, $version));
+            /*
+             * One call for every §8.18.3 channel, which is the point of
+             * {@see Notifications}. This used to be two — a loop over
+             * project owners calling `notify()` and a webhook queue beside it
+             * — and the pair could not consult a subscription, respect an
+             * unsubscribe or hold anything for a digest, because neither half
+             * knew those existed.
+             *
+             * `message:` keeps §8.18.2's prose: {@see BuildFailed} quotes
+             * {@see FailureCatalogue} so the email and the dashboard say the
+             * same sentence (§8.5.15).
+             */
+            $this->notifications()->dispatch(
+                event: NotificationEvent::BuildFailed,
+                organisationId: $project->organisation_id,
+                projectId: $project->id,
+                data: [
+                    'project' => $project->slug,
+                    'version' => $version->slug,
+                    'build' => bin2hex($build->id),
+                    'failure_identifier' => $build->failure_identifier,
+                    'failure_class' => $failure->value,
+                ],
+                message: new BuildFailed($build, $project, $version),
+            );
         }
 
         // 🛑 Rule 2: the governor counts the DEFAULT version and nothing else.
@@ -85,6 +142,7 @@ final class BuildGovernor
         }
 
         if ($failure === null) {
+            $this->announceSuccess($build, $project, $version);
             $this->reset($project);
 
             return;
@@ -150,6 +208,66 @@ final class BuildGovernor
         });
     }
 
+    /**
+     * §8.18.1's two success events, which had no producer until now.
+     *
+     * 🛑 **Asked before {@see self::reset()}, because the counter is the
+     * evidence.** "Recovered" means a success that follows a failure, and the
+     * only record of the failure at this point is
+     * `consecutive_build_failures` — reset first and the recovery becomes
+     * indistinguishable from an ordinary green build.
+     *
+     * 🛑 **Neither is a "build succeeded" email.** §8.18.1 names "build
+     * recovered" and "first successful build" and not "build succeeded", and
+     * the difference is the whole design: a notification on every green build
+     * is a notification people filter, and a filtered channel no longer
+     * carries the one that mattered.
+     */
+    private function announceSuccess(Build $build, Project $project, ProjectVersion $version): void
+    {
+        $data = [
+            'project' => $project->slug,
+            'version' => $version->slug,
+            'build' => bin2hex($build->id),
+        ];
+
+        if ($project->consecutive_build_failures > 0) {
+            $this->notifications()->dispatch(
+                event: NotificationEvent::BuildRecovered,
+                organisationId: $project->organisation_id,
+                projectId: $project->id,
+                data: $data + ['count' => $project->consecutive_build_failures],
+            );
+        }
+
+        if ($this->isFirstSuccessOf($version, $build)) {
+            $this->notifications()->dispatch(
+                event: NotificationEvent::BuildFirstSuccess,
+                organisationId: $project->organisation_id,
+                projectId: $project->id,
+                data: $data,
+            );
+        }
+    }
+
+    /**
+     * Whether this is the first build of this version ever to succeed.
+     *
+     * 🛑 Counted over the version's own builds and excluding this one, rather
+     * than held as a flag on the version row. A flag would have to be set by
+     * whichever code path happened to publish first, and §8.19.6's direct
+     * upload is a second such path — so the count is derived from the thing
+     * that is true rather than from something somebody remembered to write.
+     */
+    private function isFirstSuccessOf(ProjectVersion $version, Build $build): bool
+    {
+        return Build::query()
+            ->where('project_version_id', $version->id)
+            ->whereKeyNot($build->id)
+            ->whereIn('state', self::SUCCEEDED)
+            ->doesntExist();
+    }
+
     private function reset(Project $project): void
     {
         if ($project->consecutive_build_failures === 0) {
@@ -179,7 +297,29 @@ final class BuildGovernor
             );
         });
 
-        $this->notify($project, new WebhookTriggeringDisabled($project, $count, $build));
+        /*
+         * 🛑 `ProjectAutoDisabled` and nothing else, and the mail is its prose
+         * rather than a second event. The two halves of this used to name
+         * different things — the email was `WebhookTriggeringDisabled` and the
+         * webhook was `project.auto_disabled` — which meant a subscriber to the
+         * catalogue identifier and a reader of the mailbox were told about the
+         * same governor action under two names, and neither name could be used
+         * to find the other. §8.18.1's "project auto-disabled" is Read the Docs'
+         * name for exactly this: §8.5.17 disables webhook triggering and
+         * nothing else.
+         */
+        $this->notifications()->dispatch(
+            event: NotificationEvent::ProjectAutoDisabled,
+            organisationId: $project->organisation_id,
+            projectId: $project->id,
+            data: [
+                'project' => $project->slug,
+                'consecutive_failures' => $count,
+                'last_build' => bin2hex($build->id),
+                'last_identifier' => $build->failure_identifier,
+            ],
+            message: new WebhookTriggeringDisabled($project, $count, $build),
+        );
     }
 
     private function isDefaultVersion(Project $project, ProjectVersion $version): bool
@@ -190,27 +330,10 @@ final class BuildGovernor
 
     private function failureClassOf(Build $build): ?FailureClass
     {
-        if (in_array($build->state, ['published', 'success_unpublished'], true)) {
+        if (in_array($build->state, self::SUCCEEDED, true)) {
             return null;
         }
 
         return is_string($build->failure_class) ? FailureClass::tryFrom($build->failure_class) : null;
-    }
-
-    /**
-     * Send to whoever owns the project.
-     *
-     * 🛑 §8.18.1's full subscription model is Phase 33's; this is §8.18.2's
-     * floor, and it is deliberately the narrowest thing that satisfies it —
-     * the people holding an administrative role over the project or its
-     * organisation. Guessing wider would mail an organisation's whole
-     * membership about one broken branch, which is how a notification
-     * system teaches people to filter it out before it is finished.
-     */
-    private function notify(Project $project, mixed $notification): void
-    {
-        foreach (ProjectOwners::of($project) as $user) {
-            $user->notify($notification);
-        }
     }
 }

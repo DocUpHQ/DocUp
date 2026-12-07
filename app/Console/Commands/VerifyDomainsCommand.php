@@ -29,7 +29,8 @@ final class VerifyDomainsCommand extends Command
 {
     protected $signature = 'docup:domains:verify
         {--limit= : Check at most this many domains}
-        {--purge : Also drop verification events past the 400-day retention}';
+        {--purge : Also drop verification events past the 400-day retention}
+        {--json : Machine-readable output}';
 
     protected $description = "Re-verify custom domains' DNS proof (§8.10.6)";
 
@@ -41,15 +42,23 @@ final class VerifyDomainsCommand extends Command
             is_numeric($limit) ? (int) $limit : null,
         );
 
+        $purged = $this->option('purge') ? DomainVerifier::purge() : null;
+
+        if ($this->option('json') === true) {
+            $this->line((string) json_encode(
+                ['tally' => $tally, 'purged' => $purged],
+                JSON_THROW_ON_ERROR,
+            ));
+
+            return self::SUCCESS;
+        }
+
         foreach ($tally as $label => $count) {
             $this->components->twoColumnDetail(ucfirst($label), (string) $count);
         }
 
-        if ($this->option('purge')) {
-            $this->components->twoColumnDetail(
-                'Purged events',
-                (string) DomainVerifier::purge(),
-            );
+        if ($purged !== null) {
+            $this->components->twoColumnDetail('Purged events', (string) $purged);
         }
 
         /*

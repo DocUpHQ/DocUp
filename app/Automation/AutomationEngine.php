@@ -197,8 +197,15 @@ final readonly class AutomationEngine
             AutomationAction::Hide => $this->setListed($version, false),
             AutomationAction::Show => $this->setListed($version, true),
 
-            AutomationAction::MakePublic => $this->setVisibility($version, AccessLevel::Public),
-            AutomationAction::MakePrivate => $this->setVisibility($version, AccessLevel::Restricted),
+            /*
+             * 🛑 Through {@see VersionOperations::setVisibility()}, which this
+             * method used to be. It had no `authz_epoch` bump, so §10.8's
+             * "visibility change" cause went unobserved and a version made
+             * private here stayed readable from the decision caches. The latch
+             * below moved with it.
+             */
+            AutomationAction::MakePublic => $this->versions->setVisibility($version, AccessLevel::Public, $actorId),
+            AutomationAction::MakePrivate => $this->versions->setVisibility($version, AccessLevel::Restricted, $actorId),
 
             AutomationAction::SetDefault => $this->setDefault($project, $version),
             AutomationAction::Build => $this->builds?->requestBuild($version, 'repository_fanout'),
@@ -227,32 +234,6 @@ final readonly class AutomationEngine
     private function setListed(ProjectVersion $version, bool $listed): void
     {
         $version->forceFill(['listed' => $listed])->save();
-    }
-
-    /**
-     * 🛑 §8.6.3's latch is NOT cleared by `make_public`.
-     *
-     * > "A newly discovered version MUST inherit `private` whenever the
-     * > project has ever had a non-public access rule, so that making a
-     * > project public can never retroactively expose a version."
-     *
-     * **Ever.** A rule that made one version public must not make the next
-     * branch be born public too, so `has_ever_been_guarded` is set when a
-     * version goes private here and never unset when one goes public.
-     */
-    private function setVisibility(ProjectVersion $version, AccessLevel $level): void
-    {
-        $version->forceFill(['visibility' => $level->value])->save();
-
-        if ($level === AccessLevel::Public) {
-            return;
-        }
-
-        $project = $version->project;
-
-        if ($project instanceof Project && $project->has_ever_been_guarded !== true) {
-            $project->forceFill(['has_ever_been_guarded' => true])->save();
-        }
     }
 
     private function setDefault(Project $project, ProjectVersion $version): void

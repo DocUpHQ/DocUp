@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Config;
 
 use App\Builds\FailureCatalogue;
+use App\Support\Refusal;
 
 /**
  * A configuration file that will not be built from.
@@ -23,7 +24,7 @@ use App\Builds\FailureCatalogue;
  * the one way to put an un-redactable secret into that log is to echo back a
  * line of a file nobody has scanned yet. The key is enough to act on.
  */
-final class ConfigRefused extends \RuntimeException
+final class ConfigRefused extends \RuntimeException implements Refusal
 {
     /**
      * @param  string  $detail  a key name or JSON Pointer, never a value
