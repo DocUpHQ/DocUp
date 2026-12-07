@@ -90,7 +90,7 @@
 
             🛑 FAILED ASSUMPTION (Phase 33, 2026-12-07). This comment used
             to end "the variables below are ones nothing else sets, so they do
-            take effect", and FOUR of them are set by the application
+            take effect", and ~~FOUR~~ SIX of them are set by the application
             container, so they are silently ignored exactly as APP_ENV and
             DB_DATABASE were:
 
@@ -98,6 +98,18 @@
               SESSION_DRIVER   declared array  -> actually database
               QUEUE_CONNECTION declared sync   -> actually database
               DOCUP_APP_HOST   declared .test  -> actually .localhost
+              DOCUP_DOCS_APEX  declared .test  -> actually .localhost
+              DOCUP_PREVIEW_APEX declared .test -> actually .localhost
+
+            The fifth was found in Phase 34 (2026-12-07) by
+            tests/Feature/Portability/RtdImportTest.php, whose first draft
+            asserted the literal `acme-sdk.docup-docs.test` and got
+            `acme-sdk.docup-docs.localhost`. It now reads the apex from
+            config, which is the shape every test touching a host should use
+            until these are pinned. DOCUP_PREVIEW_APEX was then measured the
+            same way, by reading getenv() inside the container, and is the
+            sixth — so EVERY declared host variable here is overridden, not
+            just the one Phase 33 happened to check.
 
             Measured by reading getenv() inside the container. The consequence
             is not cosmetic: CACHE_STORE means limiter and cache state is

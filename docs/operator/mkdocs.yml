@@ -14,6 +14,7 @@ nav:
   - Analytics and feedback: analytics.md
   - Webhooks: webhooks.md
   - Notifications: notifications.md
+  - Migrating in and leaving: migrating.md
   - Command line: cli.md
   - Running it: operations.md
 

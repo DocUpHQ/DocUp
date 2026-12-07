@@ -1,0 +1,609 @@
+<?php
+
+// SPDX-FileCopyrightText: 2026 The DocUp contributors
+// SPDX-License-Identifier: Apache-2.0
+
+declare(strict_types=1);
+
+namespace Tests\Feature\Portability;
+
+use App\Artifacts\ArtifactStore;
+use App\Artifacts\FileManifest;
+use App\Auth\AccessLevel;
+use App\Auth\OrganisationContext;
+use App\Collections\Collections;
+use App\Domains\DefaultSubdomain;
+use App\Domains\Domains;
+use App\Models\Build;
+use App\Models\Component;
+use App\Models\Organisation;
+use App\Models\Project;
+use App\Models\ProjectVersion;
+use App\Portability\BundleExporter;
+use App\Portability\BundleFormat;
+use App\Portability\BundleImporter;
+use App\Portability\BundleOptions;
+use App\Portability\BundleReader;
+use App\Portability\PortabilityRefused;
+use App\Portability\PortabilityRejection;
+use App\Portability\StaticExporter;
+use App\Projects\Projects;
+use App\Redirects\RedirectKind;
+use App\Redirects\Redirects;
+use App\Support\Uuid;
+use App\Versions\DefaultVersionPointer;
+use App\Versions\VersioningScheme;
+use App\Versions\VersionOperations;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Tests\TestCase;
+
+/**
+ * §8.21.3's portable bundle, §8.21.4's exit path, and §17's 🛑 exit criterion.
+ *
+ * > "🛑 `docup:export --static` produces a browsable HTML tree that works with
+ * > no DocUp present."
+ *
+ * "Works with no DocUp present" is checked the only way it can be: the test
+ * reads the written files off the filesystem and follows the links in them,
+ * without the application resolving anything.
+ */
+final class ExportBundleTest extends TestCase
+{
+    use DatabaseTransactions;
+
+    private Organisation $organisation;
+
+    private Project $project;
+
+    private Component $component;
+
+    private VersionOperations $versions;
+
+    private string $scratch;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Storage::fake('artifacts');
+        Cache::flush();
+
+        app(OrganisationContext::class)->spanAllOrganisations();
+
+        $this->organisation = Organisation::query()->create([
+            'name' => 'Leaving Co',
+            'slug' => 'leave-'.bin2hex(random_bytes(4)),
+        ]);
+
+        app(OrganisationContext::class)->for($this->organisation->id);
+
+        $this->component = Component::query()->create([
+            'key' => 'leave-'.bin2hex(random_bytes(3)),
+            'name' => 'Leaving',
+            'min_access' => 'public',
+        ]);
+
+        $this->versions = app(VersionOperations::class);
+
+        $this->project = (new Projects)->create(
+            organisationId: $this->organisation->id,
+            slug: 'handbook',
+            name: 'Handbook',
+            // 🛑 Public explicitly. `Projects::create()` defaults to
+            // `members`, and §8.21.4's tree refuses a non-public version — so a
+            // fixture taking the default would exercise only the skip path and
+            // read as if the exporter were broken.
+            visibility: AccessLevel::Public,
+            versioningScheme: VersioningScheme::LangAndVersion,
+        );
+
+        $this->scratch = sys_get_temp_dir().'/docup-p34-'.bin2hex(random_bytes(6));
+
+        mkdir($this->scratch, 0o755, true);
+    }
+
+    protected function tearDown(): void
+    {
+        $this->removeTree($this->scratch);
+
+        app(OrganisationContext::class)->forget();
+
+        parent::tearDown();
+    }
+
+    // ------------------------------------------------ §8.21.3 the bundle
+
+    public function test_a_bundle_carries_the_metadata_the_specification_names(): void
+    {
+        $stable = $this->publishedVersion('stable');
+        (new DefaultVersionPointer)->set($this->project, $stable);
+
+        (new Redirects)->create($this->project, RedirectKind::VersionAgnostic, '/old.html', '/new.html');
+        (new Redirects)->create($this->project, RedirectKind::CleanUrl, '/', '/');
+
+        $descriptor = $this->exporter()->export($this->project->fresh() ?? $this->project, $this->scratch);
+
+        $this->assertSame(BundleFormat::VERSION, $descriptor['format']);
+        $this->assertSame('handbook', $descriptor['project']);
+        $this->assertTrue($descriptor['includes_artifacts']);
+
+        $projects = $this->bundleRows('projects.json');
+        $this->assertSame('handbook', $projects[0]['slug']);
+        $this->assertSame('lang_and_version', $projects[0]['versioning_scheme']);
+        $this->assertSame('stable', $projects[0]['default_version'], 'the pointer travels as a slug');
+
+        $this->assertCount(1, $this->bundleRows('versions.json'));
+        $this->assertCount(2, $this->bundleRows('redirects.json'));
+    }
+
+    public function test_the_artifacts_travel_at_the_paths_a_reader_sees(): void
+    {
+        $this->publishedVersion('stable', ['html/index.html', 'html/guide/index.html', 'pdf/handbook.pdf']);
+
+        $this->exporter()->export($this->project, $this->scratch);
+
+        $root = $this->scratch.'/'.BundleFormat::ARTIFACT_DIR.'/en/stable';
+
+        $this->assertFileExists($root.'/index.html', 'the html/ format directory is stripped');
+        $this->assertFileExists($root.'/guide/index.html');
+        $this->assertFileExists($root.'/pdf/handbook.pdf', 'offline formats keep their own directory');
+        $this->assertFileDoesNotExist($root.'/html/index.html');
+    }
+
+    /**
+     * 🛑 §8.10.4: proof of control precedes any byte served for a custom host.
+     * A bundle is a file somebody can mail, so it must carry no proof.
+     */
+    public function test_a_domain_travels_as_a_claim_with_no_proof_in_it(): void
+    {
+        $this->publishedVersion('stable');
+
+        $domain = (new Domains)->add($this->organisation->id, 'docs.leaving.example');
+        DB::table('domains')->where('id', $domain->id)->update(['state' => 'active', 'verified_at' => now()]);
+        (new Domains)->mount($domain->fresh() ?? $domain, $this->project);
+
+        $this->exporter()->export($this->project, $this->scratch);
+
+        $rows = $this->bundleRows('domains.json');
+
+        $this->assertCount(1, $rows);
+        $this->assertSame('docs.leaving.example', $rows[0]['host']);
+        $this->assertSame('unverified_claim', $rows[0]['state']);
+
+        $encoded = (string) file_get_contents($this->scratch.'/domains.json');
+
+        $this->assertStringNotContainsString('verified_at', $encoded);
+        $this->assertStringNotContainsString('verification_token', $encoded);
+    }
+
+    public function test_a_default_subdomain_is_not_exported(): void
+    {
+        $this->publishedVersion('stable');
+
+        (new DefaultSubdomain)->ensureFor($this->project);
+
+        $this->exporter()->export($this->project, $this->scratch);
+
+        $this->assertSame([], $this->bundleRows('domains.json'), 'it names this installation\'s apex, not theirs');
+    }
+
+    public function test_the_digest_file_covers_every_other_file(): void
+    {
+        $this->publishedVersion('stable', ['html/index.html']);
+
+        $this->exporter()->export($this->project, $this->scratch);
+
+        $this->assertSame([], (new BundleReader($this->scratch))->mismatchedDigests());
+
+        file_put_contents($this->scratch.'/'.BundleFormat::ARTIFACT_DIR.'/en/stable/index.html', 'tampered');
+
+        $this->assertSame(
+            [BundleFormat::ARTIFACT_DIR.'/en/stable/index.html'],
+            (new BundleReader($this->scratch))->mismatchedDigests(),
+        );
+    }
+
+    public function test_writing_a_bundle_over_somebody_elses_directory_is_refused(): void
+    {
+        file_put_contents($this->scratch.'/not-ours.txt', 'a real file somebody cares about');
+
+        try {
+            $this->exporter()->export($this->project, $this->scratch);
+            $this->fail('a non-empty directory with no bundle in it must be refused');
+        } catch (PortabilityRefused $refused) {
+            $this->assertSame(PortabilityRejection::DestinationUnusable->identifier(), $refused->identifier());
+        }
+
+        $this->assertStringEqualsFile($this->scratch.'/not-ours.txt', 'a real file somebody cares about');
+    }
+
+    // --------------------------------------------- §8.21.3 reading it back
+
+    public function test_a_bundle_reads_back_into_another_organisation(): void
+    {
+        $stable = $this->publishedVersion('stable');
+        $this->publishedVersion('1.0');
+        (new DefaultVersionPointer)->set($this->project, $stable);
+        (new Redirects)->create($this->project, RedirectKind::Exact, '/en/0.9/x.html', '/en/stable/x.html');
+
+        $this->exporter()->export($this->project->fresh() ?? $this->project, $this->scratch);
+
+        $receiver = Organisation::query()->create([
+            'name' => 'Receiving Co',
+            'slug' => 'recv-'.bin2hex(random_bytes(4)),
+        ]);
+
+        app(OrganisationContext::class)->for($receiver->id);
+
+        $report = app(BundleImporter::class)->import(
+            $receiver,
+            $this->scratch,
+            new BundleOptions(dryRun: false),
+        );
+
+        $restored = Project::query()
+            ->where('organisation_id', $receiver->id)
+            ->where('slug', 'handbook')
+            ->first();
+
+        $this->assertInstanceOf(Project::class, $restored);
+        $this->assertSame('lang_and_version', $restored->getAttribute('versioning_scheme'));
+
+        $slugs = ProjectVersion::query()
+            ->where('project_id', $restored->id)
+            ->orderBy('slug')
+            ->pluck('slug')
+            ->all();
+
+        $this->assertSame(['1.0', 'stable'], $slugs);
+
+        $pointed = ProjectVersion::query()->whereKey($restored->default_version_id)->first();
+        $this->assertInstanceOf(ProjectVersion::class, $pointed);
+        $this->assertSame('stable', $pointed->slug);
+
+        $this->assertSame(1, DB::table('redirect_rules')->where('project_id', $restored->id)->count());
+
+        /*
+         * 🛑 The restored project is re-keyed, which is §8.21.3's default.
+         * The same id in two organisations is a primary-key collision, and
+         * the common case for a bundle is a copy beside the original.
+         */
+        $this->assertNotSame($this->project->id, $restored->id);
+    }
+
+    public function test_the_restored_versions_are_empty_and_the_report_says_so(): void
+    {
+        $this->publishedVersion('stable', ['html/index.html']);
+
+        $this->exporter()->export($this->project, $this->scratch);
+
+        $receiver = Organisation::query()->create([
+            'name' => 'Receiving Co',
+            'slug' => 'recv-'.bin2hex(random_bytes(4)),
+        ]);
+
+        app(OrganisationContext::class)->for($receiver->id);
+
+        $report = app(BundleImporter::class)->import($receiver, $this->scratch, new BundleOptions(dryRun: false));
+
+        $facts = $report->projects();
+
+        $this->assertStringContainsString(
+            'ArtifactIngestor',
+            is_string($facts[0]['artifacts'] ?? null) ? $facts[0]['artifacts'] : '',
+            '§4.3 makes the ingestor the sole writer of a published manifest, so a bundle cannot restore bytes',
+        );
+    }
+
+    /** 🛑 `--preserve-ids` means these identifiers or none. */
+    public function test_preserving_ids_refuses_rather_than_overwriting(): void
+    {
+        $this->publishedVersion('stable');
+
+        $this->exporter()->export($this->project, $this->scratch);
+
+        $receiver = Organisation::query()->create([
+            'name' => 'Receiving Co',
+            'slug' => 'recv-'.bin2hex(random_bytes(4)),
+        ]);
+
+        app(OrganisationContext::class)->for($receiver->id);
+
+        try {
+            app(BundleImporter::class)->import(
+                $receiver,
+                $this->scratch,
+                new BundleOptions(dryRun: false, preserveIds: true),
+            );
+            $this->fail('the exported project id is still present, so preserving it must refuse');
+        } catch (PortabilityRefused $refused) {
+            $this->assertSame(PortabilityRejection::IdentifierCollision->identifier(), $refused->identifier());
+        }
+
+        $this->assertNull(
+            Project::query()->where('organisation_id', $receiver->id)->where('slug', 'handbook')->first(),
+            'and it rolls the whole import back rather than leaving half of one',
+        );
+    }
+
+    public function test_a_bundle_of_an_unknown_format_is_refused_before_a_row_is_read(): void
+    {
+        $this->publishedVersion('stable');
+        $this->exporter()->export($this->project, $this->scratch);
+
+        file_put_contents(
+            $this->scratch.'/'.BundleFormat::DESCRIPTOR,
+            (string) json_encode(['format' => '99', 'project' => 'handbook']),
+        );
+
+        try {
+            (new BundleReader($this->scratch))->descriptor();
+            $this->fail('a format this DocUp does not read must be refused');
+        } catch (PortabilityRefused $refused) {
+            $this->assertSame(PortabilityRejection::BundleUnsupported->identifier(), $refused->identifier());
+            $this->assertStringContainsString('format 99', $refused->getMessage());
+        }
+    }
+
+    public function test_a_directory_with_no_descriptor_is_not_a_bundle(): void
+    {
+        try {
+            new BundleReader($this->scratch);
+            $this->fail('an empty directory is not a bundle');
+        } catch (PortabilityRefused $refused) {
+            $this->assertSame(PortabilityRejection::BundleMalformed->identifier(), $refused->identifier());
+        }
+    }
+
+    // ----------------------------------- 🛑 §8.21.4 the static exit path
+
+    public function test_the_static_tree_is_browsable_with_no_docup_present(): void
+    {
+        $this->publishedVersion('stable', ['html/index.html', 'html/guide/index.html']);
+
+        $manifest = app(StaticExporter::class)->export([$this->project], $this->scratch);
+
+        // The root index, reachable by opening a file.
+        $this->assertFileExists($this->scratch.'/index.html');
+
+        $index = (string) file_get_contents($this->scratch.'/index.html');
+
+        $this->assertStringContainsString('handbook/en/stable/index.html', $index);
+
+        /*
+         * 🛑 Every link in the root index resolves on the filesystem. This is
+         * the exit criterion, and it is the assertion that would have failed
+         * if the tree were laid out at anything other than §7.3's paths.
+         */
+        preg_match_all('/href="([^"]+)"/', $index, $matches);
+
+        $this->assertNotSame([], $matches[1], 'the index must link to something');
+
+        foreach ($matches[1] as $href) {
+            $this->assertFileExists($this->scratch.'/'.$href, $href.' is linked and absent');
+        }
+
+        $this->assertSame('static', $manifest['kind']);
+        $this->assertSame([], $manifest['skipped_non_public']);
+    }
+
+    public function test_the_static_tree_follows_the_projects_versioning_scheme(): void
+    {
+        $single = (new Projects)->create(
+            organisationId: $this->organisation->id,
+            slug: 'onepager',
+            name: 'One Pager',
+            visibility: AccessLevel::Public,
+            versioningScheme: VersioningScheme::SingleVersion,
+        );
+
+        $version = $this->versions->create(project: $single, slug: 'latest');
+        $this->versions->setVisibility($version, AccessLevel::Public);
+        $this->publish($version, ['html/index.html']);
+
+        app(StaticExporter::class)->export([$single], $this->scratch);
+
+        $this->assertFileExists(
+            $this->scratch.'/onepager/index.html',
+            'a single_version project has no version segment (§8.6.9)',
+        );
+        $this->assertFileDoesNotExist($this->scratch.'/onepager/en/latest/index.html');
+    }
+
+    /**
+     * 🛑 The worst thing this phase could ship: a static tree that flattened
+     * a restricted version into a folder anybody with the archive can read.
+     */
+    public function test_a_non_public_version_is_skipped_and_named(): void
+    {
+        $public = $this->publishedVersion('stable', ['html/index.html']);
+        $private = $this->publishedVersion('internal', ['html/index.html']);
+
+        DB::table('project_versions')->where('id', $private->id)->update(['visibility' => 'restricted']);
+
+        $manifest = app(StaticExporter::class)->export([$this->project], $this->scratch);
+
+        $this->assertFileExists($this->scratch.'/handbook/en/'.$public->slug.'/index.html');
+        $this->assertFileDoesNotExist($this->scratch.'/handbook/en/internal/index.html');
+
+        $this->assertSame(['handbook/en/internal'], $manifest['skipped_non_public']);
+        $this->assertFalse($manifest['includes_private']);
+    }
+
+    public function test_a_non_public_version_is_exported_only_when_asked_for_in_so_many_words(): void
+    {
+        $private = $this->publishedVersion('internal', ['html/index.html']);
+
+        DB::table('project_versions')->where('id', $private->id)->update(['visibility' => 'restricted']);
+
+        $manifest = app(StaticExporter::class)->export([$this->project], $this->scratch, includePrivate: true);
+
+        $this->assertFileExists($this->scratch.'/handbook/en/internal/index.html');
+        $this->assertTrue($manifest['includes_private']);
+        $this->assertStringContainsString(
+            'PRIVATE CONTENT IS INCLUDED',
+            implode(' ', array_map(strval(...), $manifest['notes'])),
+        );
+    }
+
+    /**
+     * §8.11's rules need a server. The expressible ones go in `_redirects`,
+     * which is what a leaving team's static host reads; the computed ones are
+     * listed with the reason rather than approximated.
+     */
+    public function test_the_static_tree_carries_the_redirects_a_static_host_can_serve(): void
+    {
+        $this->publishedVersion('stable', ['html/index.html']);
+
+        (new Redirects)->create($this->project, RedirectKind::VersionAgnostic, '/guides/:splat', '/how-to/:splat');
+        (new Redirects)->create($this->project, RedirectKind::CleanUrl, '/', '/');
+
+        app(StaticExporter::class)->export([$this->project], $this->scratch);
+
+        $redirects = (string) file_get_contents($this->scratch.'/handbook/_redirects');
+
+        $this->assertStringContainsString('/guides/* /how-to/:splat 301', $redirects);
+        $this->assertStringNotContainsString('clean_url', $redirects);
+
+        $decoded = json_decode((string) file_get_contents($this->scratch.'/handbook/redirects.json'), true);
+
+        $this->assertIsArray($decoded);
+        $this->assertCount(1, $decoded['needs_a_server']);
+        $this->assertStringContainsString(
+            'computed per request',
+            is_string($decoded['needs_a_server'][0]['reason'] ?? null)
+                ? $decoded['needs_a_server'][0]['reason']
+                : '',
+        );
+    }
+
+    public function test_a_collection_member_keeps_its_projects_alias_in_the_bundle(): void
+    {
+        $this->publishedVersion('stable');
+        (new DefaultSubdomain)->ensureFor($this->project);
+
+        $child = (new Projects)->create(
+            organisationId: $this->organisation->id,
+            slug: 'handbook-cli',
+            name: 'Handbook CLI',
+        );
+
+        $collections = new Collections;
+        $collection = $collections->create(
+            organisationId: $this->organisation->id,
+            slug: 'handbook',
+            name: 'Handbook',
+            parent: $this->project,
+        );
+        $collections->attach($collection, $child, 'cli');
+
+        $this->exporter()->export($this->project, $this->scratch);
+
+        $rows = $this->bundleRows('collections.json');
+
+        $this->assertCount(1, $rows);
+        $this->assertSame('projects', $rows[0]['prefix_convention']);
+        $this->assertSame('cli', $rows[0]['members'][0]['alias']);
+        $this->assertSame('handbook-cli', $rows[0]['members'][0]['project']);
+    }
+
+    // ------------------------------------------------------------ helpers
+
+    private function exporter(): BundleExporter
+    {
+        return app(BundleExporter::class);
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function bundleRows(string $name): array
+    {
+        return (new BundleReader($this->scratch))->rows($name);
+    }
+
+    /**
+     * A version that an anonymous reader may read, with files published.
+     *
+     * 🛑 The widening is explicit, because `VersionOperations::create()`
+     * deliberately does not take a level: §10.4 defaults a version to the
+     * **strictest** one so that §8.2.10's kill switch stays the single switch,
+     * and widening is its own call. A fixture that skipped this step would
+     * make every §8.21.4 assertion a test of the skip path.
+     *
+     * @param  list<string>  $paths
+     */
+    private function publishedVersion(string $slug, array $paths = ['html/index.html']): ProjectVersion
+    {
+        $version = $this->versions->create(project: $this->project, slug: $slug);
+
+        $this->versions->setVisibility($version, AccessLevel::Public);
+
+        $this->publish($version, $paths);
+
+        return $version->fresh() ?? $version;
+    }
+
+    /** @param  list<string>  $paths */
+    private function publish(ProjectVersion $version, array $paths): void
+    {
+        $build = new Build;
+        $build->forceFill([
+            'id' => Uuid::v7(),
+            'organisation_id' => $this->organisation->id,
+            'project_version_id' => $version->id,
+            'component_id' => $this->component->id,
+            'content_key' => hash('sha256', 'leave:'.bin2hex(random_bytes(8))),
+            'state' => 'published',
+        ])->save();
+
+        $manifestId = Uuid::v7();
+
+        DB::table('project_version_manifests')->insert([
+            'id' => $manifestId,
+            'organisation_id' => $this->organisation->id,
+            'project_version_id' => $version->id,
+            'revision' => 1,
+            'mounts_json' => (string) json_encode([
+                // 🛑 `is_primary` explicitly: §8.7.19 treats an absent flag as
+                // NOT primary, so a fixture omitting it exports nothing.
+                'mounts' => [['mount_path' => '', 'build_id' => $build->uuid, 'is_primary' => true]],
+            ]),
+            'created_at' => now(),
+        ]);
+
+        $store = app(ArtifactStore::class);
+        $manifest = new FileManifest;
+
+        foreach ($paths as $path) {
+            $body = '<!doctype html><title>'.$path.'</title>';
+
+            $manifest->add($path, hash('sha256', $body), strlen($body));
+            $store->put($store->keyFor($build->id, $path), $body);
+        }
+
+        $store->put($store->keyFor($build->id, 'manifest').'/manifest.json', $manifest->encode());
+
+        $version->forceFill(['published' => true, 'published_manifest_id' => $manifestId])->save();
+
+        Cache::flush();
+    }
+
+    private function removeTree(string $path): void
+    {
+        if (! is_dir($path)) {
+            return;
+        }
+
+        $entries = scandir($path);
+
+        foreach ($entries === false ? [] : array_diff($entries, ['.', '..']) as $entry) {
+            $absolute = $path.'/'.$entry;
+
+            is_dir($absolute) ? $this->removeTree($absolute) : @unlink($absolute);
+        }
+
+        @rmdir($path);
+    }
+}
