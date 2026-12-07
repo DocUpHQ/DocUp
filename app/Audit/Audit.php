@@ -97,30 +97,34 @@ final class Audit
          */
         $lockName = 'docup:audit:chain:'.bin2hex($chainKey);
 
-        /** @var int|null $acquired */
-        $acquired = DB::selectOne(
+        /** @var object{acquired: int|string|null}|null $lock */
+        $lock = DB::selectOne(
             'SELECT GET_LOCK(?, ?) AS acquired',
             [$lockName, self::LOCK_TIMEOUT_SECONDS],
-        )?->acquired;
+        );
+
+        // GET_LOCK answers 1 (held), 0 (timed out) or NULL (error). Anything
+        // other than 1 means this process does not hold the chain lock, so
+        // the comparison below is deliberately against 1 and not falsy.
+        $acquired = $lock === null ? null : (int) $lock->acquired;
 
         if ($acquired !== 1) {
             throw ChainLockUnavailable::for($chainKey, self::LOCK_TIMEOUT_SECONDS);
         }
 
         try {
+            /** @var object{sequence: int|string, hash: string}|null $head */
             $head = DB::selectOne(
                 'SELECT `sequence`, `hash`
                    FROM `audit_events`
-                  WHERE `chain_key` = ?
-                  ORDER BY `sequence` DESC
-                  LIMIT 1',
+                   WHERE `chain_key` = ?
+                   ORDER BY `sequence` DESC
+                   LIMIT 1',
                 [$chainKey],
             );
 
-            /** @var int $sequence */
             $sequence = $head === null ? 1 : ((int) $head->sequence) + 1;
-            /** @var string|null $previousHash */
-            $previousHash = $head === null ? null : $head->hash;
+            $previousHash = $head?->hash;
 
             $id = Uuid::v7();
             $occurredAt = now()->format('Y-m-d H:i:s.v');

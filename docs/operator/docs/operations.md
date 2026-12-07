@@ -63,6 +63,54 @@ disaster — every reader re-signs in — but losing `APP_KEY` while keeping the
 database means the installation holds a signing key it cannot open, which
 `docup:doctor` reports as a failure rather than as an outage.
 
+## Proving the audit log was not altered
+
+Two commands, and the difference between them is the whole point.
+
+`docup:audit:verify` walks each chain, recomputes every event's HMAC and checks
+the daily anchors' signatures. It answers: *is this log internally consistent?*
+
+That is a narrower question than it looks. Somebody holding the database **and**
+`DOCUP_AUDIT_KEY` can rewrite an event, re-chain every hash after it, re-sign
+the day's anchor with the real key, and the answer comes back clean. The
+append-only triggers refuse the **application**; they do not refuse a database
+administrator who can drop a trigger.
+
+So set a second store:
+
+```dotenv
+DOCUP_AUDIT_ANCHOR_DIGEST=/var/lib/docup/audit-anchors.jsonl
+```
+
+`docup:audit:anchor` then writes each day's signed head to that file as well as
+to `audit_anchors`. One short JSON line per anchor, each naming the hash of the
+line before it, so a deleted line is detected from the file alone.
+`docup:audit:verify` compares the two stores in both directions and reports:
+
+| What it finds | What it means |
+|---|---|
+| `anchor disagrees with the digest` | the same day anchored two different heads. One of the two stores was rewritten. |
+| `anchor missing from the database` | the digest holds an anchor `audit_anchors` no longer does. An anchor was deleted. |
+| `anchor not in the digest` | either the digest was not configured that day, or a row was inserted straight into the table. |
+| `digest chain broken` | the digest file itself has been edited. |
+
+🛑 Put the file where the **database server cannot write it**, and copy it
+off-box. On a single-host install the database and the digest share a disk, and
+anybody who reaches one reaches the other: that install has a tidier audit trail
+than it had, and not an independent one. `docup:doctor` reports which of the two
+you have, and reports a warning when no digest is configured at all rather than
+letting a green `audit:verify` imply more than it proved.
+
+The digest is never consulted to decide whether the chain is **valid** — only
+whether the two stores **agree**. Losing it costs you that comparison and
+nothing else.
+
+Rotating `DOCUP_AUDIT_KEY` is a separate operation with its own design problem
+(events signed with the old key must stay verifiable) and it is **not
+implemented**. `docup:keys:rotate` covers `APP_KEY` and the envelope-encrypted
+secrets; the audit key is not in it. Treat `DOCUP_AUDIT_KEY` as permanent for
+the life of the installation, and back it up accordingly.
+
 ## Retention
 
 Build logs, audit events and swept artifacts each have their own retention,

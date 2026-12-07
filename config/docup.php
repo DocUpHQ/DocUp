@@ -393,8 +393,18 @@ return [
     | §15.2 has a documented procedure for — does not invalidate the audit log.
     |
     | Rotation is a real operation and needs its own design (old events must
-    | stay verifiable), so it is deliberately absent here rather than
-    | half-implemented: Phase 35 owns it alongside key escrow.
+    | stay verifiable — which means a key version on every event row, in an
+    | append-only table), so it is deliberately absent here rather than
+    | half-implemented.
+    |
+    | Corrected in place, Phase 35, 2026-12-07: this comment said "Phase 35
+    | owns it alongside key escrow". It does not. §17's Phase 35 deliverables
+    | are erasure, export, retention and the registries; §17's Phase 36 names
+    | "`APP_KEY` escrow and the IdP-secret re-entry procedure; `keys:rotate`",
+    | and §15.2 asks whether `keys:rotate` re-wraps data keys online. Audit-key
+    | rotation belongs with that work, not here, and the operator docs now say
+    | plainly that it is unimplemented rather than leaving a reader to infer it
+    | from a comment that named the wrong phase.
     */
     'audit' => [
         'key' => env('DOCUP_AUDIT_KEY'),
@@ -408,6 +418,39 @@ return [
         // class the application cannot purge: §8.22.1 gives the app user
         // INSERT and SELECT only, so the block names the maintenance
         // principal below as its owner and `retention:report` says so.
+
+        /*
+         * 🛑 §8.22.1's anchors, stored where the database is not.
+         *
+         * Phase 35's exit criterion asks for an anchor verified against an
+         * "independently stored digest", and the word doing the work is
+         * INDEPENDENTLY. An anchor in `audit_anchors` is in the database, so an
+         * attacker holding database credentials and `k_audit` rewrites the
+         * events, recomputes the chain, recomputes the anchor signature, and
+         * `audit:verify` reports everything clean. The append-only triggers
+         * refuse the APPLICATION; they do not refuse somebody who can drop a
+         * trigger.
+         *
+         * So every anchor is also appended to this file, at anchor time, with
+         * no step an operator can forget. `audit:verify` compares the two
+         * stores and reports a disagreement in either direction.
+         *
+         * 🛑 Its value is the independence of the storage, which is
+         * operational rather than cryptographic. On the same disk, writable by
+         * the same account that holds the database password, it is one more
+         * obstacle rather than two independent ones — and the file is
+         * line-chained, so editing it is not a one-line UPDATE. Off-box is
+         * better and §8.22.1's external sink is better still.
+         * `App\Audit\AnchorDigest` says so in the file's own header and
+         * `doctor` says so to the operator, because an operator who believes
+         * their anchors are tamper-proof will not ship them anywhere.
+         *
+         * Unset means no digest. `doctor` reports that as a finding rather than
+         * failing: an installation that has not configured one is not broken,
+         * it is unprotected against a specific attacker, and the difference
+         * belongs in the output.
+         */
+        'anchor_digest' => env('DOCUP_AUDIT_ANCHOR_DIGEST'),
 
         // 🛑 §8.22.1's separate maintenance principal: partition management and
         // retention purging, with its credentials absent from the application

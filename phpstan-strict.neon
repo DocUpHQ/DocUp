@@ -237,6 +237,14 @@ parameters:
         # rests on — "verified complete … by an automated column-coverage
         # test" — and the register the test reads is a typed constant here.
         - app/DataProtection
+        # Phase 35, raised here rather than at Phase 00 because Phase 35's
+        # exit criterion put a new reader in this namespace: `AnchorDigest`
+        # decides whether two stores of the same anchor agree, and a `mixed`
+        # that compares loosely equal is exactly how such a check passes
+        # while proving nothing. The three errors raising it surfaced were
+        # untyped `DB::selectOne()` property reads in the chain writer, fixed
+        # in the same commit rather than ignored.
+        - app/Audit
 
     excludePaths:
         analyseAndScan:
