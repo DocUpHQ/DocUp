@@ -2945,6 +2945,22 @@
             "input": "POST /api/v3/teams/{team}/members naming the id of a user who holds no role in this organisation",
             "expect": "422",
             "note": "🛑 §12.1 says team membership and permission resolution are different things, and they are — except that `MountPolicy::permitsActor()` reads `team_members` to answer §8.7.8. So adding somebody to a team does grant them something: permission to mount what that team owns. `users` is installation-scoped by design (one human, many tenants), which means a user id is not evidence of belonging here and `organisation.team.manage` would otherwise be a membership oracle for the whole user table as well as a cross-tenant grant. The check asks `RoleResolver::rolesAnywhere()`, which is the same union §12.1 uses everywhere else, rather than a bespoke query: §8.2.3's order is invite, role, team, and an endpoint that could skip the first two would be a second way into an organisation."
+        },
+        {
+            "id": "api-015",
+            "category": "api",
+            "defends": "8.7.25",
+            "input": "PUT /api/v3/components/{component}/variables/{name} with `public: true` and no `value`, on a variable currently held as a secret",
+            "expect": "422",
+            "note": "🛑 Declassification by flipping one field. §8.7.25 keeps a secret variable envelope-encrypted, out of §8.5.19's fragment digest, and redacted from logs in all encodings (§8.5.21). Turning it public moves the value into `public_value`, which enters the digest and therefore the build cache key, and stops being redacted — so a request that never mentioned the value would publish it. The reverse direction is refused for the same reason read backwards: a value that has been in a digest and a log is not made secret again by being re-encrypted. A flip therefore needs the value supplied, which is the operator saying what they are publishing; re-asserting the SAME visibility without a value is not a flip and is allowed, because that is how a CI step re-applies a component's configuration idempotently. Found by building the first write path for a resource whose read path has been correct since Phase 09."
+        },
+        {
+            "id": "api-016",
+            "category": "api",
+            "defends": "8.5.12",
+            "input": "PUT /api/v3/components/{component}/variables/DOCUP_PROXY_IP, or any other `DOCUP_`-prefixed or loader-owned name",
+            "expect": "422",
+            "note": "🛑 A component's own variables are configuration, not a way to reconfigure the sandbox they run in. §8.5.12's egress proxy reaches the toolchains as `DOCUP_PROXY_IP` and `DOCUP_PROXY_PORT` because that is how they read it, so a component variable able to overwrite either would route a build's traffic to a destination of its own choosing — the build-network isolation boundary, defeated by a configuration field. `PATH`, `LD_PRELOAD`, `BASH_ENV`, `NODE_OPTIONS` and the rest are the same problem one layer down, where an override is arbitrary code execution inside the sandbox rather than a change to it. The `DOCUP_` prefix is reserved wholesale rather than by name, so a variable the runner starts passing in a later phase is covered before it exists; a list of exact names would be a list somebody forgets to extend."
         }
     ]
 }

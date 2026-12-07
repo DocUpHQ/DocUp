@@ -56,6 +56,8 @@ final class ApiCorpusTest extends TestCase
         'api-012' => [OutgoingWebhookTest::class, 'test_a_mail_only_event_cannot_be_subscribed_to'],
         'api-013' => [ResourceBreadthTest::class, 'test_a_team_that_owns_a_component_cannot_be_deleted'],
         'api-014' => [ResourceBreadthTest::class, 'test_a_user_with_no_role_in_the_organisation_cannot_be_added'],
+        'api-015' => [BuildConfigApiTest::class, 'test_a_visibility_flip_without_the_value_is_refused'],
+        'api-016' => [BuildConfigApiTest::class, 'test_a_name_the_sandbox_owns_is_refused'],
     ];
 
     /**
@@ -187,8 +189,8 @@ final class ApiCorpusTest extends TestCase
             '8.19.1', '8.19.2', '8.19.4', '8.19.7',
             /* §8.20.2's 422, owed to this phase by Phase 32's amendment. */
             '8.20.2',
-            /* §8.19.1's floor is the first write path for both of these. */
-            '8.2.3', '8.7.8',
+            /* §8.19.1's floor is the first write path for all of these. */
+            '8.2.3', '8.5.12', '8.7.8', '8.7.25',
         ];
 
         $stray = [];
@@ -243,9 +245,9 @@ final class ApiCorpusTest extends TestCase
         }
 
         $this->assertGreaterThanOrEqual(
-            14,
+            16,
             count($cases),
-            'Phase 33 has fourteen `api` cases across five rounds; the corpus is append-only (§9.4)',
+            'Phase 33 has sixteen `api` cases across six rounds; the corpus is append-only (§9.4)',
         );
 
         return $cases;

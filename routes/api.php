@@ -6,9 +6,11 @@
 declare(strict_types=1);
 
 use App\Auth\Capability;
+use App\Http\Controllers\Api\AutomationRuleController;
 use App\Http\Controllers\Api\BuildCancelController;
 use App\Http\Controllers\Api\BuildController;
 use App\Http\Controllers\Api\BuildLogController;
+use App\Http\Controllers\Api\BuildScheduleController;
 use App\Http\Controllers\Api\CollectionController;
 use App\Http\Controllers\Api\CollectionProjectController;
 use App\Http\Controllers\Api\ComponentCeilingController;
@@ -16,6 +18,7 @@ use App\Http\Controllers\Api\ComponentController;
 use App\Http\Controllers\Api\ComponentGrantController;
 use App\Http\Controllers\Api\ComponentMountController;
 use App\Http\Controllers\Api\ComponentSourceController;
+use App\Http\Controllers\Api\ComponentVariableController;
 use App\Http\Controllers\Api\DomainClaimController;
 use App\Http\Controllers\Api\DomainClaimProofController;
 use App\Http\Controllers\Api\DomainController;
@@ -518,6 +521,86 @@ Route::prefix('api/v3')
         Route::get('projects/{project}/versions/{version}/manifests/{manifest}', [VersionManifestController::class, 'show'])
             ->middleware('token.can:'.Capability::ProjectView->value)
             ->name('api.v3.versions.manifests.show');
+
+        /*
+         * §8.7.25's build environment variables, under the component they are
+         * scoped to.
+         *
+         * 🛑 Writes take `organisation.component.manage` and reads take
+         * `organisation.view`, and the read returns no secret value
+         * ({@see Presenter::componentVariable()}) — so the pairing is honest:
+         * `organisation.view` is a capability to see what is configured, not
+         * what it is configured to.
+         */
+        Route::get('components/{component}/variables', [ComponentVariableController::class, 'index'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.components.variables.index');
+
+        /*
+         * `PUT` on the name, because the resource is `(component, name)` and a
+         * CI step re-applying a component's configuration has to be
+         * idempotent. The reason is on the controller.
+         */
+        Route::put('components/{component}/variables/{name}', [ComponentVariableController::class, 'update'])
+            ->middleware('token.can:'.Capability::OrganisationComponentManage->value)
+            ->name('api.v3.components.variables.update');
+
+        Route::delete('components/{component}/variables/{name}', [ComponentVariableController::class, 'destroy'])
+            ->middleware('token.can:'.Capability::OrganisationComponentManage->value)
+            ->name('api.v3.components.variables.destroy');
+
+        /*
+         * §8.6.8's automation rules.
+         *
+         * 🛑 `project.update` for the writes, not a capability of their own.
+         * §12.2's matrix has to stay readable, and the actions these rules
+         * take — activate, hide, set default — are each reachable through
+         * `project.update` already. The two that are not (`make_public`,
+         * `make_private`) are the reason {@see AutomationEngine} re-runs
+         * §8.6.3's guarded-inheritance check when a rule fires rather than
+         * trusting the rule's author, so a rule cannot grant its creator a
+         * declassification they did not hold.
+         */
+        Route::get('projects/{project}/automation-rules', [AutomationRuleController::class, 'index'])
+            ->middleware('token.can:'.Capability::ProjectView->value)
+            ->name('api.v3.automation-rules.index');
+
+        Route::post('projects/{project}/automation-rules', [AutomationRuleController::class, 'store'])
+            ->middleware('token.can:'.Capability::ProjectUpdate->value)
+            ->name('api.v3.automation-rules.store');
+
+        Route::get('projects/{project}/automation-rules/{rule}', [AutomationRuleController::class, 'show'])
+            ->middleware('token.can:'.Capability::ProjectView->value)
+            ->name('api.v3.automation-rules.show');
+
+        Route::patch('projects/{project}/automation-rules/{rule}', [AutomationRuleController::class, 'update'])
+            ->middleware('token.can:'.Capability::ProjectUpdate->value)
+            ->name('api.v3.automation-rules.update');
+
+        Route::delete('projects/{project}/automation-rules/{rule}', [AutomationRuleController::class, 'destroy'])
+            ->middleware('token.can:'.Capability::ProjectUpdate->value)
+            ->name('api.v3.automation-rules.destroy');
+
+        /* §8.5.4's native per-version cron. */
+        Route::get('projects/{project}/schedules', [BuildScheduleController::class, 'index'])
+            ->middleware('token.can:'.Capability::ProjectView->value)
+            ->name('api.v3.schedules.index');
+
+        Route::post('projects/{project}/schedules', [BuildScheduleController::class, 'store'])
+            ->middleware('token.can:'.Capability::ProjectUpdate->value)
+            ->name('api.v3.schedules.store');
+
+        Route::get('projects/{project}/schedules/{schedule}', [BuildScheduleController::class, 'show'])
+            ->middleware('token.can:'.Capability::ProjectView->value)
+            ->name('api.v3.schedules.show');
+
+        Route::patch('projects/{project}/schedules/{schedule}', [BuildScheduleController::class, 'update'])
+            ->middleware('token.can:'.Capability::ProjectUpdate->value)
+            ->name('api.v3.schedules.update');
+
+        Route::delete('projects/{project}/schedules/{schedule}', [BuildScheduleController::class, 'destroy'])
+            ->middleware('token.can:'.Capability::ProjectUpdate->value)
+            ->name('api.v3.schedules.destroy');
 
     });
 

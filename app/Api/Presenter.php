@@ -9,12 +9,15 @@ namespace App\Api;
 
 use App\Auth\MfaEnforcement;
 use App\Domains\DnsInstructions;
+use App\Models\AutomationRule;
+use App\Models\BuildSchedule;
 use App\Models\Collection;
 use App\Models\CollectionProject;
 use App\Models\Component;
 use App\Models\ComponentGrant;
 use App\Models\ComponentMount;
 use App\Models\ComponentSource;
+use App\Models\ComponentVariable;
 use App\Models\Domain;
 use App\Models\DomainClaim;
 use App\Models\DomainMount;
@@ -310,6 +313,93 @@ final class Presenter
             'nav' => $manifest->nav_json,
             'xref' => $manifest->xref_json,
             'created_at' => $manifest->created_at?->toJSON(),
+        ];
+    }
+
+    /**
+     * §8.7.25's build environment variable.
+     *
+     * 🛑 **A secret's value is absent, and so is its length.** The requirement
+     * is "never returned by any API or UI" — and a length is a fact about a
+     * secret that narrows a guess, which is why `value` is simply missing for
+     * a secret rather than present and redacted to a fixed-width mask that
+     * leaks nothing, or a variable-width one that leaks everything.
+     *
+     * `has_value` is published instead, because the question a caller actually
+     * has is whether the variable is set at all — a secret with no ciphertext
+     * is a row the build path skips, and without this field it would look
+     * identical to a configured one.
+     *
+     * @return array<string, mixed>
+     */
+    public static function componentVariable(ComponentVariable $variable): array
+    {
+        $body = [
+            'id' => $variable->uuid,
+            'component_id' => Uuid::toText($variable->component_id),
+            'name' => $variable->name,
+            'public' => $variable->is_public,
+            'has_value' => $variable->is_public
+                ? $variable->public_value !== null
+                : $variable->ciphertext !== null,
+            'created_at' => $variable->created_at?->toJSON(),
+            'updated_at' => $variable->updated_at?->toJSON(),
+        ];
+
+        if ($variable->is_public) {
+            $body['value'] = $variable->public_value;
+        }
+
+        return $body;
+    }
+
+    /**
+     * §8.6.8's automation rule.
+     *
+     * @return array<string, mixed>
+     */
+    public static function automationRule(AutomationRule $rule): array
+    {
+        return [
+            'id' => $rule->uuid,
+            'project_id' => Uuid::toText($rule->project_id),
+            'position' => $rule->position,
+            'label' => $rule->label,
+            'trigger' => $rule->trigger->value,
+            'action' => $rule->action->value,
+            'ref_kind' => $rule->ref_kind,
+            'ref_pattern' => $rule->ref_pattern,
+            'path_globs' => $rule->path_globs,
+            'commit_message_pattern' => $rule->commit_message_pattern,
+            'pr_label' => $rule->pr_label,
+            'enabled' => $rule->enabled,
+            'continue_matching' => $rule->continue_matching,
+            'last_fired_at' => $rule->last_fired_at?->toJSON(),
+        ];
+    }
+
+    /**
+     * §8.5.4's build schedule.
+     *
+     * `next_run_at` is the field that makes this resource usable: it is the
+     * only way a caller can tell a working schedule from a cron expression
+     * that matches nothing, without waiting for the time it did not fire.
+     *
+     * @return array<string, mixed>
+     */
+    public static function buildSchedule(BuildSchedule $schedule): array
+    {
+        return [
+            'id' => $schedule->uuid,
+            'project_id' => Uuid::toText($schedule->project_id),
+            'project_version_id' => $schedule->project_version_id === null
+                ? null
+                : Uuid::toText($schedule->project_version_id),
+            'cron_expression' => $schedule->cron_expression,
+            'timezone' => $schedule->timezone,
+            'enabled' => $schedule->enabled,
+            'last_run_at' => $schedule->last_run_at?->toJSON(),
+            'next_run_at' => $schedule->next_run_at?->toJSON(),
         ];
     }
 

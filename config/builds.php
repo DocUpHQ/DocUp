@@ -142,6 +142,40 @@ return [
 
     /*
      *--------------------------------------------------------------------
+     * SPEC 8.7.25: component-scoped build environment variables
+     *--------------------------------------------------------------------
+     *
+     * > "Per-variable and per-component size caps MUST be configurable with
+     * > documented defaults."
+     *
+     * 🛑 Two caps, not one, because they bound different things. The
+     * per-variable cap is about what a container's environment can carry: the
+     * kernel's `ARG_MAX` is shared by argv and the whole environment block, so
+     * a single enormous value is how a build starts failing with E2BIG from
+     * `execve` rather than with anything about a variable. The per-component
+     * cap is about the sum, which is the number that actually reaches that
+     * limit once a team has forty of them.
+     *
+     * 4 KiB fits every private-index token, licence key and deploy key anybody
+     * configures, and 64 KiB of total environment leaves the rest of a
+     * conventional 2 MiB `ARG_MAX` to argv. Generous on purpose: a cap that
+     * bites during a legitimate migration is a cap an operator raises blind.
+     */
+    'variables' => [
+        'max_value_bytes' => (int) env('DOCUP_VARIABLE_MAX_BYTES', 4096),
+        'max_component_bytes' => (int) env('DOCUP_COMPONENT_VARIABLE_BYTES', 65536),
+
+        /*
+         * A count cap as well as a byte cap, because the byte cap alone
+         * permits ten thousand empty variables — each of which is a row the
+         * build path decrypts, and a secret variable makes the fragment
+         * non-cacheable (§8.5.19), so the cost is per build rather than once.
+         */
+        'max_per_component' => (int) env('DOCUP_COMPONENT_VARIABLE_COUNT', 100),
+    ],
+
+    /*
+     *--------------------------------------------------------------------
      * SPEC 8.5.8-8.5.12: the sandbox, its trust zone and its egress
      *--------------------------------------------------------------------
      */
