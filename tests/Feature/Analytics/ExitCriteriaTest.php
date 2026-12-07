@@ -161,7 +161,23 @@ final class ExitCriteriaTest extends TestCase
         $this->assertFalse($shipped['enabled'], 'a fresh install does not measure');
         $this->assertSame('required', $shipped['consent']['mode'], 'and does not assume consent');
         $this->assertTrue($shipped['honour_objection_headers']);
-        $this->assertSame(90, $shipped['retention_days'], '§8.17.4');
+
+        /*
+         * §8.17.4's 90 days. The figure moved to `config/retention.php` in
+         * Phase 35 — §8.22.8's one retention block — so this asserts it where
+         * it now lives rather than where it used to, and it is still the
+         * SHIPPED file being read rather than the runtime value, because the
+         * requirement is about what a fresh install does before anyone touches
+         * it.
+         */
+        /** @var array{classes: array<string, array{default: int}>} $retention */
+        $retention = require base_path('config/retention.php');
+        $this->assertSame(90, $retention['classes']['page_views']['default'], '§8.17.4');
+        $this->assertArrayNotHasKey(
+            'retention_days',
+            $shipped,
+            '🛑 §8.22.8: one retention table. A second copy here is how a published period and an applied one come apart.',
+        );
 
         /*
          * 🛑 And there is no setting whose NAME asserts consent-freedom.

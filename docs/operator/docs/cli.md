@@ -71,11 +71,12 @@ machine asking the question wants the status, not a document.
 | `docup:notifications:digest` | Send the SPEC 8.18.4 notification digests that are due | yes |
 | `docup:policy:lint` | Re-validate every reader access rule and alert on reachability changes (SPEC 8.12.22) | yes |
 | `docup:previews:purge` | Discard the artifacts of previews closed more than 7 days ago (§8.20.4) | yes |
-| `docup:purge` | Hard-purge rows past the SPEC 8.22.6 recovery window | yes |
+| `docup:purge` | Hard-purge rows past the SPEC 8.22.6 recovery window, and sweep the SPEC 20.3 classes this job owns | yes |
 | `docup:readers:maintain` | Sweep expired reader sessions and handoff codes, and advance the grant key rotation | no — writes |
 | `docup:readers:rotate` | Advance the Ed25519 grant signing key rotation by one state (SPEC 8.12.11) | yes |
 | `docup:reingest-chrome` | Re-apply §8.15.1’s chrome tags to artifacts stamped with an older injector (§8.15.4) | no — writes |
 | `docup:repositories:poll` | Advertise refs for repositories with no working webhook (SPEC 8.5.3) | yes |
+| `docup:retention:report` | Report the SPEC 20.3 retention table: what is in force, who enforces it, and what it may be set to | yes |
 | `docup:runner` | Run build containers from the spool (SPEC 8.5.13). Holds the runtime socket; holds no credentials. | no — writes |
 | `docup:schedules:run` | Fire the SPEC 8.5.3 build schedules that are due | yes |
 | `docup:search-index` | Index the default, stable and latest versions of every project for §8.16 search | no — writes |
@@ -107,7 +108,7 @@ discovered:
 | `upgrade` | — *not built yet* | Phase 36, with §15.4’s expand/contract rule and its pre-flight checks. |
 | `migrate --pretend` | `php artisan migrate` | The framework’s own, deliberately not wrapped. §15.4 reads its SQL to apply the expand/contract rule, and a wrapper would be a second place for the rule to be wrong. |
 | `keys:rotate` | — *not built yet* | Phase 36. 🛑 Not `docup:readers:rotate`, which advances §8.12.11’s grant keypair: §15.2 asks for the `APP_KEY` escrow path and whether data keys are re-wrapped online, which is a different key and a different question. |
-| `retention:report` | — *not built yet* | Phase 35, reading §8.22.8’s one retention table. |
+| `retention:report` | `php artisan docup:retention:report` | Phase 35 (§8.22.8). Renders the ONE retention table: the period in force per class, §20.3’s bounds, the variable that governs it, and which job sweeps it. 🛑 It names the classes nothing sweeps rather than omitting them, because a published period with no job behind it is the quietly-false compliance claim the clause exists to prevent. |
 | `dsar:export` | — *not built yet* | Phase 35, verified complete by §8.22.7’s column-coverage test against the data classification. |
 | `erase` | — *not built yet* | Phase 35, and its exit criterion is that `audit:verify` still passes afterwards. |
 | `reindex` | `php artisan docup:search-index` | Named for what it indexes. §8.16.9 scopes a rebuild to a version rather than the installation, so a bare `reindex` would promise more than the command does. |

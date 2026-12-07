@@ -145,8 +145,14 @@ return [
      * finding, because SPEC 8.17.2's exemption profile names "collected-data
      * retention ≤25 months" as one of its conditions and a product that
      * silently exceeded it would have documented a profile it cannot meet.
+     *
+     * 🛑 The figure itself lives in `config/retention.php` under
+     * `page_views`, which is §8.22.8's one retention block: one table, one
+     * configuration, one purge job, one report. It was here as well until
+     * Phase 35, and two places for one number is how a published retention
+     * period and the period actually applied come apart. The reasoning
+     * above is why the bound exists; `App\Retention\Retention` applies it.
      */
-    'retention_days' => (int) env('DOCUP_ANALYTICS_RETENTION_DAYS', 90),
 
     /*
      * SPEC 8.17.6's bot filtering.

@@ -338,15 +338,15 @@ final class RetentionTest extends TestCase
     {
         $retention = app(AnalyticsRetention::class);
 
-        config()->set('analytics.retention_days', 3650);
+        config()->set('retention.classes.page_views.days', 3650);
         $this->assertSame(AnalyticsRetention::MAX_DAYS, $retention->retentionDays());
         $this->assertTrue($retention->clamped());
 
-        config()->set('analytics.retention_days', 0);
+        config()->set('retention.classes.page_views.days', 0);
         $this->assertSame(AnalyticsRetention::MIN_DAYS, $retention->retentionDays());
         $this->assertTrue($retention->clamped());
 
-        config()->set('analytics.retention_days', 90);
+        config()->set('retention.classes.page_views.days', 90);
         $this->assertSame(90, $retention->retentionDays());
         $this->assertFalse($retention->clamped(), 'the default is inside the bounds and is not reported as clamped');
     }
@@ -356,7 +356,7 @@ final class RetentionTest extends TestCase
      * documented default, NOT to MIN_DAYS.
      *
      * This is the regression test for a cast. The first version read
-     * `(int) config('analytics.retention_days')`, and `(int) 'ninety'` is 0,
+     * `(int) config('retention.classes.page_views.days')`, and `(int) 'ninety'` is 0,
      * which the clamp then raised to MIN_DAYS - so an operator who typed a
      * word instead of a number would have had every analytics row older than
      * one day destroyed each night, silently, by a job whose own report said
@@ -370,8 +370,22 @@ final class RetentionTest extends TestCase
     {
         $retention = app(AnalyticsRetention::class);
 
-        foreach (['ninety', '', 'forever', [], null] as $nonsense) {
-            config()->set('analytics.retention_days', $nonsense);
+        /*
+         * 🛑 `null` is NOT in this list, and the reason is a change of
+         * meaning rather than a relaxed assertion.
+         *
+         * Until Phase 35 the key always existed — `config/analytics.php`
+         * held `(int) env('DOCUP_ANALYTICS_RETENTION_DAYS', 90)` — so a null
+         * could only arrive from a test, and treating it as rubbish cost
+         * nothing. §8.22.8's one block stores the operator's value UNCAST,
+         * because the cast is the defect this test exists for, which makes
+         * null the ordinary shape of "the operator set no variable". A
+         * default installation must not report a finding, so the absent case
+         * is asserted below as explicitly NOT clamped. Every value an
+         * operator can actually write and get wrong is still here.
+         */
+        foreach (['ninety', '', 'forever', [], ' ', '9.5.1'] as $nonsense) {
+            config()->set('retention.classes.page_views.days', $nonsense);
 
             $this->assertSame(
                 AnalyticsRetention::DEFAULT_DAYS,

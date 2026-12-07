@@ -111,7 +111,7 @@ final class CommandInventory
         'upgrade' => ['command' => null, 'expect' => 'docup:upgrade', 'note' => 'Phase 36, with §15.4’s expand/contract rule and its pre-flight checks.'],
         'migrate --pretend' => ['command' => 'migrate', 'expect' => null, 'note' => 'The framework’s own, deliberately not wrapped. §15.4 reads its SQL to apply the expand/contract rule, and a wrapper would be a second place for the rule to be wrong.'],
         'keys:rotate' => ['command' => null, 'expect' => 'docup:keys:rotate', 'note' => 'Phase 36. 🛑 Not `docup:readers:rotate`, which advances §8.12.11’s grant keypair: §15.2 asks for the `APP_KEY` escrow path and whether data keys are re-wrapped online, which is a different key and a different question.'],
-        'retention:report' => ['command' => null, 'expect' => 'docup:retention:report', 'note' => 'Phase 35, reading §8.22.8’s one retention table.'],
+        'retention:report' => ['command' => 'docup:retention:report', 'expect' => null, 'note' => 'Phase 35 (§8.22.8). Renders the ONE retention table: the period in force per class, §20.3’s bounds, the variable that governs it, and which job sweeps it. 🛑 It names the classes nothing sweeps rather than omitting them, because a published period with no job behind it is the quietly-false compliance claim the clause exists to prevent.'],
         'dsar:export' => ['command' => null, 'expect' => 'docup:dsar:export', 'note' => 'Phase 35, verified complete by §8.22.7’s column-coverage test against the data classification.'],
         'erase' => ['command' => null, 'expect' => 'docup:erase', 'note' => 'Phase 35, and its exit criterion is that `audit:verify` still passes afterwards.'],
         'reindex' => ['command' => 'docup:search-index', 'expect' => null, 'note' => 'Named for what it indexes. §8.16.9 scopes a rebuild to a version rather than the installation, so a bare `reindex` would promise more than the command does.'],
@@ -133,7 +133,7 @@ final class CommandInventory
      * have to amend §8.19.7 to do so, which is the conversation that should
      * happen rather than a number quietly going up.
      */
-    public const int ABSENT_CEILING = 7;
+    public const int ABSENT_CEILING = 6;
 
     /**
      * Every first-party command, with what it offers.

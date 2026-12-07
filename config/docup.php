@@ -399,10 +399,15 @@ return [
     'audit' => [
         'key' => env('DOCUP_AUDIT_KEY'),
 
-        // §20.3: 400 days default, 365 minimum, no maximum. 400 satisfies
-        // PCI DSS 4.0.1 §10.5.1 and cannot drop below a year if the operator
-        // claims it. The purge job and `retention:report` read this one value.
-        'retention_days' => (int) env('DOCUP_AUDIT_RETENTION_DAYS', 400),
+        // 🛑 The retention figure is NOT here. It lives in
+        // `config/retention.php` under `audit_events` — §8.22.8's one
+        // retention block — because §20.3 gives it a floor (365 days, PCI
+        // DSS 4.0.1 §10.5.1) that has to be applied somewhere, and a value
+        // with no reader, which is what this key was until Phase 35, is a
+        // published promise nothing keeps. `audit_events` is also the one
+        // class the application cannot purge: §8.22.1 gives the app user
+        // INSERT and SELECT only, so the block names the maintenance
+        // principal below as its owner and `retention:report` says so.
 
         // 🛑 §8.22.1's separate maintenance principal: partition management and
         // retention purging, with its credentials absent from the application

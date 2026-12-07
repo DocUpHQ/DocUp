@@ -1,0 +1,399 @@
+<?php
+
+// SPDX-FileCopyrightText: 2026 The DocUp contributors
+// SPDX-License-Identifier: Apache-2.0
+
+declare(strict_types=1);
+
+/*
+|--------------------------------------------------------------------------
+| Retention — SPEC 8.22.8 and SPEC 20.3
+|--------------------------------------------------------------------------
+| 🛑 ONE block. SPEC 8.22.8: "One retention table MUST exist, in this document
+| (SPEC 20.3) and as one configuration block with one purge job and a
+| `retention:report` command, with minimum and maximum bounds per class."
+|
+| It states the reason as well, which is the part worth keeping in front of
+| whoever edits this file: "Scattered, mutually inconsistent retention numbers
+| are how a compliance claim quietly becomes false."
+|
+| Before Phase 35 these numbers lived in seven places — `config/analytics.php`,
+| `config/docup.php`, `config/webhooks.php`, and constants on
+| `AnalyticsRetention`, `Deletions`, `DomainVerificationEvent` and
+| `PreviewVersions` — and four of the seven enforced no bounds at all. The
+| failure that invites is not a wrong number. It is a right number here and a
+| stale one there, with the privacy notice quoting whichever an operator read.
+|
+| Every row below is SPEC 20.3 verbatim: the same default, the same minimum, the
+| same maximum, the same reason. If this file and SPEC 20.3 ever disagree, the
+| specification is right and this is a bug — not the other way round, and not a
+| licence to edit the table. SPEC 1.1's amendment protocol is how the table
+| changes.
+|
+| `min` and `max` are the bounds an operator may move the figure between.
+| `null` for `max` means SPEC 20.3's "none". A configured value outside the
+| bounds is CLAMPED and the clamp is reported by `doctor` and by
+| `retention:report`, never silently honoured and never silently ignored — see
+| `App\Retention\Retention::clamped()`.
+|
+| `variable` names the one environment variable that governs the class, so
+| `retention:report` can tell an operator what to set rather than making them
+| search. A class with no variable is not configurable, and says why.
+|
+| `tables` is what the single purge job sweeps for the class. A class whose
+| table does not exist yet carries an empty list and a note saying so: SPEC 20.3
+| is the plan and this is the record, and an absent sweep that claims to run is
+| worse than one that admits it does not.
+|
+| 🛑 The figure is read from `env()` UNCAST, with SPEC 20.3's documented
+| default in a `default` key beside it rather than as `env()`'s second
+| argument. This looks like a redundancy and is not: `(int) env('VAR', 90)`
+| returns 0 when an operator writes `VAR=ninety`, and 0 raised by a one-day
+| floor is a one-day retention — every analytics row older than yesterday
+| destroyed nightly by a job whose own report said the retention was one day
+| and was therefore working correctly. `App\Retention\Retention::configured()`
+| narrows with `is_numeric` and falls to `default`, so an unreadable value
+| gives the DOCUMENTED period and a `doctor` finding, which is the only
+| outcome of the three that is both safe and honest. SPEC 9.4 puts the
+| analytics namespace at level 9 because this exact cast shipped once.
+*/
+
+return [
+
+    'classes' => [
+
+        /*
+         * 400 days satisfies PCI DSS 4.0.1 §10.5.1. 🛑 The minimum is a year
+         * because an operator claiming PCI compliance cannot go below one, and
+         * the clamp is what stops a well-meant `DOCUP_AUDIT_RETENTION_DAYS=30`
+         * from quietly invalidating that claim.
+         *
+         * 🛑 The sweep is NOT ours to run. §8.22.1 holds the application's
+         * database user to INSERT and SELECT on `audit_events` and nothing
+         * else, so purging runs as the separate scheduled maintenance
+         * principal named in `docup.audit.maintenance_user`. The tables are
+         * listed so the report is complete; the purge job reports them as
+         * delegated rather than sweeping them.
+         */
+        'audit_events' => [
+            'days' => env('DOCUP_AUDIT_RETENTION_DAYS'),
+            'default' => 400,
+            'min' => 365,
+            'max' => null,
+            'variable' => 'DOCUP_AUDIT_RETENTION_DAYS',
+            'tables' => ['audit_events'],
+            // §8.22.1 holds the application to INSERT and SELECT here; the purge job reports it rather than attempting it
+            'owner' => 'maintenance-principal',
+            'note' => '400 days satisfies PCI DSS 4.0.1 §10.5.1; cannot drop below one year if the operator claims it',
+        ],
+
+        /*
+         * "Anchors outlive nothing they anchor" — §20.3. An anchor whose events
+         * are gone is still the evidence that they were not edited while they
+         * existed, so it follows the events rather than carrying a figure of
+         * its own. No variable, deliberately: a separately configurable anchor
+         * retention is a way to end up with anchors shorter than the chain.
+         */
+        'audit_anchors' => [
+            'days' => null,
+            'min' => null,
+            'max' => null,
+            'variable' => null,
+            'tables' => ['audit_anchors'],
+            'follows' => 'audit_events',
+            // same privilege boundary as the events it anchors
+            'owner' => 'maintenance-principal',
+            'note' => 'anchors outlive nothing they anchor, so they follow the audit_events figure',
+        ],
+
+        'access_decision_denials' => [
+            'days' => env('DOCUP_ACCESS_DECISION_RETENTION_DAYS'),
+            'default' => 90,
+            'min' => 30,
+            'max' => 400,
+            'variable' => 'DOCUP_ACCESS_DECISION_RETENTION_DAYS',
+            'tables' => ['access_decisions'],
+            // swept by DROP PARTITION, which §20.3 names as the method
+            'owner' => 'docup:purge',
+            'note' => 'day-partitioned; purged by DROP PARTITION, every deny and challenge written in full (§8.22.2)',
+        ],
+
+        /*
+         * §20.3 lists allows as their own class with the same bounds, and they
+         * are a different shape of row: one per session, version and hour,
+         * counter-incremented (§8.22.2). Same partitions, so the same sweep —
+         * but a separate figure, because an operator who wants denials for a
+         * year and aggregates for a quarter is asking for something reasonable.
+         */
+        'access_decision_allows' => [
+            'days' => env('DOCUP_ACCESS_ALLOW_RETENTION_DAYS'),
+            'default' => 90,
+            'min' => 30,
+            'max' => 400,
+            'variable' => 'DOCUP_ACCESS_ALLOW_RETENTION_DAYS',
+            'tables' => ['access_decisions'],
+            // the same partitions as the denials, so the same DROP
+            'owner' => 'docup:purge',
+            'note' => 'one row per session, version and hour, counter-incremented',
+        ],
+
+        /*
+         * 🛑 §20.3: "The only place a raw IP exists." Seven days, one minimum,
+         * thirty maximum — the tightest window in the table, and the class with
+         * the shortest distance between a configuration mistake and a
+         * notifiable one.
+         *
+         * `security_events` does not exist as a table yet. What does exist and
+         * holds raw addresses is Laravel's own `sessions` table, whose
+         * `ip_address` and `user_agent` columns the §8.22.7 register already
+         * classifies `personal` under THIS retention class — so the sweep is
+         * real even though the eventual table is not, and the register and this
+         * file agree rather than each describing half of it.
+         */
+        'security_events' => [
+            'days' => env('DOCUP_SECURITY_EVENT_RETENTION_DAYS'),
+            'default' => 7,
+            'min' => 1,
+            'max' => 30,
+            'variable' => 'DOCUP_SECURITY_EVENT_RETENTION_DAYS',
+            'tables' => ['sessions'],
+            // the shortest window in the table, so the one job owns it directly
+            'owner' => 'docup:purge',
+            'note' => 'the only place a raw IP exists; today that is sessions.ip_address, which the §8.22.7 register files here',
+        ],
+
+        /*
+         * 25 months is the CNIL audience-measurement ceiling, expressed as 760
+         * days because retention is compared against a `DATE` column and a
+         * fixed number of days is a number an operator can check. 25 months is
+         * 760 or 762 days depending where the window falls; the shorter reading
+         * is the one that cannot overrun.
+         */
+        'page_views' => [
+            'days' => env('DOCUP_ANALYTICS_RETENTION_DAYS'),
+            'default' => 90,
+            'min' => 1,
+            'max' => 760,
+            'variable' => 'DOCUP_ANALYTICS_RETENTION_DAYS',
+            'tables' => ['page_views', 'page_feedback', 'broken_links'],
+            // §17's Phase 31 exit criterion asserts that job is scheduled and sweeps the day-91 rows
+            'owner' => 'docup:analytics-retention',
+            'note' => '25 months is the CNIL audience-measurement ceiling; page_feedback and broken_links are the same rollup class',
+        ],
+
+        /*
+         * 🛑 §20.3: "Destroyed, not archived." Twenty-four hours is both the
+         * default and the maximum, which is the only row in the table where
+         * those are the same number — and they are the same number because the
+         * salt is what makes a visitor hash re-identifiable. §8.22.9: "Analytics
+         * visitor hashes make reader erasure impossible **by design** — that is
+         * the point, and it is why the salt must be destroyed."
+         *
+         * Not configurable. A variable here would be a variable somebody raises
+         * to debug something.
+         */
+        'analytics_salt' => [
+            'days' => null,
+            'hours' => 24,
+            'default' => 24,
+            'min' => null,
+            'max' => 24,
+            'variable' => null,
+            'tables' => ['analytics_salts'],
+            // rotated FIRST in that job, before any delete, so a failed purge still destroys the salt
+            'owner' => 'docup:analytics-retention',
+            'note' => '🛑 destroyed, not archived: the salt is what makes a visitor hash re-identifiable (§8.22.9)',
+        ],
+
+        /*
+         * Redacted at write, k-anonymity on display (§20.3). Falls back to the
+         * `page_views` variable when its own is unset, so an operator who set
+         * `DOCUP_ANALYTICS_RETENTION_DAYS` before this class had a variable of
+         * its own keeps the behaviour they configured.
+         */
+        'search_queries' => [
+            'days' => env('DOCUP_SEARCH_QUERY_RETENTION_DAYS', env('DOCUP_ANALYTICS_RETENTION_DAYS')),
+            'default' => 90,
+            'min' => 1,
+            'max' => 760,
+            'variable' => 'DOCUP_SEARCH_QUERY_RETENTION_DAYS',
+            'tables' => ['search_queries'],
+            // one of that job's tables; `docup:search-retention` sweeps the INDEX, which is a different class
+            'owner' => 'docup:analytics-retention',
+            'note' => 'redacted at write, k-anonymity on display; defaults to the page_views figure',
+        ],
+
+        /*
+         * `build_logs` does not exist as a table: §8.5.21's log lives on
+         * `build_steps` and in the step output rows. Listed with the tables
+         * that actually hold it rather than with a name from the plan, so the
+         * sweep is the one that runs.
+         */
+        'build_logs' => [
+            'days' => env('DOCUP_BUILD_LOG_RETENTION_DAYS'),
+            'default' => 90,
+            'min' => 7,
+            'max' => 400,
+            'variable' => 'DOCUP_BUILD_LOG_RETENTION_DAYS',
+            'tables' => ['build_steps'],
+            // nothing swept it before Phase 35
+            'owner' => 'docup:purge',
+            'note' => 'redacted by the §8.5.21 Monolog processor before it is stored',
+        ],
+
+        'build_artifacts_retained' => [
+            'copies' => env('DOCUP_BUILD_ARTIFACT_COPIES'),
+            'default' => 3,
+            'min' => 1,
+            'max' => null,
+            'variable' => 'DOCUP_BUILD_ARTIFACT_COPIES',
+            'tables' => [],
+            // reaped inline when a version publishes, not on a schedule: the count is per version and only that version's publish knows it
+            'owner' => 'App\Artifacts\ArtifactReaper',
+            'note' => 'plus anything referenced by a manifest or a pin, which is never swept',
+        ],
+
+        'build_artifacts_failed' => [
+            'min' => null,
+            'max' => null,
+            'variable' => null,
+            'tables' => [],
+            // discarded at the terminal state, which is inline by definition
+            'owner' => 'App\Artifacts\ArtifactReaper',
+            'note' => 'deleted at the terminal state; there is no window to configure',
+        ],
+
+        'preview_artifacts' => [
+            'days' => env('DOCUP_PREVIEW_ARTIFACT_DAYS'),
+            'default' => 7,
+            'min' => 1,
+            'max' => 90,
+            'variable' => 'DOCUP_PREVIEW_ARTIFACT_DAYS',
+            'tables' => ['version_previews'],
+            // §8.20.1's deadline is set at pull-request close and that job honours it
+            'owner' => 'docup:previews:purge',
+            'note' => 'measured from pull-request close, not from the build (§8.20.1)',
+        ],
+
+        /*
+         * The grace before a swept object is hard-deleted. No table yet: the
+         * quarantine is object storage, not rows, and the sweep belongs to the
+         * artifact store.
+         */
+        'quarantined_objects' => [
+            'days' => env('DOCUP_QUARANTINE_GRACE_DAYS'),
+            'default' => 14,
+            'min' => 7,
+            'max' => 90,
+            'variable' => 'DOCUP_QUARANTINE_GRACE_DAYS',
+            'tables' => [],
+            // 🛑 NOT SWEPT. §15's two-phase collection with quarantine is Phase 36 and will extend `docup:purge` rather than add a second job
+            'owner' => null,
+            'note' => 'grace before hard delete; the quarantine is object storage rather than rows',
+        ],
+
+        /*
+         * 🛑 Provisional until §18.26 measures it: "Retaining the last 20
+         * manifest revisions per version is affordable at 500 projects
+         * publishing frequently." Recorded as provisional HERE as well as in
+         * §20.3, because this is the file an operator reads.
+         */
+        'manifest_revisions' => [
+            'revisions' => env('DOCUP_MANIFEST_REVISIONS'),
+            'default' => 20,
+            'min' => 2,
+            'max' => null,
+            'variable' => 'DOCUP_MANIFEST_REVISIONS',
+            'tables' => ['project_version_manifests'],
+            // 🛑 NOT SWEPT. The count is not the hard part: a revision referenced by a live preview or an unpromoted candidate must survive, and §18.26 has not measured whether 20 is affordable. Pruning on a guess would delete the manifest a rollback needs
+            'owner' => null,
+            'note' => 'plus any referenced by a live preview or an unpromoted candidate; provisional until §18.26 measures it',
+        ],
+
+        'domain_verification_events' => [
+            'days' => env('DOCUP_DOMAIN_EVENT_RETENTION_DAYS'),
+            'default' => 400,
+            'min' => 90,
+            'max' => null,
+            'variable' => 'DOCUP_DOMAIN_EVENT_RETENTION_DAYS',
+            'tables' => ['domain_verification_events'],
+            // swept beside the re-verification that produces them
+            'owner' => 'docup:domains:verify --purge',
+            'note' => 'ownership evidence, which is why the minimum is a quarter rather than a week',
+        ],
+
+        'domain_tombstones' => [
+            'days' => env('DOCUP_DOMAIN_TOMBSTONE_DAYS'),
+            'default' => 90,
+            'min' => 30,
+            'max' => 365,
+            'variable' => 'DOCUP_DOMAIN_TOMBSTONE_DAYS',
+            'tables' => ['domain_tombstones'],
+            // an expires_at was written from Phase 18 and nothing deleted the expired rows until Phase 35
+            'owner' => 'docup:purge',
+            'note' => 'the reclaim window for a hostname\'s prior owner (§8.10.9)',
+        ],
+
+        /*
+         * 🛑 THE ERASURE LATENCY FLOOR, and the one class an operator cannot
+         * switch off. §8.22.6: "a mandatory scheduled hard purge at 30 days,
+         * not operator-optional, documented as the erasure latency floor. Soft-
+         * deleted rows otherwise retain personal data indefinitely while the
+         * product claims erasure."
+         *
+         * The window's LENGTH moves between 1 and 90 days. Its existence does
+         * not — see `RetentionClass::isOperatorDisableable()`, which answers
+         * false for this case alone, and the architecture test that asserts it
+         * stays the only one.
+         */
+        'soft_deleted_rows' => [
+            'days' => env('DOCUP_RECOVERY_WINDOW_DAYS'),
+            'default' => 30,
+            'min' => 1,
+            'max' => 90,
+            'variable' => 'DOCUP_RECOVERY_WINDOW_DAYS',
+            'tables' => [],
+            // 🛑 the class this job was created for, and the one an operator cannot switch off
+            'owner' => 'docup:purge',
+            'note' => '🛑 not operator-disableable: this is the erasure latency floor (§8.22.6)',
+        ],
+
+        'application_logs' => [
+            'days' => env('DOCUP_LOG_RETENTION_DAYS'),
+            'default' => 90,
+            'min' => 7,
+            'max' => 400,
+            'variable' => 'DOCUP_LOG_RETENTION_DAYS',
+            'tables' => [],
+            // files on disk rather than rows; swept outside SQL, which is why the tables list is empty
+            'owner' => 'log-rotation',
+            'note' => 'files on disk, redacted by the §8.5.21 Monolog processor; swept by the log rotation, not by SQL',
+        ],
+
+        'notification_deliveries' => [
+            'days' => env('DOCUP_NOTIFICATION_RETENTION_DAYS'),
+            'default' => 90,
+            'min' => 7,
+            'max' => 400,
+            'variable' => 'DOCUP_NOTIFICATION_RETENTION_DAYS',
+            'tables' => ['notification_digest_items', 'notification_suppressions'],
+            // nothing swept it before Phase 35, while §8.18.4 calls recipient lists personal data
+            'owner' => 'docup:purge',
+            'note' => '🛑 recipient lists are personal data with their own retention (§8.18.4)',
+        ],
+
+        'webhook_deliveries' => [
+            'days' => env('DOCUP_WEBHOOK_DELIVERY_RETENTION_DAYS'),
+            'default' => 30,
+            'min' => 7,
+            'max' => 90,
+            'variable' => 'DOCUP_WEBHOOK_DELIVERY_RETENTION_DAYS',
+            'tables' => ['webhook_deliveries', 'incoming_webhook_deliveries'],
+            // already scheduled, already reading one number
+            'owner' => 'docup:webhooks:prune',
+            'note' => 'including replay payloads, which is why the maximum is 90 days and not 400',
+        ],
+
+    ],
+
+];

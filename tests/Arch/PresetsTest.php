@@ -368,6 +368,26 @@ arch()->preset()->laravel()
          */
         'App\Projects',
         'App\Organisations',
+        /*
+         * Phase 35. `RetentionClass` and `RetentionUnit` are enums, so the
+         * preset would file them under App\Enums.
+         *
+         * 🛑 §8.22.8 asks for **one** retention table, and the enum IS the
+         * table's key set: `RetentionClass::cases()` is what
+         * `RetentionRegistryTest` iterates to prove every §20.3 class has an
+         * entry, an owner and bounds. Moving it to a shared App\Enums would
+         * put the one list of retention classes in a namespace that holds
+         * everybody's enums, where the next class added gets appended by
+         * whoever is editing enums rather than by whoever is editing
+         * retention — and the whole clause exists because "scattered, mutually
+         * inconsistent retention numbers are how a compliance claim quietly
+         * becomes false".
+         *
+         * `RetentionUnit` cannot leave either: it only means anything beside
+         * `RetentionClass::unit()`, which is what stops `days()` being asked
+         * for a figure measured in copies.
+         */
+        'App\Retention',
     ]);
 
 arch()->preset()->strict()

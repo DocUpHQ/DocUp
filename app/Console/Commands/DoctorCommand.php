@@ -21,6 +21,8 @@ use App\Builds\Sandbox\SandboxPolicy;
 use App\Models\RoleAssignment;
 use App\Readers\Containment;
 use App\Readers\EpochFeed;
+use App\Retention\Retention;
+use App\Retention\RetentionClass;
 use App\Search\SearchDriver;
 use App\Search\SearchEngine;
 use App\Search\SearchRetention;
@@ -976,7 +978,7 @@ final class DoctorCommand extends Command
                     'configured %d days, in force %d. §20.3 bounds these classes to %d–%d days '
                     .'(25 months is the audience-measurement ceiling §8.17.2 documents), so the '
                     .'configured value is clamped — do not quote it in a privacy notice.',
-                    (int) config('analytics.retention_days'),
+                    app(Retention::class)->configured(RetentionClass::PageViews) ?? 0,
                     $retention->retentionDays(),
                     AnalyticsRetention::MIN_DAYS,
                     AnalyticsRetention::MAX_DAYS,

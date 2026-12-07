@@ -9,7 +9,8 @@ namespace App\Console\Commands;
 
 use App\Models\VersionPreview;
 use App\Previews\PreviewPurge;
-use App\Previews\PreviewVersions;
+use App\Retention\Retention;
+use App\Retention\RetentionClass;
 use App\Support\Uuid;
 use Illuminate\Console\Command;
 
@@ -47,7 +48,7 @@ final class PurgePreviewsCommand extends Command
         if ($this->option('json') === true) {
             $this->line((string) json_encode([
                 'purged' => count($rows),
-                'retention_days' => PreviewVersions::ARTIFACT_DAYS,
+                'retention_days' => app(Retention::class)->days(RetentionClass::PreviewArtifacts),
                 'previews' => $rows,
             ], JSON_THROW_ON_ERROR));
 
@@ -58,7 +59,7 @@ final class PurgePreviewsCommand extends Command
             '%d preview%s purged (§8.20.4: %d days after closure).',
             count($rows),
             count($rows) === 1 ? '' : 's',
-            PreviewVersions::ARTIFACT_DAYS,
+            app(Retention::class)->days(RetentionClass::PreviewArtifacts),
         ));
 
         foreach ($rows as $row) {

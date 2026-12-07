@@ -136,7 +136,7 @@ final class DashboardTest extends TestCase
      */
     public function test_the_window_cannot_reach_past_retention(): void
     {
-        config()->set('analytics.retention_days', 7);
+        config()->set('retention.classes.page_views.days', 7);
 
         $props = $this->props($this->page(['days' => 90]));
 
@@ -148,7 +148,7 @@ final class DashboardTest extends TestCase
     /** And a retention above §20.3's ceiling is reported clamped, not honoured. */
     public function test_a_retention_above_the_ceiling_is_clamped_on_the_page(): void
     {
-        config()->set('analytics.retention_days', 3650);
+        config()->set('retention.classes.page_views.days', 3650);
 
         $props = $this->props($this->page());
 

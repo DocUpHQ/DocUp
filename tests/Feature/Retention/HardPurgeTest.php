@@ -1,0 +1,519 @@
+<?php
+
+// SPDX-FileCopyrightText: 2026 The DocUp contributors
+// SPDX-License-Identifier: Apache-2.0
+
+declare(strict_types=1);
+
+namespace Tests\Feature\Retention;
+
+use App\Auth\OrganisationContext;
+use App\Models\Component;
+use App\Models\ComponentSource;
+use App\Models\DomainTombstone;
+use App\Models\NotificationSuppression;
+use App\Models\Organisation;
+use App\Models\Project;
+use App\Models\ProjectVersion;
+use App\Models\Repository;
+use App\Models\Team;
+use App\Retention\Purgeable;
+use App\Retention\Retention;
+use App\Retention\RetentionClass;
+use App\Support\Uuid;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
+use Symfony\Component\Console\Output\BufferedOutput;
+use Tests\TestCase;
+
+/**
+ * 🛑 §8.22.6's mandatory hard purge, for every model that soft-deletes.
+ *
+ * "`deleted_at` MUST be a recovery window, not a state: a mandatory scheduled
+ * hard purge at 30 days, not operator-optional, documented as the erasure
+ * latency floor."
+ *
+ * Phase 02 proved this for `projects` and `organisations`, which were the only
+ * soft-deletable models then. By Phase 34 there were seven and the purge still
+ * reached two — so a deleted team's membership rows, personal data under
+ * §8.22.7's own register, sat behind a `deleted_at` indefinitely while
+ * `docup:purge` reported success. These tests are what would have failed.
+ */
+final class HardPurgeTest extends TestCase
+{
+    use DatabaseTransactions;
+
+    private OrganisationContext $context;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->context = app(OrganisationContext::class);
+        $this->context->spanAllOrganisations();
+    }
+
+    protected function tearDown(): void
+    {
+        Carbon::setTestNow();
+
+        parent::tearDown();
+    }
+
+    /**
+     * 🛑 Every soft-deletable model is reached, one row at a time.
+     *
+     * Each model is deleted on its own and purged on its own, so a failure
+     * names the model rather than "something in the purge". The parent is left
+     * alive in each case: this is the purge reaching a child, not a cascade
+     * doing it on the way past.
+     */
+    public function test_each_soft_deletable_model_is_hard_purged_past_the_window(): void
+    {
+        $window = app(Retention::class)->days(RetentionClass::SoftDeletedRows);
+
+        foreach (array_keys(Purgeable::MODELS) as $class) {
+            $row = $this->makeOne($class);
+            $table = $row->getTable();
+            $key = (string) $row->getKey();
+
+            $row->delete();
+
+            $this->assertSame(
+                1,
+                $this->countTrashed($class, $key),
+                $table.' did not soft-delete, so this case proves nothing',
+            );
+
+            Carbon::setTestNow(now()->addDays($window + 1));
+
+            $this->assertSame(0, Artisan::call('docup:purge', [], new BufferedOutput));
+
+            $this->assertSame(
+                0,
+                $this->countTrashed($class, $key),
+                '🛑 '.$table.' soft-deletes and is never hard-purged, so §8.22.6\'s 30-day floor '
+                    .'does not apply to it: "deleted" means "hidden"',
+            );
+
+            Carbon::setTestNow();
+        }
+    }
+
+    /** And nothing inside the window is touched, for any of them. */
+    public function test_nothing_inside_the_window_is_purged(): void
+    {
+        $window = app(Retention::class)->days(RetentionClass::SoftDeletedRows);
+
+        foreach (array_keys(Purgeable::MODELS) as $class) {
+            $row = $this->makeOne($class);
+            $key = (string) $row->getKey();
+            $row->delete();
+
+            Carbon::setTestNow(now()->addDays($window - 1));
+
+            $this->assertSame(0, Artisan::call('docup:purge', [], new BufferedOutput));
+
+            $this->assertSame(
+                1,
+                $this->countTrashed($class, $key),
+                $row->getTable().' was purged a day early, which destroys the recovery window the '
+                    .'deletion flow promised',
+            );
+
+            Carbon::setTestNow();
+        }
+    }
+
+    /**
+     * 🛑 An audit event describes every purged row, written while the row
+     * still existed.
+     *
+     * §8.22.1 retains audit events past the data they describe, which is only
+     * possible if the event exists while the subject does. An event written
+     * afterwards would have nothing to name.
+     */
+    public function test_every_purged_row_leaves_an_audit_event(): void
+    {
+        $window = app(Retention::class)->days(RetentionClass::SoftDeletedRows);
+
+        $team = $this->makeOne(Team::class);
+        $teamId = (string) $team->getKey();
+        $team->delete();
+
+        Carbon::setTestNow(now()->addDays($window + 1));
+        $this->assertSame(0, Artisan::call('docup:purge', [], new BufferedOutput));
+
+        /** @var list<object{action: string, subject_type: string}> $events */
+        $events = DB::select(
+            'SELECT `action`, `subject_type` FROM `audit_events` WHERE `subject_id` = ? ORDER BY `sequence`',
+            [$teamId],
+        );
+
+        $actions = array_map(static fn (object $event): string => $event->action, $events);
+
+        $this->assertContains(Purgeable::actionFor(Team::class), $actions);
+        $this->assertSame('team', $events[count($events) - 1]->subject_type);
+
+        // 🛑 And the chain still verifies: the purge writes events, it does not
+        // rewrite them. This is the Phase 35 exit criterion in miniature.
+        $this->assertSame(0, Artisan::call('docup:audit:verify', [], new BufferedOutput));
+    }
+
+    /** `--dry-run` reports and destroys nothing. */
+    public function test_a_dry_run_destroys_nothing(): void
+    {
+        $window = app(Retention::class)->days(RetentionClass::SoftDeletedRows);
+
+        $team = $this->makeOne(Team::class);
+        $key = (string) $team->getKey();
+        $team->delete();
+
+        Carbon::setTestNow(now()->addDays($window + 1));
+
+        $output = new BufferedOutput;
+        $this->assertSame(0, Artisan::call('docup:purge', ['--dry-run' => true, '--json' => true], $output));
+
+        /** @var array{dry_run: bool, purged: array<string, int>} $report */
+        $report = json_decode($output->fetch(), true, 512, JSON_THROW_ON_ERROR);
+
+        $this->assertTrue($report['dry_run']);
+        $this->assertSame(1, $report['purged']['teams'], 'a dry run must still say what it would destroy');
+        $this->assertSame(1, $this->countTrashed(Team::class, $key));
+    }
+
+    /**
+     * 🛑 The report names who sweeps every §20.3 class, including the classes
+     * nothing sweeps.
+     *
+     * §8.22.8's "one purge job" is a claim about accountability. A job that
+     * swept its own tables and said nothing about the rest would leave an
+     * operator with no way to tell a delegated class from an unenforced one.
+     */
+    public function test_the_report_accounts_for_every_class(): void
+    {
+        $output = new BufferedOutput;
+        $this->assertSame(0, Artisan::call('docup:purge', ['--json' => true, '--dry-run' => true], $output));
+
+        /** @var array{owned: list<string>, delegated: array<string, string>, unswept: list<string>} $report */
+        $report = json_decode($output->fetch(), true, 512, JSON_THROW_ON_ERROR);
+
+        $accounted = array_merge(
+            $report['owned'],
+            array_keys($report['delegated']),
+            $report['unswept'],
+        );
+
+        sort($accounted);
+
+        $classes = array_map(static fn (RetentionClass $class): string => $class->value, RetentionClass::cases());
+        sort($classes);
+
+        $this->assertSame(
+            $classes,
+            $accounted,
+            'a §20.3 class appears in none of owned, delegated or unswept, so nothing says what happens to it',
+        );
+
+        $this->assertSame('maintenance-principal', $report['delegated']['audit_events']);
+        $this->assertSame(['quarantined_objects', 'manifest_revisions'], $report['unswept']);
+    }
+
+    /**
+     * 🛑 A permanent unsubscribe is never swept.
+     *
+     * The sweep deletes LAPSED TEMPORARY suppressions only. Sweeping
+     * suppressions by age would resume mail to somebody who asked it to stop,
+     * which turns a retention policy into a consent violation — the same
+     * defect §8.18.4 records, re-made by a different route. A permanent
+     * suppression has no `expires_at` and is therefore not a row with a
+     * retention period at all.
+     */
+    public function test_the_sweep_leaves_a_permanent_suppression_alone(): void
+    {
+        $organisation = $this->organisation();
+
+        $permanent = $this->suppression($organisation, null, 400);
+        $lapsed = $this->suppression($organisation, now()->subDays(2), 400);
+        $current = $this->suppression($organisation, now()->addDays(30), 400);
+
+        $this->assertSame(0, Artisan::call('docup:purge', [], new BufferedOutput));
+
+        $this->assertSame(
+            1,
+            NotificationSuppression::query()->whereKey($permanent)->count(),
+            '🛑 a permanent unsubscribe was swept, which resumes mail to somebody who asked it to stop',
+        );
+        $this->assertSame(
+            1,
+            NotificationSuppression::query()->whereKey($current)->count(),
+            'a suppression still in force is not a lapsed one',
+        );
+        $this->assertSame(
+            0,
+            NotificationSuppression::query()->whereKey($lapsed)->count(),
+            'a temporary suppression that expired two days ago is a row with no purpose left',
+        );
+    }
+
+    /** A tombstone past its configured window is swept; a fresh one is not. */
+    public function test_a_lapsed_domain_tombstone_is_swept(): void
+    {
+        $organisation = $this->organisation();
+        $days = app(Retention::class)->days(RetentionClass::DomainTombstones);
+
+        $lapsed = 'lapsed-'.bin2hex(random_bytes(4)).'.example.test';
+        $fresh = 'fresh-'.bin2hex(random_bytes(4)).'.example.test';
+
+        foreach ([[$lapsed, $days + 2], [$fresh, 1]] as [$host, $age]) {
+            $tombstone = new DomainTombstone;
+            $tombstone->forceFill([
+                'id' => Uuid::v7(),
+                'organisation_id' => $organisation->id,
+                'host' => $host,
+                'released_at' => now()->subDays($age),
+                'expires_at' => now()->subDays($age)->addDays($days),
+            ])->save();
+        }
+
+        $this->assertSame(0, Artisan::call('docup:purge', [], new BufferedOutput));
+
+        $this->assertSame(
+            0,
+            DomainTombstone::query()->where('host', $lapsed)->count(),
+            '§20.3 publishes a 90-day period for domain tombstones and nothing applied it before Phase 35',
+        );
+        $this->assertSame(
+            1,
+            DomainTombstone::query()->where('host', $fresh)->count(),
+            'a tombstone still inside its window still reserves the hostname (§8.10.13)',
+        );
+    }
+
+    /**
+     * 🛑 A `build_steps` row past the build-log period is swept.
+     *
+     * §20.3 gives build logs 90 days with a 7-day floor. Nothing applied it
+     * before Phase 35, so an installation three years old carried every build
+     * step it had ever run — including the step output §8.5.9 redacts, which is
+     * only redacted on a best-effort basis and was therefore the longest-lived
+     * copy of anything a build printed.
+     */
+    public function test_a_lapsed_build_step_is_swept(): void
+    {
+        $days = app(Retention::class)->days(RetentionClass::BuildLogs);
+
+        $organisation = $this->organisation();
+        $build = $this->build($organisation);
+
+        $old = Uuid::v7();
+        $recent = Uuid::v7();
+        $sequence = 0;
+
+        // Distinct stages: `build_steps` is unique on (build, stage, attempt).
+        foreach ([[$old, $days + 5, 'fetch'], [$recent, 1, 'build']] as [$id, $age, $stage]) {
+            DB::table('build_steps')->insert([
+                'id' => $id,
+                'organisation_id' => $organisation->id,
+                'build_id' => $build,
+                'stage' => $stage,
+                'sequence' => ++$sequence,
+                'state' => 'succeeded',
+                'created_at' => now()->subDays($age),
+                'updated_at' => now()->subDays($age),
+            ]);
+        }
+
+        $this->assertSame(0, Artisan::call('docup:purge', [], new BufferedOutput));
+
+        $this->assertSame(0, DB::table('build_steps')->where('id', $old)->count());
+        $this->assertSame(1, DB::table('build_steps')->where('id', $recent)->count());
+
+        // 🛑 And the build survives its log. §20.3 expires the log, not the
+        // record that the build happened — a build row that vanished with its
+        // steps would take the version's history with it.
+        $this->assertSame(1, DB::table('builds')->where('id', $build)->count());
+    }
+
+    /**
+     * One `builds` row for a step to hang from, with the component the
+     * foreign key requires.
+     *
+     * The build itself is NOT swept: §20.3 retains a build's record and
+     * expires its log, so a step going while its build stays is the behaviour
+     * rather than an accident of the fixture.
+     *
+     * @return string the build's key
+     */
+    private function build(Organisation $organisation): string
+    {
+        $component = $this->makeComponent($organisation);
+        $build = Uuid::v7();
+
+        DB::table('builds')->insert([
+            'id' => $build,
+            'organisation_id' => $organisation->id,
+            'component_id' => $component->id,
+            'content_key' => bin2hex(random_bytes(16)),
+            'state' => 'published',
+            'created_at' => now()->subDays(400),
+            'updated_at' => now()->subDays(400),
+        ]);
+
+        return $build;
+    }
+
+    /**
+     * One suppression row, aged, with the given expiry.
+     *
+     * @return string the row's key
+     */
+    private function suppression(Organisation $organisation, ?Carbon $expires, int $ageDays): string
+    {
+        $id = Uuid::v7();
+
+        $suppression = new NotificationSuppression;
+        $suppression->forceFill([
+            'id' => $id,
+            'organisation_id' => $organisation->id,
+            'address' => bin2hex(random_bytes(5)).'@example.test',
+            'reason' => 'unsubscribed',
+            'expires_at' => $expires,
+            'created_at' => now()->subDays($ageDays),
+            'updated_at' => now()->subDays($ageDays),
+        ])->save();
+
+        return $id;
+    }
+
+    /** The organisation every fixture hangs from. */
+    private function organisation(): Organisation
+    {
+        $organisation = new Organisation;
+        $organisation->forceFill([
+            'id' => Uuid::v7(),
+            'name' => 'Purge',
+            'slug' => 'purge-'.bin2hex(random_bytes(5)),
+        ])->save();
+
+        $this->context->for($organisation->id);
+
+        return $organisation;
+    }
+
+    /**
+     * One saved row of the given purgeable model, with whatever parents it
+     * needs — written with `forceFill` against the schema rather than through
+     * a service, so a fixture cannot be the thing that fails.
+     *
+     * @param  class-string  $class
+     */
+    private function makeOne(string $class): Model
+    {
+        $organisation = $this->organisation();
+
+        if ($class === Organisation::class) {
+            $this->context->spanAllOrganisations();
+
+            return $organisation;
+        }
+
+        $project = new Project;
+        $project->forceFill([
+            'id' => Uuid::v7(),
+            'organisation_id' => $organisation->id,
+            'slug' => 'p-'.bin2hex(random_bytes(4)),
+            'name' => 'Purgeable',
+        ])->save();
+
+        $row = match ($class) {
+            Project::class => $project,
+            Team::class => $this->save(new Team, [
+                'organisation_id' => $organisation->id,
+                'name' => 'Team '.bin2hex(random_bytes(3)),
+                'slug' => 't-'.bin2hex(random_bytes(4)),
+            ]),
+            Repository::class => $this->repository($organisation),
+            ProjectVersion::class => $this->save(new ProjectVersion, [
+                'organisation_id' => $organisation->id,
+                'project_id' => $project->id,
+                'slug' => 'v-'.bin2hex(random_bytes(4)),
+                'kind' => 'release',
+                'ref_kind' => 'branch',
+                'ref_name' => 'main',
+            ]),
+            Component::class => $this->makeComponent($organisation),
+            ComponentSource::class => $this->save(new ComponentSource, [
+                'organisation_id' => $organisation->id,
+                'component_id' => $this->makeComponent($organisation)->id,
+                'repository_id' => $this->repository($organisation)->id,
+                'source_path' => 'docs',
+            ]),
+            default => throw new \LogicException('no fixture for '.$class),
+        };
+
+        $this->context->spanAllOrganisations();
+
+        return $row;
+    }
+
+    private function repository(Organisation $organisation): Repository
+    {
+        $url = 'https://github.test/docup/'.bin2hex(random_bytes(4));
+
+        /** @var Repository $repository */
+        $repository = $this->save(new Repository, [
+            'organisation_id' => $organisation->id,
+            'provider' => 'github',
+            'provider_host' => 'github.test',
+            'clone_url' => $url.'.git',
+            'normalised_url' => $url,
+            'default_branch' => 'main',
+        ]);
+
+        return $repository;
+    }
+
+    private function makeComponent(Organisation $organisation): Component
+    {
+        /** @var Component $component */
+        $component = $this->save(new Component, [
+            'organisation_id' => $organisation->id,
+            'key' => 'c-'.bin2hex(random_bytes(4)),
+            'name' => 'Component',
+        ]);
+
+        return $component;
+    }
+
+    /**
+     * Save a model with an explicit UUIDv7 key.
+     *
+     * @param  array<string, mixed>  $attributes
+     */
+    private function save(Model $model, array $attributes): Model
+    {
+        $model->forceFill(['id' => Uuid::v7()] + $attributes)->save();
+
+        return $model;
+    }
+
+    /**
+     * Rows still present in the model's table, trashed or not.
+     *
+     * 🛑 Counted against the TABLE rather than through the model, and
+     * deliberately: a model query applies the soft-delete scope and the
+     * tenancy scope, so a row the purge merely hid would read as absent
+     * through Eloquent and present in the database. §8.22.6 is about the row
+     * being gone.
+     *
+     * @param  class-string<Model>  $class
+     */
+    private function countTrashed(string $class, string $key): int
+    {
+        return DB::table((new $class)->getTable())->where('id', $key)->count();
+    }
+}

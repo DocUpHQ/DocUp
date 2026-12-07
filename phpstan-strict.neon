@@ -208,6 +208,22 @@ parameters:
         # documentation on a host designed to be unguessable rather than
         # unreadable.
         - app/Previews
+        # Phase 35. §9.4 names "configuration" as a level-9 namespace and this
+        # is §8.22.8's one configuration block, read by every retention
+        # decision in the product. Its whole job is to turn an operator's
+        # untyped environment value into a number of days that something
+        # DELETES by, and the defect it exists to prevent is a cast: `(int)
+        # 'ninety'` is 0, 0 clamped to a one-day floor is a one-day retention,
+        # and the nightly job then destroys everything older than yesterday
+        # while reporting that it worked. Level 8 has nothing to say about
+        # that coercion; it shipped once in app/Analytics for exactly this
+        # reason and that namespace was enrolled in Phase 31 because of it.
+        #
+        # §8.22.6's mandatory purge is in the same namespace and has the same
+        # character: a loosely typed figure here is the difference between a
+        # soft-deleted row being destroyed at thirty days and being destroyed
+        # at one.
+        - app/Retention
 
     excludePaths:
         analyseAndScan:
