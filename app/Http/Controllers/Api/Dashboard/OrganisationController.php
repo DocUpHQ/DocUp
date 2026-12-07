@@ -7,8 +7,8 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\Dashboard;
 
+use App\Api\Presenter;
 use App\Auth\Capability;
-use App\Models\Organisation;
 use App\Organisations\Organisations;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -70,18 +70,20 @@ final class OrganisationController
             actorId: $request->user()->id,
         );
 
-        return new JsonResponse(['data' => $this->present($organisation)], 201);
-    }
-
-    /** @return array<string, mixed> */
-    private function present(Organisation $organisation): array
-    {
-        return [
-            'id' => $organisation->uuid,
-            'name' => $organisation->name,
-            'slug' => $organisation->slug,
-            'default_timezone' => $organisation->default_timezone,
-            'created_at' => $organisation->created_at?->toJSON(),
-        ];
+        /*
+         * 🛑 {@see Presenter::organisation()} and not a local shape, which is
+         * what this controller carried until §8.19.1's contract walk compared
+         * the two: a private `present()` here answered four fields while every
+         * other organisation response answered seven, so a client that read
+         * `mfa_required` from the **creation** response saw nothing and a
+         * client that re-fetched the same organisation saw the truth.
+         *
+         * §8.13.4 says the two MFA fields are misleading apart, and the
+         * endpoint where an operator first meets a new organisation is exactly
+         * where that mattered. One presenter per resource, one call site —
+         * `ArchitectureTest::test_no_api_controller_builds_a_resource_body_by_hand`
+         * is the tripwire, because this was invisible to every other test.
+         */
+        return new JsonResponse(['data' => Presenter::organisation($organisation)], 201);
     }
 }

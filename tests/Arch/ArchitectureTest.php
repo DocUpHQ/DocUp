@@ -9,6 +9,7 @@ namespace Tests\Arch;
 
 use App\Access\AccessLeaf;
 use App\Analytics\AnalyticsContract;
+use App\Api\Presenter;
 use App\Artifacts\RejectionCode;
 use App\Auth\Providers\DriverRegistry;
 use App\Auth\Providers\EdgeAssertion;
@@ -3403,6 +3404,115 @@ final class ArchitectureTest extends TestCase
             $paths,
             preg_match_all('/self::scopeReaches\(/', $code),
             '🛑 §8.13.6: a credential-bearing path that does not clamp scope',
+        );
+    }
+
+    /**
+     * 🛑 §4.3's single-call-site rule, applied to the presentation boundary.
+     *
+     * A controller that builds a resource body by hand is a second presenter
+     * for a resource that already has one, and it drifts silently: every test
+     * of that endpoint asserts the fields it does answer, so nothing fails
+     * when it stops answering one. Phase 33's contract walk found two of
+     * them — the organisation creation endpoint answered four of seven fields,
+     * and the dashboard's project and version reads answered `uuid` where
+     * every other response answers `id` — and both had been wrong for phases.
+     *
+     * Mechanical, and deliberately crude: a controller that emits a `data`
+     * envelope must mention {@see Presenter}. It cannot tell a hand
+     * rolled body from a presented one inside a method, but it does not need
+     * to — the class that writes a resource body and has never heard of the
+     * presenter is the whole failure, and that is a grep.
+     */
+    public function test_no_api_controller_builds_a_resource_body_by_hand(): void
+    {
+        $offenders = [];
+        $checked = 0;
+
+        foreach ($this->sourceFiles() as $file) {
+            if (! str_contains($file, DIRECTORY_SEPARATOR.'Controllers'.DIRECTORY_SEPARATOR)) {
+                continue;
+            }
+
+            $code = $this->code($file);
+
+            if (! str_contains($code, "'data' =>")) {
+                continue;
+            }
+
+            $checked++;
+
+            if (! str_contains($code, 'Presenter::')) {
+                $offenders[] = str_replace(base_path().DIRECTORY_SEPARATOR, '', $file);
+            }
+        }
+
+        $this->assertGreaterThan(10, $checked, 'No controller emitting a data envelope was found.');
+
+        $this->assertSame(
+            [],
+            $offenders,
+            'SPEC 4.3/8.19.1: these controllers answer a `data` envelope without going through '
+                .'App\Api\Presenter, so the resource has two shapes and only one of them is in '
+                .'the OpenAPI contract: '.implode(', ', $offenders),
+        );
+    }
+
+    /**
+     * 🛑 The presentation of a resource happens in one file.
+     *
+     * The companion to the rule above, from the other end: inside the API
+     * surface, `Presenter` is the only place permitted to name a resource's
+     * identifier field. The rule catches what the first one cannot — a hand
+     * rolled body in a class that *does* use the presenter somewhere else,
+     * which is exactly how the dashboard's project and version reads looked.
+     *
+     * 🛑 Scoped to the API surface on purpose, and the boundary is the point:
+     * Inertia page props are an interface between this repository's PHP and
+     * this repository's Vue, released together and versioned together, so
+     * renaming a prop costs one commit. An API field is a published promise to
+     * clients nobody here controls (§8.19.1's stability), and `uuid` where
+     * every sibling says `id` is the kind of inconsistency a client works
+     * around permanently.
+     */
+    public function test_only_the_presenter_names_a_resource_identifier_in_a_body(): void
+    {
+        $offenders = [];
+
+        $surface = DIRECTORY_SEPARATOR.'Api'.DIRECTORY_SEPARATOR;
+        $checked = 0;
+
+        foreach ($this->sourceFiles() as $file) {
+            if (! str_contains($file, $surface)) {
+                continue;
+            }
+
+            if (str_ends_with($file, 'Api'.DIRECTORY_SEPARATOR.'Presenter.php')) {
+                continue;
+            }
+
+            $checked++;
+
+            $code = $this->code($file);
+
+            /*
+             * `'uuid' => $x->uuid` specifically: the pattern that made the
+             * dashboard's two reads name the identifier differently from every
+             * other response. A model attribute called `uuid` is fine; naming
+             * a response field after it is what ADR 0006 settled against.
+             */
+            if (preg_match("/'uuid'\s*=>\s*\\$\w+->uuid/", $code) === 1) {
+                $offenders[] = str_replace(base_path().DIRECTORY_SEPARATOR, '', $file);
+            }
+        }
+
+        $this->assertGreaterThan(20, $checked, 'No API surface file was found, so this proved nothing.');
+
+        $this->assertSame(
+            [],
+            $offenders,
+            'SPEC ADR 0006: an API response field named `uuid` rather than `id`. One resource, one '
+                .'identifier name, published by App\Api\Presenter: '.implode(', ', $offenders),
         );
     }
 }

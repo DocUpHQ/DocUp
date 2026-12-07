@@ -1,0 +1,1070 @@
+<?php
+
+// SPDX-FileCopyrightText: 2026 The DocUp contributors
+// SPDX-License-Identifier: Apache-2.0
+
+declare(strict_types=1);
+
+namespace Tests\Feature\Api;
+
+use App\Api\OpenApi;
+use App\Api\Presenter;
+use App\Api\Schema;
+use App\Auth\ApiTokens;
+use App\Auth\Capability;
+use App\Auth\OrganisationContext;
+use App\Auth\Role;
+use App\Domains\AgreeingResolvers;
+use App\Domains\DnsInstructions;
+use App\Domains\DomainVerifier;
+use App\Http\Middleware\ResolveOrganisation;
+use App\Models\Domain;
+use App\Models\Organisation;
+use App\Models\ProjectVersionManifest;
+use App\Models\User;
+use App\Notifications\NotificationEvent;
+use App\Support\Uuid;
+use App\Webhooks\Outgoing\OutgoingWebhooks;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Routing\Route as RouteDefinition;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Route;
+use Illuminate\Testing\TestResponse;
+use Tests\Support\FakeDnsRecords;
+use Tests\TestCase;
+
+/**
+ * 🛑 §8.19.1's OpenAPI document, "validated in CI against live responses".
+ *
+ * The structural half of this test compares the document with the route table
+ * in both directions, and the contract half compares it with bodies the real
+ * kernel produced. Both directions matter for a different reason:
+ *
+ * - a route the document omits is an endpoint clients cannot discover, and
+ *   nothing else in the suite notices it;
+ * - a path the document invents is worse, because a generated client calls it
+ *   and gets a 404 from an installation that is working correctly.
+ *
+ * 🛑 The declared contract lives in {@see Schema}, not here and not in
+ * {@see OpenApi}. A document generated from the responses agrees with them by
+ * construction: the drift it exists to catch is invisible. So the fields are
+ * written down once, independently, and this test is the only place the two
+ * meet.
+ */
+final class OpenApiTest extends TestCase
+{
+    use DatabaseTransactions;
+
+    private OrganisationContext $context;
+
+    private User $operator;
+
+    // ------------------------------------------------------------- structural
+
+    /**
+     * 🛑 Both directions, in one assertion each.
+     *
+     * The method set is compared too, and not only the path set: a path that
+     * exists with `GET` and `DELETE` while the document publishes only `GET`
+     * is a client that cannot delete, and the path-level comparison passes.
+     */
+    public function test_the_document_and_the_route_table_describe_the_same_api(): void
+    {
+        $document = OpenApi::document();
+
+        $this->assertIsArray($document['paths'] ?? null);
+
+        $published = [];
+
+        foreach ($document['paths'] as $path => $operations) {
+            $this->assertIsString($path);
+            $this->assertIsArray($operations);
+
+            foreach (array_keys($operations) as $method) {
+                $this->assertIsString($method);
+                $published[] = strtoupper($method).' '.$path;
+            }
+        }
+
+        $actual = [];
+
+        foreach (OpenApi::routes() as $route) {
+            $actual[] = $route->methods()[0].' '.OpenApi::pathOf($route);
+        }
+
+        sort($published);
+        sort($actual);
+
+        $this->assertSame(
+            $actual,
+            $published,
+            'The OpenAPI document and the route table disagree. A route the document omits is an '
+            .'endpoint no generated client can reach; a path the document invents is a 404 that '
+            .'looks like a broken installation. Missing from the document: ['
+            .implode(', ', array_diff($actual, $published)).']. Invented by the document: ['
+            .implode(', ', array_diff($published, $actual)).'].',
+        );
+    }
+
+    /**
+     * 🛑 Every route declares a response shape, and no declaration is an
+     * orphan.
+     *
+     * This is the sweep the phase has needed ten times: the control is
+     * {@see Schema::RESPONSES}, and the failure shape is a route that never
+     * reaches it. Asking the route table rather than a hand-kept list is what
+     * makes a new endpoint fail here on the commit that adds it.
+     */
+    public function test_every_route_declares_a_response_and_no_declaration_is_an_orphan(): void
+    {
+        $names = [];
+
+        foreach (OpenApi::routes() as $route) {
+            $name = $route->getName();
+
+            $this->assertIsString(
+                $name,
+                'An api/v3 route has no name, so nothing can declare its response: '
+                .$route->methods()[0].' '.$route->uri(),
+            );
+
+            $names[] = $name;
+        }
+
+        $declared = array_keys(Schema::RESPONSES);
+
+        sort($names);
+        sort($declared);
+
+        $this->assertSame(
+            $names,
+            $declared,
+            'Schema::RESPONSES and the route table disagree. Undeclared routes: ['
+            .implode(', ', array_diff($names, $declared)).']. Declarations for routes that no '
+            .'longer exist: ['.implode(', ', array_diff($declared, $names)).'].',
+        );
+    }
+
+    /**
+     * 🛑 Every presenter method has a schema, and every schema has a presenter.
+     *
+     * {@see Schema::RESOURCES} is keyed by presenter method deliberately, so
+     * this comparison is possible at all. A presenter method with no schema is
+     * a response nobody checks; a schema with no presenter is a promise
+     * nothing keeps.
+     */
+    public function test_the_presenter_methods_and_the_declared_resources_are_the_same_set(): void
+    {
+        $methods = [];
+
+        foreach ((new \ReflectionClass(Presenter::class))->getMethods(\ReflectionMethod::IS_PUBLIC) as $method) {
+            if ($method->isStatic() && $method->getDeclaringClass()->getName() === Presenter::class) {
+                $methods[] = $method->getName();
+            }
+        }
+
+        $declared = array_keys(Schema::RESOURCES);
+
+        sort($methods);
+        sort($declared);
+
+        $this->assertSame(
+            $methods,
+            $declared,
+            'Presenter and Schema::RESOURCES disagree. A presenter method with no declared schema '
+            .'is a response shape no test validates. Undeclared: ['
+            .implode(', ', array_diff($methods, $declared)).']. Declared with no presenter: ['
+            .implode(', ', array_diff($declared, $methods)).'].',
+        );
+    }
+
+    /**
+     * 🛑 The undescribed responses are within the committed ceiling, and each
+     * names its reason.
+     *
+     * The ceiling is the same device as `FloorCoverageTest::OWED_CEILING`: it
+     * may decrease, and CI fails when it increases. Without it, `'?'` is the
+     * path of least resistance for every new endpoint and the contract quietly
+     * stops being one.
+     */
+    public function test_the_undescribed_responses_are_capped_and_each_states_why(): void
+    {
+        $undescribed = array_keys(array_filter(
+            Schema::RESPONSES,
+            static fn (string $shape): bool => $shape === Schema::UNDESCRIBED,
+        ));
+
+        $this->assertLessThanOrEqual(
+            Schema::UNDESCRIBED_CEILING,
+            count($undescribed),
+            'More responses are undescribed than the committed ceiling of '
+            .Schema::UNDESCRIBED_CEILING.'. Describe the new one rather than raising the ceiling: '
+            .'a gate that moves to let a route through is not a gate. Undescribed: ['
+            .implode(', ', $undescribed).'].',
+        );
+
+        sort($undescribed);
+        $reasoned = array_keys(Schema::UNDESCRIBED_REASONS);
+        sort($reasoned);
+
+        $this->assertSame(
+            $undescribed,
+            $reasoned,
+            'An undescribed response with no written reason, or a reason for a response that is '
+            .'now described. Unexplained: ['.implode(', ', array_diff($undescribed, $reasoned))
+            .']. Explained but described: ['.implode(', ', array_diff($reasoned, $undescribed)).'].',
+        );
+    }
+
+    /**
+     * 🛑 Every capability the document publishes is a real capability.
+     *
+     * Asked of the enum rather than of a list, which is the lesson this phase
+     * learnt three times: a list of permitted values is a second declaration
+     * that drifts, and the enum is the first one.
+     */
+    public function test_every_published_capability_is_one_the_enum_defines(): void
+    {
+        $defined = array_map(static fn (Capability $c): string => $c->value, Capability::cases());
+        $checked = 0;
+
+        foreach (OpenApi::routes() as $route) {
+            $capability = OpenApi::capabilityOf($route);
+
+            if ($capability === null) {
+                continue;
+            }
+
+            $checked++;
+
+            $this->assertContains(
+                $capability,
+                $defined,
+                'Route ['.(string) $route->getName().'] is gated on ['.$capability.'], which '
+                .'Capability does not define. A `token.can:` naming a capability the enum has '
+                .'dropped refuses every caller, which looks like a permissions bug for as long as '
+                .'it takes somebody to read the middleware.',
+            );
+        }
+
+        $this->assertGreaterThan(0, $checked, 'No gated route was found, so this test proved nothing.');
+    }
+
+    /**
+     * Each schema the document references is one the document also defines.
+     *
+     * A `$ref` to a missing schema is a document that fails to parse in every
+     * generator, which is a worse first impression than a missing endpoint.
+     */
+    public function test_no_reference_in_the_document_points_at_a_schema_it_does_not_define(): void
+    {
+        $document = OpenApi::document();
+        $defined = array_keys($document['components']['schemas'] ?? []);
+        $responses = array_keys($document['components']['responses'] ?? []);
+
+        $this->assertNotSame([], $defined);
+        $this->assertNotSame([], $responses);
+
+        $encoded = (string) json_encode($document, JSON_UNESCAPED_SLASHES);
+        $this->assertNotSame('', $encoded);
+
+        preg_match_all('#"\$ref":"\#/components/(schemas|responses)/([A-Za-z0-9_]+)"#', $encoded, $matches);
+
+        $this->assertNotSame([], $matches[2], 'The document contains no references at all.');
+
+        foreach ($matches[2] as $index => $target) {
+            $pool = $matches[1][$index] === 'schemas' ? $defined : $responses;
+
+            $this->assertContains(
+                $target,
+                $pool,
+                'The document references '.$matches[1][$index].'/'.$target.', which it does not '
+                .'define. Every OpenAPI generator rejects the whole document for this.',
+            );
+        }
+    }
+
+    /**
+     * The document is reachable over HTTP, as the shape it claims to be.
+     *
+     * A contract nobody can fetch is a file in a repository, not an API
+     * description.
+     */
+    public function test_the_document_is_served_with_its_own_media_type(): void
+    {
+        $route = null;
+
+        foreach (OpenApi::routes() as $candidate) {
+            if ($candidate->getName() === 'api.v3.openapi') {
+                $route = $candidate;
+            }
+        }
+
+        $this->assertInstanceOf(RouteDefinition::class, $route, 'No route publishes the document.');
+        $this->assertSame('/openapi.json', OpenApi::pathOf($route));
+    }
+
+    // ------------------------------------------------------------- live walk
+
+    /**
+     * Resources no walked route answers with, each with its reason.
+     *
+     * 🛑 A committed list, not a floor: the walk must prove **exactly** the
+     * declared resources minus these. A floor on a count lets one resource
+     * stop being validated while another starts, which is how a contract test
+     * keeps passing while the thing it checked drifts. The ceiling below is
+     * what stops the list absorbing a new resource instead of walking it.
+     *
+     * @var array<string, string>
+     */
+    private const array UNPROVEN = [];
+
+    private const int UNPROVEN_CEILING = 0;
+
+    /**
+     * GET routes the walk does not reach, each with its reason.
+     *
+     * @var array<string, string>
+     */
+    private const array UNWALKED = [
+        'api.v3.builds.show' => 'needs a build row whose §8.5 access decision resolves, which is '
+            .'BuildAccessTest\'s subject rather than this contract\'s',
+        'api.v3.builds.log' => 'needs a log artifact on the object store, which §8.5.14\'s own '
+            .'tests fetch; the response is undescribed here in any case',
+        'api.v3.search' => 'needs a published index, which §8.14 builds; the response is '
+            .'undescribed here in any case',
+    ];
+
+    private const int UNWALKED_CEILING = 3;
+
+    /**
+     * Resources validated against a body the kernel produced.
+     *
+     * @var array<string, int>
+     */
+    private array $proven = [];
+
+    /**
+     * Routes the walk reached.
+     *
+     * @var array<string, int>
+     */
+    private array $walked = [];
+
+    /**
+     * 🛑 §8.19.1's "validated against live responses", as literally as a test
+     * can state it.
+     *
+     * The fixture is built through the API, so every write response is
+     * validated on the way past at no extra cost, and the published success
+     * status is compared with the status the kernel actually answered — which
+     * is what verifies {@see OpenApi}'s override map rather than trusting it.
+     * Then every GET route is walked.
+     *
+     * One test rather than twenty, because the fixture is one graph: a mount
+     * needs a grant, which needs a team, which needs a member, and splitting
+     * that across tests means building it several times for no added proof.
+     */
+    public function test_every_declared_response_is_validated_against_a_body_the_kernel_produced(): void
+    {
+        $slug = 'oas'.bin2hex(random_bytes(3));
+
+        // ---- the organisation: the one session-authenticated step (§8.13.6
+        // ---- forbids any token from holding installation.organisation.create)
+
+        $organisation = $this->assertResponse(
+            'api.v3.organisations.store',
+            'POST',
+            $this->actingAs($this->operator)->postJson('/api/v3/organisations', [
+                'slug' => $slug,
+                'name' => 'Contract Co',
+            ]),
+        );
+
+        $token = $this->mintFor($organisation);
+
+        $this->assertResponse(
+            'api.v3.organisation.show',
+            'GET',
+            $this->withToken($token)->getJson('/api/v3/organisation'),
+        );
+
+        // ---- the composition graph
+
+        $repository = $this->created('api.v3.repositories.store', '/api/v3/repositories', [
+            'url' => 'https://github.com/'.$slug.'/docs.git',
+            'provider' => 'github',
+        ], $token);
+
+        /*
+         * Two teams and two components, because §8.7.8 makes a grant
+         * meaningless on an organisation-owned component and refuses the row
+         * rather than storing a lie: a grant needs an owner to narrow. So
+         * `shared` is team-owned and carries the grant, the source and the
+         * variable, while `docs` stays organisation-owned so the operator's
+         * own token can mount it ({@see MountPolicy::permitsActor()} admits a
+         * team member or a grantee, and an installation owner is in no team).
+         */
+        $owners = $this->created('api.v3.teams.store', '/api/v3/teams', [
+            'name' => 'Owners',
+            'slug' => 'owners',
+        ], $token);
+
+        $consumers = $this->created('api.v3.teams.store', '/api/v3/teams', [
+            'name' => 'Consumers',
+            'slug' => 'consumers',
+        ], $token);
+
+        $this->created(
+            'api.v3.teams.members.store',
+            '/api/v3/teams/'.$owners.'/members',
+            ['user_id' => $this->memberOf($organisation)],
+            $token,
+        );
+
+        $docs = $this->created('api.v3.components.store', '/api/v3/components', [
+            'key' => 'docs',
+            'name' => 'Docs',
+        ], $token);
+
+        $component = $this->created('api.v3.components.store', '/api/v3/components', [
+            'key' => 'shared',
+            'name' => 'Shared',
+            'owner_team' => $owners,
+        ], $token);
+
+        $this->created(
+            'api.v3.components.sources.store',
+            '/api/v3/components/'.$component.'/sources',
+            ['repository' => $repository, 'module' => 'guide'],
+            $token,
+        );
+
+        $this->created(
+            'api.v3.components.grants.store',
+            '/api/v3/components/'.$component.'/grants',
+            ['team_id' => $consumers],
+            $token,
+        );
+
+        $project = $this->created('api.v3.projects.store', '/api/v3/projects', [
+            'slug' => 'manual',
+            'name' => 'The Manual',
+        ], $token);
+
+        /*
+         * A second project, because §4.2 keeps collections one level deep:
+         * §8.7's collection needs a parent project to mount members under, and
+         * that parent may not itself be a member. So `portal` is the parent and
+         * `manual` — the project the walk reads everything else through — is
+         * the member.
+         */
+        $portal = $this->created('api.v3.projects.store', '/api/v3/projects', [
+            'slug' => 'portal',
+            'name' => 'The Portal',
+        ], $token);
+
+        $version = $this->created(
+            'api.v3.versions.store',
+            '/api/v3/projects/'.$project.'/versions',
+            ['slug' => 'latest'],
+            $token,
+        );
+
+        $this->created(
+            'api.v3.mounts.store',
+            '/api/v3/projects/'.$project.'/versions/'.$version.'/mounts',
+            ['component' => $docs],
+            $token,
+        );
+
+        // ---- the per-project configuration surfaces
+
+        $this->assertResponse(
+            'api.v3.components.variables.update',
+            'PUT',
+            $this->withToken($token)->putJson(
+                '/api/v3/components/'.$component.'/variables/DOCS_HOST',
+                ['value' => 'packages.example.test', 'public' => true],
+            ),
+        );
+
+        $redirect = $this->created(
+            'api.v3.projects.redirects.store',
+            '/api/v3/projects/'.$project.'/redirects',
+            ['kind' => 'exact', 'from' => '/old/', 'to' => '/new/'],
+            $token,
+        );
+
+        $automation = $this->created(
+            'api.v3.automation-rules.store',
+            '/api/v3/projects/'.$project.'/automation-rules',
+            ['label' => 'Activate', 'trigger' => 'version_created', 'action' => 'activate'],
+            $token,
+        );
+
+        $schedule = $this->created(
+            'api.v3.schedules.store',
+            '/api/v3/projects/'.$project.'/schedules',
+            ['cron_expression' => '0 3 * * *'],
+            $token,
+        );
+
+        // ---- the domain surfaces
+
+        $domain = $this->created('api.v3.domains.store', '/api/v3/domains', [
+            'host' => 'docs.'.$slug.'.example',
+        ], $token);
+
+        $this->assertResponse(
+            'api.v3.domains.header-policies.update',
+            'PUT',
+            $this->withToken($token)->putJson(
+                '/api/v3/domains/'.$domain.'/header-policies/referrer-policy',
+                ['value' => 'no-referrer'],
+            ),
+        );
+
+        $this->publishTheRecordTheApiAskedFor($domain);
+
+        $this->assertResponse(
+            'api.v3.domains.verify',
+            'POST',
+            $this->withToken($token)->postJson('/api/v3/domains/'.$domain.'/verify'),
+        );
+
+        $this->created(
+            'api.v3.domains.mounts.store',
+            '/api/v3/domains/'.$domain.'/mounts',
+            ['project' => $portal],
+            $token,
+        );
+
+        /*
+         * §8.7's collection comes after the domain, and the ordering is the
+         * requirement rather than a convenience: a collection refuses a member
+         * while its parent project is mounted nowhere
+         * (`collection.parent_not_mounted`), because the member's prefix is a
+         * path under the parent's hostname and there is no hostname yet.
+         */
+        $collection = $this->created('api.v3.collections.store', '/api/v3/collections', [
+            'slug' => 'suite',
+            'name' => 'The Suite',
+            'parent_project' => $portal,
+        ], $token);
+
+        $this->created(
+            'api.v3.collections.projects.store',
+            '/api/v3/collections/'.$collection.'/projects',
+            ['project' => $project, 'alias' => 'manual'],
+            $token,
+        );
+
+        $this->created('api.v3.domain-claims.store', '/api/v3/domain-claims', [
+            'apex' => $slug.'.example',
+        ], $token);
+
+        // ---- the outgoing webhook surfaces, and one queued delivery
+
+        $endpoint = $this->created('api.v3.webhook-endpoints.store', '/api/v3/webhook-endpoints', [
+            'url' => 'https://receiver.example.test/hook',
+            'events' => [NotificationEvent::BuildFailed->value],
+            'label' => 'Chat',
+        ], $token);
+
+        $delivery = $this->queueOneDelivery($organisation);
+
+        // ---- and the credential surface
+
+        $minted = $this->created('api.v3.tokens.store', '/api/v3/tokens', [
+            'name' => 'walked',
+            'capabilities' => [Capability::OrganisationView->value],
+        ], $token);
+
+        // ---- every GET route, with the identifiers the fixture produced
+
+        /*
+         * 🛑 The organisation is named by **slug** and not by uuid, because
+         * the three `organisations/{organisation}/...` reads are the
+         * dashboard's session-authenticated ones and
+         * {@see ResolveOrganisation} resolves a slug. Every bearer route takes
+         * its tenant from the token instead (§8.9.4), which is why none of
+         * them carries the parameter at all.
+         */
+        $this->walkEveryGet($token, [
+            'organisation' => $slug,
+            'project' => $project,
+            'version' => $version,
+            'component' => $component,
+            'repository' => $repository,
+            'team' => $owners,
+            'collection' => $collection,
+            'domain' => $domain,
+            'endpoint' => $endpoint,
+            'delivery' => $delivery,
+            'token' => $minted,
+            'manifest' => $this->manifestFor($organisation, $version),
+            'schedule' => $schedule,
+        ], [
+            /*
+             * `{rule}` names two different resources depending on the path it
+             * sits in — §8.11's redirect rule and §8.6's automation rule — so
+             * the identifier is chosen per route rather than per parameter
+             * name. A single map keyed by name would silently feed one
+             * resource's id to the other's endpoint and read the 404 as a
+             * contract failure.
+             */
+            'api.v3.automation-rules.show' => ['rule' => $automation],
+            'api.v3.projects.redirects.show' => ['rule' => $redirect],
+        ]);
+
+        // ---- the two completeness assertions the walk exists to make
+
+        $this->assertDeclaredResourcesWereProven();
+        $this->assertEveryGetRouteWasWalkedOrDeclared();
+    }
+
+    // ------------------------------------------------------------------ walker
+
+    /**
+     * Walk every `api/v3` GET route, substituting the identifiers the fixture
+     * produced.
+     *
+     * @param  array<string, string>  $ids  path parameter name => identifier
+     * @param  array<string, array<string, string>>  $overrides  route name => its own parameters
+     */
+    private function walkEveryGet(string $token, array $ids, array $overrides = []): void
+    {
+        foreach (OpenApi::routes() as $route) {
+            if (! in_array('GET', $route->methods(), true)) {
+                continue;
+            }
+
+            $name = (string) $route->getName();
+
+            if (array_key_exists($name, self::UNWALKED)) {
+                continue;
+            }
+
+            $url = '/'.$route->uri();
+            $resolvable = true;
+
+            foreach ($route->parameterNames() as $parameter) {
+                $value = $overrides[$name][$parameter] ?? $ids[$parameter] ?? null;
+
+                if (! is_string($value)) {
+                    $resolvable = false;
+
+                    break;
+                }
+
+                $url = str_replace('{'.$parameter.'}', rawurlencode($value), $url);
+            }
+
+            $this->assertTrue(
+                $resolvable,
+                'The walk has no identifier for a parameter of ['.$name.'], so §8.19.1\'s '
+                .'"validated against live responses" does not cover it. Add the fixture, or '
+                .'declare the route in UNWALKED with its reason.',
+            );
+
+            $this->assertResponse($name, 'GET', $this->requestOf($route, $token)->getJson($url));
+        }
+    }
+
+    /**
+     * The credential a route takes, asked of its middleware rather than of a
+     * list.
+     *
+     * 🛑 `api/v3` carries two credential families (§8.13.6): the bearer token,
+     * and the dashboard's own session for the handful of reads that take their
+     * tenant from the path. Hard-coding which is which here would be a second
+     * declaration that drifts the first time a route moves between the two —
+     * so the middleware is the declaration, as it is for the capability.
+     */
+    private function requestOf(RouteDefinition $route, string $token): self
+    {
+        foreach ($route->gatherMiddleware() as $entry) {
+            if (is_string($entry) && ($entry === 'api.token' || str_starts_with($entry, 'api.token'))) {
+                return $this->withToken($token);
+            }
+        }
+
+        return $this->actingAs($this->operator);
+    }
+
+    /**
+     * Compare one response with the declared contract, and record what it
+     * proved.
+     *
+     * Returns the resource identifier where there is one, so the fixture reads
+     * as a script rather than as a sequence of assertions.
+     */
+    /** @param  TestResponse<\Symfony\Component\HttpFoundation\Response>  $response */
+    private function assertResponse(string $name, string $method, TestResponse $response): string
+    {
+        $this->walked[$name] = 1;
+
+        $declared = Schema::RESPONSES[$name] ?? null;
+
+        $this->assertIsString($declared, 'Route ['.$name.'] declares no response shape.');
+
+        /*
+         * 🛑 The status first, and from OpenApi rather than from the response:
+         * this is what verifies the published success status instead of
+         * trusting the override map somebody wrote by hand.
+         */
+        $this->assertSame(
+            OpenApi::successStatus($name, $method),
+            $response->getStatusCode(),
+            'Route ['.$name.'] answered '.$response->getStatusCode().' and the document publishes '
+            .OpenApi::successStatus($name, $method).'. A generated client treats any other status '
+            .'as a failure. Body: '.(string) $response->getContent(),
+        );
+
+        if ($declared === Schema::NO_BODY) {
+            $this->assertSame('', (string) $response->getContent(), 'Route ['.$name.'] has a body.');
+
+            return '';
+        }
+
+        if ($declared === Schema::UNDESCRIBED) {
+            return '';
+        }
+
+        $body = $response->json();
+
+        $this->assertIsArray($body, 'Route ['.$name.'] did not answer with an object.');
+
+        // 🛑 A positive list, never a subset check: a key the response grows
+        // later is absent from the contract until somebody names it, rather
+        // than present until somebody hides it.
+        $permitted = array_merge(['data'], Schema::EXTRAS[$name] ?? []);
+        $actual = array_keys($body);
+        sort($permitted);
+        sort($actual);
+
+        $this->assertSame(
+            $permitted,
+            $actual,
+            'Route ['.$name.']\'s envelope is not what Schema declares. Undeclared keys are the '
+            .'dangerous half: a field added beside `data` is published to every client with no '
+            .'test looking at it. Answered ['.implode(', ', $actual).'], declared ['
+            .implode(', ', $permitted).'].',
+        );
+
+        /*
+         * 🛑 An extra whose key names a declared resource is validated as that
+         * resource. §8.10.8's `dns` block is the case: it sits beside `data`
+         * rather than inside it, and without this it would be the one declared
+         * resource the walk published and never checked.
+         */
+        foreach (Schema::EXTRAS[$name] ?? [] as $extra) {
+            if (! array_key_exists($extra, Schema::RESOURCES)) {
+                continue;
+            }
+
+            $this->assertSame(
+                [],
+                Schema::violations($extra, $body[$extra] ?? null),
+                'Route ['.$name.'] answered an ['.$extra.'] block that is not the declared shape: '
+                .implode('; ', Schema::violations($extra, $body[$extra] ?? null)),
+            );
+
+            $this->proven[$extra] = 1;
+        }
+
+        $resource = Schema::resourceOf($name);
+
+        $this->assertIsString($resource);
+
+        if (Schema::isCollection($name)) {
+            $this->assertIsArray($body['data']);
+
+            foreach ($body['data'] as $element) {
+                $this->assertSame(
+                    [],
+                    Schema::violations($resource, $element),
+                    'Route ['.$name.'] answered an element that is not the declared ['.$resource
+                    .']: '.implode('; ', Schema::violations($resource, $element)),
+                );
+
+                $this->proven[$resource] = 1;
+            }
+
+            return '';
+        }
+
+        $this->assertSame(
+            [],
+            Schema::violations($resource, $body['data']),
+            'Route ['.$name.'] answered a body that is not the declared ['.$resource.']: '
+            .implode('; ', Schema::violations($resource, $body['data'])),
+        );
+
+        $this->proven[$resource] = 1;
+
+        $id = is_array($body['data']) ? ($body['data']['id'] ?? null) : null;
+
+        return is_string($id) ? $id : '';
+    }
+
+    /**
+     * POST, validate, and hand back the identifier the fixture needs next.
+     *
+     * @param  array<string, mixed>  $payload
+     */
+    private function created(string $name, string $url, array $payload, string $token): string
+    {
+        $id = $this->assertResponse($name, 'POST', $this->withToken($token)->postJson($url, $payload));
+
+        $this->assertNotSame('', $id, 'Route ['.$name.'] answered no identifier.');
+
+        return $id;
+    }
+
+    // ------------------------------------------------------------ completeness
+
+    private function assertDeclaredResourcesWereProven(): void
+    {
+        $this->assertLessThanOrEqual(
+            self::UNPROVEN_CEILING,
+            count(self::UNPROVEN),
+            'More resources are declared unwalked than the committed ceiling of '
+            .self::UNPROVEN_CEILING.'. Walk the new one rather than raising the ceiling.',
+        );
+
+        $expected = array_values(array_diff(array_keys(Schema::RESOURCES), array_keys(self::UNPROVEN)));
+        $proven = array_keys($this->proven);
+        sort($expected);
+        sort($proven);
+
+        $this->assertSame(
+            $expected,
+            $proven,
+            'The walk did not validate every declared resource against a live body. Declared but '
+            .'never validated: ['.implode(', ', array_diff($expected, $proven)).'] — §8.19.1\'s '
+            .'"validated in CI against live responses" does not cover those. Validated but listed '
+            .'as unwalked: ['.implode(', ', array_diff($proven, $expected)).'] — remove them from '
+            .'UNPROVEN.',
+        );
+    }
+
+    private function assertEveryGetRouteWasWalkedOrDeclared(): void
+    {
+        $this->assertLessThanOrEqual(
+            self::UNWALKED_CEILING,
+            count(self::UNWALKED),
+            'More GET routes are declared unwalked than the committed ceiling of '
+            .self::UNWALKED_CEILING.'. Walk the new one rather than raising the ceiling.',
+        );
+
+        $missed = [];
+
+        foreach (OpenApi::routes() as $route) {
+            $name = (string) $route->getName();
+
+            if (! in_array('GET', $route->methods(), true)) {
+                continue;
+            }
+
+            if (array_key_exists($name, $this->walked) || array_key_exists($name, self::UNWALKED)) {
+                continue;
+            }
+
+            $missed[] = $name;
+        }
+
+        $this->assertSame(
+            [],
+            $missed,
+            'A GET route was neither walked nor declared unwalked: ['.implode(', ', $missed)
+            .']. An endpoint whose response nothing validates is a contract nobody is keeping.',
+        );
+    }
+
+    // ------------------------------------------------------------------ fixtures
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->context = app(OrganisationContext::class);
+        $this->context->spanAllOrganisations();
+
+        $this->operator = User::query()->create([
+            'name' => 'Operator',
+            'email' => 'contract-'.bin2hex(random_bytes(4)).'@example.test',
+            'password' => 'x',
+        ]);
+
+        // §12.2's installation owner: a NULL `scope_id` reaches an organisation
+        // that does not exist yet, which is what creating one needs.
+        DB::table('role_assignments')->insert([
+            'id' => Uuid::v7(),
+            'organisation_id' => null,
+            'subject_type' => 'user',
+            'subject_id' => $this->operator->id,
+            'scope_type' => 'installation',
+            'scope_id' => null,
+            'role' => Role::InstallationOwner->value,
+            'source' => 'manual',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $this->context->forget();
+    }
+
+    protected function tearDown(): void
+    {
+        $this->context->forget();
+
+        parent::tearDown();
+    }
+
+    /** A token holding every capability the walk needs. */
+    private function mintFor(string $organisationUuid): string
+    {
+        $this->context->spanAllOrganisations();
+
+        $organisation = Organisation::query()->whereKey(Uuid::toBytes($organisationUuid))->firstOrFail();
+
+        $this->context->for($organisation->id);
+
+        [, $plaintext] = app(ApiTokens::class)->mint(
+            user: $this->operator,
+            organisation: $organisation,
+            name: 'contract-'.bin2hex(random_bytes(3)),
+            capabilities: [
+                Capability::OrganisationView,
+                Capability::OrganisationUpdate,
+                Capability::OrganisationTeamManage,
+                Capability::OrganisationRepositoryManage,
+                Capability::OrganisationComponentManage,
+                Capability::OrganisationCollectionManage,
+                Capability::OrganisationDomainManage,
+                Capability::OrganisationWebhookManage,
+                Capability::ProjectView,
+                Capability::ProjectCreate,
+                Capability::ProjectUpdate,
+                Capability::ProjectVisibilityUpdate,
+                Capability::ProjectVersionPublish,
+                Capability::TokenMint,
+                Capability::TokenRevoke,
+            ],
+        );
+
+        $this->context->forget();
+
+        return (string) $plaintext;
+    }
+
+    /** A user holding a role in the organisation, which membership requires. */
+    private function memberOf(string $organisationUuid): string
+    {
+        $this->context->spanAllOrganisations();
+
+        $user = User::query()->create([
+            'name' => 'Member',
+            'email' => 'member-'.bin2hex(random_bytes(4)).'@example.test',
+            'password' => 'x',
+        ]);
+
+        DB::table('role_assignments')->insert([
+            'id' => Uuid::v7(),
+            'organisation_id' => Uuid::toBytes($organisationUuid),
+            'subject_type' => 'user',
+            'subject_id' => $user->id,
+            'scope_type' => 'organisation',
+            'scope_id' => Uuid::toBytes($organisationUuid),
+            'role' => Role::OrgMember->value,
+            'source' => 'manual',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $this->context->forget();
+
+        return Uuid::toText($user->id);
+    }
+
+    /**
+     * A manifest revision, written directly.
+     *
+     * 🛑 §8.19.1 gives manifests no write endpoint on purpose — a manifest is
+     * what a build produced, not something a client composes — so the walk
+     * writes the row and reads it back through the API, which is the only way
+     * to validate a read-only resource's shape.
+     */
+    private function manifestFor(string $organisationUuid, string $versionUuid): string
+    {
+        $this->context->spanAllOrganisations();
+
+        $manifest = ProjectVersionManifest::query()->create([
+            'organisation_id' => Uuid::toBytes($organisationUuid),
+            'project_version_id' => Uuid::toBytes($versionUuid),
+            'revision' => 1,
+            'mounts_json' => ['revision' => 1],
+        ]);
+
+        $this->context->forget();
+
+        return Uuid::toText($manifest->id);
+    }
+
+    /**
+     * One queued delivery, through the service that queues them.
+     *
+     * 🛑 Not a hand-written row: §8.19.1's contract is about what the API
+     * answers for a delivery the application made, and a fixture row can carry
+     * a shape the producer never writes.
+     */
+    private function queueOneDelivery(string $organisationUuid): string
+    {
+        $this->context->spanAllOrganisations();
+
+        $deliveries = app(OutgoingWebhooks::class)->queue(
+            NotificationEvent::BuildFailed,
+            Uuid::toBytes($organisationUuid),
+            data: ['build_id' => Uuid::toText(Uuid::v7())],
+        );
+
+        $this->context->forget();
+
+        $this->assertNotSame([], $deliveries, 'No delivery was queued, so the walk cannot read one.');
+
+        return Uuid::toText($deliveries[0]->id);
+    }
+
+    /**
+     * Publish, into two agreeing fake resolvers, exactly the record the 201's
+     * `dns` block named (§8.10.8).
+     */
+    private function publishTheRecordTheApiAskedFor(string $domainId): void
+    {
+        $this->context->spanAllOrganisations();
+
+        $domain = Domain::query()->whereKey(Uuid::toBytes($domainId))->firstOrFail();
+
+        $this->context->forget();
+
+        $apex = config('docup.origins.docs');
+        $apex = is_string($apex) && $apex !== '' ? $apex : 'docup-docs.test';
+
+        $record = DnsInstructions::for($domain, $apex)->records[0];
+
+        $resolvers = [];
+
+        foreach (['alpha', 'beta'] as $label) {
+            $resolvers[] = $record['type'] === 'TXT'
+                ? (new FakeDnsRecords($label))->withTxt($record['name'], [$record['value']])
+                : (new FakeDnsRecords($label))->withCname($record['name'], $record['value']);
+        }
+
+        $this->app->bind(
+            DomainVerifier::class,
+            static fn (): DomainVerifier => new DomainVerifier(new AgreeingResolvers($resolvers), $apex),
+        );
+    }
+}

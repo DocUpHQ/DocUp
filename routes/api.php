@@ -28,6 +28,7 @@ use App\Http\Controllers\Api\DomainController;
 use App\Http\Controllers\Api\DomainMountController;
 use App\Http\Controllers\Api\DomainProofController;
 use App\Http\Controllers\Api\HeaderPolicyController;
+use App\Http\Controllers\Api\OpenApiController;
 use App\Http\Controllers\Api\OrganisationController;
 use App\Http\Controllers\Api\ProjectController;
 use App\Http\Controllers\Api\ProjectSearchController;
@@ -80,6 +81,14 @@ Route::prefix('api/v3')
          * being refused.
          */
         Route::get('/', DiscoveryController::class)->name('api.v3.discovery');
+
+        /*
+         * §8.19.1's OpenAPI document, generated from this route table. No
+         * `token.can:` for the discovery document's reason: a narrow
+         * credential refused the description of the endpoints it may not use
+         * is refused the answer to why it is being refused.
+         */
+        Route::get('openapi.json', OpenApiController::class)->name('api.v3.openapi');
 
         Route::prefix('projects/{project}/versions/{version}')->group(function (): void {
             /*

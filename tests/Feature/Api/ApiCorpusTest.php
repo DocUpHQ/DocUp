@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Api;
 
+use Tests\Arch\ArchitectureTest;
 use Tests\Feature\Access\PolicyCorpusTest;
 use Tests\Feature\Auth\TokenScopeTest;
 use Tests\Feature\Versions\VersionVisibilityTest;
@@ -64,6 +65,8 @@ final class ApiCorpusTest extends TestCase
         'api-020' => [TokenApiTest::class, 'test_a_narrow_credential_cannot_mint_a_capability_its_holder_holds'],
         'api-021' => [TokenApiTest::class, 'test_a_rotation_is_clamped_to_the_credential_that_asks'],
         'api-022' => [RateLimitTest::class, 'test_a_credentialed_caller_is_limited_per_token_and_not_as_anonymous'],
+        'api-023' => [OpenApiTest::class, 'test_every_declared_response_is_validated_against_a_body_the_kernel_produced'],
+        'api-024' => [ArchitectureTest::class, 'test_no_api_controller_builds_a_resource_body_by_hand'],
     ];
 
     /**
@@ -251,9 +254,9 @@ final class ApiCorpusTest extends TestCase
         }
 
         $this->assertGreaterThanOrEqual(
-            22,
+            24,
             count($cases),
-            'Phase 33 has twenty-two `api` cases across ten rounds; the corpus is append-only (§9.4)',
+            'Phase 33 has twenty-four `api` cases across twelve rounds; the corpus is append-only (§9.4)',
         );
 
         return $cases;

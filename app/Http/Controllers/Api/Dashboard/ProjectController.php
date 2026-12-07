@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api\Dashboard;
 
 use App\Addons\ChromeHealth;
+use App\Api\Presenter;
 use App\Auth\Capability;
 use App\Http\Middleware\ResolveOrganisation;
 use App\Models\Project;
@@ -56,20 +57,24 @@ final class ProjectController
     }
 
     /**
-     * 🛑 The internal key is never exposed. `uuid` is the canonical text form
-     * from ADR 0006's presentation boundary; the raw 16 bytes stay inside the
-     * application, where they are the only thing that queries correctly.
+     * 🛑 {@see Presenter::project()} and then this endpoint's one addition.
+     *
+     * It was a local shape until §8.19.1's contract walk compared the two,
+     * and the drift it had accumulated is the argument for the rule: this
+     * endpoint answered `uuid` where every other project response answers
+     * `id`, and omitted `merge_policy` and `created_at` entirely. A client
+     * reading the organisation-scoped listing and a client reading
+     * `/api/v3/projects` were reading two different resources with one name.
+     *
+     * ADR 0006's presentation boundary is unchanged — the raw 16 bytes still
+     * never leave — it is only named `id` now, once, in one place.
      *
      * @return array<string, mixed>
      */
     private function present(Project $project): array
     {
         return [
-            'uuid' => $project->uuid,
-            'slug' => $project->slug,
-            'name' => $project->name,
-            'description' => $project->description,
-            'visibility' => $project->visibility->value,
+            ...Presenter::project($project),
 
             /*
              * 🛑 §8.15.4's per-project warning, which the requirement asks to
@@ -83,6 +88,13 @@ final class ProjectController
              * switcher" — is a question about the project. §8.15.3's
              * per-build warning is on the build endpoint, where a build's
              * own facts live.
+             */
+            /*
+             * Declared `array?` in {@see \App\Api\Schema}: present on the
+             * dashboard's own reads and absent from the token surface, because
+             * §8.15.4's warning is for an operator looking at a page and the
+             * health probe it runs is not something to put behind every
+             * automated listing.
              */
             'chrome' => app(ChromeHealth::class)->forProject($project),
         ];
