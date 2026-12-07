@@ -63,6 +63,7 @@ final class ApiCorpusTest extends TestCase
         'api-019' => [RedirectApiTest::class, 'test_a_target_the_organisation_has_not_proven_is_refused'],
         'api-020' => [TokenApiTest::class, 'test_a_narrow_credential_cannot_mint_a_capability_its_holder_holds'],
         'api-021' => [TokenApiTest::class, 'test_a_rotation_is_clamped_to_the_credential_that_asks'],
+        'api-022' => [RateLimitTest::class, 'test_a_credentialed_caller_is_limited_per_token_and_not_as_anonymous'],
     ];
 
     /**
@@ -250,9 +251,9 @@ final class ApiCorpusTest extends TestCase
         }
 
         $this->assertGreaterThanOrEqual(
-            21,
+            22,
             count($cases),
-            'Phase 33 has twenty-one `api` cases across nine rounds; the corpus is append-only (§9.4)',
+            'Phase 33 has twenty-two `api` cases across ten rounds; the corpus is append-only (§9.4)',
         );
 
         return $cases;

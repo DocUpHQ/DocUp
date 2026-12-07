@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Api\RateLimits;
 use App\Auth\OrganisationContext;
 use App\Branding\Assets\AssetStore;
 use App\Branding\StylesheetStore;
@@ -142,6 +143,13 @@ final class AppServiceProvider extends ServiceProvider
      * 500: Laravel 11 removed the `RouteServiceProvider` that used to define
      * `api` by default, so an API route group that names it has to supply it.
      *
+     * 🛑 **The numbers live in {@see RateLimits} and not here**, because
+     * §8.19.2 says "documented" and a limit nobody can read is not. Four
+     * integer literals in this method were documented nowhere a caller could
+     * reach, so a CI script learned its budget by being refused — and a
+     * published copy that could drift from the enforced one would be worse
+     * than silence.
+     *
      * The numbers are deliberately generous. A publish uploads a whole
      * documentation tree, so a build pipeline makes very few requests and a
      * tight limit would only break someone's monorepo pushing twenty components
@@ -160,10 +168,13 @@ final class AppServiceProvider extends ServiceProvider
              * §8.21.2's bearer must not travel in a query string.
              */
             $perToken = $token instanceof ApiToken
-                ? Limit::perMinute(120)->by('token:'.bin2hex($token->id))
-                : Limit::perMinute(30)->by('anon:'.(string) $request->ip());
+                ? Limit::perMinute(RateLimits::PER_TOKEN_PER_MINUTE)->by('token:'.bin2hex($token->id))
+                : Limit::perMinute(RateLimits::ANONYMOUS_PER_MINUTE)->by('anon:'.(string) $request->ip());
 
-            return [$perToken, Limit::perMinute(600)->by('ip:'.(string) $request->ip())];
+            return [
+                $perToken,
+                Limit::perMinute(RateLimits::PER_ADDRESS_PER_MINUTE)->by('ip:'.(string) $request->ip()),
+            ];
         });
 
         /*

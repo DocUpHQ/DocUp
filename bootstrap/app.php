@@ -5,6 +5,7 @@ declare(strict_types=1);
 // SPDX-FileCopyrightText: 2026 The DocUp contributors
 // SPDX-License-Identifier: Apache-2.0
 
+use App\Api\RateLimits;
 use App\Http\Middleware\AuthenticateApiToken;
 use App\Http\Middleware\EnforceSessionLifetime;
 use App\Http\Middleware\HandleInertiaRequests;
@@ -18,6 +19,7 @@ use App\Support\Refusal;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Middleware\SubstituteBindings;
@@ -235,6 +237,41 @@ return Application::configure(basePath: dirname(__DIR__))
          * have two audiences, and this is the API's contract, not the
          * application's error handling.
          */
+        /*
+         * 🛑 §8.19.2's 429, with a stable identifier (§8.19.1).
+         *
+         * Laravel already attaches `Retry-After` and the `X-RateLimit-*`
+         * headers, which is the half of §8.19.2 that needed no code. The half
+         * that did is the body: the framework's is `{"message": "Too Many
+         * Attempts."}`, and a message is prose — reworded, localised or
+         * changed by an upgrade. §8.19.1's contract is an `error` a caller
+         * branches on, and a client that cannot tell "slow down" from "your
+         * request was malformed" retries the one it should not.
+         *
+         * 🛑 The headers are carried through rather than rebuilt. `Retry-After`
+         * is the whole of what makes a 429 actionable, and a hand-built
+         * response that dropped it would satisfy every assertion about the
+         * body while leaving a caller to guess — which is a retry storm
+         * against an installation that is already refusing.
+         *
+         * Scoped to `api/v3` for the reason the refusal handler is: the
+         * dashboard's 429 must render as a page.
+         */
+        $exceptions->render(function (ThrottleRequestsException $throttled, Request $request): ?JsonResponse {
+            if (! $request->is('api/v3/*') && ! $request->is('api/v3')) {
+                return null;
+            }
+
+            return new JsonResponse(
+                [
+                    'error' => RateLimits::REFUSAL,
+                    'message' => 'Too many requests. See the Retry-After header, and GET /api/v3 for the limits.',
+                ],
+                429,
+                $throttled->getHeaders(),
+            );
+        });
+
         $exceptions->render(function (Refusal $refused, Request $request): ?JsonResponse {
             if (! $request->is('api/v3/*')) {
                 return null;

@@ -21,6 +21,7 @@ use App\Http\Controllers\Api\ComponentGrantController;
 use App\Http\Controllers\Api\ComponentMountController;
 use App\Http\Controllers\Api\ComponentSourceController;
 use App\Http\Controllers\Api\ComponentVariableController;
+use App\Http\Controllers\Api\DiscoveryController;
 use App\Http\Controllers\Api\DomainClaimController;
 use App\Http\Controllers\Api\DomainClaimProofController;
 use App\Http\Controllers\Api\DomainController;
@@ -72,6 +73,14 @@ use Illuminate\Support\Facades\Route;
 Route::prefix('api/v3')
     ->middleware(['api.token', 'throttle:api'])
     ->group(function (): void {
+        /*
+         * §8.19.2's documented rate limits, and the credential's own
+         * description. No `token.can:` — see the controller: a token refused a
+         * description of itself refuses the operator the answer to why it is
+         * being refused.
+         */
+        Route::get('/', DiscoveryController::class)->name('api.v3.discovery');
+
         Route::prefix('projects/{project}/versions/{version}')->group(function (): void {
             /*
              * SPEC 8.21.6's direct artifact upload. POST rather than PUT: each

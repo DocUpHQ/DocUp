@@ -3001,6 +3001,14 @@
             "input": "POST /api/v3/tokens/{token}/rotate against a BROADER token of the same holder, presented by a narrow credential holding token.mint",
             "expect": "422 token.exceeds_credential",
             "note": "🛑 The same escalation reached without naming a single capability. Rotation mints, and it returns a PLAINTEXT: a narrow credential permitted to rotate a broad token of its own holder is handed a working broad credential, and §8.13.6's `notYours()` does not refuse it because the holder is the same person. The request body carries no capability list at all, which is exactly why a clamp written for the mint endpoint would have been omitted here - there is nothing in the request that looks like a privilege to check. `ApiTokens::rotateOnBehalfOf()` therefore clamps the capabilities being CARRIED FORWARD, and an architecture test counts the clamps against the credential-bearing paths so a third such path cannot ship with one of the two."
+        },
+        {
+            "id": "api-022",
+            "category": "api",
+            "defends": "8.19.2",
+            "input": "More than ANONYMOUS_PER_MINUTE requests presenting a valid bearer token from one address",
+            "expect": "none refused; the per-token limit applies, not the anonymous per-IP one",
+            "note": "🛑 A limiter that fails OPEN in the other direction: it refuses legitimate callers and nothing in the application notices. `bootstrap/app.php` records the regression happening once already - hoisting the API's middleware into the `web` group's priority list re-sorted `throttle:api` ahead of authentication, so `RateLimiter::for('api')` saw no token on the request and every credentialed caller silently dropped to the anonymous per-IP budget. A CI fleet behind one NAT address is the common legitimate shape, and it would have been throttled as one anonymous client while the per-token limit the operator was promised did nothing. Invisible from inside: the limiter still worked, the 429s looked like the documented behaviour, and no test compared the two budgets. The only external proof is to make more credentialed requests than the ANONYMOUS limit allows and insist none is refused, which is why §8.19.2's anonymous number is deliberately the lower of the two."
         }
     ]
 }

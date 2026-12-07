@@ -399,8 +399,14 @@ final class TokenScopeTest extends TestCase
      * 🛑 And the **bearer-token** routes with no capability middleware are
      * declared, because those are the ones no middleware can protect.
      *
-     * §8.5.22's pair is the only legitimate case and it is handled in
-     * {@see BuildAccess}. A third token route added without a decision about
+     * There are three, each with a written reason. §8.5.22's pair is handled
+     * in {@see BuildAccess}, where anonymous access is a per-project setting
+     * and the scope check lives in the access decision rather than in
+     * middleware. §8.19.2's discovery document is the third: it describes the
+     * **credential presenting it** and nothing else, so a `token.can:` would
+     * mean a narrow token could be refused a description of itself — and the
+     * operator debugging why that token fails would be refused the answer by
+     * the same narrowness. A fourth token route added without a decision about
      * token scope fails here rather than in an incident.
      *
      * 🛑 Only the token pipeline, and the distinction is the one §8.13.6 draws
@@ -412,7 +418,7 @@ final class TokenScopeTest extends TestCase
      * no scope to compare, so sweeping them in here would demand a token
      * control of a credential that is not a token.
      */
-    public function test_the_bearer_token_api_routes_with_no_capability_gate_are_the_two_that_must_not_have_one(): void
+    public function test_the_bearer_token_api_routes_with_no_capability_gate_are_the_three_that_must_not_have_one(): void
     {
         $ungated = [];
 
@@ -443,11 +449,14 @@ final class TokenScopeTest extends TestCase
         sort($ungated);
 
         $this->assertSame([
+            'GET api/v3',
             'GET api/v3/builds/{build}',
             'GET api/v3/builds/{build}/log',
-        ], $ungated, 'A bearer-token api/v3 route carries no capability gate. §8.5.22 justifies exactly two '
-            .'(the build state and log pair, where anonymous access is a per-project setting and '
-            .'BuildAccess carries the scope check instead). A new one needs the same written reason.');
+        ], $ungated, 'A bearer-token api/v3 route carries no capability gate. Exactly three are '
+            ."justified: §8.5.22's build state and log pair, where anonymous access is a per-project "
+            .'setting and BuildAccess carries the scope check instead, and the discovery document of '
+            .'§8.19.2, which describes only the credential presenting it. A new one needs the same '
+            .'written reason.');
     }
 
     // ------------------------------------------------------------------ fixtures
