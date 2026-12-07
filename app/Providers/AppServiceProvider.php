@@ -10,6 +10,7 @@ namespace App\Providers;
 use App\Auth\OrganisationContext;
 use App\Branding\Assets\AssetStore;
 use App\Branding\StylesheetStore;
+use App\Domains\DomainVerifier;
 use App\Egress\MeilisearchTransport;
 use App\Http\Middleware\AuthenticateApiToken;
 use App\Listeners\StampAuthenticatedSession;
@@ -66,6 +67,23 @@ final class AppServiceProvider extends ServiceProvider
          */
         $this->app->bind(AssetStore::class, static fn (): AssetStore => AssetStore::make());
         $this->app->bind(StylesheetStore::class, static fn (): StylesheetStore => StylesheetStore::make());
+
+        /*
+         * 🛑 §8.10.4's proof of control, built from the installation's **own**
+         * configuration — the same reason the two stores above are bound by
+         * class name rather than contextually. A verifier a caller could
+         * influence is a verifier that proves nothing, and the whole output of
+         * §8.10.4 is "this organisation may serve this hostname".
+         *
+         * Bound rather than constructed inside the endpoint, because
+         * `DomainVerifier::fromConfig()` called in a controller is a seam a
+         * test cannot reach: proving a hostname needs two agreeing resolvers
+         * that both see a record, which only a fake can arrange. The binding
+         * keeps the production path identical and gives a test one place to
+         * substitute — and §8.10.6's re-verification job, which already
+         * constructs its own, is unaffected.
+         */
+        $this->app->bind(DomainVerifier::class, static fn (): DomainVerifier => DomainVerifier::fromConfig());
 
         /*
          * 🛑 §8.16.1's seam, bound to the configured driver.

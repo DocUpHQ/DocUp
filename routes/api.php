@@ -27,6 +27,7 @@ use App\Http\Controllers\Api\VersionController;
 use App\Http\Controllers\Api\VersionPinController;
 use App\Http\Controllers\Api\VersionRollbackController;
 use App\Http\Controllers\Api\VersionUploadController;
+use App\Http\Controllers\Api\VersionVisibilityController;
 use App\Http\Controllers\WebhookController;
 use App\Search\SearchContract;
 use Illuminate\Support\Facades\Route;
@@ -210,6 +211,18 @@ Route::prefix('api/v3')
         Route::delete('projects/{project}/versions/{version}', [VersionController::class, 'destroy'])
             ->middleware('token.can:'.Capability::ProjectUpdate->value)
             ->name('api.v3.versions.destroy');
+
+        /*
+         * 🛑 Its own route and §12.3's own capability, for the reason the
+         * project's visibility has one: changing who may read documentation is
+         * not editing it. Added because `project_versions.visibility` defaults
+         * to `restricted` and nothing in §8.19.1's floor could change it — so a
+         * version created and published through the API was a 404 for every
+         * reader. See the controller.
+         */
+        Route::put('projects/{project}/versions/{version}/visibility', VersionVisibilityController::class)
+            ->middleware('token.can:'.Capability::ProjectVisibilityUpdate->value)
+            ->name('api.v3.versions.visibility');
 
         /* §8.7's composition, per version. */
         Route::get('projects/{project}/versions/{version}/mounts', [ComponentMountController::class, 'index'])

@@ -9,6 +9,7 @@ namespace Tests\Feature\Api;
 
 use Tests\Feature\Access\PolicyCorpusTest;
 use Tests\Feature\Auth\TokenScopeTest;
+use Tests\Feature\Versions\VersionVisibilityTest;
 use Tests\TestCase;
 
 /**
@@ -46,6 +47,8 @@ final class ApiCorpusTest extends TestCase
         'api-004' => [ResourceApiTest::class, 'test_a_mount_scoped_to_a_preview_version_is_refused_with_422'],
         'api-005' => [ResourceApiTest::class, 'test_another_tenants_resource_and_a_malformed_reference_are_both_404'],
         'api-006' => [ResourceApiTest::class, 'test_a_service_refusal_becomes_a_422_naming_its_identifier'],
+        'api-007' => [VersionVisibilityTest::class, 'test_the_automation_action_bumps_it_too'],
+        'api-008' => [VersionVisibilityTest::class, 'test_a_token_holding_only_project_update_is_refused'],
     ];
 
     /**
@@ -67,6 +70,13 @@ final class ApiCorpusTest extends TestCase
          * endpoint without the check". It would have.
          */
         'api-004',
+
+        /*
+         * Round three: §12.3's version visibility had no API surface at all,
+         * and the one writer that existed was not bumping `authz_epoch` — so
+         * a version made private stayed readable from the decision caches.
+         */
+        'api-007',
     ];
 
     /**

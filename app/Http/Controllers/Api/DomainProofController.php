@@ -20,11 +20,14 @@ use Illuminate\Http\Request;
 /**
  * Run §8.10.4's proof of control for one hostname, now.
  *
- * 🛑 The verifier is built from configuration, never injected from the request.
+ * 🛑 The verifier comes from the **container**, never from the request.
  * §8.10.6 requires at least two independent resolvers that must agree, and the
  * check must be SSRF-hardened — a resolver set a caller could influence is a
  * proof that proves nothing, and this endpoint's whole output is "this
- * organisation may serve this hostname".
+ * organisation may serve this hostname". `AppServiceProvider` binds it to
+ * `DomainVerifier::fromConfig()`, which is the installation's own set;
+ * constructing it here instead would have left no seam a test could reach,
+ * because proving a hostname needs two resolvers that both see a record.
  *
  * POST and not PUT: the call talks to the network and records an attempt whether
  * it passes or not (§8.10.6 retains every check for 400 days), so it is not
@@ -35,14 +38,17 @@ final class DomainProofController
     use ResolvesApiSubjects;
     use ResolvesTokenActor;
 
-    public function __construct(private readonly Domains $domains) {}
+    public function __construct(
+        private readonly Domains $domains,
+        private readonly DomainVerifier $verifier,
+    ) {}
 
     /** @throws DomainRefused 422, when the proof is absent or the resolvers disagreed */
     public function __invoke(Request $request, string $domain): JsonResponse
     {
         $resolved = $this->locate(Domain::class, $domain);
 
-        $proven = $this->domains->prove($resolved, DomainVerifier::fromConfig());
+        $proven = $this->domains->prove($resolved, $this->verifier);
 
         return new JsonResponse(['data' => Presenter::domain($proven)]);
     }

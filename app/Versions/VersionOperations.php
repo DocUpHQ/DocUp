@@ -10,7 +10,9 @@ namespace App\Versions;
 use App\Artifacts\ArtifactReaper;
 use App\Audit\ActorType;
 use App\Audit\Audit;
+use App\Auth\AccessLevel;
 use App\Automation\AutomationAction;
+use App\Automation\AutomationEngine;
 use App\Models\Build;
 use App\Models\Project;
 use App\Models\ProjectVersion;
@@ -321,6 +323,87 @@ final readonly class VersionOperations
         }
 
         return $changed;
+    }
+
+    /**
+     * 🛑 §12.3's version-level access level, with §8.6.3's latch attached.
+     *
+     * The one writer of `project_versions.visibility`. {@see AutomationEngine}
+     * had the only copy, and it was missing two things that §10.8's table
+     * requires of a **visibility change**:
+     *
+     *  - 🛑 **No `authz_epoch` bump.** §10.8 names "visibility change" among the
+     *    four causes, and without the bump a version made *private* stays
+     *    readable from the decision caches — one request at Tier A/B, and a
+     *    grant's whole TTL at Tier C (§8.12.11). §8.6.3 is explicit that making
+     *    a project public must never retroactively expose a version; the same
+     *    sentence read the other way is this one, and the disclosure direction
+     *    is the one that had no invalidation.
+     *  - No audit row of its own. The automation path recorded
+     *    `automation.rule.fired`, which names the rule rather than the change,
+     *    so a change made any other way would have recorded nothing at all.
+     *
+     * 🛑 **§8.6.3's latch travels with the write and is NOT cleared by going
+     * public.** "A newly discovered version MUST inherit `private` whenever the
+     * project has **ever** had a non-public access rule." *Ever*: a rule that
+     * made one version public must not make the next branch be born public too.
+     * So `has_ever_been_guarded` is set when a version goes non-public and never
+     * unset — which is exactly why the latch belongs here rather than at each
+     * call site, where the second caller forgets it and §8.6.3 silently stops
+     * holding.
+     *
+     * @param  string|null  $actorId  raw 16 bytes, or null when the system did it
+     * @return bool whether anything changed
+     */
+    public function setVisibility(ProjectVersion $version, AccessLevel $level, ?string $actorId = null): bool
+    {
+        if ($version->visibility === $level) {
+            return false;
+        }
+
+        $previous = $version->visibility;
+
+        DB::transaction(function () use ($version, $level, $actorId, $previous): void {
+            $version->forceFill(['visibility' => $level->value])->save();
+
+            if ($level !== AccessLevel::Public) {
+                $project = $version->project;
+
+                if ($project instanceof Project && $project->has_ever_been_guarded !== true) {
+                    $project->forceFill(['has_ever_been_guarded' => true])->save();
+                }
+            }
+
+            Audit::record(
+                action: 'version.visibility_changed',
+                actorType: $actorId === null ? ActorType::System : ActorType::User,
+                organisationId: $version->organisation_id,
+                actorId: $actorId,
+                subjectType: 'project_version',
+                subjectId: $version->id,
+                /*
+                 * Both levels by value, unlike the field-name-only payloads
+                 * elsewhere in this class. §8.22.5 makes the payload
+                 * uneditable, and "who could read this, before and after" is
+                 * the whole question an incident review brings here.
+                 */
+                payload: [
+                    'slug' => $version->slug,
+                    'from' => $previous->value,
+                    'to' => $level->value,
+                ],
+            );
+
+            Invalidation::bumpAuthz(
+                projectId: $version->project_id,
+                // §10.8's own word for this cause.
+                cause: 'visibility change',
+                organisationId: $version->organisation_id,
+                actorId: $actorId,
+            );
+        });
+
+        return true;
     }
 
     /**

@@ -31,14 +31,17 @@ final class DomainClaimProofController
     use ResolvesApiSubjects;
     use ResolvesTokenActor;
 
-    public function __construct(private readonly Domains $domains) {}
+    public function __construct(
+        private readonly Domains $domains,
+        private readonly DomainVerifier $verifier,
+    ) {}
 
     /** @throws DomainRefused 422, when the apex TXT record is absent */
     public function __invoke(Request $request, string $claim): JsonResponse
     {
         $resolved = $this->locate(DomainClaim::class, $claim);
 
-        $proven = $this->domains->proveParent($resolved, DomainVerifier::fromConfig());
+        $proven = $this->domains->proveParent($resolved, $this->verifier);
 
         return new JsonResponse(['data' => Presenter::domainClaim($proven)]);
     }

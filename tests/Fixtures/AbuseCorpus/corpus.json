@@ -2881,6 +2881,22 @@
             "input": "Any API v3 write whose service refuses it — POST /api/v3/projects/<p>/versions with `slug: \"Not A Slug\"`, for instance",
             "expect": "422",
             "note": "🛑 Every refusal answers 422 with its **stable identifier** and nothing else, from one renderer keyed on the `Refusal` interface. The alternative was a `catch` in each of sixty controller methods, which is sixty places for one of them to answer 500 — and a 500 is what a provisioning script retries, so a deterministic refusal would be retried forever. The exception **message** is deliberately withheld: service messages carry operator-facing detail (a colliding index name, a hostname another tenant proved) and §8.2.2 does not want that leaving the tenant. The interface arrived in Phase 33 and the identifiers did not — twenty-odd services had published one since the phase that built them, each from an unrelated `\\RuntimeException` subclass with no common ancestor, which is why an architecture test now requires any throwable in `app/` with an `identifier()` method to declare the interface."
+        },
+        {
+            "id": "api-007",
+            "category": "api",
+            "defends": "8.19.1",
+            "input": "An automation rule's `make_private` action, or any other write of `project_versions.visibility`, followed immediately by an anonymous reader request for that version on a public project",
+            "expect": "404",
+            "note": "🛑 A defect that shipped, found by §8.19.1's floor needing a surface for the column. `AutomationEngine` held the **only** writer of version visibility and did not bump `authz_epoch` — §10.8's table names \"visibility change\" among the four causes, and without the bump a version made **private** goes on being readable from the decision caches: one request at Tier A/B, and a grant's whole TTL at Tier C (§8.12.11). §8.6.3 says making a project public must never retroactively expose a version; the same sentence read in the disclosure direction is this case, and that direction had no invalidation at all. 404 and not 403 because §8.9.3 makes a denied document indistinguishable from an absent one; the header carries `deny:version_visibility` for an operator reading their own logs. The write is now `VersionOperations::setVisibility()`, the one writer, carrying the bump, an audit row of its own (the automation path recorded `automation.rule.fired`, which names the rule and not the change) and §8.6.3's `has_ever_been_guarded` latch — which is never cleared by going public again, or the next discovered branch is born public."
+        },
+        {
+            "id": "api-008",
+            "category": "api",
+            "defends": "8.19.1",
+            "input": "PUT /api/v3/projects/<p>/versions/<v>/visibility with a token holding `project.update` but not `project.visibility.update`",
+            "expect": "403",
+            "note": "🛑 §12.2 keeps `project.visibility.update` separate from `project.update` because changing who may read documentation is not the same act as editing it, and a version is where §12.3's lattice is actually decided for a reader. A token that could open a version while holding only the editing capability would make the split decorative — and the refusal has to land **before** the write, which is what the second assertion checks: a 403 returned after the column changed is a disclosure with an error code on it."
         }
     ]
 }
