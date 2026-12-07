@@ -372,10 +372,55 @@ return [
         'documentation_strict' => env('DOCUP_CSP_DOCUMENTATION_STRICT', false),
     ],
 
+    /*
+    |---------------------------------------------------------------------------
+    | Telemetry and the security-advisory check (SPEC 8.22.12)
+    |---------------------------------------------------------------------------
+    | 🛑 "Telemetry MUST be **off by default and opt-in**, aggregate only
+    | (version, PHP and MySQL version, bucketed project and version counts,
+    | enabled drivers), never hostnames, domains or email addresses, one
+    | documented payload, one endpoint, trivially disabled, with a written
+    | promise it will never gate a feature."
+    |
+    | 🛑 **The written promise, in the repository: telemetry will never gate a
+    | feature.** No capability, no limit, no warning and no nag depends on
+    | whether an installation sends it. `App\Telemetry\Telemetry` is the only
+    | reader of the flag and `TelemetryArchitectureTest` fails CI on a second
+    | one, which is what makes this a property rather than a sentence.
+    |
+    | Both switches are §8.22.10 feature flags, declared in
+    | `config/features.php` and read through its registry — so turning either
+    | on is audited, and the invariant that no security control defaults open
+    | applies to them by construction. The two keys below are where the
+    | registry reads the installation value from.
+    |
+    | 🛑 **No endpoint ships.** There is no default URL, because a default
+    | would mean an operator who typed `DOCUP_TELEMETRY=true` started sending
+    | to a host they never chose. Enabled with no endpoint is reported by
+    | `docup:telemetry` and by `doctor` rather than failing silently.
+    |
+    | The advisory check is SEPARATE and §8.22.12 says it is worth more than
+    | telemetry. Its privacy cost, stated as plainly as the clause asks: it
+    | reveals this installation's IP address and its version to whoever serves
+    | the feed. It sends no payload at all.
+    */
     'telemetry' => [
         'enabled' => env('DOCUP_TELEMETRY', false),
         'advisory_check' => env('DOCUP_ADVISORY_CHECK', false),
+        'endpoint' => env('DOCUP_TELEMETRY_ENDPOINT'),
+        'advisory_endpoint' => env('DOCUP_ADVISORY_ENDPOINT'),
     ],
+
+    /*
+     * The release identifier, stamped by the release process.
+     *
+     * 🛑 Absent at runtime until §17's Phase 36 builds `docup:upgrade` and the
+     * release process sets this, and `TelemetryPayload` reports `unknown`
+     * rather than a number this code invented. A telemetry payload claiming a
+     * version DocUp cannot actually determine would be worse than one
+     * admitting it does not know.
+     */
+    'release' => env('DOCUP_RELEASE'),
 
     /*
     |---------------------------------------------------------------------------

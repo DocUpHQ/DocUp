@@ -8,6 +8,31 @@ declare(strict_types=1);
 use Illuminate\Support\Facades\Schedule;
 
 /*
+| §8.22.12's two switches, scheduled unconditionally and refusing internally.
+|
+| 🛑 No `->when(...)` guard here, deliberately. The command refuses when the
+| flag is off and exits SUCCESS, so a default installation runs a no-op; a
+| guard in the schedule would put the privacy decision in two places, and the
+| one that is easy to get wrong is the one written in a cron expression.
+|
+| Telemetry weekly: it is an aggregate with bucketed counts, so daily would
+| send the same payload seven times to learn nothing. The advisory check daily,
+| because the thing it learns is "there is a vulnerability in the version you
+| are running" and a week is a long time to not know that.
+*/
+Schedule::command('docup:telemetry --send')
+    ->weeklyOn(2, '04:40')
+    ->timezone('UTC')
+    ->withoutOverlapping()
+    ->onOneServer();
+
+Schedule::command('docup:telemetry --advisories')
+    ->dailyAt('04:50')
+    ->timezone('UTC')
+    ->withoutOverlapping()
+    ->onOneServer();
+
+/*
 | 🛑 §20.4's closing invariant: "and every flip is audited".
 |
 | A `.env` flag is not flipped through the application — it is edited on a host

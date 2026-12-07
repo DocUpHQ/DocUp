@@ -435,6 +435,14 @@ arch()->preset()->laravel()
          * features".
          */
         'App\Features',
+
+        /*
+         * `TelemetryOutcome` only means anything beside the sender: its
+         * `Disabled` case is §8.22.12's DEFAULT expressed as an outcome rather
+         * than an error, which is the distinction that keeps a weekly
+         * scheduled task from reporting a privacy default as a failure.
+         */
+        'App\Telemetry',
     ]);
 
 arch()->preset()->strict()

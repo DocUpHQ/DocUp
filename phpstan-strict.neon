@@ -257,6 +257,11 @@ parameters:
         # check in this namespace that must not be loose: a security control
         # absent by default is what the clause forbids.
         - app/Features
+        # Phase 35. The payload is a promise about BYTES that leave the
+        # installation ("never hostnames, domains or email addresses"), and a
+        # loosely typed value reaching the encoder is how a domain gets into
+        # one. Level 9 refuses the `mixed` that would carry it.
+        - app/Telemetry
 
     excludePaths:
         analyseAndScan:

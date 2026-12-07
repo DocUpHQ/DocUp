@@ -188,3 +188,59 @@ class does not read as unenforced.
 `soft_deleted_rows` is the only class you cannot switch off. It is the erasure
 latency floor: if the hard purge could be disabled, "deleted" would mean
 "hidden", and the erasure promise above would not be a promise.
+
+## What DocUp sends anywhere
+
+Nothing, by default. Two switches can change that, and they are separate.
+
+### Telemetry
+
+Off unless you set `DOCUP_TELEMETRY=true` **and** an endpoint. There is no
+default endpoint, deliberately: a default would mean typing one variable
+started sending to a host you never chose.
+
+🛑 **The promise: telemetry will never gate a feature.** No capability, no
+limit, no warning and no nag depends on whether you send it. One class reads
+the switch, and an architecture test fails the build if a second one appears
+— which is what makes that a property of the code rather than a sentence on
+this page.
+
+See exactly what would leave, from your own installation:
+
+```powershell
+php artisan docup:telemetry
+```
+
+It is one payload: a release identifier, the PHP and MySQL versions, **bucketed**
+project and version counts, and the driver types in use. No hostnames, no
+domains, no email addresses, no project or organisation names, and **no
+installation identifier** — so two reports cannot be joined into a history of
+one site.
+
+Counts are bucketed rather than exact because an exact count is a fingerprint:
+eleven projects, four versions and a particular driver set identifies one
+installation among a population, which is the thing aggregate telemetry is
+supposed not to do. You get `"6-20"`.
+
+A test asserts this rather than the page: it builds an installation with an
+organisation name, a project slug, a user's email address and a configured
+domain, and fails if any of those strings appears anywhere in the encoded
+payload.
+
+### The security-advisory check
+
+A separate switch, and worth more than telemetry: it is how an installation
+learns that the version it is running has a vulnerability. `docup:doctor`
+recommends turning it on.
+
+Its cost, plainly: the check reveals **this installation's IP address and its
+version** to whoever serves the feed. It sends no payload at all — it is a
+GET, so there is no body to get wrong.
+
+```powershell
+php artisan docup:telemetry --advisories
+```
+
+Both switches are feature flags, so turning either on or off is audited. The
+scheduler runs the telemetry send weekly and the advisory check daily; with
+both off, both are no-ops that exit cleanly rather than failed tasks.

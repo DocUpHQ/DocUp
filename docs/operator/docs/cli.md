@@ -83,6 +83,7 @@ machine asking the question wants the status, not a document.
 | `docup:schedules:run` | Fire the SPEC 8.5.3 build schedules that are due | yes |
 | `docup:search-index` | Index the default, stable and latest versions of every project for §8.16 search | no — writes |
 | `docup:search-retention` | Sweep orphaned search document generations and report reclaimable space (§8.16.11) | yes |
+| `docup:telemetry` | Show, or send, the SPEC 8.22.12 telemetry payload | yes |
 | `docup:tls:account` | Register an ACME account and seal its key (§8.10.14, §8.10.15) | no — writes |
 | `docup:tls:certificate` | Obtain or import a certificate and serve it from the database (§8.10.14) | no — writes |
 | `docup:tls:probe` | Handshake with every serving domain and record expiry, issuer and error (§8.10.17) | yes |
