@@ -87,6 +87,18 @@ enum Capability: string
 
     case OrganisationDomainManage = 'organisation.domain.manage';
 
+    /**
+     * 🛑 Organisation-scoped even though an endpoint may name one project.
+     *
+     * An outgoing webhook is a destination for the installation's events
+     * (§8.19.4), and the decision it encodes is "events about us may leave for
+     * this URL" — which is an organisation's decision even when the endpoint
+     * is then narrowed to one project. A project-scoped capability would let a
+     * project maintainer open an egress path the organisation never agreed to,
+     * and §12.2's inheritance means they would already hold it.
+     */
+    case OrganisationWebhookManage = 'organisation.webhook.manage';
+
     // --------------------------------------------------------------------- project
     case ProjectView = 'project.view';
     case ProjectCreate = 'project.create';
@@ -187,6 +199,7 @@ enum Capability: string
             self::OrganisationRepositoryManage => 'Connect and disconnect source repositories (§8.3).',
             self::OrganisationComponentManage => 'Register components, attach their sources and set the §8.7.7 access ceiling.',
             self::OrganisationDomainManage => 'Add, prove, mount and release custom domains (§8.10).',
+            self::OrganisationWebhookManage => 'Register outgoing webhook endpoints, rotate their secrets and replay deliveries (§8.19.4).',
             self::ProjectView => 'View a project in the dashboard.',
             self::ProjectCreate => 'Create projects within an organisation.',
             self::ProjectUpdate => 'Change project settings other than visibility.',
@@ -267,7 +280,8 @@ enum Capability: string
             self::OrganisationTeamManage,
             self::OrganisationRepositoryManage,
             self::OrganisationComponentManage,
-            self::OrganisationDomainManage => Scope::Organisation,
+            self::OrganisationDomainManage,
+            self::OrganisationWebhookManage => Scope::Organisation,
 
             self::ProjectCreate => Scope::Organisation,
 

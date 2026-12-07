@@ -115,6 +115,29 @@ Schedule::command('docup:webhooks:prune')
     ->onOneServer();
 
 /*
+| 🛑 §8.19.4's retry sweep, every minute.
+|
+| A failed delivery re-dispatches itself with the backoff delay, so this tick
+| normally finds nothing. It exists for the deliveries whose job was LOST — a
+| queue flushed during a deploy, a worker killed mid-release, a Valkey restart
+| with no persistence. Without it, such a delivery sits `pending` with a past
+| `next_attempt_at` and nothing ever looks at it again, which is a silent
+| failure of the mechanism §8.19.4 asks for.
+|
+| Every minute rather than hourly because the first backoff step is 30
+| seconds: a sweeper coarser than the schedule it is backing up would turn a
+| lost first retry into an hour's delay on the notification an operator most
+| wants promptly, which is a build failure.
+|
+| Cheap when idle — one indexed query on `(state, next_attempt_at)` — and
+| `withoutOverlapping` bounds the cost if a tick ever takes longer than one.
+*/
+Schedule::command('docup:webhooks:deliver')
+    ->everyMinute()
+    ->withoutOverlapping()
+    ->onOneServer();
+
+/*
 | 🛑 §8.10.6's daily re-verification.
 |
 | "Verified domains MUST be re-verified daily with exponential backoff against

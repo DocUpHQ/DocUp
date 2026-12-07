@@ -86,7 +86,7 @@ number.
 | `branding` | §8.14.2 the token grammar, §8.14.3 structured chrome content, §8.14.8 no tenant code below installation, §8.14.11 the asset pipeline, §8.14.13 email slots, §8.14.16 frame-ancestors | 27 |
 | `preview` | §8.20.1 containment by construction and the `no-store`/`noindex` guarantee, §8.20.2 and §8.5.10 credential and egress withholding for fork **and pull-request** builds, §8.7.7 the component ceiling surviving a clone | 32 |
 | `composition` | §8.7.7 the component ceiling re-evaluated after mount matching, §8.7.19 the primary mount's claim on offline formats, §8.15.2 derived surfaces authorised identically to the HTML, §8.12.13 the Tier B subrequest that gates the files | 13, 14, 21, 31 |
-| `api` | §8.13.6 the token scope compared on every request, §8.19.1 the resource floor's 404 and 422 contracts, §8.19.2 scoped bearer authentication with its documented limits, §8.19.4 the signed outgoing webhook, §8.20.2 a preview version named in a domain mount's version scope | 33 |
+| `api` | §8.13.6 the token scope compared on every request, §8.18.3 the channels an event may not leave over, §8.19.1 the resource floor's 404 and 422 contracts, §8.19.2 scoped bearer authentication with its documented limits, §8.19.4 the signed outgoing webhook with its rotating secret and its queue payload, §8.20.2 a preview version named in a domain mount's version scope | 33 |
 
 ### Phase 05 restated the `git_url` expectations
 
@@ -446,3 +446,44 @@ leaks:
   common ancestor. An architecture test now requires any throwable in `app/` with an
   `identifier()` method to declare it, and that test immediately found one the author had
   mis-filed as a value object — which is the argument for the rule being mechanical.
+
+Round three added `api-007` and `api-008`, and round three's lesson is that a column with
+one writer is still a control with no caller. §8.19.1's floor needed an endpoint for
+`project_versions.visibility`; the search for one found that `AutomationEngine` held the
+**only** writer and that it did not bump §10.8's `authz_epoch` — so a version made
+private went on being readable out of the decision caches for a request at Tier A/B and
+for a grant's whole TTL at Tier C. §8.6.3 is written in the exposure direction ("making a
+project public must never retroactively expose a version"); read in the **disclosure**
+direction it is `api-007`, and that direction had no invalidation at all.
+
+Round four is §8.19.4's outgoing webhooks, and three of its four cases are properties of
+the signature rather than of DocUp:
+
+- `api-009` — the body is signed **raw**, so a third-party receiver's whole
+  implementation is one `hash_hmac` call. Signing `timestamp.body` the way GitHub and
+  Stripe do is a signing string to assemble, and an assembly error fails verification in
+  a way that looks like a wrong secret — which is how operators end up disabling
+  verification. Replay protection moves inside the signed body as a result, because
+  §8.19.4's exponential backoff means a legitimate attempt can arrive eight hours late
+  and a receiver enforcing a freshness window would reject exactly those retries. The
+  proof is a listener written from the specification sentence that shares no code with
+  the application: a test that verified by calling DocUp's own signer would pass for any
+  self-consistent scheme, including one nobody else could implement.
+- `api-011` — the rotation overlap must **end**. Without one, rotating breaks every
+  receiver until a human updates it, so the honest operator never rotates; with one that
+  does not expire, a compromised secret signs for ever. It closes by the clock rather
+  than by a cleanup job having run.
+- `api-012` — two entries in §8.18.1's catalogue carry bearer credentials (an invitation
+  token, a reset token), and a webhook destination is a URL an operator typed. The rule
+  is asked of the event rather than checked against a list at the fan-out, so a case
+  added in a later phase is covered the moment it exists.
+
+`api-010` is the round's shipped defect, and the oldest one this phase has found. A queued
+job carrying a UUIDv7 as raw `BINARY(16)` bytes cannot be enqueued **at all** on a driver
+that serialises: Laravel `json_encode`s the serialised payload and the bytes are not valid
+UTF-8. It shipped in Phase 11 and nothing caught it, because every test of every build
+trigger used `Queue::fake()` or the `sync` driver and neither serialises. The
+generalisable rule is §18.23's shape once more: **a fake that stands in for a
+serialisation boundary cannot witness a serialisation bug.** The suite was green while no
+webhook-triggered or scheduled build could be enqueued on the configured `database`
+queue.

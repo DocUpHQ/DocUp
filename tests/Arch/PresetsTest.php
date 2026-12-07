@@ -177,6 +177,19 @@ arch()->preset()->laravel()
         // would separate the identifiers from the code that produces them
         // and the schemes from the thing that distinguishes them.
         'App\Webhooks',
+        // Phase 33, and the argument is unchanged for a thirteenth namespace.
+        // `NotificationEvent` is §8.18.1's event catalogue, and the catalogue
+        // is deliberately ONE list reaching all four of §8.18.3's channels —
+        // email, signed outgoing webhook, chat integration and the `log`
+        // driver. `deliverableToWebhook()` expresses which events may leave
+        // the installation over a webhook at all, which is a fact about the
+        // event and the channel together and would read as nothing in a
+        // shared App\Enums; `isProjectScoped()` is what a project-scoped
+        // destination is filtered by. Its identifiers are also §8.1.11
+        // public contract: `build.failed` appears in a signed delivery body,
+        // in an endpoint's `events` list and in an operator's alert rule, so
+        // they belong beside the code that produces them.
+        'App\Notifications',
         // Phase 13, and the argument is unchanged for a ninth namespace.
         // `CompositionRejection`'s values are §8.1.11 public contract —
         // `composition.min_access_ceiling_exceeded` reaches an operator's

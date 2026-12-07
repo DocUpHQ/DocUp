@@ -28,6 +28,10 @@ use App\Http\Controllers\Api\VersionPinController;
 use App\Http\Controllers\Api\VersionRollbackController;
 use App\Http\Controllers\Api\VersionUploadController;
 use App\Http\Controllers\Api\VersionVisibilityController;
+use App\Http\Controllers\Api\WebhookDeliveryController;
+use App\Http\Controllers\Api\WebhookDeliveryReplayController;
+use App\Http\Controllers\Api\WebhookEndpointController;
+use App\Http\Controllers\Api\WebhookEndpointRotationController;
 use App\Http\Controllers\WebhookController;
 use App\Search\SearchContract;
 use Illuminate\Support\Facades\Route;
@@ -355,6 +359,51 @@ Route::prefix('api/v3')
         Route::post('domain-claims/{claim}/verify', DomainClaimProofController::class)
             ->middleware('token.can:'.Capability::OrganisationDomainManage->value)
             ->name('api.v3.domain-claims.verify');
+
+        /*
+         * §8.19.4's outgoing webhooks: the endpoints, their delivery log and
+         * replay.
+         *
+         * 🛑 The reads take `organisation.view` and every write takes
+         * `organisation.webhook.manage`, including the replay — because a
+         * replay sends a body to a third party, which is the same act as
+         * registering the destination and not the same as reading the log.
+         */
+        Route::get('webhook-endpoints', [WebhookEndpointController::class, 'index'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.webhook-endpoints.index');
+
+        Route::post('webhook-endpoints', [WebhookEndpointController::class, 'store'])
+            ->middleware('token.can:'.Capability::OrganisationWebhookManage->value)
+            ->name('api.v3.webhook-endpoints.store');
+
+        Route::get('webhook-endpoints/{endpoint}', [WebhookEndpointController::class, 'show'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.webhook-endpoints.show');
+
+        Route::patch('webhook-endpoints/{endpoint}', [WebhookEndpointController::class, 'update'])
+            ->middleware('token.can:'.Capability::OrganisationWebhookManage->value)
+            ->name('api.v3.webhook-endpoints.update');
+
+        Route::delete('webhook-endpoints/{endpoint}', [WebhookEndpointController::class, 'destroy'])
+            ->middleware('token.can:'.Capability::OrganisationWebhookManage->value)
+            ->name('api.v3.webhook-endpoints.destroy');
+
+        Route::post('webhook-endpoints/{endpoint}/rotate', WebhookEndpointRotationController::class)
+            ->middleware('token.can:'.Capability::OrganisationWebhookManage->value)
+            ->name('api.v3.webhook-endpoints.rotate');
+
+        Route::get('webhook-endpoints/{endpoint}/deliveries', [WebhookDeliveryController::class, 'index'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.webhook-endpoints.deliveries.index');
+
+        Route::get('webhook-endpoints/{endpoint}/deliveries/{delivery}', [WebhookDeliveryController::class, 'show'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.webhook-endpoints.deliveries.show');
+
+        Route::post('webhook-endpoints/{endpoint}/deliveries/{delivery}/replay', WebhookDeliveryReplayController::class)
+            ->middleware('token.can:'.Capability::OrganisationWebhookManage->value)
+            ->name('api.v3.webhook-endpoints.deliveries.replay');
 
     });
 

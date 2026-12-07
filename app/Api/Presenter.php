@@ -19,6 +19,8 @@ use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Models\Repository;
+use App\Models\WebhookDelivery;
+use App\Models\WebhookEndpoint;
 use App\Support\Uuid;
 
 /**
@@ -243,6 +245,73 @@ final class Presenter
             'is_indexable' => $mount->is_indexable,
             'version_scope' => $scope,
             'position' => $mount->position,
+        ];
+    }
+
+    /**
+     * An outgoing webhook endpoint (§8.19.4, §8.19.1).
+     *
+     * 🛑 **No secret, ever.** The signing secret is returned exactly once, by
+     * the call that minted or rotated it, and this method is the reason that
+     * promise holds everywhere else: every read path in the API goes through
+     * here, so there is one place to check rather than four.
+     * `secret_rotated_at` and `secret_overlap_until` publish what an operator
+     * needs to reason about a rotation without publishing the thing itself.
+     *
+     * @return array<string, mixed>
+     */
+    public static function webhookEndpoint(WebhookEndpoint $endpoint): array
+    {
+        return [
+            'id' => $endpoint->uuid,
+            'url' => $endpoint->url,
+            'label' => $endpoint->label,
+            'events' => $endpoint->events,
+            'project_id' => $endpoint->project_id === null ? null : Uuid::toText($endpoint->project_id),
+            'state' => $endpoint->state,
+            'consecutive_failures' => $endpoint->consecutive_failures,
+            'secret_rotated_at' => $endpoint->rotated_at?->toJSON(),
+            'secret_overlap_until' => $endpoint->hasOverlappingSecret()
+                ? $endpoint->previous_expires_at?->toJSON()
+                : null,
+            'last_delivery_at' => $endpoint->last_delivery_at?->toJSON(),
+            'last_success_at' => $endpoint->last_success_at?->toJSON(),
+            'created_at' => $endpoint->created_at?->toJSON(),
+        ];
+    }
+
+    /**
+     * One row of §8.19.4's delivery log.
+     *
+     * 🛑 The **body is published** and that is deliberate: an operator
+     * debugging a receiver needs to see what was sent, byte for byte, and
+     * §8.19.4's replay is only meaningful if they can tell what they are
+     * replaying. `App\Webhooks\Outgoing\NotificationPayload` is what makes it
+     * safe to publish — the body carries identifiers and never a credential —
+     * and the capability required to read this is the same
+     * `organisation.webhook.manage` that could read it off the receiver.
+     *
+     * @return array<string, mixed>
+     */
+    public static function webhookDelivery(WebhookDelivery $delivery): array
+    {
+        return [
+            'id' => $delivery->uuid,
+            'endpoint_id' => Uuid::toText($delivery->endpoint_id),
+            'event' => $delivery->event,
+            'state' => $delivery->state,
+            'attempts' => $delivery->attempts,
+            'response_status' => $delivery->response_status,
+            'failure' => $delivery->failure,
+            'next_attempt_at' => $delivery->next_attempt_at?->toJSON(),
+            'last_attempt_at' => $delivery->last_attempt_at?->toJSON(),
+            'delivered_at' => $delivery->delivered_at?->toJSON(),
+            'dead_lettered_at' => $delivery->dead_lettered_at?->toJSON(),
+            'replay_of' => $delivery->replay_of_id === null
+                ? null
+                : Uuid::toText($delivery->replay_of_id),
+            'body' => $delivery->body,
+            'created_at' => $delivery->created_at?->toJSON(),
         ];
     }
 

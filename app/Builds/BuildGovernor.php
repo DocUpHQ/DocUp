@@ -13,7 +13,9 @@ use App\Models\Build;
 use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Notifications\BuildFailed;
+use App\Notifications\NotificationEvent;
 use App\Notifications\WebhookTriggeringDisabled;
+use App\Webhooks\Outgoing\OutgoingWebhooks;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -46,6 +48,25 @@ use Illuminate\Support\Facades\DB;
 final class BuildGovernor
 {
     /**
+     * §8.19.4's fan-out, resolved on first use rather than injected.
+     *
+     * 🛑 Not a constructor argument, and the reason is §17.4's interface
+     * freeze rather than taste: this class is constructed as a **default
+     * parameter value** in `BuildPipeline` and `BuildTrigger` (`new
+     * BuildGovernor`), so a required argument would break both signatures —
+     * two Phase 06 interfaces that Phase 33 has no business reshaping to add
+     * a notification channel. `app()` here is the same idiom
+     * `BelongsToOrganisation` uses for the tenancy context, for the same
+     * reason: the dependency is real, the construction site is not reachable.
+     */
+    private ?OutgoingWebhooks $webhooks = null;
+
+    private function webhooks(): OutgoingWebhooks
+    {
+        return $this->webhooks ??= app(OutgoingWebhooks::class);
+    }
+
+    /**
      * Record a terminal build and apply §8.5.17.
      *
      * Called once per build, from the pipeline, after the state is final.
@@ -77,6 +98,26 @@ final class BuildGovernor
          */
         if ($failure !== null && $failure->isAuthorActionable()) {
             $this->notify($project, new BuildFailed($build, $project, $version));
+
+            /*
+             * §8.18.3's second channel for the same event. Beside the mail
+             * rather than instead of it, and from the same `if`, so the two
+             * channels cannot disagree about what a notifiable failure is:
+             * §8.18.1's catalogue is one list of events and this is one of
+             * them reaching two destinations.
+             */
+            $this->webhooks()->queue(
+                NotificationEvent::BuildFailed,
+                $project->organisation_id,
+                $project->id,
+                [
+                    'project' => $project->slug,
+                    'version' => $version->slug,
+                    'build' => bin2hex($build->id),
+                    'failure_identifier' => $build->failure_identifier,
+                    'failure_class' => $failure->value,
+                ],
+            );
         }
 
         // 🛑 Rule 2: the governor counts the DEFAULT version and nothing else.
@@ -180,6 +221,18 @@ final class BuildGovernor
         });
 
         $this->notify($project, new WebhookTriggeringDisabled($project, $count, $build));
+
+        $this->webhooks()->queue(
+            NotificationEvent::ProjectAutoDisabled,
+            $project->organisation_id,
+            $project->id,
+            [
+                'project' => $project->slug,
+                'consecutive_failures' => $count,
+                'last_build' => bin2hex($build->id),
+                'last_identifier' => $build->failure_identifier,
+            ],
+        );
     }
 
     private function isDefaultVersion(Project $project, ProjectVersion $version): bool

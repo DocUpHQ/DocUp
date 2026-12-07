@@ -10,6 +10,7 @@ namespace Tests\Feature\Api;
 use Tests\Feature\Access\PolicyCorpusTest;
 use Tests\Feature\Auth\TokenScopeTest;
 use Tests\Feature\Versions\VersionVisibilityTest;
+use Tests\Feature\Webhooks\OutgoingWebhookTest;
 use Tests\TestCase;
 
 /**
@@ -49,6 +50,10 @@ final class ApiCorpusTest extends TestCase
         'api-006' => [ResourceApiTest::class, 'test_a_service_refusal_becomes_a_422_naming_its_identifier'],
         'api-007' => [VersionVisibilityTest::class, 'test_the_automation_action_bumps_it_too'],
         'api-008' => [VersionVisibilityTest::class, 'test_a_token_holding_only_project_update_is_refused'],
+        'api-009' => [OutgoingWebhookTest::class, 'test_an_external_listener_verifies_the_signature_and_rejects_a_tampered_body'],
+        'api-010' => [OutgoingWebhookTest::class, 'test_a_queued_delivery_survives_the_payload_encoder'],
+        'api-011' => [OutgoingWebhookTest::class, 'test_a_rotation_keeps_the_previous_secret_verifying_until_the_overlap_closes'],
+        'api-012' => [OutgoingWebhookTest::class, 'test_a_mail_only_event_cannot_be_subscribed_to'],
     ];
 
     /**
@@ -77,6 +82,14 @@ final class ApiCorpusTest extends TestCase
          * a version made private stayed readable from the decision caches.
          */
         'api-007',
+
+        /*
+         * Round four, and the oldest defect this phase has found: a
+         * queued job carrying a raw BINARY(16) key cannot be enqueued at
+         * all on any driver that serialises. Shipped in Phase 11, invisible
+         * because every trigger's test faked the queue.
+         */
+        'api-010',
     ];
 
     /**
@@ -216,9 +229,9 @@ final class ApiCorpusTest extends TestCase
         }
 
         $this->assertGreaterThanOrEqual(
-            3,
+            12,
             count($cases),
-            'Phase 33 opened the `api` category with three cases; the corpus is append-only (§9.4)',
+            'Phase 33 has twelve `api` cases across four rounds; the corpus is append-only (§9.4)',
         );
 
         return $cases;

@@ -2897,6 +2897,38 @@
             "input": "PUT /api/v3/projects/<p>/versions/<v>/visibility with a token holding `project.update` but not `project.visibility.update`",
             "expect": "403",
             "note": "🛑 §12.2 keeps `project.visibility.update` separate from `project.update` because changing who may read documentation is not the same act as editing it, and a version is where §12.3's lattice is actually decided for a reader. A token that could open a version while holding only the editing capability would make the split decorative — and the refusal has to land **before** the write, which is what the second assertion checks: a 403 returned after the column changed is a disclosure with an error code on it."
+        },
+        {
+            "id": "api-009",
+            "category": "api",
+            "defends": "8.19.4",
+            "input": "An outgoing webhook delivery whose JSON body is altered by one byte in transit, with the X-DocUp-Signature header left intact",
+            "expect": "signature mismatch at the receiver",
+            "note": "🛑 §8.19.4's whole guarantee, tested from the outside. The signature is HMAC-SHA256 over the **raw body**, not over `timestamp.body`, so a receiver's entire implementation is one `hash_hmac` call and there is no signing string to assemble wrongly — which is the failure that makes operators disable verification. Replay protection is therefore inside the signed body (`id` and `occurred_at`) rather than in headers an attacker can edit: §8.19.4 retries on exponential backoff, so a legitimate attempt can arrive eight hours late, and a receiver enforcing a freshness window would reject exactly the retries the requirement exists to permit. The documented contract is deduplicate on `id`, never reject on age. Proved by a listener written from the specification sentence that shares no code with the application — a test that verified by calling DocUp's own signer would pass for any self-consistent scheme, including one no third party could implement."
+        },
+        {
+            "id": "api-010",
+            "category": "api",
+            "defends": "8.19.4",
+            "input": "Any queued job constructed with a BINARY(16) primary key, dispatched on a real queue driver: webhook delivery, a webhook-triggered build, a scheduled build",
+            "expect": "InvalidPayloadException at dispatch",
+            "note": "🛑 A defect that shipped in Phase 11 and was found in Phase 33 the first time a job of this phase's own reached a real driver. Laravel serialises a queued job and then `json_encode`s the payload; a UUIDv7 held as raw bytes (§9.1.1) is not valid UTF-8, so the dispatch throws before anything is enqueued. The `sync` driver does not serialise and `Queue::fake()` does not either — and every test of every build trigger used one or the other, so the suite was green while no webhook-triggered or scheduled build could be enqueued at all on the configured `database` queue. The generalisable rule: a fake that stands in for a serialisation boundary cannot witness a serialisation bug, which is §18.23's shape again. Both jobs now carry the canonical UUID text and convert on read, so the call sites and the accessors are unchanged and only the bytes on the wire differ."
+        },
+        {
+            "id": "api-011",
+            "category": "api",
+            "defends": "8.19.4",
+            "input": "A webhook delivery signed after a secret rotation's overlap window has expired, verified by a receiver still holding only the retired secret",
+            "expect": "signature mismatch at the receiver",
+            "note": "🛑 The half of §8.19.4's \"rotating secret\" that is a security property rather than a convenience. The overlap exists so an operator can rotate now and update the receiver during their working day — without it, the honest choice is never to rotate — but an overlap that does not end is a compromised secret that goes on signing. It closes **by the clock** (`previous_expires_at`), not by a cleanup job having run, so a sweeper that stops running cannot extend it; the sweeper only clears the ciphertext afterwards so it is not left for an offline attacker with the KEK. Proved in both directions: during the window a receiver holding either secret verifies, and after it the retired one does not."
+        },
+        {
+            "id": "api-012",
+            "category": "api",
+            "defends": "8.18.3",
+            "input": "POST /api/v3/webhook-endpoints subscribing to `member.invited` or `user.password_reset`, or a row edited by hand to claim one",
+            "expect": "422",
+            "note": "🛑 §8.18.1's catalogue is one list of events reaching four channels, and two of its entries carry a bearer credential: an invitation holds a join token and a password reset holds a reset token. A webhook destination is a URL an operator typed, which is not the trust boundary a mailbox the subject owns is — so a webhook of either would post a credential to third-party plumbing by design. The rule is asked of the **event** (`NotificationEvent::deliverableToWebhook()`) rather than checked against a list at the fan-out, so a case added in a later phase is covered the moment it exists; a list at the call site is a list someone forgets to extend, which is the failure shape this phase found five times. Refused at the write so an operator reads the refusal, and refused again at the fan-out because a row can also arrive by import, by fixture or by hand during an upgrade."
         }
     ]
 }

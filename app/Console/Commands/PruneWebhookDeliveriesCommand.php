@@ -9,11 +9,15 @@ namespace App\Console\Commands;
 
 use App\Auth\OrganisationContext;
 use App\Models\IncomingWebhookDelivery;
+use App\Models\WebhookDelivery;
 use App\Webhooks\DeliveryLedger;
 use Illuminate\Console\Command;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 
 /**
- * `docup:webhooks:prune` — §20's 30-day retention on incoming deliveries.
+ * `docup:webhooks:prune` — §20.3's 30-day retention on webhook deliveries,
+ * both directions.
  *
  * 🛑 This command is what bounds §8.19.3's weaker replay guarantee, and the
  * direction of the trade-off is worth stating where somebody tuning the
@@ -28,6 +32,14 @@ use Illuminate\Console\Command;
  *
  * See {@see DeliveryLedger} for what a successful replay
  * actually achieves, which is less than it sounds.
+ *
+ * 🛑 **Both directions, one command, one number**, added in Phase 33 with
+ * §8.19.4's outgoing deliveries. §20.3 has a single "Webhook deliveries" row
+ * — 30 days, floor 7, ceiling 90, "including replay payloads" — so a second
+ * command with a second configuration key would be the "scattered, mutually
+ * inconsistent retention numbers" §8.22.8 exists to prevent. The outgoing log
+ * is also the more sensitive of the two: an incoming row holds a delivery id,
+ * while an outgoing one holds the event body that was sent.
  */
 final class PruneWebhookDeliveriesCommand extends Command
 {
@@ -35,7 +47,7 @@ final class PruneWebhookDeliveriesCommand extends Command
         {--dry-run : Report what would be removed without removing it}
         {--json : Machine-readable output}';
 
-    protected $description = 'Remove incoming webhook deliveries past the SPEC 20 retention window';
+    protected $description = 'Remove webhook deliveries past the SPEC 20.3 retention window';
 
     public function handle(OrganisationContext $context): int
     {
@@ -56,14 +68,35 @@ final class PruneWebhookDeliveriesCommand extends Command
         // §8.2.1's context throws rather than defaulting.
         $context->spanAllOrganisations();
 
-        $query = IncomingWebhookDelivery::query()->where('received_at', '<', $cutoff);
+        $incoming = IncomingWebhookDelivery::query()->where('received_at', '<', $cutoff);
+
+        /*
+         * 🛑 Swept on `created_at`, not on `delivered_at` or
+         * `dead_lettered_at`: a delivery still retrying has neither, and a
+         * sweep keyed on a terminal timestamp would retain the pending ones
+         * for ever — which is every delivery to a destination that stopped
+         * answering, the exact rows most likely to carry a body somebody
+         * wants gone.
+         */
+        $outgoing = WebhookDelivery::query()->where('created_at', '<', $cutoff);
 
         if ($this->option('dry-run') === true) {
-            $count = $query->count();
+            $incomingCount = $incoming->count();
+            $outgoingCount = $outgoing->count();
 
             $this->line($this->option('json') === true
-                ? (string) json_encode(['would_remove' => $count, 'retention_days' => $days], JSON_THROW_ON_ERROR)
-                : sprintf('%d deliveries older than %d days', $count, $days));
+                ? (string) json_encode([
+                    'would_remove' => $incomingCount + $outgoingCount,
+                    'would_remove_incoming' => $incomingCount,
+                    'would_remove_outgoing' => $outgoingCount,
+                    'retention_days' => $days,
+                ], JSON_THROW_ON_ERROR)
+                : sprintf(
+                    '%d incoming and %d outgoing deliveries older than %d days',
+                    $incomingCount,
+                    $outgoingCount,
+                    $days,
+                ));
 
             return self::SUCCESS;
         }
@@ -76,6 +109,32 @@ final class PruneWebhookDeliveriesCommand extends Command
          * start timing out. A retention sweep that makes the product
          * unavailable is worse than one that takes a minute.
          */
+        $removedIncoming = $this->sweep($incoming);
+        $removedOutgoing = $this->sweep($outgoing);
+
+        $this->line($this->option('json') === true
+            ? (string) json_encode([
+                'removed' => $removedIncoming + $removedOutgoing,
+                'removed_incoming' => $removedIncoming,
+                'removed_outgoing' => $removedOutgoing,
+                'retention_days' => $days,
+            ], JSON_THROW_ON_ERROR)
+            : sprintf(
+                '%d incoming and %d outgoing deliveries removed (retention %d days)',
+                $removedIncoming,
+                $removedOutgoing,
+                $days,
+            ));
+
+        return self::SUCCESS;
+    }
+
+    /**
+     * @param  Builder<covariant Model>  $query
+     * @return int how many rows were removed
+     */
+    private function sweep(Builder $query): int
+    {
         $removed = 0;
 
         do {
@@ -83,10 +142,6 @@ final class PruneWebhookDeliveriesCommand extends Command
             $removed += $batch;
         } while ($batch > 0);
 
-        $this->line($this->option('json') === true
-            ? (string) json_encode(['removed' => $removed, 'retention_days' => $days], JSON_THROW_ON_ERROR)
-            : sprintf('%d deliveries removed (retention %d days)', $removed, $days));
-
-        return self::SUCCESS;
+        return $removed;
     }
 }

@@ -1211,32 +1211,74 @@ final class ArchitectureTest extends TestCase
      *
      * The rule is narrow on purpose: `hash_hmac` is legitimate elsewhere
      * (SPEC 8.19.4's outgoing signatures, SPEC 8.12's tokens). What may not
-     * happen twice is a webhook signature comparison, which is why the
-     * allowlist is one file.
+     * happen twice is a webhook signature comparison.
+     *
+     * 🛑 **Two allowlists since Phase 33, and the asymmetry is the rule.**
+     * §8.19.4's outgoing signer lives under `app/Webhooks/` and computes an
+     * HMAC, so the single-list version of this test failed for it — and the
+     * tempting fix was to add it beside `RawBodyVerifier` and move on, which
+     * would have let a comparison be written there later with nothing
+     * objecting. What the requirement is about is **comparing**: a verifier
+     * is a constant-time compare, and signing is not. So the compare list
+     * stays at one file, the compute list has the signer added, and the last
+     * assertion holds the signer to the claim that earns its place — it must
+     * contain no comparison at all. A verifier written into it fails here.
      */
     public function test_only_the_raw_body_verifier_compares_a_webhook_signature(): void
     {
-        $allowed = ['app/Webhooks/RawBodyVerifier.php'];
-        $offenders = [];
+        /* May compare a signature: the one verifier, and nothing else. */
+        $mayCompare = ['app/Webhooks/RawBodyVerifier.php'];
+
+        /* May compute one: the verifier, and §8.19.4's outgoing signer. */
+        $mayCompute = ['app/Webhooks/RawBodyVerifier.php', 'app/Webhooks/Outgoing/Signature.php'];
+
+        $comparing = [];
+        $computing = [];
 
         foreach ($this->sourceFiles() as $file) {
             $relative = str_replace(DIRECTORY_SEPARATOR, '/', str_replace(base_path().DIRECTORY_SEPARATOR, '', $file));
 
-            if (! str_starts_with($relative, 'app/Webhooks/') || in_array($relative, $allowed, true)) {
+            if (! str_starts_with($relative, 'app/Webhooks/')) {
                 continue;
             }
 
             $code = $this->code($file);
 
-            if (str_contains($code, 'hash_hmac') || str_contains($code, 'hash_equals')) {
-                $offenders[] = $relative;
+            if (str_contains($code, 'hash_equals') && ! in_array($relative, $mayCompare, true)) {
+                $comparing[] = $relative;
+            }
+
+            if (str_contains($code, 'hash_hmac') && ! in_array($relative, $mayCompute, true)) {
+                $computing[] = $relative;
             }
         }
 
         $this->assertSame(
             [],
-            $offenders,
-            'SPEC 11.1: one shared raw-body verifier, and these compute their own: '.implode(', ', $offenders),
+            $comparing,
+            'SPEC 11.1: one shared raw-body verifier, and these compare their own signature: '
+                .implode(', ', $comparing),
+        );
+
+        $this->assertSame(
+            [],
+            $computing,
+            'SPEC 11.1: these compute a webhook HMAC outside the verifier and the '
+                .'§8.19.4 signer: '.implode(', ', $computing),
+        );
+
+        /*
+         * 🛑 The signer earns its place on the compute list by not comparing.
+         * Asserted rather than trusted, because the allowlist above is the
+         * only thing standing between "signs outgoing bodies" and "verifies
+         * incoming ones" — and the second one would be an authentication
+         * decision taken in a class nobody reviews for that.
+         */
+        $this->assertStringNotContainsString(
+            'hash_equals',
+            $this->code(base_path('app/Webhooks/Outgoing/Signature.php')),
+            '🛑 SPEC 11.1: the outgoing signer is allowed to compute an HMAC because '
+                .'it never compares one; a comparison there is a second verifier',
         );
     }
 
@@ -1354,10 +1396,27 @@ final class ArchitectureTest extends TestCase
      * case the route table cannot: a route registered behind a condition —
      * an environment check, a config flag, a `local`-only group — that the
      * test suite does not satisfy and production does.
+     *
+     * 🛑 **Two halves since Phase 33, because "webhook" stopped meaning
+     * "ingress".** §8.19.4's outgoing endpoints are *managed* through the
+     * credentialed API — nine routes whose paths contain the word and which
+     * receive no delivery from anybody — so a single equality against one
+     * ingress path would have failed for them, and the tempting fix (drop
+     * `webhook-endpoints` from the pattern) would have retired the gate for
+     * every future route whose name starts that way.
+     *
+     * So the ingress namespace is asserted separately: the `_/` prefix is the
+     * installation's own, it is where the one signed delivery route lives,
+     * and nothing else may appear there. Everything else that mentions a
+     * webhook is held against a **declared** list — which is still a
+     * tripwire, because a new unsigned ingress at `webhooks/generic` lands in
+     * that half and fails it. A developer adding a webhook route has to write
+     * down which half it is in and why.
      */
     public function test_no_route_file_declares_a_second_webhook_endpoint(): void
     {
-        $declarations = [];
+        $ingress = [];
+        $managed = [];
 
         foreach ($this->sourceFiles() as $file) {
             $relative = str_replace(DIRECTORY_SEPARATOR, '/', str_replace(base_path().DIRECTORY_SEPARATOR, '', $file));
@@ -1367,16 +1426,50 @@ final class ArchitectureTest extends TestCase
             }
 
             foreach (explode("\n", (string) file_get_contents($file)) as $line) {
-                if (preg_match('/Route::\w+\(\s*[\'"]([^\'"]*(?:webhook|hook)[^\'"]*)[\'"]/i', $line, $matches) === 1) {
-                    $declarations[] = $matches[1];
+                if (preg_match('/Route::\w+\(\s*[\'"]([^\'"]*(?:webhook|hook)[^\'"]*)[\'"]/i', $line, $matches) !== 1) {
+                    continue;
                 }
+
+                if (str_starts_with($matches[1], '_/')) {
+                    $ingress[] = $matches[1];
+
+                    continue;
+                }
+
+                $managed[] = $matches[1];
             }
         }
 
+        sort($ingress);
+        sort($managed);
+
         $this->assertSame(
             ['_/webhook/{integration}'],
-            $declarations,
-            'SPEC 8.19.3 forbids an unsigned generic endpoint; exactly one signed route may exist',
+            $ingress,
+            'SPEC 8.19.3 forbids an unsigned generic endpoint; exactly one signed delivery route may exist',
+        );
+
+        /*
+         * §8.19.4's management surface, every route of it, so a tenth entry is
+         * a decision somebody records here rather than a route nothing notices.
+         * None of these receives a delivery: each sits inside the `api/v3`
+         * group behind `api.token` and a `token.can:` capability.
+         */
+        $this->assertSame(
+            [
+                'webhook-endpoints',
+                'webhook-endpoints',
+                'webhook-endpoints/{endpoint}',
+                'webhook-endpoints/{endpoint}',
+                'webhook-endpoints/{endpoint}',
+                'webhook-endpoints/{endpoint}/deliveries',
+                'webhook-endpoints/{endpoint}/deliveries/{delivery}',
+                'webhook-endpoints/{endpoint}/deliveries/{delivery}/replay',
+                'webhook-endpoints/{endpoint}/rotate',
+            ],
+            $managed,
+            'SPEC 8.19.4: a webhook route outside the `_/` ingress namespace must be '
+                .'one of the management routes declared here',
         );
     }
 
