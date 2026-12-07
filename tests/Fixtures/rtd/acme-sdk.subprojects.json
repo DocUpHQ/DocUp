@@ -1,5 +1,5 @@
 {
-  "count": 1,
+  "count": 2,
   "next": null,
   "previous": null,
   "results": [
@@ -20,6 +20,27 @@
           "home": "https://app.readthedocs.org/projects/acme-cli/"
         },
         "tags": ["cli"],
+        "users": [{ "username": "acme-docs" }],
+        "privacy_level": "public",
+        "versioning_scheme": "multiple_versions_without_translations"
+      }
+    },
+    {
+      "alias": "page",
+      "child": {
+        "id": 4184,
+        "name": "Acme Page Builder",
+        "slug": "acme-page",
+        "language": { "code": "en", "name": "English" },
+        "repository": { "url": "https://github.com/acme/acme-page", "type": "git" },
+        "default_version": "latest",
+        "default_branch": "main",
+        "subproject_of": "acme-sdk",
+        "translation_of": null,
+        "urls": {
+          "documentation": "https://docs.acme.example/projects/page/en/latest/"
+        },
+        "tags": [],
         "users": [{ "username": "acme-docs" }],
         "privacy_level": "public",
         "versioning_scheme": "multiple_versions_without_translations"

@@ -21,9 +21,12 @@ use App\Portability\ImportOptions;
 use App\Portability\ImportReport;
 use App\Portability\RtdArchiveSource;
 use App\Portability\RtdImporter;
+use App\Redirects\RedirectEngine;
 use App\Redirects\RedirectKind;
+use App\Redirects\Redirects;
 use App\Support\Origins;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 /**
@@ -213,6 +216,92 @@ final class RtdImportTest extends TestCase
 
         $this->assertInstanceOf(DomainMount::class, $mount);
         $this->assertSame('projects/cli', $mount->path_prefix);
+    }
+
+    /**
+     * 🛑 §8.21.2: "generating redirects for `/projects/<alias>/` subproject
+     * paths **where they are not expressible as a domain-mount prefix**".
+     *
+     * `page` is one of §8.2.6's reserved segments and Read the Docs allows it
+     * as a subproject alias, so the capture holds one. The subproject exists
+     * either way; what is at stake is whether the inbound links to
+     * `/projects/page/` still land. They do, by a generated 301.
+     */
+    public function test_an_alias_that_cannot_be_mounted_keeps_its_url_by_redirect(): void
+    {
+        $report = $this->import();
+
+        $parent = $this->project('acme-sdk');
+        $child = $this->project('acme-page');
+
+        $collection = Collection::query()->where('parent_project_id', $parent->id)->first();
+
+        $this->assertInstanceOf(Collection::class, $collection);
+
+        $membership = CollectionProject::query()
+            ->where('collection_id', $collection->id)
+            ->where('project_id', $child->id)
+            ->first();
+
+        $this->assertInstanceOf(CollectionProject::class, $membership);
+        $this->assertSame('page-docs', $membership->alias, '"page" is reserved, so a derived alias is used');
+
+        $rule = RedirectRule::query()
+            ->where('project_id', $parent->id)
+            ->where('from_pattern', '/projects/page/:splat')
+            ->first();
+
+        $this->assertInstanceOf(RedirectRule::class, $rule);
+        $this->assertSame('/projects/page-docs/:splat', $rule->to_target);
+        $this->assertSame(301, $rule->status);
+        $this->assertSame(RedirectKind::Prefix, $rule->kind);
+
+        $findings = implode(' ', $this->findingsFor($report, 'acme-sdk/projects/page'));
+
+        $this->assertStringContainsString('page-docs', $findings);
+        $this->assertStringContainsString('still resolves', $findings);
+    }
+
+    /**
+     * 🛑 The generated rule has to actually fire, which is the only thing
+     * §8.21.2 is asking for. Asserted through `RedirectEngine` against the
+     * stored set, so the test fails if the pattern is stored cleanly and
+     * matches nothing — the exact failure §8.11.2's trailing-splat rule exists
+     * to prevent.
+     */
+    public function test_the_generated_redirect_matches_the_old_subproject_path(): void
+    {
+        $this->import();
+
+        $parent = $this->project('acme-sdk');
+
+        $set = (new Redirects)->setFor(
+            (string) $parent->id,
+            (int) (DB::table('projects')->where('id', $parent->id)->value('routing_epoch') ?? 0),
+        );
+
+        $engine = new RedirectEngine;
+
+        $match = $engine->follow($set, '/projects/page/en/latest/guide/', 'en', 'latest');
+
+        $this->assertNotNull($match, 'the rule must match the URL it was generated for');
+        $this->assertSame('/projects/page-docs/en/latest/guide/', $match->to);
+        $this->assertSame(301, $match->status);
+
+        /*
+         * 🛑 And the same path ending `.html` lands on the clean-URL form,
+         * because this capture also carries Read the Docs'
+         * `html_to_clean_url` redirect — so §8.11.3's chain runs the generated
+         * prefix rule and then the imported `clean_url` one. Asserted rather
+         * than avoided: the two rules interacting is what a real migration
+         * produces, and it is the case a test that only ever creates one rule
+         * would never see.
+         */
+        $chained = $engine->follow($set, '/projects/page/en/latest/index.html', 'en', 'latest');
+
+        $this->assertNotNull($chained);
+        $this->assertSame('/projects/page-docs/en/latest/', $chained->to);
+        $this->assertSame(2, $chained->hops, 'the prefix rule, then clean_url');
     }
 
     /** §8.6.12: a translation is a version of the same project, in a group. */

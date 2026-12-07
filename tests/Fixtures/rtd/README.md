@@ -19,6 +19,10 @@ The names are `<slug>.<resource>.json`, which is the layout `--capture` writes:
 | `acme-sdk.subprojects.json` | `GET /api/v3/projects/acme-sdk/subprojects/` |
 | `acme-sdk.translations.json` | `GET /api/v3/projects/acme-sdk/translations/` |
 
+The subproject, translation and reserved-alias children have their own files
+under their own slugs (`acme-cli.*`, `acme-sdk-fr.*`, `acme-page.*`), because
+the importer fetches each one's versions separately.
+
 Two things in here are deliberately awkward, because the exit criterion is only
 worth anything if the fixture contains what a real migration contains:
 
@@ -27,6 +31,10 @@ worth anything if the fixture contains what a real migration contains:
   (`html_to_clean_url` is DocUp's `clean_url`), a wildcard `page` redirect, and
   one `sphinx_html` type that Read the Docs does not document and the importer
   must therefore report rather than guess at.
+- `acme-sdk.subprojects.json` holds a subproject aliased **`page`**, which Read
+  the Docs allows and §8.2.6 reserves. That is §8.21.2's "not expressible as a
+  domain-mount prefix" case, and the importer has to keep the URL by generating
+  a 301 rather than reporting it and moving on.
 - `acme-sdk.versions.json` holds a `type: "external"` version — a pull-request
   build, which §8.20 models as a preview and `VersionOperations::create()`
   refuses outright — so the import has to exclude it without reporting 300

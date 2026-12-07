@@ -18,11 +18,13 @@ use App\Domains\DefaultSubdomain;
 use App\Domains\DomainRefused;
 use App\Domains\Domains;
 use App\Domains\Hostname;
+use App\Models\Collection;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Projects\ProjectRefused;
 use App\Projects\Projects;
+use App\Redirects\RedirectKind;
 use App\Redirects\RedirectRefused;
 use App\Redirects\Redirects;
 use App\Support\Origins;
@@ -71,6 +73,25 @@ final readonly class RtdImporter
 {
     /** Hosts whose documentation URLs are Read the Docs' own, not a custom domain. */
     private const RTD_HOSTS = ['readthedocs.io', 'readthedocs.org', 'readthedocs.com', 'readthedocs-hosted.com'];
+
+    /**
+     * §8.2.6 refusals that mean "this alias, not this subproject".
+     *
+     * 🛑 Read from `CollectionRejection`'s own identifiers rather than
+     * matched on the word "alias": `collection.alias_taken` and
+     * `collection.already_member` both carry the column name in their message,
+     * and Phase 16 already recorded that a looser match told an operator to
+     * rename an alias that was not the problem. Listing the four cases means a
+     * fifth one added later is reported rather than silently worked around.
+     *
+     * @var list<string>
+     */
+    private const ALIAS_REFUSALS = [
+        'collection.alias_malformed',
+        'collection.alias_reserved',
+        'collection.alias_collides_with_version',
+        'collection.alias_taken',
+    ];
 
     /**
      * 🛑 `VersionOperations` is injected rather than defaulted, because it
@@ -653,9 +674,15 @@ final readonly class RtdImporter
                     actorId: $options->actorId,
                 );
             } catch (CollectionRefused $refused) {
-                $report->finding(
-                    $parent->slug.'/projects/'.$subproject->alias,
-                    'not attached: '.$refused->identifier().'; the subproject exists but its URL does not',
+                $this->attachElsewhereAndRedirect(
+                    $collection,
+                    $parent,
+                    $child,
+                    $subproject->alias,
+                    $index,
+                    $refused,
+                    $options,
+                    $report,
                 );
 
                 continue;
@@ -663,6 +690,120 @@ final readonly class RtdImporter
 
             $report->collection($collection->slug, $subproject->alias, $child->slug);
         }
+    }
+
+    /**
+     * §8.21.2's generated redirect, for an alias §8.2.6 will not mount.
+     *
+     * > §8.21.2: "The importer MUST preserve URL compatibility, generating
+     * > redirects for `/projects/<alias>/` subproject paths **where they are
+     * > not expressible as a domain-mount prefix**."
+     *
+     * 🛑 That clause is about a small, real set: an alias Read the Docs
+     * allowed and §8.2.6 refuses — `page`, `projects` and the two reserved
+     * first segments, a name that collides with one of the parent's own
+     * version slugs, or one already taken by another member. The subproject
+     * exists either way; what is at stake is whether the inbound links to it
+     * still land.
+     *
+     * So the member is mounted at a **derived** alias and a prefix rule is
+     * generated from the original path to the new one. Both paths are under
+     * the parent's own mount, so the rule is root-relative and same-origin —
+     * §8.11.2 refuses an absolute target to a host nobody has proven, and a
+     * subproject on another host is exactly such a target.
+     *
+     * A refusal that is not about the alias (a cross-tenant project, a parent
+     * that is also the member, an unmounted parent) is reported and not
+     * worked around: those are not "not expressible as a prefix", they are
+     * wrong, and a redirect would point at a URL that still does not serve.
+     */
+    private function attachElsewhereAndRedirect(
+        Collection $collection,
+        Project $parent,
+        Project $child,
+        string $alias,
+        int $index,
+        CollectionRefused $refused,
+        ImportOptions $options,
+        ImportReport $report,
+    ): void {
+        $subject = $parent->slug.'/projects/'.$alias;
+
+        if (! in_array($refused->identifier(), self::ALIAS_REFUSALS, true)) {
+            $report->finding(
+                $subject,
+                'not attached: '.$refused->identifier().'; the subproject exists but its URL does not',
+            );
+
+            return;
+        }
+
+        $fallback = $this->fallbackAliasFor($alias);
+
+        try {
+            $this->collections->attach(
+                collection: $collection,
+                project: $child,
+                alias: $fallback,
+                position: $index,
+                actorId: $options->actorId,
+            );
+        } catch (CollectionRefused $second) {
+            $report->finding(
+                $subject,
+                'not attached at "'.$alias.'" ('.$refused->identifier().') nor at "'.$fallback
+                    .'" ('.$second->identifier().'); this URL will not resolve',
+            );
+
+            return;
+        }
+
+        $convention = $collection->prefixSegments();
+        $segment = $convention === [] ? '' : '/'.implode('/', $convention);
+
+        try {
+            $this->redirects->create(
+                project: $parent,
+                kind: RedirectKind::Prefix,
+                from: $segment.'/'.$alias.'/:splat',
+                to: $segment.'/'.$fallback.'/:splat',
+                status: 301,
+                description: '§8.21.2: "'.$alias.'" is not usable as a mount prefix here ('
+                    .$refused->identifier().'), so the Read the Docs URL is kept by redirect',
+            );
+        } catch (RedirectRefused $rejected) {
+            $report->finding(
+                $subject,
+                'mounted at "'.$fallback.'" but the redirect from the original path was refused: '
+                    .$rejected->identifier().'; inbound links to the old URL will 404',
+            );
+
+            $report->collection($collection->slug, $fallback, $child->slug);
+
+            return;
+        }
+
+        $report->collection($collection->slug, $fallback, $child->slug);
+        $report->finding(
+            $subject,
+            'mounted at "'.$fallback.'" because §8.2.6 refuses "'.$alias.'" ('
+                .$refused->identifier().'); a 301 from the original path was generated, so the '
+                .'Read the Docs URL still resolves',
+        );
+    }
+
+    /**
+     * A derived alias §8.2.6 will accept.
+     *
+     * `-docs` rather than a number, because the alias appears in the URL a
+     * reader sees and `/projects/page-docs/` reads as a decision where
+     * `/projects/page-2/` reads as a mistake. Truncated so the suffix cannot
+     * push it past §8.2.6's 64 characters, which would turn one refusal into
+     * a different one.
+     */
+    private function fallbackAliasFor(string $alias): string
+    {
+        return mb_substr($alias, 0, 58).'-docs';
     }
 
     /**
