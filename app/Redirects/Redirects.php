@@ -39,6 +39,21 @@ final readonly class Redirects
      */
     public const int MAX_RULES_PER_PROJECT = 500;
 
+    /**
+     * 🛑 §8.11.2's four status codes, and the pair that matters is 307/308:
+     * they preserve the method and the body where 301/302 are permitted to
+     * rewrite a POST into a GET. Read the Docs has only 301/302, which is why
+     * a documentation API that moved cannot be expressed there.
+     *
+     * A constant rather than a literal inside {@see self::assertStatus()}
+     * because §8.19.1's endpoint publishes the set a client may send, and the
+     * published set and the enforced set must be the same declaration — two
+     * reads of one fact is the shape that has failed repeatedly in Phase 33.
+     *
+     * @var list<int>
+     */
+    public const array PERMITTED_STATUSES = [301, 302, 307, 308];
+
     /** @throws RedirectRefused */
     public function create(
         Project $project,
@@ -210,13 +225,7 @@ final readonly class Redirects
     /** @throws RedirectRefused */
     private function assertStatus(int $status): void
     {
-        /*
-         * 🛑 §8.11.2's four, and the pair that matters is 307/308: they
-         * preserve the method and the body where 301/302 are permitted to
-         * rewrite a POST into a GET. Read the Docs has only 301/302, which
-         * is why a documentation API that moved cannot be expressed there.
-         */
-        if (! in_array($status, [301, 302, 307, 308], true)) {
+        if (! in_array($status, self::PERMITTED_STATUSES, true)) {
             throw RedirectRefused::of(
                 RedirectRejection::StatusRefused,
                 $status.' is not 301, 302, 307 or 308',

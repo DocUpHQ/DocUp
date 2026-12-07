@@ -29,6 +29,7 @@ use App\Http\Controllers\Api\OrganisationController;
 use App\Http\Controllers\Api\ProjectController;
 use App\Http\Controllers\Api\ProjectSearchController;
 use App\Http\Controllers\Api\ProjectVisibilityController;
+use App\Http\Controllers\Api\RedirectRuleController;
 use App\Http\Controllers\Api\RepositoryController;
 use App\Http\Controllers\Api\TeamController;
 use App\Http\Controllers\Api\TeamMemberController;
@@ -600,6 +601,30 @@ Route::prefix('api/v3')
             ->name('api.v3.automation-rules.destroy');
 
         /* §8.5.4's native per-version cron. */
+        /*
+         * §8.11.2's redirect rules (§8.19.1). No PATCH of a pattern: §8.11.3's
+         * cycle detection runs over the whole rule set at creation, so an edit
+         * is a delete and a create — see the controller.
+         */
+        Route::get('projects/{project}/redirects', [RedirectRuleController::class, 'index'])
+            ->middleware('token.can:'.Capability::ProjectView->value)
+            ->name('api.v3.projects.redirects.index');
+
+        Route::post('projects/{project}/redirects', [RedirectRuleController::class, 'store'])
+            ->middleware('token.can:'.Capability::ProjectUpdate->value)
+            ->name('api.v3.projects.redirects.store');
+
+        Route::get('projects/{project}/redirects/{rule}', [RedirectRuleController::class, 'show'])
+            ->middleware('token.can:'.Capability::ProjectView->value)
+            ->name('api.v3.projects.redirects.show');
+
+        Route::patch('projects/{project}/redirects/{rule}', [RedirectRuleController::class, 'update'])
+            ->middleware('token.can:'.Capability::ProjectUpdate->value)
+            ->name('api.v3.projects.redirects.update');
+
+        Route::delete('projects/{project}/redirects/{rule}', [RedirectRuleController::class, 'destroy'])
+            ->middleware('token.can:'.Capability::ProjectUpdate->value)
+            ->name('api.v3.projects.redirects.destroy');
         Route::get('projects/{project}/schedules', [BuildScheduleController::class, 'index'])
             ->middleware('token.can:'.Capability::ProjectView->value)
             ->name('api.v3.schedules.index');

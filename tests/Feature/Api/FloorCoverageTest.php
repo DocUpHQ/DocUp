@@ -60,6 +60,7 @@ final class FloorCoverageTest extends TestCase
         'domain claims' => 'domain-claims',
         'domain mounts' => 'domains/*/mounts',
         'header policies' => 'domains/*/header-policies',
+        'redirects' => 'projects/*/redirects',
         'search' => 'projects/*/search',
         'outgoing webhook endpoints' => 'webhook-endpoints',
         'webhook delivery log' => 'webhook-endpoints/*/deliveries',
@@ -74,7 +75,6 @@ final class FloorCoverageTest extends TestCase
      * @var array<string, string>
      */
     private const OWED = [
-        'redirects' => '§8.11',
         'analytics' => '§8.16',
         'branding tokens' => '§8.15.3',
         'theme revisions' => '§8.15.9',
@@ -91,7 +91,7 @@ final class FloorCoverageTest extends TestCase
      * fails when it increases, for §9.4's reason: a gate that can be relaxed
      * to make a phase pass is not a gate.
      */
-    private const OWED_CEILING = 10;
+    private const OWED_CEILING = 9;
 
     /**
      * Paths above §8.19.1's floor, each with the reason it exists. §8.19.1

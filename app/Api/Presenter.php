@@ -27,6 +27,7 @@ use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Models\ProjectVersionManifest;
+use App\Models\RedirectRule;
 use App\Models\Repository;
 use App\Models\Team;
 use App\Models\TeamMember;
@@ -353,6 +354,29 @@ final class Presenter
         }
 
         return $body;
+    }
+
+    /**
+     * §8.11.2's redirect rule.
+     *
+     * @return array<string, mixed>
+     */
+    public static function redirectRule(RedirectRule $rule): array
+    {
+        return [
+            'id' => $rule->uuid,
+            'project_id' => Uuid::toText($rule->project_id),
+            'position' => $rule->position,
+            'kind' => $rule->kind->value,
+            'forced' => $rule->forced,
+            'from_pattern' => $rule->from_pattern,
+            'to_target' => $rule->to_target,
+            'status' => $rule->status,
+            'enabled' => $rule->enabled,
+            'description' => $rule->description,
+            'created_at' => $rule->created_at?->toJSON(),
+            'updated_at' => $rule->updated_at?->toJSON(),
+        ];
     }
 
     /**

@@ -2977,6 +2977,14 @@
             "input": "PUT /api/v3/domains/{domain}/header-policies/cache-control (or vary, etag, content-type, x-robots-tag, or any other member of HeaderAllowlist::SERVING_DECISIONS)",
             "expect": "422",
             "note": "🛑 A per-domain header is a decoration; the serving path's headers are decisions. `Cache-Control` and `Vary` are §9.3.2's privacy answer, so an operator able to set them on a domain could give a private project's pages a public cache directive from one hostname's configuration — §9.3.2 forbids that without exception, and the override would be invisible in the project's own settings. `X-Robots-Tag` is derived from §8.10.2's canonical mode so the canonical domain is never silently noindexed; `ETag` and `Last-Modified` are the validators. `Content-Security-Policy` is deliberately NOT in this set and is allowlisted instead: replacing DocUp's default CSP per domain is the feature §8.10.22 exists for. The refusal is driven from the declared list rather than a hand-written set of names, so a header added to it later is covered the moment it is added."
+        },
+        {
+            "id": "api-019",
+            "category": "api",
+            "defends": "8.11.2",
+            "input": "POST /api/v3/projects/{project}/redirects with to=https://evil.example/collect, http://evil.example/ or //evil.example/collect",
+            "expect": "422",
+            "note": "🛑 A redirect rule is a traffic primitive. §8.11.2 requires an absolute target to be refused at save time or permitted only to a hostname the same organisation has verified, \"so a redirect rule cannot become an open redirect or a traffic-exfiltration primitive\" — and the URL doing the redirecting is a documentation hostname readers already trust, often behind SSO, so the inbound request carries whatever the reader's session sends. The protocol-relative form is listed separately because it is the one that reads as a path: `//evil.example/collect` has no scheme, passes a naïve \"starts with a slash\" check, and is an absolute URL to every browser. Phase 20 built this refusal in `Redirects::normaliseTarget()`; §8.19.1's endpoint is the first request path that reaches it, so an endpoint that wrote the row itself rather than going through the service would be an open redirect on every hostname in the installation."
         }
     ]
 }
