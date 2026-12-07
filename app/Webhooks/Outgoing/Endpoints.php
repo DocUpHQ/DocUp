@@ -61,6 +61,7 @@ final readonly class Endpoints
      * Register a destination (§8.19.4).
      *
      * @param  list<string>  $events  §8.18.1 catalogue identifiers
+     * @param  WebhookShape|null  $shape  §8.18.3's body shape; the signed envelope by default
      * @return array{0: WebhookEndpoint, 1: SecretString} the secret, once
      *
      * @throws EndpointRefused
@@ -71,6 +72,7 @@ final readonly class Endpoints
         array $events,
         ?string $projectId = null,
         ?string $label = null,
+        ?WebhookShape $shape = null,
         ?string $actorId = null,
     ): array {
         $this->assertUrlUsable($url);
@@ -90,6 +92,7 @@ final readonly class Endpoints
             'url' => $url,
             'label' => $label,
             'events' => $subscribed,
+            'shape' => ($shape ?? WebhookShape::Docup)->value,
             'state' => 'active',
             'consecutive_failures' => 0,
         ]);
@@ -112,7 +115,12 @@ final readonly class Endpoints
              * hashes only opaque identifiers into the chain, and a signing key
              * in an insert-only log is a key that outlives its rotation.
              */
-            payload: ['url' => $url, 'events' => $subscribed, 'project_scoped' => $projectId !== null],
+            payload: [
+                'url' => $url,
+                'events' => $subscribed,
+                'shape' => ($shape ?? WebhookShape::Docup)->value,
+                'project_scoped' => $projectId !== null,
+            ],
         );
 
         return [$endpoint, $secret];

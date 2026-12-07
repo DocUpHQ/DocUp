@@ -28,9 +28,10 @@ use App\Http\Controllers\Api\DomainController;
 use App\Http\Controllers\Api\DomainMountController;
 use App\Http\Controllers\Api\DomainProofController;
 use App\Http\Controllers\Api\HeaderPolicyController;
+use App\Http\Controllers\Api\NotificationSubscriptionController;
 use App\Http\Controllers\Api\OpenApiController;
-use App\Http\Controllers\Api\PolicySimulationController;
 use App\Http\Controllers\Api\OrganisationController;
+use App\Http\Controllers\Api\PolicySimulationController;
 use App\Http\Controllers\Api\ProjectController;
 use App\Http\Controllers\Api\ProjectSearchController;
 use App\Http\Controllers\Api\ProjectVisibilityController;
@@ -732,6 +733,31 @@ Route::prefix('api/v3')
         Route::delete('projects/{project}/schedules/{schedule}', [BuildScheduleController::class, 'destroy'])
             ->middleware('token.can:'.Capability::ProjectUpdate->value)
             ->name('api.v3.schedules.destroy');
+
+        /*
+         * §8.18.4's preference centre, which §8.19.1's floor lists as
+         * "notification subscriptions".
+         *
+         * 🛑 `OrganisationView` on all three verbs, including the writes, and
+         * that is not a mistake. A subscription is the token holder's own
+         * statement about their own mailbox — there is no capability in §12 for
+         * it because it is not access to a resource — so the honest
+         * precondition is being able to see the organisation whose events they
+         * are. {@see NotificationSubscriptionController} has no parameter that
+         * could name another person, which is what keeps `view` from being a
+         * write capability in disguise.
+         */
+        Route::get('notification-subscriptions', [NotificationSubscriptionController::class, 'index'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.notification-subscriptions.index');
+
+        Route::post('notification-subscriptions', [NotificationSubscriptionController::class, 'store'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.notification-subscriptions.store');
+
+        Route::delete('notification-subscriptions/{subscription}', [NotificationSubscriptionController::class, 'destroy'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.notification-subscriptions.destroy');
 
     });
 

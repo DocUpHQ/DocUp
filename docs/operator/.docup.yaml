@@ -19,4 +19,5 @@ nav:
   - Search: search.html
   - Analytics and feedback: analytics.html
   - Webhooks: webhooks.html
+  - Notifications: notifications.html
   - Running it: operations.html

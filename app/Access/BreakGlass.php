@@ -19,11 +19,13 @@ use App\Models\BreakGlassGrant;
 use App\Models\Project;
 use App\Models\User;
 use App\Notifications\BreakGlassOpened;
+use App\Notifications\NotificationAudience;
+use App\Notifications\NotificationEvent;
+use App\Notifications\Notifications;
 use App\Readers\ReaderSessions;
 use App\Support\Uuid;
 use Illuminate\Contracts\Session\Session;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Notification;
 
 /**
  * 🛑 §8.12.20's break-glass read override, and the **one** place it is opened.
@@ -99,6 +101,7 @@ final readonly class BreakGlass
     public function __construct(
         private RoleResolver $roles,
         private Session $session,
+        private Notifications $notifications,
     ) {}
 
     /**
@@ -358,18 +361,31 @@ final readonly class BreakGlass
         throw BreakGlassRefused::of($rejection);
     }
 
-    /** §8.12.20's operator alert. */
+    /**
+     * §8.12.20's operator alert.
+     *
+     * 🛑 Through {@see Notifications} rather than the mail facade, and the
+     * recipient list is gone from here with it. This method used to resolve
+     * installation owners itself and fan the notification out directly — one
+     * of four places that each decided who hears about something, none of
+     * which could consult a subscription, honour an unsubscribe or hold
+     * anything for a digest. `ArchitectureTest` now refuses the shape.
+     * {@see NotificationEvent::BreakGlassOpened} now carries the audience
+     * ({@see NotificationAudience::InstallationOwners}) and this carries the
+     * fact.
+     */
     private function alert(BreakGlassGrant $grant, User $actor, Project $project): void
     {
-        $owners = User::query()
-            ->whereIn('id', $this->roles->installationOwnerIds())
-            ->get()
-            ->all();
-
-        if ($owners === []) {
-            return;
-        }
-
-        Notification::send($owners, new BreakGlassOpened($grant, $actor, $project));
+        $this->notifications->dispatch(
+            event: NotificationEvent::BreakGlassOpened,
+            organisationId: $project->organisation_id,
+            projectId: $project->id,
+            data: [
+                'project' => $project->slug,
+                'actor' => bin2hex($actor->id),
+                'grant' => bin2hex($grant->id),
+            ],
+            message: new BreakGlassOpened($grant, $actor, $project),
+        );
     }
 }

@@ -43,6 +43,7 @@ nav:
       - Search: operator/docs/search.md
       - Analytics and feedback: operator/docs/analytics.md
       - Webhooks: operator/docs/webhooks.md
+      - Notifications: operator/docs/notifications.md
       - Running it: operator/docs/operations.md
   - Writing for DocUp:
       - Overview: author/docs/index.md

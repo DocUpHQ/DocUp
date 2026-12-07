@@ -60,6 +60,31 @@ enum NotificationEvent: string
     case AuditExportReady = 'audit.export_ready';
     case ErasureCompleted = 'erasure.completed';
 
+    /*
+     * 🛑 **Two cases §8.18.1's sentence does not name, added because the code
+     * already mailed them.** `BreakGlassOpened` and `PolicyReachabilityChanged`
+     * existed as notification classes with their own recipient rules and no
+     * catalogue entry — so no subscription could govern them, no unsubscribe
+     * could stop them and no digest could hold them. A notification outside
+     * the catalogue is the drift §8.18.1 says the catalogue is for, so the
+     * catalogue grew rather than the senders staying outside it. §8.18.1's list
+     * is a floor ("MUST implement an event catalogue with"), not a ceiling.
+     *
+     * 🛑 `WebhookTriggeringDisabled` is **not** a third case, though it was
+     * nearly written as one. §8.5.17's governor disables webhook triggering and
+     * nothing else, and that action is what §8.18.1 already calls "project
+     * auto-disabled" — Read the Docs' name for it. The class is the prose for
+     * {@see self::ProjectAutoDisabled}, not an event of its own. Two names for
+     * one fact is how a subscriber to `project.auto_disabled` ends up told
+     * nothing while an identically-worded email goes out beside it.
+     */
+
+    // ------------------------------------------------------------ access
+    case BreakGlassOpened = 'access.break_glass_opened';
+
+    // --------------------------------------------------------- policies
+    case PolicyReachabilityChanged = 'policy.reachability_changed';
+
     /**
      * 🛑 Whether this event may leave the installation over a webhook
      * (§8.18.3, §8.19.4).
@@ -102,7 +127,17 @@ enum NotificationEvent: string
             self::MfaEnrolled,
             self::IdpBindingCreated,
             self::AuditExportReady,
-            self::ErasureCompleted => true,
+            self::ErasureCompleted,
+
+            /*
+             * A break-glass grant is the single most SIEM-worthy thing this
+             * application does (§12.9): somebody took access they do not
+             * normally hold. It carries no credential — the grant is
+             * already open by the time this is sent — so the rule above
+             * admits it.
+             */
+            self::BreakGlassOpened,
+            self::PolicyReachabilityChanged => true,
         };
     }
 
@@ -142,6 +177,15 @@ enum NotificationEvent: string
             self::IdpBindingCreated,
             self::AuditExportReady,
             self::ErasureCompleted => false,
+
+            /*
+             * All three name one project: a break-glass grant is scoped to a
+             * project (§12.9) and a reader-policy observation is a project's
+             * policy (§8.12.9). So a project-scoped endpoint receives both,
+             * which is what an operator watching one project expects.
+             */
+            self::BreakGlassOpened,
+            self::PolicyReachabilityChanged => true,
         };
     }
 
@@ -152,7 +196,7 @@ enum NotificationEvent: string
             self::BuildFailed => 'A build of a tracked version failed.',
             self::BuildRecovered => 'A build succeeded after a failure.',
             self::BuildFirstSuccess => 'A version built successfully for the first time.',
-            self::ProjectAutoDisabled => 'A project was auto-disabled after repeated failures (§8.6.14).',
+            self::ProjectAutoDisabled => 'Webhook build triggering was disabled after repeated failures (§8.5.17).',
             self::DomainVerificationFailing => 'A verified domain stopped verifying (§8.10.6).',
             self::DomainVerificationExpiring => 'A domain claim is approaching expiry.',
             self::CertificateIssuanceFailing => 'Certificate issuance or renewal is failing (§8.11).',
@@ -163,6 +207,56 @@ enum NotificationEvent: string
             self::IdpBindingCreated => 'An identity-provider binding was created (§8.13.2).',
             self::AuditExportReady => 'An audit export finished and is ready to download.',
             self::ErasureCompleted => 'An erasure request completed (§8.22.9).',
+            self::BreakGlassOpened => 'Somebody opened a break-glass grant on a project (§12.9).',
+            self::PolicyReachabilityChanged => 'A reader policy changed what it admits (§8.12.9).',
+        };
+    }
+
+    /**
+     * Who this reaches when nobody has expressed a preference (§8.18.2).
+     *
+     * 🛑 **Asked of the event, so a case added later is decided rather than
+     * defaulted to nobody.** The match is exhaustive on purpose: a new event
+     * that forgot this would otherwise inherit whatever the last `default`
+     * arm happened to say, and "notifies nobody" is indistinguishable from a
+     * broken mailer from the outside.
+     *
+     * 🛑 {@see NotificationAudience::ProjectOwners} must only appear for an
+     * event {@see self::isProjectScoped()} agrees about, because the project
+     * is where the owners come from. `NotificationEventTest` asserts the pair
+     * rather than trusting two matches written three screens apart — the
+     * failure shape this phase has now found more than a dozen times.
+     */
+    public function defaultAudience(): NotificationAudience
+    {
+        return match ($this) {
+            self::BuildFailed,
+            self::BuildRecovered,
+            self::BuildFirstSuccess,
+            self::ProjectAutoDisabled,
+            self::QuotaExceeded,
+            self::PolicyReachabilityChanged => NotificationAudience::ProjectOwners,
+
+            self::BreakGlassOpened => NotificationAudience::InstallationOwners,
+
+            self::DomainVerificationFailing,
+            self::DomainVerificationExpiring,
+            self::CertificateIssuanceFailing,
+            self::IdpBindingCreated => NotificationAudience::OrganisationOwners,
+
+            /*
+             * 🛑 One mailbox each. An invitation carries a join token, a
+             * reset carries a reset token, and an enrolled second factor, a
+             * finished audit export and a completed erasure are facts about
+             * one person. Mailing an organisation's owners about a
+             * colleague's second factor would disclose a security event to
+             * people with no need for it.
+             */
+            self::MemberInvited,
+            self::PasswordReset,
+            self::MfaEnrolled,
+            self::AuditExportReady,
+            self::ErasureCompleted => NotificationAudience::Subject,
         };
     }
 

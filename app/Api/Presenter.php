@@ -25,6 +25,7 @@ use App\Models\Domain;
 use App\Models\DomainClaim;
 use App\Models\DomainMount;
 use App\Models\HttpHeaderPolicy;
+use App\Models\NotificationSubscription;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
@@ -531,6 +532,7 @@ final class Presenter
             'url' => $endpoint->url,
             'label' => $endpoint->label,
             'events' => $endpoint->events,
+            'shape' => $endpoint->shape->value,
             'project_id' => $endpoint->project_id === null ? null : Uuid::toText($endpoint->project_id),
             'state' => $endpoint->state,
             'consecutive_failures' => $endpoint->consecutive_failures,
@@ -557,6 +559,39 @@ final class Presenter
      *
      * @return array<string, mixed>
      */
+    /**
+     * One §8.18.4 preference.
+     *
+     * 🛑 No address and no user identifier. §8.18.4 makes a recipient list
+     * personal data with its own retention (§8.22.8), and the endpoint that
+     * publishes this already answers only for the token's own holder — so
+     * naming the user in the body would add nothing a client does not know
+     * and would make a preference list a membership list.
+     *
+     * @return array<string, mixed>
+     */
+    public static function notificationSubscription(NotificationSubscription $subscription): array
+    {
+        return [
+            'id' => $subscription->uuid,
+            /*
+             * Null is the wildcard, published as null rather than as "*" or
+             * an empty string: {@see NotificationSubscription::covers()} reads
+             * it that way and a client that round-trips this value must get
+             * the same meaning back.
+             */
+            'event' => $subscription->event?->value,
+            'channel' => $subscription->channel->value,
+            'digest' => $subscription->digest->value,
+            'project_id' => $subscription->project_id === null
+                ? null
+                : Uuid::toText($subscription->project_id),
+            'created_at' => $subscription->created_at?->toJSON(),
+            'updated_at' => $subscription->updated_at?->toJSON(),
+        ];
+    }
+
+    /** @return array<string, mixed> */
     public static function webhookDelivery(WebhookDelivery $delivery): array
     {
         return [

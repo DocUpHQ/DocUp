@@ -13,6 +13,7 @@ nav:
   - Search: search.md
   - Analytics and feedback: analytics.md
   - Webhooks: webhooks.md
+  - Notifications: notifications.md
   - Running it: operations.md
 
 # 🛑 Three pages are in `.docup.yaml`'s nav and missing from THIS one:

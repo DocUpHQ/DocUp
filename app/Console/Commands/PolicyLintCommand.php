@@ -14,6 +14,8 @@ use App\Access\ReaderPolicies;
 use App\Audit\ActorType;
 use App\Audit\Audit;
 use App\Auth\OrganisationContext;
+use App\Notifications\NotificationEvent;
+use App\Notifications\Notifications;
 use App\Notifications\PolicyReachabilityChanged;
 use App\Support\Uuid;
 use Illuminate\Console\Command;
@@ -117,10 +119,23 @@ final class PolicyLintCommand extends Command
             $this->record($project, [...$changed, ...$faulty]);
 
             if ($changed !== [] && $this->option('quiet-alerts') !== true) {
-                PolicyReachabilityChanged::dispatch(
-                    $project['organisation_id'],
-                    $project['slug'],
-                    $changed,
+                /*
+                 * Through {@see Notifications} rather than the notification's
+                 * own static `dispatch()`. The audience is
+                 * {@see NotificationEvent::PolicyReachabilityChanged}'s now,
+                 * so an operator can unsubscribe from this the same way they
+                 * unsubscribe from a build failure — which, while this
+                 * command mailed for itself, they could not.
+                 */
+                app(Notifications::class)->dispatch(
+                    event: NotificationEvent::PolicyReachabilityChanged,
+                    organisationId: $project['organisation_id'],
+                    projectId: $project['id'],
+                    data: [
+                        'project' => $project['slug'],
+                        'count' => count($changed),
+                    ],
+                    message: new PolicyReachabilityChanged($project['slug'], $changed),
                 );
 
                 $alerted++;

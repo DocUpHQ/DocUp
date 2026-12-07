@@ -30,6 +30,7 @@ use App\Webhooks\Outgoing\EndpointSecrets;
 use App\Webhooks\Outgoing\Jobs\DeliverWebhook;
 use App\Webhooks\Outgoing\OutgoingWebhooks;
 use App\Webhooks\Outgoing\Signature;
+use App\Webhooks\Outgoing\WebhookShape;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
@@ -840,6 +841,135 @@ final class OutgoingWebhookTest extends TestCase
      *
      * It deliberately shares no code with the application.
      */
+    /**
+     * §8.18.3's chat integrations, delivered by §8.19.4's machinery.
+     *
+     * 🛑 **The shape changes the bytes and nothing else.** A Slack or Teams
+     * subscription needs a destination URL, and a user-supplied URL is
+     * §14's SSRF surface — so implementing the chat channels as channels of
+     * their own means a second egress path with no hardened client, no retry
+     * schedule, no dead-letter queue, no delivery log and no replay. The
+     * first draft of this phase had exactly that: a `destination` column on
+     * `notification_subscriptions` and a `toChatHook()` that posted to it.
+     *
+     * So the shape is a column on the endpoint, and this asserts the two
+     * things that must both hold: the body is the provider's, and the
+     * delivery is still the signed, logged, replayable one.
+     */
+    public function test_a_chat_shaped_endpoint_is_delivered_by_the_same_signed_path(): void
+    {
+        [$organisation, $project] = $this->tenant();
+
+        $transport = $this->receiverAnswering(200);
+
+        [, $secret] = app(Endpoints::class)->create(
+            organisationId: $organisation->id,
+            url: self::URL,
+            events: [NotificationEvent::BuildFailed->value],
+            shape: WebhookShape::Slack,
+        );
+
+        $deliveries = app(OutgoingWebhooks::class)->queue(
+            NotificationEvent::BuildFailed,
+            $organisation->id,
+            $project->id,
+            ['project' => $project->slug, 'version' => 'latest'],
+        );
+
+        $this->assertCount(1, $deliveries);
+
+        $request = $transport->requests[0] ?? null;
+        $this->assertIsArray($request, 'nothing reached the transport');
+
+        $body = (string) $request['body'];
+        $decoded = json_decode($body, true, 512, JSON_THROW_ON_ERROR);
+
+        $this->assertIsArray($decoded);
+        $this->assertSame(['text'], array_keys($decoded), "Slack's shape is a bare `text`");
+        $this->assertStringContainsString($project->slug, (string) $decoded['text']);
+
+        /*
+         * 🛑 Still signed. A chat host ignores the header, but an endpoint that
+         * silently stopped being signed because somebody changed its shape is
+         * a signature nobody would miss until it mattered.
+         */
+        $header = (string) ($request['headers'][Signature::HEADER] ?? '');
+
+        $this->assertNotSame('', $header);
+        $this->assertTrue($this->listenerVerifies($body, $header, $secret->reveal()));
+
+        // Still logged and still replayable: the same row as any other.
+        $delivery = $deliveries[0]->refresh();
+
+        $this->assertSame($body, $delivery->body);
+        $this->assertSame('delivered', $delivery->state);
+        $this->assertSame(NotificationEvent::BuildFailed->value, $delivery->event);
+    }
+
+    /** Teams' legacy MessageCard, which is what an Office 365 connector accepts. */
+    public function test_a_teams_shaped_endpoint_sends_a_message_card(): void
+    {
+        [$organisation, $project] = $this->tenant();
+
+        $transport = $this->receiverAnswering(200);
+
+        app(Endpoints::class)->create(
+            organisationId: $organisation->id,
+            url: self::URL,
+            events: [NotificationEvent::BuildFailed->value],
+            shape: WebhookShape::Teams,
+        );
+
+        app(OutgoingWebhooks::class)->queue(
+            NotificationEvent::BuildFailed,
+            $organisation->id,
+            $project->id,
+            ['project' => $project->slug],
+        );
+
+        $request = $transport->requests[0] ?? null;
+        $this->assertIsArray($request);
+
+        $decoded = json_decode((string) $request['body'], true, 512, JSON_THROW_ON_ERROR);
+
+        $this->assertIsArray($decoded);
+        $this->assertSame('MessageCard', $decoded['@type'] ?? null);
+        $this->assertSame('https://schema.org/extensions', $decoded['@context'] ?? null);
+    }
+
+    /** The default is the signed envelope, so an existing endpoint is unchanged. */
+    public function test_an_endpoint_registered_without_a_shape_keeps_the_docup_envelope(): void
+    {
+        [$organisation, $project] = $this->tenant();
+
+        $transport = $this->receiverAnswering(200);
+
+        [$endpoint] = app(Endpoints::class)->create(
+            organisationId: $organisation->id,
+            url: self::URL,
+            events: [NotificationEvent::BuildFailed->value],
+        );
+
+        $this->assertSame(WebhookShape::Docup, $endpoint->shape);
+
+        app(OutgoingWebhooks::class)->queue(
+            NotificationEvent::BuildFailed,
+            $organisation->id,
+            $project->id,
+            ['project' => $project->slug],
+        );
+
+        $request = $transport->requests[0] ?? null;
+        $this->assertIsArray($request);
+
+        $decoded = json_decode((string) $request['body'], true, 512, JSON_THROW_ON_ERROR);
+
+        $this->assertIsArray($decoded);
+        $this->assertArrayHasKey('id', $decoded);
+        $this->assertArrayHasKey('event', $decoded);
+        $this->assertArrayNotHasKey('text', $decoded);
+    }
+
     private function listenerVerifies(string $body, string $header, string $secret): bool
     {
         $expected = hash_hmac('sha256', $body, $secret);

@@ -1,0 +1,487 @@
+<?php
+
+// SPDX-FileCopyrightText: 2026 The DocUp contributors
+// SPDX-License-Identifier: Apache-2.0
+
+declare(strict_types=1);
+
+namespace App\Notifications;
+
+use App\Auth\OrganisationContext;
+use App\Auth\RoleResolver;
+use App\Builds\ProjectOwners;
+use App\Domains\OrganisationOwners;
+use App\Models\NotificationDigestItem;
+use App\Models\NotificationSubscription;
+use App\Models\NotificationSuppression;
+use App\Models\Project;
+use App\Models\User;
+use App\Webhooks\Outgoing\OutgoingWebhooks;
+use Illuminate\Notifications\Notification;
+use Illuminate\Support\Facades\Log;
+use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
+
+/**
+ * The one place a §8.18.1 event becomes a message.
+ *
+ * 🛑 **Sole call site, for §4.3's reason applied to notifications.** Before
+ * this class, `BuildGovernor` mailed `ProjectOwners::of()` directly and queued
+ * a webhook beside it — two destinations, two pieces of code, and no shared
+ * answer to "who wants this". Every other event in the catalogue had neither.
+ * So a second producer would have been a second policy: one that consulted
+ * nobody's preferences, respected no unsubscribe and left no digest. The
+ * architecture test `test_every_catalogue_event_has_a_producer` counts the
+ * other direction — an event nobody dispatches — because a catalogue entry
+ * with no producer is a promise in a table.
+ *
+ * The order of the three questions below is the whole design, and it is the
+ * order a complaint arrives in:
+ *
+ *   1. **Suppression first.** §8.18.4's unsubscribe and bounce handling, asked
+ *      before anything is rendered. An unsubscribe that is consulted after the
+ *      message is built is an unsubscribe that races the send.
+ *   2. **Subscriptions second**, with the default below where a user has
+ *      expressed nothing.
+ *   3. **Cadence last**, because a deferred item still has to have passed both
+ *      gates — queueing first would mean a digest that mails an address which
+ *      unsubscribed in the meantime.
+ */
+final class Notifications
+{
+    public function __construct(
+        private readonly OrganisationContext $context,
+        private readonly OutgoingWebhooks $webhooks,
+        private readonly RoleResolver $roles,
+        private readonly Suppressions $suppressions,
+    ) {}
+
+    /**
+     * Dispatch one catalogue event (§8.18.1).
+     *
+     * @param  array<string, mixed>  $data  identifiers and codes only (§8.22.5)
+     * @param  Notification|null  $message  the producer's own prose, where it has some
+     * @param  User|null  $subject  required by {@see NotificationAudience::Subject}
+     * @return DispatchOutcome what went where, for the caller's log and for tests
+     */
+    public function dispatch(
+        NotificationEvent $event,
+        string $organisationId,
+        ?string $projectId = null,
+        array $data = [],
+        ?Notification $message = null,
+        ?User $subject = null,
+    ): DispatchOutcome {
+        /*
+         * §8.19.4's endpoints are their own subscription: a row in
+         * `webhook_endpoints` naming this event IS the request, so it is not
+         * filtered by the per-user model below. Queued first and unconditionally
+         * because an integration is machinery — it has no mailbox to bounce and
+         * no preference centre to visit, and an outage in the mail path must
+         * not stop a chat room being told a build failed.
+         */
+        $queued = count($this->webhooks->queue($event, $organisationId, $projectId, $data));
+
+        $sent = 0;
+        $deferred = 0;
+        $suppressed = 0;
+
+        $recipients = $this->recipientsFor($event, $organisationId, $projectId, $subject);
+
+        foreach ($recipients as [$user, $subscription]) {
+            if ($this->isSuppressed($event, $user, $organisationId)) {
+                $suppressed++;
+
+                continue;
+            }
+
+            if ($subscription->digest->isDeferred()) {
+                $this->defer($event, $user, $subscription, $organisationId, $projectId, $data);
+                $deferred++;
+
+                continue;
+            }
+
+            $this->send($event, $user, $subscription, $projectId, $data, $message);
+            $sent++;
+        }
+
+        return new DispatchOutcome($event, $sent, $deferred, $suppressed, $queued);
+    }
+
+    // ------------------------------------------------------------- recipients
+
+    /**
+     * Who wants this event, and on what terms.
+     *
+     * 🛑 **An explicit row replaces the default; it does not add to it.** A
+     * user with any subscription in this organisation has visited the
+     * preference centre and said what they want, so the default must not keep
+     * mailing them about everything else — that is the bug a preference centre
+     * exists to fix, and "your settings are respected except for the ones you
+     * did not mention" is indistinguishable from a broken toggle.
+     *
+     * 🛑 And the default itself exists because of §8.18.2: "Build-failure email
+     * MUST exist. Read the Docs mails on every failed build of a tracked
+     * version, and a migrating team notices its absence within a day." A
+     * strictly opt-in model would mean a fresh installation mails nobody until
+     * somebody finds a settings page, which is the absence that requirement is
+     * about. So project owners are treated as subscribed to project-scoped
+     * events by mail, immediately, until they say otherwise.
+     *
+     * @return list<array{0: User, 1: NotificationSubscription}>
+     */
+    public function recipientsFor(
+        NotificationEvent $event,
+        string $organisationId,
+        ?string $projectId,
+        ?User $subject = null,
+    ): array {
+        $recipients = [];
+
+        /** @var list<NotificationSubscription> $rows */
+        $rows = $this->context->acrossAllOrganisations(
+            fn (): array => NotificationSubscription::query()
+                ->where('organisation_id', $organisationId)
+                ->with('user')
+                ->get()
+                ->all(),
+        );
+
+        $expressed = [];
+
+        foreach ($rows as $row) {
+            $expressed[$row->user_id] = true;
+        }
+
+        foreach ($rows as $row) {
+            if (! $row->covers($event, $projectId)) {
+                continue;
+            }
+
+            $user = $row->user;
+
+            if ($user instanceof User) {
+                $recipients[] = [$user, $row];
+            }
+        }
+
+        foreach ($this->defaultRecipients($event, $organisationId, $projectId, $subject) as $user) {
+            if (array_key_exists($user->id, $expressed)) {
+                continue;   // they have said what they want; see the note above
+            }
+
+            $recipients[] = [$user, $this->defaultSubscription($organisationId, $user)];
+        }
+
+        return $recipients;
+    }
+
+    /**
+     * §8.18.2's floor: who this event reaches when nobody has said otherwise.
+     *
+     * 🛑 **The event decides, through {@see NotificationEvent::defaultAudience()}.**
+     * Four producers used to decide here instead, one each, and the four
+     * disagreed: `BuildGovernor` looped over project owners, `BreakGlass`
+     * called the facade with organisation owners, and two notification classes
+     * carried a static `dispatch()` that looked owners up a third and fourth
+     * time. Nothing could answer "who is told about a certificate failure"
+     * without reading four files, and three of the four could not be
+     * unsubscribed from at all.
+     *
+     * 🛑 A {@see NotificationAudience::Subject} event with no subject reaches
+     * nobody rather than falling back to owners. §8.18.1's invitation, password
+     * reset, second factor, audit export and erasure receipt are addressed to
+     * one person, and a fallback that widened the audience when a producer
+     * forgot an argument would disclose somebody's security events to their
+     * colleagues — which is the one failure here that cannot be withdrawn.
+     *
+     * @return list<User>
+     */
+    private function defaultRecipients(
+        NotificationEvent $event,
+        string $organisationId,
+        ?string $projectId,
+        ?User $subject,
+    ): array {
+        return match ($event->defaultAudience()) {
+            NotificationAudience::ProjectOwners => $projectId === null
+                ? []
+                : $this->context->acrossAllOrganisations(function () use ($projectId): array {
+                    $project = Project::query()->whereKey($projectId)->first();
+
+                    return $project instanceof Project ? ProjectOwners::of($project) : [];
+                }),
+
+            NotificationAudience::OrganisationOwners => $this->context->acrossAllOrganisations(
+                fn (): array => OrganisationOwners::of($organisationId),
+            ),
+
+            NotificationAudience::Subject => $subject instanceof User ? [$subject] : [],
+
+            NotificationAudience::InstallationOwners => $this->context->acrossAllOrganisations(
+                fn (): array => array_values(
+                    User::query()
+                        ->whereIn('id', $this->roles->installationOwnerIds())
+                        ->get()
+                        ->all(),
+                ),
+            ),
+        };
+    }
+
+    /**
+     * The terms the default applies on: mail, immediately, every event.
+     *
+     * Built rather than stored, and never saved. A seeded row would be a
+     * preference the user never expressed, which the preference centre would
+     * then show them as a choice they had made.
+     */
+    private function defaultSubscription(string $organisationId, User $user): NotificationSubscription
+    {
+        $subscription = new NotificationSubscription;
+
+        $subscription->organisation_id = $organisationId;
+        $subscription->user_id = $user->id;
+        $subscription->project_id = null;
+        $subscription->event = null;
+        $subscription->channel = NotificationChannel::Mail;
+        $subscription->digest = DigestCadence::Immediate;
+
+        return $subscription;
+    }
+
+    // ------------------------------------------------------------ suppression
+
+    /**
+     * §8.18.4's unsubscribe and bounce handling.
+     *
+     * 🛑 Asked of the **address**, not of the user: a bounce is a fact about a
+     * mailbox, and two accounts can share one. Matching on the user id would
+     * let a renamed account keep writing to a dead address.
+     */
+    public function isSuppressed(NotificationEvent $event, User $user, string $organisationId): bool
+    {
+        $address = $user->email;
+
+        if ($address === '') {
+            return true;    // nothing to write to is a suppression, not an error
+        }
+
+        /** @var list<NotificationSuppression> $rows */
+        $rows = $this->context->acrossAllOrganisations(
+            fn (): array => NotificationSuppression::query()
+                ->where('address', $address)
+                ->where(function ($query) use ($organisationId): void {
+                    $query->whereNull('organisation_id')
+                        ->orWhere('organisation_id', $organisationId);
+                })
+                ->get()
+                ->all(),
+        );
+
+        foreach ($rows as $row) {
+            if ($row->suppresses($event)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Send one §8.18.4 digest.
+     *
+     * 🛑 **Here and not in the command, so {@see Notifications} stays the one
+     * place a notification leaves.** The worker decides *when* and *what is
+     * owed*; this decides *whether* and *how*, which is the same pair of
+     * questions the immediate path answers. A send in the command would be a
+     * fifth sender, and `ArchitectureTest` refuses one.
+     *
+     * The suppression check is the caller's because the worker has already
+     * claimed the rows and wants the outcome either way.
+     *
+     * @param  list<NotificationDigestItem>  $items
+     */
+    public function sendDigest(User $user, DigestCadence $cadence, array $items): void
+    {
+        if ($items === []) {
+            return;
+        }
+
+        AttachUnsubscribeHeader::during(
+            $user,
+            $items[0]->event,
+            function () use ($user, $cadence, $items): void {
+                $user->notify(new DigestNotification($cadence, $items));
+            },
+        );
+    }
+
+    // ---------------------------------------------------------------- sending
+
+    /**
+     * Queue a fact for a later digest (§8.18.4).
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function defer(
+        NotificationEvent $event,
+        User $user,
+        NotificationSubscription $subscription,
+        string $organisationId,
+        ?string $projectId,
+        array $data,
+    ): void {
+        $this->context->acrossAllOrganisations(function () use (
+            $event, $user, $subscription, $organisationId, $projectId, $data
+        ): void {
+            NotificationDigestItem::query()->create([
+                'organisation_id' => $organisationId,
+                'user_id' => $user->id,
+                'project_id' => $projectId,
+                'event' => $event->value,
+                'payload' => $data,
+                'digest' => $subscription->digest->value,
+            ]);
+        });
+    }
+
+    /**
+     * Send one message now, on the subscription's channel.
+     *
+     * 🛑 The producer's prose where it has some, and
+     * {@see CatalogueNotification} where it has not — never silence. An event
+     * in the catalogue with no message is a subscription an operator can tick
+     * that then delivers nothing, which is §8.18.5's complaint wearing a
+     * preference centre.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function send(
+        NotificationEvent $event,
+        User $user,
+        NotificationSubscription $subscription,
+        ?string $projectId,
+        array $data,
+        ?Notification $message = null,
+    ): void {
+        $message ??= new CatalogueNotification($event, $data, $projectId);
+
+        match ($subscription->channel) {
+            /*
+             * 🛑 §8.18.3's `log` driver, and the one place the fallback is
+             * decided: a `mail` subscription on an installation whose mailer
+             * writes to the log is still delivered — to the log — rather than
+             * dropped. §8.18.5's complaint is silent failure, and a channel
+             * that quietly does nothing is exactly that.
+             */
+            NotificationChannel::Mail => $this->mailOrLog($user, $message, $event, $data),
+            NotificationChannel::Log => $this->toLog($event, $user, $data),
+            /*
+             * The webhook channel is already satisfied by `dispatch()`'s
+             * unconditional queue: §8.19.4's endpoint row is the subscription,
+             * and sending twice because a user also ticked the box would be
+             * two signed deliveries of one event.
+             */
+            NotificationChannel::Webhook => null,
+        };
+    }
+
+    /** @param  array<string, mixed>  $data */
+    private function mailOrLog(
+        User $user,
+        Notification $message,
+        NotificationEvent $event,
+        array $data,
+    ): void {
+        try {
+            AttachUnsubscribeHeader::during(
+                $user,
+                $event,
+                function () use ($user, $message): void {
+                    $user->notify($message);
+                },
+            );
+        } catch (TransportExceptionInterface $failure) {
+            $this->bounced($user, $event, $failure);
+
+            return;
+        }
+
+        /*
+         * No cast: `config()` answers `mixed`, and a cast would turn a
+         * mis-set array or null into a string that compares equal to
+         * nothing. A strict `in_array` asks the question directly.
+         */
+        if (in_array(config('mail.default'), ['log', 'array'], true)) {
+            /*
+             * Written as well, not instead: Laravel's `log` mailer already
+             * writes the rendered body, but at `debug` and under a mail
+             * channel an operator grepping for a build failure will not think
+             * to read. §8.18.5 is about the operator finding out.
+             */
+            $this->toLog($event, $user, $data);
+        }
+    }
+
+    /**
+     * §8.18.4's bounce handling, for the half of it SMTP tells us about.
+     *
+     * 🛑 **Recorded and logged, never swallowed.** A `TransportException`
+     * from the mailer is the SMTP server refusing the recipient, and before
+     * this the exception travelled up into whatever was building a project —
+     * so a dead mailbox could fail a build, and a caught-and-ignored one would
+     * be §8.18.5's silent failure exactly. The suppression is what stops the
+     * next twenty notifications hammering the same dead address.
+     *
+     * 🛑 **The permanent/temporary split is a string match on the SMTP reply,
+     * and that is the only signal there is.** Symfony reports the server's
+     * sentence, not a structured code; a 5xx is permanent and a 4xx is worth
+     * retrying, and getting it wrong in the safe direction means a full
+     * mailbox is forgotten for {@see SuppressionReason::SoftBounce}'s window
+     * rather than for ever. So anything that is not recognisably 5xx is soft.
+     */
+    private function bounced(User $user, NotificationEvent $event, \Throwable $failure): void
+    {
+        $reply = $failure->getMessage();
+
+        $permanent = preg_match('/\b5\d\d\b/', $reply) === 1;
+
+        $this->suppressions->record(
+            address: $user->email,
+            reason: $permanent ? SuppressionReason::HardBounce : SuppressionReason::SoftBounce,
+            detail: mb_substr($reply, 0, 512),
+        );
+
+        /*
+         * §8.18.5's requirement one layer down from `docup:doctor`: the
+         * operator has to be able to find out. At `error`, with the recipient
+         * named by id rather than address (§8.22.8), and carrying the server's
+         * own sentence because that is the only thing that says *why*.
+         */
+        Log::channel(config()->string('docup.notifications.log_channel', 'stack'))->error(
+            'notification.bounced',
+            [
+                'event' => $event->value,
+                'recipient_id' => bin2hex($user->id),
+                'permanent' => $permanent,
+                'reply' => mb_substr($reply, 0, 512),
+            ],
+        );
+    }
+
+    /** @param  array<string, mixed>  $data */
+    private function toLog(NotificationEvent $event, User $user, array $data): void
+    {
+        /*
+         * 🛑 §8.22.5's rule: identifiers, codes and references. The recipient
+         * is named by id rather than address, because an application log is not
+         * a place personal data is retained (§8.22.8) and an address in a log
+         * outlives every retention policy that governs the table it came from.
+         */
+        Log::channel(config()->string('docup.notifications.log_channel', 'stack'))->info(
+            'notification.'.$event->value,
+            ['recipient_id' => bin2hex($user->id), 'event' => $event->value] + $data,
+        );
+    }
+}

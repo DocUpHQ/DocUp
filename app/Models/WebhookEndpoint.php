@@ -12,6 +12,7 @@ use App\Auth\TenancyPosture;
 use App\Concerns\BelongsToOrganisation;
 use App\Concerns\HasUuidKey;
 use App\Notifications\NotificationEvent;
+use App\Webhooks\Outgoing\WebhookShape;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -33,6 +34,7 @@ use Illuminate\Support\Carbon;
  * @property string $url
  * @property string|null $label
  * @property list<string> $events
+ * @property WebhookShape $shape
  * @property int $envelope_version
  * @property string $kek_fingerprint
  * @property string $wrapped_key
@@ -70,6 +72,7 @@ final class WebhookEndpoint extends Model
     /** @var array<string, mixed> */
     protected $attributes = [
         'state' => 'active',
+        'shape' => 'docup',
         'consecutive_failures' => 0,
     ];
 
@@ -78,6 +81,7 @@ final class WebhookEndpoint extends Model
     {
         return [
             'events' => 'array',
+            'shape' => WebhookShape::class,
             'consecutive_failures' => 'integer',
             'envelope_version' => 'integer',
             'previous_envelope_version' => 'integer',

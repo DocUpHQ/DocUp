@@ -16,6 +16,7 @@ use App\Egress\MeilisearchTransport;
 use App\Http\Middleware\AuthenticateApiToken;
 use App\Listeners\StampAuthenticatedSession;
 use App\Models\ApiToken;
+use App\Notifications\AttachUnsubscribeHeader;
 use App\Search\Engines\MeilisearchEngine;
 use App\Search\Engines\MysqlFulltextEngine;
 use App\Search\SearchDriver;
@@ -26,6 +27,7 @@ use Illuminate\Auth\Events\Login;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Http\Request;
+use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\URL;
@@ -116,6 +118,14 @@ final class AppServiceProvider extends ServiceProvider
     {
         // §8.13.3: regenerate and stamp on every authentication path.
         Event::listen(Login::class, StampAuthenticatedSession::class);
+
+        /*
+         * §8.18.4's unsubscribe headers. Registered globally and gated inside
+         * the listener on {@see AttachUnsubscribeHeader::during()}, so only
+         * mail that {@see Notifications} sent carries a link offering to stop
+         * mail that {@see Notifications} sends.
+         */
+        Event::listen(MessageSending::class, AttachUnsubscribeHeader::class);
 
         $this->assertOriginSeparation();
         $this->hardenFrameworkDefaults();

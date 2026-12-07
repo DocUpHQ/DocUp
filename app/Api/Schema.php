@@ -309,6 +309,7 @@ final class Schema
             'url' => 'string',
             'label' => 'string',
             'events' => 'array',
+            'shape' => 'string',
             'project_id' => 'string',
             'state' => 'string',
             'consecutive_failures' => 'integer',
@@ -317,6 +318,15 @@ final class Schema
             'last_delivery_at' => 'string',
             'last_success_at' => 'string',
             'created_at' => 'string',
+        ],
+        'notificationSubscription' => [
+            'id' => 'string',
+            'event' => 'string',
+            'channel' => 'string',
+            'digest' => 'string',
+            'project_id' => 'string',
+            'created_at' => 'string',
+            'updated_at' => 'string',
         ],
         'webhookDelivery' => [
             'id' => 'string',
@@ -497,6 +507,9 @@ final class Schema
         'api.v3.webhook-endpoints.deliveries.replay' => 'webhookDelivery',
         'api.v3.webhook-endpoints.deliveries.show' => 'webhookDelivery',
         'api.v3.webhook-endpoints.destroy' => '-',
+        'api.v3.notification-subscriptions.destroy' => self::NO_BODY,
+        'api.v3.notification-subscriptions.index' => 'notificationSubscription[]',
+        'api.v3.notification-subscriptions.store' => 'notificationSubscription',
         'api.v3.webhook-endpoints.index' => 'webhookEndpoint[]',
         'api.v3.webhook-endpoints.rotate' => 'webhookEndpoint',
         'api.v3.webhook-endpoints.show' => 'webhookEndpoint',
@@ -570,6 +583,14 @@ final class Schema
         'api.v3.components.grants.index' => ['capabilities', 'owner_team_id'],
         'api.v3.automation-rules.index' => ['actions_by_trigger', 'ref_kinds'],
         'api.v3.webhook-endpoints.index' => ['events'],
+        /*
+         * §8.18.4's preference centre needs three vocabularies before it can
+         * offer a choice: the catalogue, the channels and the cadences. Beside
+         * the rows for `tokens.index`'s reason — a client that shipped its own
+         * copy would offer this installation's operators an event it does not
+         * have, or omit one it does.
+         */
+        'api.v3.notification-subscriptions.index' => ['events', 'channels', 'cadences'],
         'api.v3.webhook-endpoints.deliveries.index' => ['limit'],
         'api.v3.components.variables.index' => ['limits'],
         'api.v3.domains.header-policies.index' => ['permitted_names', 'limits', 'emitted_at_edge'],

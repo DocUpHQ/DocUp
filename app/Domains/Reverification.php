@@ -10,6 +10,8 @@ namespace App\Domains;
 use App\Auth\OrganisationContext;
 use App\Models\Domain;
 use App\Notifications\DomainFailing;
+use App\Notifications\NotificationEvent;
+use App\Notifications\Notifications;
 use Illuminate\Support\Carbon;
 
 /**
@@ -164,7 +166,23 @@ final readonly class Reverification
                 'grace_until' => $failingSince->copy()->addDays(self::GRACE_DAYS)->toIso8601String(),
             ]);
 
-            DomainFailing::dispatch($domain, $result->detail);
+            /*
+             * Through {@see Notifications} rather than the notification's own
+             * static `dispatch()`, which looked organisation owners up for
+             * itself. {@see NotificationEvent::DomainVerificationFailing}
+             * holds the audience now; the prose stays in {@see DomainFailing},
+             * which carries the TXT record and the grace deadline.
+             */
+            app(Notifications::class)->dispatch(
+                event: NotificationEvent::DomainVerificationFailing,
+                organisationId: $domain->organisation_id,
+                data: [
+                    'domain' => $domain->host,
+                    'host' => $domain->host,
+                    'identifier' => $result->detail,
+                ],
+                message: new DomainFailing($domain, $result->detail),
+            );
         }
 
         $suspend = $failingSince->copy()->addDays(self::GRACE_DAYS)->isPast();

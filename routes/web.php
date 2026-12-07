@@ -25,6 +25,7 @@ use App\Http\Controllers\Readers\OidcStartController;
 use App\Http\Controllers\Readers\SamlAcsController;
 use App\Http\Controllers\Readers\SamlStartController;
 use App\Http\Controllers\SchemaController;
+use App\Http\Controllers\UnsubscribeController;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
@@ -377,3 +378,22 @@ Route::middleware(['auth', 'tenant'])
         Route::get('projects/{project}/versions', [ApiProjectVersionController::class, 'index'])
             ->name('projects.versions.index');
     });
+
+/*
+|------------------------------------------------------------------------------
+| §8.18.4's unsubscribe
+|------------------------------------------------------------------------------
+| 🛑 Outside every authenticated group, and reachable with no session at all.
+| The person following this link is in a mail client and has already decided;
+| an unsubscribe behind a login is an unsubscribe that becomes a spam report,
+| and a spam report costs the installation's domain its deliverability for
+| everybody. `signed` is the authorisation: the URL carries an HMAC over
+| itself, minted by `UnsubscribeLinks` and nowhere else.
+|
+| Both verbs, because RFC 8058's one-click `List-Unsubscribe-Post` makes a POST
+| while a plain click makes a GET, and a header that advertises an endpoint
+| which then refuses the method is worse than no header.
+*/
+Route::match(['get', 'post'], '_/notifications/unsubscribe/{user}/{event?}', UnsubscribeController::class)
+    ->middleware('signed')
+    ->name('notifications.unsubscribe');

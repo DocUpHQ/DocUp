@@ -18,6 +18,8 @@ use App\Builds\BuildEnvironment;
 use App\Builds\Toolchain\ToolchainPresets;
 use App\Logging\RedactSecrets;
 use App\Models\ReaderIdentity;
+use App\Notifications\NotificationEvent;
+use App\Notifications\Notifications;
 use App\Serving\CanonicalPath;
 use App\Source\SourceRejection;
 use Illuminate\Contracts\Auth\Authenticatable;
@@ -3513,6 +3515,161 @@ final class ArchitectureTest extends TestCase
             $offenders,
             'SPEC ADR 0006: an API response field named `uuid` rather than `id`. One resource, one '
                 .'identifier name, published by App\Api\Presenter: '.implode(', ', $offenders),
+        );
+    }
+
+    /**
+     * 🛑 §4.3 applied to notifications: one dispatcher, and it is the sole
+     * call site.
+     *
+     * The requirement this protects is §8.18.4's — a preference centre,
+     * digests, unsubscribe handling and bounce handling — all four of which
+     * live in {@see Notifications}. Phase 33 found FOUR other
+     * senders: `BuildGovernor` looped over project owners, `BreakGlass`
+     * called the facade with installation owners, and `DomainFailing` and
+     * `PolicyReachabilityChanged` each carried a static `dispatch()` that
+     * resolved owners for itself. None of the four could consult a
+     * subscription, honour an unsubscribe or hold anything for a digest, and
+     * nothing in the codebase could be read to answer "who is told about a
+     * certificate failure".
+     *
+     * A fifth would be the same bug again, which is why this is mechanical
+     * rather than a note in a docblock.
+     */
+    public function test_only_the_notification_dispatcher_sends_a_notification(): void
+    {
+        $offenders = [];
+        $checked = 0;
+
+        foreach ($this->sourceFiles() as $file) {
+            $relative = str_replace(base_path().DIRECTORY_SEPARATOR, '', $file);
+
+            // The subsystem itself, which is where sending is supposed to be.
+            if (str_contains($relative, 'app'.DIRECTORY_SEPARATOR.'Notifications')) {
+                continue;
+            }
+
+            $contents = (string) file_get_contents($file);
+            $checked++;
+
+            /*
+             * `->notify(` and the facade's fan-out. Fortify's own password
+             * reset and email verification go through the framework's
+             * `Notifiable` from inside `vendor`, which this does not read —
+             * the rule is about first-party code choosing its own recipients.
+             */
+            foreach (['->notify(', '->notifyNow(', 'Notification::send(', 'Notification::sendNow('] as $needle) {
+                if (str_contains($contents, $needle)) {
+                    $offenders[] = $relative.' ('.$needle.')';
+                }
+            }
+        }
+
+        $this->assertGreaterThan(200, $checked, 'the sweep must actually have read the tree');
+
+        $this->assertSame(
+            [],
+            $offenders,
+            'SPEC 8.18.4 / 4.3: a notification sent outside App\Notifications\Notifications '
+                .'cannot consult a subscription, honour an unsubscribe or reach a digest. '
+                .'Dispatch the catalogue event instead: '.implode(', ', $offenders),
+        );
+    }
+
+    /**
+     * 🛑 §8.18.1's catalogue is a promise; an event nobody dispatches is a
+     * promise in a table.
+     *
+     * A subscriber can tick `certificate.issuance_failing` in the preference
+     * centre today and will never hear anything, because nothing produces it.
+     * That is indistinguishable from a broken mailer from the outside, so the
+     * gap is DECLARED with a reason and a ceiling that can only shrink — not
+     * left to be discovered by somebody who trusted the list.
+     *
+     * Each entry names the phase that owns the fact. §17's phases after 33
+     * produce several of them; the ceiling is what makes "later" an obligation
+     * rather than a hope.
+     */
+    public function test_every_catalogue_event_has_a_producer_or_a_declared_reason(): void
+    {
+        /*
+         * 🛑 Reduce this, never raise it. CI fails when a committed threshold
+         * decreases nowhere — it fails when one is RAISED, which is the
+         * direction that hides work.
+         */
+        $unproduced = [
+            'QuotaExceeded' => 'quotas are §8.17 and no limit is enforced yet, so nothing can exceed one',
+            'DomainVerificationExpiring' => '§8.10.7 expiry; `Reverification` produces the failing half and the clock half has no sweep',
+            'CertificateIssuanceFailing' => '§8.11 issuance; `TlsCertificateCommand` records the failure in the ledger and has no hook here yet',
+            'MemberInvited' => '§8.3.6 invitations send their own transactional mail with a join token; folding it in needs the Subject audience wired through the invite flow',
+            'PasswordReset' => "Fortify's own notification, which carries a reset token; §8.18.3 makes it mail-only and it has no catalogue producer",
+            'MfaEnrolled' => '§8.13.9 enrolment; the audit row exists and the notification does not',
+            'IdpBindingCreated' => '§8.13.2 bindings; the audit row exists and the notification does not',
+            'AuditExportReady' => '§8.22.9 export is synchronous today, so "ready" is the command returning',
+            'ErasureCompleted' => '§8.22.9 erasure is synchronous today, for the same reason',
+        ];
+
+        $ceiling = 9;
+
+        $this->assertLessThanOrEqual(
+            $ceiling,
+            count($unproduced),
+            'the declared gap may shrink and not grow',
+        );
+
+        $produced = [];
+
+        foreach ($this->sourceFiles() as $file) {
+            $relative = str_replace(base_path().DIRECTORY_SEPARATOR, '', $file);
+
+            /*
+             * The catalogue's own namespace is excluded: a `match` arm naming
+             * every case is not a producer, and counting it would make this
+             * test pass by definition.
+             */
+            if (str_contains($relative, 'app'.DIRECTORY_SEPARATOR.'Notifications')) {
+                continue;
+            }
+
+            $contents = (string) file_get_contents($file);
+
+            foreach (NotificationEvent::cases() as $case) {
+                if (str_contains($contents, 'NotificationEvent::'.$case->name)) {
+                    $produced[$case->name] = true;
+                }
+            }
+        }
+
+        $missing = [];
+
+        foreach (NotificationEvent::cases() as $case) {
+            if (array_key_exists($case->name, $produced)) {
+                continue;
+            }
+
+            if (array_key_exists($case->name, $unproduced)) {
+                continue;
+            }
+
+            $missing[] = $case->value;
+        }
+
+        $this->assertSame(
+            [],
+            $missing,
+            'SPEC 8.18.1: a catalogue event nobody dispatches is a preference an operator can '
+                .'tick that then delivers silence. Produce it, or declare it with its reason: '
+                .implode(', ', $missing),
+        );
+
+        // And the other direction: a declared gap that has since been filled.
+        $stale = array_values(array_intersect(array_keys($unproduced), array_keys($produced)));
+
+        $this->assertSame(
+            [],
+            $stale,
+            'these are produced now and the declaration is stale; delete the entry and lower the '
+                .'ceiling: '.implode(', ', $stale),
         );
     }
 }

@@ -14,6 +14,7 @@ use App\Egress\EgressRefused;
 use App\Egress\HardenedEgressClient;
 use App\Models\WebhookDelivery;
 use App\Models\WebhookEndpoint;
+use App\Notifications\ChatHookPayload;
 use App\Notifications\NotificationEvent;
 use App\Support\Uuid;
 use App\Webhooks\Outgoing\Jobs\DeliverWebhook;
@@ -424,13 +425,26 @@ final readonly class OutgoingWebhooks
              * model. The body names the delivery it is, so a receiver's
              * idempotency key is inside the bytes it verified.
              */
-            'body' => NotificationPayload::encode(
-                $event,
-                $deliveryId,
-                $endpoint->organisation_id,
-                $projectId,
-                $data,
-            ),
+            /*
+             * 🛑 The shape decides the bytes and nothing else. §8.18.3's
+             * chat integrations are this same delivery with a third party's
+             * JSON in it — same hardened client, same retry schedule, same
+             * dead-letter queue, same replay — which is why the choice is
+             * made here, at the one place a body is built, rather than in a
+             * channel of its own that would have had to repeat all four.
+             */
+            'body' => $endpoint->shape->isChatHook()
+                ? (string) json_encode(
+                    ChatHookPayload::forShape($endpoint->shape, $event, $data),
+                    JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE,
+                )
+                : NotificationPayload::encode(
+                    $event,
+                    $deliveryId,
+                    $endpoint->organisation_id,
+                    $projectId,
+                    $data,
+                ),
             'state' => 'pending',
             'attempts' => 0,
             'next_attempt_at' => now(),

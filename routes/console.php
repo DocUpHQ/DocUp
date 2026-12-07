@@ -357,3 +357,30 @@ Schedule::command('docup:previews:purge')
     ->timezone('UTC')
     ->withoutOverlapping()
     ->onOneServer();
+
+/*
+| §8.18.4's digests.
+|
+| 🛑 Hourly rather than daily, and that is not an hourly email. The worker asks
+| "what is owed now" — an item held under the `daily` cadence becomes due 24
+| hours after it was queued, not at midnight — so an hourly tick is what makes
+| somebody's digest arrive about a day after their first held event rather than
+| whenever the clock next passes a fixed hour. An installation whose worker was
+| down overnight owes the digest the moment it comes back, which a `dailyAt()`
+| schedule would postpone by up to a day.
+|
+| Both cadences on the same tick, because the weekly one is the same query with
+| a different interval and a second schedule entry would be a second thing to
+| remember when a cadence is added to `DigestCadence`.
+|
+| Cheap when idle: one indexed query on `(digest, sent_at, id)`.
+*/
+Schedule::command('docup:notifications:digest --cadence=daily')
+    ->hourly()
+    ->withoutOverlapping()
+    ->onOneServer();
+
+Schedule::command('docup:notifications:digest --cadence=weekly')
+    ->hourly()
+    ->withoutOverlapping()
+    ->onOneServer();

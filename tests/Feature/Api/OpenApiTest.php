@@ -593,6 +593,18 @@ final class OpenApiTest extends TestCase
 
         $delivery = $this->queueOneDelivery($organisation);
 
+        /*
+         * §8.18.4's preference centre. Walked here rather than declared
+         * unwalked because the body is the one place a recipient list could
+         * leak an address, and a contract that never saw a live row would not
+         * notice a `user_id` growing beside it.
+         */
+        $this->created('api.v3.notification-subscriptions.store', '/api/v3/notification-subscriptions', [
+            'event' => NotificationEvent::BuildFailed->value,
+            'channel' => 'mail',
+            'digest' => 'weekly',
+        ], $token);
+
         // ---- and the credential surface
 
         $minted = $this->created('api.v3.tokens.store', '/api/v3/tokens', [

@@ -14,8 +14,10 @@ use App\Models\Project;
 use App\Models\WebhookEndpoint;
 use App\Notifications\NotificationEvent;
 use App\Webhooks\Outgoing\Endpoints;
+use App\Webhooks\Outgoing\WebhookShape;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 /**
  * Outgoing webhook endpoints (§8.19.4, §8.19.1).
@@ -87,6 +89,13 @@ final class WebhookEndpointController
             'events.*' => ['required', 'string', 'max:96'],
             'project_id' => ['sometimes', 'nullable', 'string', 'max:36'],
             'label' => ['sometimes', 'nullable', 'string', 'max:191'],
+            /*
+             * §8.18.3's body shape, validated against the enum rather than a
+             * list written here: a shape this application cannot build is a
+             * delivery that retries three times and dead-letters, and the
+             * operator's only clue would be the receiver's 400.
+             */
+            'shape' => ['sometimes', 'string', Rule::in(WebhookShape::identifiers())],
         ]);
 
         /** @var list<string> $events */
@@ -110,6 +119,9 @@ final class WebhookEndpointController
             projectId: $projectId,
             label: isset($validated['label']) && is_string($validated['label'])
                 ? $validated['label']
+                : null,
+            shape: isset($validated['shape']) && is_string($validated['shape'])
+                ? WebhookShape::from($validated['shape'])
                 : null,
             actorId: $this->actor($request),
         );

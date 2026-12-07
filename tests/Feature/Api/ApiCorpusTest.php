@@ -8,9 +8,10 @@ declare(strict_types=1);
 namespace Tests\Feature\Api;
 
 use Tests\Arch\ArchitectureTest;
-use Tests\Feature\Api\DashboardParityTest;
 use Tests\Feature\Access\PolicyCorpusTest;
 use Tests\Feature\Auth\TokenScopeTest;
+use Tests\Feature\Notifications\DigestAndBounceTest;
+use Tests\Feature\Notifications\NotificationDispatchTest;
 use Tests\Feature\Versions\VersionVisibilityTest;
 use Tests\Feature\Webhooks\OutgoingWebhookTest;
 use Tests\TestCase;
@@ -69,6 +70,12 @@ final class ApiCorpusTest extends TestCase
         'api-023' => [OpenApiTest::class, 'test_every_declared_response_is_validated_against_a_body_the_kernel_produced'],
         'api-024' => [ArchitectureTest::class, 'test_no_api_controller_builds_a_resource_body_by_hand'],
         'api-025' => [DashboardParityTest::class, 'test_every_capability_the_dashboard_reaches_is_reachable_through_the_api'],
+        'api-026' => [ArchitectureTest::class, 'test_only_the_notification_dispatcher_sends_a_notification'],
+        'api-027' => [ArchitectureTest::class, 'test_every_catalogue_event_has_a_producer_or_a_declared_reason'],
+        'api-028' => [NotificationDispatchTest::class, 'test_a_subject_addressed_event_with_no_subject_reaches_nobody'],
+        'api-029' => [OutgoingWebhookTest::class, 'test_a_chat_shaped_endpoint_is_delivered_by_the_same_signed_path'],
+        'api-030' => [DigestAndBounceTest::class, 'test_a_permanent_smtp_refusal_records_a_hard_bounce_and_does_not_escape'],
+        'api-031' => [DigestAndBounceTest::class, 'test_an_unsubscribe_between_the_deferral_and_the_send_stops_the_digest'],
     ];
 
     /**
@@ -105,6 +112,17 @@ final class ApiCorpusTest extends TestCase
          * because every trigger's test faked the queue.
          */
         'api-010',
+
+        /*
+         * Round five, and the broadest of them: FOUR notification senders,
+         * each choosing its own recipients, none able to consult a
+         * subscription, honour an unsubscribe or reach a digest — so
+         * §8.18.4's preference centre was unreachable from four-fifths of the
+         * mail this installation sends. Beside it, the governor's mail and its
+         * webhook naming two different events for one fact, and a
+         * `TransportException` from a dead mailbox able to fail a build.
+         */
+        'api-026', 'api-027', 'api-030',
     ];
 
     /**
@@ -256,7 +274,7 @@ final class ApiCorpusTest extends TestCase
         }
 
         $this->assertGreaterThanOrEqual(
-            25,
+            31,
             count($cases),
             'Phase 33 has twenty-five `api` cases across thirteen rounds; the corpus is append-only (§9.4)',
         );
