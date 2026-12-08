@@ -102,9 +102,10 @@ final class RestoreCommand extends Command
             $this->newLine();
             $this->line('  <fg=red>the append-only control was NOT restored</>');
             $this->line('      '.$failure);
-            $this->line('      SPEC 8.22.1 creates these as the maintenance principal. Re-run as a');
-            $this->line('      principal holding TRIGGER on this schema, or apply the trigger section');
-            $this->line('      of database.sql with that principal. Until then audit_events is mutable.');
+            $this->line('      Apply deploy/mysql/init/10-audit-append-only.sql as a database');
+            $this->line('      administrator - it is idempotent, it is the same file the installation');
+            $this->line('      used, and it also recreates the docup_maintenance principal, which no');
+            $this->line('      dump carries. Until then audit_events is mutable; doctor reports it.');
         }
 
         $this->newLine();

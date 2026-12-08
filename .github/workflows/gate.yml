@@ -1683,6 +1683,16 @@ jobs:
           php artisan key:generate
           php artisan migrate --force
           php artisan db:seed --force
+
+          # The append-only triggers and the maintenance principal (SPEC
+          # 8.22.1). An installation without them is not the thing operators
+          # back up, and the dump's trigger section would have nothing to carry.
+          mysql -h 127.0.0.1 -u root -pdocup-root docup_test \
+            < deploy/mysql/init/10-audit-append-only.sql
+          mysql -h 127.0.0.1 -u root -pdocup-root -N -B -e \
+            "SELECT COUNT(*) FROM information_schema.TRIGGERS
+             WHERE TRIGGER_SCHEMA='docup_test'" | grep -qx 4
+
           mkdir -p /tmp/drill/artifacts/demo/en/latest/_static /tmp/drill/theme
           printf '<h1>built</h1>' > /tmp/drill/artifacts/demo/en/latest/index.html
           printf 'a;b\x27c\\d' > /tmp/drill/artifacts/demo/en/latest/_static/awkward.txt
@@ -1702,6 +1712,20 @@ jobs:
           test -f /tmp/drill/backup/database.sql
           test -s /tmp/drill/backup/checksums.sha256
 
+      # CREATE TRIGGER needs SUPER while binary logging is on, and the
+      # application's database user must never hold SUPER - so a restore run as
+      # that user normally recreates the data and not the append-only triggers,
+      # which docs/operator/docs/backup.md tells operators to fix by re-running
+      # 10-audit-append-only.sql as an administrator. The drill takes the other
+      # documented route instead, because it is the only one that exercises the
+      # dump's OWN trigger section: without this, that half of the format could
+      # rot unnoticed between releases.
+      - name: Let the restore recreate the triggers in one pass
+        run: |
+          set -euo pipefail
+          mysql -h 127.0.0.1 -u root -pdocup-root \
+            -e "SET GLOBAL log_bin_trust_function_creators = 1;"
+
       # The same APP_KEY, deliberately: the key check value is what makes a
       # restore with the WRONG key refuse, and BackupTest proves that half.
       # Here the keys match, so the archive's own pre-flight must pass.
@@ -1715,6 +1739,39 @@ jobs:
           set -euo pipefail
           php artisan docup:restore --source=/tmp/drill/backup
           php artisan docup:restore --source=/tmp/drill/backup --confirm
+
+      - name: 🛑 The append-only controls came back
+        run: |
+          set -euo pipefail
+          triggers="$(mysql -h 127.0.0.1 -u root -pdocup-root -N -B -e \
+            "SELECT COUNT(*) FROM information_schema.TRIGGERS
+             WHERE TRIGGER_SCHEMA='docup_restored'")"
+          echo "restored triggers: $triggers"
+          if [ "$triggers" -ne 4 ]; then
+            echo "::error::$triggers of 4 append-only triggers survived the restore; the audit log is mutable (SPEC 8.22.1)"
+            exit 1
+          fi
+
+          # Not just four triggers: the anchor guard has to still name the
+          # maintenance principal, or it refuses SPEC 20.3 retention too.
+          mysql -h 127.0.0.1 -u root -pdocup-root -N -B -e \
+            "SELECT ACTION_STATEMENT FROM information_schema.TRIGGERS
+             WHERE TRIGGER_SCHEMA='docup_restored'
+               AND TRIGGER_NAME='audit_anchors_no_delete'" \
+            | grep -q docup_maintenance
+
+          # All four by name, each with a body that refuses rather than one that
+          # merely parses. The live refusal is proven by
+          # tests/Feature/AuditAppendOnlyTest.php, which needs rows; what the
+          # drill proves is that the dump carried these back at all.
+          for trigger in audit_events_no_update audit_events_no_delete \
+                         audit_anchors_no_update audit_anchors_no_delete; do
+            mysql -h 127.0.0.1 -u root -pdocup-root -N -B -e \
+              "SELECT ACTION_STATEMENT FROM information_schema.TRIGGERS
+               WHERE TRIGGER_SCHEMA='docup_restored' AND TRIGGER_NAME='$trigger'" \
+              | grep -q 'SIGNAL SQLSTATE' \
+              || { echo "::error::$trigger did not come back, or came back without its SIGNAL"; exit 1; }
+          done
 
       - name: 🛑 Every table is identical, and there are tables
         run: |

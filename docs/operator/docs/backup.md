@@ -92,9 +92,10 @@ weeks later, by which time the correct key may be gone.
 
 ### The append-only triggers
 
-`audit_events` and `audit_anchors` carry triggers that refuse UPDATE and DELETE,
-and those are created by the **maintenance principal** rather than the
-application's database user. A restore run as the application user therefore
+`audit_events` and `audit_anchors` carry triggers that refuse UPDATE and DELETE.
+They are in the dump, and the restore tries to recreate them - but `CREATE
+TRIGGER` needs `SUPER` while binary logging is on, and the application's database
+user must never hold `SUPER`. So a restore run as the application user normally
 restores the data and **not** the triggers, and says so:
 
 ```
@@ -103,12 +104,30 @@ the append-only control was NOT restored
 ```
 
 That is a real finding and `docup:restore` exits non-zero for it. The audit log
-is present and it is mutable until you fix it. Apply the trigger section of
-`database.sql` as a principal holding `TRIGGER` on the schema:
+is present and it is mutable until you fix it. `docup:doctor` reports the same
+gap, so an installation that stops here is told about it rather than quietly
+keeping a forgeable log.
+
+Fix it the same way the installation created them in the first place - as a
+database administrator, with the file that ships in the repository:
 
 ```
-sed -n '/-- SECTION: triggers/,$p' database.sql | mysql -u docup_maintenance -p docup
+mysql -u root -p docup < deploy/mysql/init/10-audit-append-only.sql
 ```
+
+That file is idempotent and unqualified, so it applies to whichever schema you
+point it at and is safe to run again. Prefer it to hand-picking the trigger
+section out of `database.sql`: it also recreates the `docup_maintenance`
+principal and its grants, which a restore does not carry either (MySQL accounts
+live in `mysql.*`, outside the schema being dumped).
+
+If you would rather have the restore do it in one pass, give the restore session
+the privilege instead - `SET GLOBAL log_bin_trust_function_creators = 1` as an
+administrator, run `docup:restore --confirm`, then set it back to `0`. The CI
+restore drill takes this route, because it is the only one that proves the
+dump's own trigger section is still correct. It is the less safe of the two on a
+live server: while it is on, any account that can create a routine can do so
+without `SUPER`.
 
 ## Restoring to a different hostname
 

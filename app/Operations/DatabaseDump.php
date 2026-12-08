@@ -39,9 +39,10 @@ use Illuminate\Support\Facades\DB;
  *   connection charset on the way back in, and the corruption is silent — a
  *   row with a different primary key, which looks like a successful restore.
  * - 🛑 **Triggers are written last, in their own section.** §8.22.1's
- *   append-only triggers are created by the maintenance principal, not the
- *   application's user, so they are the one part of a restore that can fail on
- *   privileges. Last means the data is already in; separate means the failure
+ *   append-only triggers are created by a database administrator, because
+ *   CREATE TRIGGER needs SUPER while binary logging is on and the application's
+ *   user must never hold it, so they are the one part of a restore that can
+ *   fail on privileges. Last means the data is already in; separate means the failure
  *   is reported as a missing control with the grant that fixes it, rather than
  *   as a failed restore the operator retries from the start.
  *
@@ -119,10 +120,12 @@ final class DatabaseDump
             $bytes += $this->write($handle, '--'.PHP_EOL);
             $bytes += $this->write(
                 $handle,
-                '-- SPEC 8.22.1 append-only enforcement. Created by the maintenance'.PHP_EOL
-                .'-- principal, which holds TRIGGER on this schema; the application user'.PHP_EOL
-                .'-- does not. docup:restore applies these last and reports a privilege'.PHP_EOL
-                .'-- failure as a missing control rather than a failed restore.'.PHP_EOL,
+                '-- SPEC 8.22.1 append-only enforcement. CREATE TRIGGER needs SUPER'.PHP_EOL
+                .'-- while binary logging is on, which the application user must never'.PHP_EOL
+                .'-- hold, so docup:restore applies these last and reports a privilege'.PHP_EOL
+                .'-- failure as a missing control rather than a failed restore. Fix one'.PHP_EOL
+                .'-- by re-running deploy/mysql/init/10-audit-append-only.sql as an'.PHP_EOL
+                .'-- administrator; it is idempotent and it is what created them.'.PHP_EOL,
             );
 
             /*
@@ -240,11 +243,12 @@ final class DatabaseDump
 
         /*
          * SHOW CREATE TRIGGER returns the statement with a DEFINER clause
-         * naming the principal that created it. Stripped, because a restore on
-         * another host has no `docup_maintenance@%` user until the init SQL has
-         * run, and a DEFINER that does not exist makes the CREATE fail with an
-         * error naming a user rather than a privilege - which sends the
-         * operator looking for the wrong thing.
+         * naming the principal that created it - on a development stack that is
+         * `root@localhost`, and on an installation it is whichever account the
+         * administrator ran the init SQL as. Stripped, because the target host
+         * may well not have that account, and a DEFINER that does not exist
+         * makes the CREATE fail with an error naming a user rather than a
+         * privilege - which sends the operator looking for the wrong thing.
          */
         return (string) preg_replace('/^CREATE DEFINER=\S+ /', 'CREATE ', $ddl);
     }

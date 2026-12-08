@@ -13,11 +13,12 @@ use Illuminate\Support\Facades\DB;
  * Applies a `DatabaseDump` file. The read side of §15.2.
  *
  * 🛑 **The trigger section is applied last and its failures are reported
- * separately.** §8.22.1 creates the append-only triggers as
- * `docup_maintenance`, because a table-scoped REVOKE is inexpressible against
- * a schema grant and CREATE TRIGGER needs SUPER while binary logging is on. So
- * on a restore run by the application's own user, the data goes in and the
- * triggers do not. Both outcomes are real and they are not the same incident:
+ * separately.** §8.22.1's append-only triggers are created by a database
+ * ADMINISTRATOR, from deploy/mysql/init/10-audit-append-only.sql, because a
+ * table-scoped REVOKE is inexpressible against a schema grant and CREATE
+ * TRIGGER needs SUPER while binary logging is on. The application's user holds
+ * neither, by design. So on a restore run as that user, the data goes in and
+ * the triggers do not. Both outcomes are real and they are not the same incident:
  * one is a restore that failed, the other is a restore that succeeded without
  * a control. Reporting them as one would mean either an operator retrying a
  * restore that worked, or - far worse - an installation running with
@@ -76,8 +77,8 @@ final class DatabaseRestore
                 continue;
             }
 
-            if ($inTriggerSection) {
-                $triggers++;
+            if ($inTriggerSection && $this->isTriggerStatement($statement)) {
+                $isCreate = stripos($statement, 'CREATE TRIGGER') === 0;
 
                 try {
                     /**
@@ -101,8 +102,22 @@ final class DatabaseRestore
                      * @phpstan-ignore argument.type
                      */
                     DB::unprepared($statement);
+
+                    if ($isCreate) {
+                        $triggers++;
+                    }
                 } catch (\Throwable $failure) {
-                    $failures[] = $failure->getMessage();
+                    /*
+                     * Only the CREATE is reported. A `DROP TRIGGER IF EXISTS`
+                     * that fails for want of the TRIGGER privilege is followed
+                     * immediately by a CREATE that fails for the same reason,
+                     * so reporting both would print the same incident twice
+                     * under two messages — and the operator has to decide
+                     * whether they are one problem or two.
+                     */
+                    if ($isCreate) {
+                        $failures[] = $failure->getMessage();
+                    }
                 }
 
                 continue;
@@ -124,6 +139,23 @@ final class DatabaseRestore
             'triggers' => $triggers,
             'trigger_failures' => $failures,
         ];
+    }
+
+    /**
+     * Whether a statement in the trigger section is one of the triggers.
+     *
+     * 🛑 The section is error-TOLERANT, and that tolerance must not extend past
+     * the triggers themselves. The dump closes with `SET FOREIGN_KEY_CHECKS =
+     * 1` after the final `DELIMITER ;`, which lands inside the section: counted
+     * as a trigger it made `docup:restore` report "9 triggers" for four, and
+     * swallowed as a trigger failure it would leave constraint checking off on
+     * a schema the operator was told had restored. A statement here that is not
+     * a trigger is applied strictly, like any other.
+     */
+    private function isTriggerStatement(string $statement): bool
+    {
+        return stripos($statement, 'CREATE TRIGGER') === 0
+            || stripos($statement, 'DROP TRIGGER') === 0;
     }
 
     private function isComment(string $line): bool

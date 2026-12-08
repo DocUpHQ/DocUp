@@ -9,6 +9,7 @@ namespace Tests\Feature\Operations;
 
 use App\Operations\DatabaseDump;
 use App\Operations\DatabaseRestore;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
@@ -146,6 +147,56 @@ final class DumpRoundTripTest extends TestCase
 
         $this->assertSame(1, $applied['triggers'], 'the body was split on its inner semicolons');
         $this->assertSame(1, $applied['statements']);
+    }
+
+    /**
+     * @S@ The trigger count means triggers, and the section's tolerance stops at
+     * the triggers.
+     *
+     * A real dump closes with `SET FOREIGN_KEY_CHECKS = 1` AFTER the final
+     * `DELIMITER ;`, so that statement lands inside the trigger section. Counted
+     * as a trigger it made `docup:restore` report "9 triggers" for four @D@ a
+     * number an operator is meant to compare against `docup:doctor`. Worse, the
+     * section swallows failures by design, so had that statement failed, the
+     * restore would have reported a missing CONTROL while actually leaving
+     * foreign-key checking off on a schema it told the operator had restored.
+     */
+    public function test_the_trigger_section_counts_only_triggers(): void
+    {
+        $dump = '-- docup.dump/1'.PHP_EOL
+            .'SET FOREIGN_KEY_CHECKS = 0;'.PHP_EOL
+            .DatabaseDump::TRIGGER_SECTION.PHP_EOL
+            .'DELIMITER '.DatabaseDump::TRIGGER_DELIMITER.PHP_EOL
+            .'DROP TRIGGER IF EXISTS `dump_round_trip_guard`'.DatabaseDump::TRIGGER_DELIMITER.PHP_EOL
+            .'CREATE TRIGGER `dump_round_trip_guard` BEFORE UPDATE ON `'.self::TABLE.'` FOR EACH ROW BEGIN'.PHP_EOL
+            ."    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'no';".PHP_EOL
+            .'END'.DatabaseDump::TRIGGER_DELIMITER.PHP_EOL
+            .'DELIMITER ;'.PHP_EOL
+            .'SET FOREIGN_KEY_CHECKS = 1;'.PHP_EOL;
+
+        $applied = $this->apply($dump);
+
+        $this->assertSame(1, $applied['triggers'], 'the DROP and the SET were counted as triggers');
+        $this->assertSame(2, $applied['statements'], 'the trailing SET was not applied as an ordinary statement');
+        $this->assertSame([], $applied['trigger_failures']);
+    }
+
+    /**
+     * @S@ A non-trigger statement in the trigger section still fails loudly.
+     *
+     * The other half of the rule above: tolerance is for the controls, which an
+     * unprivileged restore legitimately cannot create. Anything else in there
+     * is ordinary SQL, and a failure is a failed restore.
+     */
+    public function test_a_broken_statement_in_the_trigger_section_is_not_swallowed(): void
+    {
+        $dump = '-- docup.dump/1'.PHP_EOL
+            .DatabaseDump::TRIGGER_SECTION.PHP_EOL
+            .'SET SESSION no_such_variable_at_all = 1;'.PHP_EOL;
+
+        $this->expectException(QueryException::class);
+
+        $this->apply($dump);
     }
 
     /**
