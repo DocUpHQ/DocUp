@@ -13,6 +13,7 @@ use App\Branding\Assets\AssetStore;
 use App\Branding\StylesheetStore;
 use App\Domains\DomainVerifier;
 use App\Egress\MeilisearchTransport;
+use App\Features\Features;
 use App\Http\Middleware\AuthenticateApiToken;
 use App\Listeners\StampAuthenticatedSession;
 use App\Models\ApiToken;
@@ -23,6 +24,7 @@ use App\Search\SearchDriver;
 use App\Search\SearchEngine;
 use App\Search\SearchTransport;
 use App\Support\Origins;
+use App\Unsafe\UnsafeMode;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Foundation\Application;
@@ -51,6 +53,14 @@ final class AppServiceProvider extends ServiceProvider
          * job's tenant.
          */
         $this->app->singleton(OrganisationContext::class);
+
+        /*
+         * §8.22.10's registry, a singleton because it caches a resolution per
+         * request. A flag resolved twice in one request must give the same
+         * answer: half a page rendered with a capability on and half with it
+         * off is a bug nobody can reproduce.
+         */
+        $this->app->singleton(Features::class);
 
         /*
          * 🛑 §8.14.11's and §8.14.4's stores, bound to the `theme-assets`
@@ -238,7 +248,7 @@ final class AppServiceProvider extends ServiceProvider
             config('docup.origins.app'),
             config('docup.origins.docs'),
             config('docup.origins.preview'),
-            (bool) config('docup.unsafe.single_origin'),
+            UnsafeMode::SingleOrigin->isOn(),
         );
     }
 

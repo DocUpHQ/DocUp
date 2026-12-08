@@ -46,6 +46,24 @@ final readonly class ReaderCredentials
     public const int MAX_PER_PROJECT = 200;
 
     /**
+     * The table, named here because this namespace is the only place allowed
+     * to name it.
+     *
+     * 🛑 `ArchitectureTest::test_only_the_providers_namespace_reads_the_provider_tables()`
+     * holds §8.12.2's sole-reader rule by forbidding the string anywhere else
+     * — "a second reader of the provider tables is a second place a secret can
+     * escape". §8.22.7 then requires §8.22.9's erasure to reach every column
+     * classified as personal data, `reader_credentials.last_used_at` included,
+     * and to be proved complete against that classification.
+     *
+     * Those two are only in conflict if the register names the table itself.
+     * So it does not: `App\DataProtection\PersonalDataRegister` references
+     * this constant, the name still has exactly one source, and the rule is
+     * kept rather than exempted from.
+     */
+    public const string TABLE = 'reader_credentials';
+
+    /**
      * The share cookie's lifetime when the credential carries no expiry.
      *
      * 🛑 Reachable only for a **reader token**: §8.12.16 makes a share link's

@@ -7,17 +7,26 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Artifacts\ArtifactReaper;
 use App\Audit\ActorType;
 use App\Audit\Audit;
-use App\Auth\Deletions;
 use App\Auth\OrganisationContext;
-use App\Models\Organisation;
-use App\Models\Project;
+use App\Models\Build;
+use App\Models\ProjectVersion;
+use App\Retention\Purgeable;
+use App\Retention\Retention;
+use App\Retention\RetentionClass;
+use App\Retention\RetentionSweep;
 use Illuminate\Console\Command;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
- * `docup:purge` — the §8.22.6 mandatory hard purge.
+ * `docup:purge` — §8.22.6's mandatory hard purge, and §8.22.8's one purge job.
+ *
+ * ## The hard purge
  *
  * 🛑 §8.22.6: "`deleted_at` MUST be a **recovery window, not a state**: a
  * mandatory scheduled hard purge at 30 days, not operator-optional, documented
@@ -27,10 +36,34 @@ use Illuminate\Support\Facades\DB;
  * is never hard-purged retains personal data indefinitely while the product
  * tells people it was erased. Thirty days is then the honest answer to "how
  * long until my data is gone", and the number only means anything if something
- * actually runs.
+ * actually runs. So this is scheduled rather than offered, and it reports what
+ * it destroyed — a purge job that runs silently is one nobody notices has
+ * stopped.
  *
- * So this is scheduled rather than offered, and it reports what it destroyed —
- * a purge job that runs silently is one nobody notices has stopped.
+ * 🛑 The models it reaches are declared in {@see Purgeable::MODELS}, not
+ * written here. Phase 02 shipped this command against the two soft-deletable
+ * models that existed; by Phase 34 there were seven and this still reached
+ * two, so a deleted team's membership rows — personal data by §8.22.7's own
+ * register — sat behind a `deleted_at` for ever while the report said success.
+ * An architecture test now holds the list to the schema.
+ *
+ * ## §8.22.8's one purge job
+ *
+ * §8.22.8 requires the §20.3 retention table to exist "as one configuration
+ * block with one purge job and a `retention:report` command". This is that job,
+ * and being one job means being **accountable for every class**, not sweeping
+ * every class itself: a class may be owned by a specialist whose own schedule
+ * and exit criteria already prove it — `docup:analytics-retention`,
+ * `docup:previews:purge`, `docup:webhooks:prune`, `docup:domains:verify
+ * --purge` — or by §8.22.1's separate maintenance principal, which the
+ * application's database user cannot stand in for.
+ *
+ * 🛑 What this job must never do is sweep a class a specialist already sweeps.
+ * Two jobs deleting the same rows on two different numbers is "mutually
+ * inconsistent" in the most expensive way, and §8.22.8's own rationale names
+ * it. So the owner is declared once, in the one configuration block, and this
+ * command sweeps what it owns, names who owns the rest, and reports a class
+ * nothing sweeps as a finding rather than leaving it to be assumed.
  */
 final class PurgeCommand extends Command
 {
@@ -38,11 +71,12 @@ final class PurgeCommand extends Command
         {--dry-run : Report what would be destroyed without destroying it}
         {--json : Machine-readable output}';
 
-    protected $description = 'Hard-purge rows past the SPEC 8.22.6 recovery window';
+    protected $description = 'Hard-purge rows past the SPEC 8.22.6 recovery window, and sweep the SPEC 20.3 classes this job owns';
 
-    public function handle(): int
+    public function handle(Retention $retention, RetentionSweep $sweep, ArtifactReaper $reaper): int
     {
-        $cutoff = now()->subDays(Deletions::RECOVERY_WINDOW_DAYS);
+        $days = $retention->days(RetentionClass::SoftDeletedRows);
+        $cutoff = now()->subDays($days);
         $dryRun = $this->option('dry-run') === true;
 
         /*
@@ -50,84 +84,250 @@ final class PurgeCommand extends Command
          * every tenant, and §8.2.1's context throws rather than defaulting —
          * so this has to say so, which is exactly the explicitness the context
          * exists to force.
+         *
+         * 🛑 `acrossAllOrganisations()` and NOT `spanAllOrganisations()` then
+         * `forget()`, which is what the first version of this did.
+         * `forget()` clears rather than restores, so a caller that already had
+         * a context — a test, a queued job, anything that invokes this
+         * command in process — came back undeclared and the next model query
+         * threw. `PreviewPurge` records the same mistake with the sign
+         * reversed; this is the second time it has been made, which is why
+         * both are written down.
          */
-        app(OrganisationContext::class)->spanAllOrganisations();
+        [$purged, $swept] = app(OrganisationContext::class)->acrossAllOrganisations(
+            fn (): array => [
+                $this->hardPurge($cutoff, $days, $dryRun, $reaper),
+                $sweep->run($dryRun),
+            ],
+        );
 
-        $projects = Project::query()
-            ->onlyTrashed()
-            ->where('deleted_at', '<', $cutoff)
-            ->get();
+        return $this->render($retention, $purged, $swept, $cutoff, $days, $dryRun);
+    }
 
-        $organisations = Organisation::query()
-            ->onlyTrashed()
-            ->where('deleted_at', '<', $cutoff)
-            ->get();
+    /**
+     * Force-delete every declared soft-deletable model past the window.
+     *
+     * @return array<string, int> table => rows destroyed, in purge order
+     */
+    private function hardPurge(
+        Carbon $cutoff,
+        int $days,
+        bool $dryRun,
+        ArtifactReaper $reaper,
+    ): array {
+        $counts = [];
 
-        if (! $dryRun) {
-            DB::transaction(function () use ($projects, $organisations): void {
-                foreach ($projects as $project) {
+        foreach (Purgeable::MODELS as $class => $declared) {
+            /*
+             * No runtime check that this is a model: `Purgeable::MODELS` is a
+             * typed constant, so Larastan already knows the seven keys and
+             * fails the build if an eighth is not an Eloquent class. A guard
+             * here would be dead code claiming to protect something.
+             */
+            $model = new $class;
+
+            /** @var Collection<int, Model> $doomed */
+            $doomed = $model->newQuery()
+                ->onlyTrashed()
+                ->where('deleted_at', '<', $cutoff)
+                ->get();
+
+            $counts[$model->getTable()] = $doomed->count();
+
+            if ($dryRun || $doomed->isEmpty()) {
+                continue;
+            }
+
+            /*
+             * 🛑 Bytes before rows, and only for a version.
+             *
+             * A purged `project_versions` row takes its builds with it by
+             * cascade, and `ArtifactReaper` is the only thing that knows where
+             * a build's bytes live. Deleting the rows first would leave the
+             * objects with nothing left pointing at them — an orphan in the
+             * artifact store that no sweep can find, which is the same failure
+             * as not purging at all except that it is invisible.
+             */
+            if ($class === ProjectVersion::class) {
+                $reaper->discardAll(
+                    Build::query()
+                        ->whereIn('project_version_id', $doomed->modelKeys())
+                        ->cursor(),
+                );
+            }
+
+            DB::transaction(function () use ($doomed, $class, $declared, $days): void {
+                foreach ($doomed as $row) {
                     /*
-                     * 🛑 The audit event is written BEFORE the row goes, and
-                     * the slug reservation is already in place from
-                     * Deletions::deleteProject(). Afterwards there would be
-                     * nothing left to describe: §8.22.1 retains audit events
-                     * past the data they describe, and that is only possible
-                     * if the event exists while the subject still does.
+                     * 🛑 The audit event is written BEFORE the row goes.
+                     * Afterwards there would be nothing left to describe:
+                     * §8.22.1 retains audit events past the data they
+                     * describe, and that is only possible if the event exists
+                     * while the subject still does.
                      */
                     Audit::record(
-                        action: 'project.purged',
+                        action: $declared['action'],
                         actorType: ActorType::System,
-                        organisationId: $project->organisation_id,
-                        subjectType: 'project',
-                        subjectId: $project->id,
-                        payload: ['recovery_window_days' => Deletions::RECOVERY_WINDOW_DAYS],
+                        organisationId: $this->organisationIdOf($row),
+                        subjectType: $this->subjectTypeOf($class),
+                        subjectId: (string) $row->getKey(),
+                        payload: ['recovery_window_days' => $days],
                     );
 
-                    $project->forceDelete();
-                }
-
-                foreach ($organisations as $organisation) {
-                    Audit::record(
-                        action: 'organisation.purged',
-                        actorType: ActorType::System,
-                        organisationId: $organisation->id,
-                        subjectType: 'organisation',
-                        subjectId: $organisation->id,
-                        payload: ['recovery_window_days' => Deletions::RECOVERY_WINDOW_DAYS],
-                    );
-
-                    // Cascades take the organisation's remaining rows. The
-                    // slug reservations cascade too — deliberately: §8.2.8
-                    // reserves PROJECT slugs, and an organisation that no
-                    // longer exists has no namespace to protect.
-                    $organisation->forceDelete();
+                    $row->forceDelete();
                 }
             });
         }
 
-        app(OrganisationContext::class)->forget();
+        return $counts;
+    }
+
+    /**
+     * The tenant an audited row belongs to, where it belongs to one.
+     *
+     * `organisations` is the one model with no `organisation_id`: it IS the
+     * organisation, so its own key is the answer.
+     */
+    private function organisationIdOf(Model $row): ?string
+    {
+        if ($row->getTable() === 'organisations') {
+            return (string) $row->getKey();
+        }
+
+        $id = $row->getAttribute('organisation_id');
+
+        return is_string($id) ? $id : null;
+    }
+
+    /** The audit subject type: the model's short name, lower-snake. */
+    private function subjectTypeOf(string $class): string
+    {
+        $short = class_basename($class);
+
+        return mb_strtolower((string) preg_replace('/(?<!^)[A-Z]/', '_$0', $short));
+    }
+
+    /**
+     * @param  array<string, int>  $purged
+     * @param  array<string, array{class: string, deleted: int, incomplete: bool, detail: string}>  $swept
+     */
+    private function render(
+        Retention $retention,
+        array $purged,
+        array $swept,
+        Carbon $cutoff,
+        int $days,
+        bool $dryRun,
+    ): int {
+        /*
+         * 🛑 Accounted by CLASS, not by table.
+         *
+         * §8.22.8's "one purge job" is a claim about accountability for the
+         * §20.3 table, and the table's rows are classes. Several classes share
+         * a table and one class spans several, so a report that counted tables
+         * would leave a class unaccounted for without saying which — which is
+         * the exact gap the clause is about.
+         */
+        $owned = [];
+        $delegated = [];
+        $unswept = [];
+
+        foreach (RetentionClass::cases() as $class) {
+            $owner = $retention->owner($class);
+
+            if ($owner === null) {
+                $unswept[] = $class->value;
+
+                continue;
+            }
+
+            if ($owner === $this->getName()) {
+                $owned[] = $class->value;
+
+                continue;
+            }
+
+            $delegated[$class->value] = $owner;
+        }
 
         if ($this->option('json') === true) {
             $this->line((string) json_encode([
                 'cutoff' => $cutoff->format('Y-m-d H:i:s'),
+                'recovery_window_days' => $days,
                 'dry_run' => $dryRun,
-                'projects' => $projects->count(),
-                'organisations' => $organisations->count(),
+
+                /*
+                 * Kept from Phase 02's shape. A machine-readable key is a
+                 * published interface the moment anything reads it, and
+                 * §8.19.7's stability promise covers this output.
+                 */
+                'projects' => $purged['projects'] ?? 0,
+                'organisations' => $purged['organisations'] ?? 0,
+
+                'purged' => $purged,
+                'swept' => $swept,
+                'owned' => $owned,
+                'delegated' => $delegated,
+                'unswept' => $unswept,
             ], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR));
 
             return self::SUCCESS;
         }
 
+        $verb = $dryRun ? '<fg=yellow>would</>' : '<fg=green>done</> ';
+
         $this->newLine();
         $this->line(sprintf(
-            '  %s  %d project%s and %d organisation%s past the %d-day recovery window.',
-            $dryRun ? '<fg=yellow>would</>' : '<fg=green>done</> ',
-            $projects->count(),
-            $projects->count() === 1 ? '' : 's',
-            $organisations->count(),
-            $organisations->count() === 1 ? '' : 's',
-            Deletions::RECOVERY_WINDOW_DAYS,
+            '  %s  %d row%s past the %d-day recovery window.',
+            $verb,
+            array_sum($purged),
+            array_sum($purged) === 1 ? '' : 's',
+            $days,
         ));
+
+        foreach ($purged as $table => $count) {
+            if ($count > 0) {
+                $this->line(sprintf('        %-32s %d', $table, $count));
+            }
+        }
+
+        $this->newLine();
+        $this->line(sprintf(
+            '  <options=bold>tables swept here</> <fg=gray>(%d of §20.3’s %d classes)</>',
+            count($owned),
+            count(RetentionClass::cases()),
+        ));
+
+        foreach ($swept as $table => $result) {
+            $this->line(sprintf(
+                '        %-32s %5d  %s%s',
+                $table,
+                $result['deleted'],
+                $result['detail'],
+                $result['incomplete'] ? ' <fg=yellow>(incomplete: batch ceiling reached)</>' : '',
+            ));
+        }
+
+        if ($delegated !== []) {
+            $this->newLine();
+            $this->line('  <options=bold>owned elsewhere</>');
+
+            foreach ($delegated as $class => $owner) {
+                $this->line(sprintf('        %-32s %s', $class, $owner));
+            }
+        }
+
+        if ($unswept !== []) {
+            $this->newLine();
+            $this->line('  <fg=yellow>🛑 §20.3 publishes a period for these and nothing sweeps them:</>');
+
+            foreach ($unswept as $class) {
+                $this->line('        '.$class);
+            }
+
+            $this->line('        See config/retention.php for why, per class.');
+        }
+
         $this->newLine();
 
         return self::SUCCESS;

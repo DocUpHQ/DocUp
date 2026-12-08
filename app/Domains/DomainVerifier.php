@@ -10,6 +10,8 @@ namespace App\Domains;
 use App\Models\Domain;
 use App\Models\DomainClaim;
 use App\Models\DomainVerificationEvent;
+use App\Retention\Retention;
+use App\Retention\RetentionClass;
 use App\Support\Uuid;
 use Illuminate\Support\Facades\DB;
 
@@ -204,8 +206,17 @@ final readonly class DomainVerifier
      */
     public static function purge(): int
     {
+        /*
+         * 🛑 The figure comes from §8.22.8's one configuration block, not from
+         * the constant beside it. `DomainVerificationEvent::RETENTION_DAYS`
+         * remains as §20.3's documented default and `RetentionRegistryTest`
+         * asserts the two still agree — the constant is a label, the block is
+         * the number in force.
+         */
+        $days = app(Retention::class)->days(RetentionClass::DomainVerificationEvents);
+
         return DB::table('domain_verification_events')
-            ->where('checked_at', '<', now()->subDays(DomainVerificationEvent::RETENTION_DAYS))
+            ->where('checked_at', '<', now()->subDays($days))
             ->delete();
     }
 }

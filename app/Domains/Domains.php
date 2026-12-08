@@ -16,6 +16,8 @@ use App\Models\DomainMount;
 use App\Models\DomainTombstone;
 use App\Models\Project;
 use App\Models\ProjectVersion;
+use App\Retention\Retention;
+use App\Retention\RetentionClass;
 use App\Support\Invalidation;
 use App\Support\Uuid;
 use App\Tls\PermittedHosts;
@@ -183,7 +185,14 @@ final readonly class Domains
                 'organisation_id' => $organisationId,
                 'host' => $host,
                 'released_at' => now(),
-                'expires_at' => now()->addDays(DomainTombstone::DAYS),
+                /*
+                 * §8.22.8's one block. `DomainTombstone::DAYS` stays as
+                 * §20.3's documented default, asserted equal to the block
+                 * by `RetentionRegistryTest`.
+                 */
+                'expires_at' => now()->addDays(
+                    app(Retention::class)->days(RetentionClass::DomainTombstones),
+                ),
             ])->save();
 
             $this->ledger->record($organisationId, null, $host, 'released', [

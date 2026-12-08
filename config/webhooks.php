@@ -88,8 +88,12 @@ return [
     | window. §20's table gives webhook deliveries a 30-day default with a
     | 7-day floor and a 90-day ceiling; the floor is what bounds how weak the
     | fallback may be made.
+    |
+    | 🛑 The figure itself lives in `config/retention.php` under
+    | `webhook_deliveries` — §8.22.8's one retention block. It was here too
+    | until Phase 35, with its own default and its own clamp inside
+    | `PruneWebhookDeliveriesCommand`, which is three places for one number.
     */
-    'delivery_retention_days' => (int) env('DOCUP_WEBHOOK_DELIVERY_RETENTION_DAYS', 30),
 
     /*
     |-----------------------------------------------------------------------

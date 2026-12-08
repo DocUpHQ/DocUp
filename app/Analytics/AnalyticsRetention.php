@@ -7,7 +7,8 @@ declare(strict_types=1);
 
 namespace App\Analytics;
 
-use App\Branding\Assets\AssetIntake;
+use App\Retention\Retention;
+use App\Retention\RetentionClass;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
@@ -65,7 +66,18 @@ final readonly class AnalyticsRetention
     /** Statements per table per run, so one night cannot run unbounded. */
     public const int MAX_BATCHES = 200;
 
-    /** §20.3's minimum for the `page_views` and `search_queries` classes. */
+    /**
+     * §20.3's minimum for the `page_views` and `search_queries` classes.
+     *
+     * 🛑 Documentation, not the figure in force. Since Phase 35 the bounds
+     * and the default live in `config/retention.php`, which §8.22.8 makes the
+     * one configuration block, and `RetentionRegistryTest` asserts this
+     * constant still equals what that block says. Kept rather than deleted
+     * because a bound named at the call site reads better than a lookup —
+     * and kept HONEST by the test, which is the part that matters: §8.22.8's
+     * whole rationale is that two places holding one number is how a
+     * compliance claim quietly becomes false.
+     */
     public const int MIN_DAYS = 1;
 
     /**
@@ -75,6 +87,9 @@ final readonly class AnalyticsRetention
      * cannot be read as a number at all, and in that case the behaviour an
      * operator can predict is the one they would have had without setting the
      * variable - not MIN_DAYS, which would quietly destroy their data.
+     *
+     * 🛑 Since Phase 35 the fallback itself lives in `config/retention.php`;
+     * see MIN_DAYS for what this constant is now for.
      */
     public const int DEFAULT_DAYS = 90;
 
@@ -96,17 +111,26 @@ final readonly class AnalyticsRetention
         'broken_links',
     ];
 
-    public function __construct(private DailySalt $salts) {}
+    public function __construct(
+        private DailySalt $salts,
+        /*
+         * 🛑 §8.22.8's one configuration block. Before Phase 35 this class
+         * read `config('analytics.retention_days')` and carried its own
+         * bounds, which made it the second place a §20.3 number lived.
+         */
+        private Retention $retention,
+    ) {}
 
     /**
      * Run the nightly retention.
      *
-     * @return array{retention_days: int, clamped: bool, salts_destroyed: int, purged: array<string, int>, incomplete: list<string>}
+     * @return array{retention_days: int, search_query_retention_days: int, clamped: bool, salts_destroyed: int, purged: array<string, int>, incomplete: list<string>}
      */
     public function run(?CarbonImmutable $now = null): array
     {
         $today = ($now ?? CarbonImmutable::now('UTC'))->startOfDay();
         $days = $this->retentionDays();
+        $queryDays = $this->retention->days(RetentionClass::SearchQueries);
 
         /*
          * 🛑 §8.17.4's "day-91 rows", and the arithmetic written out because
@@ -128,13 +152,27 @@ final readonly class AnalyticsRetention
          */
         $boundary = $today->subDays($days - 1)->toDateString();
 
+        /*
+         * 🛑 §20.3 lists `search_queries` as its own class, with its own
+         * bounds and its own variable. It defaults to the `page_views`
+         * figure, so an installation that never set the new variable sweeps
+         * exactly as it did before — but an operator who wants pageview
+         * rollups for two years and query strings for a quarter is asking
+         * for something reasonable, and before Phase 35 one number answered
+         * both.
+         */
+        $queryBoundary = $today->subDays($queryDays - 1)->toDateString();
+
         $destroyed = $this->salts->rotate($today);
 
         $purged = [];
         $incomplete = [];
 
         foreach (self::TABLES as $table) {
-            [$deleted, $exhausted] = $this->purge($table, $boundary);
+            [$deleted, $exhausted] = $this->purge(
+                $table,
+                $table === 'search_queries' ? $queryBoundary : $boundary,
+            );
 
             $purged[$table] = $deleted;
 
@@ -145,6 +183,7 @@ final readonly class AnalyticsRetention
 
         return [
             'retention_days' => $days,
+            'search_query_retention_days' => $queryDays,
             'clamped' => $this->clamped(),
             'salts_destroyed' => $destroyed,
             'purged' => $purged,
@@ -152,28 +191,10 @@ final readonly class AnalyticsRetention
         ];
     }
 
-    /** The retention in force, clamped to §20.3's bounds. */
+    /** The retention in force for the `page_views` class, clamped to §20.3's bounds. */
     public function retentionDays(): int
     {
-        return max(self::MIN_DAYS, min(self::MAX_DAYS, $this->configuredDays() ?? self::DEFAULT_DAYS));
-    }
-
-    /**
-     * The configured retention as a number, or null if it is not one.
-     *
-     * 🛑 Narrowed rather than cast, per the level-9 idiom in
-     * {@see AssetIntake::maxPixels()}, and null rather
-     * than a silent 0 because the two callers need to tell the cases apart.
-     * `(int) 'ninety'` is 0, which {@see self::retentionDays()} would clamp up
-     * to MIN_DAYS - a one-day retention nobody asked for, deleting an
-     * installation's analytics every night while `doctor` reported the
-     * configured figure as honoured.
-     */
-    private function configuredDays(): ?int
-    {
-        $configured = config('analytics.retention_days');
-
-        return is_numeric($configured) ? (int) $configured : null;
+        return $this->retention->days(RetentionClass::PageViews);
     }
 
     /**
@@ -189,7 +210,7 @@ final readonly class AnalyticsRetention
          * An unparseable value reports as clamped, which is the truthful
          * answer: the figure in force is not the figure the operator wrote.
          */
-        return $this->configuredDays() !== $this->retentionDays();
+        return $this->retention->clamped(RetentionClass::PageViews);
     }
 
     /**

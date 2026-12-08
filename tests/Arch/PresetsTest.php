@@ -368,6 +368,81 @@ arch()->preset()->laravel()
          */
         'App\Projects',
         'App\Organisations',
+        /*
+         * Phase 35. `RetentionClass` and `RetentionUnit` are enums, so the
+         * preset would file them under App\Enums.
+         *
+         * 🛑 §8.22.8 asks for **one** retention table, and the enum IS the
+         * table's key set: `RetentionClass::cases()` is what
+         * `RetentionRegistryTest` iterates to prove every §20.3 class has an
+         * entry, an owner and bounds. Moving it to a shared App\Enums would
+         * put the one list of retention classes in a namespace that holds
+         * everybody's enums, where the next class added gets appended by
+         * whoever is editing enums rather than by whoever is editing
+         * retention — and the whole clause exists because "scattered, mutually
+         * inconsistent retention numbers are how a compliance claim quietly
+         * becomes false".
+         *
+         * `RetentionUnit` cannot leave either: it only means anything beside
+         * `RetentionClass::unit()`, which is what stops `days()` being asked
+         * for a figure measured in copies.
+         */
+        'App\Retention',
+        /*
+         * Phase 35. `DataSubject` and `ErasureAction` are enums, so the preset
+         * would file them under App\Enums.
+         *
+         * 🛑 Both only mean anything beside the register they annotate.
+         * `DataSubject`'s three cases ARE §8.22.9's erasure boundary — a
+         * dashboard account, a reader identity whose analytics hashes make
+         * erasure impossible by design, and an installation-level value held
+         * by a third party — and `ErasureAction`'s four are what erasure does
+         * to a column, including the two that leave personal data in place
+         * with a stated reason. A shared App\Enums would file the erasure
+         * boundary as "an enum about data", beside everybody else's, where the
+         * next case gets appended by whoever is editing enums rather than by
+         * whoever is answering a subject-access request.
+         *
+         * phpstan-strict.neon also raises app/DataProtection to level 9:
+         * erasure is irreversible and has no recovery window.
+         */
+        'App\DataProtection',
+
+        /*
+         * 🛑 `UnsafeMode` IS §20.4's registry, not an enum about flags.
+         *
+         * §8.22.11 requires one registry where each escape hatch declares five
+         * things, and the enum's cases are that registry: the architecture
+         * test that fails CI on a sixth hatch reads `UnsafeMode::cases()`, and
+         * so do the dashboard banners, the `doctor` findings and the audit
+         * reconciliation. In a shared App\Enums it would sit beside everybody
+         * else's enums, where the next case gets appended by whoever is
+         * editing enums rather than by whoever is removing a security control
+         * — which is the arrangement that produced five flags with three
+         * different meanings for the same `.env` value.
+         */
+        'App\Unsafe',
+
+        /*
+         * 🛑 `Feature` is §8.22.10's key set and `FeatureScope` is its
+         * resolution order.
+         *
+         * Neither means anything away from the registry: `Feature::cases()`
+         * is what `FeatureRegistryTest` walks to prove no security flag
+         * defaults open, and `FeatureScope::storable()` is the statement that
+         * installation scope lives in the environment rather than in a row.
+         * A shared App\Enums would file §8.22.10's invariant as "an enum about
+         * features".
+         */
+        'App\Features',
+
+        /*
+         * `TelemetryOutcome` only means anything beside the sender: its
+         * `Disabled` case is §8.22.12's DEFAULT expressed as an outcome rather
+         * than an error, which is the distinction that keeps a weekly
+         * scheduled task from reporting a privacy default as a failure.
+         */
+        'App\Telemetry',
     ]);
 
 arch()->preset()->strict()

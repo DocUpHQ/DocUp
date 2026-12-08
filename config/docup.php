@@ -372,10 +372,55 @@ return [
         'documentation_strict' => env('DOCUP_CSP_DOCUMENTATION_STRICT', false),
     ],
 
+    /*
+    |---------------------------------------------------------------------------
+    | Telemetry and the security-advisory check (SPEC 8.22.12)
+    |---------------------------------------------------------------------------
+    | 🛑 "Telemetry MUST be **off by default and opt-in**, aggregate only
+    | (version, PHP and MySQL version, bucketed project and version counts,
+    | enabled drivers), never hostnames, domains or email addresses, one
+    | documented payload, one endpoint, trivially disabled, with a written
+    | promise it will never gate a feature."
+    |
+    | 🛑 **The written promise, in the repository: telemetry will never gate a
+    | feature.** No capability, no limit, no warning and no nag depends on
+    | whether an installation sends it. `App\Telemetry\Telemetry` is the only
+    | reader of the flag and `TelemetryArchitectureTest` fails CI on a second
+    | one, which is what makes this a property rather than a sentence.
+    |
+    | Both switches are §8.22.10 feature flags, declared in
+    | `config/features.php` and read through its registry — so turning either
+    | on is audited, and the invariant that no security control defaults open
+    | applies to them by construction. The two keys below are where the
+    | registry reads the installation value from.
+    |
+    | 🛑 **No endpoint ships.** There is no default URL, because a default
+    | would mean an operator who typed `DOCUP_TELEMETRY=true` started sending
+    | to a host they never chose. Enabled with no endpoint is reported by
+    | `docup:telemetry` and by `doctor` rather than failing silently.
+    |
+    | The advisory check is SEPARATE and §8.22.12 says it is worth more than
+    | telemetry. Its privacy cost, stated as plainly as the clause asks: it
+    | reveals this installation's IP address and its version to whoever serves
+    | the feed. It sends no payload at all.
+    */
     'telemetry' => [
         'enabled' => env('DOCUP_TELEMETRY', false),
         'advisory_check' => env('DOCUP_ADVISORY_CHECK', false),
+        'endpoint' => env('DOCUP_TELEMETRY_ENDPOINT'),
+        'advisory_endpoint' => env('DOCUP_ADVISORY_ENDPOINT'),
     ],
+
+    /*
+     * The release identifier, stamped by the release process.
+     *
+     * 🛑 Absent at runtime until §17's Phase 36 builds `docup:upgrade` and the
+     * release process sets this, and `TelemetryPayload` reports `unknown`
+     * rather than a number this code invented. A telemetry payload claiming a
+     * version DocUp cannot actually determine would be worse than one
+     * admitting it does not know.
+     */
+    'release' => env('DOCUP_RELEASE'),
 
     /*
     |---------------------------------------------------------------------------
@@ -393,16 +438,64 @@ return [
     | §15.2 has a documented procedure for — does not invalidate the audit log.
     |
     | Rotation is a real operation and needs its own design (old events must
-    | stay verifiable), so it is deliberately absent here rather than
-    | half-implemented: Phase 35 owns it alongside key escrow.
+    | stay verifiable — which means a key version on every event row, in an
+    | append-only table), so it is deliberately absent here rather than
+    | half-implemented.
+    |
+    | Corrected in place, Phase 35, 2026-12-07: this comment said "Phase 35
+    | owns it alongside key escrow". It does not. §17's Phase 35 deliverables
+    | are erasure, export, retention and the registries; §17's Phase 36 names
+    | "`APP_KEY` escrow and the IdP-secret re-entry procedure; `keys:rotate`",
+    | and §15.2 asks whether `keys:rotate` re-wraps data keys online. Audit-key
+    | rotation belongs with that work, not here, and the operator docs now say
+    | plainly that it is unimplemented rather than leaving a reader to infer it
+    | from a comment that named the wrong phase.
     */
     'audit' => [
         'key' => env('DOCUP_AUDIT_KEY'),
 
-        // §20.3: 400 days default, 365 minimum, no maximum. 400 satisfies
-        // PCI DSS 4.0.1 §10.5.1 and cannot drop below a year if the operator
-        // claims it. The purge job and `retention:report` read this one value.
-        'retention_days' => (int) env('DOCUP_AUDIT_RETENTION_DAYS', 400),
+        // 🛑 The retention figure is NOT here. It lives in
+        // `config/retention.php` under `audit_events` — §8.22.8's one
+        // retention block — because §20.3 gives it a floor (365 days, PCI
+        // DSS 4.0.1 §10.5.1) that has to be applied somewhere, and a value
+        // with no reader, which is what this key was until Phase 35, is a
+        // published promise nothing keeps. `audit_events` is also the one
+        // class the application cannot purge: §8.22.1 gives the app user
+        // INSERT and SELECT only, so the block names the maintenance
+        // principal below as its owner and `retention:report` says so.
+
+        /*
+         * 🛑 §8.22.1's anchors, stored where the database is not.
+         *
+         * Phase 35's exit criterion asks for an anchor verified against an
+         * "independently stored digest", and the word doing the work is
+         * INDEPENDENTLY. An anchor in `audit_anchors` is in the database, so an
+         * attacker holding database credentials and `k_audit` rewrites the
+         * events, recomputes the chain, recomputes the anchor signature, and
+         * `audit:verify` reports everything clean. The append-only triggers
+         * refuse the APPLICATION; they do not refuse somebody who can drop a
+         * trigger.
+         *
+         * So every anchor is also appended to this file, at anchor time, with
+         * no step an operator can forget. `audit:verify` compares the two
+         * stores and reports a disagreement in either direction.
+         *
+         * 🛑 Its value is the independence of the storage, which is
+         * operational rather than cryptographic. On the same disk, writable by
+         * the same account that holds the database password, it is one more
+         * obstacle rather than two independent ones — and the file is
+         * line-chained, so editing it is not a one-line UPDATE. Off-box is
+         * better and §8.22.1's external sink is better still.
+         * `App\Audit\AnchorDigest` says so in the file's own header and
+         * `doctor` says so to the operator, because an operator who believes
+         * their anchors are tamper-proof will not ship them anywhere.
+         *
+         * Unset means no digest. `doctor` reports that as a finding rather than
+         * failing: an installation that has not configured one is not broken,
+         * it is unprotected against a specific attacker, and the difference
+         * belongs in the output.
+         */
+        'anchor_digest' => env('DOCUP_AUDIT_ANCHOR_DIGEST'),
 
         // 🛑 §8.22.1's separate maintenance principal: partition management and
         // retention purging, with its credentials absent from the application

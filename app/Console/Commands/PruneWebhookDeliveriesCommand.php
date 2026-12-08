@@ -10,6 +10,8 @@ namespace App\Console\Commands;
 use App\Auth\OrganisationContext;
 use App\Models\IncomingWebhookDelivery;
 use App\Models\WebhookDelivery;
+use App\Retention\Retention;
+use App\Retention\RetentionClass;
 use App\Webhooks\DeliveryLedger;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Builder;
@@ -51,16 +53,17 @@ final class PruneWebhookDeliveriesCommand extends Command
 
     public function handle(OrganisationContext $context): int
     {
-        $days = config('webhooks.delivery_retention_days');
-        $days = is_int($days) ? $days : 30;
-
         /*
-         * 🛑 Clamped to §20's stated range rather than trusted. An operator
-         * who sets 1 has not disabled a cache, they have disabled a
-         * security control — and the floor is in the specification
-         * precisely so that it is not a matter of taste.
+         * 🛑 Clamped to §20.3's stated range rather than trusted, and clamped
+         * in ONE place since Phase 35: an operator who sets 1 has not disabled
+         * a cache, they have disabled a security control, and the floor is in
+         * the specification precisely so that it is not a matter of taste.
+         *
+         * §8.22.8's one configuration block applies the bounds and reports the
+         * clamp; this used to hold its own `max(7, min(90, …))` beside a
+         * default of its own, which is two places for one number.
          */
-        $days = max(7, min(90, $days));
+        $days = app(Retention::class)->days(RetentionClass::WebhookDeliveries);
 
         $cutoff = now()->subDays($days);
 

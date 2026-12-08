@@ -21,5 +21,6 @@ nav:
   - Webhooks: webhooks.html
   - Notifications: notifications.html
   - Migrating in and leaving: migrating.html
+  - Data protection and retention: data-protection.html
   - Command line: cli.html
   - Running it: operations.html

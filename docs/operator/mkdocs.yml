@@ -15,6 +15,7 @@ nav:
   - Webhooks: webhooks.md
   - Notifications: notifications.md
   - Migrating in and leaving: migrating.md
+  - Data protection and retention: data-protection.md
   - Command line: cli.md
   - Running it: operations.md
 

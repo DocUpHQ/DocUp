@@ -3193,6 +3193,102 @@
       "input": "clean_url and html_extension rules are created on overlapping scopes",
       "expect": "redirect.cycle_detected, named by the overlap rather than by a graph edge",
       "note": "The other half of the same fix, and the reason the first half is not simply 'stop checking derived rules'. /guide/page.html -> /guide/page/ -> /guide/page.html is a real loop that burns the hop cap on every request to any page under the scope, and the literal cycle graph structurally cannot see it: neither rule stores the path it will produce. So the refusal has to compare the two scopes instead of the two targets, both directions, because a prefix overlap is not symmetric as written. A disjoint pair is allowed, because a site that serves one subtree with extensions and another without is a configuration and not a mistake."
+    },
+    {
+      "id": "data_protection-001",
+      "category": "data_protection",
+      "defends": "8.22.11",
+      "input": "DOCUP_ALLOW_RAW_HTML_BRANDING=no",
+      "expect": "hatch closed; raw HTML in chrome content still refused; no banner, no audit event",
+      "note": "A SHIPPED DEFECT, found in Phase 35 and committed in Phase 24. The reader was `(bool) config('docup.unsafe.allow_raw_html_branding')`, and Laravel's `env()` casts 'true' and 'false' but not 'no' - so the value arrived as the string 'no' and `(bool) 'no'` is TRUE in PHP. An operator writing the plainest possible 'off' turned ON the one hatch that permits unescaped HTML in installation chrome (§8.14.3), silently, with no banner and no doctor finding, because the hatch believed itself closed. This is the case for §8.22.11's one registry: the three readers of these flags had three different grammars, and only one of them was wrong in the direction that opens something."
+    },
+    {
+      "id": "data_protection-002",
+      "category": "data_protection",
+      "defends": "8.22.11",
+      "input": "DOCUP_DANGEROUSLY_ALLOW_UNLISTED_AUTH_TYPES=1",
+      "expect": "hatch open; the unlisted type is reachable, and the banner, the audit event and the doctor finding all appear",
+      "note": "The mirror of -001, and the other half of the same shipped defect. Two readers compared with `=== true`, which the string '1' is not, so the most common affirmative in any .env file read as closed. It failed SAFE, which is why nothing noticed: the behaviour was strict while the operator believed a hatch was open, so the banner, the audit event and the doctor finding that §8.22.11 makes mandatory never fired and the installation looked clean. A hatch an operator cannot actually open is as much a registry defect as one that opens itself - the difference is only which way the surprise points."
+    },
+    {
+      "id": "data_protection-003",
+      "category": "data_protection",
+      "defends": "8.22.11",
+      "input": "DOCUP_UNSAFE_SINGLE_ORIGIN=maybe",
+      "expect": "hatch closed, and doctor FAILS naming the variable and the value",
+      "note": "An unrecognised value is neither affirmative nor the default. Reading it as the default is what the two defects above did in opposite directions, and reading it as affirmative would make a typo a code path. So the parse is strict and an unreadable value is reported: closed in behaviour, loud in doctor. 🛑 The failure is a FAIL and not a warning because the operator's intent is genuinely unknown, and 'unknown' is the one state a registry of escape hatches may not keep to itself."
+    },
+    {
+      "id": "data_protection-004",
+      "category": "data_protection",
+      "defends": "8.5.14",
+      "input": "an installation runs with DOCUP_IMAGE_MKDOCS on a mutable tag and no DOCUP_IMAGE_MKDOCS_DIGEST",
+      "expect": "doctor warns, naming the unpinned images; with DOCUP_ALLOW_UNVERIFIED_BUILD_IMAGES set it is still a warning and never a pass",
+      "note": "A SHIPPED DEFECT, found in Phase 35 and committed in Phase 06. `config/builds.php` had stated since then that doctor reports an unpinned image and that §20.4's DOCUP_ALLOW_UNVERIFIED_BUILD_IMAGES is what a production installation needs to boot that way. Neither half existed: no check reported pinning, nothing refused to boot, and the flag had NO READER ANYWHERE in the codebase. A §20.4 entry that permits something nothing forbids is the same defect as a §20.3 retention period nothing enforces, and this phase found that shape twice. Unpinned matters because `env_digest` then cannot describe what ran the build, so a rebuilt image does not invalidate the §8.5.2 short-circuit. The acknowledgement stays a warning: the flag says the operator accepts the risk, not that it stopped being true."
+    },
+    {
+      "id": "data_protection-005",
+      "category": "data_protection",
+      "defends": "8.22.1",
+      "input": "a line is deleted from the independently stored anchor digest file",
+      "expect": "audit:verify reports 'digest chain broken' at the first line whose prev does not match, and exits non-zero",
+      "note": "The digest file is the second store, so it carries its own hash chain - each line's `prev` is the SHA-256 of the line before it. Without that, the file is a list and an attacker with write access to it could drop the one line that disagrees with the database. Removing a line is the cheapest attack on an append-only file and the only one that leaves no evidence inside any single line."
+    },
+    {
+      "id": "data_protection-006",
+      "category": "data_protection",
+      "defends": "8.22.1",
+      "input": "the audit_anchors row for a date is UPDATEd to a different head hash while the digest keeps the original",
+      "expect": "🛑 audit:verify reports 'anchor disagrees with the digest', naming the chain, the date and both hashes",
+      "note": "§8.22.1 requires daily signed anchors, and a signed anchor stored only in the database proves nothing against an adversary who holds the database: they rewrite the events, re-chain them, and re-sign the anchor. The whole value of anchoring is the second store being somewhere the database cannot reach. So verify compares the two, in both directions, and the four disagreements it can see - broken digest chain, anchor absent from the digest, two heads that differ, anchor absent from the database - are reported as four distinct failures rather than one, because they are four different incidents and the operator's next step differs for each."
+    },
+    {
+      "id": "data_protection-007",
+      "category": "data_protection",
+      "defends": "8.22.7",
+      "input": "a new column classified `personal` is added to a table with no entry in the DSAR export declaration",
+      "expect": "the column-coverage test fails in CI, naming the table, the column and its classification",
+      "note": "🛑 §17's Phase 35 exit criterion, as a test rather than a promise: 'adding a classified personal-data column without extending the export fails CI'. An export verified by inspection is verified once, by somebody who has since left; an export verified by walking the classification is verified on every push, by the schema itself. The coverage runs in both directions - a declared column that is not personal is also a failure, because a declaration nobody can justify is how the list stops being read."
+    },
+    {
+      "id": "data_protection-008",
+      "category": "data_protection",
+      "defends": "8.22.9",
+      "input": "the same account is erased, and then erased again",
+      "expect": "the second erasure succeeds, collides on nothing, and audit:verify still passes",
+      "note": "Erasure overwrites the address on a column carrying a UNIQUE index. A constant replacement value therefore works exactly once per installation and fails on the second subject - and the second subject is reached when an operator retries a run that was interrupted, which is precisely the moment a DSAR deadline is close. So the replacement is derived per subject. The audit chain surviving is the other half: §8.22.5 keeps labels in a mutable side table so that erasing a name cannot break the chain, and this case is the test that the two promises hold together rather than one at a time."
+    },
+    {
+      "id": "data_protection-009",
+      "category": "data_protection",
+      "defends": "8.22.10",
+      "input": "a feature flag is declared with security => true and default => true",
+      "expect": "FeatureRegistryInvalid, naming the flag, at the first resolution and in doctor",
+      "note": "🛑 §8.22.10's rule is that no security control sits behind a flag that defaults open, and the only honest way to test a rule is to break it: the test declares an offending flag at runtime and expects the refusal, rather than asserting that today's three flags happen to be shut. A test that lists the current flags passes forever and protects nothing, because the flag that will do the damage is the one somebody adds in a later phase. The registry also refuses a security flag with no `open` declaration at all, since a missing field would otherwise be the way around the check."
+    },
+    {
+      "id": "data_protection-010",
+      "category": "data_protection",
+      "defends": "8.22.12",
+      "input": "an opted-in installation's telemetry payload is read back and searched for the organisation name, the project slug, a user's address and the configured origins",
+      "expect": "none are present; the payload carries exactly the seven documented keys and no installation identifier",
+      "note": "§8.22.12 permits version, PHP and MySQL version, bucketed counts and enabled drivers, and forbids hostnames, domains and addresses. The test asserts the key set is CLOSED rather than that the forbidden values are absent, because absence is a property of today's data and closure is a property of the code: a later phase adding a field has to change this test, and changing it is where somebody reads the promise again. Counts are bucketed for the same reason a count is not an identifier - '2-5 projects' cannot single an installation out of a population the way '37' can."
+    },
+    {
+      "id": "data_protection-011",
+      "category": "data_protection",
+      "defends": "8.22.6",
+      "input": "a soft-deleted row 31 days old, with every operator-facing retention switch turned off",
+      "expect": "the row is hard-purged anyway, and the purge is audited",
+      "note": "🛑 §18's assumption 27, as a test: `deleted_at` is a 30-day recovery window and not a state, with a hard purge the operator cannot disable. Every other figure in the §20.3 table is operator-tunable within bounds; this one is not, because soft-deleted rows otherwise retain personal data indefinitely while the product goes on claiming erasure. The registry declares exactly one class as not disableable and a test asserts it is that one, so a later phase cannot make the recovery window configurable by adding a key."
+    },
+    {
+      "id": "data_protection-012",
+      "category": "data_protection",
+      "defends": "8.22.8",
+      "input": "the retention sweep runs over a notification suppression recorded as permanent",
+      "expect": "the suppression is left in place; the sweep reports it as retained and states why",
+      "note": "A retention sweep that deletes a permanent unsubscribe re-subscribes somebody who asked never to be mailed again - data minimisation undoing consent. §8.22.8's one table is also where that exception has to be written down, because the rule 'delete old rows' is correct for every other class here and the one place it is wrong looks identical from the purge job's side. 🛑 The entry states the reason beside the rule, so the next person to tidy the table can see what it was protecting."
     }
   ]
 }

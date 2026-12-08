@@ -11,6 +11,7 @@ use App\Branding\CascadeLevel;
 use App\Branding\TokenRefused;
 use App\Branding\TokenRejection;
 use App\Branding\Values\ShortTextValue;
+use App\Unsafe\UnsafeMode;
 
 /**
  * 🛑 §8.14.3: "Chrome content MUST be structured data — navigation links,
@@ -552,7 +553,9 @@ final readonly class ChromeContent
             );
         }
 
-        if (config('docup.unsafe.allow_raw_html_branding') !== true) {
+        // §8.22.11's registry is the sole reader, and `=== true` refused a
+        // perfectly ordinary `DOCUP_ALLOW_RAW_HTML_BRANDING=1`.
+        if (! UnsafeMode::AllowRawHtmlBranding->isOn()) {
             throw TokenRefused::of(
                 TokenRejection::TenantScriptRefused,
                 'chrome.head_html',

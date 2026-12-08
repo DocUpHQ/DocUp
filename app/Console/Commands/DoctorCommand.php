@@ -10,6 +10,7 @@ namespace App\Console\Commands;
 use App\Analytics\AnalyticsReports;
 use App\Analytics\AnalyticsRetention;
 use App\Analytics\DailySalt;
+use App\Audit\AnchorDigest;
 use App\Audit\Audit;
 use App\Auth\InstallationOwners;
 use App\Auth\Role;
@@ -18,13 +19,20 @@ use App\Branding\ThemeAssets;
 use App\Builds\Runner\Spool;
 use App\Builds\Sandbox\EgressAllowlist;
 use App\Builds\Sandbox\SandboxPolicy;
+use App\Features\Exceptions\FeatureRegistryInvalid;
+use App\Features\Feature;
+use App\Features\Features;
 use App\Models\RoleAssignment;
 use App\Readers\Containment;
 use App\Readers\EpochFeed;
+use App\Retention\Retention;
+use App\Retention\RetentionClass;
 use App\Search\SearchDriver;
 use App\Search\SearchEngine;
 use App\Search\SearchRetention;
 use App\Support\Origins;
+use App\Unsafe\UnsafeMode;
+use App\Unsafe\UnsafeModes;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -57,6 +65,8 @@ final class DoctorCommand extends Command
     {
         $this->checkOrigins();
         $this->checkUnsafeModes();
+        $this->checkFeatureFlags();
+        $this->checkTelemetry();
         $this->checkDatabase();
         $this->checkArgon();
         $this->checkInstallationOwner();
@@ -65,7 +75,9 @@ final class DoctorCommand extends Command
         $this->checkAuditKey();
         $this->checkAuditPartitions();
         $this->checkAuditAppendOnly();
+        $this->checkAuditAnchorDigest();
         $this->checkBuildSandbox();
+        $this->checkBuildImagePinning();
         $this->checkEnforcementTier();
         $this->checkContainment();
         $this->checkAssetHost();
@@ -267,6 +279,193 @@ final class DoctorCommand extends Command
      * keeps serving private bytes after an operator has made them private, and
      * the operator who chose it did so for throughput.
      */
+    /**
+     * 🛑 §8.22.10's invariant, reported rather than only thrown.
+     *
+     * "No security control sits behind a flag that defaults open." `Features`
+     * throws on an unsound declaration at resolution, and
+     * `FeatureRegistryTest` fails CI on one, so reaching production needs both
+     * to be bypassed. This is the third place, and it is the one an operator
+     * reads: a `doctor` run at a deploy says the registry is sound before
+     * anything asks it for a flag.
+     *
+     * A FAILURE, not a warning. Every other finding here describes an
+     * installation that works and could work better; this one describes a
+     * declaration that makes a privacy control absent by default.
+     */
+    private function checkFeatureFlags(): void
+    {
+        $features = app(Features::class);
+
+        try {
+            $features->assertRegistryIsSound();
+        } catch (FeatureRegistryInvalid $invalid) {
+            $this->recordFail('Feature flag registry', $invalid->getMessage(), 'SPEC 8.22.10');
+
+            return;
+        }
+
+        $rows = $features->rows();
+
+        $overrides = array_sum(array_column($rows, 'overrides'));
+
+        $this->recordPass(
+            'Feature flag registry',
+            count($rows).' flags declared, none defaulting open, '.$overrides.' scope override(s)',
+            'SPEC 8.22.10',
+        );
+    }
+
+    /**
+     * §8.22.12's two switches, and the one that is worth recommending.
+     *
+     * 🛑 Telemetry gets a finding only when it is ON, and then only to say what
+     * is leaving. An installation that sends nothing is in the specified
+     * default state and does not need telling.
+     *
+     * The advisory check is the other way round. §8.22.12 calls it "more
+     * valuable than telemetry", and an installation that never learns about a
+     * vulnerability in the version it runs has a real problem that nothing
+     * else here will report. So it is recommended when off — with its privacy
+     * cost stated in the same sentence, because §15 makes surfacing the
+     * recommendation `doctor`'s job and a recommendation that hides its cost
+     * is advice an operator cannot weigh.
+     */
+    private function checkTelemetry(): void
+    {
+        $features = app(Features::class);
+
+        /*
+         * 🛑 An unsound registry is reported by `checkFeatureFlags()` and
+         * resolving a flag against it THROWS, so this check stands down rather
+         * than taking the whole command with it. `doctor` is what an operator
+         * runs when something is wrong, and a diagnostic that dies on the
+         * third of twenty checks tells them about two.
+         */
+        try {
+            $features->assertRegistryIsSound();
+        } catch (FeatureRegistryInvalid) {
+            return;
+        }
+
+        $telemetry = $features->enabled(Feature::Telemetry);
+        $endpoint = config('docup.telemetry.endpoint');
+        $hasEndpoint = is_string($endpoint) && $endpoint !== '';
+
+        if ($telemetry && ! $hasEndpoint) {
+            $this->recordFail(
+                'Telemetry',
+                'DOCUP_TELEMETRY is true and DOCUP_TELEMETRY_ENDPOINT is unset, so nothing is sent. '
+                .'Either set the endpoint or turn telemetry off; an opted-in installation sending '
+                .'nowhere is a configuration that looks like it works.',
+                'SPEC 8.22.12',
+            );
+        } elseif ($telemetry) {
+            $this->recordWarn(
+                'Telemetry',
+                'on: the aggregate payload is sent to '.(string) $endpoint.'. Run `docup:telemetry` '
+                .'to see exactly what leaves. It never gates a feature.',
+                'SPEC 8.22.12',
+            );
+        } else {
+            $this->recordPass('Telemetry', 'off, which is the default', 'SPEC 8.22.12');
+        }
+
+        if ($features->enabled(Feature::AdvisoryCheck)) {
+            $this->recordPass(
+                'Security advisory check',
+                'on: this installation will learn about advisories affecting its version',
+                'SPEC 8.22.12',
+            );
+
+            return;
+        }
+
+        $this->recordWarn(
+            'Security advisory check',
+            'off: this installation will not learn about security advisories affecting the version '
+            .'it runs. Set DOCUP_ADVISORY_CHECK=true and DOCUP_ADVISORY_ENDPOINT. The cost, plainly: '
+            .'the check reveals this installation\'s IP address and its version to whoever serves '
+            .'the feed, and sends nothing else.',
+            'SPEC 8.22.12',
+        );
+    }
+
+    /**
+     * 🛑 §8.5.14's digest pinning, and the §20.4 flag that was supposed to
+     * cover its absence.
+     *
+     * `config/builds.php` has said since Phase 06 that "a null digest means
+     * resolve from the local daemon at run time ... `docup:doctor` reports it,
+     * and SPEC 20.4's DOCUP_ALLOW_UNVERIFIED_BUILD_IMAGES is what a production
+     * installation needs in order to boot that way". Neither half was true
+     * when Phase 35 built the registry: no check reported an unpinned image,
+     * nothing refused to boot, and the flag had **no reader anywhere in the
+     * codebase**. A §20.4 entry promising to permit something nothing forbids
+     * is the same defect as a §20.3 retention period nothing enforces, and
+     * this phase has now found it twice.
+     *
+     * This is the reporting half, which belongs here. The boot refusal belongs
+     * with §8.5.11's other refusals in `SandboxPolicy::assertBootable()` and
+     * is NOT added here: the shipped images carry no digests by default, so
+     * refusing would stop every installation that has not published a pinned
+     * image set, which is a release-process change (§17's Phase 36/37) and not
+     * a thing to slip into a data-protection phase. The build log records it.
+     */
+    private function checkBuildImagePinning(): void
+    {
+        if (config('builds.enabled') === false) {
+            return;
+        }
+
+        /** @var array<string, mixed> $images */
+        $images = (array) config('builds.images');
+
+        $unpinned = [];
+
+        foreach ($images as $key => $image) {
+            if (! is_array($image)) {
+                continue;
+            }
+
+            $digest = $image['digest'] ?? null;
+
+            if (! is_string($digest) || $digest === '') {
+                $unpinned[] = (string) $key;
+            }
+        }
+
+        if ($unpinned === []) {
+            $this->recordPass(
+                'Build image pinning',
+                count($images).' images pinned by digest',
+                'SPEC 8.5.14',
+            );
+
+            return;
+        }
+
+        $detail = implode(', ', $unpinned).' resolve from a mutable tag rather than a digest, so '
+            .'`env_digest` cannot describe what ran the build and a rebuilt image does not '
+            .'invalidate the §8.5.2 short-circuit. Set DOCUP_IMAGE_<NAME>_DIGEST for each.';
+
+        /*
+         * Acknowledged is still reported, as a warning rather than a pass: the
+         * flag says the operator accepts it, not that it stopped being true.
+         */
+        if (UnsafeMode::AllowUnverifiedBuildImages->isOn()) {
+            $this->recordWarn(
+                'Build image pinning',
+                $detail.' Acknowledged by DOCUP_ALLOW_UNVERIFIED_BUILD_IMAGES.',
+                'SPEC 20.4',
+            );
+
+            return;
+        }
+
+        $this->recordWarn('Build image pinning', $detail, 'SPEC 8.5.14');
+    }
+
     private function checkEnforcementTier(): void
     {
         $tier = strtolower((string) config('docup.edge.enforcement_tier', 'a'));
@@ -415,10 +614,10 @@ final class DoctorCommand extends Command
                 is_string($app) ? $app : null,
                 is_string($docs) ? $docs : null,
                 is_string($preview) ? $preview : null,
-                (bool) config('docup.unsafe.single_origin'),
+                UnsafeMode::SingleOrigin->isOn(),
             );
 
-            if ((bool) config('docup.unsafe.single_origin')) {
+            if (UnsafeMode::SingleOrigin->isOn()) {
                 $this->recordWarn(
                     'Origin separation',
                     'DOCUP_UNSAFE_SINGLE_ORIGIN is set: every project is forced public and '
@@ -538,28 +737,52 @@ final class DoctorCommand extends Command
         $this->recordPass('Branding asset host', $assets.' is a registrable domain of its own', 'SPEC 8.14.11');
     }
 
+    /**
+     * 🛑 §8.22.11: every entry in §20.4's registry produces its own `doctor`
+     * finding.
+     *
+     * One aggregate line naming the config keys is what this was, and it is
+     * not what the clause asks for. "enabled: single_origin,
+     * allow_raw_html_branding" tells an operator that two hatches are open
+     * and leaves them to work out what each one costs and how to close it;
+     * the registry knows both, per entry.
+     *
+     * A warning rather than a failure: an open hatch is a decision somebody
+     * made deliberately, and `doctor` exits non-zero on things that are
+     * broken, not on postures. An UNREADABLE value is different and does
+     * fail — `DOCUP_ALLOW_RAW_HTML_BRANDING=maybe` is read as closed, which is
+     * the safe direction and is also not what the operator asked for, so
+     * leaving it as a warning would let a misunderstanding about a
+     * code-execution hatch sit in a yellow line forever.
+     */
     private function checkUnsafeModes(): void
     {
-        $enabled = [];
+        $modes = app(UnsafeModes::class);
 
-        foreach ((array) config('docup.unsafe') as $flag => $value) {
-            if ((bool) $value) {
-                $enabled[] = (string) $flag;
-            }
+        foreach ($modes->unreadable() as $mode) {
+            $this->recordFail(
+                'Unsafe mode: '.$mode->variable(),
+                'is set to a value that is neither a yes nor a no, so it was read as CLOSED. '
+                .'Set it to true, or unset it.',
+                'SPEC 20.4',
+            );
         }
 
-        if ($enabled === []) {
-            $this->recordPass('Unsafe modes', 'all closed', 'SPEC 8.22.11');
-
-            return;
+        foreach ($modes->enabled() as $mode) {
+            $this->recordWarn(
+                'Unsafe mode: '.$mode->variable(),
+                $mode->doctorDetail(),
+                'SPEC 20.4',
+            );
         }
 
-        $this->recordWarn(
-            'Unsafe modes',
-            'enabled: '.implode(', ', $enabled).'. Each one disables a control the rest of the '
-            .'specification assumes is present.',
-            'SPEC 20.4',
-        );
+        if ($modes->enabled() === [] && $modes->unreadable() === []) {
+            $this->recordPass(
+                'Unsafe modes',
+                'all '.count($modes->all()).' of §20.4 closed',
+                'SPEC 8.22.11',
+            );
+        }
     }
 
     private function checkDatabase(): void
@@ -735,6 +958,86 @@ final class DoctorCommand extends Command
      * mean an operator with a perfectly good proxy and no isolation
      * declaration reading one red line that does not say which.
      */
+    /**
+     * 🛑 §8.22.1: the anchor is only independent if it is stored somewhere
+     * the database cannot reach.
+     *
+     * A warning, not a failure, because an installation with no digest still
+     * has a verifying chain — it just cannot prove the chain was not rewritten
+     * wholesale by somebody holding both the database and `k_audit`. Promoting
+     * it to a failure would stop the dead-simple single-host install that most
+     * operators begin with, and §8.1.9's contract is that `doctor` tells the
+     * truth about the posture rather than refusing to run until it is perfect.
+     *
+     * An unwritable configured path IS close to a failure in effect: the
+     * operator asked for the independent store and is not getting one, and
+     * `docup:audit:anchor` will carry on succeeding while the digest silently
+     * stays empty. It is reported with the directory named so the fix is one
+     * `chown` away.
+     */
+    private function checkAuditAnchorDigest(): void
+    {
+        $digest = app(AnchorDigest::class);
+        $path = $digest->path();
+
+        if ($path === null) {
+            $this->recordWarn(
+                'Audit anchor digest',
+                'DOCUP_AUDIT_ANCHOR_DIGEST is not set, so `docup:audit:verify` compares the database '
+                .'with itself; set it to a path on storage the database server cannot write',
+                'SPEC 8.22.1',
+            );
+
+            return;
+        }
+
+        $directory = dirname($path);
+
+        if (! is_dir($directory)) {
+            // Not yet created is not yet broken: the first anchor run makes it.
+            // Reported anyway, because an operator who typed the path into .env
+            // and never ran `docup:audit:anchor` has no digest and does not
+            // know it.
+            $this->recordWarn(
+                'Audit anchor digest',
+                $directory.' does not exist; it is created by the first `docup:audit:anchor` run',
+                'SPEC 8.22.1',
+            );
+
+            return;
+        }
+
+        if (! is_writable(is_file($path) ? $path : $directory)) {
+            $this->recordWarn(
+                'Audit anchor digest',
+                $path.' is not writable by the application user, so anchors are recorded in the '
+                .'database and nowhere else',
+                'SPEC 8.22.1',
+            );
+
+            return;
+        }
+
+        $broken = $digest->brokenLines();
+
+        if ($broken !== []) {
+            $this->recordFail(
+                'Audit anchor digest',
+                count($broken).' line(s) of '.$path.' no longer chain to their predecessor; the '
+                .'digest file has been edited. Run `docup:audit:verify` for the detail.',
+                'SPEC 8.22.1',
+            );
+
+            return;
+        }
+
+        $this->recordPass(
+            'Audit anchor digest',
+            count($digest->entries()).' anchor(s) recorded independently at '.$path,
+            'SPEC 8.22.1',
+        );
+    }
+
     private function checkBuildSandbox(): void
     {
         $policy = SandboxPolicy::fromConfig();
@@ -976,7 +1279,7 @@ final class DoctorCommand extends Command
                     'configured %d days, in force %d. §20.3 bounds these classes to %d–%d days '
                     .'(25 months is the audience-measurement ceiling §8.17.2 documents), so the '
                     .'configured value is clamped — do not quote it in a privacy notice.',
-                    (int) config('analytics.retention_days'),
+                    app(Retention::class)->configured(RetentionClass::PageViews) ?? 0,
                     $retention->retentionDays(),
                     AnalyticsRetention::MIN_DAYS,
                     AnalyticsRetention::MAX_DAYS,

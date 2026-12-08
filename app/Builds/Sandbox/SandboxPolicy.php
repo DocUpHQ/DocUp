@@ -11,6 +11,7 @@ use App\Builds\BuildConfig;
 use App\Builds\Exceptions\SandboxMisconfigured;
 use App\Builds\Stage;
 use App\Models\BuildRequest;
+use App\Unsafe\UnsafeMode;
 
 /**
  * The isolation declaration of §8.5.11, resolved once and asserted at boot.
@@ -60,7 +61,10 @@ final readonly class SandboxPolicy
             runtime: is_string($runtime) ? $runtime : null,
             egress: EgressMode::fromConfig(config('builds.sandbox.egress')),
             buildsEnabled: config('builds.enabled') !== false,
-            acknowledgedUnsandboxed: (bool) config('docup.unsafe.acknowledge_unsandboxed'),
+            // §8.22.11: the registry is the sole reader of a §20.4 flag, and it
+            // parses it strictly, which `(bool) config(...)` did not:
+            // `DOCUP_ACKNOWLEDGE_UNSANDBOXED=no` was read here as TRUE.
+            acknowledgedUnsandboxed: UnsafeMode::AcknowledgeUnsandboxed->isOn(),
         );
     }
 

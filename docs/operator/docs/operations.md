@@ -63,6 +63,130 @@ disaster — every reader re-signs in — but losing `APP_KEY` while keeping the
 database means the installation holds a signing key it cannot open, which
 `docup:doctor` reports as a failure rather than as an outage.
 
+## Unsafe modes
+
+Five environment flags remove a protection the rest of DocUp assumes is there.
+They are all here, and nowhere else:
+
+<!-- BEGIN GENERATED: unsafe-modes -->
+
+| Flag | Disables / degrades | Audit event |
+|---|---|---|
+| `DOCUP_UNSAFE_SINGLE_ORIGIN` | Forces every project public; disables private sharing; disables tenant CSS and tenant JS; disables shared-origin mounts | `unsafe_mode.single_origin.{enabled,disabled}` |
+| `DOCUP_ACKNOWLEDGE_UNSANDBOXED` | Permits runc with open egress, which production boot otherwise refuses; leaves repository code sharing this host kernel with an unrestricted network | `unsafe_mode.acknowledge_unsandboxed.{enabled,disabled}` |
+| `DOCUP_DANGEROUSLY_ALLOW_UNLISTED_AUTH_TYPES` | Permits project-scope configuration of driver types outside the allowlist | `unsafe_mode.allow_unlisted_auth_types.{enabled,disabled}` |
+| `DOCUP_ALLOW_RAW_HTML_BRANDING` | Permits installation-scope raw head HTML, which is code execution | `unsafe_mode.allow_raw_html_branding.{enabled,disabled}` |
+| `DOCUP_ALLOW_UNVERIFIED_BUILD_IMAGES` | Permits build images outside the digest-pinned allowlist | `unsafe_mode.allow_unverified_build_images.{enabled,disabled}` |
+
+<!-- END GENERATED: unsafe-modes -->
+
+Each one, when it is set, does three things whether you want them or not: it
+shows a permanent banner on the dashboard saying what is now true of the
+installation, it produces its own `docup:doctor` finding telling you how to
+close it, and it writes an audit event when the posture changes.
+
+```powershell
+php artisan docup:unsafe:report
+```
+
+That prints the table above with this installation's state beside each row,
+and it is what writes the audit event. The scheduler runs it hourly, which is
+also the limit of what the audit log can honestly claim: a flag is edited in a
+`.env` on a host rather than flipped through DocUp, so there is no request and
+no actor to record. The event says when the posture was **observed**, not when
+somebody changed it, and a flag opened and closed again inside the hour is not
+recorded at all.
+
+🛑 A value that is neither a yes nor a no is read as **closed** and fails
+`doctor`. `DOCUP_ALLOW_RAW_HTML_BRANDING=no` means off, as you would expect —
+but it is worth knowing that it did not always: the value reaches PHP as the
+string `"no"`, and the obvious way to read it treats that as true. Write
+`true`, `1`, `yes` or `on` to open a hatch, and unset it to close one.
+
+Per-project and per-component weakening options are a different thing and are
+listed under [Branding and themes](branding.md#weakening-options-in-one-place).
+They are not environment flags: they are settings a project administrator can
+change, each audited and each shown in the settings UI as a weakening.
+
+## Feature flags
+
+A small registry, scoped three ways: the installation (an environment
+variable), an organisation, and a project. The narrowest scope that has an
+override wins, so a capability can be switched on for one tenant and off for
+one of its projects.
+
+| Flag | What it does | Scopes | Default |
+|---|---|---|---|
+| `telemetry` | Sends the aggregate telemetry payload | installation | off |
+| `advisory_check` | Checks for DocUp security advisories | installation | off |
+| `analytics` | Collects page-view rollups | installation, project | off |
+
+Analytics is listed and **delegated**: the decision belongs to the analytics
+gate and its consent hook, which were built for it, and the registry refuses to
+answer for it rather than becoming a second source of truth about a privacy
+setting.
+
+Every change of an override is audited (`feature_flag.<flag>.enabled`,
+`.disabled`, `.cleared`), in the same transaction as the change. Setting a flag
+to the value it already has writes nothing: a flip is a change, not a save.
+
+🛑 One invariant, and `docup:doctor` fails if it is broken: **no security
+control sits behind a flag that defaults open.** Each flag declares whether it
+governs a control and which of its two values leaves that control absent, and
+the registry refuses to resolve a flag whose default is that value. The check
+needs the declaration because "open" is not always `true` — for telemetry the
+protection is that DocUp phones nobody, so the open value is `true` and the
+default is `false`; for a flag that switches a protection on, open would be
+`false`.
+
+## Proving the audit log was not altered
+
+Two commands, and the difference between them is the whole point.
+
+`docup:audit:verify` walks each chain, recomputes every event's HMAC and checks
+the daily anchors' signatures. It answers: *is this log internally consistent?*
+
+That is a narrower question than it looks. Somebody holding the database **and**
+`DOCUP_AUDIT_KEY` can rewrite an event, re-chain every hash after it, re-sign
+the day's anchor with the real key, and the answer comes back clean. The
+append-only triggers refuse the **application**; they do not refuse a database
+administrator who can drop a trigger.
+
+So set a second store:
+
+```dotenv
+DOCUP_AUDIT_ANCHOR_DIGEST=/var/lib/docup/audit-anchors.jsonl
+```
+
+`docup:audit:anchor` then writes each day's signed head to that file as well as
+to `audit_anchors`. One short JSON line per anchor, each naming the hash of the
+line before it, so a deleted line is detected from the file alone.
+`docup:audit:verify` compares the two stores in both directions and reports:
+
+| What it finds | What it means |
+|---|---|
+| `anchor disagrees with the digest` | the same day anchored two different heads. One of the two stores was rewritten. |
+| `anchor missing from the database` | the digest holds an anchor `audit_anchors` no longer does. An anchor was deleted. |
+| `anchor not in the digest` | either the digest was not configured that day, or a row was inserted straight into the table. |
+| `digest chain broken` | the digest file itself has been edited. |
+
+🛑 Put the file where the **database server cannot write it**, and copy it
+off-box. On a single-host install the database and the digest share a disk, and
+anybody who reaches one reaches the other: that install has a tidier audit trail
+than it had, and not an independent one. `docup:doctor` reports which of the two
+you have, and reports a warning when no digest is configured at all rather than
+letting a green `audit:verify` imply more than it proved.
+
+The digest is never consulted to decide whether the chain is **valid** — only
+whether the two stores **agree**. Losing it costs you that comparison and
+nothing else.
+
+Rotating `DOCUP_AUDIT_KEY` is a separate operation with its own design problem
+(events signed with the old key must stay verifiable) and it is **not
+implemented**. `docup:keys:rotate` covers `APP_KEY` and the envelope-encrypted
+secrets; the audit key is not in it. Treat `DOCUP_AUDIT_KEY` as permanent for
+the life of the installation, and back it up accordingly.
+
 ## Retention
 
 Build logs, audit events and swept artifacts each have their own retention,

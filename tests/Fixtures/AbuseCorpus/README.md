@@ -88,6 +88,7 @@ number.
 | `composition` | §8.7.7 the component ceiling re-evaluated after mount matching, §8.7.19 the primary mount's claim on offline formats, §8.15.2 derived surfaces authorised identically to the HTML, §8.12.13 the Tier B subrequest that gates the files | 13, 14, 21, 31 |
 | `portability` | §8.21.1 the import that must not invent a recipient for an invitation, §8.21.2 the subproject alias Read the Docs allows and §8.2.6 refuses, §8.21.3 the bundle's collision policy and its traversal and digest refusals, §8.21.4 the exit path that enforces no access control at all, §8.10.4 the domain claim that travels without its proof, §12.3 the one access decision an exporter must not restate | 34 |
 | `api` | §8.2.3 team membership as an input to a mount decision, §8.5.12 a component variable that would reconfigure the sandbox, §8.7.25 a secret declassified by a flag, §8.7.8 the owning team a deletion would erase, §8.10.22 a per-domain header that would split a response or override a serving decision, §8.11.2 a redirect target the organisation has not proven, §8.13.6 the token scope compared on every request, §8.18.1 the catalogue event nobody produces and the one fact under two names, §8.18.2 the subject-addressed event that must not widen to owners, §8.18.3 the channels an event may not leave over and the chat integration that would have been a second egress path, §8.18.4 the four senders that each chose their own recipients and the digest that outran an unsubscribe, §8.18.5 the SMTP refusal that could fail a build or vanish, §8.19.1 the resource floor's 404 and 422 contracts, the undeclared response field a subset check would publish and the second presenter that drifts in silence and the capability reachable only by clicking, the first-run wizard that granted no role so nobody could create the first organisation and hashed with the wrong driver so it could not create an account at all, §8.19.2 scoped bearer authentication with its documented limits and the mint and rotation clamps against the acting credential rather than its holder, §8.19.4 the signed outgoing webhook with its rotating secret and its queue payload, §8.19.7 the five read commands with no machine-readable output and the inventory that goes stale in the direction nobody tests, §8.20.2 a preview version named in a domain mount's version scope | 33 |
+| `data_protection` | §8.22.1 the daily anchor that is worthless unless the second store is somewhere the database cannot reach, §8.22.6 the recovery window the operator may not disable, §8.22.7 the column classification an export is verified against rather than asserted from, §8.22.8 the one retention table and the permanent suppression a sweep must not resurrect, §8.22.9 the erasure that must survive being run twice, §8.22.10 the security flag that may not default open, §8.22.11 the three different .env grammars one registry replaced, §8.22.12 the telemetry payload whose key set is closed, §8.5.14 the image-pinning promise that had no reader | 35 |
 
 ### Phase 05 restated the `git_url` expectations
 
@@ -533,3 +534,62 @@ compares the two scopes rather than the two targets, in both directions, since a
 overlap is not symmetric as written — and a disjoint pair stays allowed, because a site
 that serves one subtree with extensions and another without is a configuration, not a
 mistake.
+
+### Phase 35 opened the `data_protection` category, and three of its twelve cases record committed defects
+
+§9.4 does not name data protection among the security-critical areas. That is an
+omission rather than a judgement, and Phase 35 appended cases anyway: this is the code
+that decides what personal data leaves an installation, what is destroyed, what cannot
+be destroyed without being noticed, and what is sent to a third party at all. Four of
+those are irreversible and the fifth is irreversible from the subject's side.
+
+🛑 `data_protection-001` is the only Phase 35 finding that was actively unsafe rather
+than merely unfinished, and it is three characters long. `DOCUP_ALLOW_RAW_HTML_BRANDING`
+was read as `(bool) config(...)`; Laravel's `env()` casts `true` and `false` but not
+`no`, so the value arrived as the string `no`, and `(bool) 'no'` is **true** in PHP. An
+operator writing the plainest available spelling of "off" turned **on** the one hatch
+that permits unescaped HTML in installation chrome (§8.14.3) — silently, with no banner,
+no audit event and no `doctor` finding, because the hatch believed itself closed.
+`data_protection-002` is the same defect pointing the other way: two other readers
+compared with `=== true`, which the string `1` is not, so the commonest affirmative in
+any `.env` file read as closed. That one failed safe, which is exactly why nothing
+noticed it for eleven phases. **Three readers, three grammars, and only one of them
+wrong in the direction that opens something** — which is the argument for §8.22.11's one
+registry, made by the codebase rather than by the specification.
+
+`data_protection-004` is the third, and it is a different shape: `config/builds.php` had
+stated since Phase 06 that `doctor` reports an unpinned build image and that §20.4's
+`DOCUP_ALLOW_UNVERIFIED_BUILD_IMAGES` is what a production installation needs in order
+to boot that way. Neither half existed. Nothing reported pinning, nothing refused to
+boot, and the flag had **no reader anywhere in the codebase** until the registry went
+looking for the five readers it expected to find. A §20.4 entry that permits something
+nothing forbids is the same defect as a §20.3 retention period nothing enforces, and this
+phase found that shape twice.
+
+The nine anticipated cases divide into two halves worth keeping apart. Five are about
+promises that must survive being tested rather than read: an export verified by walking
+the classification (`-007`), an erasure that works the second time because the
+replacement value is derived per subject rather than constant (`-008`), a security flag
+declared open and refused as a **rule** rather than by a list of today's flags (`-009`),
+a telemetry payload whose key set is asserted **closed** so a later phase adding a field
+has to change the test (`-010`), and a recovery window that purges with every
+operator-facing switch turned off (`-011`).
+
+Four are about the audit anchor, and `data_protection-006` is the sharpest case in the
+category. §8.22.1 requires daily signed anchors, and a signed anchor stored only in the
+database proves nothing whatsoever against an adversary who holds the database: they
+rewrite the events, re-chain them, and re-sign the anchor. The entire value of anchoring
+is the second store being somewhere the database cannot reach — so `audit:verify`
+compares the two stores in both directions, and reports the four disagreements it can
+see (a broken digest chain, an anchor absent from the digest, two heads that differ, an
+anchor absent from the database) as four distinct failures rather than one, because they
+are four different incidents and the operator's next step differs for each.
+`data_protection-005` is the cheapest attack on an append-only file — delete a line —
+and the reason the digest carries its own per-line `prev` hash.
+
+`data_protection-012` is the one case here that defends a user against the product's own
+tidiness. A retention sweep that deletes a permanent unsubscribe re-subscribes somebody
+who asked never to be mailed again: data minimisation undoing consent. The rule "delete
+old rows" is correct for every other class in §20.3 and the one place it is wrong looks
+identical from the purge job's side, which is why the exception lives in the table with
+its reason beside it rather than in the job.

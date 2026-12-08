@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Audit\AnchorDigest;
 use App\Audit\Audit;
 use App\Support\Uuid;
 use Illuminate\Console\Command;
@@ -41,7 +42,7 @@ final class AuditAnchorCommand extends Command
 
     protected $description = 'Write daily signed anchors over the audit chains (SPEC 8.22.1)';
 
-    public function handle(): int
+    public function handle(AnchorDigest $digest): int
     {
         if (! Audit::hasKey()) {
             $this->components->error('No audit key configured. Set DOCUP_AUDIT_KEY (§8.22.1).');
@@ -102,6 +103,8 @@ final class AuditAnchorCommand extends Command
                 [$chainKey, $head->sequence],
             );
 
+            $signature = Audit::anchorSignature($head->hash, $chainKey, $date->format('Y-m-d'), $key);
+
             DB::insert(
                 'INSERT INTO `audit_anchors`
                     (`id`, `chain_key`, `anchored_on`, `head_hash`, `head_sequence`, `event_count`,
@@ -114,20 +117,44 @@ final class AuditAnchorCommand extends Command
                     $head->hash,
                     (int) $head->sequence,
                     (int) $count->n,
-                    Audit::anchorSignature($head->hash, $chainKey, $date->format('Y-m-d'), $key),
+                    $signature,
                     now(),
                     now(),
                 ],
+            );
+
+            /*
+             * 🛑 Appended to the independent digest in the SAME iteration,
+             * not in a second pass and not by a second command.
+             *
+             * The anchor's whole value against an attacker who holds the
+             * database and the key is that a copy exists where they are not
+             * looking — so a step an operator can forget, or a job that runs
+             * on a different schedule, is a window. {@see AnchorDigest} for
+             * what this does and does not prove.
+             *
+             * It runs AFTER the insert rather than before: a digest line for
+             * an anchor that does not exist would read as a deleted anchor,
+             * which is the alarm this file exists to raise.
+             */
+            $digested = $digest->append(
+                $chainKey,
+                $date->format('Y-m-d'),
+                $head->hash,
+                (int) $head->sequence,
+                (int) $count->n,
+                $signature,
             );
 
             $written[] = [
                 'chain' => $this->label($chainKey),
                 'head_sequence' => (int) $head->sequence,
                 'event_count' => (int) $count->n,
+                'digested' => $digested,
             ];
         }
 
-        return $this->report($date, $written, $skipped);
+        return $this->report($digest, $date, $written, $skipped);
     }
 
     /**
@@ -204,16 +231,17 @@ final class AuditAnchorCommand extends Command
     }
 
     /**
-     * @param  list<array{chain: string, head_sequence: int, event_count: int}>  $written
+     * @param  list<array{chain: string, head_sequence: int, event_count: int, digested: bool}>  $written
      * @param  list<array{chain: string, reason: string}>  $skipped
      */
-    private function report(Carbon $date, array $written, array $skipped): int
+    private function report(AnchorDigest $digest, Carbon $date, array $written, array $skipped): int
     {
         if ($this->option('json')) {
             $this->line((string) json_encode([
                 'anchored_on' => $date->format('Y-m-d'),
                 'written' => $written,
                 'skipped' => $skipped,
+                'digest' => $digest->path(),
             ], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR));
 
             return self::SUCCESS;
@@ -239,6 +267,27 @@ final class AuditAnchorCommand extends Command
 
         if ($written === [] && $skipped === []) {
             $this->line('  <fg=gray>none</>  no chains exist yet');
+        }
+
+        $this->newLine();
+
+        /*
+         * 🛑 The absence of a digest is REPORTED, every run.
+         *
+         * An installation with no digest is not broken; it is unprotected
+         * against one specific attacker — somebody holding both database
+         * credentials and `k_audit`, for whom an in-database anchor is
+         * something they can recompute. Saying so on every anchor run is the
+         * only way an operator who has never read §8.22.1 finds out, and it is
+         * cheap: one line a day.
+         */
+        if ($digest->isConfigured()) {
+            $this->line('  <fg=gray>digest</> '.(string) $digest->path());
+            $this->line('  <fg=gray>       </> Copy it off-box. It is only as independent as its storage.');
+        } else {
+            $this->line('  <fg=yellow>🛑 No independent digest.</> These anchors live only in the database,');
+            $this->line('     so anyone holding database credentials AND the audit key can rewrite the chain');
+            $this->line('     and recompute them. Set DOCUP_AUDIT_ANCHOR_DIGEST (§8.22.1).');
         }
 
         $this->newLine();

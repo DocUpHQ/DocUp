@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Audit\AnchorDigest;
 use App\Audit\Audit;
 use App\Audit\CanonicalJson;
 use Illuminate\Console\Command;
@@ -53,7 +54,10 @@ final class AuditVerifyCommand extends Command
 
     private int $anchorsChecked = 0;
 
-    public function handle(): int
+    /** Anchors compared against the independent digest. */
+    private int $digestChecked = 0;
+
+    public function handle(AnchorDigest $digest): int
     {
         if (! Audit::hasKey()) {
             $this->components->error('No audit key configured. Set DOCUP_AUDIT_KEY (§8.22.1).');
@@ -68,7 +72,100 @@ final class AuditVerifyCommand extends Command
             $this->verifyAnchors($chainKey, $key);
         }
 
-        return $this->report();
+        $this->verifyAgainstTheDigest($digest);
+
+        return $this->report($digest);
+    }
+
+    /**
+     * 🛑 Compare the in-database anchors with the independently stored
+     * digest, in both directions.
+     *
+     * This is Phase 35's exit criterion — "the audit anchor verifies against an
+     * independently stored digest" — and it is the only check in this command
+     * that an attacker holding the database AND `k_audit` cannot satisfy by
+     * recomputation. Every other check reads the database and asks whether the
+     * database is internally consistent, which it will be: they rewrote the
+     * events, re-chained the hashes and re-signed the anchors, and the key they
+     * used was the real one.
+     *
+     * Four disagreements, and they mean different things:
+     *
+     * - **a head hash that differs** is the alarm. The same chain and day
+     *   anchored two different heads, so one of the two stores was rewritten
+     *   after the fact.
+     * - **an anchor absent from the digest** is either an anchor inserted
+     *   directly into the database, or a digest that was not being written when
+     *   that day was anchored. Both are findings; the second is the ordinary
+     *   one, and it stops being reported once the digest covers a full day.
+     * - **a digest line with no anchor** is an anchor DELETED from the
+     *   database, which `audit_anchors`' triggers refuse for the application
+     *   and do not refuse for somebody who can drop a trigger.
+     * - **a broken digest chain** is the file itself edited. Each line names
+     *   the previous line's hash, so pruning the line for the day you tampered
+     *   with leaves a file that agrees with the database everywhere it still
+     *   speaks — and fails here.
+     */
+    private function verifyAgainstTheDigest(AnchorDigest $digest): void
+    {
+        if (! $digest->isConfigured()) {
+            return;
+        }
+
+        foreach ($digest->brokenLines() as $broken) {
+            $this->recordFailure(
+                str_repeat(chr(0), 16),
+                null,
+                null,
+                'digest chain broken',
+                'the anchor digest file has been edited: '.$broken,
+            );
+        }
+
+        $entries = $digest->entries();
+        $stored = $digest->stored();
+
+        foreach ($stored as $reference => $anchor) {
+            $this->digestChecked++;
+
+            if (! array_key_exists($reference, $entries)) {
+                $this->recordFailure(
+                    str_repeat(chr(0), 16),
+                    null,
+                    $anchor['sequence'],
+                    'anchor not in the digest',
+                    $reference.' is anchored in the database and absent from the independent digest; '
+                        .'either it was inserted directly, or the digest was not configured that day',
+                );
+
+                continue;
+            }
+
+            if (! hash_equals($entries[$reference]['head'], $anchor['head'])) {
+                $this->recordFailure(
+                    str_repeat(chr(0), 16),
+                    null,
+                    $anchor['sequence'],
+                    '🛑 anchor disagrees with the digest',
+                    $reference.' anchors head '.$anchor['head'].' in the database and '
+                        .$entries[$reference]['head'].' in the independent digest. One of the two stores '
+                        .'was rewritten after the anchor was made.',
+                );
+            }
+        }
+
+        foreach ($entries as $reference => $entry) {
+            if (! array_key_exists($reference, $stored)) {
+                $this->recordFailure(
+                    str_repeat(chr(0), 16),
+                    null,
+                    $entry['sequence'],
+                    '🛑 anchor missing from the database',
+                    $reference.' is in the independent digest and no longer in `audit_anchors`; an anchor '
+                        .'was deleted',
+                );
+            }
+        }
     }
 
     /**
@@ -304,12 +401,14 @@ final class AuditVerifyCommand extends Command
         ];
     }
 
-    private function report(): int
+    private function report(AnchorDigest $digest): int
     {
         if ($this->option('json')) {
             $this->line((string) json_encode([
                 'events_checked' => $this->eventsChecked,
                 'anchors_checked' => $this->anchorsChecked,
+                'digest_checked' => $this->digestChecked,
+                'digest' => $digest->path(),
                 'failures' => $this->failures,
             ], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR));
 
@@ -326,6 +425,29 @@ final class AuditVerifyCommand extends Command
                 $this->anchorsChecked,
                 $this->anchorsChecked === 1 ? '' : 's',
             ));
+
+            /*
+             * 🛑 Said either way, because "the chain verifies" means two very
+             * different things with and without an independent store.
+             *
+             * Without one, every check above read the database and found it
+             * internally consistent — which an attacker who rewrote the events
+             * and re-signed the anchors with the real key would also produce.
+             * An operator reading a green line is entitled to know which of
+             * the two statements they just got.
+             */
+            if ($this->digestChecked > 0) {
+                $this->line(sprintf(
+                    '  <fg=green>ok</>    %d anchor%s agree with the independent digest.',
+                    $this->digestChecked,
+                    $this->digestChecked === 1 ? '' : 's',
+                ));
+            } elseif (! $digest->isConfigured()) {
+                $this->line('  <fg=yellow>note</>  no independent digest: this verified the database against');
+                $this->line('        itself, which somebody holding the database and the audit key could');
+                $this->line('        also make pass. Set DOCUP_AUDIT_ANCHOR_DIGEST (§8.22.1).');
+            }
+
             $this->newLine();
 
             return self::SUCCESS;

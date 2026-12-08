@@ -208,6 +208,60 @@ parameters:
         # documentation on a host designed to be unguessable rather than
         # unreadable.
         - app/Previews
+        # Phase 35. §9.4 names "configuration" as a level-9 namespace and this
+        # is §8.22.8's one configuration block, read by every retention
+        # decision in the product. Its whole job is to turn an operator's
+        # untyped environment value into a number of days that something
+        # DELETES by, and the defect it exists to prevent is a cast: `(int)
+        # 'ninety'` is 0, 0 clamped to a one-day floor is a one-day retention,
+        # and the nightly job then destroys everything older than yesterday
+        # while reporting that it worked. Level 8 has nothing to say about
+        # that coercion; it shipped once in app/Analytics for exactly this
+        # reason and that namespace was enrolled in Phase 31 because of it.
+        #
+        # §8.22.6's mandatory purge is in the same namespace and has the same
+        # character: a loosely typed figure here is the difference between a
+        # soft-deleted row being destroyed at thirty days and being destroyed
+        # at one.
+        - app/Retention
+        # Phase 35. §8.22.9's erasure is IRREVERSIBLE and there is no
+        # recovery window: `docup:erase --confirm` destroys now. A type error
+        # here has two failure directions and both are permanent — erasing
+        # the wrong subject, or reporting an erasure that silently skipped a
+        # table. The second is the one level 8 would let through: a nullable
+        # column name or a loosely typed register entry produces a query that
+        # matches nothing, a count of zero, and a report that reads as "we
+        # hold nothing about this person".
+        #
+        # §8.22.7 also makes this namespace the thing a compliance claim
+        # rests on — "verified complete … by an automated column-coverage
+        # test" — and the register the test reads is a typed constant here.
+        - app/DataProtection
+        # Phase 35, raised here rather than at Phase 00 because Phase 35's
+        # exit criterion put a new reader in this namespace: `AnchorDigest`
+        # decides whether two stores of the same anchor agree, and a `mixed`
+        # that compares loosely equal is exactly how such a check passes
+        # while proving nothing. The three errors raising it surfaced were
+        # untyped `DB::selectOne()` property reads in the chain writer, fixed
+        # in the same commit rather than ignored.
+        - app/Audit
+        # Phase 35. Every case in this namespace decides whether a security
+        # control is REMOVED. The parse is the whole class: a `mixed` that is
+        # loosely true is how `(bool) "no"` opened a code-execution hatch for
+        # the four phases before this one, and level 8 is content with a
+        # `mixed` compared to a literal.
+        - app/Unsafe
+        # Phase 35. §8.22.10's invariant is a comparison between a declared
+        # default and a declared open value, both read out of configuration as
+        # `mixed`. Level 8 is content with `mixed === mixed`, which is the one
+        # check in this namespace that must not be loose: a security control
+        # absent by default is what the clause forbids.
+        - app/Features
+        # Phase 35. The payload is a promise about BYTES that leave the
+        # installation ("never hostnames, domains or email addresses"), and a
+        # loosely typed value reaching the encoder is how a domain gets into
+        # one. Level 9 refuses the `mixed` that would carry it.
+        - app/Telemetry
 
     excludePaths:
         analyseAndScan:

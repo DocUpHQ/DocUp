@@ -1,0 +1,198 @@
+<?php
+
+// SPDX-FileCopyrightText: 2026 The DocUp contributors
+// SPDX-License-Identifier: Apache-2.0
+
+declare(strict_types=1);
+
+namespace App\Console\Commands;
+
+use App\DataProtection\DataSubject;
+use App\DataProtection\ErasureBoundary;
+use App\DataProtection\Erasures;
+use App\DataProtection\SubjectLookup;
+use Illuminate\Console\Command;
+
+/**
+ * `docup:erase` — §8.22.9's erasure of platform personal data.
+ *
+ * 🛑 Phase 35's exit criterion: "`docup:erase` leaves no platform personal data
+ * **while `audit:verify` still passes**." Both halves, and they pull in
+ * opposite directions — §8.22.5's separation of the hashed chain from the
+ * mutable `actor_labels` table is what makes them compatible, and
+ * {@see Erasures} is where that shows.
+ *
+ * ## Why this refuses by default
+ *
+ * Erasure is irreversible and it is not a deletion: there is no recovery
+ * window and no trash. §8.22.6's thirty days apply to a dashboard delete; this
+ * command destroys now. So it prints what it would do, prints §8.22.9's
+ * boundary, and does nothing until `--confirm`.
+ *
+ * 🛑 The boundary is printed BEFORE the confirmation rather than after the
+ * work. The one thing an operator must understand before erasing somebody is
+ * what erasure does not reach — a name committed into documentation content is
+ * still published afterwards, and an operator who discovers that from a data
+ * subject rather than from this command has been told something untrue by
+ * omission.
+ */
+final class EraseCommand extends Command
+{
+    protected $signature = 'docup:erase
+        {subject : An email address, or a UUID}
+        {--reader : Treat the subject as a reader identity rather than a dashboard account}
+        {--confirm : Actually erase. Without this the command reports and stops}
+        {--json : Machine-readable output}';
+
+    protected $description = 'Erase one subject\'s platform personal data, leaving the audit chain verifiable (SPEC 8.22.9)';
+
+    public function handle(SubjectLookup $lookup, Erasures $erasures): int
+    {
+        $needle = $this->argument('subject');
+
+        if ($needle === '') {
+            $this->components->error('Give an email address or a UUID.');
+
+            return self::INVALID;
+        }
+
+        $subject = $this->option('reader') === true
+            ? DataSubject::ReaderIdentity
+            : DataSubject::User;
+
+        $found = $lookup->find($subject, $needle);
+
+        if ($found === null) {
+            $this->components->error(sprintf('No %s matches %s.', $subject->value, $needle));
+
+            return self::FAILURE;
+        }
+
+        if ($this->option('confirm') !== true) {
+            return $this->rehearse($subject, $needle);
+        }
+
+        $result = $erasures->erase(
+            $subject,
+            $found['id'],
+            $found['email'],
+
+            /*
+             * No actor and no role: this is the console. §8.22's tombstone
+             * takes a nullable `requested_by` precisely so that a command-line
+             * erasure records "nobody was signed in" rather than attributing
+             * it to the installation owner by default — a guess in an evidence
+             * record is worse than a gap.
+             */
+            null,
+            'console',
+        );
+
+        if ($this->option('json') === true) {
+            $this->line((string) json_encode($result, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR));
+
+            return self::SUCCESS;
+        }
+
+        return $this->report($result);
+    }
+
+    /**
+     * Report what erasure would do, and stop.
+     */
+    private function rehearse(DataSubject $subject, string $needle): int
+    {
+        $this->newLine();
+        $this->line(sprintf('  <fg=yellow>Not erased.</> %s matching <options=bold>%s</>.', $subject->value, $needle));
+        $this->newLine();
+        $this->line('  <options=bold>§8.22.9 — what erasure reaches</>');
+        $this->newLine();
+
+        $this->statements(ErasureBoundary::STATEMENTS);
+
+        $this->line('  <options=bold>The content and git-provenance procedure, which is yours</>');
+        $this->newLine();
+
+        $this->statements(ErasureBoundary::CONTENT_PROCEDURE, true);
+
+        $this->line('  Re-run with <options=bold>--confirm</> to erase. There is no recovery window.');
+        $this->newLine();
+
+        /*
+         * SUCCESS, not FAILURE. A rehearsal that reported failure would make
+         * `docup:erase` without `--confirm` indistinguishable from an erasure
+         * that went wrong, and the two need different reactions.
+         */
+        return self::SUCCESS;
+    }
+
+    /**
+     * @param  array{subject: array{type: string, id: string}, tables: array<string, array{deleted: int, overwritten: int}>, operator_actions: list<string>, retained: list<string>, rows_deleted: int, values_overwritten: int, tombstone: string}  $result
+     */
+    private function report(array $result): int
+    {
+        $this->newLine();
+        $this->line(sprintf(
+            '  <fg=green>Erased</> %s <options=bold>%s</> — %d row%s deleted, %d value%s overwritten.',
+            $result['subject']['type'],
+            $result['subject']['id'],
+            $result['rows_deleted'],
+            $result['rows_deleted'] === 1 ? '' : 's',
+            $result['values_overwritten'],
+            $result['values_overwritten'] === 1 ? '' : 's',
+        ));
+        $this->newLine();
+
+        foreach ($result['tables'] as $table => $outcome) {
+            $this->line(sprintf(
+                '        %-32s %s',
+                $table,
+                $outcome['deleted'] === 0 && $outcome['overwritten'] === 0
+                    ? '<fg=gray>nothing held</>'
+                    : sprintf('%d deleted, %d overwritten', $outcome['deleted'], $outcome['overwritten']),
+            ));
+        }
+
+        $this->newLine();
+        $this->line('  <options=bold>Tombstone</> '.$result['tombstone'].' (§8.22.9)');
+
+        if ($result['retained'] !== []) {
+            $this->newLine();
+            $this->line('  <options=bold>Retained, with its reason</>');
+            $this->newLine();
+            $this->statements($result['retained'], true);
+        }
+
+        if ($result['operator_actions'] !== []) {
+            $this->newLine();
+            $this->line('  <fg=yellow>🛑 Erasure could not reach these. They are yours:</>');
+            $this->newLine();
+            $this->statements($result['operator_actions'], true);
+        }
+
+        $this->newLine();
+        $this->line('  <fg=yellow>🛑 Content and git provenance are not erased.</> Run `docup:erase <subject>` without');
+        $this->line('     `--confirm` to re-read the procedure, then record what you did against the tombstone.');
+        $this->newLine();
+
+        return self::SUCCESS;
+    }
+
+    /**
+     * Print wrapped statements as a list.
+     *
+     * @param  list<string>  $statements
+     */
+    private function statements(array $statements, bool $numbered = false): void
+    {
+        foreach ($statements as $index => $statement) {
+            $marker = $numbered ? sprintf('%d. ', $index + 1) : '• ';
+
+            foreach (explode("\n", wordwrap($statement, 92)) as $line => $text) {
+                $this->line(($line === 0 ? '  '.$marker : str_repeat(' ', 2 + mb_strlen($marker))).$text);
+            }
+
+            $this->newLine();
+        }
+    }
+}
