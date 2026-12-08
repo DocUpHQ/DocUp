@@ -193,7 +193,22 @@ final class MaintenanceModeTest extends TestCase
 
         $this->get('/_/health')->assertStatus(200);
         $this->get('/_/health/ready')->assertStatus(200);
-        $this->get('/_/health/self-test')->assertStatus(200);
+
+        /*
+         * 🛑 The self-test is asserted on its own body and on the absence of
+         * the maintenance header, never on 200. It answers 503 on a perfectly
+         * healthy installation that has not booted a runner since the spool
+         * existed, because §8.5.12's "never run" is deliberately reported as a
+         * failure. A 200 here would therefore be an assertion about the build
+         * posture of whatever machine the suite runs on, not about maintenance
+         * mode — and CI proved it: the baseline gate has builds enabled and no
+         * runner, so the probe answered 503 and this test read an honest verdict
+         * as interception.
+         */
+        $selfTest = $this->get('/_/health/self-test');
+
+        $selfTest->assertHeaderMissing('X-DocUp-Maintenance');
+        $this->assertArrayHasKey('sandbox_isolation', (array) $selfTest->json());
     }
 
     /**
