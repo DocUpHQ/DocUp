@@ -73,6 +73,7 @@ final class CommandInventory
         'docup:restore' => 'Drops and replaces every table named in a dump. In the same class of irreversibility as `docup:erase`, and it takes the same shape: pre-flight, print, then require `--confirm`. `--json` is offered anyway, because the CI restore drill is the thing §15.2 asks to exist and it reads the findings.',
         'docup:keys:rotate' => 'Re-wraps every sealed data key under the current APP_KEY. 🛑 A dry run by default and `--confirm` to write, because the operator runs it immediately after editing APP_KEY and APP_PREVIOUS_KEYS — which is exactly when a typo in either is most likely. `--json` is offered, since the report is the thing a runbook reads before retiring the old key (§15.2).',
         'docup:keys:export' => 'Writes the operator-held keys to a file for escrow (§15.2). A writer because it creates that file; 🛑 with no `--out` it writes nothing and prints fingerprints only, since a key printed to a terminal is a key in three places by evening.',
+        'docup:upgrade' => 'Runs the release migrations, inside a maintenance window it opens itself (§15.3). 🛑 A dry run by default — the pre-flight is the product, and `--confirm` is the whole difference between reading and doing. `--json` is offered because the plan is what a runbook and CI read, and `--strict` is what CI runs: a hot-table warning an operator may weigh and accept is a release this project has not finished.',
         'docup:audit:export' => 'Writes the signed export to a path. The export file **is** the machine-readable output, and a second serialisation of it on stdout would be a second format to keep in step (§8.22.9).',
     ];
 
@@ -112,8 +113,8 @@ final class CommandInventory
         'audit:export' => ['command' => 'docup:audit:export', 'expect' => null, 'note' => ''],
         'backup' => ['command' => 'docup:backup', 'expect' => null, 'note' => 'Phase 36 (§15.2). Writes the backup set in §15.2’s order — 🛑 artifacts BEFORE the database, because version rows reference build ids and the reverse order produces a restore that resolves, authorises and 404s. The destination is a directory rather than a tar: what this command owns is knowing what to copy and what is deliberately absent, which is the part no generic snapshot tool can know. 🛑 It does not contain `APP_KEY`, `APP_PREVIOUS_KEYS` or `DOCUP_AUDIT_KEY` — an archive holding both the sealed secrets and the key that unseals them is one object whose theft is total compromise — and records a key check value for each instead.'],
         'restore' => ['command' => 'docup:restore', 'expect' => null, 'note' => 'Phase 36 (§15.2), with the CI restore drill that proves it on every push — §15.2: "a backup nobody has restored is not a backup". Pre-flight runs before anything is written and `--confirm` is required to write at all: 🛑 the failure that matters is a restore that appears to work, because a wrong `APP_KEY` restores every row perfectly and strands every provider secret (§9.1.7) until a build fails to clone weeks later. The key check value in the manifest is what turns that into a refusal at the start.'],
-        'upgrade' => ['command' => null, 'expect' => 'docup:upgrade', 'note' => 'Phase 36, with §15.4’s expand/contract rule and its pre-flight checks.'],
-        'migrate --pretend' => ['command' => 'migrate', 'expect' => null, 'note' => 'The framework’s own, deliberately not wrapped. §15.4 reads its SQL to apply the expand/contract rule, and a wrapper would be a second place for the rule to be wrong.'],
+        'upgrade' => ['command' => 'docup:upgrade', 'expect' => null, 'note' => 'Phase 36 (§15.3, §10.9). 🛑 A dry run by default: the pre-flight checks are the product, so an operator who types it to find out what would happen must not instead have it happen. Refuses on three grounds that each end with an installation nobody can roll back — an unparseable release stamp, a jump wider than §15.3’s stated maximum of two minors, and a contraction §10.9’s expand/contract rule does not permit. 🛑 There is deliberately no flag to proceed anyway: the damage lands when the upgrade FAILS, which is after the consent, so it is not a thing an operator can agree to on their own behalf. Bounds `lock_wait_timeout`, which MySQL defaults to a year — a DDL that cannot get its metadata lock queues every later query on that table behind it, turning one slow migration into an outage.'],
+        'migrate --pretend' => ['command' => 'migrate', 'expect' => null, 'note' => 'The framework’s own, deliberately not wrapped. ~~§15.4 reads its SQL to apply the expand/contract rule~~ 🛑 **CORRECTED IN PLACE (Phase 36, 2026-12-08).** Two errors. The section is §10.9, not §15.4 (which is Clocks). And `migrate --pretend` DOES NOT RUN ON THIS PROJECT: while pretending, the framework inlines every binding into the logged SQL, and `Connection::escape()` refuses a string that is not valid UTF-8 — which every `BINARY(16)` UUIDv7 key is (ADR 0006). It aborts on `classify_phase_01_columns`, demonstrated against the real framework. `docup:upgrade` still reads the framework’s own pretend output, through `App\Operations\PretendGrammar`, which declines that cosmetic rewrite; the statements are unchanged and the rule still has one home.'],
         'keys:rotate' => ['command' => 'docup:keys:rotate', 'expect' => null, 'note' => 'Phase 36 (§15.2). 🛑 Not `docup:readers:rotate`, which advances §8.12.11’s grant keypair: this one re-wraps the data keys of all eight sealed families under a new `APP_KEY`. §15.2 asks whether that happens online and the answer is yes — 60 bytes per record, the payload never decrypted, the installation still serving. `docup:keys:export` is the escrow half, and `SealedRecordTest` is what keeps "all eight" true: a ninth sealed family with no rotation entry fails CI, because a family the rotation misses becomes unrecoverable the moment the old key is retired.'],
         'retention:report' => ['command' => 'docup:retention:report', 'expect' => null, 'note' => 'Phase 35 (§8.22.8). Renders the ONE retention table: the period in force per class, §20.3’s bounds, the variable that governs it, and which job sweeps it. 🛑 It names the classes nothing sweeps rather than omitting them, because a published period with no job behind it is the quietly-false compliance claim the clause exists to prevent.'],
         'dsar:export' => ['command' => 'docup:dsar:export', 'expect' => null, 'note' => 'Phase 35 (§8.22.7). Every personal-data column held about one subject, read from the classification register rather than from a list in the command. 🛑 `ColumnCoverageTest` joins the two, so a column classified as personal data with no export entry fails CI — which is what “verified complete” means here. `--reader` for a reader identity, which is a different data subject (§8.22.9).'],
@@ -139,10 +140,16 @@ final class CommandInventory
      *
      * 4 to 2, Phase 36: `docup:backup` and `docup:restore` are built. 2 to 1
      * in the same phase: `docup:keys:rotate` is built, with `docup:keys:export`
-     * beside it as §15.2’s escrow half. The one that remains is
-     * `docup:upgrade`, which is this phase’s and not this round’s.
+     * beside it as §15.2’s escrow half. 1 to 0, same phase:
+     * `docup:upgrade` is built, with §10.9’s expand/contract rule enforced
+     * rather than described.
+     *
+     * 🛑 At zero this stops being a countdown and becomes a floor. §8.19.7’s
+     * minimum set is now complete, so any increase means a command was
+     * deleted or a requirement added without being built — either of which is
+     * the conversation this ceiling exists to force.
      */
-    public const int ABSENT_CEILING = 1;
+    public const int ABSENT_CEILING = 0;
 
     /**
      * Every first-party command, with what it offers.
@@ -212,13 +219,35 @@ final class CommandInventory
         return $out;
     }
 
+    /**
+     * §8.19.7's minimum set, at its declared type rather than its literal one.
+     *
+     * 🛑 The declared return type is the point of this method. {@see MINIMUM_SET}
+     * is a populated `const array`, so static analysis knows every value
+     * exactly - and as of Phase 36 every entry has a command, which makes each
+     * `command === null` test provably false and the "not built yet" handling
+     * provably dead. A widening `@var` is refused (it is not a subtype of the
+     * literal), so the type is declared here, where it is authoritative.
+     *
+     * The absent-entry handling is kept rather than deleted because
+     * {@see ABSENT_CEILING} reaching zero is a floor, not the end of the
+     * mechanism: the next requirement §8.19.7 gains arrives absent, and the
+     * machinery for reporting it should already be there and already tested.
+     *
+     * @return array<string, array{command: string|null, expect: string|null, note: string}>
+     */
+    public static function minimumSet(): array
+    {
+        return self::MINIMUM_SET;
+    }
+
     /** §8.19.7's minimum set against what is registered, for the same page. */
     public static function minimumSetToMarkdown(): string
     {
         $out = "| §8.19.7 asks for | Provided by | Note |\n";
         $out .= "|---|---|---|\n";
 
-        foreach (self::MINIMUM_SET as $asked => $entry) {
+        foreach (self::minimumSet() as $asked => $entry) {
             $provided = $entry['command'] === null
                 ? '— *not built yet*'
                 : '`php artisan '.$entry['command'].'`';

@@ -25,4 +25,5 @@ nav:
   - Command line: cli.html
   - Backup and restore: backup.html
   - Keys, escrow and rotation: keys.html
+  - Upgrading: upgrading.html
   - Running it: operations.html

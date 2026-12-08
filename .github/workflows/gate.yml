@@ -1681,6 +1681,18 @@ jobs:
         run: |
           set -euo pipefail
           php artisan key:generate
+
+          # SPEC 15.3's pre-flight, run against the real migration set with
+          # every migration pending - which is the only posture where the
+          # whole set is visible to it. --strict makes a warning fatal, so an
+          # unclassifiable statement, an undeclared contraction or an
+          # unanalysable migration nobody declared fails here rather than on
+          # an operator's installation.
+          #
+          # A release stamp is required: docup:upgrade refuses an unstamped
+          # build, because it has no version to apply the jump rule to.
+          DOCUP_RELEASE=1.0.0 php artisan docup:upgrade --strict
+
           php artisan migrate --force
           php artisan db:seed --force
 

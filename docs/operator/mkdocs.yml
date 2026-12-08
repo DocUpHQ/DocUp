@@ -19,6 +19,7 @@ nav:
   - Command line: cli.md
   - Backup and restore: backup.md
   - Keys, escrow and rotation: keys.md
+  - Upgrading: upgrading.md
   - Running it: operations.md
 
 # 🛑 Three pages are in `.docup.yaml`'s nav and missing from THIS one:
