@@ -16,6 +16,7 @@ use App\Egress\MeilisearchTransport;
 use App\Features\Features;
 use App\Http\Middleware\AuthenticateApiToken;
 use App\Listeners\StampAuthenticatedSession;
+use App\Logging\RequestId;
 use App\Metrics\Stopwatch;
 use App\Models\ApiToken;
 use App\Notifications\AttachUnsubscribeHeader;
@@ -77,6 +78,20 @@ final class AppServiceProvider extends ServiceProvider
          * measurements into the next. {@see Stopwatch} says more.
          */
         $this->app->singleton(Stopwatch::class);
+
+        /*
+         * 🛑 SPEC 15.1's correlation identifier, bound **scoped** and not
+         * singleton. Under php-fpm the two are identical - one resolution per
+         * request - so the distinction only shows up in the process this
+         * identifier exists to serve: the queue worker, which is one PHP
+         * process running thousands of builds. Laravel forgets scoped
+         * instances between jobs, so each build gets its own; a singleton
+         * would stamp the FIRST job's identifier onto every later one and
+         * join unrelated builds in the aggregator. Correlation that is
+         * confidently wrong is worse than correlation that is absent, because
+         * an operator acts on it. {@see RequestId} says more.
+         */
+        $this->app->scoped(RequestId::class);
 
         /*
          * 🛑 §8.14.11's and §8.14.4's stores, bound to the `theme-assets`

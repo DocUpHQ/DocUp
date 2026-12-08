@@ -301,6 +301,19 @@ final class EndToEndBuildTest extends TestCase
         $this->assertStringContainsString('Cloning into', $texts);
         $this->assertStringContainsString('publish: ok', $texts);
 
+        /*
+         * 🛑 §15.1's request identifier, propagated INTO the build log — and
+         * asserted here rather than in a unit test because this is the only
+         * place the whole path runs: a request mints the identifier, the
+         * trigger writes it on the row, a different process picks the row up
+         * and narrates it. Each half has its own fast test; neither can show
+         * that the value survived the hop between processes.
+         */
+        $correlation = (string) $request->fresh()?->request_id;
+
+        $this->assertMatchesRegularExpression('/^[0-9a-f]{32}$/', $correlation, '§15.1: the trigger stored no identifier');
+        $this->assertStringContainsString('request '.$correlation, $texts, '§15.1: the identifier never reached the build log');
+
         // ----------------------------------------- §8.5.1's pin, and ADR 0010
         $source = $build->sources()->first();
 

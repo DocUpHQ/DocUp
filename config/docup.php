@@ -479,6 +479,31 @@ return [
 
     /*
     |---------------------------------------------------------------------------
+    | Log format (SPEC 15.1)
+    |---------------------------------------------------------------------------
+    | SPEC 15.1 asks for "structured JSON logs with a request identifier
+    | propagated into build logs", so JSON is the DEFAULT rather than an opt-in.
+    | A requirement an operator has to switch on is a requirement most
+    | installations will not have, and the whole value of a structured log is
+    | that the aggregator can rely on every line being parseable.
+    |
+    | `text` exists for exactly one case, and it is in the exit criteria: the
+    | first fifteen minutes, when somebody who has just run `git clone` is
+    | reading `storage/logs/laravel.log` with `tail -f` and a wall of JSON tells
+    | them less than a wall of text. It changes the FORMATTER only - the
+    | correlation identifier is on the record either way, because SPEC 15.1
+    | requires it and a format knob must not be able to turn a requirement off.
+    |
+    | Any value other than `text` means JSON, deliberately: a typo should leave
+    | the installation compliant, not quietly unstructured.
+    */
+
+    'logging' => [
+        'format' => env('DOCUP_LOG_FORMAT', 'json'),
+    ],
+
+    /*
+    |---------------------------------------------------------------------------
     | Audit log (SPEC 8.22.1, SPEC 20.3)
     |---------------------------------------------------------------------------
     | 🛑 `k_audit` is held OUTSIDE `APP_KEY`, which §8.22.1 requires and which

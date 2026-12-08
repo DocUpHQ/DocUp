@@ -433,6 +433,81 @@ it without complaint, and reports zero for a busy minute. Your graph has a hole
 and nothing has errored. Use `noeviction` or a `volatile-*` policy; `doctor`
 checks it.
 
+## Logs, and the one identifier that joins them
+
+Logs are JSON by default — one object per line, which is what every aggregator
+expects:
+
+```json
+{"message":"provider refused","context":{"token":"[redacted]"},"level":400,
+ "level_name":"ERROR","channel":"production","datetime":"2026-12-08T22:45:46+00:00",
+ "extra":{"request_id":"56a7ecb3b68ab52b2179d23f5aee68f4"}}
+```
+
+Set `DOCUP_LOG_FORMAT=text` while you are reading `storage/logs/laravel.log` by
+hand during a first install. It changes the format and nothing else — the
+identifier is still there.
+
+### Following one request through three processes
+
+`request_id` is 32 hex characters, minted per request, and it appears in four
+places for the same unit of work:
+
+| Where | How you see it |
+|---|---|
+| The response | `X-Request-Id` header |
+| Application logs | `extra.request_id` on every record |
+| The build request row | `build_requests.request_id` |
+| The build log | a `request <id>` line, second line of every build |
+
+So a reader who quotes the header from a failing page gives you something you
+can grep, and a build that went wrong can be traced back to the webhook
+delivery or the person who pressed the button:
+
+```sql
+-- which build did one request cause?
+SELECT id_text, `trigger`, state, outcome_identifier, HEX(build_id)
+FROM   build_requests
+WHERE  request_id = '56a7ecb3b68ab52b2179d23f5aee68f4';
+```
+
+The column is not indexed, deliberately: you search your aggregator by
+identifier, where it is on every line, and this query is the rare case — one
+table scan when something has already gone wrong, against a write on every
+build request for ever.
+
+🛑 **Most documentation responses deliberately carry no header.** A public page
+is publicly cacheable, and a shared cache stores headers with the body — one
+reader's identifier would be served to every later reader of that URL, and you
+would chase a request that never happened. The responses that DO carry one are
+the ones worth correlating: anything private, the dashboard, and the API.
+
+### Your CDN's own identifier
+
+If a request arrives with an `X-Request-Id` header, it is recorded beside ours as
+`upstream_request_id` and **never** used as ours.
+
+🛑 That is a security boundary, not a preference. Every documentation host is
+public, so this header is attacker-controlled on your highest-volume origin. A
+caller who could choose the identifier could collide with another tenant's on
+purpose, or make their own traffic unfindable by sending one value for ever. A
+value that is not 1 to 64 characters of `[A-Za-z0-9._-]` is **dropped**, not
+cleaned: a cleaned value matches nothing in your CDN's search, which is the only
+reason the field exists.
+
+### What is never in a log
+
+Credentials, in every encoding the installation knows about, plus the shapes it
+recognises without being told — provider tokens, PEM blocks, `Authorization`
+headers, credentials in a URL authority. Redaction runs **last**, after
+everything else that touches a record.
+
+🛑 Stack traces are kept, and frame **arguments** are not. PHP records the
+argument values of every frame when `zend.exception_ignore_args` is off, so a
+failure one frame away from the credential vault would otherwise print a
+provider token into your log as part of the trace. The trace is rebuilt from
+file, line, class and function, capped at 32 frames.
+
 ## Maintenance mode
 
 Take the dashboard down and leave the documentation serving:

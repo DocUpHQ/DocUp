@@ -39,6 +39,9 @@ final class SecretRedactor implements ProcessorInterface
 {
     public const MARKER = '[redacted]';
 
+    /** See {@see self::frames()} for why a trace is capped rather than complete. */
+    private const int MAX_TRACE_FRAMES = 32;
+
     /**
      * Shapes that are credentials wherever they appear.
      *
@@ -138,11 +141,94 @@ final class SecretRedactor implements ProcessorInterface
                 is_string($value) => $this->scrub($value),
                 is_array($value) => $this->scrubArray($value, $depth + 1),
                 $value instanceof SecretString => SecretString::REDACTED,
-                $value instanceof \Throwable => $this->scrub($value->getMessage()),
+                $value instanceof \Throwable => $this->scrubThrowable($value, $depth + 1),
                 default => $value,
             };
         }
 
         return $scrubbed;
+    }
+
+    /**
+     * An exception, scrubbed but still debuggable.
+     *
+     * 🛑 **Amended in place, Phase 36, 2026-12-08 (§1.1).** This used to be
+     * `$this->scrub($value->getMessage())`, which replaced the whole exception
+     * with one line of text — so from Phase 05 until now every stack trace
+     * DocUp logged was silently discarded. Nothing failed, because a log that
+     * says `"exception": "401 for [redacted]"` looks like a working log. It was
+     * found by §15.1's structured-log tests, which asserted that an exception
+     * keeps its trace.
+     *
+     * The original instinct was right and the remedy was too blunt: an
+     * exception message genuinely can carry a credential. So the message is
+     * still scrubbed — and so is every other string here — but the structure
+     * survives.
+     *
+     * 🛑 **`args` is deliberately never read.** `getTraceAsString()` and
+     * `getTrace()[n]['args']` both expose the ARGUMENT VALUES of every frame,
+     * which on this codebase's paths means provider tokens, signing keys and
+     * decrypted secrets, one frame away from any failure in
+     * {@see CredentialVault}. Pattern matching would catch some of them and
+     * that is not good enough. File, line, class and function are the whole of
+     * what a trace needs to be useful.
+     *
+     * @return array<string, mixed>
+     */
+    private function scrubThrowable(\Throwable $exception, int $depth): array
+    {
+        $previous = $exception->getPrevious();
+
+        return [
+            'class' => $exception::class,
+            'message' => $this->scrub($exception->getMessage()),
+            'code' => $exception->getCode(),
+            'file' => $this->scrub($exception->getFile()).':'.$exception->getLine(),
+            'trace' => $this->frames($exception),
+
+            /*
+             * The cause chain, bounded by the same depth counter as a nested
+             * array. A wrapped exception is usually where the real reason is,
+             * so dropping it entirely would reintroduce the defect above one
+             * level in.
+             */
+            'previous' => $previous instanceof \Throwable && $depth <= 8
+                ? $this->scrubThrowable($previous, $depth + 1)
+                : null,
+        ];
+    }
+
+    /**
+     * File, line and callee for each frame — capped.
+     *
+     * The cap is not about cost on the logging path, it is about the
+     * aggregator: an uncapped trace from a deep framework call is several
+     * kilobytes on one line, and an operator who has to scroll past that to
+     * read the next record turns the structured log off.
+     *
+     * @return list<string>
+     */
+    private function frames(\Throwable $exception): array
+    {
+        $frames = [];
+
+        foreach ($exception->getTrace() as $frame) {
+            if (count($frames) >= self::MAX_TRACE_FRAMES) {
+                $frames[] = '… trace truncated at '.self::MAX_TRACE_FRAMES.' frames';
+
+                break;
+            }
+
+            $at = isset($frame['file'], $frame['line'])
+                ? (string) $frame['file'].':'.(string) $frame['line']
+                : '[internal function]';
+
+            $callee = (isset($frame['class']) ? (string) $frame['class'].(string) ($frame['type'] ?? '::') : '')
+                .(string) $frame['function'];
+
+            $frames[] = $this->scrub($at.' '.$callee.'()');
+        }
+
+        return $frames;
     }
 }

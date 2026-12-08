@@ -17,6 +17,7 @@ use App\Auth\Providers\Oidc\IdTokenVerifier;
 use App\Builds\BuildEnvironment;
 use App\Builds\Toolchain\ToolchainPresets;
 use App\Logging\RedactSecrets;
+use App\Logging\StructuredLogs;
 use App\Metrics\MetricStore;
 use App\Metrics\Sli;
 use App\Models\ReaderIdentity;
@@ -1002,6 +1003,61 @@ final class ArchitectureTest extends TestCase
             [],
             $missing,
             'log channels without the SPEC 8.5.21 redaction tap: '.implode(', ', $missing),
+        );
+    }
+
+    /**
+     * 🛑 Every log channel is structured, and the redactor runs LAST (SPEC 15.1).
+     *
+     * SPEC 15.1 asks for "structured JSON logs with a request identifier", which is
+     * the same shape of requirement as the one above and is lost the same way:
+     * by a channel added later without the tap. One test would have done for
+     * presence alone — this is separate because it asserts something presence
+     * cannot, the ORDER.
+     *
+     * 🛑 Monolog runs processors LIFO: last pushed, first run. The taps are
+     * pushed in the order `config/logging.php` lists them, so the tap listed
+     * SECOND runs FIRST. `RedactSecrets` must therefore be listed FIRST, so it
+     * runs LAST and sees the `extra` fields `CorrelationProcessor` added. Swap
+     * the two names and every record carries an unredacted field, with nothing
+     * to show for it in any output a reviewer would look at — which is why the
+     * order is asserted in CI and not left to the comment in the config file.
+     *
+     * The LIFO direction was measured rather than assumed: pushing A then B
+     * runs B then A.
+     */
+    public function test_every_log_channel_is_structured_with_the_redactor_last(): void
+    {
+        /** @var array<string, mixed> $channels */
+        $channels = (array) config('logging.channels');
+        $wrong = [];
+
+        foreach ($channels as $name => $channel) {
+            if (in_array($name, ['stack', 'null'], true)) {
+                continue;
+            }
+
+            $taps = is_array($channel) ? array_values((array) ($channel['tap'] ?? [])) : [];
+
+            if (! in_array(StructuredLogs::class, $taps, true)) {
+                $wrong[] = $name.' (no SPEC 15.1 tap)';
+
+                continue;
+            }
+
+            $redactor = array_search(RedactSecrets::class, $taps, true);
+            $structured = array_search(StructuredLogs::class, $taps, true);
+
+            // Redactor listed first => pushed first => runs last. See above.
+            if (! is_int($redactor) || ! is_int($structured) || $redactor > $structured) {
+                $wrong[] = $name.' (redaction tap must be listed before the structured tap)';
+            }
+        }
+
+        $this->assertSame(
+            [],
+            $wrong,
+            'log channels misconfigured for SPEC 15.1: '.implode(', ', $wrong),
         );
     }
 

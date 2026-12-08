@@ -40,6 +40,7 @@ use App\Config\ShellSemantics;
 use App\Config\YamlGate;
 use App\Credentials\CredentialVault;
 use App\Credentials\SecretRedactor;
+use App\Logging\RequestId;
 use App\Metrics\BuildDurations;
 use App\Models\Build;
 use App\Models\BuildRequest;
@@ -103,6 +104,17 @@ final class BuildPipeline
          * was unavailable would be the instrument taking the product down.
          */
         private readonly BuildDurations $durations = new BuildDurations,
+
+        /*
+         * 🛑 §15.1's correlation identifier. Resolved from the container
+         * below, NOT defaulted with `new`, and the distinction is the whole
+         * mechanism rather than a style choice: the Monolog processor that
+         * stamps log lines resolves the container's scoped instance, so a
+         * pipeline holding its own object would adopt the request's identifier
+         * into something nothing else can see. The build log would carry it and
+         * every other line of the same build would not.
+         */
+        ?RequestId $correlation = null,
     ) {
         $this->policy = $policy ?? SandboxPolicy::fromConfig();
         $this->dispatcher = $dispatcher ?? Dispatcher::fromConfig();
@@ -115,7 +127,11 @@ final class BuildPipeline
          * somewhere its artifacts are not.
          */
         $this->archive = $archive ?? new BuildLogArchive(app(ArtifactStore::class));
+        $this->correlation = $correlation ?? app(RequestId::class);
     }
+
+    /** §15.1's correlation identifier, scoped per job. {@see self::correlate()} */
+    private readonly RequestId $correlation;
 
     /** §10.3's `logs/<project>/<build>/log.ndjson.gz`, once the build ends. */
     private readonly BuildLogArchive $archive;
@@ -162,6 +178,22 @@ final class BuildPipeline
      */
     public function run(BuildRequest $request, ?int $waitSeconds = null): ?Build
     {
+        /*
+         * 🛑 §15.1's request identifier, adopted before anything can log.
+         *
+         * This is the propagation half of "a request identifier propagated
+         * into build logs". `BuildTrigger` wrote the web request's identifier
+         * onto the row; from here on every Monolog line this worker writes
+         * — and every line of the build log below — carries it, so an
+         * operator who has the identifier from an HTTP access log can find the
+         * build it caused, and the reverse.
+         *
+         * At the very top, not beside the build log: a build refused by the
+         * hosting-only check immediately below produces log lines and no build
+         * log at all, and those are exactly the lines somebody will be hunting.
+         */
+        $this->correlate($request);
+
         /*
          * 🛑 §8.1.7's hosting-only mode, refused at the top and before
          * anything is read. "with `DOCUP_BUILDS_ENABLED=false` the
@@ -418,6 +450,20 @@ final class BuildPipeline
         $this->log = BuildLog::open($buildHex, $this->redactor);
         $this->running = $build;
         $this->narrate('build '.$buildHex.' accepted');
+
+        /*
+         * 🛑 §15.1, in the build log itself and not only in `extra`.
+         *
+         * The build log is the one stream an AUTHOR reads — it is served by
+         * §8.5.22's log endpoint to somebody who has no access to the
+         * operator's aggregator at all. So the identifier is narrated as a
+         * line: a author reporting "my build failed" can quote it, and the
+         * operator can then find every other process that touched the same
+         * request. Written as the second line, after the build id, because
+         * those two together are the whole of what a support conversation
+         * needs.
+         */
+        $this->narrate('request '.$this->correlation->value());
 
         try {
             $this->stage($recorder, $steps, Stage::Admit, function () use ($build): void {
@@ -2405,6 +2451,25 @@ final class BuildPipeline
     private function narrate(string $text): void
     {
         $this->log?->append($text, 'docup');
+    }
+
+    /**
+     * Take on the identifier the triggering request minted (§15.1).
+     *
+     * 🛑 Deliberately tolerant of a null column. Every row written since the
+     * migration has one, but a queue that was already full when the upgrade ran
+     * holds rows that predate it, and a build is not worth failing over a
+     * missing log field. In that case the worker keeps the identifier it minted
+     * for itself: the build log still carries one, it just joins to nothing
+     * upstream, which is the truth.
+     */
+    private function correlate(BuildRequest $request): void
+    {
+        $id = $request->request_id;
+
+        if (is_string($id) && $id !== '') {
+            $this->correlation->adopt($id);
+        }
     }
 
     /** @param  array<string, BuildStep>  $steps */

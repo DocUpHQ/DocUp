@@ -160,6 +160,103 @@ final class NoTokenInLogsTest extends TestCase
     }
 
     /**
+     * 🛑 An exception keeps its trace, and the trace keeps no arguments.
+     *
+     * Two requirements in one test because they pull against each other, and
+     * the resolution is the point. Phase 05 collapsed every logged exception
+     * to its message — safe, and it discarded every stack trace DocUp wrote
+     * for thirty-one phases without anything failing. §15.1's structured logs
+     * made that visible and {@see SecretRedactor::scrubThrowable()} is the
+     * amendment.
+     *
+     * 🛑 The argument half is why the trace is rebuilt frame by frame rather
+     * than taken from `getTraceAsString()`. With `zend.exception_ignore_args`
+     * off — which it is on this image — PHP records every frame's ARGUMENT
+     * VALUES, so a failure one frame away from the vault would print the
+     * provider token into the log as part of the trace. Pattern matching would
+     * catch some of those and that is not good enough.
+     */
+    public function test_a_logged_exception_keeps_its_trace_and_leaks_no_arguments(): void
+    {
+        SecretRegistry::remember(self::TOKEN);
+
+        /*
+         * A control FIRST: PHP must really be capturing frame arguments, or the
+         * assertion at the end of this test proves nothing about our code.
+         *
+         * 🛑 Read from `getTrace()` and not `getTraceAsString()`, because the
+         * two leak differently and the difference matters. The string form
+         * truncates a long argument to its first fifteen characters — which is
+         * still `ghp_s3cr3tTOKEN`, enough to confirm a guess — while the array
+         * form holds the WHOLE value. Both are refused by
+         * {@see SecretRedactor::frames()}; the array form is what makes the
+         * refusal necessary rather than tidy.
+         */
+        $this->assertStringContainsString(
+            self::TOKEN,
+            self::capturedArgumentsOf(self::TOKEN),
+            'zend.exception_ignore_args is on, so this test cannot prove anything '
+            .'— fix the image, do not delete the test',
+        );
+
+        try {
+            self::callThatHoldsACredential(self::TOKEN);
+        } catch (\RuntimeException $caught) {
+            Log::channel('phase05')->error('provider refused', ['exception' => $caught]);
+        }
+
+        $written = (string) file_get_contents($this->logPath);
+
+        $this->assertNotSame('', $written, 'nothing was logged, so nothing was proven');
+
+        // The trace survived, with the frame that actually failed in it.
+        $this->assertStringContainsString('RuntimeException', $written);
+        $this->assertStringContainsString('callThatHoldsACredential', $written);
+        $this->assertStringContainsString('NoTokenInLogsTest.php', $written);
+
+        // 🛑 ...and the argument that frame was called with did not.
+        $this->assertStringNotContainsString(self::TOKEN, $written);
+    }
+
+    /**
+     * The frame whose argument must never reach a log.
+     *
+     * 🛑 `$token` is read, not unset, and that is load-bearing for the test
+     * above. PHP records a frame's arguments from the live compiled variables,
+     * so `unset($token)` makes the captured argument `NULL` and the control
+     * assertion passes for the wrong reason — measured, not assumed.
+     */
+    private static function callThatHoldsACredential(string $token): never
+    {
+        throw new \RuntimeException('401 from the provider'.($token === '' ? ' (no token)' : ''));
+    }
+
+    /**
+     * What PHP itself captured for the throwing frame, used only as the control
+     * above.
+     *
+     * The FIRST frame only, deliberately: the frames above it are PHPUnit's and
+     * hold the whole object graph, which `print_r` turns into several hundred
+     * megabytes before it finishes. Measured, by exhausting a 768 MB limit.
+     *
+     * @return string the throwing frame's string arguments, verbatim
+     */
+    private static function capturedArgumentsOf(string $token): string
+    {
+        try {
+            self::callThatHoldsACredential($token);
+        } catch (\RuntimeException $caught) {
+            /** @var list<mixed> $args */
+            $args = $caught->getTrace()[0]['args'] ?? [];
+
+            return implode(' ', array_map(
+                static fn (mixed $arg): string => is_string($arg) ? $arg : get_debug_type($arg),
+                $args,
+            ));
+        }
+    }
+
+    /**
      * A {@see SecretString} cannot be printed, encoded or dumped by accident.
      *
      * Asserted on the value object rather than through a log, because these

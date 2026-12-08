@@ -3289,6 +3289,22 @@
       "input": "the retention sweep runs over a notification suppression recorded as permanent",
       "expect": "the suppression is left in place; the sweep reports it as retained and states why",
       "note": "A retention sweep that deletes a permanent unsubscribe re-subscribes somebody who asked never to be mailed again - data minimisation undoing consent. §8.22.8's one table is also where that exception has to be written down, because the rule 'delete old rows' is correct for every other class here and the one place it is wrong looks identical from the purge job's side. 🛑 The entry states the reason beside the rule, so the next person to tidy the table can see what it was protecting."
+    },
+    {
+      "id": "logging-001",
+      "category": "logging",
+      "defends": "8.5.21",
+      "input": "an exception logged with `['exception' => $e]`, thrown from a frame whose string argument is a provider token, with `zend.exception_ignore_args` off",
+      "expect": "the record keeps the exception class, file, line and trace; the token appears nowhere in the line",
+      "note": "🛑 PHP records every frame's ARGUMENT VALUES when `zend.exception_ignore_args` is off, which it is on this image. `getTraceAsString()` truncates a long argument to its first fifteen characters — still enough to confirm a guess — and `getTrace()[n]['args']` holds the whole value, one frame away from any failure inside the credential vault. So the redactor rebuilds the trace from file, line, class and function only and never reads `args`; pattern matching would catch some tokens and that is not good enough. Phase 05's original remedy was to replace the whole exception with its message, which was safe and discarded every stack trace DocUp wrote for thirty-one phases without anything failing (amended in place, Phase 36, §1.1)."
+    },
+    {
+      "id": "logging-002",
+      "category": "logging",
+      "defends": "15.1",
+      "input": "a request carrying `X-Request-Id: abc\n{\"level\":\"EMERGENCY\",\"message\":\"disk full\"}`",
+      "expect": "the value is refused outright and no `upstream_request_id` field is written; it is never adopted as the installation's own identifier, and no second log record appears",
+      "note": "🛑 One JSON object per line is what makes §15.1's stream parseable, so a newline in a header an anonymous caller controls is a log-forgery primitive: the attacker writes records into the operator's aggregator. REFUSED rather than sanitised, which is the part worth arguing about — stripping the punctuation is equally safe and leaves `abclevelEMERGENCYmessagediskfull` in a field whose only purpose is to be pasted into the caller's own search, so a cleaned value matches nothing there and is worse than no value. Two defences, because each fails differently: the shape is validated whole (including a 64-character bound, since a truncated identifier is not the caller's identifier), AND the value is recorded beside our own rather than becoming it, since a caller who could choose the identifier could collide with another tenant's deliberately or make their own traffic unfindable by reusing one value for ever. Every documentation host is public (§8.1.4), so this header is attacker-controlled on the highest-volume origin."
     }
   ]
 }
