@@ -48,6 +48,7 @@ nav:
       - Data protection and retention: operator/docs/data-protection.md
       - Command line: operator/docs/cli.md
       - Backup and restore: operator/docs/backup.md
+      - Keys, escrow and rotation: operator/docs/keys.md
       - Running it: operator/docs/operations.md
   - Writing for DocUp:
       - Overview: author/docs/index.md

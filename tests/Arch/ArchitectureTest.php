@@ -1749,7 +1749,14 @@ final class ArchitectureTest extends TestCase
                 || str_starts_with($relative, 'app/Models/')
                 || str_starts_with($relative, 'database/migrations/')
                 || str_starts_with($relative, 'database/factories/')
-                || str_starts_with($relative, 'database/seeders/')) {
+                || str_starts_with($relative, 'database/seeders/')
+                /*
+                 * SPEC 15.2's rotation registry, for the reason
+                 * test_only_the_providers_namespace_reads_the_provider_tables
+                 * gives: it names the table and cannot read it. The assertion
+                 * that it cannot is at the end of this test.
+                 */
+                || $relative === 'app/Operations/SealedRecord.php') {
                 continue;
             }
 
@@ -1768,6 +1775,21 @@ final class ArchitectureTest extends TestCase
             'SPEC 17 P22: a second reader of the session tables is a second answer to '
                 .'"is this session still live": '.implode('; ', $offenders),
         );
+        /*
+         * 🛑 What earns `SealedRecord` its exemption above: it is a registry of
+         * table NAMES and has no means of reading one. A query in it would make
+         * it a second reader of these tables, which is what this test is for.
+         */
+        $registry = $this->code(base_path('app/Operations/SealedRecord.php'));
+
+        foreach (['DB::', '::query(', 'Model', 'Eloquent'] as $reader) {
+            $this->assertStringNotContainsString(
+                $reader,
+                $registry,
+                '🛑 app/Operations/SealedRecord.php can now read the tables it names; '
+                .'its exemption from this test assumed it could not'
+            );
+        }
     }
 
     /**
@@ -2111,6 +2133,13 @@ final class ArchitectureTest extends TestCase
             'app/Console/Commands/AuthProbeCommand.php',
             /* SPEC 8.12.17's write-time classification check; a type, never a secret. */
             'app/Access/ReaderPolicies.php',
+            /*
+             * SPEC 15.2's rotation registry. It NAMES the table and holds no
+             * query: a key rotation has to enumerate every sealed family, and
+             * something has to say which tables those are. Asserted below, not
+             * merely intended — the file is checked for any means of reading.
+             */
+            'app/Operations/SealedRecord.php',
         ];
 
         $offenders = [];
@@ -2139,6 +2168,21 @@ final class ArchitectureTest extends TestCase
             'SPEC 8.12.2: a second reader of the provider tables is a second place a '
                 .'secret can escape: '.implode('; ', $offenders),
         );
+        /*
+         * 🛑 What earns `SealedRecord` its exemption above: it is a registry of
+         * table NAMES and has no means of reading one. A query in it would make
+         * it a second reader of these tables, which is what this test is for.
+         */
+        $registry = $this->code(base_path('app/Operations/SealedRecord.php'));
+
+        foreach (['DB::', '::query(', 'Model', 'Eloquent'] as $reader) {
+            $this->assertStringNotContainsString(
+                $reader,
+                $registry,
+                '🛑 app/Operations/SealedRecord.php can now read the tables it names; '
+                .'its exemption from this test assumed it could not'
+            );
+        }
     }
 
     /**
@@ -2408,8 +2452,19 @@ final class ArchitectureTest extends TestCase
             /*
              * The two things an opener has to name: the AAD that binds a
              * ciphertext to its `kid`, and the payload key inside the envelope.
+             *
+             * 🛑 SPEC 15.2's rotation names the AAD and is still not an opener.
+             * It re-wraps the data key under a new KEK without decrypting the
+             * payload, which is SPEC 9.1.7's "may rotate but never read", and
+             * EnvelopeCipher::rewrap() has no code path to a plaintext. The
+             * exemption is narrow — only the AAD — and the `'secret_key'` and
+             * libsodium checks below still apply to it, as does the assertion
+             * at the end of this test that it cannot decrypt.
              */
-            if (str_contains($source, 'GrantKeys::aad(') || str_contains($source, "'secret_key'")) {
+            $rotation = $relative === 'app/Operations/KeyRotation.php';
+
+            if ((str_contains($source, 'GrantKeys::aad(') && ! $rotation)
+                || str_contains($source, "'secret_key'")) {
                 $offenders[] = $relative.' opens or names a grant signing key envelope';
             }
 
@@ -2424,6 +2479,23 @@ final class ArchitectureTest extends TestCase
             $offenders,
             '🛑 SPEC 8.12.12: one opener, one signer: '.implode('; ', $offenders),
         );
+
+        /*
+         * 🛑 What earns the rotation its narrow exemption above. A future edit
+         * that gave `KeyRotation` any route to a plaintext would make it the
+         * second place a signing key becomes a string, which is the whole
+         * subject of this test.
+         */
+        $rotation = $this->code(base_path('app/Operations/KeyRotation.php'));
+
+        foreach (['->open(', 'reveal()', 'sodium_crypto_aead'] as $decrypt) {
+            $this->assertStringNotContainsString(
+                $decrypt,
+                $rotation,
+                '🛑 app/Operations/KeyRotation.php can now reach a plaintext; its '
+                .'exemption from this test assumed it could not (§9.1.7)'
+            );
+        }
     }
 
     /**

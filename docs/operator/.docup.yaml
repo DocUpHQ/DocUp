@@ -24,4 +24,5 @@ nav:
   - Data protection and retention: data-protection.html
   - Command line: cli.html
   - Backup and restore: backup.html
+  - Keys, escrow and rotation: keys.html
   - Running it: operations.html

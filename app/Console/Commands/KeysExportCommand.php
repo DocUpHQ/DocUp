@@ -1,0 +1,187 @@
+<?php
+
+// SPDX-FileCopyrightText: 2026 The DocUp contributors
+// SPDX-License-Identifier: Apache-2.0
+
+declare(strict_types=1);
+
+namespace App\Console\Commands;
+
+use App\Operations\BackupItem;
+use App\Operations\BackupKind;
+use App\Operations\KeyFingerprint;
+use Illuminate\Console\Command;
+
+/**
+ * `docup:keys:export` — §15.2's key-escrow path.
+ *
+ * 🛑 §15.2 requires "a key-export/escrow path", and the reason it is a command
+ * rather than a paragraph telling operators to copy three environment variables
+ * is that the paragraph is what people skip. `docup:backup` deliberately does
+ * NOT put these keys in the archive — an archive that contains both the
+ * ciphertext and the key that opens it is a single artefact whose theft loses
+ * everything — so the keys have to leave by a separate, deliberate door. This
+ * is that door.
+ *
+ * 🛑 **Nothing is printed to the terminal by default.** Without `--out` the
+ * command reports only fingerprints and tells the operator what to do; key
+ * material is written to a file, created with mode 0600, and only when a path
+ * is asked for. Terminals scroll back, get screenshotted, and end up in
+ * recordings of incident calls; a secret printed once is a secret in three
+ * places by the end of the day.
+ *
+ * The fingerprints are the SAME key check values `docup:backup` records in its
+ * manifest ({@see KeyFingerprint}), so an operator can hold an escrow envelope
+ * beside an archive and know, before a restore, that the two belong together.
+ */
+final class KeysExportCommand extends Command
+{
+    protected $signature = 'docup:keys:export
+        {--out= : Write the key material to this file, created with mode 0600}
+        {--force : Overwrite an existing file at --out}
+        {--json : Machine-readable output}';
+
+    protected $description = 'Export the operator-held keys for escrow (SPEC 15.2)';
+
+    /** The escrow file's format, so a reader in five years knows what it is. */
+    private const string FORMAT = 'docup.keys/1';
+
+    public function handle(): int
+    {
+        $fingerprints = KeyFingerprint::current();
+        $out = $this->option('out');
+        $written = null;
+
+        if (is_string($out) && $out !== '') {
+            $failure = $this->write($out, $fingerprints);
+
+            if ($failure !== null) {
+                $this->error($failure);
+
+                return self::FAILURE;
+            }
+
+            $written = $out;
+        }
+
+        if ($this->option('json') === true) {
+            $this->line((string) json_encode([
+                'format' => self::FORMAT,
+                'fingerprints' => $fingerprints,
+                'written_to' => $written,
+            ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+
+            return self::SUCCESS;
+        }
+
+        $this->newLine();
+        $this->line('  <options=bold>Operator-held keys</>');
+        $this->newLine();
+
+        foreach (BackupItem::ofKind(BackupKind::OperatorHeld) as $item) {
+            $variable = $item->variable();
+
+            if ($variable === null) {
+                continue;
+            }
+
+            $fingerprint = $fingerprints[$variable] ?? null;
+
+            $this->line('  <options=bold>'.$variable.'</>  '.($fingerprint ?? '<fg=yellow>not configured</>'));
+            $this->line('    '.$item->reason());
+        }
+
+        $this->newLine();
+
+        if ($written === null) {
+            $this->line('  Nothing was written. These are fingerprints, not keys: they identify a key');
+            $this->line('  without revealing it, and they match the ones in a backup manifest.');
+            $this->newLine();
+            $this->line('  To escrow the keys themselves: docup:keys:export --out=/path/to/keys.env');
+            $this->line('  Then move that file OFF this host — a password manager, a sealed envelope,');
+            $this->line('  a KMS — and delete it here. 🛑 Never store it with a backup archive: the');
+            $this->line('  archive holds the ciphertext, and the two together are the whole secret.');
+            $this->newLine();
+
+            return self::SUCCESS;
+        }
+
+        $this->line('  <fg=green>Written to '.$written.'</> mode 0600.');
+        $this->newLine();
+        $this->line('  🛑 This file now opens every provider secret, certificate key and ACME');
+        $this->line('  account key in the installation. Move it off this host and delete it here.');
+        $this->newLine();
+
+        return self::SUCCESS;
+    }
+
+    /**
+     * Write the escrow file, or say why not.
+     *
+     * 🛑 Created with mode 0600 BEFORE anything is written to it, not chmodded
+     * afterwards. Between an open() at the default umask and a later chmod
+     * there is a window in which every local account can read the file, and on
+     * a host where that matters the window is the only thing that matters.
+     *
+     * @param  array<string, string|null>  $fingerprints
+     * @return string|null the reason it was not written
+     */
+    private function write(string $path, array $fingerprints): ?string
+    {
+        if (file_exists($path) && $this->option('force') !== true) {
+            return $path.' exists. Refusing to overwrite an escrow file; pass --force if you mean to.';
+        }
+
+        $handle = fopen($path, 'wb');
+
+        if ($handle === false) {
+            return 'cannot write '.$path;
+        }
+
+        chmod($path, 0600);
+
+        fwrite($handle, '# '.self::FORMAT.' — DocUp operator-held keys (SPEC 15.2)'.PHP_EOL);
+        fwrite($handle, '# Exported '.gmdate('c').'. These keys are NOT in any backup archive, by design.'.PHP_EOL);
+        fwrite($handle, '# Losing them is unrecoverable; see docs/operator/docs/keys.md.'.PHP_EOL);
+
+        foreach (BackupItem::ofKind(BackupKind::OperatorHeld) as $item) {
+            $variable = $item->variable();
+
+            if ($variable === null) {
+                continue;
+            }
+
+            $value = $this->value($item);
+            $fingerprint = $fingerprints[$variable] ?? null;
+
+            fwrite($handle, PHP_EOL);
+            fwrite($handle, '# '.$item->describes().PHP_EOL);
+            fwrite($handle, '# fingerprint: '.($fingerprint ?? 'not configured').PHP_EOL);
+            fwrite($handle, $variable.'='.$value.PHP_EOL);
+        }
+
+        fclose($handle);
+
+        return null;
+    }
+
+    /** The configured value of one operator-held key. */
+    private function value(BackupItem $item): string
+    {
+        $configured = match ($item) {
+            BackupItem::AppKey => config('app.key'),
+            BackupItem::PreviousKeys => config('app.previous_keys', []),
+            BackupItem::AuditKey => config('docup.audit.key'),
+            default => null,
+        };
+
+        if (is_array($configured)) {
+            return implode(',', array_map(
+                static fn (mixed $key): string => is_scalar($key) ? (string) $key : '',
+                $configured,
+            ));
+        }
+
+        return is_scalar($configured) ? (string) $configured : '';
+    }
+}

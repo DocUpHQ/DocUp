@@ -71,6 +71,8 @@ final class CommandInventory
         'docup:tls:certificate' => 'Requests or renews one certificate. `docup:tls:probe --json` is the read half, and it is the half §8.10.17 makes authoritative.',
         'docup:backup' => 'Writes the §15.2 backup set to a directory. The manifest it writes IS the machine-readable record, and `--json` is offered on top of it so the restore drill can assert against one object rather than parse a table — being here is about the kind, not about withholding output.',
         'docup:restore' => 'Drops and replaces every table named in a dump. In the same class of irreversibility as `docup:erase`, and it takes the same shape: pre-flight, print, then require `--confirm`. `--json` is offered anyway, because the CI restore drill is the thing §15.2 asks to exist and it reads the findings.',
+        'docup:keys:rotate' => 'Re-wraps every sealed data key under the current APP_KEY. 🛑 A dry run by default and `--confirm` to write, because the operator runs it immediately after editing APP_KEY and APP_PREVIOUS_KEYS — which is exactly when a typo in either is most likely. `--json` is offered, since the report is the thing a runbook reads before retiring the old key (§15.2).',
+        'docup:keys:export' => 'Writes the operator-held keys to a file for escrow (§15.2). A writer because it creates that file; 🛑 with no `--out` it writes nothing and prints fingerprints only, since a key printed to a terminal is a key in three places by evening.',
         'docup:audit:export' => 'Writes the signed export to a path. The export file **is** the machine-readable output, and a second serialisation of it on stdout would be a second format to keep in step (§8.22.9).',
     ];
 
@@ -112,7 +114,7 @@ final class CommandInventory
         'restore' => ['command' => 'docup:restore', 'expect' => null, 'note' => 'Phase 36 (§15.2), with the CI restore drill that proves it on every push — §15.2: "a backup nobody has restored is not a backup". Pre-flight runs before anything is written and `--confirm` is required to write at all: 🛑 the failure that matters is a restore that appears to work, because a wrong `APP_KEY` restores every row perfectly and strands every provider secret (§9.1.7) until a build fails to clone weeks later. The key check value in the manifest is what turns that into a refusal at the start.'],
         'upgrade' => ['command' => null, 'expect' => 'docup:upgrade', 'note' => 'Phase 36, with §15.4’s expand/contract rule and its pre-flight checks.'],
         'migrate --pretend' => ['command' => 'migrate', 'expect' => null, 'note' => 'The framework’s own, deliberately not wrapped. §15.4 reads its SQL to apply the expand/contract rule, and a wrapper would be a second place for the rule to be wrong.'],
-        'keys:rotate' => ['command' => null, 'expect' => 'docup:keys:rotate', 'note' => 'Phase 36. 🛑 Not `docup:readers:rotate`, which advances §8.12.11’s grant keypair: §15.2 asks for the `APP_KEY` escrow path and whether data keys are re-wrapped online, which is a different key and a different question.'],
+        'keys:rotate' => ['command' => 'docup:keys:rotate', 'expect' => null, 'note' => 'Phase 36 (§15.2). 🛑 Not `docup:readers:rotate`, which advances §8.12.11’s grant keypair: this one re-wraps the data keys of all eight sealed families under a new `APP_KEY`. §15.2 asks whether that happens online and the answer is yes — 60 bytes per record, the payload never decrypted, the installation still serving. `docup:keys:export` is the escrow half, and `SealedRecordTest` is what keeps "all eight" true: a ninth sealed family with no rotation entry fails CI, because a family the rotation misses becomes unrecoverable the moment the old key is retired.'],
         'retention:report' => ['command' => 'docup:retention:report', 'expect' => null, 'note' => 'Phase 35 (§8.22.8). Renders the ONE retention table: the period in force per class, §20.3’s bounds, the variable that governs it, and which job sweeps it. 🛑 It names the classes nothing sweeps rather than omitting them, because a published period with no job behind it is the quietly-false compliance claim the clause exists to prevent.'],
         'dsar:export' => ['command' => 'docup:dsar:export', 'expect' => null, 'note' => 'Phase 35 (§8.22.7). Every personal-data column held about one subject, read from the classification register rather than from a list in the command. 🛑 `ColumnCoverageTest` joins the two, so a column classified as personal data with no export entry fails CI — which is what “verified complete” means here. `--reader` for a reader identity, which is a different data subject (§8.22.9).'],
         'erase' => ['command' => 'docup:erase', 'expect' => null, 'note' => 'Phase 35 (§8.22.9). Erases PLATFORM personal data; 🛑 refuses without `--confirm` and prints the erasure boundary first, because what erasure does NOT reach — documentation content, git provenance, analytics visitor hashes — is the part an operator must understand BEFORE an irreversible step. Leaves §8.22.9’s tombstone, and `audit:verify` still passes afterwards (§8.22.5).'],
@@ -135,11 +137,12 @@ final class CommandInventory
      * have to amend §8.19.7 to do so, which is the conversation that should
      * happen rather than a number quietly going up.
      *
-     * 4 to 2, Phase 36: `docup:backup` and `docup:restore` are built. The two
-     * that remain are `docup:upgrade` and `docup:keys:rotate`, both of which
-     * are this phase’s and neither of which is this round’s.
+     * 4 to 2, Phase 36: `docup:backup` and `docup:restore` are built. 2 to 1
+     * in the same phase: `docup:keys:rotate` is built, with `docup:keys:export`
+     * beside it as §15.2’s escrow half. The one that remains is
+     * `docup:upgrade`, which is this phase’s and not this round’s.
      */
-    public const int ABSENT_CEILING = 2;
+    public const int ABSENT_CEILING = 1;
 
     /**
      * Every first-party command, with what it offers.
