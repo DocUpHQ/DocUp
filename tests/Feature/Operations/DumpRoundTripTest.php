@@ -145,7 +145,26 @@ final class DumpRoundTripTest extends TestCase
 
         $applied = $this->apply($dump);
 
-        $this->assertSame(1, $applied['triggers'], 'the body was split on its inner semicolons');
+        /*
+         * 🛑 ONE trigger statement, however it turned out. Whether the CREATE
+         * succeeds depends on a server privilege this test deliberately does
+         * not require: `CREATE TRIGGER` needs SUPER while binary logging is on,
+         * which the application user must never hold, so on a stock MySQL the
+         * statement is attempted and refused. What is under test is the READER
+         * — a parser that split the body on its inner semicolons would produce
+         * three fragments, so the count would not be one either way.
+         *
+         * An earlier version asserted `triggers === 1` and passed only on a
+         * server where `log_bin_trust_function_creators` happened to be on. CI
+         * found it. A test whose result depends on an undeclared server
+         * variable is worse than no test, because it reports a privilege as a
+         * parser bug.
+         */
+        $this->assertSame(
+            1,
+            $applied['triggers'] + count($applied['trigger_failures']),
+            'the body was split on its inner semicolons',
+        );
         $this->assertSame(1, $applied['statements']);
     }
 
@@ -176,9 +195,18 @@ final class DumpRoundTripTest extends TestCase
 
         $applied = $this->apply($dump);
 
-        $this->assertSame(1, $applied['triggers'], 'the DROP and the SET were counted as triggers');
+        /*
+         * Privilege-independent for the reason the test above gives: the CREATE
+         * may legitimately be refused. What is pinned is the CLASSIFICATION —
+         * one trigger statement, and the DROP and the trailing SET counted as
+         * neither a trigger nor a trigger failure.
+         */
+        $this->assertSame(
+            1,
+            $applied['triggers'] + count($applied['trigger_failures']),
+            'the DROP and the SET were counted as triggers',
+        );
         $this->assertSame(2, $applied['statements'], 'the trailing SET was not applied as an ordinary statement');
-        $this->assertSame([], $applied['trigger_failures']);
     }
 
     /**
