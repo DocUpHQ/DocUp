@@ -5,10 +5,11 @@
 
 declare(strict_types=1);
 
+use App\Operations\PartitionedTable;
+use App\Operations\Partitions;
 use App\Support\DataClassification;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -44,15 +45,6 @@ use Illuminate\Support\Facades\Schema;
  */
 return new class extends Migration
 {
-    /**
-     * Months of partitions created up front.
-     *
-     * The scheduled maintenance principal (§8.22.1) adds more. This is enough
-     * runway that a installation which never runs maintenance still writes into
-     * a real partition for over a year rather than piling into `pmax`.
-     */
-    private const MONTHS_AHEAD = 14;
-
     public function up(): void
     {
         DB::statement($this->auditEventsDdl());
@@ -171,35 +163,26 @@ return new class extends Migration
     }
 
     /**
-     * Monthly partitions, plus the catch-all §16 requires.
+     * Monthly partitions, plus the catch-all §10.9 requires.
      *
      * 🛑 `pmax` is not optional and is not a tidy default. Without a
      * `MAXVALUE` partition, an insert whose `occurred_at` falls past the last
-     * defined boundary **fails** — so the day monthly maintenance stops running
-     * is the day every audited action starts erroring, and §8.22.4 commits the
-     * audit row in the same transaction as the mutation. The whole dashboard
-     * would stop accepting writes. The catch-all converts that outage into a
-     * degradation (one fat partition) which §16 pairs with alerting.
+     * defined boundary **fails** — so the day partition maintenance stops
+     * running is the day every audited action starts erroring, and §8.22.4
+     * commits the audit row in the same transaction as the mutation. The whole
+     * dashboard would stop accepting writes. The catch-all converts that
+     * outage into a degradation (one fat partition) which §10.9 pairs with
+     * alerting.
+     *
+     * 🛑 The layout comes from {@see PartitionedTable}, not from a constant
+     * here. Phase 36, 2026-12-08: this method held its own `MONTHS_AHEAD = 14`
+     * while `doctor` checked for "a partition beyond next month" and
+     * §10.9's maintenance job did not exist yet. Three readers of one layout
+     * is three chances to disagree, and the one that had already happened was
+     * `doctor` reporting a pass on a horizon that had shortened by a month.
      */
     private function partitionList(): string
     {
-        $partitions = [];
-        $month = Carbon::now('UTC')->startOfMonth();
-
-        for ($i = 0; $i < self::MONTHS_AHEAD; $i++) {
-            $boundary = $month->copy()->addMonth();
-
-            $partitions[] = sprintf(
-                "  PARTITION `p%s` VALUES LESS THAN ('%s')",
-                $month->format('Y_m'),
-                $boundary->format('Y-m-d'),
-            );
-
-            $month = $boundary;
-        }
-
-        $partitions[] = '  PARTITION `pmax` VALUES LESS THAN (MAXVALUE)';
-
-        return implode(",\n", $partitions);
+        return (new Partitions)->initialPartitions(PartitionedTable::AuditEvents);
     }
 };

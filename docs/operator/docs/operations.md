@@ -199,6 +199,113 @@ marked, swept to a quarantine prefix, and deleted 14 days later. A **failed**
 build skips both — it can never have been published, so the age floor and the
 quarantine buy nothing.
 
+## Partitions, and the outage that waits fourteen months
+
+Two tables are range-partitioned: `audit_events` by month, `access_decisions` by
+day. Both are kept a long way ahead of today — fourteen months and sixty days
+respectively — and both end in a catch-all partition called `pmax`.
+
+The catch-all is the thing to understand. Without it, an insert whose timestamp
+falls past the last partition boundary **fails**. For `audit_events` that means
+the dashboard stops accepting writes, because an audited action commits its
+audit row in the same transaction as the change it describes. With the
+catch-all, the same lapse is a degradation instead: rows pile into one
+partition, nothing looks wrong, and retention can no longer drop them by month.
+
+So something has to keep the horizon ahead of now, and something has to tell you
+when it could not:
+
+```
+docup:partitions:maintain              # the scheduled job, run by hand
+docup:partitions:maintain --dry-run    # what it would do, and the exact DDL
+docup:partitions:maintain --json       # for a script
+```
+
+It runs nightly at 02:40 UTC, twenty minutes before the purge that drops old
+partitions from the other end. On a healthy installation it is two queries and
+no DDL.
+
+### Why it sometimes refuses
+
+Topping the horizon up is not `ADD PARTITION`. MySQL will not append a boundary
+below the last one, and `MAXVALUE` is the highest there is, so every extension
+is a `REORGANIZE PARTITION pmax` that splits the catch-all and puts a fresh one
+at the end. That matters because `REORGANIZE` cannot run online — MySQL refuses
+`LOCK=NONE` for it — so it blocks writes for as long as it takes to copy the
+partition it is reorganising.
+
+While `pmax` is **empty** there is nothing to copy, so the job just does it.
+Once rows have landed in it, the same statement copies all of them with writes
+blocked on one of the busiest tables in the product, and the job will not start
+that unasked. It reports instead, exits non-zero and logs an error:
+
+```
+rows have landed in access_decisions.pmax, so topping the horizon up now
+would copy them with writes blocked. Run it inside a maintenance window with
+--rebuild, or clear the backlog first
+```
+
+Two ways to let it proceed: put the installation in maintenance mode, which the
+job reads as permission, or pass `--rebuild` if you have arranged a window
+yourself.
+
+### What `doctor` tells you
+
+`docup:doctor` reports both layouts on demand, and distinguishes the states that
+look similar and are not:
+
+| Report | What it means |
+|---|---|
+| `N partitions, covered to DATE, catch-all empty` | healthy |
+| `no partition covers beyond DATE` | the horizon is short; the nightly job will fix it |
+| `rows have landed in pmax` | some rows are outside every dated partition, and **retention cannot drop them** |
+| `no pmax catch-all partition` | a **failure**: an insert past the last boundary will be rejected |
+| `partitions missing below coverage` | hand-written DDL left a hole; this one needs a human |
+
+🛑 A missing catch-all is the only one of these that is a failure rather than a
+warning, and it is also the only one the job will not repair for you: adding one
+means reorganising a partition that holds live rows. Nothing starts that on your
+behalf.
+
+## The maintenance window
+
+Two pieces of table maintenance need a lock and therefore need your permission:
+the partition repair above, and the rebuild that reclaims space in
+`search_documents`.
+
+`search_documents` cannot be partitioned, so its retention runs as batched
+deletes, and batched deletes leave the space allocated rather than giving it
+back — measured at about 28% of the table. Only `OPTIMIZE TABLE` reclaims it,
+and `OPTIMIZE TABLE` rebuilds the table.
+
+By default neither is scheduled. Nominate a window and they are:
+
+```
+DOCUP_MAINTENANCE_WINDOW=sun 04:00
+DOCUP_MAINTENANCE_WINDOW_MINUTES=120
+```
+
+A three-letter day and a 24-hour **UTC** time. The reclaim then runs weekly at
+that time. Anything DocUp cannot parse is treated as no window at all, rather
+than being rounded to something you did not choose — so check `docup:doctor`
+after setting it:
+
+```
+ok    Maintenance window    weekly window at Sun 04:00 UTC for 120 minutes
+```
+
+With no window declared, `doctor` says so, and the nightly sweep keeps reporting
+the reclaimable space so you can see it growing:
+
+```
+docup:search-retention --json        # how much is reclaimable
+docup:search-retention --optimize    # reclaim it now; this LOCKS
+```
+
+🛑 Maintenance mode counts as a window too. If you have taken the dashboard
+down, writes are not being served anyway, and these jobs will use the
+opportunity rather than waiting for Sunday.
+
 ## Maintenance mode
 
 Take the dashboard down and leave the documentation serving:

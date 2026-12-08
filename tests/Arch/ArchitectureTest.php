@@ -107,6 +107,96 @@ final class ArchitectureTest extends TestCase
     }
 
     /**
+     * 🛑 SPEC 10.9: one adder of partitions, and no caller of `ADD PARTITION`.
+     *
+     * This is a tripwire for a specific trap rather than a tidiness rule. Both
+     * partitioned tables end in a `MAXVALUE` catch-all, which SPEC 10.9
+     * requires - and MySQL will not append a boundary below the last one, so
+     * `ALTER TABLE ... ADD PARTITION` fails with ERROR 1493 on every table in
+     * this schema. It is the obvious statement to reach for, it reads correctly,
+     * and it cannot work here.
+     *
+     * The only form that does is a `REORGANIZE PARTITION pmax INTO (..., pmax)`,
+     * which blocks writes for as long as the partition it splits takes to copy.
+     * That is a decision with a maintenance window attached to it
+     * ({@see MaintenanceWindow}), so it lives in one class rather than wherever
+     * a later phase happens to need a partition.
+     *
+     * Removal is deliberately NOT governed here: `DROP PARTITION` is SPEC 20.3's
+     * retention mechanism, it takes no copy, and `RetentionSweep` is its proper
+     * home.
+     */
+    public function test_only_the_partition_manager_adds_partitions(): void
+    {
+        $adders = [];
+        $appenders = [];
+
+        foreach ($this->sourceFiles() as $file) {
+            $code = $this->code($file);
+
+            if (stripos($code, 'REORGANIZE PARTITION') !== false) {
+                $adders[] = str_replace(base_path().DIRECTORY_SEPARATOR, '', $file);
+            }
+
+            if (preg_match('/ADD\s+PARTITION/i', $code) === 1) {
+                $appenders[] = str_replace(base_path().DIRECTORY_SEPARATOR, '', $file);
+            }
+        }
+
+        $this->assertSame(
+            ['app'.DIRECTORY_SEPARATOR.'Operations'.DIRECTORY_SEPARATOR.'Partitions.php'],
+            $adders,
+            'SPEC 10.9: Partitions is the sole issuer of REORGANIZE PARTITION. '
+                .'A second one would be a second place that has to know the catch-all must stay last '
+                .'and that the statement blocks writes.',
+        );
+
+        $this->assertSame(
+            [],
+            $appenders,
+            'ADD PARTITION cannot work against a layout whose last partition is MAXVALUE '
+                .'(MySQL ERROR 1493). Use Partitions::maintain().',
+        );
+    }
+
+    /**
+     * 🛑 SPEC 10.9: a migration that partitions a table takes the layout from
+     * {@see PartitionedTable}, not from a constant of its own.
+     *
+     * Each of these migrations used to hold its own horizon - `MONTHS_AHEAD`,
+     * `DAYS_AHEAD` - while `doctor` asked a different question and SPEC 10.9's
+     * maintenance job asked a third. The drift was not hypothetical: when the
+     * job was finally built it found `audit_events` a month short of its own
+     * declared horizon with `doctor` reporting a pass, and `access_decisions`
+     * thirty days short with nothing checking it at all.
+     */
+    public function test_a_partitioning_migration_reads_the_shared_layout(): void
+    {
+        $partitioning = [];
+
+        foreach ($this->migrations() as $file) {
+            if (stripos($this->code($file), 'PARTITION BY RANGE') === false) {
+                continue;
+            }
+
+            $partitioning[] = $file;
+
+            $this->assertStringContainsString(
+                'initialPartitions(',
+                $this->code($file),
+                basename($file).' builds its own partition list. SPEC 10.9: one definition, in PartitionedTable.',
+            );
+        }
+
+        $this->assertCount(
+            2,
+            $partitioning,
+            'SPEC 10.9 partitions exactly two tables; a third would need a PartitionedTable case, '
+                .'a doctor check and a horizon the maintenance job keeps ahead of now.',
+        );
+    }
+
+    /**
      * 🛑 SPEC 9.1.3: exactly ONE AUTO_INCREMENT column may exist in the schema -
      * the surrogate id on the FULLTEXT search table - allowlisted by name.
      *

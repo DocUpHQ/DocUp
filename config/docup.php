@@ -424,6 +424,35 @@ return [
 
     /*
     |---------------------------------------------------------------------------
+    | Operations (SPEC 10.9, SPEC 15.3)
+    |---------------------------------------------------------------------------
+    | 🛑 The maintenance window, and why it is the operator's to nominate.
+    |
+    | §10.9 requires two pieces of table maintenance that take a lock: a
+    | scheduled `OPTIMIZE TABLE` on `search_documents`, and the partition repair
+    | that reorganises a catch-all holding rows. Both are needed, and both stall
+    | writes while they run — so earlier phases built the work and declined to
+    | schedule it, on the grounds that an application picking its own window
+    | would pick it wrong on most installations.
+    |
+    | This key is the answer to that, and it is deliberately UNSET by default.
+    | Unset means no window, no scheduled reclaim, and the same reporting those
+    | commands already do; `docup:doctor` says so rather than leaving an
+    | operator to discover that `search_documents` has been growing for a year.
+    | Set it and the reclaim is scheduled in the window named — which is what
+    | §10.9 means by work that "belongs in the maintenance window".
+    |
+    | Format: a three-letter day and a 24-hour UTC time, `sun 04:00`. Anything
+    | this cannot parse is treated as unset, because a window that silently
+    | started at midnight on a day nobody chose is worse than none.
+    */
+    'operations' => [
+        'maintenance_window' => env('DOCUP_MAINTENANCE_WINDOW'),
+        'maintenance_window_minutes' => env('DOCUP_MAINTENANCE_WINDOW_MINUTES', 120),
+    ],
+
+    /*
+    |---------------------------------------------------------------------------
     | Audit log (SPEC 8.22.1, SPEC 20.3)
     |---------------------------------------------------------------------------
     | 🛑 `k_audit` is held OUTSIDE `APP_KEY`, which §8.22.1 requires and which
