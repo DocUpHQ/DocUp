@@ -69,6 +69,8 @@ final class CommandInventory
         'docup:search-index' => 'Rebuilds the search index for a version. §8.16.9 makes the index generation the observable, and `docup:search-retention --json` is what reads it.',
         'docup:tls:account' => 'Registers or rotates the ACME account key. §8.10.14 keeps the key material out of every output, so there is nothing to serialise.',
         'docup:tls:certificate' => 'Requests or renews one certificate. `docup:tls:probe --json` is the read half, and it is the half §8.10.17 makes authoritative.',
+        'docup:backup' => 'Writes the §15.2 backup set to a directory. The manifest it writes IS the machine-readable record, and `--json` is offered on top of it so the restore drill can assert against one object rather than parse a table — being here is about the kind, not about withholding output.',
+        'docup:restore' => 'Drops and replaces every table named in a dump. In the same class of irreversibility as `docup:erase`, and it takes the same shape: pre-flight, print, then require `--confirm`. `--json` is offered anyway, because the CI restore drill is the thing §15.2 asks to exist and it reads the findings.',
         'docup:audit:export' => 'Writes the signed export to a path. The export file **is** the machine-readable output, and a second serialisation of it on stdout would be a second format to keep in step (§8.22.9).',
     ];
 
@@ -106,8 +108,8 @@ final class CommandInventory
         'doctor' => ['command' => 'docup:doctor', 'expect' => null, 'note' => ''],
         'audit:verify' => ['command' => 'docup:audit:verify', 'expect' => null, 'note' => ''],
         'audit:export' => ['command' => 'docup:audit:export', 'expect' => null, 'note' => ''],
-        'backup' => ['command' => null, 'expect' => 'docup:backup', 'note' => 'Phase 36. §15.3’s backup set has an **ordering** that matters, and a `docup:backup` that predated the restore drill would be a promise nothing verifies.'],
-        'restore' => ['command' => null, 'expect' => 'docup:restore', 'note' => 'Phase 36, with the CI restore drill that proves it serves byte-identical content.'],
+        'backup' => ['command' => 'docup:backup', 'expect' => null, 'note' => 'Phase 36 (§15.2). Writes the backup set in §15.2’s order — 🛑 artifacts BEFORE the database, because version rows reference build ids and the reverse order produces a restore that resolves, authorises and 404s. The destination is a directory rather than a tar: what this command owns is knowing what to copy and what is deliberately absent, which is the part no generic snapshot tool can know. 🛑 It does not contain `APP_KEY`, `APP_PREVIOUS_KEYS` or `DOCUP_AUDIT_KEY` — an archive holding both the sealed secrets and the key that unseals them is one object whose theft is total compromise — and records a key check value for each instead.'],
+        'restore' => ['command' => 'docup:restore', 'expect' => null, 'note' => 'Phase 36 (§15.2), with the CI restore drill that proves it on every push — §15.2: "a backup nobody has restored is not a backup". Pre-flight runs before anything is written and `--confirm` is required to write at all: 🛑 the failure that matters is a restore that appears to work, because a wrong `APP_KEY` restores every row perfectly and strands every provider secret (§9.1.7) until a build fails to clone weeks later. The key check value in the manifest is what turns that into a refusal at the start.'],
         'upgrade' => ['command' => null, 'expect' => 'docup:upgrade', 'note' => 'Phase 36, with §15.4’s expand/contract rule and its pre-flight checks.'],
         'migrate --pretend' => ['command' => 'migrate', 'expect' => null, 'note' => 'The framework’s own, deliberately not wrapped. §15.4 reads its SQL to apply the expand/contract rule, and a wrapper would be a second place for the rule to be wrong.'],
         'keys:rotate' => ['command' => null, 'expect' => 'docup:keys:rotate', 'note' => 'Phase 36. 🛑 Not `docup:readers:rotate`, which advances §8.12.11’s grant keypair: §15.2 asks for the `APP_KEY` escrow path and whether data keys are re-wrapped online, which is a different key and a different question.'],
@@ -132,8 +134,12 @@ final class CommandInventory
      * twenty-first requirement to the specification without building it would
      * have to amend §8.19.7 to do so, which is the conversation that should
      * happen rather than a number quietly going up.
+     *
+     * 4 to 2, Phase 36: `docup:backup` and `docup:restore` are built. The two
+     * that remain are `docup:upgrade` and `docup:keys:rotate`, both of which
+     * are this phase’s and neither of which is this round’s.
      */
-    public const int ABSENT_CEILING = 4;
+    public const int ABSENT_CEILING = 2;
 
     /**
      * Every first-party command, with what it offers.

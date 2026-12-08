@@ -23,4 +23,5 @@ nav:
   - Migrating in and leaving: migrating.html
   - Data protection and retention: data-protection.html
   - Command line: cli.html
+  - Backup and restore: backup.html
   - Running it: operations.html

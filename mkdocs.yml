@@ -47,6 +47,7 @@ nav:
       - Migrating in and leaving: operator/docs/migrating.md
       - Data protection and retention: operator/docs/data-protection.md
       - Command line: operator/docs/cli.md
+      - Backup and restore: operator/docs/backup.md
       - Running it: operator/docs/operations.md
   - Writing for DocUp:
       - Overview: author/docs/index.md

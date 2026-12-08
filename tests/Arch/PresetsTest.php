@@ -443,6 +443,18 @@ arch()->preset()->laravel()
          * scheduled task from reporting a privacy default as a failure.
          */
         'App\Telemetry',
+
+        /*
+         * `BackupItem` and `BackupKind` ARE §15.2's backup set: the clause
+         * calls the set non-obvious and interdependent, and the interdependence
+         * is what the two enums encode — which member is a file, which is
+         * ciphertext inside the dump, which the operator holds, and the order
+         * they are restored in. Filed in a shared App\Enums they would read as
+         * "enums about backups" rather than as the set a restore is checked
+         * against, and the ordering clause would be a number beside a case in a
+         * file nobody reads during a restore.
+         */
+        'App\Operations',
     ]);
 
 arch()->preset()->strict()

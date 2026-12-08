@@ -262,6 +262,15 @@ parameters:
         # loosely typed value reaching the encoder is how a domain gets into
         # one. Level 9 refuses the `mixed` that would carry it.
         - app/Telemetry
+        # Phase 36. A restore is irreversible with no recovery window and it
+        # reads EVERY value out of a manifest and a schema the running code did
+        # not produce: `mixed` from `json_decode`, `mixed` from
+        # `information_schema`, `mixed` from a row. Level 8 is content to let one
+        # of those reach a comparison, and the comparison that matters here is
+        # the key check value - 🛑 a loosely typed `$was === $is` that is
+        # accidentally true restores a database nothing holds the key to
+        # (§9.1.7), which is the exact failure the fingerprint exists to catch.
+        - app/Operations
 
     excludePaths:
         analyseAndScan:

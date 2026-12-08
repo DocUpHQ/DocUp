@@ -17,6 +17,7 @@ nav:
   - Migrating in and leaving: migrating.md
   - Data protection and retention: data-protection.md
   - Command line: cli.md
+  - Backup and restore: backup.md
   - Running it: operations.md
 
 # 🛑 Three pages are in `.docup.yaml`'s nav and missing from THIS one:
