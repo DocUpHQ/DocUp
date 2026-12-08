@@ -199,6 +199,64 @@ marked, swept to a quarantine prefix, and deleted 14 days later. A **failed**
 build skips both — it can never have been published, so the age floor and the
 quarantine buy nothing.
 
+## Maintenance mode
+
+Take the dashboard down and leave the documentation serving:
+
+```
+docup:maintenance on --reason="Upgrading to 1.4.0" --retry-after=900
+```
+
+The dashboard and the write API answer `503` with a `Retry-After`. Published
+documentation, the ACME challenge path and the theme stylesheet are **not
+affected** — they are served by route files outside the dashboard middleware
+group, which is what §8.1.4's origin separation buys you.
+
+```
+docup:maintenance          # status
+docup:maintenance --json   # the same, for a script
+docup:maintenance off      # back up
+```
+
+🛑 **Do not use `php artisan down`.** Laravel's own maintenance mode is global:
+it answers `503` for every route, documentation included. Reaching for the
+familiar command turns an upgrade into a documentation outage, and it looks like
+it worked, because the dashboard is indeed down.
+
+### What stays up
+
+| | During maintenance |
+|---|---|
+| Published documentation on every documentation host | serving |
+| `/.well-known/acme-challenge/*` | serving, so certificates still renew |
+| The theme stylesheet and asset host | serving |
+| `/_/health`, `/_/health/ready`, `/_/health/self-test` | answering |
+| The dashboard | `503` |
+| `api/v3` | `503`, as JSON |
+
+The health endpoints are exempt deliberately. A liveness probe that gets a `503`
+makes your orchestrator **restart the container** — in the middle of the
+migration you turned maintenance mode on to cover. And `/_/health/self-test` is
+how you decide whether the upgrade worked, so it has to answer while you are
+still in the window.
+
+### The flag
+
+Maintenance mode is a file: `storage/framework/docup-maintenance.json`. Not a
+database row and not a cache entry, because maintenance mode exists to cover a
+migration — so it must be readable while the schema is mid-change, and it must
+not need a working cache driver either. A flag that shares a failure mode with
+the event it signals is not a flag.
+
+🛑 If that file is present but unreadable or corrupt, the dashboard stays
+**down**. Existence is the signal and the contents are only the explanation; the
+alternative is a half-migrated schema serving a dashboard because a JSON file
+lost its closing brace. `docup:maintenance off` removes it.
+
+A `503` is sent with `Cache-Control: no-store`. A cached `503` would outlive the
+window and keep the dashboard "down" for whoever happened to ask during it,
+clearing by itself later — which is the hardest kind of fault to diagnose.
+
 ## When DocUp is down
 
 This manual builds with plain `mkdocs build` and no DocUp involved. That is

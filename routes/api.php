@@ -74,7 +74,15 @@ use Illuminate\Support\Facades\Route;
 */
 
 Route::prefix('api/v3')
-    ->middleware(['api.token', 'throttle:api'])
+    /*
+     * 🛑 `docup.maintenance` FIRST. §15.3 takes the API down with the dashboard
+     * because the API writes - it publishes versions and rolls back pointers -
+     * and running either against a schema mid-migration is the thing
+     * maintenance mode exists to prevent. Ahead of `api.token` so a refused
+     * request costs no token lookup, and so a 503 does not depend on a
+     * credential table that may itself be mid-migration.
+     */
+    ->middleware(['docup.maintenance', 'api.token', 'throttle:api'])
     ->group(function (): void {
         /*
          * §8.19.2's documented rate limits, and the credential's own

@@ -73,6 +73,7 @@ machine asking the question wants the status, not a document.
 | `docup:install` | Prepare this installation for first use (SPEC 8.1.8) | no — writes |
 | `docup:keys:export` | Export the operator-held keys for escrow (SPEC 15.2) | yes |
 | `docup:keys:rotate` | Re-wrap every sealed data key under the current APP_KEY (SPEC 15.2) | yes |
+| `docup:maintenance` | Take the dashboard down while documentation keeps serving (SPEC 15.3) | yes |
 | `docup:notifications:digest` | Send the SPEC 8.18.4 notification digests that are due | yes |
 | `docup:policy:lint` | Re-validate every reader access rule and alert on reachability changes (SPEC 8.12.22) | yes |
 | `docup:previews:purge` | Discard the artifacts of previews closed more than 7 days ago (§8.20.4) | yes |
