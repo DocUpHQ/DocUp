@@ -40,6 +40,7 @@ use App\Config\ShellSemantics;
 use App\Config\YamlGate;
 use App\Credentials\CredentialVault;
 use App\Credentials\SecretRedactor;
+use App\Metrics\BuildDurations;
 use App\Models\Build;
 use App\Models\BuildRequest;
 use App\Models\BuildSource;
@@ -94,6 +95,14 @@ final class BuildPipeline
          * `single_pass` project with no composition at all.
          */
         private readonly Composer $composer = new Composer,
+
+        /*
+         * §15.1's build-duration observation. Defaulted for the same reason as the
+         * collaborators above: the pipeline is constructed directly in several
+         * places, and a build that could not be constructed because monitoring
+         * was unavailable would be the instrument taking the product down.
+         */
+        private readonly BuildDurations $durations = new BuildDurations,
     ) {
         $this->policy = $policy ?? SandboxPolicy::fromConfig();
         $this->dispatcher = $dispatcher ?? Dispatcher::fromConfig();
@@ -653,6 +662,20 @@ final class BuildPipeline
              * blind to exactly the failures it exists to notice.
              */
             $this->governor->record($build->refresh());
+
+            /*
+             * 🛑 §15.1's "build duration by failure class", recorded in the
+             * SAME `finally` and for the same reason the governor is: this is
+             * the one place that sees every terminal build, the rethrown
+             * `BuildFailure` included. A histogram fed from the success path
+             * would be a histogram of the builds that worked, which is the half
+             * nobody investigates.
+             *
+             * {@see BuildDurations} holds the rule about which builds have a
+             * duration at all, and why this is recorded at event time rather
+             * than read from `builds` at scrape time.
+             */
+            $this->durations->record($build->refresh());
 
             $this->spool->discard($buildHex.'-fetch');
             $this->spool->discard($buildHex.'-build');

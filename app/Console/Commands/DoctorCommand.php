@@ -22,6 +22,7 @@ use App\Builds\Sandbox\SandboxPolicy;
 use App\Features\Exceptions\FeatureRegistryInvalid;
 use App\Features\Feature;
 use App\Features\Features;
+use App\Metrics\MetricsToken;
 use App\Models\RoleAssignment;
 use App\Operations\MaintenanceWindow;
 use App\Operations\PartitionedTable;
@@ -40,6 +41,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Redis;
 
 /**
  * `docup:doctor` - the pre-flight and misconfiguration check (SPEC 8.1.9).
@@ -78,6 +80,8 @@ final class DoctorCommand extends Command
         $this->checkAuditKey();
         $this->checkPartitions();
         $this->checkMaintenanceWindow();
+        $this->checkMetricsEndpoint();
+        $this->checkMetricsStore();
         $this->checkAuditAppendOnly();
         $this->checkAuditAnchorDigest();
         $this->checkBuildSandbox();
@@ -288,6 +292,122 @@ final class DoctorCommand extends Command
         }
 
         $this->recordPass('Maintenance window', $window->describe(), 'SPEC 10.9');
+    }
+
+    /**
+     * 🛑 §15.1's endpoint, and whether it answers at all.
+     *
+     * A WARNING rather than a failure. An installation with no monitoring is
+     * running, and §17's phases do not make Prometheus a precondition for
+     * serving documentation. But it is reported every time, because the failure
+     * mode is silent in the worst way: an unconfigured endpoint 404s, Prometheus
+     * shows the target as DOWN, and a target that is down looks exactly like an
+     * application that is down. An operator can spend a long time debugging the
+     * wrong thing, and nothing else in the product will tell them.
+     *
+     * 🛑 The token's VALUE is never printed, nor its length beyond the one
+     * boundary that matters. `doctor` output ends up in support channels and
+     * issue reports: §8.5.21's redactor exists because secrets travel in logs,
+     * and a diagnostic that helpfully echoes a bearer token would be the one
+     * place that rule was not applied.
+     */
+    private function checkMetricsEndpoint(): void
+    {
+        $token = $this->laravel->make(MetricsToken::class);
+
+        if (! $token->isSet()) {
+            $this->recordWarn(
+                'Metrics endpoint',
+                'DOCUP_METRICS_TOKEN is not set, so /metrics answers 404 and Prometheus '
+                .'reports this installation as down; generate one with `openssl rand -base64 32`',
+                'SPEC 15.1',
+            );
+
+            return;
+        }
+
+        if ($token->configured() === null) {
+            $this->recordFail(
+                'Metrics endpoint',
+                'DOCUP_METRICS_TOKEN is '.$token->length().' characters, short of the required '
+                .MetricsToken::MINIMUM_LENGTH
+                .', and is REFUSED rather than accepted weakly, so /metrics answers 404',
+                'SPEC 15.1',
+            );
+
+            return;
+        }
+
+        $this->recordPass('Metrics endpoint', 'token configured; /metrics requires a bearer token', 'SPEC 15.1');
+    }
+
+    /**
+     * 🛑 Whether the cache store will keep a Prometheus counter.
+     *
+     * §15.1's counters live in the cache store between scrapes, and they carry
+     * no TTL because a Prometheus counter must not fall. An eviction policy that
+     * discards keys under memory pressure therefore deletes metric history
+     * silently: `rate()` reads the drop as a counter reset, handles it without
+     * complaint, and reports a rate of zero for a busy minute. The graph has a
+     * hole and nothing anywhere has errored.
+     *
+     * `noeviction` refuses writes instead, which is loud. `volatile-*` only
+     * evicts keys that have a TTL, and these have none. `allkeys-*` is the one
+     * that bites, and it is a common choice for an installation that thinks of
+     * Valkey as a cache — which it also is, for everything else in the product.
+     *
+     * Reported as a warning rather than a failure: the metrics are degraded, the
+     * product is not. And skipped entirely when the cache is not Redis-shaped,
+     * because the database and file stores do not evict and the question does
+     * not arise.
+     */
+    private function checkMetricsStore(): void
+    {
+        if (! in_array(config('cache.default'), ['redis', 'failover'], true)) {
+            $this->recordPass(
+                'Metrics store',
+                'cache store `'.(string) config('cache.default').'` does not evict, so counters are safe',
+                'SPEC 15.1',
+            );
+
+            return;
+        }
+
+        try {
+            /** @var array<int|string, string> $policy */
+            $policy = (array) Redis::connection(
+                (string) config('cache.stores.redis.connection', 'cache'),
+            )->command('config', ['get', 'maxmemory-policy']);
+
+            $value = $policy['maxmemory-policy'] ?? ($policy[1] ?? null);
+        } catch (\Throwable $e) {
+            $this->recordWarn(
+                'Metrics store',
+                'could not read the cache eviction policy: '.$e->getMessage(),
+                'SPEC 15.1',
+            );
+
+            return;
+        }
+
+        if (! is_string($value)) {
+            $this->recordWarn('Metrics store', 'the cache server did not report an eviction policy', 'SPEC 15.1');
+
+            return;
+        }
+
+        if (str_starts_with($value, 'allkeys')) {
+            $this->recordWarn(
+                'Metrics store',
+                'cache eviction policy is `'.$value.'`, which can discard metric counters under memory '
+                .'pressure and leave holes in every graph; `noeviction` or a `volatile-*` policy keeps them',
+                'SPEC 15.1',
+            );
+
+            return;
+        }
+
+        $this->recordPass('Metrics store', 'eviction policy `'.$value.'` keeps untimed counters', 'SPEC 15.1');
     }
 
     /**

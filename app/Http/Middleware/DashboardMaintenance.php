@@ -33,8 +33,17 @@ final class DashboardMaintenance
 {
     public function __construct(private readonly MaintenanceMode $maintenance) {}
 
-    /** The one group that must answer during a maintenance window. */
-    private const string PROBES = 'health.';
+    /**
+     * The routes that must answer during a maintenance window.
+     *
+     * A prefix each, matched against the route NAME. `metrics` is exact today
+     * and is written as a prefix for the same reason the health group is: the
+     * list is about a purpose, not about a URL, and a later phase adding
+     * `metrics.openmetrics` beside it should not have to find this constant.
+     *
+     * @var list<string>
+     */
+    private const array ANSWERS_DURING_MAINTENANCE = ['health.', 'metrics'];
 
     public function handle(Request $request, \Closure $next): Response
     {
@@ -97,6 +106,14 @@ final class DashboardMaintenance
      * DURING the window to decide whether the upgrade worked. Refusing it would
      * take away the only thing that can answer that question.
      *
+     * 🛑 §15.1's `/metrics` is exempt for a third reason, and it is the one
+     * that is easiest to get wrong because nothing breaks visibly. A 503 there
+     * loses the graphs for exactly the period an operator will later want to
+     * inspect — "was the database slow before we started, or did we make it
+     * slow?" — and any alert written on the scrape target being up pages
+     * somebody about a planned event. Monitoring that goes down with the thing
+     * it monitors is not monitoring.
+     *
      * These routes live in `routes/web.php` and so are inside this group; the
      * exemption is by route NAME rather than by path, because a path prefix
      * compared by hand is the kind of check a later route rename slips past.
@@ -105,7 +122,17 @@ final class DashboardMaintenance
     {
         $name = $request->route() === null ? null : $request->route()->getName();
 
-        return is_string($name) && str_starts_with($name, self::PROBES);
+        if (! is_string($name)) {
+            return false;
+        }
+
+        foreach (self::ANSWERS_DURING_MAINTENANCE as $prefix) {
+            if (str_starts_with($name, $prefix)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** The 503 page, with no dependency on anything an upgrade can break. */

@@ -12,6 +12,7 @@ use App\Http\Controllers\BreakGlassController;
 use App\Http\Controllers\Health\LiveController;
 use App\Http\Controllers\Health\ReadyController;
 use App\Http\Controllers\Health\SelfTestController;
+use App\Http\Controllers\MetricsController;
 use App\Http\Controllers\MfaEnrolmentController;
 use App\Http\Controllers\PolicySimulatorController;
 use App\Http\Controllers\ProjectController;
@@ -26,6 +27,7 @@ use App\Http\Controllers\Readers\SamlAcsController;
 use App\Http\Controllers\Readers\SamlStartController;
 use App\Http\Controllers\SchemaController;
 use App\Http\Controllers\UnsubscribeController;
+use App\Http\Middleware\RequireMetricsToken;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
@@ -64,6 +66,29 @@ Route::prefix('_/health')->name('health.')->group(function (): void {
 | than a change to this one.
 */
 Route::get('_/schema/docup-yaml/v1.json', [SchemaController::class, 'show'])->name('schema.docup-yaml.v1');
+
+/*
+| 🛑 §15.1's Prometheus endpoint, at §20.2's path: "served at the application
+| root on the dashboard origin only, never on a documentation host".
+|
+| At the ROOT and deliberately not under `/_/`. §7.3 reserves that first segment
+| on documentation hosts for request-scoped reader surfaces, and the metrics of
+| an installation are not one — they are not scoped to a project at all, and
+| putting them there would suggest they could be.
+|
+| 🛑 It never appears on a documentation host, and that is structural rather
+| than checked: `routes/docs.php` declares domain-scoped groups and Laravel
+| matches a route carrying a domain ahead of every route that does not, so
+| `/metrics` on a documentation host is the documentation catch-all and resolves
+| through the §7.3 grammar like any other path. `MetricsEndpointTest` asserts it
+| by asking a documentation host for it.
+|
+| 🛑 Named `metrics`, which is load-bearing: `DashboardMaintenance` exempts
+| this route by NAME so monitoring survives the window it exists to observe.
+*/
+Route::get('metrics', MetricsController::class)
+    ->middleware(RequireMetricsToken::class)
+    ->name('metrics');
 
 /*
 | §8.19.3's incoming provider webhooks are NOT here. This file is wrapped in

@@ -306,6 +306,133 @@ docup:search-retention --optimize    # reclaim it now; this LOCKS
 down, writes are not being served anyway, and these jobs will use the
 opportunity rather than waiting for Sunday.
 
+## Metrics, and what to alert on
+
+DocUp publishes a Prometheus exposition at `/metrics`, on the dashboard origin
+and at the root — not under `/_/`, and never on a documentation host.
+
+### Turning it on
+
+🛑 It is off until you set a token, and an unconfigured endpoint answers **404**.
+That matters because Prometheus then reports the target as *down*, which looks
+exactly like the application being down. `docup:doctor` says so every time until
+you set one.
+
+```
+openssl rand -base64 32
+```
+
+```
+DOCUP_METRICS_TOKEN=<that value>
+```
+
+The token is an operator secret in the same class as `APP_KEY` and
+`DOCUP_AUDIT_KEY`, and `docup:backup` accounts for it. It is **not** a per-tenant
+credential: there is one, it is yours, and anyone holding it can read which of
+your organisations have builds queued.
+
+A scrape config:
+
+```yaml
+scrape_configs:
+  - job_name: docup
+    scheme: https
+    authorization:
+      type: Bearer
+      credentials: <DOCUP_METRICS_TOKEN>
+    static_configs:
+      - targets: ['docs.example.com']
+```
+
+🛑 `/metrics` keeps answering while maintenance mode has the dashboard down. That
+is deliberate: losing the graphs for the duration of a window loses them for
+exactly the period you will later want to inspect.
+
+### The nine SLIs
+
+| Metric | Type | What it answers |
+|---|---|---|
+| `docup_resolution_duration_seconds` | histogram | How long the URL grammar takes. Budget: p95 under 15 ms |
+| `docup_authorisation_duration_seconds` | histogram | How long one access decision takes. Budget: p95 under 10 ms |
+| `docup_publish_lag_seconds` | gauge | Age of the oldest build that succeeded without becoming what readers get |
+| `docup_queue_wait_seconds` | gauge | Age of the oldest queued build, by organisation |
+| `docup_build_duration_seconds` | histogram | Build duration, by failure class (`none` when it succeeded) |
+| `docup_certificate_issuance_attempts_total` | counter | Issuance attempts, by source and outcome |
+| `docup_search_index_lagging_projects` | gauge | Projects whose search is *disabled* because the index predates the policy |
+| `docup_not_found_total` | counter | 404s served from a documentation host |
+| `docup_penalty_box_trips_total` | counter | Sources crossing into a penalty |
+
+Two more describe the endpoint itself rather than the installation:
+`docup_metrics_collection_errors` and `docup_metrics_collection_duration_seconds`.
+A non-zero error count is why a gauge is missing from a scrape; a collection
+duration that is climbing means a query behind one has stopped being cheap.
+
+### Percentiles are yours to compute
+
+There is no metric called `p95`. The histograms expose buckets and you ask for
+whatever window you want:
+
+```promql
+histogram_quantile(0.95, sum(rate(docup_resolution_duration_seconds_bucket[5m])) by (le))
+```
+
+The budget figures are bucket boundaries exactly, so "what fraction is inside
+budget" needs no interpolation:
+
+```promql
+sum(rate(docup_resolution_duration_seconds_bucket{le="0.015"}[5m]))
+  / sum(rate(docup_resolution_duration_seconds_count[5m]))
+```
+
+The same shape gives the certificate issuance success rate, over any period:
+
+```promql
+sum(rate(docup_certificate_issuance_attempts_total{outcome="issued"}[1h]))
+  / sum(rate(docup_certificate_issuance_attempts_total[1h]))
+```
+
+### Writing alerts that work
+
+🛑 **`docup_queue_wait_seconds` has no series for an idle organisation.** That is
+deliberate — a series per organisation whether or not it has work would cost you
+cardinality for nothing. So write the alert as a comparison and not as an
+expectation that the series exists:
+
+```promql
+docup_queue_wait_seconds > 600
+```
+
+🛑 **A counter that has never moved publishes no sample.** `rate()` handles a
+series appearing for the first time, so this is only a trap if you alert on
+`absent()`.
+
+Worth alerting on, in rough order of how likely it is to matter:
+
+- `docup_search_index_lagging_projects > 0` for more than an hour. Search is
+  **off** for those projects, not stale, and it stays off until a reindex runs.
+- `docup_publish_lag_seconds > 1800`. Something was built and readers are not
+  getting it.
+- `docup_queue_wait_seconds > 600`. Builds are queued and not starting.
+- `rate(docup_penalty_box_trips_total[5m])` rising. New sources are being held
+  off; read it beside `docup_not_found_total` and the DDoS runbook.
+- `rate(docup_certificate_issuance_attempts_total{outcome="failed"}[1h]) > 0`.
+  See the certificate runbook before the budget is spent.
+
+### What it costs
+
+The two latency histograms are accumulated in memory during a request and
+written **after** the response has been sent, so they are not charged to the
+budget they measure. The gauges are read from MySQL when you scrape — four small
+queries, about a millisecond together — which is why they cannot drift and why
+they survive a Valkey flush.
+
+🛑 Counters live in the cache store with no expiry, because a Prometheus counter
+must not fall. If Valkey is configured with an `allkeys-*` eviction policy it can
+discard them under memory pressure: `rate()` reads the drop as a restart, handles
+it without complaint, and reports zero for a busy minute. Your graph has a hole
+and nothing has errored. Use `noeviction` or a `volatile-*` policy; `doctor`
+checks it.
+
 ## Maintenance mode
 
 Take the dashboard down and leave the documentation serving:

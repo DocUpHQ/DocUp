@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Serving;
 
+use App\Http\Middleware\PenaltyBoxLimiter;
 use Illuminate\Support\Facades\Cache;
 
 /**
@@ -71,8 +72,23 @@ final readonly class PenaltyBox
     }
 
     /**
-     * Record a 404 or a search from this source, and return whether the
-     * source has just crossed into a penalty.
+     * Record a 404 or a search from this source, and return whether this
+     * request EARNED a penalty.
+     *
+     * 🛑 Not "has just crossed into one", which this said until Phase 36 and
+     * which is what the method looks like it does. Past the free allowance it
+     * returns true on EVERY call and penalises again each time, because that is
+     * what makes the progression double on a sustained flood rather than once
+     * per window. The comment below the increment has always said so; the
+     * summary above it did not, and §15.1's trip metric was written against the
+     * summary before `ServingMetricsTest` caught it counting twenty-one trips
+     * for one source.
+     *
+     * A caller that needs the crossing has to ask {@see self::isPenalised()}
+     * first; {@see PenaltyBoxLimiter} does, and says why
+     * it costs nothing extra.
+     *
+     * @return bool whether a penalty was applied by this call
      */
     public function record(string $source): bool
     {

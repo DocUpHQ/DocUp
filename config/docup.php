@@ -453,6 +453,32 @@ return [
 
     /*
     |---------------------------------------------------------------------------
+    | Observability (SPEC 15.1, SPEC 20.2)
+    |---------------------------------------------------------------------------
+    | 🛑 The Prometheus endpoint is token-gated, and unconfigured it 404s.
+    |
+    | The exposition names every organisation with work queued and publishes the
+    | installation's 404 rate, build failure classes and certificate issuance
+    | record. Most exporters serve that unauthenticated because most exporters
+    | sit on a private network; §11.2's profile is one node and one proxy, and
+    | "it is on a private network" is an assumption about somebody else's
+    | infrastructure rather than something this software can check.
+    |
+    | 🛑 There is deliberately no default and no generated value. A shipped
+    | default would be in every installation and therefore in none of them
+    | securely, and a value generated at boot would differ between replicas
+    | (§15.5) and change on every container restart, which is a scrape
+    | configuration that breaks itself. `docup:doctor` reports the endpoint as
+    | unexposed until an operator sets one, and says how.
+    |
+    | Generate: `openssl rand -base64 32`
+    */
+    'metrics' => [
+        'token' => env('DOCUP_METRICS_TOKEN'),
+    ],
+
+    /*
+    |---------------------------------------------------------------------------
     | Audit log (SPEC 8.22.1, SPEC 20.3)
     |---------------------------------------------------------------------------
     | 🛑 `k_audit` is held OUTSIDE `APP_KEY`, which §8.22.1 requires and which

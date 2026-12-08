@@ -17,6 +17,8 @@ use App\Auth\Providers\Oidc\IdTokenVerifier;
 use App\Builds\BuildEnvironment;
 use App\Builds\Toolchain\ToolchainPresets;
 use App\Logging\RedactSecrets;
+use App\Metrics\MetricStore;
+use App\Metrics\Sli;
 use App\Models\ReaderIdentity;
 use App\Notifications\NotificationEvent;
 use App\Notifications\Notifications;
@@ -4004,5 +4006,122 @@ final class ArchitectureTest extends TestCase
                 .'and the routing-epoch bump cannot be forgotten at a second call site: '
                 .implode('; ', $offenders),
         );
+    }
+
+    /**
+     * 🛑 §15.1: every SLI has a producer, and the test exists because the
+     * failure mode is silence.
+     *
+     * An SLI declared in {@see Sli} and written by nothing emits its `# HELP`
+     * and `# TYPE` on every scrape and never a sample. From outside, that is
+     * indistinguishable from an installation with nothing to report — so a
+     * dashboard panel reads zero, an alert never fires, and the metric is
+     * configured, reviewed and absent. §15.1's list exists to be complete, and
+     * completeness that nothing checks lasts until the next phase.
+     *
+     * Two halves, because {@see Sli::recordedAtEventTime()} splits the list.
+     * An event-time SLI needs a writer somewhere outside `app/Metrics` — the
+     * namespace that holds the store cannot also be its own producer. A pulled
+     * one must be named by `PulledGauges`, which is the only thing that reads
+     * MySQL at scrape time.
+     */
+    public function test_every_sli_has_something_that_records_it(): void
+    {
+        /*
+         * The endpoint's own machinery, which cannot count as a producer: the
+         * enum that declares the list, the store that holds it, the renderer
+         * that reads it and the accumulator the serving path writes into. Named
+         * explicitly rather than excluded by namespace, because two genuine
+         * producers live in `app/Metrics` beside them — `BuildDurations`
+         * records one SLI and `PulledGauges` collects four — and a namespace
+         * rule would silently stop checking those.
+         */
+        $machinery = [
+            'app/Metrics/Sli.php',
+            'app/Metrics/MetricType.php',
+            'app/Metrics/MetricStore.php',
+            'app/Metrics/Exposition.php',
+            'app/Metrics/Stopwatch.php',
+        ];
+
+        $producers = [];
+
+        foreach ($this->sourceFiles() as $file) {
+            $relative = str_replace(base_path().DIRECTORY_SEPARATOR, '', $file);
+            $relative = str_replace(DIRECTORY_SEPARATOR, '/', $relative);
+
+            if (in_array($relative, $machinery, true)) {
+                continue;
+            }
+
+            $code = $this->code($file);
+
+            foreach (Sli::all() as $sli) {
+                if (str_contains($code, 'Sli::'.self::camel($sli->value))) {
+                    $producers[$sli->value][] = $relative;
+                }
+            }
+        }
+
+        $offenders = [];
+
+        foreach (Sli::all() as $sli) {
+            $named = $producers[$sli->value] ?? [];
+
+            if ($named === []) {
+                $offenders[] = $sli->value.' is declared and nothing records it';
+
+                continue;
+            }
+
+            if (! $sli->recordedAtEventTime() && ! in_array('app/Metrics/PulledGauges.php', $named, true)) {
+                $offenders[] = $sli->value.' is read at scrape time but PulledGauges does not collect it';
+            }
+        }
+
+        $this->assertSame(
+            [],
+            $offenders,
+            '🛑 SPEC 15.1: an SLI with no producer publishes a type and never a sample, which looks '
+            .'exactly like an installation with nothing to report: '.implode('; ', $offenders),
+        );
+    }
+
+    /**
+     * 🛑 §15.1: one writer of metric keys.
+     *
+     * The same argument as every other sole-call-site rule in this file, with
+     * one addition specific to Prometheus. A counter must not fall: `rate()`
+     * reads a decrease as a process restart and silently reports zero across
+     * it. {@see MetricStore} is what guarantees the keys carry no TTL, that
+     * the sum is scaled to an integer so a cache driver can increment it, and
+     * that a label value cannot collide two series. A second writer would get
+     * one of those wrong and the symptom would be a graph with a hole rather
+     * than an error.
+     */
+    public function test_only_the_metric_store_writes_metric_keys(): void
+    {
+        $writers = [];
+
+        foreach ($this->sourceFiles() as $file) {
+            if (! str_contains($this->code($file), "'metrics:")) {
+                continue;
+            }
+
+            $relative = str_replace(base_path().DIRECTORY_SEPARATOR, '', $file);
+            $writers[] = str_replace(DIRECTORY_SEPARATOR, '/', $relative);
+        }
+
+        $this->assertSame(
+            ['app/Metrics/MetricStore.php'],
+            $writers,
+            '🛑 SPEC 15.1: MetricStore is the sole owner of the metrics key space',
+        );
+    }
+
+    /** `publish_lag` to `PublishLag`, for the enum-case needle above. */
+    private static function camel(string $value): string
+    {
+        return str_replace(' ', '', ucwords(str_replace('_', ' ', $value)));
     }
 }

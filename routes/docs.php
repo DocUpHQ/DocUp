@@ -24,6 +24,7 @@ use App\Http\Controllers\Serving\ProvenanceController;
 use App\Http\Controllers\Serving\SearchController;
 use App\Http\Middleware\ConvertShareLink;
 use App\Http\Middleware\PenaltyBoxLimiter;
+use App\Http\Middleware\RecordServingMetrics;
 use App\Http\Middleware\RejectNonCanonicalPath;
 use App\Http\Middleware\TrustEdgeProxies;
 use App\Search\SearchContract;
@@ -217,7 +218,7 @@ foreach ($apexes as $index => $apex) {
      * reading a route parameter here would be a second source of truth.
      */
     Route::domain('{docupHostLabel}.'.$apex)
-        ->middleware([TrustEdgeProxies::class, PenaltyBoxLimiter::class, RejectNonCanonicalPath::class, ConvertShareLink::class])
+        ->middleware([TrustEdgeProxies::class, RecordServingMetrics::class, PenaltyBoxLimiter::class, RejectNonCanonicalPath::class, ConvertShareLink::class])
         ->group(function () use ($index, $readerRoutes): void {
             /*
              * §8.12.10's handoff, §8.12.13's Tier B endpoint and the logout.
@@ -439,7 +440,7 @@ $multiLabel = $label.'(?:\.'.$label.')+';
  */
 Route::domain('{docupCustomHost}')
     ->where(['docupCustomHost' => $exclusions.$multiLabel])
-    ->middleware([TrustEdgeProxies::class, PenaltyBoxLimiter::class, RejectNonCanonicalPath::class, ConvertShareLink::class])
+    ->middleware([TrustEdgeProxies::class, RecordServingMetrics::class, PenaltyBoxLimiter::class, RejectNonCanonicalPath::class, ConvertShareLink::class])
     ->group(function () use ($readerRoutes): void {
         /* §8.12.10's handoff on a custom domain — the case it exists for. */
         $readerRoutes('.custom', labelled: false);
