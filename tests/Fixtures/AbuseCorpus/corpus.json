@@ -3369,6 +3369,46 @@
       "input": "a crawler fetching `/robots.txt` from the dashboard origin during a maintenance window",
       "expect": "200 and `Disallow: /`, not 503",
       "note": "🛑 A 503 in place of `robots.txt` does not say 'Disallow: /' more weakly — a crawler that cannot read the file is permitted to assume nothing is disallowed. So answering 503 would, for the length of every maintenance window, invite a crawl of the one surface that is entirely credential pages and things behind them. `DashboardMaintenance` exempts the route by NAME alongside the health endpoints and §15.1's metrics, and the reason is different from theirs: the other three are exempt so an operator and an orchestrator can see in, this one is exempt because the permissive failure is a disclosure."
+    },
+    {
+      "id": "firstrun-001",
+      "category": "firstrun",
+      "defends": "8.1.9",
+      "input": "a fresh `git clone` followed verbatim by the README's steps, on a host with nothing but Docker installed",
+      "expect": "every command in the README runs; `php artisan` is never invoked before `composer install`; `docup:doctor` reports on the compiled dashboard assets rather than leaving a blank page undiagnosed",
+      "note": "🛑 The one in this set that was LIVE. `vendor/` and `public/build/` are both gitignored, `deploy/Dockerfile` runs no `composer install`, and `compose.yaml` bind-mounts the source tree over the image's `/app` — so a clone had neither, and nothing in any document said to build them. `php artisan` died on line 10 of `artisan`. Invisible from a working tree: the same shape as §8.12.22's containment self-test, and the reason the exit criterion says VERBATIM."
+    },
+    {
+      "id": "firstrun-002",
+      "category": "firstrun",
+      "defends": "8.1.9",
+      "input": "an operator who completes every documented step except the asset build",
+      "expect": "documentation serves correctly and `docup:doctor` FAILS on `Compiled dashboard assets`, naming the command to run",
+      "note": "🛑 The serving path does not touch Vite, so this installation passes every other check, serves documentation perfectly, and leaves its operator unable to sign in and administer any of it. A blank body is the worst first-run failure mode because it reads as a broken product rather than an unbuilt one. A check that only said 'manifest missing' would still be a symptom; the detail names the remedy."
+    },
+    {
+      "id": "firstrun-003",
+      "category": "firstrun",
+      "defends": "8.22.1",
+      "input": "the documented append-only audit command, run on a clean host whose shell has never defined `DB_ROOT_PASSWORD`",
+      "expect": "the command authenticates using the database container's own environment and succeeds; no documented command expands a host variable that `.env.example` does not define",
+      "note": "🛑 The earlier form read `-p\"$DB_ROOT_PASSWORD\"` from the operator's shell, and `DB_ROOT_PASSWORD` was not in `.env.example` at all — only a default inside `compose.yaml`. It expanded to the empty string and MySQL rejected the connection with an authentication error that looks exactly like a broken database, at the one step the operator cannot skip. A documented command that works only on the author's machine is worse than an undocumented one."
+    },
+    {
+      "id": "provenance-001",
+      "category": "provenance",
+      "defends": "15.6",
+      "input": "a policy engine asking 'does this release carry a CycloneDX attestation from this repository?' against a release whose CycloneDX SBOM was attested with `--type spdx`",
+      "expect": "the release gate fails before publication, because `verify-blob-attestation` is also passed `--type` and checks what the envelope claims",
+      "note": "🛑 Without `--type` on the VERIFY side the command checks the envelope's signature and ignores its predicate type, so a wrong-type attestation passes the gate and surfaces months later as a policy rule that silently matches nothing — a rule that matches nothing looks identical to a rule that is satisfied. One `--type` for two documents is the mistake that reads as working, which is why the type is derived from the filename."
+    },
+    {
+      "id": "firstrun-004",
+      "category": "firstrun",
+      "defends": "15.2",
+      "input": "an installation whose `.env` holds an APP_KEY written by `docup:install` into containers that were created before it",
+      "expect": "`docup:doctor` FAILS on `Application key`, says the containers predate the key, and names `docker compose up -d` while explicitly ruling out `docker compose restart`",
+      "note": "🛑 The nastiest of the first-run failures, because every artefact looks right: the installer reports success, `.env` holds the key, documentation serves perfectly, and the dashboard answers 500 with 'No application encryption key has been specified'. Compose interpolates `APP_KEY: ${APP_KEY}` when a container is CREATED, and an empty environment variable wins because Laravel's dotenv loader does not override one the environment already defines. `restart` reuses the existing environment and does not fix it — a remedy that looks like one and leaves the fault in place is worse than no remedy."
     }
   ]
 }

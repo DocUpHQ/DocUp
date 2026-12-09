@@ -86,6 +86,7 @@ final class DoctorCommand extends Command
 
     public function handle(): int
     {
+        $this->checkApplicationKey();
         $this->checkOrigins();
         $this->checkDnsWildcard();
         $this->checkClockSkew();
@@ -111,6 +112,7 @@ final class DoctorCommand extends Command
         $this->checkAssetHost();
         $this->checkSearch();
         $this->checkAnalytics();
+        $this->checkCompiledAssets();
         $this->notePending();
 
         if ($this->option('json')) {
@@ -2015,6 +2017,154 @@ final class DoctorCommand extends Command
                 'SPEC 8.16.11',
             );
         }
+    }
+
+    /**
+     * 🛑 The dashboard's compiled front-end assets exist (SPEC 8.1.9).
+     *
+     * Found in Phase 36 by following the README verbatim on a clean clone,
+     * which is what the fifteen-minute exit criterion is for: `public/build`
+     * is gitignored, so a fresh `git clone` has no Vite manifest and every
+     * dashboard page renders a blank body with one console error. Nothing
+     * else in the installation notices — the documentation serving path does
+     * not touch Vite, so an operator can pass every other check, serve
+     * documentation correctly, and still be unable to sign in and administer
+     * any of it.
+     *
+     * A blank page is the worst possible failure mode for a first-run
+     * experience, because it looks like the application is broken rather than
+     * unbuilt. SPEC 4.3/8 is explicit that a self-hoster's first ten minutes
+     * decide everything, so this says what to run.
+     *
+     * 🛑 There is deliberately no equivalent check for `vendor/`: without the
+     * autoloader this command cannot run at all, so a check for it could
+     * never report. The README's ordering is the only thing that can prevent
+     * that one, which is why the dependency step comes first there.
+     */
+    /**
+     * 🛑 The application key is EFFECTIVE, not merely written down (SPEC 8.1.9).
+     *
+     * Found in Phase 36 by following the README verbatim, and it is the
+     * nastiest of the first-run failures because every artefact looks right:
+     * `docup:install` reports "APP_KEY generated", `.env` holds the key, and
+     * the dashboard answers 500 with "No application encryption key has been
+     * specified."
+     *
+     * The cause is a compose ordering nobody can see from inside the
+     * container. `compose.yaml` passes `APP_KEY: ${APP_KEY}` into the app,
+     * worker and scheduler, and Compose interpolates that from the host `.env`
+     * **when the container is created**. `docup:install` writes the key after
+     * the containers already exist, so they hold `APP_KEY=""` — and an empty
+     * environment variable wins, because Laravel's dotenv loader does not
+     * override variables the environment already defines.
+     *
+     * 🛑 `docker compose restart` does NOT fix it. Restart reuses the existing
+     * container with its existing environment; only `up` re-reads `.env` and
+     * recreates. Telling an operator to restart is worse than telling them
+     * nothing, because it looks like a remedy and leaves the fault in place.
+     *
+     * Documentation serving never encrypts anything, so it keeps working
+     * perfectly throughout — the same asymmetry as the compiled assets below,
+     * and the reason both of these are checks rather than README prose alone.
+     */
+    private function checkApplicationKey(): void
+    {
+        $effective = config('app.key');
+        $effective = is_string($effective) ? trim($effective) : '';
+
+        $written = '';
+        $envFile = base_path('.env');
+
+        if (is_file($envFile) && preg_match('/^APP_KEY=(.*)$/m', (string) file_get_contents($envFile), $matches) === 1) {
+            $written = trim($matches[1], " \t\"'");
+        }
+
+        if ($effective !== '') {
+            $this->recordPass(
+                'Application key',
+                'APP_KEY is set in this process, so encryption, sessions and stored provider secrets work',
+                'SPEC 15.2',
+            );
+
+            return;
+        }
+
+        if ($written !== '') {
+            $this->recordFail(
+                'Application key',
+                '.env holds an APP_KEY but this process does not: these containers were created before '
+                .'the key was written, and Compose interpolates APP_KEY when a container is created. '
+                .'Run `docker compose up -d` — NOT `docker compose restart`, which reuses the existing '
+                .'environment. Until then the dashboard answers 500 while documentation serves normally.',
+                'SPEC 15.2',
+            );
+
+            return;
+        }
+
+        $this->recordFail(
+            'Application key',
+            'no APP_KEY anywhere: run `php artisan docup:install`, then `docker compose up -d` so the '
+            .'containers pick it up. 🛑 Back it up before you serve anything — SPEC 15.2: losing it makes '
+            .'every stored provider secret unrecoverable.',
+            'SPEC 15.2',
+        );
+    }
+
+    private function checkCompiledAssets(): void
+    {
+        $manifest = public_path('build/manifest.json');
+
+        if (! is_file($manifest)) {
+            $this->recordFail(
+                'Compiled dashboard assets',
+                'no Vite manifest at public/build/manifest.json: the dashboard will render blank. '
+                .'Run `npm ci && npm run build` (or the containerised form in the README), '
+                .'then reload. Documentation serving is unaffected, which is why nothing else fails.',
+                'SPEC 8.1.9',
+            );
+
+            return;
+        }
+
+        $decoded = json_decode((string) file_get_contents($manifest), true);
+
+        if (! is_array($decoded) || $decoded === []) {
+            $this->recordFail(
+                'Compiled dashboard assets',
+                'public/build/manifest.json is present but not a usable manifest, which is what a '
+                .'half-finished or interrupted asset build leaves behind. Rebuild it.',
+                'SPEC 8.1.9',
+            );
+
+            return;
+        }
+
+        /*
+         * 🛑 Assert the entry points the layout actually asks for, not merely
+         * that a manifest exists. A manifest from an older build with
+         * different entry names satisfies file_exists() and still renders a
+         * blank page, and that failure is far harder to diagnose than a
+         * missing file because everything looks built.
+         */
+        foreach (['resources/css/app.css', 'resources/js/app.js'] as $entry) {
+            if (! isset($decoded[$entry])) {
+                $this->recordFail(
+                    'Compiled dashboard assets',
+                    "the Vite manifest has no entry for `{$entry}`, which the dashboard layout "
+                    .'requests: this manifest was built from different sources. Rebuild it.',
+                    'SPEC 8.1.9',
+                );
+
+                return;
+            }
+        }
+
+        $this->recordPass(
+            'Compiled dashboard assets',
+            'the Vite manifest has both entry points the dashboard layout requests',
+            'SPEC 8.1.9',
+        );
     }
 
     private function notePending(): void

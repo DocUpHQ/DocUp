@@ -18,9 +18,19 @@ docker compose exec app php artisan migrate --force
     migration:
 
     ```
-    docker compose exec -T -e MYSQL_PWD="$DB_ROOT_PASSWORD" db \
-        mysql -u root docup < deploy/mysql/init/10-audit-append-only.sql
+    docker compose exec -T db sh -c 'mysql -u root -p"$MYSQL_ROOT_PASSWORD" docup' \
+        < deploy/mysql/init/10-audit-append-only.sql
     ```
+
+    🛑 The password is read from the **database container's own environment**,
+    not from yours. The earlier form of this command took
+    `$DB_ROOT_PASSWORD` from the host shell — and `DB_ROOT_PASSWORD` was not
+    in `.env.example`, only a default inside `compose.yaml` — so on a clean
+    host it expanded to nothing and the command failed with an authentication
+    error that looked like a broken database. Found in Phase 36 by following
+    the README verbatim, which is what "verbatim" is for.
+
+    Safe to run twice: the script is idempotent.
 
 It cannot be done for you, and it cannot be done by the application. Both
 available mechanisms need privileges the application must never hold:

@@ -694,3 +694,64 @@ and §15.1's metrics, for a different reason than theirs: those three are exempt
 so an operator and an orchestrator can see in, this one because the permissive
 failure is a disclosure.
 
+
+### `firstrun` — three cases, and the shipped stack could not be installed
+
+Phase 36's first exit criterion is "a clean host goes from `git clone` to a
+served project in under 15 minutes following the README **verbatim**". The word
+verbatim earned its place: walking it found that the shipped stack could not be
+installed at all.
+
+`vendor/` and `public/build/` are both gitignored, `deploy/Dockerfile` runs no
+`composer install`, and `compose.yaml` bind-mounts the source tree over the
+image's `/app` — so a fresh clone has neither, and nothing in any document said
+to build them. `php artisan` died on line 10 of `artisan`, before Laravel
+existed, at the third documented step. Every maintainer's machine has both
+directories from the day they first ran the gates, which is exactly why nobody
+had met it.
+
+`firstrun-002` is the half that would have survived a careless fix. The
+documentation serving path does not touch Vite, so an installation with no
+compiled assets passes every other check, serves documentation perfectly, and
+leaves its operator unable to sign in and administer any of it. A blank body is
+the worst possible first-run failure because it reads as a broken product
+rather than an unbuilt one — so `docup:doctor` now fails on it by name and the
+detail carries the command, not the symptom. There is deliberately no
+equivalent check for `vendor/`: without the autoloader the command cannot run,
+so a check for it could never report, and the README's ordering is the only
+thing that can prevent that one.
+
+`firstrun-003` is smaller and the same species. The documented append-only
+audit command read the root password from `$DB_ROOT_PASSWORD` in the operator's
+own shell, and that variable was not in `.env.example` at all — only a default
+inside `compose.yaml`. On a clean host it expanded to the empty string, and
+MySQL rejected the connection with an authentication error indistinguishable
+from a broken database, at the one step §8.22.1 says cannot be skipped. It now
+reads the password from inside the container's own environment, so the operator
+never needs to know it and nothing of theirs has to hold it.
+
+None of the three was visible from a working tree. That is the same shape as
+§8.12.22's containment self-test and as `index-003` above: some properties are
+only true of a **deployed** stack, and a suite that runs inside a built
+checkout cannot see any of them. The guards that exist now assert that the
+README still *tells you* to do the things that make a clone work — they cannot
+prove the install succeeds, which only a clean host can do, and that walk is
+recorded in the build log.
+
+### `provenance` — one case about a rule that matches nothing
+
+A signature over an SBOM proves origin and integrity and says nothing about
+what the file is for. §15.6 asks for provenance, and provenance is an
+attestation: an in-toto envelope with a predicate type that a policy engine can
+match on.
+
+`provenance-001` is about the way that goes wrong quietly. `cosign
+verify-blob-attestation` without `--type` verifies the envelope's signature and
+ignores what the envelope *claims*, so a CycloneDX SBOM attested as SPDX passes
+the release gate. The consequence arrives months later, somewhere else: a
+policy rule asking "does this release carry a CycloneDX attestation?" matches
+nothing — and a rule that matches nothing looks identical, on a dashboard, to a
+rule that is satisfied. The release workflow therefore derives the type from
+the filename rather than attesting both documents under one type, and passes
+`--type` on the verify side as well. One type for two documents is the mistake
+that reads as working.
