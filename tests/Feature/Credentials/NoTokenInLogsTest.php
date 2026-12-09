@@ -171,14 +171,50 @@ final class NoTokenInLogsTest extends TestCase
      *
      * 🛑 The argument half is why the trace is rebuilt frame by frame rather
      * than taken from `getTraceAsString()`. With `zend.exception_ignore_args`
-     * off — which it is on this image — PHP records every frame's ARGUMENT
-     * VALUES, so a failure one frame away from the vault would print the
-     * provider token into the log as part of the trace. Pattern matching would
-     * catch some of those and that is not good enough.
+     * off, PHP records every frame's ARGUMENT VALUES, so a failure one frame
+     * away from the vault would print the provider token into the log as part
+     * of the trace. Pattern matching would catch some of those and that is not
+     * good enough.
+     *
+     * 🛑 So this test FORCES the ini off rather than reading it, and the
+     * difference matters more than it looks. PHP's development ini ships it off
+     * and the production ini ships it on, so which one an installation runs
+     * under is not something DocUp chooses — and the one that leaks is the
+     * one a developer runs locally, where a stack trace is most likely to be
+     * pasted into a bug report. A test that merely observed the image would
+     * have silently stopped proving anything the moment CI moved to a
+     * production ini, which is exactly what happened before this line existed.
      */
     public function test_a_logged_exception_keeps_its_trace_and_leaks_no_arguments(): void
     {
         SecretRegistry::remember(self::TOKEN);
+
+        $restore = ini_get('zend.exception_ignore_args');
+
+        if (ini_set('zend.exception_ignore_args', '0') === false) {
+            $this->markTestSkipped(
+                'zend.exception_ignore_args could not be set, so the configuration '
+                .'this test defends cannot be reproduced here',
+            );
+        }
+
+        try {
+            $this->assertRedactorRefusesFrameArguments();
+        } finally {
+            // Restored, because leaving it off would hand every later test in
+            // this process a different exception shape than it was written for.
+            ini_set('zend.exception_ignore_args', $restore === false ? '1' : $restore);
+        }
+    }
+
+    /**
+     * The body of the test above, with `zend.exception_ignore_args` off.
+     *
+     * Separate so the `finally` that restores the ini cannot be skipped by an
+     * early `markTestSkipped` or a failed assertion.
+     */
+    private function assertRedactorRefusesFrameArguments(): void
+    {
 
         /*
          * A control FIRST: PHP must really be capturing frame arguments, or the
@@ -195,8 +231,8 @@ final class NoTokenInLogsTest extends TestCase
         $this->assertStringContainsString(
             self::TOKEN,
             self::capturedArgumentsOf(self::TOKEN),
-            'zend.exception_ignore_args is on, so this test cannot prove anything '
-            .'— fix the image, do not delete the test',
+            'PHP captured no frame arguments even with zend.exception_ignore_args '
+            .'off, so this test cannot prove anything — find out why, do not delete it',
         );
 
         try {
