@@ -17,6 +17,9 @@ use App\Auth\Providers\Oidc\IdTokenVerifier;
 use App\Builds\BuildEnvironment;
 use App\Builds\Toolchain\ToolchainPresets;
 use App\Logging\RedactSecrets;
+use App\Logging\StructuredLogs;
+use App\Metrics\MetricStore;
+use App\Metrics\Sli;
 use App\Models\ReaderIdentity;
 use App\Notifications\NotificationEvent;
 use App\Notifications\Notifications;
@@ -104,6 +107,96 @@ final class ArchitectureTest extends TestCase
         }
 
         return $out;
+    }
+
+    /**
+     * 🛑 SPEC 10.9: one adder of partitions, and no caller of `ADD PARTITION`.
+     *
+     * This is a tripwire for a specific trap rather than a tidiness rule. Both
+     * partitioned tables end in a `MAXVALUE` catch-all, which SPEC 10.9
+     * requires - and MySQL will not append a boundary below the last one, so
+     * `ALTER TABLE ... ADD PARTITION` fails with ERROR 1493 on every table in
+     * this schema. It is the obvious statement to reach for, it reads correctly,
+     * and it cannot work here.
+     *
+     * The only form that does is a `REORGANIZE PARTITION pmax INTO (..., pmax)`,
+     * which blocks writes for as long as the partition it splits takes to copy.
+     * That is a decision with a maintenance window attached to it
+     * ({@see MaintenanceWindow}), so it lives in one class rather than wherever
+     * a later phase happens to need a partition.
+     *
+     * Removal is deliberately NOT governed here: `DROP PARTITION` is SPEC 20.3's
+     * retention mechanism, it takes no copy, and `RetentionSweep` is its proper
+     * home.
+     */
+    public function test_only_the_partition_manager_adds_partitions(): void
+    {
+        $adders = [];
+        $appenders = [];
+
+        foreach ($this->sourceFiles() as $file) {
+            $code = $this->code($file);
+
+            if (stripos($code, 'REORGANIZE PARTITION') !== false) {
+                $adders[] = str_replace(base_path().DIRECTORY_SEPARATOR, '', $file);
+            }
+
+            if (preg_match('/ADD\s+PARTITION/i', $code) === 1) {
+                $appenders[] = str_replace(base_path().DIRECTORY_SEPARATOR, '', $file);
+            }
+        }
+
+        $this->assertSame(
+            ['app'.DIRECTORY_SEPARATOR.'Operations'.DIRECTORY_SEPARATOR.'Partitions.php'],
+            $adders,
+            'SPEC 10.9: Partitions is the sole issuer of REORGANIZE PARTITION. '
+                .'A second one would be a second place that has to know the catch-all must stay last '
+                .'and that the statement blocks writes.',
+        );
+
+        $this->assertSame(
+            [],
+            $appenders,
+            'ADD PARTITION cannot work against a layout whose last partition is MAXVALUE '
+                .'(MySQL ERROR 1493). Use Partitions::maintain().',
+        );
+    }
+
+    /**
+     * 🛑 SPEC 10.9: a migration that partitions a table takes the layout from
+     * {@see PartitionedTable}, not from a constant of its own.
+     *
+     * Each of these migrations used to hold its own horizon - `MONTHS_AHEAD`,
+     * `DAYS_AHEAD` - while `doctor` asked a different question and SPEC 10.9's
+     * maintenance job asked a third. The drift was not hypothetical: when the
+     * job was finally built it found `audit_events` a month short of its own
+     * declared horizon with `doctor` reporting a pass, and `access_decisions`
+     * thirty days short with nothing checking it at all.
+     */
+    public function test_a_partitioning_migration_reads_the_shared_layout(): void
+    {
+        $partitioning = [];
+
+        foreach ($this->migrations() as $file) {
+            if (stripos($this->code($file), 'PARTITION BY RANGE') === false) {
+                continue;
+            }
+
+            $partitioning[] = $file;
+
+            $this->assertStringContainsString(
+                'initialPartitions(',
+                $this->code($file),
+                basename($file).' builds its own partition list. SPEC 10.9: one definition, in PartitionedTable.',
+            );
+        }
+
+        $this->assertCount(
+            2,
+            $partitioning,
+            'SPEC 10.9 partitions exactly two tables; a third would need a PartitionedTable case, '
+                .'a doctor check and a horizon the maintenance job keeps ahead of now.',
+        );
     }
 
     /**
@@ -910,6 +1003,115 @@ final class ArchitectureTest extends TestCase
             [],
             $missing,
             'log channels without the SPEC 8.5.21 redaction tap: '.implode(', ', $missing),
+        );
+    }
+
+    /**
+     * 🛑 Every log channel is structured, and the redactor runs LAST (SPEC 15.1).
+     *
+     * SPEC 15.1 asks for "structured JSON logs with a request identifier", which is
+     * the same shape of requirement as the one above and is lost the same way:
+     * by a channel added later without the tap. One test would have done for
+     * presence alone — this is separate because it asserts something presence
+     * cannot, the ORDER.
+     *
+     * 🛑 Monolog runs processors LIFO: last pushed, first run. The taps are
+     * pushed in the order `config/logging.php` lists them, so the tap listed
+     * SECOND runs FIRST. `RedactSecrets` must therefore be listed FIRST, so it
+     * runs LAST and sees the `extra` fields `CorrelationProcessor` added. Swap
+     * the two names and every record carries an unredacted field, with nothing
+     * to show for it in any output a reviewer would look at — which is why the
+     * order is asserted in CI and not left to the comment in the config file.
+     *
+     * The LIFO direction was measured rather than assumed: pushing A then B
+     * runs B then A.
+     */
+    public function test_every_log_channel_is_structured_with_the_redactor_last(): void
+    {
+        /** @var array<string, mixed> $channels */
+        $channels = (array) config('logging.channels');
+        $wrong = [];
+
+        foreach ($channels as $name => $channel) {
+            if (in_array($name, ['stack', 'null'], true)) {
+                continue;
+            }
+
+            $taps = is_array($channel) ? array_values((array) ($channel['tap'] ?? [])) : [];
+
+            if (! in_array(StructuredLogs::class, $taps, true)) {
+                $wrong[] = $name.' (no SPEC 15.1 tap)';
+
+                continue;
+            }
+
+            $redactor = array_search(RedactSecrets::class, $taps, true);
+            $structured = array_search(StructuredLogs::class, $taps, true);
+
+            // Redactor listed first => pushed first => runs last. See above.
+            if (! is_int($redactor) || ! is_int($structured) || $redactor > $structured) {
+                $wrong[] = $name.' (redaction tap must be listed before the structured tap)';
+            }
+        }
+
+        $this->assertSame(
+            [],
+            $wrong,
+            'log channels misconfigured for SPEC 15.1: '.implode(', ', $wrong),
+        );
+    }
+
+    /**
+     * 🛑 The terminal-state discard of §20.3 has exactly one decision site,
+     * and both of its callers go through it.
+     *
+     * > §20.3: "Build artifacts (failed) | immediate | — | — | Deleted at
+     * > terminal state"
+     *
+     * A source assertion rather than a behavioural one, deliberately. What this
+     * guards is not a computation — `ArtifactReaper::discardIfFailed()` is
+     * tested directly — but the WIRING: the pipeline's one line is what makes
+     * the deletion happen *at* the terminal state rather than on the collector's
+     * next nightly run, and it is a line that reads like a tidy-up and deletes
+     * cleanly. Losing it degrades §20.3's "immediate" to "within a day" with
+     * nothing failing anywhere.
+     *
+     * The second half matters as much: neither caller may reach
+     * `ArtifactReaper::discard()` on a failure path, because that method does
+     * not ask which state the build is in.
+     */
+    public function test_a_failed_builds_objects_are_discarded_at_the_terminal_state(): void
+    {
+        $pipeline = (string) file_get_contents(app_path('Builds/BuildPipeline.php'));
+
+        $this->assertStringContainsString(
+            '$this->discardFailedArtifacts($build);',
+            $pipeline,
+            'SPEC 20.3: `failBuild()` no longer discards a failed build\'s objects',
+        );
+
+        $this->assertStringContainsString(
+            'discardIfFailed($build)',
+            $pipeline,
+            'SPEC 20.3: the pipeline discards without asking the state predicate',
+        );
+
+        $collector = (string) file_get_contents(app_path('Artifacts/GarbageCollector.php'));
+
+        $this->assertStringContainsString(
+            'discardIfFailed($build)',
+            $collector,
+            'SPEC 8.8.9: the nightly belt discards without asking the state predicate',
+        );
+
+        // One decision site, so the predicate cannot be restated and drift.
+        $reaper = (string) file_get_contents(app_path('Artifacts/ArtifactReaper.php'));
+
+        $this->assertStringContainsString('isSweepableImmediately()', $reaper);
+        $this->assertSame(
+            0,
+            substr_count($pipeline, 'isSweepableImmediately') + substr_count($collector, 'isSweepableImmediately'),
+            'SPEC 20.3: the predicate is restated outside ArtifactReaper',
         );
     }
 
@@ -1749,7 +1951,14 @@ final class ArchitectureTest extends TestCase
                 || str_starts_with($relative, 'app/Models/')
                 || str_starts_with($relative, 'database/migrations/')
                 || str_starts_with($relative, 'database/factories/')
-                || str_starts_with($relative, 'database/seeders/')) {
+                || str_starts_with($relative, 'database/seeders/')
+                /*
+                 * SPEC 15.2's rotation registry, for the reason
+                 * test_only_the_providers_namespace_reads_the_provider_tables
+                 * gives: it names the table and cannot read it. The assertion
+                 * that it cannot is at the end of this test.
+                 */
+                || $relative === 'app/Operations/SealedRecord.php') {
                 continue;
             }
 
@@ -1768,6 +1977,21 @@ final class ArchitectureTest extends TestCase
             'SPEC 17 P22: a second reader of the session tables is a second answer to '
                 .'"is this session still live": '.implode('; ', $offenders),
         );
+        /*
+         * 🛑 What earns `SealedRecord` its exemption above: it is a registry of
+         * table NAMES and has no means of reading one. A query in it would make
+         * it a second reader of these tables, which is what this test is for.
+         */
+        $registry = $this->code(base_path('app/Operations/SealedRecord.php'));
+
+        foreach (['DB::', '::query(', 'Model', 'Eloquent'] as $reader) {
+            $this->assertStringNotContainsString(
+                $reader,
+                $registry,
+                '🛑 app/Operations/SealedRecord.php can now read the tables it names; '
+                .'its exemption from this test assumed it could not'
+            );
+        }
     }
 
     /**
@@ -2111,6 +2335,13 @@ final class ArchitectureTest extends TestCase
             'app/Console/Commands/AuthProbeCommand.php',
             /* SPEC 8.12.17's write-time classification check; a type, never a secret. */
             'app/Access/ReaderPolicies.php',
+            /*
+             * SPEC 15.2's rotation registry. It NAMES the table and holds no
+             * query: a key rotation has to enumerate every sealed family, and
+             * something has to say which tables those are. Asserted below, not
+             * merely intended — the file is checked for any means of reading.
+             */
+            'app/Operations/SealedRecord.php',
         ];
 
         $offenders = [];
@@ -2139,6 +2370,21 @@ final class ArchitectureTest extends TestCase
             'SPEC 8.12.2: a second reader of the provider tables is a second place a '
                 .'secret can escape: '.implode('; ', $offenders),
         );
+        /*
+         * 🛑 What earns `SealedRecord` its exemption above: it is a registry of
+         * table NAMES and has no means of reading one. A query in it would make
+         * it a second reader of these tables, which is what this test is for.
+         */
+        $registry = $this->code(base_path('app/Operations/SealedRecord.php'));
+
+        foreach (['DB::', '::query(', 'Model', 'Eloquent'] as $reader) {
+            $this->assertStringNotContainsString(
+                $reader,
+                $registry,
+                '🛑 app/Operations/SealedRecord.php can now read the tables it names; '
+                .'its exemption from this test assumed it could not'
+            );
+        }
     }
 
     /**
@@ -2408,8 +2654,19 @@ final class ArchitectureTest extends TestCase
             /*
              * The two things an opener has to name: the AAD that binds a
              * ciphertext to its `kid`, and the payload key inside the envelope.
+             *
+             * 🛑 SPEC 15.2's rotation names the AAD and is still not an opener.
+             * It re-wraps the data key under a new KEK without decrypting the
+             * payload, which is SPEC 9.1.7's "may rotate but never read", and
+             * EnvelopeCipher::rewrap() has no code path to a plaintext. The
+             * exemption is narrow — only the AAD — and the `'secret_key'` and
+             * libsodium checks below still apply to it, as does the assertion
+             * at the end of this test that it cannot decrypt.
              */
-            if (str_contains($source, 'GrantKeys::aad(') || str_contains($source, "'secret_key'")) {
+            $rotation = $relative === 'app/Operations/KeyRotation.php';
+
+            if ((str_contains($source, 'GrantKeys::aad(') && ! $rotation)
+                || str_contains($source, "'secret_key'")) {
                 $offenders[] = $relative.' opens or names a grant signing key envelope';
             }
 
@@ -2424,6 +2681,23 @@ final class ArchitectureTest extends TestCase
             $offenders,
             '🛑 SPEC 8.12.12: one opener, one signer: '.implode('; ', $offenders),
         );
+
+        /*
+         * 🛑 What earns the rotation its narrow exemption above. A future edit
+         * that gave `KeyRotation` any route to a plaintext would make it the
+         * second place a signing key becomes a string, which is the whole
+         * subject of this test.
+         */
+        $rotation = $this->code(base_path('app/Operations/KeyRotation.php'));
+
+        foreach (['->open(', 'reveal()', 'sodium_crypto_aead'] as $decrypt) {
+            $this->assertStringNotContainsString(
+                $decrypt,
+                $rotation,
+                '🛑 app/Operations/KeyRotation.php can now reach a plaintext; its '
+                .'exemption from this test assumed it could not (§9.1.7)'
+            );
+        }
     }
 
     /**
@@ -3842,5 +4116,122 @@ final class ArchitectureTest extends TestCase
                 .'and the routing-epoch bump cannot be forgotten at a second call site: '
                 .implode('; ', $offenders),
         );
+    }
+
+    /**
+     * 🛑 §15.1: every SLI has a producer, and the test exists because the
+     * failure mode is silence.
+     *
+     * An SLI declared in {@see Sli} and written by nothing emits its `# HELP`
+     * and `# TYPE` on every scrape and never a sample. From outside, that is
+     * indistinguishable from an installation with nothing to report — so a
+     * dashboard panel reads zero, an alert never fires, and the metric is
+     * configured, reviewed and absent. §15.1's list exists to be complete, and
+     * completeness that nothing checks lasts until the next phase.
+     *
+     * Two halves, because {@see Sli::recordedAtEventTime()} splits the list.
+     * An event-time SLI needs a writer somewhere outside `app/Metrics` — the
+     * namespace that holds the store cannot also be its own producer. A pulled
+     * one must be named by `PulledGauges`, which is the only thing that reads
+     * MySQL at scrape time.
+     */
+    public function test_every_sli_has_something_that_records_it(): void
+    {
+        /*
+         * The endpoint's own machinery, which cannot count as a producer: the
+         * enum that declares the list, the store that holds it, the renderer
+         * that reads it and the accumulator the serving path writes into. Named
+         * explicitly rather than excluded by namespace, because two genuine
+         * producers live in `app/Metrics` beside them — `BuildDurations`
+         * records one SLI and `PulledGauges` collects four — and a namespace
+         * rule would silently stop checking those.
+         */
+        $machinery = [
+            'app/Metrics/Sli.php',
+            'app/Metrics/MetricType.php',
+            'app/Metrics/MetricStore.php',
+            'app/Metrics/Exposition.php',
+            'app/Metrics/Stopwatch.php',
+        ];
+
+        $producers = [];
+
+        foreach ($this->sourceFiles() as $file) {
+            $relative = str_replace(base_path().DIRECTORY_SEPARATOR, '', $file);
+            $relative = str_replace(DIRECTORY_SEPARATOR, '/', $relative);
+
+            if (in_array($relative, $machinery, true)) {
+                continue;
+            }
+
+            $code = $this->code($file);
+
+            foreach (Sli::all() as $sli) {
+                if (str_contains($code, 'Sli::'.self::camel($sli->value))) {
+                    $producers[$sli->value][] = $relative;
+                }
+            }
+        }
+
+        $offenders = [];
+
+        foreach (Sli::all() as $sli) {
+            $named = $producers[$sli->value] ?? [];
+
+            if ($named === []) {
+                $offenders[] = $sli->value.' is declared and nothing records it';
+
+                continue;
+            }
+
+            if (! $sli->recordedAtEventTime() && ! in_array('app/Metrics/PulledGauges.php', $named, true)) {
+                $offenders[] = $sli->value.' is read at scrape time but PulledGauges does not collect it';
+            }
+        }
+
+        $this->assertSame(
+            [],
+            $offenders,
+            '🛑 SPEC 15.1: an SLI with no producer publishes a type and never a sample, which looks '
+            .'exactly like an installation with nothing to report: '.implode('; ', $offenders),
+        );
+    }
+
+    /**
+     * 🛑 §15.1: one writer of metric keys.
+     *
+     * The same argument as every other sole-call-site rule in this file, with
+     * one addition specific to Prometheus. A counter must not fall: `rate()`
+     * reads a decrease as a process restart and silently reports zero across
+     * it. {@see MetricStore} is what guarantees the keys carry no TTL, that
+     * the sum is scaled to an integer so a cache driver can increment it, and
+     * that a label value cannot collide two series. A second writer would get
+     * one of those wrong and the symptom would be a graph with a hole rather
+     * than an error.
+     */
+    public function test_only_the_metric_store_writes_metric_keys(): void
+    {
+        $writers = [];
+
+        foreach ($this->sourceFiles() as $file) {
+            if (! str_contains($this->code($file), "'metrics:")) {
+                continue;
+            }
+
+            $relative = str_replace(base_path().DIRECTORY_SEPARATOR, '', $file);
+            $writers[] = str_replace(DIRECTORY_SEPARATOR, '/', $relative);
+        }
+
+        $this->assertSame(
+            ['app/Metrics/MetricStore.php'],
+            $writers,
+            '🛑 SPEC 15.1: MetricStore is the sole owner of the metrics key space',
+        );
+    }
+
+    /** `publish_lag` to `PublishLag`, for the enum-case needle above. */
+    private static function camel(string $value): string
+    {
+        return str_replace(' ', '', ucwords(str_replace('_', ' ', $value)));
     }
 }

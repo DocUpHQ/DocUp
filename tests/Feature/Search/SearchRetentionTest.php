@@ -242,15 +242,29 @@ final class SearchRetentionTest extends TestCase
     }
 
     /**
-     * 🛑 `OPTIMIZE TABLE` is **not** scheduled, and this asserts the schedule
-     * rather than the comment.
+     * 🛑 The reclaim is scheduled, and never unguarded.
      *
-     * §10.9: it "rebuilds and therefore locks, so it belongs in the maintenance
-     * window". An application that picked the window itself would pick it wrong
-     * on most installations, and the failure is a stall for every reader
-     * mid-search and every publish mid-ingest.
+     * ~~`OPTIMIZE TABLE` is **not** scheduled, and this asserts the schedule
+     * rather than the comment. §10.9: it "rebuilds and therefore locks, so it
+     * belongs in the maintenance window". An application that picked the window
+     * itself would pick it wrong on most installations, and the failure is a
+     * stall for every reader mid-search and every publish mid-ingest.~~
+     * **Amended in place, Phase 36, 2026-12-08** (§1.1): the reasoning was
+     * sound and the conclusion was not. §10.9 marks the reclaim 🛑, so leaving
+     * it unscheduled was a requirement unmet rather than a judgement call, and
+     * the objection was only ever to the application *choosing* the window —
+     * not to being *told* one. `DOCUP_MAINTENANCE_WINDOW` tells it, and is
+     * unset by default, so an installation that never read the release notes is
+     * exactly where this test used to insist it stay.
+     *
+     * What replaces the old assertion is stronger than it was: the reclaim may
+     * be scheduled, but no entry carrying `--optimize` may run without the
+     * window gate. `MaintenanceScheduleTest` proves the resulting behaviour
+     * through `filtersPass()`; this proves the gate cannot be dropped from the
+     * source, or a second ungated entry added beside it, which is the mistake
+     * that would reintroduce the stall the old reasoning correctly feared.
      */
-    public function test_the_scheduled_retention_run_does_not_optimize(): void
+    public function test_the_scheduled_reclaim_is_guarded_by_the_window(): void
     {
         /*
          * 🛑 Comments stripped, for the reason `ArchitectureTest::code()` gives:
@@ -279,10 +293,31 @@ final class SearchRetentionTest extends TestCase
             'the sweep is scheduled',
         );
 
-        $this->assertStringNotContainsString(
-            '--optimize',
-            $schedule,
-            '🛑 §10.9: the rebuild locks, so it is an operator action and never a schedule',
+        /*
+         * Each `Schedule::command(` opens a statement and the next one closes
+         * it, so splitting on the call gives one chunk per scheduled job. A
+         * chunk is checked only if it asks for the rebuild.
+         */
+        $reclaims = 0;
+
+        foreach (explode('Schedule::command(', $schedule) as $entry) {
+            if (! str_contains($entry, '--optimize')) {
+                continue;
+            }
+
+            $reclaims++;
+
+            $this->assertStringContainsString(
+                'MaintenanceWindow::class)->open()',
+                $entry,
+                '🛑 §10.9: the rebuild locks, so a scheduled one runs only inside the declared window',
+            );
+        }
+
+        $this->assertSame(
+            1,
+            $reclaims,
+            '🛑 §10.9: exactly one scheduled reclaim — a second would lock the table twice',
         );
     }
 

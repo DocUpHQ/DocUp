@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Builds;
 
+use App\Artifacts\ArtifactReaper;
 use App\Artifacts\ArtifactStore;
 use App\Artifacts\Publisher;
 use App\Artifacts\PublishOutcome;
@@ -40,6 +41,8 @@ use App\Config\ShellSemantics;
 use App\Config\YamlGate;
 use App\Credentials\CredentialVault;
 use App\Credentials\SecretRedactor;
+use App\Logging\RequestId;
+use App\Metrics\BuildDurations;
 use App\Models\Build;
 use App\Models\BuildRequest;
 use App\Models\BuildSource;
@@ -53,6 +56,7 @@ use App\Search\SearchRanking;
 use App\Support\Uuid;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 /**
  * §8.5.6's twelve stages, driven from the worker.
@@ -94,6 +98,25 @@ final class BuildPipeline
          * `single_pass` project with no composition at all.
          */
         private readonly Composer $composer = new Composer,
+
+        /*
+         * §15.1's build-duration observation. Defaulted for the same reason as the
+         * collaborators above: the pipeline is constructed directly in several
+         * places, and a build that could not be constructed because monitoring
+         * was unavailable would be the instrument taking the product down.
+         */
+        private readonly BuildDurations $durations = new BuildDurations,
+
+        /*
+         * 🛑 §15.1's correlation identifier. Resolved from the container
+         * below, NOT defaulted with `new`, and the distinction is the whole
+         * mechanism rather than a style choice: the Monolog processor that
+         * stamps log lines resolves the container's scoped instance, so a
+         * pipeline holding its own object would adopt the request's identifier
+         * into something nothing else can see. The build log would carry it and
+         * every other line of the same build would not.
+         */
+        ?RequestId $correlation = null,
     ) {
         $this->policy = $policy ?? SandboxPolicy::fromConfig();
         $this->dispatcher = $dispatcher ?? Dispatcher::fromConfig();
@@ -106,7 +129,11 @@ final class BuildPipeline
          * somewhere its artifacts are not.
          */
         $this->archive = $archive ?? new BuildLogArchive(app(ArtifactStore::class));
+        $this->correlation = $correlation ?? app(RequestId::class);
     }
+
+    /** §15.1's correlation identifier, scoped per job. {@see self::correlate()} */
+    private readonly RequestId $correlation;
 
     /** §10.3's `logs/<project>/<build>/log.ndjson.gz`, once the build ends. */
     private readonly BuildLogArchive $archive;
@@ -153,6 +180,22 @@ final class BuildPipeline
      */
     public function run(BuildRequest $request, ?int $waitSeconds = null): ?Build
     {
+        /*
+         * 🛑 §15.1's request identifier, adopted before anything can log.
+         *
+         * This is the propagation half of "a request identifier propagated
+         * into build logs". `BuildTrigger` wrote the web request's identifier
+         * onto the row; from here on every Monolog line this worker writes
+         * — and every line of the build log below — carries it, so an
+         * operator who has the identifier from an HTTP access log can find the
+         * build it caused, and the reverse.
+         *
+         * At the very top, not beside the build log: a build refused by the
+         * hosting-only check immediately below produces log lines and no build
+         * log at all, and those are exactly the lines somebody will be hunting.
+         */
+        $this->correlate($request);
+
         /*
          * 🛑 §8.1.7's hosting-only mode, refused at the top and before
          * anything is read. "with `DOCUP_BUILDS_ENABLED=false` the
@@ -410,6 +453,20 @@ final class BuildPipeline
         $this->running = $build;
         $this->narrate('build '.$buildHex.' accepted');
 
+        /*
+         * 🛑 §15.1, in the build log itself and not only in `extra`.
+         *
+         * The build log is the one stream an AUTHOR reads — it is served by
+         * §8.5.22's log endpoint to somebody who has no access to the
+         * operator's aggregator at all. So the identifier is narrated as a
+         * line: a author reporting "my build failed" can quote it, and the
+         * operator can then find every other process that touched the same
+         * request. Written as the second line, after the build id, because
+         * those two together are the whole of what a support conversation
+         * needs.
+         */
+        $this->narrate('request '.$this->correlation->value());
+
         try {
             $this->stage($recorder, $steps, Stage::Admit, function () use ($build): void {
                 $this->admit($build);
@@ -653,6 +710,20 @@ final class BuildPipeline
              * blind to exactly the failures it exists to notice.
              */
             $this->governor->record($build->refresh());
+
+            /*
+             * 🛑 §15.1's "build duration by failure class", recorded in the
+             * SAME `finally` and for the same reason the governor is: this is
+             * the one place that sees every terminal build, the rethrown
+             * `BuildFailure` included. A histogram fed from the success path
+             * would be a histogram of the builds that worked, which is the half
+             * nobody investigates.
+             *
+             * {@see BuildDurations} holds the rule about which builds have a
+             * duration at all, and why this is recorded at event time rather
+             * than read from `builds` at scrape time.
+             */
+            $this->durations->record($build->refresh());
 
             $this->spool->discard($buildHex.'-fetch');
             $this->spool->discard($buildHex.'-build');
@@ -2384,6 +2455,25 @@ final class BuildPipeline
         $this->log?->append($text, 'docup');
     }
 
+    /**
+     * Take on the identifier the triggering request minted (§15.1).
+     *
+     * 🛑 Deliberately tolerant of a null column. Every row written since the
+     * migration has one, but a queue that was already full when the upgrade ran
+     * holds rows that predate it, and a build is not worth failing over a
+     * missing log field. In that case the worker keeps the identifier it minted
+     * for itself: the build log still carries one, it just joins to nothing
+     * upstream, which is the truth.
+     */
+    private function correlate(BuildRequest $request): void
+    {
+        $id = $request->request_id;
+
+        if (is_string($id) && $id !== '') {
+            $this->correlation->adopt($id);
+        }
+    }
+
     /** @param  array<string, BuildStep>  $steps */
     private function failBuild(
         Build $build,
@@ -2417,5 +2507,52 @@ final class BuildPipeline
             subjectId: $build->id,
             payload: ['failure' => $failure->identifier()],
         );
+
+        $this->discardFailedArtifacts($build);
+    }
+
+    /**
+     * §8.8.9's exemption, applied where §20.3 says it applies: at the
+     * terminal state.
+     *
+     * > "The objects of a build in a **failed** terminal state are exempt from
+     * > both the age floor and quarantine — they can never have been
+     * > published, so neither buys anything — and are deleted at terminal
+     * > state."
+     *
+     * 🛑 The exemption looks like a shortcut and is not. A failed build never
+     * reached §8.8.4's compare-and-swap, so no manifest can name it and no
+     * pointer can move onto it. The two things the general collection path buys
+     * — a second look at a pointer that might change, and a window in which to
+     * undo a mistake — have nothing here to protect.
+     *
+     * 🛑 Failure here is swallowed, deliberately and narrowly. This runs on
+     * the path that is already reporting a failure to an author: an object
+     * store that is unreachable must not turn `source.clone_failed` into an
+     * unhandled exception, which would lose the diagnosis the author actually
+     * needs. §8.8.9's collector in `docup:purge` is the belt and will find the
+     * objects on its next run, so the cost of swallowing is bounded at one
+     * night rather than for ever.
+     */
+    private function discardFailedArtifacts(Build $build): void
+    {
+        try {
+            $discarded = (new ArtifactReaper(app(ArtifactStore::class)))->discardIfFailed($build);
+
+            if ($discarded === 0) {
+                return;
+            }
+
+            // Narrated into the BUILD log, which is the stream the author
+            // reads (§8.5.22). An author whose build failed at `store` and
+            // whose partial tree then vanished should be told so here rather
+            // than finding a half-written tree in the operator's metrics.
+            $this->narrate($discarded.' artifact object(s) discarded: a failed build is never published (§20.3)');
+        } catch (\Throwable $caught) {
+            Log::warning('could not discard the artifacts of a failed build', [
+                'build' => bin2hex($build->id),
+                'exception' => $caught,
+            ]);
+        }
     }
 }

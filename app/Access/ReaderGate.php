@@ -8,6 +8,8 @@ declare(strict_types=1);
 namespace App\Access;
 
 use App\Auth\AccessLevel;
+use App\Metrics\Sli;
+use App\Metrics\Stopwatch;
 use App\Serving\SnapshotMount;
 use App\Serving\SnapshotVersion;
 
@@ -50,7 +52,17 @@ final readonly class ReaderGate
      */
     public const string DECISION_HEADER = 'X-DocUp-Decision';
 
-    public function __construct(private ReaderPolicies $policies) {}
+    /**
+     * @param  Stopwatch|null  $stopwatch  §15.1's authorisation SLI. Nullable
+     *                                     and defaulted so the gate can still be
+     *                                     constructed by hand in a test without
+     *                                     a container; the container resolves it
+     *                                     in every other case.
+     */
+    public function __construct(
+        private ReaderPolicies $policies,
+        private ?Stopwatch $stopwatch = null,
+    ) {}
 
     /**
      * Authorise one reader request against a resolved mount and version.
@@ -92,6 +104,20 @@ final readonly class ReaderGate
         $now ??= time();
         $reader ??= ReaderContext::anonymous();
 
+        /*
+         * §15.1's authorisation SLI, over §9.2's span.
+         *
+         * 🛑 The decision only. `DecisionLog::record()` below is a database
+         * write that §20.3 obliges and §9.2's 10 ms budget does not
+         * cover: an operator who widened their retention would otherwise watch
+         * their authorisation latency climb and go looking for a policy
+         * problem. Timed here rather than in `decideFor()` because that method
+         * is shared with `simulate()`, and §20.3 makes a simulation
+         * deliberately not a reader request — so it leaves no row, and for the
+         * same reason it leaves no observation.
+         */
+        $began = hrtime(true);
+
         $decision = $this->decideFor(
             $mount,
             $version,
@@ -103,6 +129,8 @@ final readonly class ReaderGate
             $now,
             $searchGeneration,
         );
+
+        $this->stopwatch?->record(Sli::Authorisation, (hrtime(true) - $began) / 1_000_000_000);
 
         DecisionLog::record(
             decision: $decision,

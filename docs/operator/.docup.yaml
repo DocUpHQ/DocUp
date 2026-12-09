@@ -6,6 +6,7 @@ mkdocs:
 nav:
   - Operating DocUp: index.html
   - Installing: installing.html
+  - TLS and certificates: tls.html
   - Composition modes: composition.html
   - Redirects and crawlers: redirects.html
   - Who may read it: access.html
@@ -23,4 +24,8 @@ nav:
   - Migrating in and leaving: migrating.html
   - Data protection and retention: data-protection.html
   - Command line: cli.html
+  - Backup and restore: backup.html
+  - Keys, escrow and rotation: keys.html
+  - Upgrading: upgrading.html
   - Running it: operations.html
+  - Incident runbooks: incidents.html

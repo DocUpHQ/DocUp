@@ -5,8 +5,9 @@
 
 declare(strict_types=1);
 
+use App\Operations\PartitionedTable;
+use App\Operations\Partitions;
 use App\Support\DataClassification;
-use Carbon\CarbonImmutable;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
@@ -33,17 +34,6 @@ use Illuminate\Support\Facades\Schema;
  */
 return new class extends Migration
 {
-    /**
-     * Days of `access_decisions` partitions created up front.
-     *
-     * §20.3 retains denials and challenges for 90 days and purges by `DROP
-     * PARTITION`, so the maintenance job has to create tomorrow's partition
-     * every day either way. 60 days of runway means a stalled scheduler
-     * degrades over two months rather than over two days — and `pmax` below
-     * means it degrades rather than failing.
-     */
-    private const DAYS_AHEAD = 60;
-
     public function up(): void
     {
         Schema::table('projects', function (Blueprint $table): void {
@@ -379,7 +369,7 @@ return new class extends Migration
     }
 
     /**
-     * Daily partitions, plus the catch-all §16 requires.
+     * Daily partitions, plus the catch-all §10.9 requires.
      *
      * 🛑 `pmax` for the same reason `audit_events` has one: without a
      * `MAXVALUE` partition an insert past the last boundary **fails**, and the
@@ -387,26 +377,16 @@ return new class extends Migration
      * decision starts erroring. A decision that cannot be recorded must not
      * become a decision that cannot be made, so the catch-all turns an outage
      * into one fat partition and an alert.
+     *
+     * 🛑 The sixty-day runway and the naming now come from
+     * {@see PartitionedTable}, which §10.9's maintenance job reads as well.
+     * This method held its own `DAYS_AHEAD = 60` and nothing checked it: by the
+     * time Phase 36 looked, the development database had been thirty days short
+     * of its own declared horizon for a month, with `doctor` silent because it
+     * only ever checked `audit_events`.
      */
     private function partitionList(): string
     {
-        $partitions = [];
-        $day = CarbonImmutable::now('UTC')->startOfDay();
-
-        for ($i = 0; $i < self::DAYS_AHEAD; $i++) {
-            $boundary = $day->addDay();
-
-            $partitions[] = sprintf(
-                "  PARTITION `p%s` VALUES LESS THAN ('%s')",
-                $day->format('Y_m_d'),
-                $boundary->format('Y-m-d'),
-            );
-
-            $day = $boundary;
-        }
-
-        $partitions[] = '  PARTITION `pmax` VALUES LESS THAN (MAXVALUE)';
-
-        return implode(",\n", $partitions);
+        return (new Partitions)->initialPartitions(PartitionedTable::AccessDecisions);
     }
 };

@@ -45,6 +45,24 @@ final class LocalArtifactStore extends FilesystemArtifactStore
     }
 
     /**
+     * Restore the write bit before a move, for the reason deletion has to.
+     *
+     * A 0444 file cannot be unlinked from its directory, and a move is an
+     * unlink. The object is about to leave the serving tree anyway (§8.8.9's
+     * quarantine), so the bit is not re-applied at the destination: an object
+     * in quarantine is waiting to be destroyed, and making it hard to overwrite
+     * protects nothing.
+     */
+    protected function prepareForMove(string $key): void
+    {
+        $path = Storage::disk($this->disk)->path($key);
+
+        if (is_file($path)) {
+            @chmod($path, 0o644);
+        }
+    }
+
+    /**
      * Local deletion has to clear the read-only bit first, or the unlink fails
      * on directories whose contents were made read-only above.
      */

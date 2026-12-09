@@ -192,6 +192,29 @@ final class SchemaConformanceTest extends TestCase
          */
         $fulltextSurrogate = ['search_documents.id'];
 
+        /*
+         * 🛑 §15.1's correlation identifier, which is not an identifier of a
+         * ROW and must not become one.
+         *
+         * `build_requests.request_id` holds `bin2hex(random_bytes(16))` as the
+         * 32 hex characters the log stream carries. The whole value of the
+         * column is that an operator can paste it from a log line into a `WHERE`
+         * clause and back, so it is stored in the form it is read in. Storing it
+         * as BINARY(16) would mean every lookup went through `UNHEX()` and every
+         * answer through `HEX()`, and the first person to forget would get an
+         * empty result rather than an error.
+         *
+         * It is also deliberately NOT a key: nothing references it, it has no
+         * uniqueness constraint, and a collision costs one confusing search
+         * rather than a broken row. §9.1.4's rule about tokens does not reach it
+         * either — it is not a security token, it authorises nothing, and it is
+         * printed in full to anybody who can read a build log by design.
+         *
+         * Exempted by exact `table.column`, like every list above, so a second
+         * `%_id` column that is not BINARY(16) is still a visible act.
+         */
+        $correlationIdentifiers = ['build_requests.request_id'];
+
         $wrong = [];
 
         foreach ($rows as $row) {
@@ -204,6 +227,10 @@ final class SchemaConformanceTest extends TestCase
             }
 
             if (in_array($row->TABLE_NAME.'.'.$row->COLUMN_NAME, $fulltextSurrogate, true)) {
+                continue;
+            }
+
+            if (in_array($row->TABLE_NAME.'.'.$row->COLUMN_NAME, $correlationIdentifiers, true)) {
                 continue;
             }
 

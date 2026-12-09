@@ -9,6 +9,7 @@ namespace App\Serving;
 
 use App\Branding\StylesheetUrl;
 use App\Readers\Grants\GrantKeys;
+use App\Seo\PublicProjectIndex;
 
 /**
  * 🛑 The single three-way public check (§9.3.2).
@@ -294,6 +295,47 @@ final class CachePolicy
      * {@see StylesheetUrl} states the amendment; the build log
      * records it.
      */
+    /**
+     * §8.2.7's installation project index, its sitemap and its robots file.
+     *
+     * 🛑 Here, and not written by hand in the controller, for §9.3.2's
+     * invariant: ONE place decides public cacheability. {@see
+     * self::forGrantKeys()} says the same thing and gives the same reason — a
+     * controller emitting `'public, max-age=60'` itself would be correct today
+     * and would be the second place that has to stay correct for ever.
+     *
+     * Public is right: the page is the same bytes for every visitor, by
+     * design. §8.2.7's index is the installation's statement of what exists
+     * publicly and {@see PublicProjectIndex} takes no principal, so
+     * there is no per-reader variant for a shared cache to leak.
+     *
+     * 🛑 **Sixty seconds, and no cache tags, and the TTL is the
+     * invalidation.** The membership of this list changes on events spread
+     * across the whole installation — a project going private, a version being
+     * unpublished, a canonical mount being deleted, a project being created —
+     * and there is no single generation column to tag it with. A tag that is
+     * only purged by some of those events is worse than no tag, because it
+     * reads as complete.
+     *
+     * What a stale minute costs is bounded and worth stating: §8.2.10 requires
+     * visibility to be "authoritative at decision time rather than a listing
+     * flag", so a project that went private a moment ago is ALREADY refusing
+     * requests — the stale page reveals that it exists, not its contents. That
+     * is a real disclosure and it is why the figure is sixty seconds rather
+     * than this class's day-long CDN default.
+     */
+    public static function forInstallationIndex(): CacheDirectives
+    {
+        return CacheDirectives::publiclyCacheable(
+            maxAge: self::INSTALLATION_INDEX_MAX_AGE,
+            cdnMaxAge: self::INSTALLATION_INDEX_MAX_AGE,
+            cacheTags: [],
+        );
+    }
+
+    /** §8.2.7's index: see {@see self::forInstallationIndex()} for why it is this short. */
+    private const INSTALLATION_INDEX_MAX_AGE = 60;
+
     public static function forImmutableBrandingAsset(): CacheDirectives
     {
         $configured = config('branding.immutable_max_age');

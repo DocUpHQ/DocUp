@@ -112,6 +112,22 @@ parameters:
         - app/Models
         - app/Http/Middleware
 
+        # 🛑 Phase 36. `app/Metrics` is deliberately NOT here, and the reason
+        # is worth recording because the opposite looks more diligent.
+        #
+        # §9.4's criterion is that a type error in the namespace is a SECURITY
+        # bug rather than a crash. A type error in the exposition produces a
+        # malformed scrape: Prometheus rejects the page and the operator loses
+        # graphs. That is an observability failure and it is loud. The one
+        # security boundary §15.1 added is the bearer-token comparison in
+        # `RequireMetricsToken`, and `app/Http/Middleware` above already holds
+        # it at level 9.
+        #
+        # Enrolling a namespace because its code is new rather than because a
+        # type error in it is dangerous would make the list mean something
+        # different from what every entry above claims, and the list is only
+        # useful while every entry is true.
+
         # 🛑 Phase 27. §9.4's named namespaces are "serving, authentication,
         # artifact and configuration", and app/Branding is a **configuration**
         # namespace by the only definition that matters here: it parses
@@ -262,6 +278,15 @@ parameters:
         # loosely typed value reaching the encoder is how a domain gets into
         # one. Level 9 refuses the `mixed` that would carry it.
         - app/Telemetry
+        # Phase 36. A restore is irreversible with no recovery window and it
+        # reads EVERY value out of a manifest and a schema the running code did
+        # not produce: `mixed` from `json_decode`, `mixed` from
+        # `information_schema`, `mixed` from a row. Level 8 is content to let one
+        # of those reach a comparison, and the comparison that matters here is
+        # the key check value - 🛑 a loosely typed `$was === $is` that is
+        # accidentally true restores a database nothing holds the key to
+        # (§9.1.7), which is the exact failure the fingerprint exists to catch.
+        - app/Operations
 
     excludePaths:
         analyseAndScan:

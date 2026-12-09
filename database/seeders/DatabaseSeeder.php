@@ -8,7 +8,6 @@ declare(strict_types=1);
 namespace Database\Seeders;
 
 use App\Models\User;
-use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
 
 /**
@@ -23,11 +22,18 @@ use Illuminate\Database\Seeder;
  *
  * Real first-administrator creation is `docup:install` (SPEC 8.1.8), which
  * reads a password interactively and never accepts one as an argument.
+ *
+ * 🛑 Do NOT add Laravel's `WithoutModelEvents` trait here, however ordinary it
+ * looks in a seeder. In this codebase the `creating` model event is what MINTS
+ * the UUIDv7 primary key (App\Concerns\HasUuidKey, ADR 0006) - the columns are
+ * BINARY(16) with no database default, so suppressing events makes every insert
+ * fail with "Field 'id' doesn't have a default value". The trait was here from
+ * Phase 00 until Phase 36's restore drill became the first thing in the project
+ * ever to run `db:seed`, which is how it went unnoticed for thirty-six phases.
+ * tests/Feature/Operations/InstallSeedTest.php is the tripwire.
  */
 final class DatabaseSeeder extends Seeder
 {
-    use WithoutModelEvents;
-
     /**
      * Seed the application's database.
      *

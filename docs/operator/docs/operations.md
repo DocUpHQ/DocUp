@@ -194,10 +194,483 @@ and the purge runs from the scheduler. Audit events are purged by dropping a
 partition rather than deleting rows, which is why the append-only trigger does
 not get in its way.
 
-Garbage collection is two-phase: a terminal build older than 24 hours is
-marked, swept to a quarantine prefix, and deleted 14 days later. A **failed**
-build skips both — it can never have been published, so the age floor and the
-quarantine buy nothing.
+## Reclaiming artifact storage
+
+Built documentation is the largest thing an installation stores, and almost all
+of it is history: superseded builds of versions that are still published.
+`docup:purge` reclaims it in **four phases**, and they are four separate
+decisions rather than one job with four steps.
+
+```
+docup:purge --dry-run      # the whole report, nothing touched
+docup:purge                # the nightly run; §15.3 schedules it
+```
+
+```
+  artifact collection (§8.8.9, two-phase with quarantine)
+        failed discarded             3  exempt from the floor and the quarantine (§8.8.9) (41.2 MiB)
+        quarantine expired           7  grace elapsed; destroyed (1.1 GiB)
+        marked                      12  phase one: observed unreferenced
+        swept                        9  phase two: moved to quarantine (780.4 MiB)
+```
+
+Read those four numbers as four different questions:
+
+| Line | Question it answers |
+|---|---|
+| `failed discarded` | How much is being wasted on builds that never published? |
+| `quarantine expired` | What left the installation permanently last night? |
+| `marked` | What is being proposed for collection? |
+| `swept` | What stopped being served last night, and is still recoverable? |
+
+A phase that reprieved a candidate also prints `N released` on its line — a
+build that was marked and has since become live again. One or two is the design
+working.
+
+🛑 **`marked` high, `swept` zero and `released` high, night after night, is a
+signal and not a steady state.** It means something keeps republishing exactly
+what the collector keeps proposing — usually a scheduled rebuild of an
+unchanged version — and the storage is never actually reclaimed. A line also
+says `(incomplete: ceiling reached)` when the phase stopped at its bound; the
+next run continues, but several nights in a row means the backlog is growing
+faster than one run clears it.
+
+### Why two phases
+
+A build must be observed unreferenced **twice, a dwell apart**, before anything
+moves. Liveness is a property of pointers that move while you are looking: a
+publish is a compare-and-swap on the version's published manifest and a
+rollback flips it backwards, so a build that is unreferenced at the instant the
+collector reads the table can be the published build a millisecond later. One
+pass could only be made safe by locking every version in the installation for
+the length of a walk of object storage. Two looks buy the same safety with
+time, and `DOCUP_GC_MARK_DWELL_HOURS` is how much time.
+
+A build survives collection if **any** of these is true:
+
+- a version's `published_manifest_id` or `previous_manifest_id` names a
+  manifest that names it — the second is the rollback target, and it is not
+  what serves, so it is easy to mistake for dead;
+- a component mount names it directly as a `pinned_build`, which is what a
+  promoted release does so it can never drift;
+- any manifest of a **pinned** version names it — wider than the two pointers,
+  because a pin is what somebody sets when they are unsure;
+- it is one of the newest `build_artifacts_retained` copies of its
+  (version, component) pair.
+
+### Quarantine, and what you can get back
+
+A sweep moves objects to `quarantine/<sweep_id>/builds/<build_id>/...`, a
+**sibling** of `builds/` and therefore outside the tree the edge serves. So a
+swept build stops being reachable over HTTP at the moment of the sweep rather
+than at the moment of deletion, and a mistaken sweep is recoverable **as one
+unit** — one sweep id, one run, one `mv` back.
+
+```sql
+-- What is in quarantine, and until when. One row per swept build; the
+-- sweep id is the unit of recovery, so rows sharing one are one run.
+SELECT HEX(sweep_id) AS sweep, HEX(build_id) AS build, bytes, grace_until
+  FROM gc_candidates
+ WHERE state = 'quarantined'
+ ORDER BY grace_until;
+```
+
+🛑 **Lowering `DOCUP_QUARANTINE_GRACE_DAYS` does not shorten a grace already
+granted.** The deadline is stored on the row at sweep time, not recomputed from
+today's setting — whoever lowers the figure has no idea what is currently in
+quarantine, and recomputing would destroy objects somebody was still inside the
+window for with nothing anywhere saying it had happened.
+
+### Failed builds are different
+
+A **failed** build's objects are deleted **at the terminal state**: no age
+floor, no mark, no dwell, no quarantine. A failed build never reached the
+publish compare-and-swap, so no manifest can name it and no pointer can move
+onto it — the two things the general path buys have nothing here to protect.
+The build log says so when it happens. `docup:purge` catches the build whose
+worker died between failing and discarding.
+
+### Settings
+
+| Variable | Default | What it governs |
+|---|---|---|
+| `DOCUP_GC_AGE_FLOOR_HOURS` | `24` | Minimum age before a terminal build may be marked. Values below 24 are raised to 24. |
+| `DOCUP_GC_MARK_DWELL_HOURS` | `24` | The gap between the two looks. Floored at 1; zero would collapse the two phases. |
+| `DOCUP_QUARANTINE_GRACE_DAYS` | `14` | Days in quarantine before permanent deletion (minimum 7, maximum 90). |
+
+Every sweep and every permanent deletion is an audit event
+(`artifact.swept`, `artifact.quarantine_expired`, `artifact.failed_discarded`)
+carrying the build, the byte count, the reason and the sweep id — so the record
+of what was destroyed outlives the rows that described it.
+
+## Partitions, and the outage that waits fourteen months
+
+Two tables are range-partitioned: `audit_events` by month, `access_decisions` by
+day. Both are kept a long way ahead of today — fourteen months and sixty days
+respectively — and both end in a catch-all partition called `pmax`.
+
+The catch-all is the thing to understand. Without it, an insert whose timestamp
+falls past the last partition boundary **fails**. For `audit_events` that means
+the dashboard stops accepting writes, because an audited action commits its
+audit row in the same transaction as the change it describes. With the
+catch-all, the same lapse is a degradation instead: rows pile into one
+partition, nothing looks wrong, and retention can no longer drop them by month.
+
+So something has to keep the horizon ahead of now, and something has to tell you
+when it could not:
+
+```
+docup:partitions:maintain              # the scheduled job, run by hand
+docup:partitions:maintain --dry-run    # what it would do, and the exact DDL
+docup:partitions:maintain --json       # for a script
+```
+
+It runs nightly at 02:40 UTC, twenty minutes before the purge that drops old
+partitions from the other end. On a healthy installation it is two queries and
+no DDL.
+
+### Why it sometimes refuses
+
+Topping the horizon up is not `ADD PARTITION`. MySQL will not append a boundary
+below the last one, and `MAXVALUE` is the highest there is, so every extension
+is a `REORGANIZE PARTITION pmax` that splits the catch-all and puts a fresh one
+at the end. That matters because `REORGANIZE` cannot run online — MySQL refuses
+`LOCK=NONE` for it — so it blocks writes for as long as it takes to copy the
+partition it is reorganising.
+
+While `pmax` is **empty** there is nothing to copy, so the job just does it.
+Once rows have landed in it, the same statement copies all of them with writes
+blocked on one of the busiest tables in the product, and the job will not start
+that unasked. It reports instead, exits non-zero and logs an error:
+
+```
+rows have landed in access_decisions.pmax, so topping the horizon up now
+would copy them with writes blocked. Run it inside a maintenance window with
+--rebuild, or clear the backlog first
+```
+
+Two ways to let it proceed: put the installation in maintenance mode, which the
+job reads as permission, or pass `--rebuild` if you have arranged a window
+yourself.
+
+### What `doctor` tells you
+
+`docup:doctor` reports both layouts on demand, and distinguishes the states that
+look similar and are not:
+
+| Report | What it means |
+|---|---|
+| `N partitions, covered to DATE, catch-all empty` | healthy |
+| `no partition covers beyond DATE` | the horizon is short; the nightly job will fix it |
+| `rows have landed in pmax` | some rows are outside every dated partition, and **retention cannot drop them** |
+| `no pmax catch-all partition` | a **failure**: an insert past the last boundary will be rejected |
+| `partitions missing below coverage` | hand-written DDL left a hole; this one needs a human |
+
+🛑 A missing catch-all is the only one of these that is a failure rather than a
+warning, and it is also the only one the job will not repair for you: adding one
+means reorganising a partition that holds live rows. Nothing starts that on your
+behalf.
+
+## The maintenance window
+
+Two pieces of table maintenance need a lock and therefore need your permission:
+the partition repair above, and the rebuild that reclaims space in
+`search_documents`.
+
+`search_documents` cannot be partitioned, so its retention runs as batched
+deletes, and batched deletes leave the space allocated rather than giving it
+back — measured at about 28% of the table. Only `OPTIMIZE TABLE` reclaims it,
+and `OPTIMIZE TABLE` rebuilds the table.
+
+By default neither is scheduled. Nominate a window and they are:
+
+```
+DOCUP_MAINTENANCE_WINDOW=sun 04:00
+DOCUP_MAINTENANCE_WINDOW_MINUTES=120
+```
+
+A three-letter day and a 24-hour **UTC** time. The reclaim then runs weekly at
+that time. Anything DocUp cannot parse is treated as no window at all, rather
+than being rounded to something you did not choose — so check `docup:doctor`
+after setting it:
+
+```
+ok    Maintenance window    weekly window at Sun 04:00 UTC for 120 minutes
+```
+
+With no window declared, `doctor` says so, and the nightly sweep keeps reporting
+the reclaimable space so you can see it growing:
+
+```
+docup:search-retention --json        # how much is reclaimable
+docup:search-retention --optimize    # reclaim it now; this LOCKS
+```
+
+🛑 Maintenance mode counts as a window too. If you have taken the dashboard
+down, writes are not being served anyway, and these jobs will use the
+opportunity rather than waiting for Sunday.
+
+## Metrics, and what to alert on
+
+DocUp publishes a Prometheus exposition at `/metrics`, on the dashboard origin
+and at the root — not under `/_/`, and never on a documentation host.
+
+### Turning it on
+
+🛑 It is off until you set a token, and an unconfigured endpoint answers **404**.
+That matters because Prometheus then reports the target as *down*, which looks
+exactly like the application being down. `docup:doctor` says so every time until
+you set one.
+
+```
+openssl rand -base64 32
+```
+
+```
+DOCUP_METRICS_TOKEN=<that value>
+```
+
+The token is an operator secret in the same class as `APP_KEY` and
+`DOCUP_AUDIT_KEY`, and `docup:backup` accounts for it. It is **not** a per-tenant
+credential: there is one, it is yours, and anyone holding it can read which of
+your organisations have builds queued.
+
+A scrape config:
+
+```yaml
+scrape_configs:
+  - job_name: docup
+    scheme: https
+    authorization:
+      type: Bearer
+      credentials: <DOCUP_METRICS_TOKEN>
+    static_configs:
+      - targets: ['docs.example.com']
+```
+
+🛑 `/metrics` keeps answering while maintenance mode has the dashboard down. That
+is deliberate: losing the graphs for the duration of a window loses them for
+exactly the period you will later want to inspect.
+
+### The nine SLIs
+
+| Metric | Type | What it answers |
+|---|---|---|
+| `docup_resolution_duration_seconds` | histogram | How long the URL grammar takes. Budget: p95 under 15 ms |
+| `docup_authorisation_duration_seconds` | histogram | How long one access decision takes. Budget: p95 under 10 ms |
+| `docup_publish_lag_seconds` | gauge | Age of the oldest build that succeeded without becoming what readers get |
+| `docup_queue_wait_seconds` | gauge | Age of the oldest queued build, by organisation |
+| `docup_build_duration_seconds` | histogram | Build duration, by failure class (`none` when it succeeded) |
+| `docup_certificate_issuance_attempts_total` | counter | Issuance attempts, by source and outcome |
+| `docup_search_index_lagging_projects` | gauge | Projects whose search is *disabled* because the index predates the policy |
+| `docup_not_found_total` | counter | 404s served from a documentation host |
+| `docup_penalty_box_trips_total` | counter | Sources crossing into a penalty |
+
+Two more describe the endpoint itself rather than the installation:
+`docup_metrics_collection_errors` and `docup_metrics_collection_duration_seconds`.
+A non-zero error count is why a gauge is missing from a scrape; a collection
+duration that is climbing means a query behind one has stopped being cheap.
+
+### Percentiles are yours to compute
+
+There is no metric called `p95`. The histograms expose buckets and you ask for
+whatever window you want:
+
+```promql
+histogram_quantile(0.95, sum(rate(docup_resolution_duration_seconds_bucket[5m])) by (le))
+```
+
+The budget figures are bucket boundaries exactly, so "what fraction is inside
+budget" needs no interpolation:
+
+```promql
+sum(rate(docup_resolution_duration_seconds_bucket{le="0.015"}[5m]))
+  / sum(rate(docup_resolution_duration_seconds_count[5m]))
+```
+
+The same shape gives the certificate issuance success rate, over any period:
+
+```promql
+sum(rate(docup_certificate_issuance_attempts_total{outcome="issued"}[1h]))
+  / sum(rate(docup_certificate_issuance_attempts_total[1h]))
+```
+
+### Writing alerts that work
+
+🛑 **`docup_queue_wait_seconds` has no series for an idle organisation.** That is
+deliberate — a series per organisation whether or not it has work would cost you
+cardinality for nothing. So write the alert as a comparison and not as an
+expectation that the series exists:
+
+```promql
+docup_queue_wait_seconds > 600
+```
+
+🛑 **A counter that has never moved publishes no sample.** `rate()` handles a
+series appearing for the first time, so this is only a trap if you alert on
+`absent()`.
+
+Worth alerting on, in rough order of how likely it is to matter:
+
+- `docup_search_index_lagging_projects > 0` for more than an hour. Search is
+  **off** for those projects, not stale, and it stays off until a reindex runs.
+- `docup_publish_lag_seconds > 1800`. Something was built and readers are not
+  getting it.
+- `docup_queue_wait_seconds > 600`. Builds are queued and not starting.
+- `rate(docup_penalty_box_trips_total[5m])` rising. New sources are being held
+  off; read it beside `docup_not_found_total` and
+  [the flood runbook](incidents.md#a-flood-docup-cannot-cache-its-way-out-of).
+- `rate(docup_certificate_issuance_attempts_total{outcome="failed"}[1h]) > 0`.
+  See [the certificate runbook](incidents.md#certificates-have-stopped-issuing)
+  before the budget is spent.
+
+### What it costs
+
+The two latency histograms are accumulated in memory during a request and
+written **after** the response has been sent, so they are not charged to the
+budget they measure. The gauges are read from MySQL when you scrape — four small
+queries, about a millisecond together — which is why they cannot drift and why
+they survive a Valkey flush.
+
+🛑 Counters live in the cache store with no expiry, because a Prometheus counter
+must not fall. If Valkey is configured with an `allkeys-*` eviction policy it can
+discard them under memory pressure: `rate()` reads the drop as a restart, handles
+it without complaint, and reports zero for a busy minute. Your graph has a hole
+and nothing has errored. Use `noeviction` or a `volatile-*` policy; `doctor`
+checks it.
+
+## Logs, and the one identifier that joins them
+
+Logs are JSON by default — one object per line, which is what every aggregator
+expects:
+
+```json
+{"message":"provider refused","context":{"token":"[redacted]"},"level":400,
+ "level_name":"ERROR","channel":"production","datetime":"2026-12-08T22:45:46+00:00",
+ "extra":{"request_id":"56a7ecb3b68ab52b2179d23f5aee68f4"}}
+```
+
+Set `DOCUP_LOG_FORMAT=text` while you are reading `storage/logs/laravel.log` by
+hand during a first install. It changes the format and nothing else — the
+identifier is still there.
+
+### Following one request through three processes
+
+`request_id` is 32 hex characters, minted per request, and it appears in four
+places for the same unit of work:
+
+| Where | How you see it |
+|---|---|
+| The response | `X-Request-Id` header |
+| Application logs | `extra.request_id` on every record |
+| The build request row | `build_requests.request_id` |
+| The build log | a `request <id>` line, second line of every build |
+
+So a reader who quotes the header from a failing page gives you something you
+can grep, and a build that went wrong can be traced back to the webhook
+delivery or the person who pressed the button:
+
+```sql
+-- which build did one request cause?
+SELECT id_text, `trigger`, state, outcome_identifier, HEX(build_id)
+FROM   build_requests
+WHERE  request_id = '56a7ecb3b68ab52b2179d23f5aee68f4';
+```
+
+The column is not indexed, deliberately: you search your aggregator by
+identifier, where it is on every line, and this query is the rare case — one
+table scan when something has already gone wrong, against a write on every
+build request for ever.
+
+🛑 **Most documentation responses deliberately carry no header.** A public page
+is publicly cacheable, and a shared cache stores headers with the body — one
+reader's identifier would be served to every later reader of that URL, and you
+would chase a request that never happened. The responses that DO carry one are
+the ones worth correlating: anything private, the dashboard, and the API.
+
+### Your CDN's own identifier
+
+If a request arrives with an `X-Request-Id` header, it is recorded beside ours as
+`upstream_request_id` and **never** used as ours.
+
+🛑 That is a security boundary, not a preference. Every documentation host is
+public, so this header is attacker-controlled on your highest-volume origin. A
+caller who could choose the identifier could collide with another tenant's on
+purpose, or make their own traffic unfindable by sending one value for ever. A
+value that is not 1 to 64 characters of `[A-Za-z0-9._-]` is **dropped**, not
+cleaned: a cleaned value matches nothing in your CDN's search, which is the only
+reason the field exists.
+
+### What is never in a log
+
+Credentials, in every encoding the installation knows about, plus the shapes it
+recognises without being told — provider tokens, PEM blocks, `Authorization`
+headers, credentials in a URL authority. Redaction runs **last**, after
+everything else that touches a record.
+
+🛑 Stack traces are kept, and frame **arguments** are not. PHP records the
+argument values of every frame when `zend.exception_ignore_args` is off, so a
+failure one frame away from the credential vault would otherwise print a
+provider token into your log as part of the trace. The trace is rebuilt from
+file, line, class and function, capped at 32 frames.
+
+## Maintenance mode
+
+Take the dashboard down and leave the documentation serving:
+
+```
+docup:maintenance on --reason="Upgrading to 1.4.0" --retry-after=900
+```
+
+The dashboard and the write API answer `503` with a `Retry-After`. Published
+documentation, the ACME challenge path and the theme stylesheet are **not
+affected** — they are served by route files outside the dashboard middleware
+group, which is what §8.1.4's origin separation buys you.
+
+```
+docup:maintenance          # status
+docup:maintenance --json   # the same, for a script
+docup:maintenance off      # back up
+```
+
+🛑 **Do not use `php artisan down`.** Laravel's own maintenance mode is global:
+it answers `503` for every route, documentation included. Reaching for the
+familiar command turns an upgrade into a documentation outage, and it looks like
+it worked, because the dashboard is indeed down.
+
+### What stays up
+
+| | During maintenance |
+|---|---|
+| Published documentation on every documentation host | serving |
+| `/.well-known/acme-challenge/*` | serving, so certificates still renew |
+| The theme stylesheet and asset host | serving |
+| `/_/health`, `/_/health/ready`, `/_/health/self-test` | answering |
+| The dashboard | `503` |
+| `api/v3` | `503`, as JSON |
+
+The health endpoints are exempt deliberately. A liveness probe that gets a `503`
+makes your orchestrator **restart the container** — in the middle of the
+migration you turned maintenance mode on to cover. And `/_/health/self-test` is
+how you decide whether the upgrade worked, so it has to answer while you are
+still in the window.
+
+### The flag
+
+Maintenance mode is a file: `storage/framework/docup-maintenance.json`. Not a
+database row and not a cache entry, because maintenance mode exists to cover a
+migration — so it must be readable while the schema is mid-change, and it must
+not need a working cache driver either. A flag that shares a failure mode with
+the event it signals is not a flag.
+
+🛑 If that file is present but unreadable or corrupt, the dashboard stays
+**down**. Existence is the signal and the contents are only the explanation; the
+alternative is a half-migrated schema serving a dashboard because a JSON file
+lost its closing brace. `docup:maintenance off` removes it.
+
+A `503` is sent with `Cache-Control: no-store`. A cached `503` would outlive the
+window and keep the dashboard "down" for whoever happened to ask during it,
+clearing by itself later — which is the hardest kind of fault to diagnose.
 
 ## When DocUp is down
 

@@ -5,6 +5,7 @@
 
 declare(strict_types=1);
 
+use App\Operations\MaintenanceWindow;
 use Illuminate\Support\Facades\Schedule;
 
 /*
@@ -103,6 +104,31 @@ Schedule::command('docup:audit:anchor')
 | 03:00 UTC, after the audit anchors, so a purged row's audit event is already
 | anchored for the day it was written.
 */
+/*
+| 🛑§10.9's partition-management job, and the other half of its alerting.
+|
+| Daily, because `access_decisions` is partitioned by DAY: a sixty-day horizon
+| only stays sixty days long if something tops it up, and the day it runs out is
+| the day the delivery plane's hottest table starts refusing inserts. The
+| `MAXVALUE` catch-all turns that refusal into a degradation, which is why
+| §10.9 pairs the two requirements and why this job is loud when it defers.
+|
+| 🛑 02:40 UTC, twenty minutes BEFORE `docup:purge`. The purge runs
+| §20.3's retention, which drops partitions from the oldest end, and the
+| ordering means a night where the extension fails does not also spend that
+| night shortening the layout from the other side. Extend, then trim.
+|
+| 🛑 No `->when(...)` guard. The job is a no-op on an installation whose
+| horizon is covered — two information_schema queries and an exact emptiness
+| test — and the decision about whether a lock may be taken is read from
+| `MaintenanceWindow` inside the command, where one place owns it.
+*/
+Schedule::command('docup:partitions:maintain')
+    ->dailyAt('02:40')
+    ->timezone('UTC')
+    ->withoutOverlapping()
+    ->onOneServer();
+
 Schedule::command('docup:purge')
     ->dailyAt('03:00')
     ->timezone('UTC')
@@ -347,16 +373,51 @@ Schedule::command('docup:search-index')
 | chain takes one writer per organisation and a sweep contending for it buys
 | nothing.
 |
-| 🛑 The sweep only. `OPTIMIZE TABLE` is NOT scheduled, because §10.9 says it
-| "rebuilds and therefore locks, so it belongs in the maintenance window" — and
-| an application cannot know when that is. The command reports the reclaimable
-| space every night so an operator sees it growing toward §8.16.11's measured
-| 28% plateau, and runs `docup:search-retention --optimize` when they have a
-| window. A scheduled rebuild would be a nightly stall on a §10.9 hot table.
+| 🛑 The sweep only, nightly. ~~`OPTIMIZE TABLE` is NOT scheduled, because
+| §10.9 says it "rebuilds and therefore locks, so it belongs in the maintenance
+| window" — and an application cannot know when that is.~~
+|
+| **Corrected in place, Phase 36, 2026-12-08.** The second sentence was true of
+| every phase that wrote it and is not true now. §10.9 marks the scheduled
+| rebuild 🛑, so leaving it unscheduled was a requirement unmet, not a
+| judgement call — and the objection was only ever to the application CHOOSING
+| a window. `DOCUP_MAINTENANCE_WINDOW` lets the operator nominate one, so the
+| rebuild is scheduled below, inside it. Unset means no window and no rebuild,
+| which is exactly the behaviour this comment used to describe: the command
+| reports the reclaimable space every night so an operator sees it growing
+| toward §8.16.11's measured 28% plateau.
 */
 Schedule::command('docup:search-retention')
     ->dailyAt('03:40')
     ->timezone('UTC')
+    ->withoutOverlapping()
+    ->onOneServer();
+
+/*
+| 🛑§10.9's scheduled `OPTIMIZE TABLE`, in the window the operator named.
+|
+| ADR 0004 makes `search_documents` unpartitionable, so §8.16.11's batched
+| deletes plateau at roughly +28% free space rather than reclaiming it. Only a
+| rebuild gives the space back, and a rebuild locks.
+|
+| 🛑 Weekly, on the declared window's own day and time, and guarded by
+| `MaintenanceWindow::open()` — which is false on every installation that has
+| not nominated one. So this entry exists unconditionally and does nothing
+| unconditionally until an operator asks for it, rather than the schedule
+| itself being conditional: an entry that is absent cannot be inspected with
+| `schedule:list`, and "why does my index never shrink" is a question an
+| operator should be able to answer by reading the schedule.
+|
+| The guard is re-read at due time rather than at boot, because maintenance mode
+| counts as a window too and that is a runtime fact.
+*/
+Schedule::command('docup:search-retention --optimize')
+    ->weeklyOn(
+        app(MaintenanceWindow::class)->dayOfWeek(),
+        app(MaintenanceWindow::class)->startsAt(),
+    )
+    ->timezone('UTC')
+    ->when(static fn (): bool => app(MaintenanceWindow::class)->open())
     ->withoutOverlapping()
     ->onOneServer();
 

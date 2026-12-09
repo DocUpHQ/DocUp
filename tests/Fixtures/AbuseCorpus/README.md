@@ -593,3 +593,165 @@ who asked never to be mailed again: data minimisation undoing consent. The rule 
 old rows" is correct for every other class in §20.3 and the one place it is wrong looks
 identical from the purge job's side, which is why the exception lives in the table with
 its reason beside it rather than in the job.
+### Phase 36 opened two categories, and neither one has an attacker in it
+
+`logging` and `gc` are both about the product harming its own operator, and
+they divide cleanly by direction.
+
+The two `logging` cases are the only ones here where a **log line is the
+weapon** rather than the record. `logging-001` is an exfiltration: PHP records
+every stack frame's argument values when `zend.exception_ignore_args` is off,
+which it is on this image, so an exception thrown one frame away from the
+credential vault carries the token in `getTrace()[n]['args']` — and
+`getTraceAsString()` truncates it to fifteen characters, which is still enough
+to confirm a guess. The remedy is structural rather than a pattern match: the
+redactor rebuilds the trace from file, line, class and function and never reads
+`args` at all. Writing that case is what found the defect it records. Phase 05's
+original remedy had replaced the whole exception with its message, which was
+safe, correct about the leak, and discarded **every stack trace DocUp wrote for
+thirty-one phases** without anything ever failing. `logging-002` runs the other
+way: a newline in an attacker-controlled `X-Request-Id` writes forged records
+into the operator's aggregator, and the value is refused outright rather than
+sanitised — a cleaned value matches nothing in the caller's own search, which
+is the only thing that field is for.
+
+The four `gc` cases are a different and rarer shape: **a collector that is
+wrong quietly**. None of them involves an adversary at all, none produces an
+error anywhere, and that is the whole reason they are in a corpus. Three delete
+bytes somebody still needs while reporting a healthy run; the fourth deletes
+nothing for ever while reporting a healthy run.
+
+`gc-002` is the case that justifies the design. Liveness is a property of
+pointers that **move while you are looking**, so a build unreferenced at the
+instant the collector reads the table can be the published build a millisecond
+later. The failure is the worst available — a successful publish that 404s —
+and it is not reproducible on demand, so it would be filed as an intermittent
+edge bug rather than as data loss. `gc-001` is the reference that bypasses
+manifests entirely, and it carries a second trap underneath the first: a
+`pinned_build` selector is UUID **text**, because it is operator-facing YAML,
+while every liveness set is keyed by raw `BINARY(16)`. Comparing the two without
+converting finds no pins at all and looks exactly like a collector that checked.
+
+`gc-003` defends data against a configuration change: lowering the quarantine
+grace must not shorten a grace already granted, because whoever lowers it has
+no idea what is currently in quarantine. `gc-004` is the cheapest to get wrong
+and the hardest to notice — `firstOrCreate` rather than `updateOrCreate`, one
+method name. Refreshing `marked_at` on a repeat observation restarts the dwell
+every night, so nothing is ever swept, for ever, while the nightly report shows
+a healthy mark count. The symptom is a disk that fills up over months.
+
+### `index` — four cases, and one of them was live in production for thirty-five phases
+
+§8.2.7's project index is the installation's statement of **what exists
+publicly**, which is a stranger-facing claim and therefore a corpus category.
+
+`index-001` and `index-002` are the two ways the filter is got wrong, and
+neither is a leaked name. The first is a **count**: a listing that filters
+correctly and then prints "showing 1 of 4" has told a stranger there are three
+things here they cannot see, which is the fact the filter existed to withhold.
+§8.2.7 says the absence must be "indistinguishable from non-existence", so the
+page is built without ever being given the second number — there is nowhere to
+put it. The same case covers the lattice, because a filter written as
+`!= 'members'` passes a test that only checks `members`, and the bug it leaves
+is a project at `authenticated` published to the world: the one level whose
+name suggests to its owner that a reader has to sign in for something.
+
+`index-002` is the subtler one, and it is the case a product request will
+eventually argue with. "Show me my projects on the landing page" is reasonable;
+it is also forbidden here, because §8.12.23 makes this index decide whether a
+private resource answers 401 or 404 — "the resource's existence is already
+public, because the project appears in the visibility-filtered index of
+§8.2.7". An index that grew when a member signed in would make that choice vary
+by principal, which §8.9.4 and §8.12.24 each spent a phase establishing it must
+never do. So `PublicProjectIndex::entries()` takes **no principal**: not a flag
+defaulting to false, no parameter at all.
+
+🛑 `index-003` is not a hypothetical, and it is the most useful case in this
+file. Laravel ships `public/robots.txt` containing `User-agent: *` and a bare
+`Disallow:` — "crawl everything" — and FrankenPHP's `php_server` serves an
+existing file from the document root **before PHP is reached**. That single
+static file answered every `robots.txt` request on every host of the
+installation and shadowed §8.11.6 completely: the preview hosts and serving
+aliases that are *required* to say `Disallow: /` were saying the opposite, from
+Phase 01 until Phase 36 fetched one through the real web server and read the
+`Last-Modified` header.
+
+No test caught it, and no test of that kind could: Laravel's test client goes
+straight to the router, so every per-mount `robots.txt` test passed, on the
+correct body, while production served the file from disk. It is the same lesson
+§8.12.22's containment self-test is built on — some properties are only true of
+the deployed stack and have to be fetched to be known — and the guard that
+exists now is a filesystem assertion rather than a fetch, because the *cause*
+is one file in a directory and that is cheap to check on every run.
+
+`index-004` is a maintenance-window case with a security argument rather than
+an operational one. A 503 in place of `robots.txt` does not say `Disallow: /`
+more weakly: a crawler that cannot read the file may assume nothing is
+disallowed. So answering 503 there would invite a crawl of the dashboard — all
+credential pages and things behind them — for the length of every window.
+`DashboardMaintenance` exempts the route by name alongside the health endpoints
+and §15.1's metrics, for a different reason than theirs: those three are exempt
+so an operator and an orchestrator can see in, this one because the permissive
+failure is a disclosure.
+
+
+### `firstrun` — three cases, and the shipped stack could not be installed
+
+Phase 36's first exit criterion is "a clean host goes from `git clone` to a
+served project in under 15 minutes following the README **verbatim**". The word
+verbatim earned its place: walking it found that the shipped stack could not be
+installed at all.
+
+`vendor/` and `public/build/` are both gitignored, `deploy/Dockerfile` runs no
+`composer install`, and `compose.yaml` bind-mounts the source tree over the
+image's `/app` — so a fresh clone has neither, and nothing in any document said
+to build them. `php artisan` died on line 10 of `artisan`, before Laravel
+existed, at the third documented step. Every maintainer's machine has both
+directories from the day they first ran the gates, which is exactly why nobody
+had met it.
+
+`firstrun-002` is the half that would have survived a careless fix. The
+documentation serving path does not touch Vite, so an installation with no
+compiled assets passes every other check, serves documentation perfectly, and
+leaves its operator unable to sign in and administer any of it. A blank body is
+the worst possible first-run failure because it reads as a broken product
+rather than an unbuilt one — so `docup:doctor` now fails on it by name and the
+detail carries the command, not the symptom. There is deliberately no
+equivalent check for `vendor/`: without the autoloader the command cannot run,
+so a check for it could never report, and the README's ordering is the only
+thing that can prevent that one.
+
+`firstrun-003` is smaller and the same species. The documented append-only
+audit command read the root password from `$DB_ROOT_PASSWORD` in the operator's
+own shell, and that variable was not in `.env.example` at all — only a default
+inside `compose.yaml`. On a clean host it expanded to the empty string, and
+MySQL rejected the connection with an authentication error indistinguishable
+from a broken database, at the one step §8.22.1 says cannot be skipped. It now
+reads the password from inside the container's own environment, so the operator
+never needs to know it and nothing of theirs has to hold it.
+
+None of the three was visible from a working tree. That is the same shape as
+§8.12.22's containment self-test and as `index-003` above: some properties are
+only true of a **deployed** stack, and a suite that runs inside a built
+checkout cannot see any of them. The guards that exist now assert that the
+README still *tells you* to do the things that make a clone work — they cannot
+prove the install succeeds, which only a clean host can do, and that walk is
+recorded in the build log.
+
+### `provenance` — one case about a rule that matches nothing
+
+A signature over an SBOM proves origin and integrity and says nothing about
+what the file is for. §15.6 asks for provenance, and provenance is an
+attestation: an in-toto envelope with a predicate type that a policy engine can
+match on.
+
+`provenance-001` is about the way that goes wrong quietly. `cosign
+verify-blob-attestation` without `--type` verifies the envelope's signature and
+ignores what the envelope *claims*, so a CycloneDX SBOM attested as SPDX passes
+the release gate. The consequence arrives months later, somewhere else: a
+policy rule asking "does this release carry a CycloneDX attestation?" matches
+nothing — and a rule that matches nothing looks identical, on a dashboard, to a
+rule that is satisfied. The release workflow therefore derives the type from
+the filename rather than attesting both documents under one type, and passes
+`--type` on the verify side as well. One type for two documents is the mistake
+that reads as working.

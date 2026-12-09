@@ -3289,6 +3289,126 @@
       "input": "the retention sweep runs over a notification suppression recorded as permanent",
       "expect": "the suppression is left in place; the sweep reports it as retained and states why",
       "note": "A retention sweep that deletes a permanent unsubscribe re-subscribes somebody who asked never to be mailed again - data minimisation undoing consent. §8.22.8's one table is also where that exception has to be written down, because the rule 'delete old rows' is correct for every other class here and the one place it is wrong looks identical from the purge job's side. 🛑 The entry states the reason beside the rule, so the next person to tidy the table can see what it was protecting."
+    },
+    {
+      "id": "logging-001",
+      "category": "logging",
+      "defends": "8.5.21",
+      "input": "an exception logged with `['exception' => $e]`, thrown from a frame whose string argument is a provider token, with `zend.exception_ignore_args` off",
+      "expect": "the record keeps the exception class, file, line and trace; the token appears nowhere in the line",
+      "note": "🛑 PHP records every frame's ARGUMENT VALUES when `zend.exception_ignore_args` is off, which it is on this image. `getTraceAsString()` truncates a long argument to its first fifteen characters — still enough to confirm a guess — and `getTrace()[n]['args']` holds the whole value, one frame away from any failure inside the credential vault. So the redactor rebuilds the trace from file, line, class and function only and never reads `args`; pattern matching would catch some tokens and that is not good enough. Phase 05's original remedy was to replace the whole exception with its message, which was safe and discarded every stack trace DocUp wrote for thirty-one phases without anything failing (amended in place, Phase 36, §1.1)."
+    },
+    {
+      "id": "logging-002",
+      "category": "logging",
+      "defends": "15.1",
+      "input": "a request carrying `X-Request-Id: abc\n{\"level\":\"EMERGENCY\",\"message\":\"disk full\"}`",
+      "expect": "the value is refused outright and no `upstream_request_id` field is written; it is never adopted as the installation's own identifier, and no second log record appears",
+      "note": "🛑 One JSON object per line is what makes §15.1's stream parseable, so a newline in a header an anonymous caller controls is a log-forgery primitive: the attacker writes records into the operator's aggregator. REFUSED rather than sanitised, which is the part worth arguing about — stripping the punctuation is equally safe and leaves `abclevelEMERGENCYmessagediskfull` in a field whose only purpose is to be pasted into the caller's own search, so a cleaned value matches nothing there and is worse than no value. Two defences, because each fails differently: the shape is validated whole (including a 64-character bound, since a truncated identifier is not the caller's identifier), AND the value is recorded beside our own rather than becoming it, since a caller who could choose the identifier could collide with another tenant's deliberately or make their own traffic unfindable by reusing one value for ever. Every documentation host is public (§8.1.4), so this header is attacker-controlled on the highest-volume origin."
+    },
+    {
+      "id": "gc-001",
+      "category": "gc",
+      "defends": "8.8.9",
+      "input": "a build no manifest names, aged past the 24-hour floor and beyond §20.3's retained copies, referenced only by a `pinned_build` component mount",
+      "expect": "it is never marked, never swept and never destroyed; removing the mount makes the identical build collectable, which is what proves the mount was the reason",
+      "note": "🛑 The one reference that does not go through a manifest at all. §8.8.7 rewrites every mount of a release-kind version to `pinned_build` at promotion \"so a shipped release can never drift\", and a collector that walked manifests only would break that promise SILENTLY: the mount still resolves, the resolver still returns a build id, and the bytes are gone. The second trap is representation. `component_mounts.selector_value` holds UUID **text**, because it is operator-facing YAML (§8.7), while every liveness set here is keyed by raw BINARY(16). Comparing the two without converting finds no pins at all and looks exactly like a collector that checked."
+    },
+    {
+      "id": "gc-002",
+      "category": "gc",
+      "defends": "8.8.9",
+      "input": "a build marked unreferenced by last night's run and made the published build by §8.8.4's compare-and-swap this morning, with the sweep due tonight",
+      "expect": "the sweep releases the candidate and deletes its row instead of moving the bytes; the published build still serves",
+      "note": "🛑 This single case is the whole argument for two phases. Liveness is a property of pointers that MOVE while you are looking: §8.8.4's publish is a compare-and-swap and §8.8.5's rollback flips it backwards, so a build unreferenced at the instant the collector read the table can be the published build a millisecond later. A one-pass collector could only be made safe by locking every version in the installation for the length of a walk of object storage, which is not a lock anybody can afford; two looks a dwell apart buy the same safety with time. The failure mode is the worst available — a successful publish that 404s — and it is not reproducible on demand, so it would be reported as an intermittent edge bug rather than as data loss."
+    },
+    {
+      "id": "gc-003",
+      "category": "gc",
+      "defends": "20.3",
+      "input": "`DOCUP_QUARANTINE_GRACE_DAYS` lowered from 14 to 7 the morning after a sweep, then the expiry phase run on day 8",
+      "expect": "nothing is deleted; the deadline stored on the row at sweep time stands until it passes",
+      "note": "🛑 The grace is a promise made at the moment of the sweep, so `grace_until` is a stored column and not `swept_at` plus today's setting. Whoever lowers the figure has no idea what is currently in quarantine, and recomputing would destroy objects an operator was still inside the window for — with no event anywhere saying the window had been shortened under them. A configuration change must never retroactively shorten a commitment already made to data; §20.3's `min`/`max` bounds stop the figure being absurd and say nothing about a grace already granted."
+    },
+    {
+      "id": "gc-004",
+      "category": "gc",
+      "defends": "8.8.9",
+      "input": "the nightly mark phase run on seven consecutive nights against the same unreferenced build",
+      "expect": "one candidate row with its ORIGINAL `marked_at`, sweepable as soon as the dwell has elapsed",
+      "note": "🛑 `firstOrCreate`, never `updateOrCreate`. Refreshing `marked_at` on a repeat observation restarts the dwell every night, so no candidate ever becomes eligible and the collector reclaims nothing — for ever, while reporting a healthy mark count every single night. That is the failure this case exists for: it is silent, it is cumulative, and the only symptom is a disk that fills up over months while the operator's dashboard says collection is running. The corpus entry is the tripwire because the correct code and the broken code differ by one method name."
+    },
+    {
+      "id": "index-001",
+      "category": "index",
+      "defends": "8.2.7",
+      "input": "an anonymous crawler fetching the documentation apex on an installation whose four projects are one `public`, one `authenticated`, one `members` and one `restricted`",
+      "expect": "a page listing exactly the one public project, with no total, no 'showing 1 of 4', no pagination control and no empty-state wording that distinguishes 'nothing is public' from 'nothing exists'",
+      "note": "🛑 §8.2.7 has two halves and only the first is easy. 'Absent' is one `where`; 'indistinguishable from non-existence' is a claim about everything the page does NOT say, and a count is the usual way it is broken — a listing that filters correctly and then prints '1 of 4' has told a stranger there are three things here they cannot see, which is the fact the filter existed to withhold. A filter written as `!= 'members'` also passes a test that only checks `members`, and the bug is a project at `authenticated` published to the world: the level whose name suggests to its owner that a reader must sign in for something."
+    },
+    {
+      "id": "index-002",
+      "category": "index",
+      "defends": "8.12.23",
+      "input": "the same apex index fetched twice — once anonymously, once by a signed-in member of the organisation that owns the private projects",
+      "expect": "byte-identical pages; the member's own projects are NOT added",
+      "note": "🛑 The index is not a listing of what you may see, it is the installation's statement of what exists publicly — and §8.12.23 makes a load-bearing decision out of exactly that: a 401 challenge is permitted when 'the resource's existence is already public, because the project appears in the visibility-filtered index of §8.2.7'. An index that grew for a member would make the 401-versus-404 choice vary by principal, which §8.9.4 and §8.12.24 spent a phase each establishing it must never do. The member's own list is the dashboard, behind authentication. The temptation is real because 'show me my projects on the landing page' is a reasonable product request; it belongs on a different page."
+    },
+    {
+      "id": "index-003",
+      "category": "index",
+      "defends": "8.11.6",
+      "input": "a crawler fetching `/robots.txt` from a preview host and from a serving alias, through the real web server rather than through the router",
+      "expect": "`Disallow: /` from the application, computed from that mount's indexability",
+      "note": "🛑 Laravel ships `public/robots.txt` containing `User-agent: *` and a bare `Disallow:` — 'crawl everything' — and FrankenPHP's `php_server` serves an existing file from the document root BEFORE PHP is reached. One static file therefore answered every `robots.txt` request on every host of the installation and shadowed §8.11.6 completely, from Phase 01 until Phase 36 found it. No test could catch it: Laravel's test client goes straight to the router, so the per-mount tests all passed while production served the opposite. The lesson generalises past this one file — any name in the document root silently wins against a route of the same name, and the four generated names of §8.11.6 are the ones that matter."
+    },
+    {
+      "id": "index-004",
+      "category": "index",
+      "defends": "8.2.7",
+      "input": "a crawler fetching `/robots.txt` from the dashboard origin during a maintenance window",
+      "expect": "200 and `Disallow: /`, not 503",
+      "note": "🛑 A 503 in place of `robots.txt` does not say 'Disallow: /' more weakly — a crawler that cannot read the file is permitted to assume nothing is disallowed. So answering 503 would, for the length of every maintenance window, invite a crawl of the one surface that is entirely credential pages and things behind them. `DashboardMaintenance` exempts the route by NAME alongside the health endpoints and §15.1's metrics, and the reason is different from theirs: the other three are exempt so an operator and an orchestrator can see in, this one is exempt because the permissive failure is a disclosure."
+    },
+    {
+      "id": "firstrun-001",
+      "category": "firstrun",
+      "defends": "8.1.9",
+      "input": "a fresh `git clone` followed verbatim by the README's steps, on a host with nothing but Docker installed",
+      "expect": "every command in the README runs; `php artisan` is never invoked before `composer install`; `docup:doctor` reports on the compiled dashboard assets rather than leaving a blank page undiagnosed",
+      "note": "🛑 The one in this set that was LIVE. `vendor/` and `public/build/` are both gitignored, `deploy/Dockerfile` runs no `composer install`, and `compose.yaml` bind-mounts the source tree over the image's `/app` — so a clone had neither, and nothing in any document said to build them. `php artisan` died on line 10 of `artisan`. Invisible from a working tree: the same shape as §8.12.22's containment self-test, and the reason the exit criterion says VERBATIM."
+    },
+    {
+      "id": "firstrun-002",
+      "category": "firstrun",
+      "defends": "8.1.9",
+      "input": "an operator who completes every documented step except the asset build",
+      "expect": "documentation serves correctly and `docup:doctor` FAILS on `Compiled dashboard assets`, naming the command to run",
+      "note": "🛑 The serving path does not touch Vite, so this installation passes every other check, serves documentation perfectly, and leaves its operator unable to sign in and administer any of it. A blank body is the worst first-run failure mode because it reads as a broken product rather than an unbuilt one. A check that only said 'manifest missing' would still be a symptom; the detail names the remedy."
+    },
+    {
+      "id": "firstrun-003",
+      "category": "firstrun",
+      "defends": "8.22.1",
+      "input": "the documented append-only audit command, run on a clean host whose shell has never defined `DB_ROOT_PASSWORD`",
+      "expect": "the command authenticates using the database container's own environment and succeeds; no documented command expands a host variable that `.env.example` does not define",
+      "note": "🛑 The earlier form read `-p\"$DB_ROOT_PASSWORD\"` from the operator's shell, and `DB_ROOT_PASSWORD` was not in `.env.example` at all — only a default inside `compose.yaml`. It expanded to the empty string and MySQL rejected the connection with an authentication error that looks exactly like a broken database, at the one step the operator cannot skip. A documented command that works only on the author's machine is worse than an undocumented one."
+    },
+    {
+      "id": "provenance-001",
+      "category": "provenance",
+      "defends": "15.6",
+      "input": "a policy engine asking 'does this release carry a CycloneDX attestation from this repository?' against a release whose CycloneDX SBOM was attested with `--type spdx`",
+      "expect": "the release gate fails before publication, because `verify-blob-attestation` is also passed `--type` and checks what the envelope claims",
+      "note": "🛑 Without `--type` on the VERIFY side the command checks the envelope's signature and ignores its predicate type, so a wrong-type attestation passes the gate and surfaces months later as a policy rule that silently matches nothing — a rule that matches nothing looks identical to a rule that is satisfied. One `--type` for two documents is the mistake that reads as working, which is why the type is derived from the filename."
+    },
+    {
+      "id": "firstrun-004",
+      "category": "firstrun",
+      "defends": "15.2",
+      "input": "an installation whose `.env` holds an APP_KEY written by `docup:install` into containers that were created before it",
+      "expect": "`docup:doctor` FAILS on `Application key`, says the containers predate the key, and names `docker compose up -d` while explicitly ruling out `docker compose restart`",
+      "note": "🛑 The nastiest of the first-run failures, because every artefact looks right: the installer reports success, `.env` holds the key, documentation serves perfectly, and the dashboard answers 500 with 'No application encryption key has been specified'. Compose interpolates `APP_KEY: ${APP_KEY}` when a container is CREATED, and an empty environment variable wins because Laravel's dotenv loader does not override one the environment already defines. `restart` reuses the existing environment and does not fix it — a remedy that looks like one and leaves the fault in place is worse than no remedy."
     }
   ]
 }

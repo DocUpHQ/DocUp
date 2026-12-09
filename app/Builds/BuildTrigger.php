@@ -9,6 +9,7 @@ namespace App\Builds;
 
 use App\Audit\ActorType;
 use App\Audit\Audit;
+use App\Logging\RequestId;
 use App\Models\BuildRequest;
 use App\Models\Project;
 use App\Models\ProjectVersion;
@@ -44,6 +45,18 @@ final readonly class BuildTrigger
          * is visible beside the one place that decides "is it allowed".
          */
         private BuildGovernor $governor = new BuildGovernor,
+
+        /*
+         * 🛑 §15.1's correlation identifier, and the ONE collaborator here
+         * that must not be defaulted with `new`. A freshly constructed
+         * RequestId would mint its own value, so the row would carry an
+         * identifier that appears in no log line anywhere - correlation that
+         * looks present and joins nothing. It is resolved from the container,
+         * where it is bound scoped, so this is the same instance the request's
+         * own log lines carry. `app()` is the house idiom for a defaulted
+         * collaborator (see `BuildGovernor::notifications()`).
+         */
+        private ?RequestId $correlation = null,
     ) {}
 
     /**
@@ -87,6 +100,22 @@ final readonly class BuildTrigger
             'state' => 'queued',
 
             /*
+             * 🛑 §15.1: "a request identifier propagated into build logs".
+             * The row is the only channel there is — the worker that writes the
+             * build log is a different process, minutes later - so the
+             * identifier is written here, on the one construction site, and
+             * `BuildPipeline` reads it back when it opens the log.
+             *
+             * Always set, including for §8.5.3's `schedule` and `poll`
+             * triggers, which have no HTTP request at all. The scheduler is
+             * still one unit of work with one identifier on its own log lines,
+             * so the join holds: "which run of the scheduler queued this
+             * build" is exactly the question an operator asks when a nightly
+             * rebuild stops happening.
+             */
+            'request_id' => $this->correlation()->value(),
+
+            /*
              * 🛑 §8.5.4: "Where a provider may truncate its changed-file
              * arrays, the system MUST treat the payload as 'everything
              * changed'." Carried on the row because the payload is not
@@ -97,6 +126,11 @@ final readonly class BuildTrigger
         ])->save();
 
         return $request;
+    }
+
+    private function correlation(): RequestId
+    {
+        return $this->correlation ?? app(RequestId::class);
     }
 
     /**

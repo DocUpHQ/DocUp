@@ -207,7 +207,7 @@ final class CliInventoryTest extends TestCase
 
     public function test_every_provided_entry_names_a_registered_command(): void
     {
-        foreach (CommandInventory::MINIMUM_SET as $asked => $entry) {
+        foreach (CommandInventory::minimumSet() as $asked => $entry) {
             if ($entry['command'] === null) {
                 continue;
             }
@@ -230,19 +230,45 @@ final class CliInventoryTest extends TestCase
      */
     public function test_an_absent_entry_has_not_quietly_landed(): void
     {
-        foreach (CommandInventory::MINIMUM_SET as $asked => $entry) {
+        foreach (CommandInventory::minimumSet() as $asked => $entry) {
+            /*
+             * Asserted for EVERY entry, absent or not, so this test still says
+             * something once the set is complete. With no absent entries left
+             * the loop body below never ran, which PHPUnit reported as a risky
+             * test performing no assertions — a test that cannot fail, sitting
+             * in the file whose job is to notice when the set changes.
+             *
+             * Every entry names something: the command that provides it, or
+             * the command to watch for if it does not exist yet.
+             */
+            $this->assertNotNull(
+                $entry['command'] ?? $entry['expect'],
+                $asked.' names neither a command that provides it nor one to watch for.',
+            );
+
             if ($entry['command'] !== null) {
                 continue;
             }
 
             /*
-             * 🛑 Not a runtime assertion that `expect` is set. The inventory is
-             * a literal constant, so `?string` narrows statically and level 8
-             * refuses a `null` reaching `isRegistered()` — an absent entry with
-             * no name to watch for is a failing **analysis**, which is a
-             * stronger guarantee than a test that has to run to complain.
+             * ~~🛑 Not a runtime assertion that `expect` is set. The inventory
+             * is a literal constant, so `?string` narrows statically and level
+             * 8 refuses a `null` reaching `isRegistered()`.~~ **CORRECTED IN
+             * PLACE (Phase 36, 2026-12-08).** That held only while some entry
+             * was absent. `docup:upgrade` was the last one, so every entry now
+             * carries a command, the literal no longer contains a `null`, and
+             * analysis began reporting these comparisons as provably false
+             * rather than enforcing anything. The set is read through a widened
+             * local above, so the mechanism stays alive for the next
+             * requirement §8.19.7 gains — and the `null` guard below is a
+             * runtime one, which is what it has to be now.
              */
             $expect = $entry['expect'];
+
+            $this->assertNotNull(
+                $expect,
+                $asked.' is absent with no `expect` naming what to watch for.',
+            );
 
             $this->assertFalse(
                 $this->isRegistered($expect),
@@ -256,7 +282,7 @@ final class CliInventoryTest extends TestCase
     public function test_the_absent_count_sits_at_its_committed_ceiling(): void
     {
         $absent = array_filter(
-            CommandInventory::MINIMUM_SET,
+            CommandInventory::minimumSet(),
             static fn (array $entry): bool => $entry['command'] === null,
         );
 

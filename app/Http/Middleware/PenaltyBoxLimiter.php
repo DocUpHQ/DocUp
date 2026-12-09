@@ -8,6 +8,8 @@ declare(strict_types=1);
 namespace App\Http\Middleware;
 
 use App\Auth\Providers\ReaderThrottle;
+use App\Metrics\MetricStore;
+use App\Metrics\Sli;
 use App\Search\SearchContract;
 use App\Serving\CachePolicy;
 use App\Serving\PenaltyBox;
@@ -73,7 +75,10 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final readonly class PenaltyBoxLimiter
 {
-    public function __construct(private PenaltyBox $box) {}
+    public function __construct(
+        private PenaltyBox $box,
+        private MetricStore $metrics,
+    ) {}
 
     public function handle(Request $request, \Closure $next): Response
     {
@@ -108,9 +113,44 @@ final readonly class PenaltyBoxLimiter
          * stopped counting once it started refusing would release the source
          * after the first penalty however hard it pushed.
          */
+        /*
+         * Read BEFORE the record, and that is not a reordering for its own
+         * sake. `record()` returns true whenever it APPLIES a penalty, which on
+         * a sustained flood is every request past the allowance — the doubling
+         * in {@see PenaltyBox::penalise()} depends on exactly that. So "did
+         * this source just cross over" is answerable only by knowing whether it
+         * was already being held off.
+         *
+         * It costs no extra read on the common path: the refusal condition
+         * below used to read the same value AFTER the record, and
+         * penalised-after is `was-penalised OR tripped` by construction, since
+         * `record()` returns true exactly when it penalises.
+         */
+        $wasPenalised = $this->box->isPenalised($source);
+
         $tripped = $this->box->record($source);
 
-        if ($tripped || $this->box->isPenalised($source)) {
+        if ($tripped && ! $wasPenalised) {
+            /*
+             * 🛑 §15.1's "penalty-box trips": the moment a source CROSSES into
+             * a penalty, not every penalty applied while it is in one.
+             *
+             * The distinction is the whole value of the metric. A sustained
+             * flood earns a penalty on every request past the allowance, so
+             * counting those would measure the flood's size — which the 404
+             * counter already does — while counting crossings measures how many
+             * distinct sources the limiter has had to hold off. Those answer
+             * different questions, and an operator alerting on the second does
+             * not want the first.
+             *
+             * One cache write per crossing, which by construction happens once
+             * per source per penalty window: a trip is rare precisely because
+             * it works.
+             */
+            $this->metrics->increment(Sli::PenaltyBoxTrips);
+        }
+
+        if ($tripped || $wasPenalised) {
             return $this->refuse($source);
         }
 

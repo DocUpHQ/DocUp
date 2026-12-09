@@ -14,9 +14,23 @@
 
 name: gate
 
+# 🛑 Tags run the whole gate, not just the release workflow (§15.2, §17).
+#
+# Phase 36's exit criterion is that the restore drill "proves it on every
+# RELEASE". It did not. The drill lives in this file, which ran on `main` and
+# on pull requests; `release.yml` triggers on `v*` tags and contains no drill.
+# A tag can be pushed at any commit, and this branch alone has had three gate
+# runs cancelled by a later push — so a release could be cut from a commit
+# whose gate never finished, with nothing having restored its backup format.
+#
+# Adding the tag trigger here means the commit being released is the commit the
+# full gate ran against: the restore drill, the private-asset containment
+# self-test, the build-network isolation self-test, the suite, the scanners.
+# The release workflow then adds provenance on top rather than standing alone.
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -1603,3 +1617,239 @@ jobs:
         run: |
           docker compose -f compose.yaml -f compose.tls.yaml logs --tail 200 app || true
           docker compose -f compose.yaml -f compose.tls.yaml logs --tail 100 pebble || true
+
+  # §15.2: "🛑 A restore drill as a CI job. A backup nobody has restored is not
+  # a backup."
+  #
+  # This is that job, and it runs the real `docup:backup` and `docup:restore`
+  # rather than a test double — the thing proven here is the thing an operator
+  # types. It seeds an installation, backs it up, restores it into a SECOND
+  # schema and a SECOND artifact root, and then compares both halves:
+  #
+  #   - every table, by `CHECKSUM TABLE` on both schemas, which is MySQL's own
+  #     answer about row-for-row identity rather than ours;
+  #   - every artifact byte, by `diff -r` of the two trees, including a binary
+  #     file, because a dump that corrupts bytes silently is the failure mode
+  #     this whole round is built against.
+  #
+  # 🛑 It also asserts the restored schema is NOT empty. A drill that compares
+  # two empty schemas passes, forever, while proving nothing — which is the
+  # shape of every test this project has found rotten.
+  #
+  # 🛑 The service container has no init SQL, so the §8.22.1 append-only
+  # triggers do not exist here and the restore has none to re-create. On a real
+  # installation they do exist and are owned by the maintenance principal: the
+  # restore reports them as a missing control and exits non-zero, and
+  # docs/operator/docs/backup.md carries the one command that fixes it. That
+  # difference is why this job asserts the exit code rather than assuming it.
+  restore-drill:
+    name: the backup restores
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: docup-root
+          MYSQL_DATABASE: docup_test
+          MYSQL_USER: docup
+          MYSQL_PASSWORD: docup
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -pdocup-root"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: pdo_mysql, intl, zip, gd, bcmath, sodium, pcntl, curl
+          coverage: none
+          tools: composer:v2
+
+      - name: Provide an environment file before anything boots the app
+        run: cp .env.example .env
+
+      - run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: A second schema for the restore to land in
+        run: |
+          set -euo pipefail
+          mysql -h 127.0.0.1 -u root -pdocup-root -e "
+            CREATE DATABASE docup_restored CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+            GRANT ALL ON docup_restored.* TO 'docup'@'%';
+            FLUSH PRIVILEGES;"
+
+      # APP_ENV=local because DatabaseSeeder refuses to plant a known-password
+      # account anywhere else, which is correct of it (SPEC 8.1.8).
+      - name: Seed an installation
+        env:
+          DB_HOST: 127.0.0.1
+          DB_DATABASE: docup_test
+          APP_ENV: local
+          DOCUP_ARTIFACT_ROOT: /tmp/drill/artifacts
+          DOCUP_THEME_ASSET_ROOT: /tmp/drill/theme
+        run: |
+          set -euo pipefail
+          php artisan key:generate
+
+          # SPEC 15.3's pre-flight, run against the real migration set with
+          # every migration pending - which is the only posture where the
+          # whole set is visible to it. --strict makes a warning fatal, so an
+          # unclassifiable statement, an undeclared contraction or an
+          # unanalysable migration nobody declared fails here rather than on
+          # an operator's installation.
+          #
+          # A release stamp is required: docup:upgrade refuses an unstamped
+          # build, because it has no version to apply the jump rule to.
+          DOCUP_RELEASE=1.0.0 php artisan docup:upgrade --strict
+
+          php artisan migrate --force
+          php artisan db:seed --force
+
+          # The append-only triggers and the maintenance principal (SPEC
+          # 8.22.1). An installation without them is not the thing operators
+          # back up, and the dump's trigger section would have nothing to carry.
+          mysql -h 127.0.0.1 -u root -pdocup-root docup_test \
+            < deploy/mysql/init/10-audit-append-only.sql
+          mysql -h 127.0.0.1 -u root -pdocup-root -N -B -e \
+            "SELECT COUNT(*) FROM information_schema.TRIGGERS
+             WHERE TRIGGER_SCHEMA='docup_test'" | grep -qx 4
+
+          mkdir -p /tmp/drill/artifacts/demo/en/latest/_static /tmp/drill/theme
+          printf '<h1>built</h1>' > /tmp/drill/artifacts/demo/en/latest/index.html
+          printf 'a;b\x27c\\d' > /tmp/drill/artifacts/demo/en/latest/_static/awkward.txt
+          head -c 4096 /dev/urandom > /tmp/drill/artifacts/demo/en/latest/_static/binary.bin
+          printf '<svg/>' > /tmp/drill/theme/logo.svg
+
+      - name: Back it up
+        env:
+          DB_HOST: 127.0.0.1
+          DB_DATABASE: docup_test
+          DOCUP_ARTIFACT_ROOT: /tmp/drill/artifacts
+          DOCUP_THEME_ASSET_ROOT: /tmp/drill/theme
+        run: |
+          set -euo pipefail
+          php artisan docup:backup --destination=/tmp/drill/backup --checksums
+          test -f /tmp/drill/backup/manifest.json
+          test -f /tmp/drill/backup/database.sql
+          test -s /tmp/drill/backup/checksums.sha256
+
+      # CREATE TRIGGER needs SUPER while binary logging is on, and the
+      # application's database user must never hold SUPER - so a restore run as
+      # that user normally recreates the data and not the append-only triggers,
+      # which docs/operator/docs/backup.md tells operators to fix by re-running
+      # 10-audit-append-only.sql as an administrator. The drill takes the other
+      # documented route instead, because it is the only one that exercises the
+      # dump's OWN trigger section: without this, that half of the format could
+      # rot unnoticed between releases.
+      - name: Let the restore recreate the triggers in one pass
+        run: |
+          set -euo pipefail
+          mysql -h 127.0.0.1 -u root -pdocup-root \
+            -e "SET GLOBAL log_bin_trust_function_creators = 1;"
+
+      # The same APP_KEY, deliberately: the key check value is what makes a
+      # restore with the WRONG key refuse, and BackupTest proves that half.
+      # Here the keys match, so the archive's own pre-flight must pass.
+      - name: Restore into the second schema and a fresh artifact root
+        env:
+          DB_HOST: 127.0.0.1
+          DB_DATABASE: docup_restored
+          DOCUP_ARTIFACT_ROOT: /tmp/drill/restored-artifacts
+          DOCUP_THEME_ASSET_ROOT: /tmp/drill/restored-theme
+        run: |
+          set -euo pipefail
+          php artisan docup:restore --source=/tmp/drill/backup
+          php artisan docup:restore --source=/tmp/drill/backup --confirm
+
+      - name: 🛑 The append-only controls came back
+        run: |
+          set -euo pipefail
+          triggers="$(mysql -h 127.0.0.1 -u root -pdocup-root -N -B -e \
+            "SELECT COUNT(*) FROM information_schema.TRIGGERS
+             WHERE TRIGGER_SCHEMA='docup_restored'")"
+          echo "restored triggers: $triggers"
+          if [ "$triggers" -ne 4 ]; then
+            echo "::error::$triggers of 4 append-only triggers survived the restore; the audit log is mutable (SPEC 8.22.1)"
+            exit 1
+          fi
+
+          # Not just four triggers: the anchor guard has to still name the
+          # maintenance principal, or it refuses SPEC 20.3 retention too.
+          mysql -h 127.0.0.1 -u root -pdocup-root -N -B -e \
+            "SELECT ACTION_STATEMENT FROM information_schema.TRIGGERS
+             WHERE TRIGGER_SCHEMA='docup_restored'
+               AND TRIGGER_NAME='audit_anchors_no_delete'" \
+            | grep -q docup_maintenance
+
+          # All four by name, each with a body that refuses rather than one that
+          # merely parses. The live refusal is proven by
+          # tests/Feature/AuditAppendOnlyTest.php, which needs rows; what the
+          # drill proves is that the dump carried these back at all.
+          for trigger in audit_events_no_update audit_events_no_delete \
+                         audit_anchors_no_update audit_anchors_no_delete; do
+            mysql -h 127.0.0.1 -u root -pdocup-root -N -B -e \
+              "SELECT ACTION_STATEMENT FROM information_schema.TRIGGERS
+               WHERE TRIGGER_SCHEMA='docup_restored' AND TRIGGER_NAME='$trigger'" \
+              | grep -q 'SIGNAL SQLSTATE' \
+              || { echo "::error::$trigger did not come back, or came back without its SIGNAL"; exit 1; }
+          done
+
+      - name: 🛑 Every table is identical, and there are tables
+        run: |
+          set -euo pipefail
+          tables="$(mysql -h 127.0.0.1 -u root -pdocup-root -N -B -e \
+            "SELECT COUNT(*) FROM information_schema.TABLES
+             WHERE TABLE_SCHEMA='docup_restored' AND TABLE_TYPE='BASE TABLE'")"
+          echo "restored tables: $tables"
+          if [ "$tables" -lt 90 ]; then
+            echo "::error::the restored schema holds $tables tables; a drill against an empty schema proves nothing"
+            exit 1
+          fi
+
+          users="$(mysql -h 127.0.0.1 -u root -pdocup-root -N -B -e \
+            "SELECT COUNT(*) FROM docup_restored.users")"
+          if [ "$users" -lt 1 ]; then
+            echo "::error::no rows survived the restore"
+            exit 1
+          fi
+
+          mismatched=0
+          for t in $(mysql -h 127.0.0.1 -u root -pdocup-root -N -B -e \
+            "SELECT TABLE_NAME FROM information_schema.TABLES
+             WHERE TABLE_SCHEMA='docup_test' AND TABLE_TYPE='BASE TABLE' ORDER BY TABLE_NAME"); do
+            a="$(mysql -h 127.0.0.1 -u root -pdocup-root -N -B -e "CHECKSUM TABLE docup_test.$t" | cut -f2)"
+            b="$(mysql -h 127.0.0.1 -u root -pdocup-root -N -B -e "CHECKSUM TABLE docup_restored.$t" | cut -f2)"
+            if [ "$a" != "$b" ]; then
+              echo "::error::$t differs: source=$a restored=$b"
+              mismatched=$((mismatched + 1))
+            fi
+          done
+          test "$mismatched" -eq 0
+
+      - name: 🛑 Every artifact byte is identical
+        run: |
+          set -euo pipefail
+          test -s /tmp/drill/restored-artifacts/demo/en/latest/_static/binary.bin
+          diff -r /tmp/drill/artifacts /tmp/drill/restored-artifacts
+          diff -r /tmp/drill/theme /tmp/drill/restored-theme
+          cmp /tmp/drill/artifacts/demo/en/latest/_static/binary.bin \
+              /tmp/drill/restored-artifacts/demo/en/latest/_static/binary.bin
+          echo "the tree restored byte for byte"
+
+      - name: The pre-flight refuses a tampered archive
+        env:
+          DB_HOST: 127.0.0.1
+          DB_DATABASE: docup_restored
+        run: |
+          set -euo pipefail
+          printf 'x' >> /tmp/drill/backup/database.sql
+          if php artisan docup:restore --source=/tmp/drill/backup; then
+            echo "::error::the pre-flight accepted an altered dump"
+            exit 1
+          fi
+          echo "the altered dump was refused"

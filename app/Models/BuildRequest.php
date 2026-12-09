@@ -35,6 +35,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $integration_id
  * @property string|null $delivery_id
  * @property string|null $requested_by
+ * @property string|null $request_id §15.1; null only on rows that predate the column
  * @property string $state
  * @property string|null $outcome_identifier
  * @property string|null $plan_digest

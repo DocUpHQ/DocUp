@@ -30,6 +30,7 @@ nav:
   - Operating DocUp:
       - Overview: operator/docs/index.md
       - Installing: operator/docs/installing.md
+      - TLS and certificates: operator/docs/tls.md
       - Composition modes: operator/docs/composition.md
       - Redirects and crawlers: operator/docs/redirects.md
       - Who may read it: operator/docs/access.md
@@ -47,7 +48,11 @@ nav:
       - Migrating in and leaving: operator/docs/migrating.md
       - Data protection and retention: operator/docs/data-protection.md
       - Command line: operator/docs/cli.md
+      - Backup and restore: operator/docs/backup.md
+      - Keys, escrow and rotation: operator/docs/keys.md
+      - Upgrading: operator/docs/upgrading.md
       - Running it: operator/docs/operations.md
+      - Incident runbooks: operator/docs/incidents.md
   - Writing for DocUp:
       - Overview: author/docs/index.md
       - Builds: author/docs/builds.md

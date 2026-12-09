@@ -56,6 +56,7 @@ machine asking the question wants the status, not a document.
 | `docup:audit:verify` | Verify the audit hash chains and daily anchors (SPEC 8.22.1) | yes |
 | `docup:auth:list` | List every authentication binding, its state and its warnings (§8.12.2) | yes |
 | `docup:auth:probe` | Probe authentication bindings and record the verdict (§8.12.19) | yes |
+| `docup:backup` | Write the SPEC 15.2 backup set: artifacts, then the database, with a manifest | yes |
 | `docup:branding-reference` | Generate §8.14.14’s api_only reference payload and its rendered chrome | gate — exit code |
 | `docup:branding-sync` | Record §8.14.1’s token registry in token_definitions (§10.7) | gate — exit code |
 | `docup:classify` | Check that every database column carries a data classification (SPEC 8.22.7) | yes |
@@ -70,7 +71,11 @@ machine asking the question wants the status, not a document.
 | `docup:import` | Import a portable bundle with the SPEC 8.21.3 collision policy | yes |
 | `docup:import:rtd` | Import a Read the Docs project, keeping its URLs (SPEC 8.21.1) | yes |
 | `docup:install` | Prepare this installation for first use (SPEC 8.1.8) | no — writes |
+| `docup:keys:export` | Export the operator-held keys for escrow (SPEC 15.2) | yes |
+| `docup:keys:rotate` | Re-wrap every sealed data key under the current APP_KEY (SPEC 15.2) | yes |
+| `docup:maintenance` | Take the dashboard down while documentation keeps serving (SPEC 15.3) | yes |
 | `docup:notifications:digest` | Send the SPEC 8.18.4 notification digests that are due | yes |
+| `docup:partitions:maintain` | Keep the partition horizon ahead of now, and alert when it cannot (SPEC 10.9) | yes |
 | `docup:policy:lint` | Re-validate every reader access rule and alert on reachability changes (SPEC 8.12.22) | yes |
 | `docup:previews:purge` | Discard the artifacts of previews closed more than 7 days ago (§8.20.4) | yes |
 | `docup:purge` | Hard-purge rows past the SPEC 8.22.6 recovery window, and sweep the SPEC 20.3 classes this job owns | yes |
@@ -78,6 +83,7 @@ machine asking the question wants the status, not a document.
 | `docup:readers:rotate` | Advance the Ed25519 grant signing key rotation by one state (SPEC 8.12.11) | yes |
 | `docup:reingest-chrome` | Re-apply §8.15.1’s chrome tags to artifacts stamped with an older injector (§8.15.4) | no — writes |
 | `docup:repositories:poll` | Advertise refs for repositories with no working webhook (SPEC 8.5.3) | yes |
+| `docup:restore` | Restore a SPEC 15.2 backup, pre-flight checks first | yes |
 | `docup:retention:report` | Report the SPEC 20.3 retention table: what is in force, who enforces it, and what it may be set to | yes |
 | `docup:runner` | Run build containers from the spool (SPEC 8.5.13). Holds the runtime socket; holds no credentials. | no — writes |
 | `docup:schedules:run` | Fire the SPEC 8.5.3 build schedules that are due | yes |
@@ -88,6 +94,7 @@ machine asking the question wants the status, not a document.
 | `docup:tls:certificate` | Obtain or import a certificate and serve it from the database (§8.10.14) | no — writes |
 | `docup:tls:probe` | Handshake with every serving domain and record expiry, issuer and error (§8.10.17) | yes |
 | `docup:unsafe:report` | Report the SPEC 20.4 unsafe-modes registry and audit any change of posture | yes |
+| `docup:upgrade` | Check and run a release upgrade (SPEC 15.3) | yes |
 | `docup:webhooks:deliver` | Dispatch the SPEC 8.19.4 webhook deliveries that are due | yes |
 | `docup:webhooks:prune` | Remove webhook deliveries past the SPEC 20.3 retention window | yes |
 
@@ -107,11 +114,11 @@ discovered:
 | `doctor` | `php artisan docup:doctor` | — |
 | `audit:verify` | `php artisan docup:audit:verify` | — |
 | `audit:export` | `php artisan docup:audit:export` | — |
-| `backup` | — *not built yet* | Phase 36. §15.3’s backup set has an **ordering** that matters, and a `docup:backup` that predated the restore drill would be a promise nothing verifies. |
-| `restore` | — *not built yet* | Phase 36, with the CI restore drill that proves it serves byte-identical content. |
-| `upgrade` | — *not built yet* | Phase 36, with §15.4’s expand/contract rule and its pre-flight checks. |
-| `migrate --pretend` | `php artisan migrate` | The framework’s own, deliberately not wrapped. §15.4 reads its SQL to apply the expand/contract rule, and a wrapper would be a second place for the rule to be wrong. |
-| `keys:rotate` | — *not built yet* | Phase 36. 🛑 Not `docup:readers:rotate`, which advances §8.12.11’s grant keypair: §15.2 asks for the `APP_KEY` escrow path and whether data keys are re-wrapped online, which is a different key and a different question. |
+| `backup` | `php artisan docup:backup` | Phase 36 (§15.2). Writes the backup set in §15.2’s order — 🛑 artifacts BEFORE the database, because version rows reference build ids and the reverse order produces a restore that resolves, authorises and 404s. The destination is a directory rather than a tar: what this command owns is knowing what to copy and what is deliberately absent, which is the part no generic snapshot tool can know. 🛑 It does not contain `APP_KEY`, `APP_PREVIOUS_KEYS` or `DOCUP_AUDIT_KEY` — an archive holding both the sealed secrets and the key that unseals them is one object whose theft is total compromise — and records a key check value for each instead. |
+| `restore` | `php artisan docup:restore` | Phase 36 (§15.2), with the CI restore drill that proves it on every push — §15.2: "a backup nobody has restored is not a backup". Pre-flight runs before anything is written and `--confirm` is required to write at all: 🛑 the failure that matters is a restore that appears to work, because a wrong `APP_KEY` restores every row perfectly and strands every provider secret (§9.1.7) until a build fails to clone weeks later. The key check value in the manifest is what turns that into a refusal at the start. |
+| `upgrade` | `php artisan docup:upgrade` | Phase 36 (§15.3, §10.9). 🛑 A dry run by default: the pre-flight checks are the product, so an operator who types it to find out what would happen must not instead have it happen. Refuses on three grounds that each end with an installation nobody can roll back — an unparseable release stamp, a jump wider than §15.3’s stated maximum of two minors, and a contraction §10.9’s expand/contract rule does not permit. 🛑 There is deliberately no flag to proceed anyway: the damage lands when the upgrade FAILS, which is after the consent, so it is not a thing an operator can agree to on their own behalf. Bounds `lock_wait_timeout`, which MySQL defaults to a year — a DDL that cannot get its metadata lock queues every later query on that table behind it, turning one slow migration into an outage. |
+| `migrate --pretend` | `php artisan migrate` | The framework’s own, deliberately not wrapped. ~~§15.4 reads its SQL to apply the expand/contract rule~~ 🛑 **CORRECTED IN PLACE (Phase 36, 2026-12-08).** Two errors. The section is §10.9, not §15.4 (which is Clocks). And `migrate --pretend` DOES NOT RUN ON THIS PROJECT: while pretending, the framework inlines every binding into the logged SQL, and `Connection::escape()` refuses a string that is not valid UTF-8 — which every `BINARY(16)` UUIDv7 key is (ADR 0006). It aborts on `classify_phase_01_columns`, demonstrated against the real framework. `docup:upgrade` still reads the framework’s own pretend output, through `App\Operations\PretendGrammar`, which declines that cosmetic rewrite; the statements are unchanged and the rule still has one home. |
+| `keys:rotate` | `php artisan docup:keys:rotate` | Phase 36 (§15.2). 🛑 Not `docup:readers:rotate`, which advances §8.12.11’s grant keypair: this one re-wraps the data keys of all eight sealed families under a new `APP_KEY`. §15.2 asks whether that happens online and the answer is yes — 60 bytes per record, the payload never decrypted, the installation still serving. `docup:keys:export` is the escrow half, and `SealedRecordTest` is what keeps "all eight" true: a ninth sealed family with no rotation entry fails CI, because a family the rotation misses becomes unrecoverable the moment the old key is retired. |
 | `retention:report` | `php artisan docup:retention:report` | Phase 35 (§8.22.8). Renders the ONE retention table: the period in force per class, §20.3’s bounds, the variable that governs it, and which job sweeps it. 🛑 It names the classes nothing sweeps rather than omitting them, because a published period with no job behind it is the quietly-false compliance claim the clause exists to prevent. |
 | `dsar:export` | `php artisan docup:dsar:export` | Phase 35 (§8.22.7). Every personal-data column held about one subject, read from the classification register rather than from a list in the command. 🛑 `ColumnCoverageTest` joins the two, so a column classified as personal data with no export entry fails CI — which is what “verified complete” means here. `--reader` for a reader identity, which is a different data subject (§8.22.9). |
 | `erase` | `php artisan docup:erase` | Phase 35 (§8.22.9). Erases PLATFORM personal data; 🛑 refuses without `--confirm` and prints the erasure boundary first, because what erasure does NOT reach — documentation content, git provenance, analytics visitor hashes — is the part an operator must understand BEFORE an irreversible step. Leaves §8.22.9’s tombstone, and `audit:verify` still passes afterwards (§8.22.5). |

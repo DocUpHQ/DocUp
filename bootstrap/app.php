@@ -6,7 +6,9 @@ declare(strict_types=1);
 // SPDX-License-Identifier: Apache-2.0
 
 use App\Api\RateLimits;
+use App\Http\Middleware\AssignRequestId;
 use App\Http\Middleware\AuthenticateApiToken;
+use App\Http\Middleware\DashboardMaintenance;
 use App\Http\Middleware\EnforceSessionLifetime;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\RequireMfaEnrolment;
@@ -108,6 +110,24 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        /*
+         * 🛑 SPEC 15.1's correlation identifier, GLOBAL and prepended.
+         *
+         * Global because every origin logs - the documentation hosts, the
+         * dashboard, the API, the ACME challenge path - and an identifier that
+         * only some requests carry is one an operator stops quoting. Group
+         * registration would have given it to the dashboard and silently
+         * omitted routes/docs.php, routes/edge.php and routes/branding.php,
+         * which are required outside the `web` group (see the `using:` block).
+         *
+         * Prepended because anything in the stack may log or refuse, and an
+         * identifier assigned after the refusal is absent from the one line an
+         * operator will go looking for.
+         */
+        $middleware->prepend([
+            AssignRequestId::class,
+        ]);
+
         // 🛑 One call. Two separate web(append:) calls did not accumulate — the
         // second replaced the first, so EnforceSessionLifetime silently never
         // ran and every §8.13.3 expiry test returned 200. The failure mode is
@@ -121,6 +141,22 @@ return Application::configure(basePath: dirname(__DIR__))
          */
         $middleware->web(prepend: [
             TrustEdgeProxies::class,
+            /*
+             * 🛑 §15.3's maintenance mode, on the DASHBOARD group and nowhere
+             * else. That placement is the mechanism: routes/docs.php,
+             * routes/edge.php and routes/branding.php are required outside this
+             * group, so documentation, the ACME challenge path and the theme
+             * stylesheet keep serving while the dashboard is 503. Laravel's own
+             * PreventRequestsDuringMaintenance is global and would take all of
+             * them down, which §15.3 forbids in as many words.
+             *
+             * Early in the group, because a 503 should cost nothing: there is
+             * no reason to start a session or resolve a tenant for a request
+             * that is about to be refused, and during an upgrade the session
+             * store may be mid-migration. After TrustEdgeProxies only because
+             * of the ordering argument above it.
+             */
+            DashboardMaintenance::class,
         ]);
 
         $middleware->web(append: [
@@ -148,6 +184,15 @@ return Application::configure(basePath: dirname(__DIR__))
         // that have none — login, the health check — and a guessed tenant is
         // the failure the context throws to prevent. Routes opt in.
         $middleware->alias([
+            /*
+             * §15.3's maintenance mode for the API group. The dashboard gets it
+             * from the `web` group above; routes/api.php declares its own
+             * middleware (the `api:` helper is deliberately unused - see the
+             * `using:` block), so it names this alias instead. 🛑 The API writes
+             * - it publishes versions and rolls back pointers - so it goes down
+             * with the dashboard. Documentation reads do not pass through here.
+             */
+            'docup.maintenance' => DashboardMaintenance::class,
             'tenant' => ResolveOrganisation::class,
             'stepup' => RequireRecentAuthentication::class,
             // SPEC 8.21.2: bearer tokens. An alias for the same reason `tenant`

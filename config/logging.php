@@ -6,6 +6,7 @@ declare(strict_types=1);
 // SPDX-License-Identifier: Apache-2.0
 
 use App\Logging\RedactSecrets;
+use App\Logging\StructuredLogs;
 use Monolog\Handler\NullHandler;
 use Monolog\Handler\StreamHandler;
 use Monolog\Handler\SyslogUdpHandler;
@@ -74,6 +75,14 @@ return [
     | it delegates to the channels it names, `null` because it discards, and
     | `emergency` because Laravel builds it without consulting taps - it is
     | declared there anyway so the intent survives a framework change.
+    |
+    | 🛑 ORDER. `StructuredLogs` (SPEC 15.1) is listed SECOND on every channel,
+    | and that is not cosmetic. Monolog runs processors LIFO - last pushed, first
+    | run - so the tap listed second runs FIRST, which leaves RedactSecrets
+    | LAST, seeing the `extra` fields the correlation processor added. Swap the
+    | two names and the redactor runs against a record that does not yet carry
+    | them: an unredacted field in every log line, and nothing looking wrong.
+    | `ArchitectureTest` asserts the order, not just the presence.
     */
 
         'stack' => [
@@ -83,7 +92,7 @@ return [
         ],
 
         'single' => [
-            'tap' => [RedactSecrets::class],
+            'tap' => [RedactSecrets::class, StructuredLogs::class],
             'driver' => 'single',
             'path' => storage_path('logs/laravel.log'),
             'level' => env('LOG_LEVEL', 'debug'),
@@ -91,7 +100,7 @@ return [
         ],
 
         'daily' => [
-            'tap' => [RedactSecrets::class],
+            'tap' => [RedactSecrets::class, StructuredLogs::class],
             'driver' => 'daily',
             'path' => storage_path('logs/laravel.log'),
             'level' => env('LOG_LEVEL', 'debug'),
@@ -100,7 +109,7 @@ return [
         ],
 
         'monthly' => [
-            'tap' => [RedactSecrets::class],
+            'tap' => [RedactSecrets::class, StructuredLogs::class],
             'driver' => 'monthly',
             'path' => storage_path('logs/laravel.log'),
             'level' => env('LOG_LEVEL', 'debug'),
@@ -109,7 +118,7 @@ return [
         ],
 
         'slack' => [
-            'tap' => [RedactSecrets::class],
+            'tap' => [RedactSecrets::class, StructuredLogs::class],
             'driver' => 'slack',
             'url' => env('LOG_SLACK_WEBHOOK_URL'),
             'username' => env('LOG_SLACK_USERNAME', env('APP_NAME', 'Laravel')),
@@ -119,7 +128,7 @@ return [
         ],
 
         'papertrail' => [
-            'tap' => [RedactSecrets::class],
+            'tap' => [RedactSecrets::class, StructuredLogs::class],
             'driver' => 'monolog',
             'level' => env('LOG_LEVEL', 'debug'),
             'handler' => env('LOG_PAPERTRAIL_HANDLER', SyslogUdpHandler::class),
@@ -132,7 +141,7 @@ return [
         ],
 
         'stderr' => [
-            'tap' => [RedactSecrets::class],
+            'tap' => [RedactSecrets::class, StructuredLogs::class],
             'driver' => 'monolog',
             'level' => env('LOG_LEVEL', 'debug'),
             'handler' => StreamHandler::class,
@@ -144,7 +153,7 @@ return [
         ],
 
         'syslog' => [
-            'tap' => [RedactSecrets::class],
+            'tap' => [RedactSecrets::class, StructuredLogs::class],
             'driver' => 'syslog',
             'level' => env('LOG_LEVEL', 'debug'),
             'facility' => env('LOG_SYSLOG_FACILITY', LOG_USER),
@@ -152,7 +161,7 @@ return [
         ],
 
         'errorlog' => [
-            'tap' => [RedactSecrets::class],
+            'tap' => [RedactSecrets::class, StructuredLogs::class],
             'driver' => 'errorlog',
             'level' => env('LOG_LEVEL', 'debug'),
             'replace_placeholders' => true,
@@ -164,7 +173,7 @@ return [
         ],
 
         'emergency' => [
-            'tap' => [RedactSecrets::class],
+            'tap' => [RedactSecrets::class, StructuredLogs::class],
             'path' => storage_path('logs/laravel.log'),
         ],
 

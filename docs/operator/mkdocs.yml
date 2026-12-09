@@ -3,6 +3,7 @@ docs_dir: docs
 nav:
   - Operating DocUp: index.md
   - Installing: installing.md
+  - TLS and certificates: tls.md
   - Composition modes: composition.md
   - Redirects and crawlers: redirects.md
   - Who may read it: access.md
@@ -17,7 +18,11 @@ nav:
   - Migrating in and leaving: migrating.md
   - Data protection and retention: data-protection.md
   - Command line: cli.md
+  - Backup and restore: backup.md
+  - Keys, escrow and rotation: keys.md
+  - Upgrading: upgrading.md
   - Running it: operations.md
+  - Incident runbooks: incidents.md
 
 # 🛑 Three pages are in `.docup.yaml`'s nav and missing from THIS one:
 # `saml.md`, `directories.md` and `assurance.md`. Carried from Phase 27, which

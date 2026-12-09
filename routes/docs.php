@@ -8,6 +8,10 @@ declare(strict_types=1);
 use App\Addons\AddonsContract;
 use App\Analytics\AnalyticsContract;
 use App\Artifacts\ChromeInjector;
+use App\Http\Controllers\Installation\DisallowCrawlingController;
+use App\Http\Controllers\Installation\IndexController;
+use App\Http\Controllers\Installation\IndexRobotsController;
+use App\Http\Controllers\Installation\IndexSitemapController;
 use App\Http\Controllers\Readers\AuthCallbackController;
 use App\Http\Controllers\Readers\AuthStartController;
 use App\Http\Controllers\Readers\AuthzController;
@@ -24,6 +28,7 @@ use App\Http\Controllers\Serving\ProvenanceController;
 use App\Http\Controllers\Serving\SearchController;
 use App\Http\Middleware\ConvertShareLink;
 use App\Http\Middleware\PenaltyBoxLimiter;
+use App\Http\Middleware\RecordServingMetrics;
 use App\Http\Middleware\RejectNonCanonicalPath;
 use App\Http\Middleware\TrustEdgeProxies;
 use App\Search\SearchContract;
@@ -217,7 +222,7 @@ foreach ($apexes as $index => $apex) {
      * reading a route parameter here would be a second source of truth.
      */
     Route::domain('{docupHostLabel}.'.$apex)
-        ->middleware([TrustEdgeProxies::class, PenaltyBoxLimiter::class, RejectNonCanonicalPath::class, ConvertShareLink::class])
+        ->middleware([TrustEdgeProxies::class, RecordServingMetrics::class, PenaltyBoxLimiter::class, RejectNonCanonicalPath::class, ConvertShareLink::class])
         ->group(function () use ($index, $readerRoutes): void {
             /*
              * §8.12.10's handoff, §8.12.13's Tier B endpoint and the logout.
@@ -367,6 +372,81 @@ foreach ($apexes as $index => $apex) {
 
 /*
 |------------------------------------------------------------------------------
+| §8.2.7's installation index, on the BARE apexes
+|------------------------------------------------------------------------------
+| 🛑 The groups above are all `{docupHostLabel}.<apex>` — one label under the
+| apex, because that is what a wildcard certificate covers and what §8.9.3
+| resolves. So the bare apex itself, `docs.example.com` with no label, matched
+| NO ROUTE AT ALL and answered 404 to everything including `robots.txt`.
+|
+| That 404 was not neutral. An absent `robots.txt` means "crawl everything",
+| so the documentation apex of every DocUp installation was giving the
+| permissive answer by accident, and §8.2.7's index had nowhere to be served
+| from.
+|
+| 🛑 Registered BEFORE the custom-domain group below, and that is load-bearing.
+| That group's pattern is "at least two labels, minus the reserved origins",
+| and a bare apex like `docs.example.com` has two labels — so it matched
+| there first and answered `host.not_servable`. Ordering is how the file
+| already settles this (the note on `$exclusions` says the apex groups "are
+| registered first and win on their own hosts"), so this follows the idiom
+| rather than adding a third mechanism.
+|
+| Only these three paths. Everything else on the bare apex still falls through
+| to the custom-domain group and gets the resolver's not-servable 404, which is
+| the better 404: it carries `X-Docup-Resolver` and §9.3's absence cache
+| policy, and a bare apex genuinely serves no documentation.
+*/
+
+$docsApex = config('docup.origins.docs');
+
+if (is_string($docsApex) && $docsApex !== '') {
+    Route::domain($docsApex)
+        /*
+         * 🛑 `TrustEdgeProxies` and nothing else. Not `ConvertShareLink`,
+         * which is §8.12.11's reader-grant machinery and has no project to
+         * attach a grant to here; not `RejectNonCanonicalPath`, because these
+         * three paths are exact and there is no grammar to canonicalise; not
+         * `PenaltyBoxLimiter`, because §8.12.21's penalty box is keyed on a
+         * project and this page belongs to none. The proxy trust IS needed —
+         * without it the request's scheme and client address come from the
+         * socket rather than the edge.
+         */
+        ->middleware([TrustEdgeProxies::class, RecordServingMetrics::class])
+        ->group(function (): void {
+            Route::get('/', IndexController::class)->name('installation.index');
+
+            Route::get('/robots.txt', IndexRobotsController::class)
+                ->name('installation.robots');
+
+            Route::get('/sitemap.xml', IndexSitemapController::class)
+                ->name('installation.sitemap');
+        });
+}
+
+/*
+| 🛑 The bare PREVIEW apex gets a `robots.txt` and nothing else.
+|
+| There is no index here: §8.20 previews are per pull request, they are
+| `Disallow: /` and `noindex` by §8.11.6, and listing them would publish the
+| branch names of every repository on the installation. But the file itself
+| has to exist, for the reason above — the alternative to `Disallow: /` is not
+| silence, it is "crawl everything".
+*/
+
+$previewApex = config('docup.origins.preview');
+
+if (is_string($previewApex) && $previewApex !== '' && $previewApex !== $docsApex) {
+    Route::domain($previewApex)
+        ->middleware([TrustEdgeProxies::class])
+        ->group(function (): void {
+            Route::get('/robots.txt', DisallowCrawlingController::class)
+                ->name('installation.preview.robots');
+        });
+}
+
+/*
+|------------------------------------------------------------------------------
 | Custom domains (SPEC 8.10, Phase 18)
 |------------------------------------------------------------------------------
 | 🛑 The route table catching up, which Phase 04 said in as many words it had
@@ -439,7 +519,7 @@ $multiLabel = $label.'(?:\.'.$label.')+';
  */
 Route::domain('{docupCustomHost}')
     ->where(['docupCustomHost' => $exclusions.$multiLabel])
-    ->middleware([TrustEdgeProxies::class, PenaltyBoxLimiter::class, RejectNonCanonicalPath::class, ConvertShareLink::class])
+    ->middleware([TrustEdgeProxies::class, RecordServingMetrics::class, PenaltyBoxLimiter::class, RejectNonCanonicalPath::class, ConvertShareLink::class])
     ->group(function () use ($readerRoutes): void {
         /* §8.12.10's handoff on a custom domain — the case it exists for. */
         $readerRoutes('.custom', labelled: false);

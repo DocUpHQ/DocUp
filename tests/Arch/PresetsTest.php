@@ -407,6 +407,26 @@ arch()->preset()->laravel()
          * erasure is irreversible and has no recovery window.
          */
         'App\DataProtection',
+        /*
+         * Phase 36. `Sli` and `MetricType` are enums, so the preset would file
+         * them under App\Enums.
+         *
+         * 🛑 `Sli` IS §15.1's named SLI list — nine cases that are the
+         * requirement's own sentence, each carrying the metric name, the type,
+         * the help text and the §9.2 budget boundary that makes the histogram
+         * answerable. `ArchitectureTest::test_every_sli_has_something_that_records_it`
+         * reads it to prove every case has a producer, and the operator guide's
+         * table is the same nine. A shared App\Enums would file the SLI list as
+         * "an enum about metrics", where a tenth case gets appended by whoever
+         * is editing enums rather than by whoever is amending §15.1.
+         *
+         * `MetricType` is the three Prometheus types the exposition emits, and
+         * the one interesting thing about it is which type is ABSENT: summaries
+         * carry pre-computed quantiles that cannot be aggregated across
+         * instances, which is the property §15.5's multi-replica future needs.
+         * That reasoning is only legible beside `Exposition`.
+         */
+        'App\Metrics',
 
         /*
          * 🛑 `UnsafeMode` IS §20.4's registry, not an enum about flags.
@@ -443,6 +463,18 @@ arch()->preset()->laravel()
          * scheduled task from reporting a privacy default as a failure.
          */
         'App\Telemetry',
+
+        /*
+         * `BackupItem` and `BackupKind` ARE §15.2's backup set: the clause
+         * calls the set non-obvious and interdependent, and the interdependence
+         * is what the two enums encode — which member is a file, which is
+         * ciphertext inside the dump, which the operator holds, and the order
+         * they are restored in. Filed in a shared App\Enums they would read as
+         * "enums about backups" rather than as the set a restore is checked
+         * against, and the ordering clause would be a number beside a case in a
+         * file nobody reads during a restore.
+         */
+        'App\Operations',
     ]);
 
 arch()->preset()->strict()

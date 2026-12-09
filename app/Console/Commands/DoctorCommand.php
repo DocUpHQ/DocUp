@@ -19,10 +19,17 @@ use App\Branding\ThemeAssets;
 use App\Builds\Runner\Spool;
 use App\Builds\Sandbox\EgressAllowlist;
 use App\Builds\Sandbox\SandboxPolicy;
+use App\Domains\AgreeingResolvers;
+use App\Domains\Outcome;
 use App\Features\Exceptions\FeatureRegistryInvalid;
 use App\Features\Feature;
 use App\Features\Features;
+use App\Metrics\MetricsToken;
+use App\Models\AcmeAccount;
 use App\Models\RoleAssignment;
+use App\Operations\MaintenanceWindow;
+use App\Operations\PartitionedTable;
+use App\Operations\Partitions;
 use App\Readers\Containment;
 use App\Readers\EpochFeed;
 use App\Retention\Retention;
@@ -35,8 +42,10 @@ use App\Unsafe\UnsafeMode;
 use App\Unsafe\UnsafeModes;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Redis;
 
 /**
  * `docup:doctor` - the pre-flight and misconfiguration check (SPEC 8.1.9).
@@ -58,12 +67,30 @@ final class DoctorCommand extends Command
 
     protected $description = 'Check this installation for misconfiguration (SPEC 8.1.9)';
 
+    /**
+     * §8.12.18's SAML skew window, in seconds, as the clock check's failure
+     * threshold.
+     *
+     * 🛑 Not a round number chosen for comfort. 120 seconds is where an
+     * assertion starts being refused, so an installation at or past it has a
+     * single sign-on that is already broken for some logins and working for
+     * others — which is the hardest kind of outage to diagnose and the reason
+     * this is a failure rather than a warning.
+     */
+    private const float SKEW_FAIL_SECONDS = 120.0;
+
+    /** Far enough past query-latency jitter to be a real finding, not noise. */
+    private const float SKEW_WARN_SECONDS = 2.0;
+
     /** @var list<array{status: string, check: string, detail: string, ref: string}> */
     private array $results = [];
 
     public function handle(): int
     {
+        $this->checkApplicationKey();
         $this->checkOrigins();
+        $this->checkDnsWildcard();
+        $this->checkClockSkew();
         $this->checkUnsafeModes();
         $this->checkFeatureFlags();
         $this->checkTelemetry();
@@ -73,16 +100,21 @@ final class DoctorCommand extends Command
         $this->checkDevelopmentServices();
         $this->checkMail();
         $this->checkAuditKey();
-        $this->checkAuditPartitions();
+        $this->checkPartitions();
+        $this->checkMaintenanceWindow();
+        $this->checkMetricsEndpoint();
+        $this->checkMetricsStore();
         $this->checkAuditAppendOnly();
         $this->checkAuditAnchorDigest();
         $this->checkBuildSandbox();
         $this->checkBuildImagePinning();
         $this->checkEnforcementTier();
         $this->checkContainment();
+        $this->checkTlsIssuance();
         $this->checkAssetHost();
         $this->checkSearch();
         $this->checkAnalytics();
+        $this->checkCompiledAssets();
         $this->notePending();
 
         if ($this->option('json')) {
@@ -135,85 +167,271 @@ final class DoctorCommand extends Command
     }
 
     /**
-     * 🛑 §16 pairs the `MAXVALUE` catch-all partition with alerting, and this is
-     * that alerting.
+     * 🛑 §10.9 pairs the `MAXVALUE` catch-all partition with alerting, and this
+     * is the on-demand half of that alerting.
      *
-     * The catch-all exists so that a lapse in monthly maintenance degrades
+     * The catch-all exists so that a lapse in partition maintenance degrades
      * instead of failing: without it, an insert past the last boundary is
      * rejected, and because §8.22.4 commits the audit row in the same
      * transaction as the mutation, the whole dashboard would stop accepting
-     * writes. With it, events pile into one fat partition and nothing appears
+     * writes. With it, rows pile into one fat partition and nothing appears
      * wrong — which is precisely why it has to be reported. A silent safety net
      * is a safety net nobody notices has been load-bearing for a year.
+     *
+     * 🛑 Reads {@see Partitions::survey()} rather than querying
+     * `information_schema` itself, which it used to. Two readers of one layout
+     * disagreeing is the drift {@see PartitionedTable} exists to prevent: a
+     * check that expects a longer horizon than the job maintains reports a
+     * problem that has just been fixed, every night, until somebody stops
+     * reading the output.
+     *
+     * Was `checkAuditPartitions` and covered `audit_events` only. Corrected in
+     * place, Phase 36: `access_decisions` is partitioned by DAY and is the
+     * delivery plane’s hottest table, so it is the one whose horizon runs out
+     * first and the one that was unchecked.
      */
-    private function checkAuditPartitions(): void
+    private function checkPartitions(): void
     {
-        $nextMonth = now('UTC')->startOfMonth()->addMonth();
+        $partitions = $this->laravel->make(Partitions::class);
 
-        /** @var list<object{PARTITION_NAME: string|null, PARTITION_DESCRIPTION: string|null, TABLE_ROWS: int|string|null}> $partitions */
-        $partitions = DB::select(
-            'SELECT PARTITION_NAME, PARTITION_DESCRIPTION, TABLE_ROWS
-               FROM information_schema.PARTITIONS
-              WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND PARTITION_NAME IS NOT NULL',
-            [DB::connection()->getDatabaseName(), 'audit_events'],
-        );
+        foreach (PartitionedTable::all() as $table) {
+            $survey = $partitions->survey($table);
+            $name = ucfirst(str_replace('_', ' ', $table->table())).' partitions';
 
-        if ($partitions === []) {
-            $this->recordFail(
-                'Audit log partitions',
-                'audit_events is not partitioned; monthly retention by DROP PARTITION is impossible',
-                'SPEC 8.22.1',
-            );
-
-            return;
-        }
-
-        $covered = false;
-        $catchAllRows = 0;
-
-        foreach ($partitions as $partition) {
-            $description = (string) $partition->PARTITION_DESCRIPTION;
-
-            if ($description === 'MAXVALUE') {
-                $catchAllRows = (int) $partition->TABLE_ROWS;
+            if (! $survey['partitioned']) {
+                $this->recordFail(
+                    $name,
+                    $table->table().' is not partitioned; retention by DROP PARTITION is impossible',
+                    'SPEC 10.9',
+                );
 
                 continue;
             }
 
-            // RANGE COLUMNS boundaries come back quoted, e.g. "'2026-12-01'".
-            $boundary = trim($description, "'\"");
+            if (! $survey['catch_all']) {
+                /*
+                 * 🛑 A failure, not a warning, and the only condition in this
+                 * check that is one. Everything else here is a countdown; this
+                 * is the state in which an insert past the last boundary FAILS
+                 * rather than degrading.
+                 */
+                $this->recordFail(
+                    $name,
+                    sprintf(
+                        'no %s catch-all partition: an insert past %s fails outright — %s',
+                        PartitionedTable::CATCH_ALL,
+                        $survey['covered_to'] ?? 'the last boundary',
+                        $table->why(),
+                    ),
+                    'SPEC 10.9',
+                );
 
-            if ($boundary > $nextMonth->format('Y-m-d')) {
-                $covered = true;
+                continue;
             }
-        }
 
-        if (! $covered) {
+            if ($survey['gaps'] !== []) {
+                $this->recordWarn(
+                    $name,
+                    sprintf(
+                        '%d partition(s) missing below coverage (%s); these need hand-written DDL',
+                        count($survey['gaps']),
+                        implode(', ', $survey['gaps']),
+                    ),
+                    'SPEC 10.9',
+                );
+
+                continue;
+            }
+
+            if ($survey['catch_all_occupied']) {
+                /*
+                 * 🛑 Reported before the horizon, because it is the worse
+                 * state and it outlives the fix: topping the horizon up now
+                 * leaves these rows where they are, in a partition retention
+                 * cannot drop.
+                 */
+                $this->recordWarn(
+                    $name,
+                    sprintf(
+                        'rows have landed in %s, so some are outside every dated partition and retention cannot drop them',
+                        PartitionedTable::CATCH_ALL,
+                    ),
+                    'SPEC 10.9',
+                );
+
+                continue;
+            }
+
+            if ($survey['missing'] !== []) {
+                $this->recordWarn(
+                    $name,
+                    sprintf(
+                        'no partition covers beyond %s; %d short of the %d-%s horizon, and rows will fall into %s',
+                        $survey['covered_to'] ?? 'the last boundary',
+                        count($survey['missing']),
+                        $table->horizon(),
+                        $table->monthly() ? 'month' : 'day',
+                        PartitionedTable::CATCH_ALL,
+                    ),
+                    'SPEC 10.9',
+                );
+
+                continue;
+            }
+
+            $this->recordPass(
+                $name,
+                sprintf(
+                    '%d partitions, covered to %s, catch-all empty',
+                    count($survey['partitions']),
+                    $survey['covered_to'] ?? 'unknown',
+                ),
+                'SPEC 10.9',
+            );
+        }
+    }
+
+    /**
+     * §10.9's locking reclaim work, and whether anything may run it.
+     *
+     * 🛑 A finding rather than a failure. An installation with no declared
+     * window is not broken; it is one whose `search_documents` free space grows
+     * to §8.16.11's measured 28% and stays there, and whose partition repair
+     * waits for a human if it is ever needed. That is a defensible posture for
+     * an operator who would rather schedule nothing they have not watched, and
+     * an indefensible one to be in without knowing. So it is said out loud.
+     */
+    private function checkMaintenanceWindow(): void
+    {
+        $window = $this->laravel->make(MaintenanceWindow::class);
+
+        if ($window->declared() === null) {
             $this->recordWarn(
-                'Audit log partitions',
-                'no partition covers beyond '.$nextMonth->format('Y-m').
-                '; events will fall into the MAXVALUE catch-all until maintenance adds more',
-                'SPEC 8.22.1',
+                'Maintenance window',
+                $window->describe().'; set DOCUP_MAINTENANCE_WINDOW (e.g. "sun 04:00") to schedule it',
+                'SPEC 10.9',
             );
 
             return;
         }
 
-        if ($catchAllRows > 0) {
+        $this->recordPass('Maintenance window', $window->describe(), 'SPEC 10.9');
+    }
+
+    /**
+     * 🛑 §15.1's endpoint, and whether it answers at all.
+     *
+     * A WARNING rather than a failure. An installation with no monitoring is
+     * running, and §17's phases do not make Prometheus a precondition for
+     * serving documentation. But it is reported every time, because the failure
+     * mode is silent in the worst way: an unconfigured endpoint 404s, Prometheus
+     * shows the target as DOWN, and a target that is down looks exactly like an
+     * application that is down. An operator can spend a long time debugging the
+     * wrong thing, and nothing else in the product will tell them.
+     *
+     * 🛑 The token's VALUE is never printed, nor its length beyond the one
+     * boundary that matters. `doctor` output ends up in support channels and
+     * issue reports: §8.5.21's redactor exists because secrets travel in logs,
+     * and a diagnostic that helpfully echoes a bearer token would be the one
+     * place that rule was not applied.
+     */
+    private function checkMetricsEndpoint(): void
+    {
+        $token = $this->laravel->make(MetricsToken::class);
+
+        if (! $token->isSet()) {
             $this->recordWarn(
-                'Audit log partitions',
-                "the MAXVALUE catch-all holds ~{$catchAllRows} rows, so some events landed outside a monthly partition",
-                'SPEC 8.22.1',
+                'Metrics endpoint',
+                'DOCUP_METRICS_TOKEN is not set, so /metrics answers 404 and Prometheus '
+                .'reports this installation as down; generate one with `openssl rand -base64 32`',
+                'SPEC 15.1',
             );
 
             return;
         }
 
-        $this->recordPass(
-            'Audit log partitions',
-            count($partitions).' partitions, next month covered, catch-all empty',
-            'SPEC 8.22.1',
-        );
+        if ($token->configured() === null) {
+            $this->recordFail(
+                'Metrics endpoint',
+                'DOCUP_METRICS_TOKEN is '.$token->length().' characters, short of the required '
+                .MetricsToken::MINIMUM_LENGTH
+                .', and is REFUSED rather than accepted weakly, so /metrics answers 404',
+                'SPEC 15.1',
+            );
+
+            return;
+        }
+
+        $this->recordPass('Metrics endpoint', 'token configured; /metrics requires a bearer token', 'SPEC 15.1');
+    }
+
+    /**
+     * 🛑 Whether the cache store will keep a Prometheus counter.
+     *
+     * §15.1's counters live in the cache store between scrapes, and they carry
+     * no TTL because a Prometheus counter must not fall. An eviction policy that
+     * discards keys under memory pressure therefore deletes metric history
+     * silently: `rate()` reads the drop as a counter reset, handles it without
+     * complaint, and reports a rate of zero for a busy minute. The graph has a
+     * hole and nothing anywhere has errored.
+     *
+     * `noeviction` refuses writes instead, which is loud. `volatile-*` only
+     * evicts keys that have a TTL, and these have none. `allkeys-*` is the one
+     * that bites, and it is a common choice for an installation that thinks of
+     * Valkey as a cache — which it also is, for everything else in the product.
+     *
+     * Reported as a warning rather than a failure: the metrics are degraded, the
+     * product is not. And skipped entirely when the cache is not Redis-shaped,
+     * because the database and file stores do not evict and the question does
+     * not arise.
+     */
+    private function checkMetricsStore(): void
+    {
+        if (! in_array(config('cache.default'), ['redis', 'failover'], true)) {
+            $this->recordPass(
+                'Metrics store',
+                'cache store `'.(string) config('cache.default').'` does not evict, so counters are safe',
+                'SPEC 15.1',
+            );
+
+            return;
+        }
+
+        try {
+            /** @var array<int|string, string> $policy */
+            $policy = (array) Redis::connection(
+                (string) config('cache.stores.redis.connection', 'cache'),
+            )->command('config', ['get', 'maxmemory-policy']);
+
+            $value = $policy['maxmemory-policy'] ?? ($policy[1] ?? null);
+        } catch (\Throwable $e) {
+            $this->recordWarn(
+                'Metrics store',
+                'could not read the cache eviction policy: '.$e->getMessage(),
+                'SPEC 15.1',
+            );
+
+            return;
+        }
+
+        if (! is_string($value)) {
+            $this->recordWarn('Metrics store', 'the cache server did not report an eviction policy', 'SPEC 15.1');
+
+            return;
+        }
+
+        if (str_starts_with($value, 'allkeys')) {
+            $this->recordWarn(
+                'Metrics store',
+                'cache eviction policy is `'.$value.'`, which can discard metric counters under memory '
+                .'pressure and leave holes in every graph; `noeviction` or a `volatile-*` policy keeps them',
+                'SPEC 15.1',
+            );
+
+            return;
+        }
+
+        $this->recordPass('Metrics store', 'eviction policy `'.$value.'` keeps untimed counters', 'SPEC 15.1');
     }
 
     /**
@@ -586,6 +804,19 @@ final class DoctorCommand extends Command
         $this->results[] = ['status' => 'fail', 'check' => $check, 'detail' => $detail, 'ref' => $ref];
     }
 
+    /**
+     * 🛑 No caller as of Phase 36, and kept deliberately.
+     *
+     * §8.1.9's list is complete — the DNS wildcard was the last entry and
+     * `checkDnsWildcard()` ships it — so nothing is pending today. The
+     * MECHANISM is what matters and is why this stays: the alternative to a
+     * `pending` row is a check that is simply absent, and an absent check is
+     * read as a check that passed. A phase that defers one has somewhere
+     * honest to say so, in the output the operator is already reading, and
+     * `render()` still counts and prints the status.
+     *
+     * @phpstan-ignore method.unused (the mechanism, not dead code — see above)
+     */
     private function recordPending(string $check, string $detail, string $ref): void
     {
         $this->results[] = ['status' => 'pending', 'check' => $check, 'detail' => $detail, 'ref' => $ref];
@@ -810,6 +1041,330 @@ final class DoctorCommand extends Command
         } catch (\Throwable $e) {
             $this->recordFail('Database', $e->getMessage(), 'SPEC 11.1');
         }
+    }
+
+    /**
+     * 🛑 §8.1.9's first named check: a missing DNS wildcard for the
+     * documentation zone.
+     *
+     * The only honest way to ask "does a wildcard exist" over DNS is to
+     * resolve a name **nobody created**. A random label under the apex can be
+     * answered by a wildcard record and by nothing else, so an answer is proof
+     * and silence is proof of absence. Asking for the apex instead would pass
+     * on every installation, wildcard or not, which is the shape of check that
+     * reassures an operator into production.
+     *
+     * 🛑 A **failure** for the documentation zone and a warning for previews,
+     * and the asymmetry is the point. Without the docs wildcard every project
+     * this installation creates is unreachable at DNS — the product does not
+     * work, and it fails before any request reaches the edge, so nothing in a
+     * log says why. Previews without theirs are a feature that silently does
+     * not work, which is bad and is not the product being down.
+     *
+     * Deliberately not asserted: that the wildcard points at this
+     * installation. The addresses are reported so an operator can see them,
+     * but anycast, round-robin and CDN fronting all make "the apex and a
+     * random label answer differently" a normal condition, and a check with
+     * false positives on healthy installations is one that gets switched off.
+     * §8.10.11's issuance path is where pointing-here is enforced, per
+     * hostname, where it has a verdict to attach it to.
+     */
+    private function checkDnsWildcard(): void
+    {
+        /*
+         * The two zones a wildcard is actually for. `app` is one host and
+         * `assets` is one host, so neither needs one; listing them would make
+         * two thirds of this check noise.
+         */
+        foreach (['docs' => true, 'preview' => false] as $key => $required) {
+            $origin = config('docup.origins.'.$key);
+
+            if (! is_string($origin) || $origin === '') {
+                continue;
+            }
+
+            $host = parse_url(str_contains($origin, '//') ? $origin : '//'.$origin, PHP_URL_HOST);
+            $apex = strtolower(trim(is_string($host) ? $host : $origin, '.'));
+            $label = ucfirst($key).' DNS wildcard';
+
+            if ($apex === '') {
+                continue;
+            }
+
+            /*
+             * 🛑 `*.localhost` resolves to the loopback by convention on every
+             * platform the development compose file targets, and the shipped
+             * defaults are `*.localhost` names. Reporting a missing wildcard
+             * record for them would make `doctor` red on a correct first-run
+             * installation, which is the one moment §4.3/8 says decides
+             * everything.
+             */
+            if ($apex === 'localhost' || str_ends_with($apex, '.localhost')) {
+                $this->recordPass(
+                    $label,
+                    "{$apex} is a .localhost name; every label under it resolves to the loopback by convention, so no record is needed.",
+                    'SPEC 8.1.9',
+                );
+
+                continue;
+            }
+
+            $resolvers = config('domains.resolvers');
+
+            if (! is_array($resolvers) || $resolvers === []) {
+                $this->recordWarn(
+                    $label,
+                    "cannot check: no DNS-over-HTTPS resolvers are configured, so nothing can ask whether *.{$apex} exists. Set DOCUP_DNS_RESOLVERS.",
+                    'SPEC 8.1.9',
+                );
+
+                continue;
+            }
+
+            // A name nobody created. Random per run, so a cached answer from a
+            // previous run cannot make a missing wildcard look present.
+            $probe = 'docup-doctor-'.bin2hex(random_bytes(6)).'.'.$apex;
+
+            try {
+                /*
+                 * Through the container, so a test can substitute the pair
+                 * without reaching into the DoH client. The binding below
+                 * defaults to `fromConfig()`, which stays the one place the
+                 * resolver list is built (§8.10.7 needs the verifier and the
+                 * issuance endpoint asking the same resolvers, and two places
+                 * reading `domains.resolvers` is two places that can disagree).
+                 */
+                $answer = app(AgreeingResolvers::class)->addresses($probe);
+            } catch (\Throwable $caught) {
+                $this->recordWarn($label, 'cannot check: '.$caught->getMessage(), 'SPEC 8.1.9');
+
+                continue;
+            }
+
+            if ($answer->outcome === Outcome::Answered && $answer->values !== []) {
+                $this->recordPass(
+                    $label,
+                    "*.{$apex} answers for a name nobody created (".implode(', ', array_slice($answer->values, 0, 4)).').',
+                    'SPEC 8.1.9',
+                );
+
+                continue;
+            }
+
+            /*
+             * 🛑 Only ONE of the three outcomes is proof, and only proof may be
+             * a failure. `Answered` with an empty set is the realistic
+             * misconfiguration — the zone exists, the apex has records, and a
+             * random label under it has no address — and it is the one this
+             * check is for. `Unresolvable` and `Disagreed` mean a resolver had
+             * a bad minute or a change is half propagated, which are not facts
+             * about this installation at all. Failing on them would make
+             * `doctor` red for somebody else's outage, and a report that goes
+             * red for things the operator cannot fix is one they learn to
+             * ignore — including the time it is right.
+             */
+            if ($answer->outcome !== Outcome::Answered) {
+                $this->recordWarn(
+                    $label,
+                    $answer->outcome === Outcome::Unresolvable
+                        ? "cannot confirm `*.{$apex}`: fewer than two resolvers answered for a random label under it."
+                        : "cannot confirm `*.{$apex}`: the configured resolvers disagree about a random label under it, which is what a half-propagated change looks like.",
+                    'SPEC 8.1.9',
+                );
+
+                continue;
+            }
+
+            $detail = "no wildcard record: a random label under {$apex} resolves to nothing";
+
+            if ($required) {
+                $this->recordFail(
+                    $label,
+                    $detail.'. Every project created under this apex is unreachable at DNS until `*.'.$apex.'` exists.',
+                    'SPEC 8.1.9',
+                );
+
+                continue;
+            }
+
+            $this->recordWarn(
+                $label,
+                $detail.'. Pull-request previews will not resolve until `*.'.$apex.'` exists.',
+                'SPEC 8.1.9',
+            );
+        }
+    }
+
+    /**
+     * 🛑 §15.4: "NTP is a requirement, not an assumption … `doctor` MUST
+     * check clock skew."
+     *
+     * What this measures and what it cannot, stated plainly, because a clock
+     * check that is read as more than it is is worse than none.
+     *
+     * It measures the skew between the **two clocks this installation actually
+     * uses to decide things**: PHP writes a grant's `expires_at` and a SAML
+     * assertion's validity window, and MySQL compares them. Those two drifting
+     * apart expires sessions early, accepts assertions late, and presents as
+     * users being logged out at random — with every component reporting
+     * healthy. That pair is checkable from here, deterministically, with no
+     * network and no new egress surface.
+     *
+     * It cannot detect an installation where both clocks are wrong **together**,
+     * which is what an unsynchronised host looks like. No check inside the host
+     * can: a second opinion has to come from outside it. So the pass detail
+     * names NTP as the operator's job rather than implying it has been
+     * verified, and the backwards-jump signal below is the one symptom of a
+     * shared wrong clock that is visible from in here.
+     *
+     * The thresholds are §8.12.18's SAML window, not round numbers: 120
+     * seconds is where assertions start being refused, so it is a failure, and
+     * 2 seconds is far enough past normal jitter to be a real finding.
+     */
+    private function checkClockSkew(): void
+    {
+        $appZone = (string) config('app.timezone');
+
+        if (strtoupper($appZone) !== 'UTC') {
+            $this->recordFail(
+                'Clock',
+                "app.timezone is '{$appZone}', not UTC. Every stored timestamp and every comparison against one assumes UTC (§9.1).",
+                'SPEC 15.4',
+            );
+
+            return;
+        }
+
+        try {
+            /*
+             * One round trip, and the application's clock read on both sides
+             * of it, so the measurement includes the query latency rather than
+             * attributing it to skew. Half the round trip is the best estimate
+             * of when the server's answer was true.
+             */
+            $before = microtime(true);
+            $server = (float) DB::scalar('SELECT UNIX_TIMESTAMP(NOW(3))');
+            $after = microtime(true);
+
+            $skew = $server - (($before + $after) / 2);
+
+            /*
+             * 🛑 Resolved through `SYSTEM`, which is MySQL's default and what
+             * this installation reports. A check that printed `SYSTEM` would
+             * be telling an operator the name of a lookup rather than its
+             * answer, and the answer is the thing that can be wrong.
+             */
+            $session = (string) DB::scalar('SELECT @@session.time_zone');
+            $zone = strtoupper($session) === 'SYSTEM'
+                ? (string) DB::scalar('SELECT @@system_time_zone')
+                : $session;
+        } catch (\Throwable $caught) {
+            $this->recordFail('Clock', 'cannot read the database clock: '.$caught->getMessage(), 'SPEC 15.4');
+
+            return;
+        }
+
+        $magnitude = abs($skew);
+        $reading = sprintf('%+.3fs between this process and the database', $skew);
+
+        /*
+         * 🛑 A separate finding from skew, because the two fail differently
+         * and the epoch arithmetic above cannot see this one: `UNIX_TIMESTAMP(NOW())`
+         * converts out of the session zone and back, so it is correct whatever
+         * the zone is. What is NOT correct is a raw `NOW()` compared against a
+         * DATETIME column — Eloquent writes those as UTC strings and MySQL
+         * stores them verbatim, so a session zone of `Europe/London` makes
+         * every retention sweep and partition boundary an hour wrong for half
+         * the year, in the direction of deleting data early.
+         */
+        if (! in_array(strtoupper($zone), ['UTC', '+00:00', 'Z'], true)) {
+            $this->recordFail(
+                'Clock',
+                "the database session time zone is {$zone}, not UTC. Timestamps are stored as UTC DATETIME strings, so "
+                .'every raw `NOW()` comparison — retention sweeps, partition boundaries — is wrong by that offset, '
+                ."and wrong in the direction of deleting data early. {$reading}.",
+                'SPEC 15.4',
+            );
+
+            return;
+        }
+
+        if ($magnitude >= self::SKEW_FAIL_SECONDS) {
+            $this->recordFail(
+                'Clock',
+                $reading.'. §8.12.18 refuses a SAML assertion past '.self::SKEW_FAIL_SECONDS
+                .'s of skew, and grant expiry is written by one of these clocks and compared by the other.',
+                'SPEC 15.4',
+            );
+
+            return;
+        }
+
+        if ($magnitude >= self::SKEW_WARN_SECONDS) {
+            $this->recordWarn(
+                'Clock',
+                $reading.'. Past normal jitter; the two clocks are drifting and will reach §8.12.18\'s '
+                .self::SKEW_FAIL_SECONDS.'s window if nothing synchronises them.',
+                'SPEC 15.4',
+            );
+
+            return;
+        }
+
+        /*
+         * 🛑 The one symptom of a clock that is wrong on BOTH sides which is
+         * visible from inside the host: an audit event in the future. §8.22.1's
+         * events are append-only and written with the application's clock, so
+         * a row dated after now means the clock went backwards since it was
+         * written — a leap correction, a restored snapshot, or a host that was
+         * never synchronised and has just been.
+         */
+        $future = $this->newestAuditEventAhead();
+
+        if ($future !== null && $future >= self::SKEW_WARN_SECONDS) {
+            $this->recordWarn(
+                'Clock',
+                sprintf(
+                    'the newest audit event is %.0fs in the future, so this clock has gone backwards since it was written. '
+                    .'%s now, but §8.22.1\'s chain is ordered by a clock that moved.',
+                    $future,
+                    $reading,
+                ),
+                'SPEC 15.4',
+            );
+
+            return;
+        }
+
+        $this->recordPass(
+            'Clock',
+            $reading.", session zone {$zone}. This compares the two clocks DocUp decides with; "
+            .'an unsynchronised host where both are wrong together is only visible to NTP, which stays the operator\'s job.',
+            'SPEC 15.4',
+        );
+    }
+
+    /**
+     * How far ahead of now the newest audit event is, in seconds, or null.
+     *
+     * Null rather than zero for an installation with no events yet, so a fresh
+     * install is not reported as having a healthy signal it has not produced.
+     */
+    private function newestAuditEventAhead(): ?float
+    {
+        try {
+            $newest = DB::scalar('SELECT MAX(occurred_at) FROM `audit_events`');
+        } catch (\Throwable) {
+            // The table may not exist yet on a half-migrated installation, and
+            // `checkPartitions()` is the check that says so.
+            return null;
+        }
+
+        if (! is_string($newest) || $newest === '') {
+            return null;
+        }
+
+        return max(0.0, Carbon::parse($newest, 'UTC')->getTimestamp() - (float) time());
     }
 
     /** 🛑 A weak framework default, not a DocUp one - which is why it is checked. */
@@ -1466,9 +2021,263 @@ final class DoctorCommand extends Command
         }
     }
 
+    /**
+     * 🛑 The dashboard's compiled front-end assets exist (SPEC 8.1.9).
+     *
+     * Found in Phase 36 by following the README verbatim on a clean clone,
+     * which is what the fifteen-minute exit criterion is for: `public/build`
+     * is gitignored, so a fresh `git clone` has no Vite manifest and every
+     * dashboard page renders a blank body with one console error. Nothing
+     * else in the installation notices — the documentation serving path does
+     * not touch Vite, so an operator can pass every other check, serve
+     * documentation correctly, and still be unable to sign in and administer
+     * any of it.
+     *
+     * A blank page is the worst possible failure mode for a first-run
+     * experience, because it looks like the application is broken rather than
+     * unbuilt. SPEC 4.3/8 is explicit that a self-hoster's first ten minutes
+     * decide everything, so this says what to run.
+     *
+     * 🛑 There is deliberately no equivalent check for `vendor/`: without the
+     * autoloader this command cannot run at all, so a check for it could
+     * never report. The README's ordering is the only thing that can prevent
+     * that one, which is why the dependency step comes first there.
+     */
+    /**
+     * 🛑 TLS issuance can actually complete (SPEC 8.10.13, SPEC 8.10.18).
+     *
+     * TLS is mandatory on every serving host, so a misconfiguration here does
+     * not degrade the installation — it makes every new hostname unreachable.
+     * The two failures below are both silent from inside the application,
+     * which is what puts them in a report rather than in a log.
+     *
+     * 🛑 Port 80 is the one that costs people days. An ACME `http-01`
+     * validation reaches a hostname that has no certificate yet, so it arrives
+     * on 80. Publish only 443 and every public issuance fails at the CA with
+     * NOTHING logged on this side: the installation looks healthy, existing
+     * certificates keep serving, and new domains simply never work.
+     *
+     * The `https`-on-a-served-hostname deadlock is deliberately NOT checked
+     * here — SPEC 8.10.12 makes the application refuse to boot on it, so by
+     * the time this command runs it cannot be true. A check for an
+     * impossibility reads as reassurance and is worth nothing.
+     */
+    private function checkTlsIssuance(): void
+    {
+        /*
+         * The published HTTP port, as Compose interpolates it. A front proxy
+         * may map 80 to something else, which is why an unexpected value warns
+         * rather than fails: this is advice the operator can overrule, and a
+         * report that goes red for a supported topology is one they learn to
+         * ignore.
+         *
+         * 🛑 Read from config, never `env()`. `env()` returns null once
+         * `config:cache` has run, so an `env()` call here would report a PASS
+         * on every production installation — including the ones that really
+         * are unreachable on 80. Larastan caught it; see `config/tls.php`.
+         */
+        $http = config('tls.published_http_port');
+        $http = is_scalar($http) ? (string) $http : '';
+
+        if ($http !== '' && $http !== '80') {
+            $this->recordWarn(
+                'ACME http-01 reachability',
+                "DOCUP_HTTP_PORT is {$http}, so this installation is not on port 80. An http-01 "
+                .'validation reaches a hostname that has no certificate yet, so it arrives on 80 — '
+                .'if nothing in front maps 80 here, every public issuance fails at the CA with '
+                .'nothing logged on this side.',
+                'SPEC 8.10.18',
+            );
+        } else {
+            $this->recordPass(
+                'ACME http-01 reachability',
+                'port 80 is published, so an http-01 validation can reach a hostname with no certificate yet',
+                'SPEC 8.10.18',
+            );
+        }
+
+        /*
+         * 🛑 An ACME directory with no registered account. §8.10.14 requires
+         * an operator-supplied account — nothing is auto-registered, because
+         * an ACME account is an agreement to a CA's terms and a rate budget
+         * that is the operator's to spend. So configuring the directory and
+         * stopping there is a half-finished state the application will not
+         * finish for them, and the symptom is an issuance that fails at the
+         * first order rather than at startup.
+         */
+        $directory = config('tls.acme.directory');
+
+        if (! is_string($directory) || trim($directory) === '') {
+            $this->recordPass(
+                'ACME account',
+                'no ACME directory configured, so the proxy obtains certificates on demand (SPEC 8.10.11)',
+                'SPEC 8.10.14',
+            );
+
+            return;
+        }
+
+        if (AcmeAccount::query()->count() === 0) {
+            $this->recordFail(
+                'ACME account',
+                "DOCUP_ACME_DIRECTORY is set to {$directory} but no ACME account is registered, so "
+                .'every issuance will fail at its first order. Run `php artisan docup:tls:account`. '
+                .'🛑 Nothing registers one for you: an ACME account is an agreement to that CA'."'".'s '
+                .'terms and a rate budget that is yours to spend.',
+                'SPEC 8.10.14',
+            );
+
+            return;
+        }
+
+        $this->recordPass(
+            'ACME account',
+            'an ACME account is registered for the configured directory',
+            'SPEC 8.10.14',
+        );
+    }
+
+    /**
+     * 🛑 The application key is EFFECTIVE, not merely written down (SPEC 8.1.9).
+     *
+     * Found in Phase 36 by following the README verbatim, and it is the
+     * nastiest of the first-run failures because every artefact looks right:
+     * `docup:install` reports "APP_KEY generated", `.env` holds the key, and
+     * the dashboard answers 500 with "No application encryption key has been
+     * specified."
+     *
+     * The cause is a compose ordering nobody can see from inside the
+     * container. `compose.yaml` passes `APP_KEY: ${APP_KEY}` into the app,
+     * worker and scheduler, and Compose interpolates that from the host `.env`
+     * **when the container is created**. `docup:install` writes the key after
+     * the containers already exist, so they hold `APP_KEY=""` — and an empty
+     * environment variable wins, because Laravel's dotenv loader does not
+     * override variables the environment already defines.
+     *
+     * 🛑 `docker compose restart` does NOT fix it. Restart reuses the existing
+     * container with its existing environment; only `up` re-reads `.env` and
+     * recreates. Telling an operator to restart is worse than telling them
+     * nothing, because it looks like a remedy and leaves the fault in place.
+     *
+     * Documentation serving never encrypts anything, so it keeps working
+     * perfectly throughout — the same asymmetry as the compiled assets below,
+     * and the reason both of these are checks rather than README prose alone.
+     */
+    private function checkApplicationKey(): void
+    {
+        $effective = config('app.key');
+        $effective = is_string($effective) ? trim($effective) : '';
+
+        $written = '';
+        $envFile = base_path('.env');
+
+        if (is_file($envFile) && preg_match('/^APP_KEY=(.*)$/m', (string) file_get_contents($envFile), $matches) === 1) {
+            $written = trim($matches[1], " \t\"'");
+        }
+
+        if ($effective !== '') {
+            $this->recordPass(
+                'Application key',
+                'APP_KEY is set in this process, so encryption, sessions and stored provider secrets work',
+                'SPEC 15.2',
+            );
+
+            return;
+        }
+
+        if ($written !== '') {
+            $this->recordFail(
+                'Application key',
+                '.env holds an APP_KEY but this process does not: these containers were created before '
+                .'the key was written, and Compose interpolates APP_KEY when a container is created. '
+                .'Run `docker compose up -d` — NOT `docker compose restart`, which reuses the existing '
+                .'environment. Until then the dashboard answers 500 while documentation serves normally.',
+                'SPEC 15.2',
+            );
+
+            return;
+        }
+
+        $this->recordFail(
+            'Application key',
+            'no APP_KEY anywhere: run `php artisan docup:install`, then `docker compose up -d` so the '
+            .'containers pick it up. 🛑 Back it up before you serve anything — SPEC 15.2: losing it makes '
+            .'every stored provider secret unrecoverable.',
+            'SPEC 15.2',
+        );
+    }
+
+    private function checkCompiledAssets(): void
+    {
+        $manifest = public_path('build/manifest.json');
+
+        if (! is_file($manifest)) {
+            $this->recordFail(
+                'Compiled dashboard assets',
+                'no Vite manifest at public/build/manifest.json: the dashboard will render blank. '
+                .'Run `npm ci && npm run build` (or the containerised form in the README), '
+                .'then reload. Documentation serving is unaffected, which is why nothing else fails.',
+                'SPEC 8.1.9',
+            );
+
+            return;
+        }
+
+        $decoded = json_decode((string) file_get_contents($manifest), true);
+
+        if (! is_array($decoded) || $decoded === []) {
+            $this->recordFail(
+                'Compiled dashboard assets',
+                'public/build/manifest.json is present but not a usable manifest, which is what a '
+                .'half-finished or interrupted asset build leaves behind. Rebuild it.',
+                'SPEC 8.1.9',
+            );
+
+            return;
+        }
+
+        /*
+         * 🛑 Assert the entry points the layout actually asks for, not merely
+         * that a manifest exists. A manifest from an older build with
+         * different entry names satisfies file_exists() and still renders a
+         * blank page, and that failure is far harder to diagnose than a
+         * missing file because everything looks built.
+         */
+        foreach (['resources/css/app.css', 'resources/js/app.js'] as $entry) {
+            if (! isset($decoded[$entry])) {
+                $this->recordFail(
+                    'Compiled dashboard assets',
+                    "the Vite manifest has no entry for `{$entry}`, which the dashboard layout "
+                    .'requests: this manifest was built from different sources. Rebuild it.',
+                    'SPEC 8.1.9',
+                );
+
+                return;
+            }
+        }
+
+        $this->recordPass(
+            'Compiled dashboard assets',
+            'the Vite manifest has both entry points the dashboard layout requests',
+            'SPEC 8.1.9',
+        );
+    }
+
     private function notePending(): void
     {
-        $this->recordPending('DNS wildcard for the docs zone', 'arrives with custom domains', 'Phase 18');
+        /*
+         * 🛑 §8.1.9's DNS wildcard is no longer pending: Phase 36 ships
+         * `checkDnsWildcard()` above, which resolves a random label under each
+         * wildcard zone — a name only a wildcard record can answer for.
+         * Removed from this list rather than left beside the real check, for
+         * the reason the two notes below give: a "pending" line next to a
+         * working check is how an operator concludes the working one is about
+         * something else.
+         *
+         * §8.1.9's list is now complete. This method is kept because the next
+         * phase to defer a check needs somewhere honest to say so, and
+         * deleting it would make the next deferral invisible.
+         */
         /*
          * 🛑 The §8.12.22 containment probe is no longer pending: Phase 22
          * ships it as `deploy/containment-self-test.sh` and `checkContainment()`

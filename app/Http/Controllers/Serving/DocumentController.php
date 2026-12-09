@@ -15,6 +15,8 @@ use App\Analytics\AnalyticsTarget;
 use App\Artifacts\ContentTypes;
 use App\Auth\Providers\DegradedResponse;
 use App\Http\Middleware\RejectNonCanonicalPath;
+use App\Metrics\Sli;
+use App\Metrics\Stopwatch;
 use App\Readers\ReaderResolver;
 use App\Redirects\RedirectEngine;
 use App\Redirects\Redirects;
@@ -105,14 +107,25 @@ final class DocumentController
         private readonly ReaderGate $gate,
         private readonly ReaderResolver $readers,
         private readonly AnalyticsRecorder $analytics,
+        private readonly Stopwatch $stopwatch,
     ) {}
 
     public function __invoke(Request $request): Response
     {
         $path = RejectNonCanonicalPath::rawPath($request);
+
+        /*
+         * §15.1's resolution SLI, measured over §9.2's span: the
+         * snapshot load and the grammar walk, which together are what that
+         * budget allows 15 ms for. Accumulated in memory and flushed after the
+         * response by {@see RecordServingMetrics} — see {@see Stopwatch} for
+         * why the Valkey write is not charged to the budget it measures.
+         */
+        $began = hrtime(true);
         $snapshot = $this->snapshots->load((string) $request->getHost());
 
         $route = $this->resolver->resolveRoute($snapshot, $path);
+        $this->stopwatch->record(Sli::Resolution, (hrtime(true) - $began) / 1_000_000_000);
 
         if ($route->kind === RouteKind::Redirect) {
             return $this->redirect((string) $route->redirectTo, $route->matchedRule);
@@ -310,8 +323,10 @@ final class DocumentController
             );
         }
 
+        $began = hrtime(true);
         $mounts = $this->manifests->mounts($version->publishedManifestId);
         $match = $this->resolver->resolveMount($mounts, $route->remainder);
+        $this->stopwatch->record(Sli::Resolution, (hrtime(true) - $began) / 1_000_000_000);
 
         if ($match === null || $match->buildId === null) {
             return $this->unforcedOrRefuse(
@@ -338,7 +353,9 @@ final class DocumentController
          * makes that loosening "a separate audited action that re-validates
          * every existing mount".
          */
+        $began = hrtime(true);
         $file = $this->resolver->resolveFile($this->manifests->files($match->buildId), $match);
+        $this->stopwatch->record(Sli::Resolution, (hrtime(true) - $began) / 1_000_000_000);
 
         if ($file->kind === FileKind::Directory) {
             // §8.9.7's slash form, rebuilt as an absolute path so the redirect

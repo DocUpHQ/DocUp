@@ -424,6 +424,86 @@ return [
 
     /*
     |---------------------------------------------------------------------------
+    | Operations (SPEC 10.9, SPEC 15.3)
+    |---------------------------------------------------------------------------
+    | 🛑 The maintenance window, and why it is the operator's to nominate.
+    |
+    | §10.9 requires two pieces of table maintenance that take a lock: a
+    | scheduled `OPTIMIZE TABLE` on `search_documents`, and the partition repair
+    | that reorganises a catch-all holding rows. Both are needed, and both stall
+    | writes while they run — so earlier phases built the work and declined to
+    | schedule it, on the grounds that an application picking its own window
+    | would pick it wrong on most installations.
+    |
+    | This key is the answer to that, and it is deliberately UNSET by default.
+    | Unset means no window, no scheduled reclaim, and the same reporting those
+    | commands already do; `docup:doctor` says so rather than leaving an
+    | operator to discover that `search_documents` has been growing for a year.
+    | Set it and the reclaim is scheduled in the window named — which is what
+    | §10.9 means by work that "belongs in the maintenance window".
+    |
+    | Format: a three-letter day and a 24-hour UTC time, `sun 04:00`. Anything
+    | this cannot parse is treated as unset, because a window that silently
+    | started at midnight on a day nobody chose is worse than none.
+    */
+    'operations' => [
+        'maintenance_window' => env('DOCUP_MAINTENANCE_WINDOW'),
+        'maintenance_window_minutes' => env('DOCUP_MAINTENANCE_WINDOW_MINUTES', 120),
+    ],
+
+    /*
+    |---------------------------------------------------------------------------
+    | Observability (SPEC 15.1, SPEC 20.2)
+    |---------------------------------------------------------------------------
+    | 🛑 The Prometheus endpoint is token-gated, and unconfigured it 404s.
+    |
+    | The exposition names every organisation with work queued and publishes the
+    | installation's 404 rate, build failure classes and certificate issuance
+    | record. Most exporters serve that unauthenticated because most exporters
+    | sit on a private network; §11.2's profile is one node and one proxy, and
+    | "it is on a private network" is an assumption about somebody else's
+    | infrastructure rather than something this software can check.
+    |
+    | 🛑 There is deliberately no default and no generated value. A shipped
+    | default would be in every installation and therefore in none of them
+    | securely, and a value generated at boot would differ between replicas
+    | (§15.5) and change on every container restart, which is a scrape
+    | configuration that breaks itself. `docup:doctor` reports the endpoint as
+    | unexposed until an operator sets one, and says how.
+    |
+    | Generate: `openssl rand -base64 32`
+    */
+    'metrics' => [
+        'token' => env('DOCUP_METRICS_TOKEN'),
+    ],
+
+    /*
+    |---------------------------------------------------------------------------
+    | Log format (SPEC 15.1)
+    |---------------------------------------------------------------------------
+    | SPEC 15.1 asks for "structured JSON logs with a request identifier
+    | propagated into build logs", so JSON is the DEFAULT rather than an opt-in.
+    | A requirement an operator has to switch on is a requirement most
+    | installations will not have, and the whole value of a structured log is
+    | that the aggregator can rely on every line being parseable.
+    |
+    | `text` exists for exactly one case, and it is in the exit criteria: the
+    | first fifteen minutes, when somebody who has just run `git clone` is
+    | reading `storage/logs/laravel.log` with `tail -f` and a wall of JSON tells
+    | them less than a wall of text. It changes the FORMATTER only - the
+    | correlation identifier is on the record either way, because SPEC 15.1
+    | requires it and a format knob must not be able to turn a requirement off.
+    |
+    | Any value other than `text` means JSON, deliberately: a typo should leave
+    | the installation compliant, not quietly unstructured.
+    */
+
+    'logging' => [
+        'format' => env('DOCUP_LOG_FORMAT', 'json'),
+    ],
+
+    /*
+    |---------------------------------------------------------------------------
     | Audit log (SPEC 8.22.1, SPEC 20.3)
     |---------------------------------------------------------------------------
     | 🛑 `k_audit` is held OUTSIDE `APP_KEY`, which §8.22.1 requires and which
