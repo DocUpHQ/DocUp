@@ -34,6 +34,9 @@ final class FakeDnsRecords implements DnsRecords
     /** @var array<string, list<string>|null> */
     private array $addresses = [];
 
+    /** @var array<string, list<string>|null> */
+    private array $wildcards = [];
+
     public function __construct(private readonly string $label = 'fake') {}
 
     public function name(): string
@@ -69,6 +72,26 @@ final class FakeDnsRecords implements DnsRecords
         return $this;
     }
 
+    /**
+     * §8.1.9's wildcard: every single-label name under this apex answers.
+     *
+     * 🛑 Needed because the only honest probe for a wildcard is a name
+     * NOBODY created — `docup:doctor` resolves a random label per run, so a
+     * fixture keyed by exact name cannot express "the wildcard exists" and a
+     * test that pre-agreed the label would be testing its own fixture.
+     *
+     * One label, like a real wildcard (RFC 6125 §6.4.3): `*.docs.example`
+     * answers for `x.docs.example` and not for `a.b.docs.example`.
+     *
+     * @param  list<string>|null  $addresses
+     */
+    public function withWildcard(string $apex, ?array $addresses): self
+    {
+        $this->wildcards[strtolower(trim($apex, '.'))] = $addresses;
+
+        return $this;
+    }
+
     /** Answer nothing at all, for every name: a resolver outage. */
     public function down(): self
     {
@@ -97,6 +120,17 @@ final class FakeDnsRecords implements DnsRecords
 
     public function addresses(string $name): ?array
     {
+        if (array_key_exists($name, $this->addresses)) {
+            return $this->addresses[$name];
+        }
+
+        // An exact record wins over a wildcard, as it does in DNS.
+        $apex = strtolower(substr($name, (int) strpos($name, '.') + 1));
+
+        if (str_contains($name, '.') && array_key_exists($apex, $this->wildcards)) {
+            return $this->wildcards[$apex];
+        }
+
         /*
          * An unscripted name resolves to nothing, for the reason `txt()`
          * gives: "this name has no address" is the normal case in these
@@ -104,6 +138,6 @@ final class FakeDnsRecords implements DnsRecords
          * and making the resolver appear down by default would turn each of
          * them into an unresolvable check instead of a refused one.
          */
-        return array_key_exists($name, $this->addresses) ? $this->addresses[$name] : [];
+        return [];
     }
 }

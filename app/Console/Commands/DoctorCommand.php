@@ -19,6 +19,8 @@ use App\Branding\ThemeAssets;
 use App\Builds\Runner\Spool;
 use App\Builds\Sandbox\EgressAllowlist;
 use App\Builds\Sandbox\SandboxPolicy;
+use App\Domains\AgreeingResolvers;
+use App\Domains\Outcome;
 use App\Features\Exceptions\FeatureRegistryInvalid;
 use App\Features\Feature;
 use App\Features\Features;
@@ -39,6 +41,7 @@ use App\Unsafe\UnsafeMode;
 use App\Unsafe\UnsafeModes;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Redis;
@@ -63,12 +66,29 @@ final class DoctorCommand extends Command
 
     protected $description = 'Check this installation for misconfiguration (SPEC 8.1.9)';
 
+    /**
+     * §8.12.18's SAML skew window, in seconds, as the clock check's failure
+     * threshold.
+     *
+     * 🛑 Not a round number chosen for comfort. 120 seconds is where an
+     * assertion starts being refused, so an installation at or past it has a
+     * single sign-on that is already broken for some logins and working for
+     * others — which is the hardest kind of outage to diagnose and the reason
+     * this is a failure rather than a warning.
+     */
+    private const float SKEW_FAIL_SECONDS = 120.0;
+
+    /** Far enough past query-latency jitter to be a real finding, not noise. */
+    private const float SKEW_WARN_SECONDS = 2.0;
+
     /** @var list<array{status: string, check: string, detail: string, ref: string}> */
     private array $results = [];
 
     public function handle(): int
     {
         $this->checkOrigins();
+        $this->checkDnsWildcard();
+        $this->checkClockSkew();
         $this->checkUnsafeModes();
         $this->checkFeatureFlags();
         $this->checkTelemetry();
@@ -780,6 +800,19 @@ final class DoctorCommand extends Command
         $this->results[] = ['status' => 'fail', 'check' => $check, 'detail' => $detail, 'ref' => $ref];
     }
 
+    /**
+     * 🛑 No caller as of Phase 36, and kept deliberately.
+     *
+     * §8.1.9's list is complete — the DNS wildcard was the last entry and
+     * `checkDnsWildcard()` ships it — so nothing is pending today. The
+     * MECHANISM is what matters and is why this stays: the alternative to a
+     * `pending` row is a check that is simply absent, and an absent check is
+     * read as a check that passed. A phase that defers one has somewhere
+     * honest to say so, in the output the operator is already reading, and
+     * `render()` still counts and prints the status.
+     *
+     * @phpstan-ignore method.unused (the mechanism, not dead code — see above)
+     */
     private function recordPending(string $check, string $detail, string $ref): void
     {
         $this->results[] = ['status' => 'pending', 'check' => $check, 'detail' => $detail, 'ref' => $ref];
@@ -1004,6 +1037,330 @@ final class DoctorCommand extends Command
         } catch (\Throwable $e) {
             $this->recordFail('Database', $e->getMessage(), 'SPEC 11.1');
         }
+    }
+
+    /**
+     * 🛑 §8.1.9's first named check: a missing DNS wildcard for the
+     * documentation zone.
+     *
+     * The only honest way to ask "does a wildcard exist" over DNS is to
+     * resolve a name **nobody created**. A random label under the apex can be
+     * answered by a wildcard record and by nothing else, so an answer is proof
+     * and silence is proof of absence. Asking for the apex instead would pass
+     * on every installation, wildcard or not, which is the shape of check that
+     * reassures an operator into production.
+     *
+     * 🛑 A **failure** for the documentation zone and a warning for previews,
+     * and the asymmetry is the point. Without the docs wildcard every project
+     * this installation creates is unreachable at DNS — the product does not
+     * work, and it fails before any request reaches the edge, so nothing in a
+     * log says why. Previews without theirs are a feature that silently does
+     * not work, which is bad and is not the product being down.
+     *
+     * Deliberately not asserted: that the wildcard points at this
+     * installation. The addresses are reported so an operator can see them,
+     * but anycast, round-robin and CDN fronting all make "the apex and a
+     * random label answer differently" a normal condition, and a check with
+     * false positives on healthy installations is one that gets switched off.
+     * §8.10.11's issuance path is where pointing-here is enforced, per
+     * hostname, where it has a verdict to attach it to.
+     */
+    private function checkDnsWildcard(): void
+    {
+        /*
+         * The two zones a wildcard is actually for. `app` is one host and
+         * `assets` is one host, so neither needs one; listing them would make
+         * two thirds of this check noise.
+         */
+        foreach (['docs' => true, 'preview' => false] as $key => $required) {
+            $origin = config('docup.origins.'.$key);
+
+            if (! is_string($origin) || $origin === '') {
+                continue;
+            }
+
+            $host = parse_url(str_contains($origin, '//') ? $origin : '//'.$origin, PHP_URL_HOST);
+            $apex = strtolower(trim(is_string($host) ? $host : $origin, '.'));
+            $label = ucfirst($key).' DNS wildcard';
+
+            if ($apex === '') {
+                continue;
+            }
+
+            /*
+             * 🛑 `*.localhost` resolves to the loopback by convention on every
+             * platform the development compose file targets, and the shipped
+             * defaults are `*.localhost` names. Reporting a missing wildcard
+             * record for them would make `doctor` red on a correct first-run
+             * installation, which is the one moment §4.3/8 says decides
+             * everything.
+             */
+            if ($apex === 'localhost' || str_ends_with($apex, '.localhost')) {
+                $this->recordPass(
+                    $label,
+                    "{$apex} is a .localhost name; every label under it resolves to the loopback by convention, so no record is needed.",
+                    'SPEC 8.1.9',
+                );
+
+                continue;
+            }
+
+            $resolvers = config('domains.resolvers');
+
+            if (! is_array($resolvers) || $resolvers === []) {
+                $this->recordWarn(
+                    $label,
+                    "cannot check: no DNS-over-HTTPS resolvers are configured, so nothing can ask whether *.{$apex} exists. Set DOCUP_DNS_RESOLVERS.",
+                    'SPEC 8.1.9',
+                );
+
+                continue;
+            }
+
+            // A name nobody created. Random per run, so a cached answer from a
+            // previous run cannot make a missing wildcard look present.
+            $probe = 'docup-doctor-'.bin2hex(random_bytes(6)).'.'.$apex;
+
+            try {
+                /*
+                 * Through the container, so a test can substitute the pair
+                 * without reaching into the DoH client. The binding below
+                 * defaults to `fromConfig()`, which stays the one place the
+                 * resolver list is built (§8.10.7 needs the verifier and the
+                 * issuance endpoint asking the same resolvers, and two places
+                 * reading `domains.resolvers` is two places that can disagree).
+                 */
+                $answer = app(AgreeingResolvers::class)->addresses($probe);
+            } catch (\Throwable $caught) {
+                $this->recordWarn($label, 'cannot check: '.$caught->getMessage(), 'SPEC 8.1.9');
+
+                continue;
+            }
+
+            if ($answer->outcome === Outcome::Answered && $answer->values !== []) {
+                $this->recordPass(
+                    $label,
+                    "*.{$apex} answers for a name nobody created (".implode(', ', array_slice($answer->values, 0, 4)).').',
+                    'SPEC 8.1.9',
+                );
+
+                continue;
+            }
+
+            /*
+             * 🛑 Only ONE of the three outcomes is proof, and only proof may be
+             * a failure. `Answered` with an empty set is the realistic
+             * misconfiguration — the zone exists, the apex has records, and a
+             * random label under it has no address — and it is the one this
+             * check is for. `Unresolvable` and `Disagreed` mean a resolver had
+             * a bad minute or a change is half propagated, which are not facts
+             * about this installation at all. Failing on them would make
+             * `doctor` red for somebody else's outage, and a report that goes
+             * red for things the operator cannot fix is one they learn to
+             * ignore — including the time it is right.
+             */
+            if ($answer->outcome !== Outcome::Answered) {
+                $this->recordWarn(
+                    $label,
+                    $answer->outcome === Outcome::Unresolvable
+                        ? "cannot confirm `*.{$apex}`: fewer than two resolvers answered for a random label under it."
+                        : "cannot confirm `*.{$apex}`: the configured resolvers disagree about a random label under it, which is what a half-propagated change looks like.",
+                    'SPEC 8.1.9',
+                );
+
+                continue;
+            }
+
+            $detail = "no wildcard record: a random label under {$apex} resolves to nothing";
+
+            if ($required) {
+                $this->recordFail(
+                    $label,
+                    $detail.'. Every project created under this apex is unreachable at DNS until `*.'.$apex.'` exists.',
+                    'SPEC 8.1.9',
+                );
+
+                continue;
+            }
+
+            $this->recordWarn(
+                $label,
+                $detail.'. Pull-request previews will not resolve until `*.'.$apex.'` exists.',
+                'SPEC 8.1.9',
+            );
+        }
+    }
+
+    /**
+     * 🛑 §15.4: "NTP is a requirement, not an assumption … `doctor` MUST
+     * check clock skew."
+     *
+     * What this measures and what it cannot, stated plainly, because a clock
+     * check that is read as more than it is is worse than none.
+     *
+     * It measures the skew between the **two clocks this installation actually
+     * uses to decide things**: PHP writes a grant's `expires_at` and a SAML
+     * assertion's validity window, and MySQL compares them. Those two drifting
+     * apart expires sessions early, accepts assertions late, and presents as
+     * users being logged out at random — with every component reporting
+     * healthy. That pair is checkable from here, deterministically, with no
+     * network and no new egress surface.
+     *
+     * It cannot detect an installation where both clocks are wrong **together**,
+     * which is what an unsynchronised host looks like. No check inside the host
+     * can: a second opinion has to come from outside it. So the pass detail
+     * names NTP as the operator's job rather than implying it has been
+     * verified, and the backwards-jump signal below is the one symptom of a
+     * shared wrong clock that is visible from in here.
+     *
+     * The thresholds are §8.12.18's SAML window, not round numbers: 120
+     * seconds is where assertions start being refused, so it is a failure, and
+     * 2 seconds is far enough past normal jitter to be a real finding.
+     */
+    private function checkClockSkew(): void
+    {
+        $appZone = (string) config('app.timezone');
+
+        if (strtoupper($appZone) !== 'UTC') {
+            $this->recordFail(
+                'Clock',
+                "app.timezone is '{$appZone}', not UTC. Every stored timestamp and every comparison against one assumes UTC (§9.1).",
+                'SPEC 15.4',
+            );
+
+            return;
+        }
+
+        try {
+            /*
+             * One round trip, and the application's clock read on both sides
+             * of it, so the measurement includes the query latency rather than
+             * attributing it to skew. Half the round trip is the best estimate
+             * of when the server's answer was true.
+             */
+            $before = microtime(true);
+            $server = (float) DB::scalar('SELECT UNIX_TIMESTAMP(NOW(3))');
+            $after = microtime(true);
+
+            $skew = $server - (($before + $after) / 2);
+
+            /*
+             * 🛑 Resolved through `SYSTEM`, which is MySQL's default and what
+             * this installation reports. A check that printed `SYSTEM` would
+             * be telling an operator the name of a lookup rather than its
+             * answer, and the answer is the thing that can be wrong.
+             */
+            $session = (string) DB::scalar('SELECT @@session.time_zone');
+            $zone = strtoupper($session) === 'SYSTEM'
+                ? (string) DB::scalar('SELECT @@system_time_zone')
+                : $session;
+        } catch (\Throwable $caught) {
+            $this->recordFail('Clock', 'cannot read the database clock: '.$caught->getMessage(), 'SPEC 15.4');
+
+            return;
+        }
+
+        $magnitude = abs($skew);
+        $reading = sprintf('%+.3fs between this process and the database', $skew);
+
+        /*
+         * 🛑 A separate finding from skew, because the two fail differently
+         * and the epoch arithmetic above cannot see this one: `UNIX_TIMESTAMP(NOW())`
+         * converts out of the session zone and back, so it is correct whatever
+         * the zone is. What is NOT correct is a raw `NOW()` compared against a
+         * DATETIME column — Eloquent writes those as UTC strings and MySQL
+         * stores them verbatim, so a session zone of `Europe/London` makes
+         * every retention sweep and partition boundary an hour wrong for half
+         * the year, in the direction of deleting data early.
+         */
+        if (! in_array(strtoupper($zone), ['UTC', '+00:00', 'Z'], true)) {
+            $this->recordFail(
+                'Clock',
+                "the database session time zone is {$zone}, not UTC. Timestamps are stored as UTC DATETIME strings, so "
+                .'every raw `NOW()` comparison — retention sweeps, partition boundaries — is wrong by that offset, '
+                ."and wrong in the direction of deleting data early. {$reading}.",
+                'SPEC 15.4',
+            );
+
+            return;
+        }
+
+        if ($magnitude >= self::SKEW_FAIL_SECONDS) {
+            $this->recordFail(
+                'Clock',
+                $reading.'. §8.12.18 refuses a SAML assertion past '.self::SKEW_FAIL_SECONDS
+                .'s of skew, and grant expiry is written by one of these clocks and compared by the other.',
+                'SPEC 15.4',
+            );
+
+            return;
+        }
+
+        if ($magnitude >= self::SKEW_WARN_SECONDS) {
+            $this->recordWarn(
+                'Clock',
+                $reading.'. Past normal jitter; the two clocks are drifting and will reach §8.12.18\'s '
+                .self::SKEW_FAIL_SECONDS.'s window if nothing synchronises them.',
+                'SPEC 15.4',
+            );
+
+            return;
+        }
+
+        /*
+         * 🛑 The one symptom of a clock that is wrong on BOTH sides which is
+         * visible from inside the host: an audit event in the future. §8.22.1's
+         * events are append-only and written with the application's clock, so
+         * a row dated after now means the clock went backwards since it was
+         * written — a leap correction, a restored snapshot, or a host that was
+         * never synchronised and has just been.
+         */
+        $future = $this->newestAuditEventAhead();
+
+        if ($future !== null && $future >= self::SKEW_WARN_SECONDS) {
+            $this->recordWarn(
+                'Clock',
+                sprintf(
+                    'the newest audit event is %.0fs in the future, so this clock has gone backwards since it was written. '
+                    .'%s now, but §8.22.1\'s chain is ordered by a clock that moved.',
+                    $future,
+                    $reading,
+                ),
+                'SPEC 15.4',
+            );
+
+            return;
+        }
+
+        $this->recordPass(
+            'Clock',
+            $reading.", session zone {$zone}. This compares the two clocks DocUp decides with; "
+            .'an unsynchronised host where both are wrong together is only visible to NTP, which stays the operator\'s job.',
+            'SPEC 15.4',
+        );
+    }
+
+    /**
+     * How far ahead of now the newest audit event is, in seconds, or null.
+     *
+     * Null rather than zero for an installation with no events yet, so a fresh
+     * install is not reported as having a healthy signal it has not produced.
+     */
+    private function newestAuditEventAhead(): ?float
+    {
+        try {
+            $newest = DB::scalar('SELECT MAX(occurred_at) FROM `audit_events`');
+        } catch (\Throwable) {
+            // The table may not exist yet on a half-migrated installation, and
+            // `checkPartitions()` is the check that says so.
+            return null;
+        }
+
+        if (! is_string($newest) || $newest === '') {
+            return null;
+        }
+
+        return max(0.0, Carbon::parse($newest, 'UTC')->getTimestamp() - (float) time());
     }
 
     /** 🛑 A weak framework default, not a DocUp one - which is why it is checked. */
@@ -1662,7 +2019,19 @@ final class DoctorCommand extends Command
 
     private function notePending(): void
     {
-        $this->recordPending('DNS wildcard for the docs zone', 'arrives with custom domains', 'Phase 18');
+        /*
+         * 🛑 §8.1.9's DNS wildcard is no longer pending: Phase 36 ships
+         * `checkDnsWildcard()` above, which resolves a random label under each
+         * wildcard zone — a name only a wildcard record can answer for.
+         * Removed from this list rather than left beside the real check, for
+         * the reason the two notes below give: a "pending" line next to a
+         * working check is how an operator concludes the working one is about
+         * something else.
+         *
+         * §8.1.9's list is now complete. This method is kept because the next
+         * phase to defer a check needs somewhere honest to say so, and
+         * deleting it would make the next deferral invisible.
+         */
         /*
          * 🛑 The §8.12.22 containment probe is no longer pending: Phase 22
          * ships it as `deploy/containment-self-test.sh` and `checkContainment()`

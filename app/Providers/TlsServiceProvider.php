@@ -39,6 +39,20 @@ final class TlsServiceProvider extends ServiceProvider
     {
         $this->app->singleton(PermittedHosts::class);
 
+        /*
+         * 🛑 Bound, not `singleton`, and the distinction matters for one
+         * reason: `config('domains.resolvers')` is read when the object is
+         * built, and `docup:doctor` runs in the same process as a test that
+         * has just changed it. A singleton would hand the second caller the
+         * first caller's resolver list.
+         *
+         * `fromConfig()` stays the one place the list is built — §8.10.7 needs
+         * the verifier and the issuance endpoint asking the SAME resolvers, and
+         * two places reading the key is two places that can disagree about
+         * which hostname verified.
+         */
+        $this->app->bind(AgreeingResolvers::class, static fn (): AgreeingResolvers => AgreeingResolvers::fromConfig());
+
         $this->app->singleton(IssuanceBudgets::class, static fn (): IssuanceBudgets => new IssuanceBudgets);
         $this->app->singleton(IssuanceBreaker::class, static fn (): IssuanceBreaker => new IssuanceBreaker);
 

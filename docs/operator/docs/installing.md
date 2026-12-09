@@ -56,6 +56,65 @@ failure names the remedy rather than the symptom.
 
 Run it after installing, after upgrading, and when something is strange.
 
+### The DNS wildcard
+
+🛑 Two of its checks need explaining, because what they can and cannot prove
+is not obvious from the line they print.
+
+`doctor` resolves a **random label** under your documentation apex —
+`docup-doctor-<random>.docs.example.com` — and nothing else would do. A name
+nobody created can be answered by a wildcard record and by nothing else, so an
+answer is proof the wildcard exists and silence is proof it does not. Asking
+for the apex instead would pass on every installation, wildcard or not.
+
+| Report | What it means |
+|---|---|
+| `*.docs.example.com answers for a name nobody created` | healthy |
+| `no wildcard record: a random label resolves to nothing` | **every project you create is unreachable at DNS.** A failure |
+| `cannot confirm: fewer than two resolvers answered` | a resolver had a bad minute. A warning; re-run it |
+| `cannot confirm: the configured resolvers disagree` | a half-propagated change. A warning; re-run it in a few minutes |
+| `cannot check: no DNS-over-HTTPS resolvers are configured` | set `DOCUP_DNS_RESOLVERS`. Nothing has been proven either way |
+| `docs.localhost is a .localhost name` | the development default; every label under it resolves to the loopback by convention |
+
+The preview apex gets the same check as a **warning** rather than a failure:
+previews silently not working is bad, and it is not your installation being
+down.
+
+It deliberately does **not** check that the wildcard points at this
+installation. Anycast, round-robin and CDN fronting all make "the apex and a
+random label answer differently" a normal condition, so that check would be red
+on healthy installations. Per-hostname pointing is enforced where it belongs —
+on the certificate-issuance path, which has a verdict to attach it to.
+
+### The clock
+
+🛑 What this check measures: the skew between the **two clocks DocUp decides
+with**. The application writes a grant's expiry and a SAML assertion's validity
+window; MySQL compares them. Those drifting apart logs people out early and
+accepts assertions late, with every component reporting healthy.
+
+A failure at 120 seconds is not a round number — it is where SAML assertions
+start being refused, so an installation at that skew has single sign-on that is
+already broken for some logins and working for others. A warning at 2 seconds
+is where the reading stops being query jitter.
+
+Two other findings come out of the same check:
+
+- **a non-UTC `APP_TIMEZONE`** is a failure. Every stored timestamp and every
+  comparison against one assumes UTC.
+- **a non-UTC database session time zone** is a failure for a subtler reason:
+  timestamps are stored as UTC `DATETIME` strings and MySQL stores those
+  verbatim, so a raw `NOW()` comparison — a retention sweep, a partition
+  boundary — is wrong by the offset, in the direction of deleting data early.
+
+🛑 What it **cannot** prove: that your host's clock is right. Both clocks being
+wrong *together* is what an unsynchronised host looks like, and no check inside
+the host can see it — a second opinion has to come from outside. **Run NTP.**
+The one symptom visible from in here is reported: an audit event dated in the
+future means this clock has gone backwards since that event was written, which
+is a leap correction, a restored snapshot, or a host that was never
+synchronised and has just been.
+
 ## Upgrading
 
 Migrations are forward-only and the application is safe to run while they
