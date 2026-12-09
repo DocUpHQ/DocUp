@@ -9,6 +9,7 @@ namespace App\Console\Commands;
 
 use App\Audit\Audit;
 use App\Auth\InstallationOwners;
+use App\Auth\PasswordPolicy;
 use App\Auth\Role;
 use App\Auth\Scope;
 use App\Models\User;
@@ -18,6 +19,7 @@ use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 
 use function Laravel\Prompts\confirm;
@@ -252,10 +254,38 @@ DOCUP_AUDIT_KEY='.$key.'
             ? 'That is not an email address.'
             : null);
 
-        $password = $this->secret('Password (not echoed, not stored in shell history)');
+        $password = $this->secret(sprintf(
+            'Password (at least %d characters; not echoed, not stored in shell history)',
+            PasswordPolicy::MINIMUM_LENGTH,
+        ));
 
-        if (! is_string($password) || strlen($password) < 12) {
-            $this->line('  <fg=red>FAIL</>  password must be at least 12 characters; no account created');
+        /*
+         * 🛑 The SAME policy every later password change uses, not a weaker
+         * one of this command's own.
+         *
+         * This check used to be `strlen($password) < 12`, hardcoded here -
+         * so the most privileged account on the installation was created
+         * under a weaker rule than any subsequent password change, with no
+         * context-word list and no padding check. ASVS 5.0.0 V6.3.4 names
+         * exactly this: "if the application includes multiple authentication
+         * pathways, there are no undocumented pathways and ... security
+         * controls and authentication strength are enforced consistently".
+         * An installer is a pathway.
+         *
+         * Found by Phase 37's matrix, which is the sort of thing a question
+         * asked from outside finds and a question asked from inside does not.
+         */
+        $validator = Validator::make(
+            ['password' => $password, 'password_confirmation' => $password],
+            ['password' => PasswordPolicy::rules()],
+        );
+
+        if ($validator->fails()) {
+            foreach ($validator->errors()->all() as $error) {
+                $this->line('  <fg=red>FAIL</>  '.$error);
+            }
+
+            $this->line('  <fg=red>FAIL</>  no account created');
 
             return;
         }

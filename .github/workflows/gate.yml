@@ -383,6 +383,62 @@ jobs:
           php artisan migrate --force
           php artisan docup:classify --check
 
+  # 🛑 §17 (Phase 37) and §9.3.1: the ASVS 5.0.0 conformance matrix is a GATE,
+  # not a release artefact.
+  #
+  # The exit criterion is that every applicable requirement maps to a passing
+  # test identifier or a signed compensating control, published. The publishing
+  # half is easy. The hard half is that it STAYS true — a matrix nobody
+  # verifies decays the first time a test is renamed, and a decayed matrix is
+  # worse than no matrix, because it is published and believed.
+  #
+  # Its own job, and no database, because the check is pure file work: it reads
+  # the standard's index, the matrix and the test files. That makes it the
+  # fastest job in the gate, which is the point — it runs on every push and
+  # catches a stale citation in the pull request that caused it rather than at
+  # a release.
+  asvs:
+    name: the ASVS matrix is complete and every citation resolves
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: pdo_mysql, intl, zip, gd, bcmath, sodium, pcntl, curl
+          coverage: none
+          tools: composer:v2
+
+      - name: Provide an environment file before anything boots the app
+        run: cp .env.example .env
+
+      - run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Every targeted requirement maps to evidence
+        run: |
+          php artisan key:generate
+          php artisan docup:asvs --check
+
+      # The command's own assertions, plus the ones a checker cannot make about
+      # itself: that the target set is still §9.3.1's, that the standard's prose
+      # has not been copied into the repository, and that the compensating
+      # controls still state what they do NOT cover.
+      - name: The matrix test
+        run: ./vendor/bin/pest tests/Feature/Assurance/AsvsMatrixTest.php
+
+      # 🛑 Published, which is half the exit criterion. The page is generated
+      # from the matrix rather than written beside it, so the two cannot
+      # disagree — and this step proves the generator still runs, which a
+      # published page going stale would not.
+      - name: The published page regenerates from the matrix
+        run: |
+          php artisan docup:asvs --json > /tmp/asvs.json
+          test -s /tmp/asvs.json
+          ./vendor/bin/pest tests/Feature/Docs/AssurancePageTest.php
+
   # 🛑 §17 (Phase 37): "The abuse corpus and the sandbox-escape suite gate CI."
   # Its own job rather than a line inside the baseline run, because attribution
   # is the point: when a 3,000-test suite goes red, "the corpus case defending

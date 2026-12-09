@@ -51,6 +51,7 @@ machine asking the question wants the status, not a document.
 | Command | What it does | `--json` |
 |---|---|---|
 | `docup:analytics-retention` | Purge expired analytics rollups and destroy rotated visitor salts (§8.17.3, §8.17.4) | yes |
+| `docup:asvs` | Check the ASVS 5.0.0 conformance matrix against the standard and the test suite (SPEC 9.3.1) | yes |
 | `docup:audit:anchor` | Write daily signed anchors over the audit chains (SPEC 8.22.1) | yes |
 | `docup:audit:export` | Export the audit log as NDJSON (SPEC 8.22.1) | no — writes |
 | `docup:audit:verify` | Verify the audit hash chains and daily anchors (SPEC 8.22.1) | yes |

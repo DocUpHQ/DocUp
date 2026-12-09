@@ -85,6 +85,21 @@ return [
         'failed' => 'That username and password did not work. Please try again.',
     ],
 
+    /*
+    | The password policy's own refusals (SPEC 8.13, ASVS 5.0.0 V6.2).
+    |
+    | 🛑 Neither message names what it matched. `context` would otherwise tell
+    | an unauthenticated password-reset flow which of this installation's
+    | organisation names it just recognised, and `common` would teach the next
+    | attempt which padding to try instead. Both say what to do rather than
+    | what was wrong, which is also the more useful thing for the person who
+    | typed it honestly.
+    */
+    'password' => [
+        'context' => 'That password contains a word related to this installation or your account. Please choose something unrelated to it.',
+        'common' => 'That password is a common one, or reaches its length by repetition. Please choose a longer passphrase of unrelated words.',
+    ],
+
     'failed' => 'Those credentials do not match our records.',
     'throttle' => 'Too many attempts. Please try again in :seconds seconds.',
 

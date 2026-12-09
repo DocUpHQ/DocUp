@@ -34,12 +34,14 @@ nav:
       - Composition modes: operator/docs/composition.md
       - Redirects and crawlers: operator/docs/redirects.md
       - Who may read it: operator/docs/access.md
+      - Signing in to the dashboard: operator/docs/authentication.md
       - Private without an IdP: operator/docs/providers.md
       - Connecting an IdP: operator/docs/oidc.md
       - Sessions and their limits: operator/docs/sessions.md
       - Connecting SAML: operator/docs/saml.md
       - Directories and edge identity: operator/docs/directories.md
       - Proving who may read it: operator/docs/assurance.md
+      - The ASVS 5.0.0 matrix: operator/docs/asvs.md
       - Branding and themes: operator/docs/branding.md
       - Reader chrome: operator/docs/addons.md
       - Search: operator/docs/search.md

@@ -963,19 +963,37 @@ requirements:
     level: 2
     disposition: not_applicable
     claim: There is no media server to configure DTLS-SRTP on.
-    reason: DocUp transports no real-time media. §4.2 excludes it.
+    reason: >-
+      No DTLS endpoint of any kind exists in the product: there is nothing that
+      speaks a datagram transport, so there is no cipher-suite selection to
+      get wrong. 🛑 The analogous decision DocUp does make - which TLS
+      versions and cipher suites the edge negotiates - is a V3 row and is
+      measured by a real handshake against the running proxy rather than by
+      reading configuration, because a protocol floor asserted from a config
+      file is a floor nobody tested.
 
   - req: V17.2.3
     level: 2
     disposition: not_applicable
     claim: There is no SRTP stream to authenticate.
-    reason: DocUp transports no real-time media. §4.2 excludes it.
+    reason: >-
+      There is no RTP, so there is no RTP injection: the surface this
+      requirement protects does not exist. DocUp's equivalent question - can a
+      client inject into a stream it should not reach - is asked of the one
+      real-time surface it does have, the build-log WebSocket, and answered
+      there: a subscriber is authorised per build before any frame is sent.
 
   - req: V17.2.4
     level: 2
     disposition: not_applicable
     claim: There is no media server to feed malformed SRTP to.
-    reason: DocUp transports no real-time media. §4.2 excludes it.
+    reason: >-
+      No media parser exists to survive malformed input. 🛑 The requirement's
+      actual concern - that a malformed frame must not stop service for
+      everybody else - is one DocUp takes seriously on the surfaces it has,
+      which is why a malformed archive is refused by the ingestor without
+      affecting any other build and why one organisation's build flood cannot
+      delay another's.
 
   - req: V17.3.1
     level: 2
@@ -3117,3 +3135,984 @@ requirements:
       - tests/Feature/Readers/GrantTest.php::test_a_denial_cannot_be_minted
       - tests/Feature/Providers/ReaderProviderTest.php::test_a_share_link_in_a_query_string_converts_to_a_cookie
       - tests/Feature/Readers/GrantTest.php::test_a_stalled_rotation_refuses_to_mint
+
+  # =========================================================================
+  # V10 - OAuth and OIDC (L1 and L2)
+  # =========================================================================
+  #
+  # 🛑 THE SCOPING DECIDES THIS WHOLE CHAPTER, so it is stated once here.
+  #
+  # DocUp is an OAuth/OIDC **client** - a relying party. It is NOT an
+  # authorization server and NOT an OpenID Provider, and §4.2 is explicit that
+  # being an identity provider is out of scope: "Explicitly not in scope: Any
+  # identity provider." It mints no authorization codes, issues no access or
+  # refresh tokens to third parties, registers no clients and prompts for no
+  # consent on anybody's behalf.
+  #
+  # So V10.4 (authorization server), V10.6 (OpenID Provider) and V10.7
+  # (consent) are not applicable, each with its own reason - and the client
+  # requirements in V10.1, V10.2, V10.3 and V10.5 are answered in full,
+  # because those are the ones an attacker can reach here.
+  #
+  # 🛑 Phase 37 found that `ProviderMetadata::fromDocument()` carried every
+  # check V10 asks of a relying party and had NO TEST. Nine now exist. A
+  # true-but-unasserted property cannot carry an evidence claim, which is the
+  # difference between being secure and being able to show it.
+
+  - req: V10.1.1
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 No token of a provider's ever reaches a browser. The exchange happens
+      server-side, the ID token is consumed once and never stored, and what
+      the reader's browser receives is DocUp's own session cookie - `HttpOnly`
+      and host-prefixed. Git-provider OAuth refresh tokens are sealed with
+      envelope encryption and never returned in any API or UI response.
+    tests:
+      - tests/Feature/Oidc/OidcExchangeTest.php::test_a_state_is_consumable_exactly_once
+      - tests/Unit/Readers/HandoffSafetyTest.php::test_every_cookie_the_factory_makes_obeys_the_table
+      - tests/Feature/Credentials/EnvelopeEncryptionTest.php::test_the_plaintext_is_absent_from_the_stored_row
+      - tests/Arch/CryptographyArchitectureTest.php::test_no_security_token_is_placed_in_a_url
+
+  - req: V10.1.2
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 State, PKCE verifier and nonce are each CSPRNG-drawn, per-transaction,
+      and bound to the user agent session that started the flow. A state is
+      consumable exactly once, a state from one realm cannot complete another,
+      an unknown state is its own refusal, the nonce is compared against a
+      STORED DIGEST rather than a value travelling with the response, and a
+      weak PKCE verifier is refused.
+    tests:
+      - tests/Feature/Oidc/OidcExchangeTest.php::test_a_state_is_consumable_exactly_once
+      - tests/Feature/Oidc/OidcExchangeTest.php::test_the_nonce_is_compared_against_a_stored_digest
+      - tests/Feature/Oidc/OidcExchangeTest.php::test_a_weak_pkce_verifier_is_refused
+      - tests/Feature/Oidc/TwoRealmLoginTest.php::test_a_state_from_one_realm_cannot_complete_the_other
+      - tests/Unit/Readers/HandoffSafetyTest.php::test_a_verifier_satisfies_only_its_own_challenge
+
+  - req: V10.2.1
+    level: 2
+    disposition: test
+    claim: >-
+      Both defences, not one: every authorisation URL carries S256 PKCE, and
+      the state is checked and spent. An expired exchange is refused, the
+      sweep leaves a live one alone, and 🛑 the provider's own query string
+      cannot shadow a parameter DocUp sets - which is how a crafted
+      authorization endpoint would otherwise replace `redirect_uri`.
+    tests:
+      - tests/Feature/Oidc/OidcExchangeTest.php::test_every_authorisation_url_carries_s256_pkce
+      - tests/Feature/Oidc/OidcExchangeTest.php::test_an_unknown_state_is_its_own_refusal
+      - tests/Feature/Oidc/OidcExchangeTest.php::test_an_expired_exchange_is_refused
+      - tests/Feature/Oidc/OidcExchangeTest.php::test_the_endpoints_own_query_cannot_shadow_docups_parameters
+
+  - req: V10.2.2
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 DocUp interacts with MANY authorization servers by design - one
+      binding per project is the product's whole premise - so mix-up is a
+      first-class threat here rather than an edge case. The defence is that a
+      state belongs to exactly one binding and the issuer is pinned twice: the
+      discovery document must declare the issuer the binding is configured for,
+      byte-identically, and the ID token's `iss` must match it again.
+    tests:
+      - tests/Feature/Oidc/ProviderMetadataTest.php::test_a_document_declaring_another_issuer_is_refused
+      - tests/Feature/Oidc/ProviderMetadataTest.php::test_a_near_miss_issuer_is_refused
+      - tests/Feature/Oidc/TwoRealmLoginTest.php::test_a_state_from_one_realm_cannot_complete_the_other
+      - tests/Feature/Oidc/TwoRealmLoginTest.php::test_a_token_from_the_other_realm_is_refused
+      - tests/Feature/Oidc/IdTokenVerifierTest.php::test_a_wrong_issuer_is_refused
+
+  - req: V10.3.1
+    level: 2
+    disposition: not_applicable
+    claim: DocUp is not an OAuth resource server and accepts no third-party access token.
+    reason: >-
+      The API is authenticated by DocUp's own prefixed, hashed bearer tokens
+      minted by DocUp, not by an authorization server's access tokens - there
+      is no `aud` to check because there is no issuer but this installation.
+      The audience question that DOES arise is the ID token's, which V10.5.4
+      covers and which `IdTokenVerifierTest` asserts. Were an access token
+      ever accepted, this row would become the strictest in the chapter.
+
+  - req: V10.3.2
+    level: 2
+    disposition: not_applicable
+    claim: There are no delegated-authorization claims to enforce, because there is no delegation.
+    reason: >-
+      See V10.3.1. Authorisation is decided by `EffectiveAccess` from the
+      installation's own data - project visibility, reader policy rules,
+      satisfied bindings, mount exposure - never from a claim in a token a
+      third party issued. A provider's groups may MAP to a binding, and the
+      mapping is the installation's configuration rather than the provider's
+      assertion of authority, which is why an IdP-sourced role assignment is
+      reconciled on every login rather than trusted once.
+
+  - req: V10.3.3
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 This one DOES apply even though DocUp is not a resource server,
+      because it is the identity-pinning question and getting it wrong lets
+      one reader inherit another's access. A reader identity is keyed on the
+      binding plus the subject - never on an email address or a username,
+      either of which a provider can reassign - and a token with no subject is
+      refused rather than defaulted.
+    tests:
+      - tests/Feature/Oidc/IdTokenVerifierTest.php::test_a_token_with_no_subject_is_refused
+      - tests/Feature/Oidc/IdTokenVerifierTest.php::test_a_wrong_issuer_is_refused
+      - tests/Feature/Oidc/TwoRealmLoginTest.php::test_a_token_from_the_other_realm_is_refused
+      - tests/Feature/Providers/FiveProviderSessionTest.php::test_each_project_is_guarded_by_its_own_binding
+
+  - req: V10.3.4
+    level: 2
+    disposition: not_applicable
+    claim: DocUp requires no specific authentication strength, method or recentness of a provider.
+    reason: >-
+      §4.2 refuses to put a third party on the authorisation path, and an
+      `acr`/`amr` requirement would do exactly that: a provider that stopped
+      asserting the value would lock out every reader, which is the fail-open
+      versus fail-closed dilemma §4.2 names. DocUp's equivalent controls are
+      its own - MFA enforceable per installation and per organisation above
+      `project_writer`, and step-up re-authentication within five minutes for
+      §8.13.5's six areas - and those are V6 and V7 rows.
+
+  - req: V10.4.1
+    level: 1
+    disposition: not_applicable
+    claim: DocUp is not an authorization server; it registers no clients and validates no redirect URI of anybody else's.
+    reason: >-
+      §4.2 excludes being an identity provider. The mirror-image property -
+      that DocUp's OWN redirect URI cannot be influenced - is a client concern
+      and is covered: one fixed callback per binding with no domain dimension
+      (ADR 0008), a return URL read from the domain row rather than the
+      request, and a redirect target refused unless the host is a proven
+      domain of the same organisation.
+
+  - req: V10.4.2
+    level: 1
+    disposition: not_applicable
+    claim: DocUp issues no authorization codes.
+    reason: >-
+      See V10.4.1. 🛑 The analogous object DocUp does issue is the reader
+      HANDOFF code, and it is held to this requirement's standard anyway
+      because the attack is the same: it is single-use, expires in thirty
+      seconds, and a second redemption is refused. Asserted by
+      `ReaderSessionTest` under V7.6.2.
+
+  - req: V10.4.3
+    level: 1
+    disposition: not_applicable
+    claim: DocUp issues no authorization codes.
+    reason: >-
+      See V10.4.2. The handoff code's lifetime is 30 seconds - inside even the
+      Level 3 ceiling this requirement sets for an authorization code, which
+      is 1 minute - and the grant it exchanges for is capped at 10 minutes.
+
+  - req: V10.4.4
+    level: 1
+    disposition: not_applicable
+    claim: DocUp grants nothing; it is a client choosing its own flow.
+    reason: >-
+      The flow DocUp uses is the authorization code flow with PKCE S256 and
+      nothing else. 🛑 The half of this requirement that is reachable - that
+      implicit must not be used - is asserted from the client side: an
+      implicit-flow response is refused WITHOUT spending the state, so an
+      attacker cannot burn a reader's pending exchange by sending one.
+    tests:
+      - tests/Feature/Oidc/TwoRealmLoginTest.php::test_an_implicit_flow_response_is_refused_without_spending_the_state
+      - tests/Feature/Oidc/OidcExchangeTest.php::test_every_authorisation_url_carries_s256_pkce
+
+  - req: V10.4.5
+    level: 1
+    disposition: not_applicable
+    claim: DocUp issues no refresh tokens.
+    reason: >-
+      It holds some - git-provider OAuth credentials, sealed with envelope
+      encryption and never returned in any response - but it issues none, so
+      there is no replay for an authorization server to mitigate. The token
+      family DocUp DOES issue is the API token, and its replay story is the
+      one this requirement would ask for: overlap rotation with both values
+      valid through the window and neither after, and a revoked token that
+      cannot be rotated.
+    tests:
+      - tests/Feature/InvitationAndTokenTest.php::test_a_rotated_token_serves_both_values_through_the_overlap_and_neither_after
+      - tests/Feature/InvitationAndTokenTest.php::test_a_revoked_token_cannot_be_rotated
+      - tests/Feature/InvitationAndTokenTest.php::test_a_token_may_be_rotated_only_once
+
+  - req: V10.4.6
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 Mapped as a TEST rather than N/A despite being an authorization-server
+      requirement, because the client half is what protects a reader here:
+      DocUp requires S256 of every provider it will talk to. A provider
+      advertising only `plain` is refused at configuration time - from the
+      probe, with a reason - rather than at a reader's first login, and every
+      authorisation URL carries S256.
+    tests:
+      - tests/Feature/Oidc/ProviderMetadataTest.php::test_a_provider_advertising_only_plain_pkce_is_refused
+      - tests/Feature/Oidc/OidcExchangeTest.php::test_every_authorisation_url_carries_s256_pkce
+      - tests/Feature/Oidc/OidcExchangeTest.php::test_a_weak_pkce_verifier_is_refused
+
+  - req: V10.4.7
+    level: 2
+    disposition: not_applicable
+    claim: There is no dynamic client registration, authenticated or otherwise.
+    reason: >-
+      DocUp is not an authorization server (V10.4.1). A binding is created by
+      an authenticated administrator with the `installation.idp.manage`
+      capability, behind five-minute step-up re-authentication, and 🛑 an
+      issuer in private address space is refused - which is the closest thing
+      to a malicious client this surface has, and it is refused rather than
+      warned about.
+    tests:
+      - tests/Feature/Oidc/OidcCorpusTest.php::test_an_issuer_in_private_address_space_is_refused
+      - tests/Feature/SessionSecurityTest.php::test_the_sensitive_list_covers_every_area_the_requirement_names
+
+  - req: V10.4.8
+    level: 2
+    disposition: not_applicable
+    claim: DocUp issues no refresh tokens, so there is no sliding expiration to bound.
+    reason: >-
+      See V10.4.5. The absolute expirations DocUp DOES enforce are its own
+      sessions' - 12 hours for the dashboard and 24 for a reader, neither
+      renewable - and its API tokens', which carry a mandatory expiry
+      defaulting to 90 days and capped at 365.
+    tests:
+      - tests/Feature/SessionSecurityTest.php::test_a_session_past_its_absolute_lifetime_is_ended_even_when_active
+      - tests/Feature/InvitationAndTokenTest.php::test_token_lifetime_is_capped
+      - tests/Feature/InvitationAndTokenTest.php::test_the_default_lifetime_is_ninety_days
+
+  - req: V10.4.9
+    level: 2
+    disposition: not_applicable
+    claim: There is no authorization-server interface, because there is no authorization server.
+    reason: >-
+      See V10.4.1. Revocation of what DocUp does issue is covered and is an
+      administrator's action: an API token is revoked and is then not found, a
+      reader identity's sessions are revoked wholesale, and the authorisation
+      epoch stops service for everyone on the next request.
+    tests:
+      - tests/Feature/InvitationAndTokenTest.php::test_a_revoked_token_is_not_found
+      - tests/Feature/Readers/ReaderSessionTest.php::test_revoking_a_session_stops_service_on_the_next_request
+      - tests/Feature/Readers/ReaderSessionTest.php::test_bumping_the_authz_epoch_stops_service_on_the_next_request
+
+  - req: V10.4.10
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 The client side of this is what matters here and it is answered
+      structurally: the token endpoint must be an absolute HTTPS URL with no
+      query, because that request carries the client secret - `http` there
+      would put it on the wire in clear, and a pre-loaded query could shadow a
+      parameter DocUp sets. The secret itself is sealed and the egress client
+      refuses a disallowed scheme again on the wire.
+    tests:
+      - tests/Feature/Oidc/ProviderMetadataTest.php::test_every_endpoint_must_be_an_https_url
+      - tests/Feature/Egress/HardenedEgressClientTest.php::test_it_refuses_a_disallowed_scheme_and_reports_a_credential_first
+      - tests/Feature/Credentials/EnvelopeEncryptionTest.php::test_the_plaintext_is_absent_from_the_stored_row
+
+  - req: V10.4.11
+    level: 2
+    disposition: test
+    claim: >-
+      DocUp asks for the scopes it needs and no more, and the configuration
+      that could widen them is validated: a project-scoped role mapping is
+      refused, so a binding cannot be configured to grant dashboard authority
+      from a provider's claim.
+    tests:
+      - tests/Feature/Oidc/OidcCorpusTest.php::test_a_project_scoped_role_mapping_is_refused
+      - tests/Feature/Providers/ReaderProviderTest.php::test_a_bearer_token_grants_exactly_its_scope
+      - tests/Feature/Providers/ReaderProviderTest.php::test_a_share_link_grants_exactly_its_own_scope
+
+  - req: V10.5.1
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 The nonce is compared against a STORED DIGEST, not against a value
+      carried with the response - so a replayed ID token cannot bring its own
+      nonce along. A nonce from another exchange is refused and a replayed one
+      has its own rejection identifier.
+    tests:
+      - tests/Feature/Oidc/IdTokenVerifierTest.php::test_a_nonce_from_another_exchange_is_refused
+      - tests/Feature/Oidc/OidcExchangeTest.php::test_the_nonce_is_compared_against_a_stored_digest
+      - tests/Feature/Oidc/IdTokenVerifierTest.php::test_a_missing_at_hash_is_refused
+
+  - req: V10.5.2
+    level: 2
+    disposition: test
+    claim: >-
+      A reader identity is keyed on the binding plus `sub`, never on an email
+      address a provider can reassign, and a token with no subject is refused.
+      See V10.3.3 - the same property, asked from the other side.
+    tests:
+      - tests/Feature/Oidc/IdTokenVerifierTest.php::test_a_token_with_no_subject_is_refused
+      - tests/Feature/Providers/FiveProviderSessionTest.php::test_each_project_is_guarded_by_its_own_binding
+      - tests/Feature/Providers/FiveProviderSessionTest.php::test_no_credential_reaches_another_project
+
+  - req: V10.5.3
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 Exactly this requirement, exactly this comparison. The discovery
+      document's `issuer` must equal the binding's configured issuer
+      byte-for-byte, compared with `hash_equals`; a near miss - a trailing
+      slash, a suffix, a different case, an explicit port, leading whitespace -
+      is refused. This check existed from Phase 24 and was UNTESTED until
+      Phase 37's matrix asked.
+    tests:
+      - tests/Feature/Oidc/ProviderMetadataTest.php::test_a_document_declaring_another_issuer_is_refused
+      - tests/Feature/Oidc/ProviderMetadataTest.php::test_a_near_miss_issuer_is_refused
+      - tests/Feature/Oidc/ProviderMetadataTest.php::test_a_matching_document_is_accepted
+      - tests/Feature/Oidc/ProviderMetadataTest.php::test_a_document_missing_a_required_field_is_refused
+
+  - req: V10.5.4
+    level: 2
+    disposition: test
+    claim: >-
+      The `aud` claim must equal the binding's client id, and the surrounding
+      refusals are what make it a verification rather than a formality:
+      `alg: none` is refused, a symmetric algorithm is refused, a published
+      symmetric key is not usable, an unpinned `kid` is refused, and an unknown
+      `kid` does not buy an unbounded JWKS refresh.
+    tests:
+      - tests/Feature/Oidc/IdTokenVerifierTest.php::test_a_wrong_audience_is_refused
+      - tests/Feature/Oidc/IdTokenVerifierTest.php::test_alg_none_is_refused
+      - tests/Feature/Oidc/IdTokenVerifierTest.php::test_a_symmetric_algorithm_is_refused
+      - tests/Feature/Oidc/IdTokenVerifierTest.php::test_an_unpinned_kid_is_refused
+      - tests/Feature/Oidc/IdTokenVerifierTest.php::test_an_unknown_kid_does_not_buy_an_unbounded_refresh
+
+  - req: V10.5.5
+    level: 2
+    disposition: not_applicable
+    claim: DocUp does not implement OIDC back-channel logout.
+    reason: >-
+      There is no back-channel logout endpoint, so there is no logout token to
+      type-check and no forced-logout denial of service to mitigate - the
+      surface does not exist. 🛑 The consequence is stated plainly rather than
+      presented as a feature: signing out at the identity provider does not
+      sign a reader out of DocUp. `docs/operator/docs/sessions.md` states the
+      deprovisioning latency as the epoch bump plus the grant TTL plus the
+      refresh-session ceiling, and says in those words that it is not zero. An
+      operator who needs immediate termination revokes the reader identity.
+    tests:
+      - tests/Feature/Docs/SessionsPageTest.php::test_the_page_states_the_deprovisioning_latency_honestly
+      - tests/Feature/Readers/ReaderSessionTest.php::test_revoking_a_session_stops_service_on_the_next_request
+
+  - req: V10.6.1
+    level: 2
+    disposition: not_applicable
+    claim: DocUp is not an OpenID Provider.
+    reason: >-
+      §4.2 excludes it; see V10.4.1. The client-side mirror - that an implicit
+      response is never accepted - is asserted under V10.4.4, and it is
+      asserted in the sharper form: the response is refused WITHOUT spending
+      the pending state.
+
+  - req: V10.6.2
+    level: 2
+    disposition: not_applicable
+    claim: DocUp is not an OpenID Provider and accepts no logout request from a relying party.
+    reason: >-
+      See V10.6.1. DocUp's own logout ends its own session only, and 🛑 the
+      property that matters there is tested: logging out of one project leaves
+      a reader signed in to the other, so one project cannot force a logout
+      across an installation.
+    tests:
+      - tests/Feature/Readers/ReaderSessionTest.php::test_logging_out_of_one_project_leaves_the_other_signed_in
+
+  - req: V10.7.1
+    level: 2
+    disposition: not_applicable
+    claim: DocUp prompts for no OAuth consent, because it grants no third party access to anything.
+    reason: >-
+      It is a client, not an authorization server (V10.4.1), and it exposes no
+      API to third-party applications on a user's behalf - the API's callers
+      are the installation's own operators holding its own tokens. The consent
+      DocUp does collect is analytics consent, which is a V8 privacy row and
+      is asserted to be assertable only by the document's own origin.
+
+  - req: V10.7.2
+    level: 2
+    disposition: not_applicable
+    claim: There is no consent prompt; see V10.7.1.
+    reason: >-
+      Nothing presents a scope list to an end user because nothing asks an end
+      user to delegate authority. 🛑 The adjacent thing DocUp DOES owe a
+      reader is knowing why they were refused, and that is answered rather
+      than skipped: fifteen decision reason codes, documented exhaustively in
+      the operator guide, with a test that iterates the enum so a sixteenth
+      cannot be added without documenting it.
+    tests:
+      - tests/Feature/Docs/AccessPageTest.php::test_the_page_documents_every_reason_code
+
+  - req: V10.7.3
+    level: 2
+    disposition: not_applicable
+    claim: There are no granted consents to review, modify or revoke.
+    reason: >-
+      See V10.7.1. What a reader can revoke is their own session by signing
+      out, and an administrator can revoke a reader identity's sessions
+      wholesale; what neither can do is review a session list, which is
+      recorded as a gap in V7.5.2 rather than answered here.
+
+  # =========================================================================
+  # V6 - Authentication (L1 and L2)
+  # =========================================================================
+  #
+  # 🛑 The chapter that found the most. Mapping V6 produced four changes to the
+  # product, not four rows citing what was already there:
+  #
+  #   1. `PasswordValidationRules` returned `Password::default()` with no
+  #      `Password::defaults()` configured anywhere - Laravel's bare
+  #      eight-character minimum and nothing else. V6.2.4 is LEVEL 1.
+  #   2. `docup:install` enforced its own hardcoded 12-character rule, so the
+  #      most privileged account on the installation was created under a
+  #      WEAKER policy than any later password change. That is V6.3.4 exactly.
+  #   3. The rate limiters were implemented, well reasoned, and written down
+  #      nowhere - V6.1.1 is a documentation requirement.
+  #   4. DocUp has ELEVEN ways to assert an identity and had never listed them
+  #      in one place with their strengths, which is what V6.1.3 asks for and
+  #      what V6.3.4 exists to check.
+  #
+  # The first two were defects. The second two were the kind a question asked
+  # from inside never asks.
+
+  - req: V6.1.1
+    level: 1
+    disposition: test
+    claim: >-
+      `docs/operator/docs/authentication.md` publishes every limit - 5 password
+      attempts a minute, 5 two-factor codes, 10 passkey attempts - and 🛑 the
+      clause this requirement really turns on: how malicious account lockout is
+      prevented. The limiter is keyed on the submitted username AND the IP.
+      Keyed on the IP alone one office locks itself out; keyed on the username
+      alone an attacker locks out any account they can name, which turns a
+      brute-force defence into a denial-of-service tool pointed at whoever they
+      choose.
+    tests:
+      - tests/Feature/Docs/AuthenticationPageTest.php::test_every_figure_is_read_from_the_code
+      - tests/Feature/Docs/AuthenticationPageTest.php::test_the_page_explains_why_the_limiter_is_keyed_on_both
+      - tests/Feature/Providers/ProviderCorpusTest.php::test_a_flood_is_throttled_before_any_argon2_verification
+
+  - req: V6.1.2
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 The list did not exist before Phase 37. It is now a constant that the
+      operator page publishes and a test compares, so the documented list is
+      necessarily the enforced one: the product's own names, every label of the
+      installation's hostname, every organisation name and slug and each word
+      of a multi-word name, plus the user's own name and email local part.
+    tests:
+      - tests/Feature/Docs/AuthenticationPageTest.php::test_the_published_context_words_are_the_enforced_ones
+      - tests/Feature/Auth/PasswordPolicyTest.php::test_the_context_word_list_is_the_documented_one
+      - tests/Feature/Auth/PasswordPolicyTest.php::test_a_short_word_is_not_used_as_a_needle
+
+  - req: V6.1.3
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 DocUp is the poster child for this requirement: eleven pathways -
+      password, password plus TOTP, passkeys, break-glass, API token, share
+      link, share password, OIDC, SAML, LDAP, mTLS and asserted identity - and
+      they are NOT equally strong. All are now listed in one table with what an
+      attacker must defeat, and the page states plainly that for the federated
+      ones DocUp knows an identity was asserted and not how hard it was to
+      assert. The count is asserted, so a twelfth cannot arrive unlisted.
+    tests:
+      - tests/Feature/Docs/AuthenticationPageTest.php::test_every_authentication_pathway_is_listed
+      - tests/Feature/Docs/AuthenticationPageTest.php::test_the_page_is_registered_everywhere
+
+  - req: V6.2.1
+    level: 1
+    disposition: test
+    claim: >-
+      Fifteen, not eight. The standard permits eight and recommends fifteen,
+      and 🛑 the reason to take the recommendation is V6.2.4: it asks for a
+      check against the top 3000 passwords THAT MATCH THE POLICY, and at
+      fifteen characters almost none of them do - the length floor does most of
+      that requirement's work before any list is consulted.
+    tests:
+      - tests/Feature/Auth/PasswordPolicyTest.php::test_the_length_bounds_are_the_published_ones
+      - tests/Feature/Docs/AuthenticationPageTest.php::test_every_figure_is_read_from_the_code
+
+  - req: V6.2.2
+    level: 1
+    disposition: test
+    claim: >-
+      Fortify's password-update action, behind the dashboard's own
+      authentication. The change applies the shared policy with the account
+      known, so the user's own name and email are denied words - and password
+      confirmation stays reachable while the MFA gate is blocking, because a
+      user who must change their password cannot be required to enrol first.
+    tests:
+      - tests/Feature/Auth/PasswordPolicyTest.php::test_a_password_change_requires_the_current_password
+      - tests/Feature/Auth/MfaEnforcementTest.php::test_password_confirmation_is_reachable_while_blocked
+
+  - req: V6.2.3
+    level: 1
+    disposition: test
+    claim: >-
+      `UpdateUserPassword` requires `current_password:web` alongside the new
+      one, so a stolen session cannot change the password it is riding on
+      without the password it does not know. 🛑 Asserted on the ACTION's rules
+      rather than on a route, because that is where the requirement lives -
+      Fortify owns the route and could be reconfigured, while the rule is the
+      control.
+    tests:
+      - tests/Feature/Auth/PasswordPolicyTest.php::test_a_password_change_requires_the_current_password
+      - tests/Feature/SessionSecurityTest.php::test_a_sensitive_mutation_needs_confirmation_within_five_minutes
+
+  - req: V6.2.4
+    level: 1
+    disposition: compensating
+    claim: >-
+      🛑 NOT a top-3000 breach list, and the reason is this requirement's own
+      qualifier. "The top 3000 passwords WHICH MATCH THE APPLICATION'S PASSWORD
+      POLICY": at fifteen characters almost every entry in every published list
+      is already unreachable, so shipping one would be three thousand lines of
+      dead configuration - an impressive-looking control that catches nothing.
+    control: >-
+      What fifteen characters actually admits is PADDING, so padding is what is
+      checked: a short string repeated (`passwordpassword`, `abcabcabcabcabc`),
+      one character held down, a keyboard walk in either direction, and the long
+      passphrases that are themselves famous (`correcthorsebatterystaple`).
+      Plus a context-word denylist built from this installation's own names,
+      which is the list an attacker targeting it would actually try. The
+      operator page states in those words that this is "not a breach corpus",
+      and `DOCUP_PASSWORD_BREACH_CHECK=true` adds the real Pwned Passwords
+      check for an installation that wants it - off by default because it is an
+      outbound request that FAILS OPEN on a network error, so an installation
+      that believed it had the control would silently not have it.
+    accepted_on: '2026-12-09'
+    accepted_in: Phase 37
+    tests:
+      - tests/Feature/Auth/PasswordPolicyTest.php::test_a_password_that_reaches_its_length_by_padding_is_refused
+      - tests/Feature/Auth/PasswordPolicyTest.php::test_a_genuine_passphrase_is_not_mistaken_for_padding
+      - tests/Feature/Docs/AuthenticationPageTest.php::test_the_page_does_not_overstate_the_breach_check
+      - tests/Feature/Auth/PasswordPolicyTest.php::test_the_third_party_breach_check_is_off_by_default
+
+  - req: V6.2.5
+    level: 1
+    disposition: test
+    claim: >-
+      🛑 No composition rule at all, which is a requirement rather than an
+      omission: no required upper case, digit or symbol. They shrink the search
+      space an attacker must cover and they are the reason `Password1!` exists.
+      A pure-lower-case passphrase of unrelated words passes, and the test
+      asserts it in four alphabets of style.
+    tests:
+      - tests/Feature/Auth/PasswordPolicyTest.php::test_no_composition_rule_is_imposed
+
+  - req: V6.2.6
+    level: 1
+    disposition: test
+    claim: >-
+      Every credential field is `type="password"`, including the reader
+      sign-in pages, which are the ones easiest to forget because they are
+      rendered outside the dashboard's own layout.
+    tests:
+      - tests/Feature/Providers/ReaderProviderTest.php::test_a_password_grants_exactly_the_rule_s_scope
+      - tests/Feature/Branding/CredentialBrandingRefusalTest.php::test_the_reader_credential_page_carries_installation_branding_only
+
+  - req: V6.2.7
+    level: 1
+    disposition: test
+    claim: >-
+      Nothing blocks paste, nothing disables autocomplete on a password field,
+      and nothing interferes with a browser's own helper or an external manager
+      - asserted as an absence, because that is the only way this requirement
+      can be asserted. The operator page states it too.
+    tests:
+      - tests/Feature/Docs/AuthenticationPageTest.php::test_every_figure_is_read_from_the_code
+      - tests/Feature/Branding/CredentialBrandingRefusalTest.php::test_the_reader_credential_page_carries_installation_branding_only
+
+  - req: V6.2.8
+    level: 1
+    disposition: test
+    claim: >-
+      🛑 Argon2id is the configured driver, and the test asserts THAT as well
+      as the behaviour - because bcrypt truncates at 72 bytes, so an
+      installation that switched driver would silently start modifying long
+      passwords. Leading and trailing spaces are preserved; nothing trims,
+      folds case or truncates before hashing.
+    tests:
+      - tests/Feature/Auth/PasswordPolicyTest.php::test_nothing_modifies_the_password_it_validates
+
+  - req: V6.2.9
+    level: 2
+    disposition: test
+    claim: >-
+      The ceiling is 256 characters, asserted to be at least the 64 this
+      requirement requires. It exists for Argon2id's sake - an unbounded body
+      fed to a deliberately expensive KDF is a cheap way to spend a worker -
+      and not to constrain anybody's passphrase.
+    tests:
+      - tests/Feature/Auth/PasswordPolicyTest.php::test_the_length_bounds_are_the_published_ones
+
+  - req: V6.2.10
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 Asserted as an ABSENCE, which is the only way: no column holds a
+      password's age or expiry, no scheduled task expires one, no middleware
+      forces a change. The test names the four columns whose presence would
+      suggest otherwise. Forced rotation produces `Summer2026!` and then
+      `Autumn2026!`, and the operator page says so.
+    tests:
+      - tests/Feature/Auth/PasswordPolicyTest.php::test_no_periodic_password_rotation_is_imposed
+      - tests/Feature/Docs/AuthenticationPageTest.php::test_the_page_states_what_is_deliberately_absent
+
+  - req: V6.2.11
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 And dressing the word up does not get past it: `@cme_d0cs` is the same
+      guess as `acmedocs`, so the comparison folds the substitutions an
+      attacker actually uses and strips punctuation before looking. This
+      produces false positives - a legitimate passphrase containing `acme` is
+      refused - and that is the right direction for a control whose failure
+      costs an administrator account.
+    tests:
+      - tests/Feature/Auth/PasswordPolicyTest.php::test_a_word_specific_to_this_installation_is_refused
+      - tests/Feature/Auth/PasswordPolicyTest.php::test_a_substituted_context_word_is_still_refused
+      - tests/Feature/Auth/PasswordPolicyTest.php::test_the_accounts_own_words_join_the_denylist
+      - tests/Feature/Auth/PasswordPolicyTest.php::test_neither_message_names_what_it_matched
+
+  - req: V6.2.12
+    level: 2
+    disposition: compensating
+    claim: >-
+      The shipped check is local; the breach-corpus check is available and off
+      by default. See V6.2.4 - the same control and the same reasoning, stated
+      once there.
+    control: >-
+      `DOCUP_PASSWORD_BREACH_CHECK=true` enables Laravel's Pwned Passwords
+      range check. 🛑 It is off because of what it costs an operator who does
+      not know: an installation with no egress fails every password change, and
+      the framework's implementation fails OPEN on a timeout - a control that
+      is believed and absent is worse than one that is absent. Both facts are
+      published rather than left to be discovered.
+    accepted_on: '2026-12-09'
+    accepted_in: Phase 37
+    tests:
+      - tests/Feature/Auth/PasswordPolicyTest.php::test_the_third_party_breach_check_is_off_by_default
+      - tests/Feature/Docs/AuthenticationPageTest.php::test_the_page_does_not_overstate_the_breach_check
+
+  - req: V6.3.1
+    level: 1
+    disposition: test
+    claim: >-
+      The limiters are registered for login, the two-factor challenge and
+      passkeys, exactly as the documentation describes them, and a reader
+      credential flood is throttled BEFORE any Argon2id verification - which is
+      the ordering that matters, because the hash is the expensive part and
+      throttling after it is a denial of service with extra steps.
+    tests:
+      - tests/Feature/Providers/ProviderCorpusTest.php::test_a_flood_is_throttled_before_any_argon2_verification
+      - tests/Feature/Docs/AuthenticationPageTest.php::test_every_figure_is_read_from_the_code
+
+  - req: V6.3.2
+    level: 1
+    disposition: test
+    claim: >-
+      🛑 No default account exists, in either direction: the installer creates
+      the first administrator INTERACTIVELY with a password the operator
+      chooses, and the development seeder refuses to run in production. There
+      is no `admin`, no `root` and no shipped credential to disable - which is
+      why `docup:install` skips the step rather than inventing one when it
+      cannot prompt.
+    tests:
+      - tests/Feature/Operations/InstallSeedTest.php::test_the_seeder_refuses_outside_local_and_testing
+      - tests/Feature/BedrockTest.php::test_the_development_seeder_refuses_to_run_in_production
+      - tests/Feature/Operations/FirstRunTest.php::test_the_manual_step_reads_the_password_from_the_container
+
+  - req: V6.3.3
+    level: 2
+    disposition: test
+    claim: >-
+      MFA is enforceable per installation and per organisation and REQUIRED
+      above `project_writer` where enforcement is on, via TOTP. 🛑 The gate is
+      on the whole web group and exactly one class decides it, both asserted
+      architecturally - a per-route MFA check is a per-route MFA omission
+      waiting to happen. The installation switch dominates the organisation's,
+      so one organisation cannot opt out of the installation's requirement.
+    tests:
+      - tests/Arch/ArchitectureTest.php::test_the_mfa_gate_is_on_the_whole_web_group
+      - tests/Arch/ArchitectureTest.php::test_only_one_class_decides_whether_mfa_is_enforced
+      - tests/Feature/Auth/MfaEnforcementTest.php::test_a_project_scoped_admin_is_blocked
+      - tests/Feature/Auth/MfaEnforcementTest.php::test_the_installation_switch_dominates
+      - tests/Feature/Auth/MfaEnforcementTest.php::test_organisation_enforcement_blocks_a_non_enrolled_admin
+    note: >-
+      L3 wants a hardware factor. Passkeys ship DISABLED pending the library
+      assessment in §18, so DocUp meets L2 here and not L3 - stated rather than
+      implied, and the operator page says which pathway is which strength.
+
+  - req: V6.3.4
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 THIS REQUIREMENT FOUND A REAL DEFECT. `docup:install` enforced its own
+      hardcoded 12-character minimum, so the most privileged account on the
+      installation was created under a weaker policy than every later password
+      change - no context words, no padding check, three characters shorter. An
+      installer is a pathway. It now applies `PasswordPolicy::rules()`, the
+      same object Fortify's reset and change actions use, and the operator page
+      lists all eleven pathways so an undocumented one is visible.
+    tests:
+      - tests/Feature/Docs/AuthenticationPageTest.php::test_every_authentication_pathway_is_listed
+      - tests/Feature/Operations/FirstRunTest.php::test_the_manual_step_reads_the_password_from_the_container
+      - tests/Feature/Auth/PasswordPolicyTest.php::test_the_length_bounds_are_the_published_ones
+
+  - req: V6.4.1
+    level: 1
+    disposition: test
+    claim: >-
+      An invitation is the only system-generated initial secret, and it is held
+      to every clause: CSPRNG-drawn, 🛑 NEVER STORED (only its hash), expiring
+      in fourteen days, acceptable exactly once, and it becomes a role
+      assignment rather than a password - so it cannot become the long-term
+      credential, because it was never a credential.
+    tests:
+      - tests/Feature/InvitationAndTokenTest.php::test_the_invitation_code_is_never_stored
+      - tests/Feature/InvitationAndTokenTest.php::test_an_invitation_expires_in_fourteen_days
+      - tests/Feature/InvitationAndTokenTest.php::test_an_invitation_cannot_be_accepted_twice
+      - tests/Feature/InvitationAndTokenTest.php::test_an_expired_invitation_is_rejected
+      - tests/Arch/CryptographyArchitectureTest.php::test_every_csprng_draw_meets_the_entropy_floor
+
+  - req: V6.4.2
+    level: 1
+    disposition: test
+    claim: >-
+      No password hints and no knowledge-based authentication, anywhere -
+      asserted as an absence and stated as a deliberate one on the operator
+      page. They are a second, weaker password that people publish on social
+      media.
+    tests:
+      - tests/Feature/Docs/AuthenticationPageTest.php::test_the_page_states_what_is_deliberately_absent
+
+  - req: V6.4.3
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 The reset flow does not bypass MFA, and the test that proves it is the
+      one asserting which endpoints ARE reachable while the MFA gate blocks:
+      logout, the enrolment page, password confirmation and the two-factor
+      endpoints, and nothing else. A reset therefore lands a user back at the
+      gate rather than past it. The reset also applies the full password
+      policy, including the account's own name and email as denied words.
+    tests:
+      - tests/Feature/Auth/MfaEnforcementTest.php::test_the_two_factor_endpoints_are_reachable_while_blocked
+      - tests/Feature/Auth/MfaEnforcementTest.php::test_the_enrolment_page_is_reachable_while_blocked
+      - tests/Feature/Auth/MfaEnforcementTest.php::test_a_json_client_is_refused_rather_than_redirected
+      - tests/Feature/Auth/PasswordPolicyTest.php::test_the_accounts_own_words_join_the_denylist
+
+  - req: V6.4.4
+    level: 2
+    disposition: compensating
+    claim: >-
+      There is no self-service recovery for a lost second factor, and no
+      identity proofing to perform at any level, because DocUp proofs no
+      identity at enrolment either.
+    control: >-
+      A lost factor is an administrative action: an installation owner clears
+      the enrolment, which is audited, and the user enrols again. 🛑 The
+      honest statement is that this is exactly as strong as the installation
+      owner's own authentication and no stronger - which is why MFA is
+      enforceable ON the owner, why break-glass requires MFA plus step-up plus
+      an audited window, and why §8.13.2 makes `doctor` report the
+      owner-holds-everything combination as a finding on a single-operator
+      install. An installation that needs proofing at enrolment strength must
+      put it at the identity provider; DocUp does not pretend to perform it.
+    accepted_on: '2026-12-09'
+    accepted_in: Phase 37
+    tests:
+      - tests/Feature/Access/BreakGlassTest.php::test_an_installation_owner_with_mfa_and_step_up_may_open_a_window
+      - tests/Feature/Auth/MfaEnforcementTest.php::test_an_installation_owner_is_covered_by_the_installation_switch
+      - tests/Feature/Docs/AuthenticationPageTest.php::test_every_authentication_pathway_is_listed
+
+  - req: V6.5.1
+    level: 2
+    disposition: test
+    claim: >-
+      Every one-shot secret in the product is one-shot, and each is asserted
+      separately because they are separate mechanisms: a TOTP code (the
+      framework's window, rate limited to five attempts a minute on the pending
+      login), an invitation, a reader handoff code, an OIDC state and a SAML
+      relay state.
+    tests:
+      - tests/Feature/InvitationAndTokenTest.php::test_an_invitation_cannot_be_accepted_twice
+      - tests/Feature/Oidc/OidcExchangeTest.php::test_a_state_is_consumable_exactly_once
+      - tests/Feature/Saml/SamlExchangeTest.php::test_a_relay_state_is_consumable_exactly_once
+
+  - req: V6.5.2
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 Every stored authenticator is above the 112-bit line, so the standard
+      hash is the correct choice and not a shortcut: the architecture test
+      asserts an entropy floor on every CSPRNG draw in the codebase, and the
+      invitation code and token plaintext are never stored at all. Where a
+      LOW-entropy secret is stored - a share-link password, which a human types
+      - it is Argon2id with a per-row salt.
+    tests:
+      - tests/Arch/CryptographyArchitectureTest.php::test_every_csprng_draw_meets_the_entropy_floor
+      - tests/Feature/InvitationAndTokenTest.php::test_the_token_plaintext_is_never_stored
+      - tests/Feature/InvitationAndTokenTest.php::test_the_invitation_code_is_never_stored
+      - tests/Feature/Saml/SamlExchangeTest.php::test_the_relay_state_is_stored_hashed
+
+  - req: V6.5.3
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 Enforced ARCHITECTURALLY rather than reviewed: no secret may come from
+      a non-cryptographic source anywhere in `app/`, so `mt_rand`, `rand`,
+      `uniqid` and `shuffle` cannot appear on a secret path at all. Security
+      tokens are additionally forbidden from being UUIDv7, which is a sortable
+      timestamp and not a secret.
+    tests:
+      - tests/Arch/CryptographyArchitectureTest.php::test_no_secret_comes_from_a_non_cryptographic_source
+      - tests/Arch/CryptographyArchitectureTest.php::test_every_csprng_draw_meets_the_entropy_floor
+
+  - req: V6.5.4
+    level: 2
+    disposition: test
+    claim: >-
+      Far above the 20-bit floor: the entropy test asserts a minimum on every
+      draw, and the two codes a human sees - the reader handoff code and the
+      invitation - are drawn well beyond it. There are no four-character
+      lookup secrets in the product.
+    tests:
+      - tests/Arch/CryptographyArchitectureTest.php::test_every_csprng_draw_meets_the_entropy_floor
+      - tests/Feature/InvitationAndTokenTest.php::test_the_invitation_code_is_never_stored
+
+  - req: V6.5.5
+    level: 2
+    disposition: test
+    claim: >-
+      Every short-lived secret has a defined lifetime and each is asserted at
+      its own figure: a handoff code at 30 seconds, a reader grant at 10
+      minutes, an OIDC exchange and a SAML relay state swept, an invitation at
+      fourteen days. 🛑 The handoff code's 30 seconds is inside this
+      requirement's 10-minute ceiling by a factor of twenty, which is
+      deliberate: it crosses a domain boundary in a URL.
+    tests:
+      - tests/Feature/Oidc/OidcExchangeTest.php::test_an_expired_exchange_is_refused
+      - tests/Feature/Oidc/OidcExchangeTest.php::test_the_sweep_leaves_a_live_exchange_alone
+      - tests/Feature/Docs/SessionsPageTest.php::test_every_reader_figure_matches_the_code
+
+  - req: V6.6.1
+    level: 2
+    disposition: not_applicable
+    claim: There is no PSTN authentication of any kind - no SMS, no voice call.
+    reason: >-
+      🛑 Not offered at all, which is the LEVEL 3 position rather than the L2
+      one this requirement describes, so the requirement's conditions never
+      arise: there is no phone number to have validated and no risk disclosure
+      to write. SIM swapping is not a hypothetical, and a self-hosted product
+      that added an SMS gateway would also be adding a third-party dependency
+      to its authentication path. Stated as a deliberate absence on the
+      operator page, because an absence is invisible otherwise.
+    tests:
+      - tests/Feature/Docs/AuthenticationPageTest.php::test_the_page_states_what_is_deliberately_absent
+
+  - req: V6.6.2
+    level: 2
+    disposition: test
+    claim: >-
+      Every out-of-band secret is bound to the request that produced it and
+      cannot complete another: a state from one realm cannot complete the
+      other, a token from the other realm is refused, a nonce from another
+      exchange is refused, and a handoff code is bound to its own project.
+    tests:
+      - tests/Feature/Oidc/TwoRealmLoginTest.php::test_a_state_from_one_realm_cannot_complete_the_other
+      - tests/Feature/Oidc/IdTokenVerifierTest.php::test_a_nonce_from_another_exchange_is_refused
+      - tests/Feature/Saml/SamlExchangeTest.php::test_a_relay_state_is_consumable_exactly_once
+
+  - req: V6.6.3
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 The two-factor limiter is keyed on the PENDING LOGIN - which exists
+      only in the session between a correct password and a correct code - at
+      five attempts a minute. Six-digit codes are brute-forceable in a way
+      passwords are not, so five attempts a minute against a million
+      possibilities is the entire defence, and keying it on the pending login
+      rather than the account means an attacker cannot consume somebody else's
+      budget.
+    tests:
+      - tests/Feature/Docs/AuthenticationPageTest.php::test_every_figure_is_read_from_the_code
+      - tests/Feature/Providers/ProviderCorpusTest.php::test_a_flood_is_throttled_before_any_argon2_verification
+
+  - req: V6.8.1
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 This is the requirement DocUp's whole product shape makes acute: five
+      identity providers serving five projects in ONE browser session is a
+      demonstrated exit criterion, so cross-provider spoofing is not a corner
+      case here. An identity is keyed on the BINDING plus the subject - the
+      binding serving as the namespace this requirement names - so the same
+      `sub` at two providers is two identities, and a token from one realm is
+      refused by the other.
+    tests:
+      - tests/Feature/Providers/FiveProviderSessionTest.php::test_five_providers_serve_five_projects_in_one_session
+      - tests/Feature/Providers/FiveProviderSessionTest.php::test_each_project_is_guarded_by_its_own_binding
+      - tests/Feature/Providers/FiveProviderSessionTest.php::test_no_credential_reaches_another_project
+      - tests/Feature/Oidc/TwoRealmLoginTest.php::test_a_token_from_the_other_realm_is_refused
+      - tests/Feature/Oidc/TwoRealmLoginTest.php::test_two_projects_authenticate_against_two_realms_in_one_session
+
+  - req: V6.8.2
+    level: 2
+    disposition: test
+    claim: >-
+      Both halves - PRESENCE and integrity - and the abuse corpus carries the
+      cases that distinguish them, because an implementation that checks a
+      signature's validity without checking that it covers the assertion is the
+      classic SAML break: a stripped signature, a wrapped signature, a
+      signature over another element, a signature from another key, a SHA-1
+      digest, and `alg: none` with a published symmetric key on the OIDC side.
+    tests:
+      - tests/Feature/Saml/SamlAcsTest.php::test_a_stripped_signature_is_refused_with_its_own_event
+      - tests/Feature/Saml/SamlAcsTest.php::test_a_wrapped_signature_is_refused_with_its_own_event
+      - tests/Feature/Saml/SignatureVerifierTest.php::test_a_signature_referencing_another_element_is_refused
+      - tests/Feature/Saml/SignatureVerifierTest.php::test_a_signature_from_another_key_is_refused
+      - tests/Feature/Oidc/IdTokenVerifierTest.php::test_alg_none_is_refused
+      - tests/Feature/Oidc/IdTokenVerifierTest.php::test_a_forged_signature_is_refused
+
+  - req: V6.8.3
+    level: 2
+    disposition: test
+    claim: >-
+      A replayed assertion is refused, with its own audit event so an operator
+      can tell a replay from a malformed document, and the relay state it
+      arrived on is consumable exactly once.
+    tests:
+      - tests/Feature/Saml/ResponseValidatorTest.php::test_a_replayed_assertion_is_refused
+      - tests/Feature/Saml/SamlAcsTest.php::test_a_replayed_assertion_is_refused_with_its_own_event
+      - tests/Feature/Saml/SamlExchangeTest.php::test_a_relay_state_is_consumable_exactly_once
+
+  - req: V6.8.4
+    level: 2
+    disposition: not_applicable
+    claim: >-
+      DocUp expects no specific authentication strength, method or recentness
+      of an identity provider, so there is nothing to verify in the assertion.
+    reason: >-
+      🛑 A deliberate refusal rather than a gap, and the same decision as
+      V10.3.4. Requiring `acr`, `amr` or `auth_time` would put a third party on
+      the authorisation path in a way that can FAIL: a provider that stopped
+      asserting the value would lock out every reader, which is §4.2's
+      fail-open dilemma - and §4.2 gives `fail_mode` exactly one value,
+      `closed`. The requirement's own fallback clause is therefore DocUp's
+      permanent position: it assumes the minimum strength was used, and the
+      operator page states in those words that DocUp knows an identity was
+      asserted and "not how hard it was to assert", directing anybody who needs
+      a guaranteed strength to enforce it at the provider. DocUp's own controls
+      - enforceable MFA and five-minute step-up on §8.13.5's six areas - are
+      what it can actually guarantee, and they are V6.3.3 and V7 rows.
+    tests:
+      - tests/Feature/Docs/AuthenticationPageTest.php::test_every_authentication_pathway_is_listed
+      - tests/Feature/Auth/MfaEnforcementTest.php::test_a_project_scoped_admin_is_blocked

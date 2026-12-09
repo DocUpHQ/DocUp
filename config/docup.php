@@ -311,6 +311,32 @@ return [
             'verdict_header' => env('DOCUP_CLIENT_CERTIFICATE_VERDICT_HEADER', ''),
             'verdict_success' => env('DOCUP_CLIENT_CERTIFICATE_VERDICT_SUCCESS', 'SUCCESS'),
         ],
+
+        /*
+        | The dashboard password policy (ASVS 5.0.0 V6.2). The rules themselves
+        | live in `App\Auth\PasswordPolicy`, which is the one place they are
+        | stated; only the one operator decision is here.
+        |
+        | 🛑 OFF by default, and not because the control is weak.
+        | `uncompromised()` queries the Pwned Passwords range API, which means
+        | an outbound HTTPS request on every password change. Two things follow
+        | that an operator deserves to know BEFORE they depend on it:
+        |
+        |   1. A self-hosted documentation portal is routinely installed with
+        |      no egress at all, where this would fail every password change.
+        |   2. Laravel's implementation fails **OPEN** on a network error - a
+        |      timeout returns "not compromised". An installation that believed
+        |      it had the control would silently not have it, which is worse
+        |      than not having it, because it is believed.
+        |
+        | The shipped policy therefore checks a LOCAL list and a set of padding
+        | patterns (`NotACommonPassword`), which works everywhere. Turning this
+        | on adds the real breach corpus on top, knowingly, with the dependency
+        | that comes with it.
+        */
+        'password' => [
+            'breach_check' => (bool) env('DOCUP_PASSWORD_BREACH_CHECK', false),
+        ],
     ],
 
     /*

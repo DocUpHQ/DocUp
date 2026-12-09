@@ -275,3 +275,19 @@ Recovery codes are shown **once**, on confirmation. Save them.
   The audit chain records every finding regardless, and `audit.read` reads it.
 - **Simulating a share link or a reader token.** The secrets are stored hashed.
   The simulator reports what it cannot establish instead of pretending.
+
+## Where the standards claim lives
+
+This page is about proving that *your own configuration* does what you meant.
+The separate question — whether DocUp itself meets a published security
+standard — has its own page, because it has a different audience and a
+different kind of evidence:
+
+**[The ASVS 5.0.0 matrix](asvs.md)** maps every one of the 269 requirements
+DocUp targets to either a named test that CI runs or a compensating control
+stating plainly what is *not* covered. It is generated from the data CI checks,
+so it cannot drift from the product, and it says in its own first paragraphs
+that its compensating controls are a maintainer's attestation rather than an
+independent review.
+
+Read it if you are evaluating DocUp. Read this page if you are running it.
