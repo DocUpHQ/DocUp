@@ -12,6 +12,7 @@ use App\Composition\CompositionRefused;
 use App\Docs\DogfoodPlan;
 use App\Docs\DogfoodProvisioner;
 use App\Models\Organisation;
+use App\Models\Project;
 use App\Support\Uuid;
 use Illuminate\Console\Command;
 
@@ -35,7 +36,11 @@ final class DogfoodCommand extends Command
         {--organisation= : Organisation slug; the only one, if there is only one}
         {--operator-repo= : Clone URL for the operator guide}
         {--author-repo= : Clone URL for the author guide}
-        {--reference-repo= : Clone URL for the .docup.yaml reference}';
+        {--reference-repo= : Clone URL for the .docup.yaml reference}
+        {--host=* : Custom host to serve the manual on; repeat for two (SPEC 17, Phase 37)}
+        {--publish : Attach the custom hosts and gate the manual behind SSO}
+        {--sso-issuer= : The identity provider issuer, an absolute https URL (required with --publish)}
+        {--sso-client-id= : The client id the provider issued for this installation (required with --publish)}';
 
     protected $description = "Compose DocUp's own manual from its three documentation repositories";
 
@@ -83,6 +88,65 @@ final class DogfoodCommand extends Command
             );
         }
 
+        if ($this->option('publish') === true) {
+            /*
+             * 🛑 Hosts stay `pending` here. `Domains::prove()` wants a
+             * `DomainVerifier`, which talks to the network, and a command
+             * that proved a host because it had just written the row would
+             * be claiming a name on the strength of having typed it. The
+             * operator publishes the DNS record and verification follows.
+             */
+            $issuer = $this->stringOption('sso-issuer');
+            $clientId = $this->stringOption('sso-client-id');
+
+            /*
+             * 🛑 Refused rather than defaulted. §17 Phase 37 wants the manual
+             * "behind SSO", and the only way to get that wrong quietly is to
+             * accept a placeholder: a binding pointing at an issuer nobody
+             * controls reads as configured and gates nothing. No client secret
+             * is taken here — it would land in shell history and in any
+             * process listing — so the operator sets that afterwards.
+             */
+            if (! is_string($issuer) || ! is_string($clientId)) {
+                $this->components->error(
+                    '--publish needs --sso-issuer and --sso-client-id: the manual is served behind '
+                    .'SSO, and DocUp cannot invent an identity provider. Set the client secret '
+                    .'afterwards rather than on a command line.',
+                );
+
+                return self::FAILURE;
+            }
+
+            $hosts = $this->hostOption();
+
+            /*
+             * The project is re-read rather than taken from
+             * `$version->project`, which Larastan types nullable because the
+             * relation can be. A `??` guard would be dead code here and dead
+             * code hides the day it stops being dead, so the lookup is the
+             * explicit one and fails loudly if the project is somehow absent.
+             */
+            $mounted = $provisioner->publish(
+                Project::query()->where('slug', DogfoodPlan::PROJECT)->firstOrFail(),
+                $organisation->id,
+                $issuer,
+                $clientId,
+                $hosts === [] ? DogfoodPlan::HOSTS : $hosts,
+            );
+
+            $this->newLine();
+            $this->components->info('Behind SSO on '.count($mounted).' custom hosts.');
+
+            foreach ($mounted as $host) {
+                $this->components->twoColumnDetail($host, '<fg=yellow>pending DNS proof</>');
+            }
+
+            $this->components->twoColumnDetail(
+                DogfoodPlan::SSO_BINDING,
+                '<fg=gray>'.$issuer.'</> <fg=yellow>— set the client secret</>',
+            );
+        }
+
         $this->newLine();
         $this->components->bulletList([
             'Version '.Uuid::toText($version->id).' is composed and not yet published.',
@@ -91,6 +155,20 @@ final class DogfoodCommand extends Command
         ]);
 
         return self::SUCCESS;
+    }
+
+    /**
+     * The `--host` values, as a list of strings.
+     *
+     * Laravel types a repeatable option as `array<array-key, mixed>`, and
+     * §9.4 runs Larastan at level 8 repo-wide, so the narrowing is explicit
+     * rather than asserted with a docblock nobody checks.
+     *
+     * @return list<string>
+     */
+    private function hostOption(): array
+    {
+        return array_values(array_filter((array) $this->option('host'), is_string(...)));
     }
 
     /**
