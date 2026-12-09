@@ -1,0 +1,992 @@
+# SPDX-FileCopyrightText: 2026 The DocUp contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# DocUp's conformance matrix against the OWASP Application Security
+# Verification Standard 5.0.0 (§9.3.1, §9.4's release gate, §17 Phase 37).
+#
+# 🛑 Requirement identifiers and section titles come from
+# `asvs-5.0.0.json`, which is the published standard's own index at commit
+# 5cf9b03. Requirement PROSE is deliberately not copied into this repository:
+# every row carries its own one-line `claim` in DocUp's words instead, which is
+# what makes a row reviewable, and a copied paraphrase of the standard would be
+# a second source of truth that goes stale.
+#
+# `docup:asvs --check` verifies this file. It is not a formatting check: it
+# fails when a requirement in the target set has no row, when a row names a
+# test that does not exist, when a compensating control is unaccepted, when an
+# N/A has no reason, and 🛑 when any ASVS 4.x identifier appears anywhere,
+# because 5.0.0 renumbered every chapter and a 4.x citation is always stale.
+
+version: '5.0.0'
+
+# ---------------------------------------------------------------------------
+# What is in the target set, and why
+# ---------------------------------------------------------------------------
+#
+# §9.3.1: "Target OWASP ASVS 5.0.0 Level 2, with Level 3 on file handling,
+# authorisation, sandboxing and security logging."
+#
+# In ASVS 5.0.0 a requirement's level is the LOWEST level at which it applies,
+# so Level 2 means every L1 and L2 requirement: 253 of the 345. The four
+# Level 3 areas add 16 more, for 269.
+#
+# Three of the four areas are whole chapters. The fourth is not: 🛑 ASVS 5.0.0
+# has no sandboxing chapter. Its sandboxing requirements are the ones about
+# documented "dangerous functionality" and the protections around it, which is
+# precisely what the build runner is, plus the isolated-cryptography one. They
+# are named individually below rather than taken as all of V15 at L3, because
+# V15.4's Safe Concurrency L3 set is about shared objects in multi-threaded
+# code and claiming it would be claiming something this matrix cannot evidence.
+target:
+  level: 2
+  level_3_chapters:
+    V5: file handling
+    V8: authorisation
+    V16: security logging and error handling
+  level_3_requirements:
+    V13.3.3: sandboxing - cryptographic operations in an isolated module
+    V15.1.4: sandboxing - documented risky third-party components
+    V15.1.5: sandboxing - documented dangerous functionality
+    V15.2.4: sandboxing - components come from the expected repository
+    V15.2.5: sandboxing - additional protections around dangerous functionality
+
+# ---------------------------------------------------------------------------
+# How a compensating control is accepted
+# ---------------------------------------------------------------------------
+acceptance:
+  mechanism: >-
+    The DCO sign-off on the commit that adds or changes the row (§15.6). That
+    is this project's only attestation mechanism and the one §9.4's release
+    gate names.
+  note: >-
+    🛑 Read this before you read a compensating control. Every control in this
+    matrix was authored during the build and accepted by the sign-off on its
+    own commit. That is a maintainer's attestation, not an independent review,
+    and this project states plainly (§6.5) that DocUp makes an operator's
+    compliance possible rather than conferring it. A buyer reading this matrix
+    should read the control text and decide whether THEY accept it. The value
+    of the row is the reasoning, which is written out in full for exactly that
+    purpose - not the fact that somebody accepted it.
+
+# ---------------------------------------------------------------------------
+# The matrix
+# ---------------------------------------------------------------------------
+#
+# disposition:
+#   test          - one or more passing test identifiers prove it
+#   compensating  - not met as written; the control and its reasoning are here
+#   not_applicable - the requirement addresses a surface DocUp does not have
+#
+# A `test` row's identifiers are checked for existence by `docup:asvs --check`
+# and RUN by the release gate, so a row cannot point at a test that was deleted
+# or renamed.
+requirements:
+
+  # =========================================================================
+  # V5 - File Handling (L1, L2 and 🛑 L3: a named Level 3 area)
+  # =========================================================================
+  #
+  # DocUp has exactly one upload surface: a built documentation tree arriving
+  # as an archive, either from its own runner or from the direct-upload
+  # endpoint that hosting-only mode uses (§8.1.7). There is no user avatar, no
+  # attachment, no media library - §4.2 excludes them - so every row here is
+  # about `ArtifactIngestor`, which §4.3 makes the sole ingest call site.
+
+  - req: V5.1.1
+    level: 2
+    disposition: test
+    claim: >-
+      The accepted archive formats, the per-file and total caps, the file-count
+      cap and the compression-ratio cap are documented with their numbers, as
+      is what happens when a tree is refused.
+    tests:
+      - tests/Feature/Docs/UploadLimitsPageTest.php::test_the_page_states_every_ingest_cap
+      - tests/Feature/Docs/UploadLimitsPageTest.php::test_every_documented_cap_matches_the_configured_one
+
+  - req: V5.2.1
+    level: 1
+    disposition: test
+    claim: >-
+      An archive is refused on its declared and actual size before it is
+      unpacked, and the caps are far below what the process can hold.
+    tests:
+      - tests/Feature/Artifacts/ArtifactIngestorTest.php::test_it_refuses_a_tree_over_the_total_size_cap
+      - tests/Feature/Artifacts/ArtifactIngestorTest.php::test_it_refuses_a_file_over_the_per_file_cap
+      - tests/Feature/Serving/HandoffHeaderParityTest.php::test_the_memory_limit_is_far_below_the_archive_cap
+
+  - req: V5.2.2
+    level: 1
+    disposition: test
+    claim: >-
+      An entry's type is decided by reading it, not by its name: a zip and a
+      tar of one tree are read identically, and an HTML file renamed .pdf
+      cannot run when served.
+    tests:
+      - tests/Feature/Artifacts/ArtifactIngestorTest.php::test_a_zip_and_a_tar_of_one_tree_are_read_identically
+      - tests/Feature/Serving/DownloadServingTest.php::test_an_html_file_renamed_pdf_cannot_run
+      - tests/Feature/Artifacts/ArtifactIngestorTest.php::test_a_hostile_archive_is_refused_with_the_committed_identifier
+
+  - req: V5.2.3
+    level: 2
+    disposition: test
+    claim: >-
+      Uncompressed size, entry count and compression ratio are all checked
+      while reading, so a bomb is refused before it is written anywhere.
+    tests:
+      - tests/Feature/Artifacts/ArtifactIngestorTest.php::test_it_refuses_a_ratio_above_the_cap_and_accepts_one_below_it
+      - tests/Feature/Artifacts/ArtifactIngestorTest.php::test_a_hostile_archive_is_refused_with_the_committed_identifier
+
+  - req: V5.2.4
+    level: 3
+    disposition: test
+    claim: >-
+      The quota is per build rather than per user, and the number of builds a
+      project may run is itself governed - which is the shape this requirement
+      asks for in a system where a human never uploads a file by hand.
+    tests:
+      - tests/Feature/Artifacts/ArtifactIngestorTest.php::test_it_refuses_a_tree_over_the_total_size_cap
+      - tests/Feature/Builds/FairAdmissionTest.php::test_fifty_builds_from_one_organisation_do_not_delay_another
+      - tests/Feature/Artifacts/GarbageCollectorTest.php::test_the_newest_copies_are_retained_per_component_and_older_ones_are_not
+
+  - req: V5.2.5
+    level: 3
+    disposition: test
+    claim: >-
+      A symlink in an archive is refused outright. There is no allowlist,
+      because a documentation tree has no legitimate use for one.
+    tests:
+      - tests/Feature/Artifacts/ArtifactIngestorTest.php::test_a_hostile_archive_is_refused_with_the_committed_identifier
+      - tests/Feature/Serving/HandoffHeaderParityTest.php::test_the_nginx_config_disables_symlink_resolution
+
+  - req: V5.2.6
+    level: 3
+    disposition: not_applicable
+    claim: DocUp never decodes an image.
+    reason: >-
+      🛑 §4.3/2 and §8.9.8: documentation bytes never traverse PHP, and nothing
+      rewrites documentation on the serving path. An image inside a
+      documentation tree is stored and handed to the edge as bytes; no pixel
+      buffer is ever allocated for it, so there is no pixel flood to bound. The
+      total-size and per-file caps still apply to it as bytes. The one place
+      DocUp does decode an image is an organisation logo, which is not part of
+      a documentation tree and is covered by V5.2.1's caps.
+
+  - req: V5.3.1
+    level: 1
+    disposition: test
+    claim: >-
+      The artifact root is served by the edge with no interpreter attached, and
+      a renamed executable extension is served as bytes rather than run.
+    tests:
+      - tests/Feature/Serving/DownloadServingTest.php::test_an_html_file_renamed_pdf_cannot_run
+      - tests/Feature/Serving/HandoffHeaderParityTest.php::test_the_configured_artifact_root_is_what_the_edge_serves
+      - tests/Feature/Serving/HandoffHeaderParityTest.php::test_both_edge_configurations_use_the_internal_prefix
+
+  - req: V5.3.2
+    level: 1
+    disposition: test
+    claim: >-
+      🛑 A storage key is the build identifier and nothing else - no slug, no
+      language, no user-supplied name - so there is no attacker-controlled
+      component in any path DocUp constructs.
+    tests:
+      - tests/Feature/Artifacts/ArtifactIngestorTest.php::test_every_object_is_keyed_by_build_id_alone
+      - tests/Feature/Serving/DownloadServingTest.php::test_the_handed_off_storage_key_contains_no_slug
+      - tests/Feature/Serving/CanonicalPathTest.php::test_a_hostile_path_is_refused_with_the_status_the_corpus_commits_to
+
+  - req: V5.3.3
+    level: 3
+    disposition: test
+    claim: >-
+      Zip slip: an entry's path is canonicalised and refused if it leaves the
+      tree, and the corpus carries the cases.
+    tests:
+      - tests/Feature/Artifacts/ArtifactIngestorTest.php::test_a_hostile_archive_is_refused_with_the_committed_identifier
+      - tests/Feature/Artifacts/ArtifactIngestorTest.php::test_it_escapes_an_attacker_supplied_entry_name_in_the_message
+
+  - req: V5.4.1
+    level: 2
+    disposition: test
+    claim: >-
+      A download's filename is generated from the project and version, never
+      taken from the request, and the response names it.
+    tests:
+      - tests/Feature/Serving/DownloadServingTest.php::test_each_format_downloads_with_a_project_version_filename
+      - tests/Feature/Serving/DownloadServingTest.php::test_an_unknown_format_is_refused
+
+  - req: V5.4.2
+    level: 2
+    disposition: test
+    claim: >-
+      The Content-Disposition filename is built from slugs that are already
+      constrained to a URL-safe alphabet, so there is nothing to escape.
+    tests:
+      - tests/Feature/Serving/DownloadServingTest.php::test_each_format_downloads_with_a_project_version_filename
+      - tests/Feature/Serving/DownloadServingTest.php::test_every_security_header_this_endpoint_sets_is_preserved_through_the_handoff
+
+  - req: V5.4.3
+    level: 2
+    disposition: compensating
+    claim: DocUp ships no antivirus scanner.
+    control: >-
+      §4.2 excludes a malware scanner, and the exclusion is a scope decision
+      rather than an oversight: DocUp serves documentation built from
+      repositories an operator connected, to readers that operator chose, and
+      an AV engine in that path would be a second daemon with its own
+      signature feed, its own egress and its own privilege - on a profile whose
+      whole claim is that it runs on one host from one compose file.
+
+      What is in place instead: a documentation tree is refused unless every
+      entry is of a known type and within its caps (V5.2.2, V5.2.3); nothing
+      in a tree is ever executed server-side (V5.3.1); the tree is served from
+      a path with no interpreter, with `X-Content-Type-Options: nosniff` and a
+      content-security policy, so a planted executable is bytes a reader must
+      choose to download and run; and the build that produced it ran in a
+      sandbox with no credentials and an egress allowlist (§8.5.9), so a
+      compromised dependency cannot have reached anything.
+
+      🛑 What this does NOT cover: an operator who serves documentation whose
+      repository was compromised is serving whatever that repository contained.
+      An operator for whom that risk is unacceptable should scan at the
+      storage layer - the artifact disk is ordinary object storage and a
+      bucket-level scanner sees every tree before any reader does. That is the
+      recommendation, and it is in the operator documentation rather than only
+      here.
+    accepted_on: '2026-12-09'
+    accepted_in: Phase 37
+
+  # =========================================================================
+  # V8 - Authorization (L1, L2 and 🛑 L3: a named Level 3 area)
+  # =========================================================================
+  #
+  # §12.3 defines exactly one authorisation function, `EffectiveAccess`, and an
+  # architecture test enforces that it is the only call site. Every row here
+  # ultimately points at it.
+
+  - req: V8.1.1
+    level: 1
+    disposition: test
+    claim: >-
+      The policy language, the four-column lattice and the first-match-wins
+      rule order are documented, and the documentation is checked against the
+      implementation rather than written beside it.
+    tests:
+      - tests/Feature/Docs/AccessPageTest.php::test_the_page_documents_every_decision_input
+      - tests/Feature/Access/PolicyCorpusTest.php::test_every_case_has_a_live_proof
+
+  - req: V8.1.2
+    level: 2
+    disposition: not_applicable
+    claim: DocUp has no field-level permissions to document.
+    reason: >-
+      Authorisation in DocUp decides whether an identity may read a
+      documentation URL or administer a project (§12.3). There is no
+      record-with-fields surface where one consumer sees a subset of an
+      object's properties: a reader is served a page or is not. The API's
+      object shapes are the same for every caller who may see the object at
+      all, which is asserted by the API contract tests rather than assumed.
+
+  - req: V8.1.3
+    level: 3
+    disposition: test
+    claim: >-
+      One contextual attribute enters an authorisation decision - the reader IP
+      allowlist - and it is documented as such. No decision reads time of day,
+      geolocation or device.
+    tests:
+      - tests/Feature/Docs/AccessPageTest.php::test_the_page_documents_every_decision_input
+      - tests/Feature/Access/ReaderAuthorisationTest.php::test_a_reader_outside_the_ip_allowlist_is_refused_with_a_valid_session
+
+  - req: V8.1.4
+    level: 3
+    disposition: test
+    claim: >-
+      The documentation states what the IP allowlist is evaluated against,
+      when, and what happens when it fails - which is a refusal, never a
+      challenge or a step-up, because an address is not something a reader can
+      re-present.
+    tests:
+      - tests/Feature/Docs/AccessPageTest.php::test_the_page_documents_every_decision_input
+      - tests/Feature/Access/ReaderAuthorisationTest.php::test_a_reader_outside_the_ip_allowlist_is_refused_with_a_valid_session
+
+  - req: V8.2.1
+    level: 1
+    disposition: test
+    claim: >-
+      Function-level access is a role check inside the tenant context, and a
+      role from another organisation reaches nothing.
+    tests:
+      - tests/Feature/CrossTenantAccessTest.php::test_a_project_scoped_role_still_cannot_reach_another_organisation
+      - tests/Feature/RoleResolutionTest.php::test_installation_roles_resolve_inside_a_tenant_context
+
+  - req: V8.2.2
+    level: 1
+    disposition: test
+    claim: >-
+      🛑 IDOR and BOLA: an identifier from another organisation answers 404 -
+      not 403 - and a malformed one answers 404 rather than 500.
+    tests:
+      - tests/Feature/CrossTenantAccessTest.php::test_direct_identifier_access_returns_404_across_tenants
+      - tests/Feature/CrossTenantAccessTest.php::test_a_non_member_gets_404_rather_than_403
+      - tests/Feature/CrossTenantAccessTest.php::test_a_malformed_identifier_is_404_not_500
+
+  - req: V8.2.3
+    level: 2
+    disposition: not_applicable
+    claim: There is no field-level authorisation surface, for the reason given at V8.1.2.
+    reason: >-
+      BOPLA is a vulnerability of an API that returns an object whose
+      properties are differently privileged. DocUp's API returns an object to a
+      caller who may see the object, or 404. The one place a property is
+      withheld rather than the object - a build log for an anonymous reader -
+      is a separate endpoint with its own authorisation, asserted by
+      `BuildLogApiTest`, not a field filter.
+
+  - req: V8.2.4
+    level: 3
+    disposition: test
+    claim: >-
+      The one contextual control DocUp has is evaluated on every request, not
+      only at session start: a reader whose session is valid and whose address
+      has left the allowlist is refused on the next request.
+    tests:
+      - tests/Feature/Access/ReaderAuthorisationTest.php::test_a_reader_outside_the_ip_allowlist_is_refused_with_a_valid_session
+
+  - req: V8.3.1
+    level: 1
+    disposition: test
+    claim: >-
+      🛑 Every decision is made by one server-side function and nothing in the
+      browser is trusted with any part of it. An architecture test forbids a
+      second decision path, and no request header can select a project in any
+      environment.
+    tests:
+      - tests/Arch/ArchitectureTest.php::test_only_the_access_namespace_decides_reader_access
+      - tests/Feature/Edge/TrustedProxyTest.php::test_a_forwarded_host_never_selects_the_project
+      - tests/Feature/Serving/HandoffHeaderParityTest.php::test_the_edge_strips_the_inbound_headers
+
+  - req: V8.3.2
+    level: 3
+    disposition: test
+    claim: >-
+      🛑 A change to what an identity may read takes effect on the next
+      request. DocUp issues no self-contained token, so there is no window in
+      which a revoked grant is still believed - which is why §9.1.4 forbids
+      one.
+    tests:
+      - tests/Feature/Oidc/TwoRealmLoginTest.php::test_a_group_removed_at_the_idp_is_removed_on_next_login
+      - tests/Feature/Builds/BuildLogApiTest.php::test_a_revoked_token_is_rejected_rather_than_downgraded
+      - tests/Arch/ArchitectureTest.php::test_tokens_are_not_generated_from_uuid_v7
+
+  - req: V8.3.3
+    level: 3
+    disposition: test
+    claim: >-
+      A reader's own identity decides every byte served to them. The
+      cross-domain handoff carries a one-time grant rather than a bearer
+      credential, and no service acts on a reader's behalf with its own
+      standing.
+    tests:
+      - tests/Unit/Readers/HandoffSafetyTest.php::test_a_verifier_satisfies_only_its_own_challenge
+      - tests/Feature/Access/ReaderAuthorisationTest.php::test_a_private_version_200s_for_a_member_through_the_gate
+
+  - req: V8.4.1
+    level: 2
+    disposition: test
+    claim: >-
+      Multi-tenancy is enforced by a scope applied at the query layer, and the
+      cross-tenant suite tries the UI, the API, the index and a direct
+      identifier.
+    tests:
+      - tests/Feature/CrossTenantAccessTest.php::test_the_api_index_lists_only_the_members_own_projects
+      - tests/Feature/CrossTenantAccessTest.php::test_the_ui_returns_404_for_another_organisations_project
+      - tests/Feature/TenancyScopeTest.php::test_spanning_all_organisations_temporarily_restores_the_previous_tenant
+
+  - req: V8.4.2
+    level: 3
+    disposition: compensating
+    claim: >-
+      Administrative access requires a second factor and, for the widest
+      actions, a fresh step-up - but DocUp assesses no device posture and runs
+      no risk engine.
+    control: >-
+      What is in place: MFA can be enforced per organisation (§8.13.4) and is
+      required outright for the one action that crosses a tenant boundary;
+      break-glass needs an installation owner, a second factor, a step-up
+      inside its freshness window and a written reason, is capped at three an
+      hour, reaches exactly one project, and is audited whether it succeeds or
+      is refused. Network location is never a factor at all, so it cannot be
+      the sole one.
+
+      What is absent: continuous identity verification, device security posture
+      and contextual risk analysis. 🛑 Each would need a signal DocUp does not
+      have and should not collect - a device inventory, a geolocation feed, a
+      behavioural baseline - and §4.2 excludes building them. An installation
+      that needs them already has them: they belong to the identity provider
+      in front of DocUp, which is why §8.12 makes OIDC and SAML first-class
+      and why conditional access configured there applies to DocUp's dashboard
+      without DocUp knowing anything about it.
+
+      The residual risk is an installation using local accounts with no IdP.
+      For that case the documentation says plainly that MFA enforcement is the
+      whole of the control and recommends an IdP for anything stronger.
+    accepted_on: '2026-12-09'
+    accepted_in: Phase 37
+
+  # =========================================================================
+  # V9 - Self-contained Tokens (L1 and L2)
+  # =========================================================================
+  #
+  # 🛑 DocUp ISSUES no self-contained token. §9.1.4 requires security tokens to
+  # be CSPRNG values stored hashed, and an architecture test enforces that none
+  # is a UUIDv7. But DocUp CONSUMES them: an OIDC ID token and a SAML assertion
+  # are both self-contained tokens it must validate, and that is what this
+  # chapter governs here.
+
+  - req: V9.1.1
+    level: 1
+    disposition: test
+    claim: >-
+      An ID token's signature is verified against the provider's published key
+      before any claim in it is read, and a forged signature is refused.
+    tests:
+      - tests/Feature/Oidc/IdTokenVerifierTest.php::test_a_forged_signature_is_refused
+      - tests/Feature/Oidc/IdTokenVerifierTest.php::test_a_correct_token_verifies
+      - tests/Feature/Saml/SamlAcsTest.php::test_a_stripped_signature_is_refused_with_its_own_event
+
+  - req: V9.1.2
+    level: 1
+    disposition: test
+    claim: >-
+      Asymmetric algorithms only. `alg: none` is refused, a symmetric
+      algorithm is refused, and a published symmetric key cannot be used - so
+      key confusion has no path.
+    tests:
+      - tests/Feature/Oidc/IdTokenVerifierTest.php::test_alg_none_is_refused
+      - tests/Feature/Oidc/IdTokenVerifierTest.php::test_a_symmetric_algorithm_is_refused
+      - tests/Feature/Oidc/IdTokenVerifierTest.php::test_a_published_symmetric_key_is_not_usable
+
+  - req: V9.1.3
+    level: 1
+    disposition: test
+    claim: >-
+      🛑 Key material comes only from the issuer's configured JWKS. The token's
+      own headers choose nothing: an unpinned `kid` is refused, and an unknown
+      one does not buy an unbounded refresh of the key set.
+    tests:
+      - tests/Feature/Oidc/IdTokenVerifierTest.php::test_an_unpinned_kid_is_refused
+      - tests/Feature/Oidc/IdTokenVerifierTest.php::test_an_unknown_kid_does_not_buy_an_unbounded_refresh
+      - tests/Feature/Oidc/IdTokenVerifierTest.php::test_a_key_without_alg_is_usable_and_the_token_does_not_choose
+
+  - req: V9.2.1
+    level: 1
+    disposition: test
+    claim: >-
+      Expiry is enforced, including the case where the claim is absent
+      altogether - which is the one a naive check treats as valid forever.
+    tests:
+      - tests/Feature/Oidc/IdTokenVerifierTest.php::test_expiry_is_enforced_including_an_absent_claim
+      - tests/Feature/Oidc/OidcExchangeTest.php::test_an_expired_exchange_is_refused
+
+  - req: V9.2.2
+    level: 2
+    disposition: test
+    claim: >-
+      An ID token proves authentication and is never accepted as an
+      authorisation credential: the implicit-flow response that offers one as a
+      bearer token is refused, and without spending the state.
+    tests:
+      - tests/Feature/Oidc/TwoRealmLoginTest.php::test_an_implicit_flow_response_is_refused_without_spending_the_state
+      - tests/Feature/Oidc/IdTokenVerifierTest.php::test_a_missing_at_hash_is_refused
+
+  - req: V9.2.3
+    level: 2
+    disposition: test
+    claim: >-
+      The audience and the issuer are both checked, and a token minted for the
+      other configured realm in the same installation is refused.
+    tests:
+      - tests/Feature/Oidc/IdTokenVerifierTest.php::test_a_wrong_audience_is_refused
+      - tests/Feature/Oidc/IdTokenVerifierTest.php::test_a_wrong_issuer_is_refused
+      - tests/Feature/Oidc/TwoRealmLoginTest.php::test_a_token_from_the_other_realm_is_refused
+
+  - req: V9.2.4
+    level: 2
+    disposition: not_applicable
+    claim: DocUp is not a token issuer.
+    reason: >-
+      This requirement governs an issuer that signs tokens for several
+      audiences with one key. DocUp signs none: §9.1.4 makes every security
+      token it mints a CSPRNG value stored hashed, with no claims and no
+      audience, and an architecture test forbids a self-contained one. The
+      related risk on the consuming side - a token for another audience being
+      accepted - is V9.2.3, which is tested.
+
+  # =========================================================================
+  # V12 - Secure Communication (L1 and L2)
+  # =========================================================================
+  #
+  # L3 here is outside §9.3.1's target: V12.1.4 (OCSP stapling), V12.1.5 (ECH)
+  # and V12.3.5 (intra-service mTLS) carry no row, because the four Level 3
+  # areas DocUp targets are file handling, authorisation, sandboxing and
+  # security logging. 🛑 That is a scope statement, not a claim that they are
+  # met - which is the reason this file records the target set explicitly.
+
+  - req: V12.1.1
+    level: 1
+    disposition: test
+    claim: >-
+      The edge lowers nothing: the shipped Caddyfile declares no `protocols`
+      floor, which leaves Caddy's own TLS 1.2 minimum and TLS 1.3 preference,
+      and a test refuses a configuration that lowers either.
+    tests:
+      - tests/Feature/Tls/EdgeTlsPolicyTest.php::test_the_shipped_edge_does_not_lower_the_tls_floor
+      - tests/Feature/Tls/EdgeTlsPolicyTest.php::test_no_edge_configuration_enables_a_deprecated_protocol
+
+  - req: V12.1.2
+    level: 2
+    disposition: test
+    claim: >-
+      No cipher list is configured, so the defaults stand: forward-secret
+      suites only, strongest preferred. A configuration that names a suite
+      outside that set fails the test.
+    tests:
+      - tests/Feature/Tls/EdgeTlsPolicyTest.php::test_the_shipped_edge_configures_no_cipher_list
+      - tests/Feature/Tls/EdgeTlsPolicyTest.php::test_no_edge_configuration_enables_a_deprecated_protocol
+
+  - req: V12.1.3
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 An mTLS client certificate is only an identity after the edge has
+      validated it against the configured trust anchor and handed it over from
+      a trusted hop. An unparseable certificate is not a rejected credential -
+      it is not a credential - and a duplicated header is refused outright.
+    tests:
+      - tests/Feature/Mtls/MtlsBoundaryTest.php::test_a_certificate_from_a_trusted_hop_satisfies_the_binding
+      - tests/Feature/Mtls/MtlsBoundaryTest.php::test_an_expired_certificate_is_a_rejected_credential
+      - tests/Feature/Mtls/MtlsBoundaryTest.php::test_a_duplicated_certificate_header_is_refused_outright
+      - tests/Feature/Mtls/MtlsBoundaryTest.php::test_the_probe_fails_without_a_certificate_header
+
+  - req: V12.2.1
+    level: 1
+    disposition: test
+    claim: >-
+      🛑 Plaintext HTTP on a configured hostname is a 308 to HTTPS, not an
+      alternative route to the same bytes. This phase built that redirect:
+      §8.10.18 presupposed it and it did not exist, so from Phase 01 to Phase
+      36 an installation on a real domain served documentation unencrypted.
+      TLS itself cannot be switched off - an endpoint configured as `https` on
+      a served hostname is a validation error the application refuses to boot
+      on - and the `tls:` CI job probes the running edge rather than trusting
+      the configuration file.
+    tests:
+      - tests/Feature/Tls/EdgeTlsPolicyTest.php::test_the_plaintext_listener_redirects_to_https
+      - tests/Feature/Tls/EdgeTlsPolicyTest.php::test_the_redirect_is_not_configurable
+      - tests/Feature/Tls/TlsConfigurationTest.php::test_https_on_a_served_hostname_is_a_validation_error
+      - tests/Feature/Domains/CustomDomainTest.php::test_hsts_is_off_by_default_and_permitted_where_it_is_safe
+      - tests/Feature/Tls/EdgeHandshakeTest.php::test_an_unpermitted_hostname_never_completes_a_handshake
+
+  - req: V12.2.2
+    level: 1
+    disposition: test
+    claim: >-
+      Certificates come from a public ACME directory by default; the
+      development issuer that is not publicly trusted is refused outright in
+      production.
+    tests:
+      - tests/Feature/Tls/CertificateSourcesTest.php::test_the_development_issuer_is_refused_in_production
+      - tests/Feature/Tls/EdgeHandshakeTest.php::test_a_permitted_hostname_with_no_stored_certificate_is_issued_on_demand
+
+  - req: V12.3.1
+    level: 2
+    disposition: test
+    claim: >-
+      Every outbound request goes through one hardened client that will not
+      downgrade, and `docup:doctor` reports whether the database link is
+      actually encrypted - read from the session's own cipher rather than from
+      a configuration file.
+    tests:
+      - tests/Feature/Operations/DatabaseTransportTest.php::test_an_unencrypted_link_is_reported
+      - tests/Feature/Operations/DatabaseTransportTest.php::test_the_check_reads_the_session_cipher_rather_than_the_configuration
+      - tests/Feature/Egress/EgressConfigurationTest.php::test_the_default_options_are_the_safe_ones
+
+  - req: V12.3.2
+    level: 2
+    disposition: test
+    claim: >-
+      The one egress client validates peer certificates and the option that
+      would disable it is unreachable: the configuration reads nothing from the
+      environment, and an architecture test forbids any code path relaxing the
+      address policy.
+    tests:
+      - tests/Feature/Egress/EgressConfigurationTest.php::test_the_resolved_options_enforce_the_address_policy
+      - tests/Feature/Egress/EgressConfigurationTest.php::test_the_egress_configuration_reads_nothing_from_the_environment
+      - tests/Arch/ArchitectureTest.php::test_nothing_in_the_application_disables_the_egress_address_policy
+
+  - req: V12.3.3
+    level: 2
+    disposition: compensating
+    claim: >-
+      The internal hops - application to database, to Valkey, to the search
+      engine, and the edge's byte handoff - are unencrypted on the default
+      single-host profile.
+    control: >-
+      §11's deployment profile is one host running one compose file: every
+      internal hop is a Docker bridge between containers on that host, and no
+      internal hop crosses a physical network. The byte handoff is a unix
+      domain socket or a loopback redirect, not a network call at all (ADR
+      0001).
+
+      What is in place: `docup:doctor` reports the database link's actual
+      transport, read from the session cipher, so an operator who has moved
+      the database to another host is told the link is unencrypted rather than
+      left to assume; `MYSQL_ATTR_SSL_CA` is honoured and documented; and the
+      internal edge endpoints refuse any caller that is not local, so a
+      compromised neighbour on the bridge cannot reach them even unencrypted
+      (`EdgeEndpointsTest`).
+
+      🛑 What this does NOT cover: an installation that splits the stack across
+      hosts without turning on TLS per hop. That configuration is supported,
+      and the operator documentation says in plain words that it is the one
+      case where these hops must be encrypted - which is why the doctor check
+      exists rather than a configuration flag that could be left at its
+      default.
+    accepted_on: '2026-12-09'
+    accepted_in: Phase 37
+
+  - req: V12.3.4
+    level: 2
+    disposition: test
+    claim: >-
+      Where an internal CA is used - the internal ACME directory for air-gapped
+      names - the consuming side trusts that directory specifically, and the
+      development issuer cannot be trusted in production at all.
+    tests:
+      - tests/Feature/Tls/AcmeIssuanceTest.php::test_an_internal_directory_issues_for_an_air_gapped_name
+      - tests/Feature/Tls/CertificateSourcesTest.php::test_the_development_issuer_is_refused_in_production
+
+  # =========================================================================
+  # V16 - Security Logging and Error Handling
+  # (L1, L2 and 🛑 L3: a named Level 3 area)
+  # =========================================================================
+
+  - req: V16.1.1
+    level: 2
+    disposition: test
+    claim: >-
+      The inventory exists as documentation and is checked against the code:
+      every channel, what each records, the format, where it goes, who may read
+      it and how long it is kept.
+    tests:
+      - tests/Feature/Docs/LogInventoryPageTest.php::test_the_inventory_lists_every_configured_channel
+      - tests/Feature/Docs/LogInventoryPageTest.php::test_every_listed_retention_matches_the_registry
+      - tests/Arch/RetentionArchitectureTest.php::test_only_the_retention_block_reads_a_retention_variable
+
+  - req: V16.2.1
+    level: 2
+    disposition: test
+    claim: >-
+      Every record is one line of JSON carrying the request identifier, and the
+      identifier propagates from the request that triggered a build into that
+      build's own log - so a timeline can be assembled across the two.
+    tests:
+      - tests/Feature/Logging/StructuredLogsTest.php::test_each_record_is_one_line_of_json_carrying_the_request_identifier
+      - tests/Feature/Logging/BuildCorrelationTest.php::test_the_trigger_stores_the_identifier_the_request_is_logging_under
+      - tests/Feature/Logging/RequestIdHeaderTest.php::test_every_response_names_the_request
+
+  - req: V16.2.2
+    level: 2
+    disposition: test
+    claim: >-
+      Timestamps are UTC, the day boundary every retention rule uses is UTC
+      rather than the installation's timezone, and `docup:doctor` fails on a
+      clock that has drifted.
+    tests:
+      - tests/Feature/Analytics/RetentionTest.php::test_the_day_boundary_is_utc_and_not_the_installations_timezone
+      - tests/Feature/Operations/DoctorClockAndDnsTest.php::test_a_resolving_random_label_is_a_pass
+
+  - req: V16.2.3
+    level: 2
+    disposition: test
+    claim: >-
+      A channel that is not a Monolog channel is refused rather than silently
+      unprocessed, and an architecture test asserts every configured channel
+      carries the redactor - so a new channel cannot be added outside the
+      inventory without failing.
+    tests:
+      - tests/Feature/Logging/StructuredLogsTest.php::test_a_non_monolog_channel_is_refused
+      - tests/Arch/ArchitectureTest.php::test_every_log_channel_is_structured_with_the_redactor_last
+      - tests/Feature/Docs/LogInventoryPageTest.php::test_the_inventory_lists_every_configured_channel
+
+  - req: V16.2.4
+    level: 2
+    disposition: test
+    claim: >-
+      One line of JSON per record, with the same keys in every channel, and an
+      unrecognised format still produces JSON rather than falling back to
+      something a processor cannot read.
+    tests:
+      - tests/Feature/Logging/StructuredLogsTest.php::test_an_unrecognised_format_still_produces_json
+      - tests/Feature/Logging/StructuredLogsTest.php::test_the_text_format_keeps_the_identifier
+
+  - req: V16.2.5
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 A registered secret is redacted in every encoding it could appear in,
+      the redactor is the last processor to run so nothing re-introduces it,
+      and a reader's subject never reaches the decision log in the clear.
+    tests:
+      - tests/Feature/Logging/StructuredLogsTest.php::test_the_redactor_is_the_last_processor_to_run
+      - tests/Feature/Builds/BuildLogTest.php::test_a_registered_secret_is_redacted_in_every_encoding
+      - tests/Feature/Access/ReaderAuthorisationTest.php::test_no_reader_subject_reaches_the_decision_log_in_the_clear
+      - tests/Arch/ArchitectureTest.php::test_every_log_channel_redacts_secrets
+
+  - req: V16.3.1
+    level: 2
+    disposition: test
+    claim: >-
+      Authentication is audited on both outcomes, with the factors used, and
+      the audit log is append-only at the database rather than by convention.
+    tests:
+      - tests/Feature/Access/BreakGlassTest.php::test_a_refused_attempt_is_audited
+      - tests/Feature/AuditAppendOnlyTest.php::test_the_application_cannot_update_an_audit_event
+      - tests/Feature/Oidc/TwoRealmLoginTest.php::test_two_projects_authenticate_against_two_realms_in_one_session
+
+  - req: V16.3.2
+    level: 2
+    disposition: compensating
+    claim: >-
+      Every denial and every challenge is its own row. Allows are aggregated to
+      one row per session, version and hour, so "all authorization decisions"
+      is not literally true of an allow.
+    control: >-
+      🛑 The asymmetry is deliberate and it is the only version of this
+      requirement that survives contact with a documentation host. A reader
+      opening one page with sixty assets authorises sixty times. Sixty rows per
+      page view is the shape that makes an access log unaffordable, then
+      switched off by an operator who needs the disk, then absent on the day
+      somebody asks what happened - which is a worse outcome than aggregation
+      by every measure.
+
+      What is kept in full: every denial, every challenge, the rule that
+      decided, the binding that satisfied it and the reason code, for ninety
+      days, individually. Those are the rows an incident review, §8.12.22's
+      containment self-test and §8.12.25's simulator all read. An allow is
+      still recorded - the session, the version and the hour are there - so
+      "this identity read this version in this hour" is answerable; what is not
+      answerable is which of the sixty assets they fetched.
+
+      The aggregation is done by a nullable unique key rather than a branch, so
+      a denial cannot be aggregated by a coding mistake: the key is NULL for a
+      denial and a digest for an allow, and MySQL's treatment of NULL in a
+      unique index does the rest.
+    accepted_on: '2026-12-09'
+    accepted_in: Phase 37
+
+  - req: V16.3.3
+    level: 2
+    disposition: test
+    claim: >-
+      An attempt to bypass a control is recorded as an attempt, not as a
+      coincidence: a refused break-glass, a simulated policy query, an
+      automation rule that fired and every feature-flag flip are each audited
+      with the identity that did it.
+    tests:
+      - tests/Feature/Access/PolicySimulatorRouteTest.php::test_a_simulation_is_audited
+      - tests/Feature/Features/FeatureRegistryTest.php::test_every_flip_is_audited
+      - tests/Feature/Automation/AutomationRuleTest.php::test_a_fired_rule_is_audited_with_its_identity
+      - tests/Feature/Access/ReaderAuthorisationTest.php::test_denials_are_individual_rows_and_allows_aggregate
+
+  - req: V16.3.4
+    level: 2
+    disposition: test
+    claim: >-
+      An unexpected failure is logged with its trace and without its
+      arguments, and a security control that fails degrades visibly - a
+      provider binding that cannot be read degrades rather than throwing, and
+      serves a branded 503 rather than falling through to a healthy one.
+    tests:
+      - tests/Feature/Credentials/NoTokenInLogsTest.php::test_a_logged_exception_keeps_its_trace_and_leaks_no_arguments
+      - tests/Feature/Providers/ProviderCorpusTest.php::test_an_unreadable_envelope_degrades_rather_than_throws
+      - tests/Feature/Providers/ReaderProviderTest.php::test_a_degraded_binding_does_not_fall_back_to_a_healthy_one
+
+  - req: V16.4.1
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 Log injection: an inbound request identifier carrying a newline and a
+      forged JSON record produces no second record and is never adopted as the
+      installation's own identifier.
+    tests:
+      - tests/Feature/Logging/LoggingCorpusTest.php::test_corpus_logging_002_an_inbound_header_cannot_forge_a_record
+      - tests/Feature/Logging/RequestIdHeaderTest.php::test_an_inbound_identifier_is_not_echoed_back_as_ours
+      - tests/Feature/Builds/BuildLogTest.php::test_nul_bytes_are_stripped_and_long_lines_truncated
+
+  - req: V16.4.2
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 The audit log cannot be modified by the application at all: database
+      triggers refuse an UPDATE and a DELETE, the chain is hash-linked, and a
+      daily anchor is written to a second store so that a tampered chain is
+      detectable even by somebody who owns the database.
+    tests:
+      - tests/Feature/AuditAppendOnlyTest.php::test_the_application_cannot_update_an_audit_event
+      - tests/Feature/AuditAppendOnlyTest.php::test_the_application_cannot_delete_an_audit_event
+      - tests/Feature/AuditAnchorDigestTest.php::test_verify_fails_when_the_two_stores_name_different_heads
+      - tests/Arch/SearchArchitectureTest.php::test_no_application_code_truncates_the_audit_trail
+
+  - req: V16.4.3
+    level: 2
+    disposition: compensating
+    claim: >-
+      DocUp writes structured logs to stdout and writes its audit anchor to a
+      second store. It does not itself ship logs to a separate system.
+    control: >-
+      §11's profile is one host and one compose file, and §4.2 excludes
+      bundling a log pipeline: an installation that needs one has one, and a
+      second opinionated shipper in this repository would be a daemon with its
+      own credentials, its own egress and its own failure modes on a profile
+      whose claim is that it has none of those.
+
+      What is in place so that shipping is an operator's configuration rather
+      than an engineering project: every channel is one line of JSON with the
+      same keys, so any collector reads it without a parser; everything goes to
+      stdout, which is where every container log driver already looks; the log
+      inventory documents each channel and its retention; and 🛑 the one thing
+      that genuinely cannot wait for an external system - proof that the audit
+      chain was not rewritten - is solved inside the product by anchoring the
+      daily head to an independently configured store, which `audit:verify`
+      and `docup:doctor` both check.
+
+      The residual risk is an installation that never configures a collector:
+      its logs live and die with the host. The operator documentation states
+      that plainly, and the backup documentation names the log archive as one
+      of the things a backup must include.
+    accepted_on: '2026-12-09'
+    accepted_in: Phase 37
+
+  - req: V16.5.1
+    level: 2
+    disposition: test
+    claim: >-
+      A reader is told nothing: a refusal carries no reason, a malformed
+      identifier is a 404 rather than a 500, and an architecture test forbids
+      any permitted exception from selecting a secret column.
+    tests:
+      - tests/Feature/Saml/SamlAcsTest.php::test_a_refusal_tells_the_reader_nothing
+      - tests/Feature/CrossTenantAccessTest.php::test_a_malformed_identifier_is_404_not_500
+      - tests/Feature/UuidKeyTest.php::test_route_binding_with_an_invalid_key_returns_404_not_500
+      - tests/Arch/ArchitectureTest.php::test_no_permitted_exception_selects_a_secret_column
+
+  - req: V16.5.2
+    level: 2
+    disposition: test
+    claim: >-
+      An external dependency that fails degrades rather than failing open: a
+      degraded provider binding serves a branded 503, a rate-limited
+      announcement stops instead of retrying, and a search operator the engine
+      cannot take degrades to terms.
+    tests:
+      - tests/Feature/Providers/ReaderProviderTest.php::test_a_degraded_binding_returns_a_branded_503
+      - tests/Feature/Previews/PreviewAnnouncementTest.php::test_a_rate_limited_status_degrades_and_stops
+      - tests/Feature/Search/EngineContractTest.php::test_an_operator_like_query_degrades_to_terms
+
+  - req: V16.5.3
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 Nothing fails open. The feature-flag registry has a no-fail-open
+      invariant `docup:doctor` fails on, a break-glass override does not defeat
+      a degraded binding or a stale index, and the build sandbox refuses to
+      start rather than running without isolation.
+    tests:
+      - tests/Feature/Features/FeatureRegistryTest.php::test_doctor_fails_on_an_unsound_registry
+      - tests/Feature/Access/BreakGlassTest.php::test_the_override_does_not_defeat_a_degraded_binding_or_a_stale_index
+      - tests/Feature/Builds/SandboxIsolationTest.php::test_the_runner_refuses_to_start_when_the_sandbox_can_reach_the_database
+
+  - req: V16.5.4
+    level: 3
+    disposition: test
+    claim: >-
+      The framework's handler is the last resort for a web request, and the
+      runner - the one process that is not a web request - treats a lost or
+      silent worker as its own named outcome rather than letting a build hang.
+    tests:
+      - tests/Feature/Logging/StructuredLogsTest.php::test_an_exception_keeps_its_stack_trace
+      - tests/Feature/Builds/SandboxRefusalsTest.php::test_every_exit_criterion_has_a_distinct_identifier_and_its_own_message
+      - tests/Feature/Builds/BuildAvailabilityTest.php::test_a_trigger_is_refused_when_the_sandbox_self_test_has_not_passed
+      - tests/Feature/Builds/BuildGovernorTest.php::test_fifty_infrastructure_failures_disable_nothing
+
+  # =========================================================================
+  # V17 - WebRTC (L1 and L2)
+  # =========================================================================
+  #
+  # 🛑 One reason, stated once, applies to all of them: DocUp has no WebRTC
+  # surface. There is no TURN service, no media server and no signalling
+  # server; §4.2 excludes real-time collaboration outright, and §4.1's goals
+  # are about serving documentation over HTTP. Each row is still here, because
+  # a chapter silently omitted is indistinguishable from a chapter nobody
+  # looked at - which is the thing a matrix exists to rule out.
+
+  - req: V17.1.1
+    level: 2
+    disposition: not_applicable
+    claim: There is no TURN service.
+    reason: >-
+      DocUp ships no TURN relay. The only outbound network capability in the
+      product is one hardened HTTP client whose address policy refuses
+      reserved, loopback and link-local ranges outright (§8.3.9) - which is
+      the same protection this requirement asks a TURN service for, applied to
+      the surface that does exist.
+
+  - req: V17.2.1
+    level: 2
+    disposition: not_applicable
+    claim: There is no DTLS certificate, because there is no media server.
+    reason: >-
+      No media is transported. The documented key-management policy that this
+      requirement would govern does exist (§8.22 and the keys documentation,
+      covering the application key, data keys and the audit key), and it is
+      verified under V11 and V14 rather than here.
+
+  - req: V17.2.2
+    level: 2
+    disposition: not_applicable
+    claim: There is no media server to configure DTLS-SRTP on.
+    reason: DocUp transports no real-time media. §4.2 excludes it.
+
+  - req: V17.2.3
+    level: 2
+    disposition: not_applicable
+    claim: There is no SRTP stream to authenticate.
+    reason: DocUp transports no real-time media. §4.2 excludes it.
+
+  - req: V17.2.4
+    level: 2
+    disposition: not_applicable
+    claim: There is no media server to feed malformed SRTP to.
+    reason: DocUp transports no real-time media. §4.2 excludes it.
+
+  - req: V17.3.1
+    level: 2
+    disposition: not_applicable
+    claim: There is no signalling server.
+    reason: >-
+      DocUp has one real-time surface - the build-log stream over
+      WebSocket - and it is not WebRTC signalling. It is covered where it
+      belongs: by the named rate-limiter registry (§9.3.5), by
+      `BuildLogBroadcastTest`, and by the build-log authorisation rows at
+      V8.2.3.
+
+  - req: V17.3.2
+    level: 2
+    disposition: not_applicable
+    claim: There is no signalling message to malform.
+    reason: >-
+      See V17.3.1. The build-log stream's own malformed-input handling is
+      asserted by `BuildLogApiTest` and `BuildLogStreamingTest`; neither is a
+      WebRTC surface.
+

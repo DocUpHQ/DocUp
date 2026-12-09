@@ -1706,6 +1706,125 @@ jobs:
           docker compose -f compose.yaml -f compose.tls.yaml exec -T -e DOCUP_E2E=1 -e NO_COLOR=1 app \
             ./vendor/bin/pest tests/Feature/Tls tests/Unit/Tls --colors=never 2>&1 | tee /tmp/tls.log
 
+      # §9.3 and ASVS 5.0.0 V12.1.1, V12.1.2, V12.2.1: the three facts about
+      # the edge that no static test can establish.
+      #
+      # 🛑 EdgeTlsPolicyTest asserts that the shipped configuration does not
+      # LOWER Caddy's TLS floor. That is all a file can tell you. Whether the
+      # floor is actually where the upstream defaults say it is — and whether
+      # the HTTPS redirect this phase added behaves the way its matcher reads
+      # — is a property of a running listener, so it is probed here against
+      # one, after EdgeHandshakeTest has proven the listener works at all.
+      #
+      # 🛑 Two traps, both of which made an earlier draft of this step a gate
+      # that measured nothing, and both found by running it:
+      #
+      #   1. OpenSSL 3.x will not OFFER TLS 1.0 or 1.1 without
+      #      `@SECLEVEL=0` — it fails with "no protocols available" before a
+      #      packet leaves. That is the client refusing, not the server, so
+      #      the step would have passed against an edge that happily accepted
+      #      TLS 1.0. The inconclusive case is therefore an ERROR here, not a
+      #      pass: a gate that cannot run must say so.
+      #
+      #   2. `s_client` prints "Cipher is (NONE)" on a FAILED handshake, so
+      #      grepping for "Cipher is" inverts both assertions at once. What
+      #      counts as a negotiated connection is a cipher that is not
+      #      `(NONE)`.
+      - name: The edge refuses a deprecated protocol and upgrades plaintext
+        run: |
+          set -euo pipefail
+
+          host=docup-docs.localhost
+          compose="docker compose -f compose.yaml -f compose.tls.yaml"
+
+          # The cipher actually negotiated, or nothing at all.
+          negotiated() {
+            printf '%s' "$1" \
+              | grep -m1 -oE 'Cipher is [^ ]+' \
+              | sed 's/Cipher is //' \
+              | grep -v '(NONE)' || true
+          }
+
+          probe() {
+            $compose exec -T app \
+              openssl s_client "$@" -connect 127.0.0.1:443 -servername "$host" \
+              </dev/null 2>&1 || true
+          }
+
+          for old in -tls1 -tls1_1; do
+            out="$(probe "$old" -cipher 'DEFAULT@SECLEVEL=0')"
+
+            if printf '%s' "$out" | grep -q 'no protocols available'; then
+              echo "::error::this OpenSSL would not offer ${old#-}, so the TLS floor was NOT tested"
+              exit 1
+            fi
+
+            cipher="$(negotiated "$out")"
+            if [ -n "$cipher" ]; then
+              echo "::error::the edge completed a handshake at ${old#-} with ${cipher}"
+              exit 1
+            fi
+
+            echo "refused ${old#-}"
+          done
+
+          for current in -tls1_2 -tls1_3; do
+            out="$(probe "$current")"
+            cipher="$(negotiated "$out")"
+
+            if [ -z "$cipher" ]; then
+              echo "::error::the edge refused ${current#-}"
+              printf '%s\n' "$out" | head -30
+              exit 1
+            fi
+
+            echo "${current#-} negotiated ${cipher}"
+
+            # 🛑 Forward secrecy, read from what was actually negotiated
+            # rather than from a cipher list nobody configured.
+            case "$cipher" in
+              TLS_AES_*|TLS_CHACHA20_*|ECDHE-*|DHE-*) ;;
+              *) echo "::error::${current#-} negotiated a non-forward-secret suite: ${cipher}"; exit 1 ;;
+            esac
+          done
+
+          # §8.10.18's HTTPS redirect, on a host that is not `.localhost`.
+          get() {
+            $compose exec -T app \
+              curl -s -o /dev/null -w "%{$2}" -H "Host: $3" "http://127.0.0.1$1" | tr -d '\r'
+          }
+
+          code="$(get / http_code docs.example.com)"
+          location="$(get / redirect_url docs.example.com)"
+          if [ "$code" != "308" ] || [ "$location" != "https://docs.example.com/" ]; then
+            echo "::error::plaintext documentation was not upgraded: ${code} -> ${location:-nothing}"
+            exit 1
+          fi
+          echo "plaintext upgraded: ${code} ${location}"
+
+          # 🛑 And the three exemptions, each of which breaks the installation
+          # in a different way if the redirect takes it: an HTTP-01 validation
+          # reaches a name with no certificate, a health check that followed
+          # the redirect would report a live installation as down, and the
+          # edge's own loopback calls would deadlock — a certificate lookup
+          # cannot depend on completing the handshake it is being asked about.
+          for path in /_/health '/.well-known/acme-challenge/probe' '/_/edge/certificate?server_name=x.example.com'; do
+            code="$(get "$path" http_code docs.example.com)"
+            if [ "$code" = "308" ]; then
+              echo "::error::${path} was redirected to HTTPS; it must answer on plaintext"
+              exit 1
+            fi
+            echo "${path} answered ${code} on plaintext"
+          done
+
+          # Development is unaffected, which is the other half of the design.
+          code="$(get /_/health http_code docup.localhost)"
+          if [ "$code" = "308" ]; then
+            echo "::error::a .localhost host was redirected; RFC 6761 names are the development exemption"
+            exit 1
+          fi
+          echo "docup.localhost answered ${code} on plaintext"
+
       - name: Logs, on failure
         if: failure()
         run: |

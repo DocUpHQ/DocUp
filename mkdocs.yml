@@ -57,6 +57,7 @@ nav:
       - Overview: author/docs/index.md
       - Builds: author/docs/builds.md
       - Navigation: author/docs/navigation.md
+      - What DocUp will accept: author/docs/uploads.md
   - Reference:
       - .docup.yaml: reference/docs/index.md
 

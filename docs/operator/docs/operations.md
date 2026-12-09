@@ -187,6 +187,65 @@ implemented**. `docup:keys:rotate` covers `APP_KEY` and the envelope-encrypted
 secrets; the audit key is not in it. Treat `DOCUP_AUDIT_KEY` as permanent for
 the life of the installation, and back it up accordingly.
 
+## What gets logged, and where it goes
+
+Four stores, four different reasons, four different lifetimes. 🛑 They are
+separate on purpose: the one you must be able to trust is the one the
+application cannot write over, and that is only true if it is not in the same
+place as the one that fills up.
+
+| Store | What it holds | Where | Who can read it | Retention |
+|---|---|---|---|---|
+| **Application log** | one line of JSON per record, carrying the request identifier | `stdout`, via the `stack` → `single` channel | whoever reads container logs | 90 days (`DOCUP_LOG_RETENTION_DAYS`) |
+| **Audit log** | every administrative and security-relevant action, hash-linked | `audit_events`, append-only at the database | installation administrators | 400 days (`DOCUP_AUDIT_RETENTION_DAYS`), never below 365 |
+| **Decision log** | every reader denial and challenge individually; allows aggregated | `access_decisions` | installation administrators | 90 days (`DOCUP_ACCESS_DECISION_RETENTION_DAYS`) |
+| **Build log** | one project's build output, redacted at write time | `build_steps` | anybody who may read that project | 90 days (`DOCUP_BUILD_LOG_RETENTION_DAYS`) |
+
+`docup:retention:report` prints the period **in force** for all twenty
+retention classes, its bounds, the variable that governs it and the job that
+sweeps it. Read that rather than this table when you need the live figure — the
+table above is the shape, the command is the state.
+
+### The format, and the one invariant
+
+Every channel is **one line of JSON** with the same keys, whatever
+`DOCUP_LOG_FORMAT` is set to — an unrecognised value still produces JSON
+rather than falling back to something a collector cannot parse. The request
+identifier is on every record and on every response (`X-Request-Id`), and the
+identifier a build inherits is the one the request that triggered it logged
+under, so a timeline crosses from the web request into the build.
+
+🛑 **The redactor runs last.** A registered secret is redacted in every
+encoding it could appear in — raw, URL-encoded, base64 — and the redactor is
+the final processor on every channel, so nothing added afterwards can
+re-introduce what an earlier processor removed. An architecture test asserts
+both halves: that every configured channel carries the redactor, and that it is
+last. A channel added without it fails CI.
+
+An inbound `X-Request-Id` is never adopted as ours and never echoed back, and
+a newline in one cannot forge a second record. That is a corpus case, not an
+intention.
+
+### What DocUp does not do
+
+**It does not ship logs anywhere.** Everything goes to stdout, which is where
+every container log driver already looks, and configuring a collector is your
+decision rather than ours — a bundled shipper would be a daemon with its own
+credentials, its own egress and its own failure modes, on a profile whose whole
+claim is that it has none of those.
+
+What that leaves you to do: configure a collector, or accept that the
+application log lives and dies with the host. Two of the four stores above are
+in the database and are therefore in your backup already; the application log
+is not, and `docup:backup` does not collect it.
+
+🛑 The one thing that cannot wait for an external system is handled inside the
+product: proof that the audit chain was not rewritten. The daily head is
+anchored to an independently configured store, and `audit:verify` and
+`docup:doctor` both check the two agree. A log you can only trust if you also
+trust the database it is in is not evidence, and that is the gap the anchor
+closes without a pipeline.
+
 ## Retention
 
 Build logs, audit events and swept artifacts each have their own retention,

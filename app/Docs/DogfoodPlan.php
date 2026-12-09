@@ -59,7 +59,7 @@ final class DogfoodPlan
                 'mount' => 'author',
                 'directory' => 'docs/author',
                 'repository' => 'https://github.com/DocUpHQ/docup-docs-author',
-                'pages' => ['index', 'builds', 'navigation'],
+                'pages' => ['index', 'builds', 'navigation', 'uploads'],
             ],
             [
                 'key' => 'docup-reference',

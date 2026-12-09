@@ -211,6 +211,50 @@
 		}
 	}
 
+	# -----------------------------------------------------------------------
+	# The HTTPS redirect (SPEC 8.10.18, ASVS 5.0.0 V12.2.1).
+	#
+	# 🛑 SPEC 8.10.18 names "the HTTPS redirect" as one of the three things the
+	# ACME challenge must be matched before. It was never built: from Phase 01
+	# to Phase 36 this listener served the whole product in plaintext, so an
+	# installation on a real domain answered `http://docs.example.com/` with
+	# documentation and no upgrade. Phase 37's ASVS matrix found it while
+	# mapping V12.2.1 — an L1 requirement, the lowest bar in the standard.
+	#
+	# 🛑 The condition is the REQUEST HOST, not a configuration flag, and that
+	# is the whole design. A flag defaults to one of its two values and the
+	# wrong one ships: default it off and every production installation is
+	# plaintext until somebody reads the documentation; default it on and the
+	# development compose file, the e2e suites and the containment self-test
+	# all break on first run, which is the moment SPEC 4.3/8 says decides
+	# everything. The host answers the question without being configured:
+	#
+	#   - `.localhost` is reserved by RFC 6761 and can never be a public name,
+	#     so development and CI are exempt by construction, not by a flag
+	#     somebody has to remember to set;
+	#   - the loopback addresses are how THIS proxy calls the application at
+	#     handshake time (`get_certificate` and `ask` above). 🛑 Redirecting
+	#     those to HTTPS would make a certificate lookup depend on completing
+	#     the handshake it is being asked about — a deadlock, with the failure
+	#     appearing as an unexplained handshake error and nothing in any log;
+	#   - every other name is a hostname somebody configured and pointed at
+	#     this installation, which is exactly where TLS is mandatory.
+	#
+	# The three exempt paths answer on plaintext whatever the host: an HTTP-01
+	# validation reaches a name that has no certificate yet (which is the point
+	# of the challenge), and a health check that followed a redirect into TLS
+	# would report an installation as down whenever issuance was pending.
+	#
+	# 308, not 301 or 302: it preserves the method and the body, and nothing
+	# here may silently turn a POST into a GET.
+	# -----------------------------------------------------------------------
+	@insecure {
+		not host *.localhost localhost 127.0.0.1 ::1 [::1]
+		not path /.well-known/acme-challenge/* /_/edge/* /_/health
+	}
+
+	redir @insecure https://{host}{uri} 308
+
 	# 🛑 SPEC 8.10.18: "`/.well-known/acme-challenge/*` MUST be matched before
 	# the documentation catch-all, the canonical redirect and the HTTPS
 	# redirect."

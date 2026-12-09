@@ -4,6 +4,7 @@ nav:
   - Writing for DocUp: index.md
   - Builds: builds.md
   - Navigation: navigation.md
+  - What DocUp will accept: uploads.md
 
 # 🛑 Flat .html URLs, not MkDocs' default directory URLs.
 #
