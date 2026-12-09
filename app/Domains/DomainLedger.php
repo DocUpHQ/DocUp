@@ -141,7 +141,29 @@ final readonly class DomainLedger
                 true,
             );
 
-            if ($row->digest !== $expected || $row->previous_digest !== $previousDigest) {
+            /*
+             * 🛑 `hash_equals`, not `!==`, on both halves of the chain link.
+             *
+             * Psalm's taint analysis flagged this as a timing comparison and it
+             * was right about the shape, though not about the danger: both
+             * values are computed server-side and an attacker who could alter
+             * `digest` already has the database write access that makes the
+             * chain meaningless. So this is hardening, not a vulnerability
+             * fixed.
+             *
+             * It changes anyway, for two reasons. The rest of this codebase
+             * compares digests with `hash_equals` - `CredentialScope`,
+             * `ApiTokens`, `PolicyLinter`, even `Invitations` on an email
+             * address, with a comment explaining why - so an integrity check
+             * using `!==` is the one that looks deliberate and is not. And a
+             * constant-time comparison at a chain-verification site costs
+             * nothing, while leaving the class open means the next reader has
+             * to re-derive the argument above before they can dismiss it.
+             */
+            if (
+                ! hash_equals($expected, (string) $row->digest)
+                || ! hash_equals((string) $previousDigest, (string) $row->previous_digest)
+            ) {
                 return false;
             }
 

@@ -117,6 +117,26 @@ final class HandoffSafetyTest extends TestCase
             '/\\evil.example',
             '\\\\evil.example',
             'evil.example/path',
+            /*
+             * 🛑 The scheme cases, added in Phase 37 because Psalm's
+             * `TaintedUrlScheme` rule reaches this value through
+             * `AuthCallbackController`'s interstitial — which puts it in a
+             * `<meta http-equiv="refresh">`, an `href` and a
+             * `location.replace()`. All three would execute a `javascript:`
+             * URL, and HTML-escaping does not stop one: escaping protects the
+             * attribute's syntax, not its scheme.
+             *
+             * They were already refused, by the leading-`/` test at the top of
+             * the method. They are written out anyway because that is the
+             * property `@psalm-taint-escape` on the sanitiser now asserts, and
+             * an annotation telling a scanner "this value is safe" must have a
+             * test behind it or it is just a way of turning the scanner off.
+             */
+            'javascript:alert(1)',
+            'JavaScript:alert(1)',
+            'java	script:alert(1)',
+            'data:text/html;base64,PHNjcmlwdD4=',
+            'vbscript:msgbox(1)',
             '',
             "/ok\r\nLocation: https://evil.example/",
             "/ok\nSet-Cookie: x=1",

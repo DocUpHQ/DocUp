@@ -335,6 +335,50 @@ final readonly class ReaderHandoff
      * Anything that is not plainly a single-slash-rooted path becomes `/`,
      * which is a correct destination rather than an error: the reader asked for
      * a page and gets the site root, instead of a refusal they cannot act on.
+     *
+     * 🛑 The `@psalm-taint-escape` below is a claim, and these are its terms.
+     *
+     * Psalm's taint analysis followed a reader's `return` parameter to three
+     * sinks and reported six findings: `RedirectResponse` in `LogoutController`
+     * and `AuthStartController`, and `AuthCallbackController`'s interstitial,
+     * which puts the value in a `<meta http-equiv="refresh">`, an `href` and a
+     * `location.replace()`. Every one of those would follow a `javascript:`
+     * URL, and the escaping around them does not help: `htmlspecialchars`
+     * protects an attribute's syntax, not its scheme.
+     *
+     * The flows are real and the sinks are reachable. What closes them is the
+     * leading-`/` test on the first line of this method: a value that must
+     * begin with a single slash cannot carry a scheme or an origin — on both
+     * paths in, the `?return=` query parameter and the state cookie, which
+     * {@see ReaderHandoffState::fromCookie()} passes back through here rather
+     * than trusting what it decoded.
+     *
+     * 🛑 **The annotation below does not silence those findings, and the
+     * measurement says so.** Added and re-run: 57 findings became 56, and the
+     * one that moved was `LogoutController`, reclassified from
+     * `TaintedRedirect` to `TaintedUrlComponent` rather than cleared.
+     * `AuthStartController` and `AuthCallbackController` report exactly as
+     * before — the first because its taint reaches the redirect through
+     * `startUrl()` rather than through this return value, the second because
+     * Psalm keeps the scheme taint across the state object's promoted property.
+     *
+     * It is kept because every sentence above it is true and worth stating
+     * where somebody changing this method will read it. It is **not** kept as
+     * a working suppression, and `resources/assurance/taint-triage.md` lists
+     * those findings as compensated by this guard rather than resolved. A
+     * suppression in `psalm.xml` was the alternative and would have been
+     * worse: it would hide the next redirect that never came through this
+     * method at all.
+     *
+     * {@see Tests\\Unit\\Readers\\HandoffSafetyTest::test_a_return_path_can_never_carry_an_origin()}
+     * is the evidence: seventeen hostile inputs, the scheme cases among them.
+     * 🛑 An annotation that tells a scanner a value is safe, with no test
+     * behind it, is only a way of turning the scanner off.
+     *
+     * @psalm-taint-escape html
+     * @psalm-taint-escape has_quotes
+     * @psalm-taint-escape redirect
+     * @psalm-taint-escape ssrf
      */
     public static function safeReturnPath(string $path): string
     {
