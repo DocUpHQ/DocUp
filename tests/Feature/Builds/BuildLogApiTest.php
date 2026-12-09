@@ -25,6 +25,7 @@ use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
+use Tests\Support\AbuseCorpus;
 use Tests\TestCase;
 
 /**
@@ -253,6 +254,11 @@ final class BuildLogApiTest extends TestCase
      */
     public function test_the_setting_does_not_expose_a_private_project(): void
     {
+        // §9.4's `buildlog-004`: 🛑 the setting WIDENS access to a project
+        // people can already read; it does not grant access to one they
+        // cannot. Both conditions, in that order.
+        $this->assertSame('404', AbuseCorpus::expect('buildlog-004'));
+
         $this->log()->append('private');
         $this->project->forceFill([
             'visibility' => 'members',
@@ -273,6 +279,11 @@ final class BuildLogApiTest extends TestCase
      */
     public function test_a_revoked_token_is_rejected_rather_than_downgraded(): void
     {
+        // §9.4's `buildlog-005`: 🛑 `optional` means no credential is
+        // acceptable, never that a wrong one is ignored. Falling through would
+        // silently downgrade a caller who believes they are authenticated.
+        $this->assertStringContainsString('401', AbuseCorpus::expect('buildlog-005'));
+
         $this->log()->append('anything');
         $this->project->forceFill(['anonymous_build_logs' => true])->save();
 

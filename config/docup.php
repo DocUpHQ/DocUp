@@ -120,6 +120,18 @@ return [
             'mutation_min_score' => 75,
             'requires_threat_model_delta' => true,
             'requires_abuse_corpus_case' => true,
+
+            /*
+             * 🛑 The floor under the permanent abuse corpus (SPEC 9.4).
+             *
+             * A committed number rather than a count read at runtime, so that
+             * the `thresholds` CI job — which fails when any committed gate
+             * number DECREASES — covers the corpus like every other gate. The
+             * corpus is append-only evidence: a case deleted to make a phase
+             * pass is precisely what that rule exists to catch. Raise this
+             * only in the commit that adds the cases.
+             */
+            'corpus_min_cases' => 397,
         ],
         'release' => [
             'requires_asvs_matrix' => true,

@@ -755,3 +755,46 @@ rule that is satisfied. The release workflow therefore derives the type from
 the filename rather than attesting both documents under one type, and passes
 `--type` on the verify side as well. One type for two documents is the mistake
 that reads as working.
+
+### Phase 37 made the corpus a gate, and found 40 cases nothing ran
+
+The corpus had 397 cases and no one had ever asked whether a case was
+*driven*. Phase 37 measured it: **40 cases across seven families — `sandbox`,
+`buildlog`, `redirect`, `config`, `runner`, `header`, `host` — were claimed by
+no test at all.**
+
+The behaviour was almost entirely covered. `SandboxRefusalsTest` had been
+firing a fork bomb at a real sandbox since Phase 07; `ConfigContractTest` had
+been refusing the alias bomb since Phase 09. What did not exist was any
+connection between a test and the case it defended, and that has two costs.
+
+The first is the obvious one: a case can be appended and never driven, and the
+suite still reports green — an attack written down and filed as though it were
+defended.
+
+The second had already happened. 🛑 **Four of the six `config` cases expected
+identifiers the application cannot produce**: `config.max_depth_exceeded`
+against a shipped `config.too_deep`, `config.alias_expansion_forbidden`
+against `config.aliases_forbidden`, and both `unknown_property` cases against
+what the parser actually answers for a project-scoped key,
+`config.project_scoped_key`. They had been wrong since Phase 00. The family
+with no driver was the family with the wrong expectations — not a coincidence
+but the mechanism, because an expectation nothing reads is a note rather than
+evidence.
+
+The six are amended in place per §1.1, each carrying the identifier it was
+authored with in its `note`. Nothing was weakened: the attacks are unchanged
+and the names they assert are now names that exist.
+
+`CorpusCoverageTest` is the gate. A case is claimed when its identifier
+appears literally in a test file, or when a test file enumerates its whole
+family — mechanical on purpose, because a gate that needs judgement is a gate
+that gets argued with. It also holds the floor under the case count
+(`docup.gates.security_critical.corpus_min_cases`, wired into the
+`thresholds` CI job that fails when a committed number decreases), refuses a
+numbering gap where a case used to be, and generalises to all 30 families the
+"expectation names a real identifier" check that had existed for `archive` and
+`git_url` alone.
+
+The `corpus` CI job runs every test that defends a case, so a corpus failure
+is its own red X rather than one line in a 3,000-test run.

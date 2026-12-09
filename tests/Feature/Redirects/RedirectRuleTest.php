@@ -22,6 +22,7 @@ use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Tests\Support\AbuseCorpus;
 use Tests\TestCase;
 
 /**
@@ -79,6 +80,10 @@ final class RedirectRuleTest extends TestCase
     /** 🛑 §8.11.3: "An A→B→A cycle is rejected at save time." */
     public function test_a_two_rule_cycle_is_rejected_at_save_time(): void
     {
+        // §9.4's `redirect-001`: a two-hop cycle, detectable on the literal
+        // rule graph - which is the easy half of §8.11.3.
+        $this->assertSame('reject-at-save', AbuseCorpus::expect('redirect-001'));
+
         $this->redirects->create($this->project, RedirectKind::Exact, '/a.html', '/b.html');
 
         try {
@@ -102,6 +107,10 @@ final class RedirectRuleTest extends TestCase
     /** And a longer one: A→B→C→A. */
     public function test_a_three_rule_cycle_is_rejected(): void
     {
+        // §9.4's `redirect-002`: three hops, so the detector has to walk the
+        // graph rather than compare a pair.
+        $this->assertSame('reject-at-save', AbuseCorpus::expect('redirect-002'));
+
         $this->redirects->create($this->project, RedirectKind::Exact, '/a.html', '/b.html');
         $this->redirects->create($this->project, RedirectKind::Exact, '/b.html', '/c.html');
 
@@ -146,6 +155,11 @@ final class RedirectRuleTest extends TestCase
      */
     public function test_a_runtime_chain_past_the_hop_cap_matches_nothing(): void
     {
+        // §9.4's `redirect-003`: a self-referential wildcard is NOT detectable
+        // at save time, so the runtime hop cap is the only thing that stops
+        // it. A save-time-only defence would have let this one through.
+        $this->assertSame('404-after-hop-cap', AbuseCorpus::expect('redirect-003'));
+
         $engine = new RedirectEngine;
 
         $rules = [];
@@ -310,6 +324,9 @@ final class RedirectRuleTest extends TestCase
      */
     public function test_an_absolute_target_to_an_unproven_host_is_refused(): void
     {
+        // §9.4's `redirect-006`: an open redirect to a host nobody proved.
+        $this->assertSame('reject-at-save', AbuseCorpus::expect('redirect-006'));
+
         foreach (['https://evil.test/phish', 'http://evil.test/', '//evil.test/', '/\\evil.test'] as $target) {
             try {
                 $this->redirects->create($this->project, RedirectKind::Exact, '/go.html', $target);

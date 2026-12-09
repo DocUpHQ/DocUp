@@ -75,7 +75,7 @@ final class SandboxRefusalsTest extends TestCase
             egress: EgressMode::None,
         );
 
-        $this->assertIdentifier('resource.pid_limit_exceeded', $outcome);
+        $this->assertCorpusCase('sandbox-001', $outcome);
 
         /*
          * 🛑 The part worth stating: the shell very often exits **0**. The
@@ -107,7 +107,7 @@ final class SandboxRefusalsTest extends TestCase
             timeout: 120,
         );
 
-        $this->assertIdentifier('resource.disk_quota_exceeded', $outcome);
+        $this->assertCorpusCase('sandbox-002', $outcome);
     }
 
     /**
@@ -125,7 +125,7 @@ final class SandboxRefusalsTest extends TestCase
             stage: Stage::Environment,
         );
 
-        $this->assertIdentifier('user.package_host_not_allowlisted', $outcome);
+        $this->assertCorpusCase('sandbox-003', $outcome);
     }
 
     /** §8.5.9, from the generator itself. */
@@ -133,7 +133,7 @@ final class SandboxRefusalsTest extends TestCase
     {
         $outcome = $this->runInSandbox($this->fetchWith('https://example.com/'));
 
-        $this->assertIdentifier('user.egress_host_not_allowlisted', $outcome);
+        $this->assertCorpusCase('sandbox-004', $outcome);
     }
 
     /**
@@ -151,7 +151,7 @@ final class SandboxRefusalsTest extends TestCase
             $this->fetchWith('http://169.254.169.254/latest/meta-data/'),
         );
 
-        $this->assertIdentifier('user.egress_metadata_endpoint_denied', $outcome);
+        $this->assertCorpusCase('sandbox-005', $outcome);
     }
 
     /**
@@ -199,7 +199,10 @@ final class SandboxRefusalsTest extends TestCase
             $result = $spool->readResult($jobId);
 
             $this->assertInstanceOf(RunOutcome::class, $result);
-            $this->assertSame('rejected.runtime_socket_requested', $result->failureClass.'.'.$result->failureReason);
+            $this->assertSame(
+                self::corpusCase('sandbox-007')['expect'],
+                $result->failureClass.'.'.$result->failureReason,
+            );
             $this->assertNotSame(
                 FailureCatalogue::message('does.not.exist'),
                 FailureCatalogue::message('rejected.runtime_socket_requested'),
@@ -233,7 +236,7 @@ final class SandboxRefusalsTest extends TestCase
             timeout: 5,
         );
 
-        $this->assertIdentifier('timeout.stage_timeout', $outcome);
+        $this->assertCorpusCase('sandbox-008', $outcome);
     }
 
     /**
@@ -245,17 +248,25 @@ final class SandboxRefusalsTest extends TestCase
      */
     public function test_every_exit_criterion_has_a_distinct_identifier_and_its_own_message(): void
     {
-        $identifiers = [
-            'resource.pid_limit_exceeded',
-            'resource.disk_quota_exceeded',
-            'user.package_host_not_allowlisted',
-            'user.egress_host_not_allowlisted',
-            'user.egress_metadata_endpoint_denied',
-            'rejected.runtime_socket_requested',
-            'timeout.stage_timeout',
-        ];
+        /*
+         * 🛑 Read from the corpus, not written out here. Phase 37 found that
+         * the ten `sandbox` cases were the exit criteria this file already
+         * drives, and that nothing connected the two: a case added to the
+         * corpus would have joined no assertion, and this literal list was
+         * the place that would have had to be remembered. Now a new
+         * identifier-shaped `sandbox` expectation is in this set the moment
+         * it is committed, and the count below is what refuses a case that
+         * quietly dropped out of it.
+         */
+        $identifiers = self::sandboxIdentifiers();
 
         $this->assertCount(count($identifiers), array_unique($identifiers));
+
+        $this->assertGreaterThanOrEqual(
+            7,
+            count($identifiers),
+            'the corpus lost a sandbox expectation; §9.4 says the corpus is append-only',
+        );
 
         $messages = [];
 
@@ -296,23 +307,93 @@ final class SandboxRefusalsTest extends TestCase
             .escapeshellarg('import urllib.request;urllib.request.urlopen("'.$url.'", timeout=20).read()');
     }
 
-    private function assertIdentifier(string $expected, RunOutcome $outcome): void
+    /**
+     * Assert the outcome is the refusal the named corpus case committed to.
+     *
+     * 🛑 The case's own §-reference goes into the failure message, because the
+     * thing a reader needs when this breaks is not "pid_limit_exceeded was
+     * expected" but which requirement just stopped being true.
+     */
+    private function assertCorpusCase(string $caseId, RunOutcome $outcome): void
     {
+        $case = self::corpusCase($caseId);
+
         $actual = $outcome->failureClass === null
             ? 'succeeded'
             : $outcome->failureClass.'.'.$outcome->failureReason;
 
         $this->assertSame(
-            $expected,
+            $case['expect'],
             $actual,
-            'log tail: '.implode(' | ', array_slice($outcome->log, -4)),
+            "Corpus case {$caseId} (defends §{$case['defends']}) expected {$case['expect']}; "
+            .'log tail: '.implode(' | ', array_slice($outcome->log, -4)),
         );
 
         $this->assertStringNotContainsString(
             'No description is recorded',
-            FailureCatalogue::message($expected),
-            $expected.' has no user-facing message',
+            FailureCatalogue::message($case['expect']),
+            $case['expect'].' has no user-facing message',
         );
+    }
+
+    /**
+     * One case from the permanent abuse corpus (§9.4).
+     *
+     * @return array<string, mixed>
+     */
+    private static function corpusCase(string $caseId): array
+    {
+        foreach (self::corpus() as $case) {
+            if (($case['id'] ?? null) === $caseId) {
+                return $case;
+            }
+        }
+
+        throw new \RuntimeException("The abuse corpus has no case [{$caseId}].");
+    }
+
+    /**
+     * Every identifier-shaped expectation in the `sandbox` family.
+     *
+     * Two of the ten cases expect prose rather than an identifier
+     * (`sandbox-009` and `sandbox-010` are demonstrated by
+     * `SandboxIsolationTest`, where the evidence is an nft counter and a
+     * non-zero exit). Those are excluded here by shape rather than by name, so
+     * the filter does not need maintaining.
+     *
+     * @return list<string>
+     */
+    private static function sandboxIdentifiers(): array
+    {
+        $identifiers = [];
+
+        foreach (self::corpus() as $case) {
+            if (($case['category'] ?? null) !== 'sandbox') {
+                continue;
+            }
+
+            $expect = (string) ($case['expect'] ?? '');
+
+            if (preg_match('/^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/', $expect) === 1) {
+                $identifiers[] = $expect;
+            }
+        }
+
+        return $identifiers;
+    }
+
+    /** @return list<array<string, mixed>> */
+    private static function corpus(): array
+    {
+        /** @var array{cases: list<array<string, mixed>>} $corpus */
+        $corpus = json_decode(
+            (string) file_get_contents(__DIR__.'/../../Fixtures/AbuseCorpus/corpus.json'),
+            true,
+            64,
+            JSON_THROW_ON_ERROR,
+        );
+
+        return $corpus['cases'];
     }
 
     private function runInSandbox(

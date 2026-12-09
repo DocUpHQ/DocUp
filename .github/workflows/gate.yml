@@ -308,6 +308,7 @@ jobs:
               git show "$1:phpstan.neon"        2>/dev/null | sed -n 's/^ *level: *\([0-9]*\).*/phpstan_level=\1/p'
               git show "$1:phpstan-strict.neon" 2>/dev/null | sed -n 's/^ *level: *\([0-9]*\).*/phpstan_strict_level=\1/p'
               git show "$1:config/docup.php"    2>/dev/null | sed -n "s/.*'mutation_min_score' *=> *\([0-9]*\).*/mutation_min_score=\1/p"
+              git show "$1:config/docup.php"    2>/dev/null | sed -n "s/.*'corpus_min_cases' *=> *\([0-9]*\).*/corpus_min_cases=\1/p"
             } | sort
           }
 
@@ -381,6 +382,99 @@ jobs:
           php artisan key:generate
           php artisan migrate --force
           php artisan docup:classify --check
+
+  # 🛑 §17 (Phase 37): "The abuse corpus and the sandbox-escape suite gate CI."
+  # Its own job rather than a line inside the baseline run, because attribution
+  # is the point: when a 3,000-test suite goes red, "the corpus case defending
+  # §8.5.9 stopped passing" is a different piece of news from "something is
+  # broken", and a security gate that cannot be read at a glance gets read as
+  # flakiness.
+  #
+  # The driver list is COMPUTED, not written down. Every test that defends a
+  # corpus case names it — that is what `CorpusCoverageTest` enforces — so the
+  # files mentioning the corpus are exactly its drivers, and a list in this
+  # file would be one more thing to keep in step.
+  #
+  # The sandbox half of the criterion is the `sandbox` job below: those ten
+  # cases need a real container runtime, a sandbox network and the warden
+  # image, none of which exist on this runner.
+  corpus:
+    name: the abuse corpus still defends what it claims
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: docup-root
+          MYSQL_DATABASE: docup_test
+          MYSQL_USER: docup
+          MYSQL_PASSWORD: docup
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -pdocup-root"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+
+      valkey:
+        image: valkey/valkey:8-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd="valkey-cli ping"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: pdo_mysql, intl, zip, gd, bcmath, sodium, pcntl, curl
+          coverage: none
+          tools: composer:v2
+
+      - name: Provide an environment file before anything boots the app
+        run: cp .env.example .env
+
+      - run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Run every test that defends a corpus case
+        env:
+          DB_HOST: 127.0.0.1
+          DB_DATABASE: docup_test
+          REDIS_HOST: 127.0.0.1
+        run: |
+          set -euo pipefail
+          php artisan key:generate
+          php artisan migrate --force
+
+          # §8.22.1's append-only triggers, which `migrate --force` does not
+          # install. Applied for the same reason the baseline job applies
+          # them: a corpus case about the audit log cannot pass against an
+          # unhardened database.
+          mysql -h 127.0.0.1 -u root -pdocup-root docup_test \
+            < deploy/mysql/init/10-audit-append-only.sql
+
+          mapfile -t drivers < <(
+            grep -rl 'AbuseCorpus' tests --include='*.php' \
+              | grep -v '^tests/Support/' \
+              | sort
+          )
+
+          echo "::notice::${#drivers[@]} test files defend abuse-corpus cases"
+          printf '  %s\n' "${drivers[@]}"
+
+          # 🛑 A floor on the driver count, because the list is computed: a
+          # change that stopped the files matching would produce an empty
+          # list, and `pest` with no arguments runs the whole suite and
+          # passes. A gate whose failure mode is "silently measured nothing"
+          # is worse than no gate.
+          if [ "${#drivers[@]}" -lt 20 ]; then
+            echo "::error::only ${#drivers[@]} corpus drivers found; there were 38 at Phase 37"
+            exit 1
+          fi
+
+          ./vendor/bin/pest --colors=never "${drivers[@]}"
 
   # §15.6: contribution is under the DCO, so every commit carries a sign-off.
   # Checked on EVERY commit in the pull request rather than only the tip,

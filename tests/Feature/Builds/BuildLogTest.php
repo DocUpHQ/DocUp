@@ -10,6 +10,7 @@ namespace Tests\Feature\Builds;
 use App\Builds\Log\BuildLog;
 use App\Credentials\SecretRedactor;
 use App\Credentials\SecretRegistry;
+use Tests\Support\AbuseCorpus;
 use Tests\TestCase;
 
 /**
@@ -97,6 +98,12 @@ final class BuildLogTest extends TestCase
 
     public function test_nul_bytes_are_stripped_and_long_lines_truncated(): void
     {
+        // §9.4's `buildlog-003`, and 🛑 a consequence worth knowing: a
+        // secret beyond 8 KiB of ONE line is discarded entirely rather than
+        // redacted, because truncation happens first. Safer - and the first
+        // version of the boundary test was wrong because it assumed otherwise.
+        $this->assertStringContainsString('8 KiB', AbuseCorpus::expect('buildlog-003'));
+
         $log = BuildLog::open($this->buildHex);
 
         $log->append("before\0after");
@@ -120,6 +127,12 @@ final class BuildLogTest extends TestCase
      */
     public function test_a_registered_secret_is_redacted_in_every_encoding(): void
     {
+        // §9.4's `buildlog-002`: base64 is how a deploy key or a .netrc
+        // reaches a log, and it has no shape a pattern could recognise - which
+        // is why §8.5.21 names the ENCODINGS and the registry pre-computes
+        // them for values rather than matching on form.
+        $this->assertSame('[redacted]', AbuseCorpus::expect('buildlog-002'));
+
         $secret = 'ghp_'.str_repeat('z', 36);
         SecretRegistry::remember($secret);
 
@@ -174,6 +187,12 @@ final class BuildLogTest extends TestCase
      */
     public function test_a_secret_straddling_the_truncation_point_leaves_no_fragment(): void
     {
+        // §9.4's `buildlog-001`: 🛑 the reader buffers to the newline
+        // before anything sees a line, so a secret cannot straddle two
+        // records. One split would show as a missing occurrence AND a usable
+        // fragment, which is why both halves are asserted.
+        $this->assertStringContainsString('never two fragments', AbuseCorpus::expect('buildlog-001'));
+
         $secret = 'docup_live_'.str_repeat('k', 40);
         SecretRegistry::remember($secret);
 
@@ -198,6 +217,12 @@ final class BuildLogTest extends TestCase
      */
     public function test_an_oversized_log_keeps_its_head_and_its_tail(): void
     {
+        // §9.4's `buildlog-006`: 🛑 the middle is the right half to lose.
+        // The first lines say what the build was asked to do and the last say
+        // what went wrong; a naive stop-at-10-MiB - which Phase 06 shipped -
+        // loses the error on exactly the builds that need reading.
+        $this->assertStringContainsString('head 2 MiB', AbuseCorpus::expect('buildlog-006'));
+
         $log = BuildLog::open($this->buildHex);
         $line = str_repeat('y', 1024);
 
@@ -239,6 +264,11 @@ final class BuildLogTest extends TestCase
      */
     public function test_a_cursor_inside_the_gap_is_told_what_was_lost(): void
     {
+        // §9.4's `buildlog-007`: the surviving sequence numbers are perfectly
+        // consistent either side of the hole, so a client that is not told
+        // cannot tell. Measured against the first line actually RETURNED.
+        $this->assertStringContainsString('omitted', AbuseCorpus::expect('buildlog-007'));
+
         $log = BuildLog::open($this->buildHex);
         $line = str_repeat('z', 1024);
 

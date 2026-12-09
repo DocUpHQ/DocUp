@@ -11,6 +11,7 @@ use App\Builds\Runner\DockerRunnerDriver;
 use App\Builds\RunSpecification;
 use App\Builds\Sandbox\EgressMode;
 use App\Builds\Stage;
+use Tests\Support\AbuseCorpus;
 use Tests\Support\RequiresBuildImages;
 use Tests\TestCase;
 
@@ -59,6 +60,11 @@ final class CredentialIsolationTest extends TestCase
 
     public function test_the_build_sandbox_cannot_see_the_fetch_credential(): void
     {
+        // §9.4's `runner-005`: Phase 06's exit criterion. The fetcher is given
+        // a sentinel on stdin and the build container then looks everywhere it
+        // could have survived. 'finds-nothing' is the whole case.
+        $this->assertSame('finds-nothing', AbuseCorpus::expect('runner-005'));
+
         /*
          * 🛑 This test runs in the **runner** container, not the application
          * one, and that is the point rather than an inconvenience. §8.5.13
