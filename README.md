@@ -128,10 +128,11 @@ not need to know it and nothing of yours has to hold it. Safe to run twice.
 docker compose exec app php artisan docup:doctor
 ```
 
-Thirty-four checks (34). It is meant to be read, not merely to exit zero: it finds a
-missing DNS wildcard, weak Argon2 parameters, an exposed phpMyAdmin, a non-TLS
-database link, an unsandboxed build runtime, a missing next-month partition and
-a cached private asset. A failure names the remedy rather than the symptom.
+Thirty-six checks (36). It is meant to be read, not merely to exit zero: it
+finds a missing DNS wildcard, weak Argon2 parameters, an exposed phpMyAdmin, a
+non-TLS database link, an unsandboxed build runtime, a missing next-month
+partition, a cached private asset, an unbuilt dashboard and an ACME directory
+with no account behind it. A failure names the remedy rather than the symptom.
 
 ### 7. Open it
 
@@ -160,8 +161,10 @@ Four things, each one page:
 1. **[Wildcard DNS](docs/operator/docs/installing.md#the-dns-wildcard)** —
    `*.docs.example.net` must resolve here. Without it every project you create
    is unreachable, and `docup:doctor` fails on it first.
-2. **[TLS](docs/operator/docs/providers.md)** — automatic and mandatory on every
-   serving host. DNS-01 wildcard is the documented default.
+2. **[TLS and certificates](docs/operator/docs/tls.md)** — mandatory on every
+   serving host, and obtained on demand by default, so most installations
+   configure nothing. 🛑 Port 80 must stay published, or every public issuance
+   fails at the CA with nothing logged on this side.
 3. **[Backups](docs/operator/docs/backup.md)** — `docup:backup` has a required
    ordering, and the restore drill runs in CI on every release so the procedure
    is known to work rather than assumed to.

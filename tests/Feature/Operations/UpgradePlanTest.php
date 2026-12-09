@@ -18,6 +18,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 use Tests\Unit\Operations\SchemaChangeTest;
 
@@ -38,6 +39,37 @@ final class UpgradePlanTest extends TestCase
 
     private ?string $directory = null;
 
+    /**
+     * 🛑 Every probe table this file stages, dropped.
+     *
+     * `RefreshDatabase` wraps each test in a transaction, and MySQL's DDL
+     * auto-commits — so a `Schema::create` inside a staged migration SURVIVES
+     * the rollback and stays in the schema for every test that runs
+     * afterwards. Found at Phase 36's gate: `upgrade_window_probe` outlived
+     * this file and failed §8.22.7's column-coverage test
+     * (`Tests\Feature\DataProtection\ColumnCoverageTest`) two suites later,
+     * with two unclassified columns and no hint of where they came from.
+     *
+     * 🛑 Written as prose rather than an `{@see}` tag deliberately:
+     * Pint's `fully_qualified_strict_types` converts such a tag into a real
+     * `use` import, which is how this very edit first failed.
+     *
+     * 🛑 CI did not catch it and could not: the classification check runs as
+     * its own job against a fresh database, so the pollution and the assertion
+     * never met. This is precisely what the full serial suite at a phase gate
+     * is for, and the only kind of bug it can find.
+     *
+     * Named explicitly rather than pattern-matched on `upgrade_%`: a drop
+     * driven by a `LIKE` over the live schema is one typo away from taking a
+     * real table with it.
+     */
+    private const array PROBE_TABLES = [
+        'upgrade_plan_probe',
+        'upgrade_dry_run_probe',
+        'upgrade_happy_probe',
+        'upgrade_window_probe',
+    ];
+
     protected function tearDown(): void
     {
         if ($this->directory !== null && File::isDirectory($this->directory)) {
@@ -45,6 +77,10 @@ final class UpgradePlanTest extends TestCase
         }
 
         $this->directory = null;
+
+        foreach (self::PROBE_TABLES as $table) {
+            Schema::dropIfExists($table);
+        }
 
         parent::tearDown();
     }

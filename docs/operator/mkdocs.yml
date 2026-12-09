@@ -3,6 +3,7 @@ docs_dir: docs
 nav:
   - Operating DocUp: index.md
   - Installing: installing.md
+  - TLS and certificates: tls.md
   - Composition modes: composition.md
   - Redirects and crawlers: redirects.md
   - Who may read it: access.md

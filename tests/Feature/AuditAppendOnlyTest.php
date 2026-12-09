@@ -98,6 +98,15 @@ final class AuditAppendOnlyTest extends TestCase
             'the §8.22.1 append-only triggers are missing. Apply '
             ."deploy/mysql/init/10-audit-append-only.sql as a database administrator.\n"
             .'Until then the application can rewrite its own audit log.'
+            ."\n\n🛑 Running the suite locally? `RefreshDatabase` issues "
+            .'`migrate:fresh`, which drops every table and takes these triggers with '
+            .'it — so ANY suite using it un-hardens this database for every '
+            ."suite that follows.\nRe-apply the script, then run THIS FILE on its "
+            .'own: it uses `DatabaseTransactions`, so it will not wipe its own '
+            ."precondition.\n"
+            .'CI gets the ordering right by hardening immediately after `migrate --force`, '
+            .'before any suite runs. Five of the seven failures at Phase 36 gate were this '
+            .'one artefact wearing five different hats.'
         );
     }
 

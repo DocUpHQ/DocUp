@@ -14,9 +14,23 @@
 
 name: gate
 
+# 🛑 Tags run the whole gate, not just the release workflow (§15.2, §17).
+#
+# Phase 36's exit criterion is that the restore drill "proves it on every
+# RELEASE". It did not. The drill lives in this file, which ran on `main` and
+# on pull requests; `release.yml` triggers on `v*` tags and contains no drill.
+# A tag can be pushed at any commit, and this branch alone has had three gate
+# runs cancelled by a later push — so a release could be cut from a commit
+# whose gate never finished, with nothing having restored its backup format.
+#
+# Adding the tag trigger here means the commit being released is the commit the
+# full gate ran against: the restore drill, the private-asset containment
+# self-test, the build-network isolation self-test, the suite, the scanners.
+# The release workflow then adds provenance on top rather than standing alone.
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 

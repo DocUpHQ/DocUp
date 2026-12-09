@@ -157,6 +157,41 @@ final class GovernanceArtefactsTest extends TestCase
     }
 
     /**
+     * 🛑 The restore drill covers every release, not just every branch push.
+     *
+     * §15.2 is blunt about why the drill exists — "a backup nobody has
+     * restored is not a backup" — and Phase 36's exit criterion says it
+     * "proves it on every release". It did not. The drill lives in `gate.yml`,
+     * which triggered on `main` and on pull requests; `release.yml` triggers
+     * on `v*` tags and contains no drill. A tag can be pushed at any commit,
+     * and concurrency cancellation means a `main` gate can be abandoned
+     * mid-run — so a release could be cut from a commit whose backup format
+     * nothing had ever restored.
+     *
+     * Both halves are asserted here because the two workflows have to agree
+     * about what a release is, and nothing else makes them.
+     */
+    public function test_a_release_tag_runs_the_restore_drill(): void
+    {
+        $gate = (string) file_get_contents(base_path('.github/workflows/gate.yml'));
+        $release = (string) file_get_contents(base_path('.github/workflows/release.yml'));
+
+        // The drill is here, and it is the real commands rather than a mock.
+        $this->assertStringContainsString('restore-drill:', $gate);
+        $this->assertStringContainsString('docup:restore', $gate);
+
+        // The release workflow's trigger, whatever it is...
+        $this->assertMatchesRegularExpression("/tags: \['v\*'\]/", $release);
+
+        // ...is also a trigger for the gate that holds the drill.
+        $this->assertMatchesRegularExpression(
+            "/tags: \['v\*'\]/",
+            $gate,
+            'a release tag must run the gate, or the drill does not cover the released commit',
+        );
+    }
+
+    /**
      * 🛑 CONTRIBUTING must not send a contributor to a file that is not here.
      *
      * The specification, the build log and the ADRs are maintainer-held and

@@ -6,6 +6,7 @@ mkdocs:
 nav:
   - Operating DocUp: index.html
   - Installing: installing.html
+  - TLS and certificates: tls.html
   - Composition modes: composition.html
   - Redirects and crawlers: redirects.html
   - Who may read it: access.html

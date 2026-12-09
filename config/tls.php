@@ -130,6 +130,23 @@ return [
      * the directory and a contact address; nothing is auto-registered against
      * a public CA on this installation's behalf.
      */
+    /*
+     * The HTTP port Compose publishes, for SPEC 8.1.9's reachability check
+     * only. Nothing in a request path reads it.
+     *
+     * 🛑 It is here rather than read with `env()` at the point of use because
+     * `env()` returns NULL once `config:cache` has run — which every
+     * production installation does. A check that called `env()` would report
+     * "port 80 is published" on exactly the installations where it matters
+     * most, and report it as a PASS. Larastan's `noEnvCallsOutsideOfConfig`
+     * caught that at Phase 36's gate, which is the whole reason that rule is
+     * level 8 rather than advice.
+     *
+     * No default: "unset" and "80" are different facts, and only one of them
+     * is worth telling an operator about.
+     */
+    'published_http_port' => env('DOCUP_HTTP_PORT'),
+
     'acme' => [
         'directory' => env('DOCUP_ACME_DIRECTORY', ''),
         'contact' => env('DOCUP_ACME_CONTACT', ''),
