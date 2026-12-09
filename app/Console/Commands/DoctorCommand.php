@@ -92,6 +92,7 @@ final class DoctorCommand extends Command
         $this->checkDnsWildcard();
         $this->checkClockSkew();
         $this->checkUnsafeModes();
+        $this->checkDebugMode();
         $this->checkFeatureFlags();
         $this->checkTelemetry();
         $this->checkDatabase();
@@ -1015,6 +1016,57 @@ final class DoctorCommand extends Command
                 'SPEC 8.22.11',
             );
         }
+    }
+
+    /**
+     * 🛑 Debug mode in production (ASVS 5.0.0 V13.4.2).
+     *
+     * Found in Phase 37 by probing a running edge, and the cost is not a
+     * stack trace. Laravel's debug exception renderer dumps the trace, the
+     * request line and **every inbound header** into the response body - so
+     * on a production installation with debug left on, any error page carries
+     * the requester's own `Cookie` header, which is a session token in an HTML
+     * page that proxies and error-tracking services both keep.
+     *
+     * Verified by sending `X-Docup-Probe` with an unrouted method and reading
+     * it back out of the response. `tests/Feature/Serving/HttpMethodTest.php`
+     * records what the probe did.
+     *
+     * 🛑 A failure rather than a warning, and only in production. §20.4's
+     * unsafe-mode registry would have been the natural home, but every entry
+     * there is a DocUp variable with a DocUp default: `APP_DEBUG` is
+     * Laravel's, is `true` in `.env.example` because that is correct for
+     * development, and is one of the two variables an operator edits by hand
+     * on first run. A registry entry would have made the development default
+     * a permanent warning, which is how a finding stops being read.
+     */
+    private function checkDebugMode(): void
+    {
+        $ref = 'SPEC 20.4';
+
+        if (! app()->environment('production')) {
+            $this->recordPass(
+                'Debug mode',
+                'not checked outside production (this installation is '.app()->environment().')',
+                $ref,
+            );
+
+            return;
+        }
+
+        if (config('app.debug') === true) {
+            $this->recordFail(
+                'Debug mode',
+                'APP_DEBUG is true in production. Every error page will carry the stack trace, the '
+                .'request and all of its headers - including the requester\'s Cookie, which is their '
+                .'session. Set APP_DEBUG=false and restart.',
+                $ref,
+            );
+
+            return;
+        }
+
+        $this->recordPass('Debug mode', 'APP_DEBUG is off', $ref);
     }
 
     private function checkDatabase(): void

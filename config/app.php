@@ -100,7 +100,33 @@ return [
     |
     */
 
-    'cipher' => 'AES-256-CBC',
+    /*
+     * 🛑 AEAD, not CBC-plus-HMAC (ASVS 5.0.0 V11.3.2).
+     *
+     * Laravel's default is AES-256-CBC, which it uses in encrypt-then-MAC with
+     * HMAC-SHA256 — sound, and enough for V11.3.3. V11.3.2 asks for an
+     * approved cipher and MODE, naming AES-GCM, and there is no reason to ship
+     * the weaker arrangement when the stronger one is a string.
+     *
+     * What this governs is NARROW and worth stating, because the obvious
+     * reading is wrong: nothing DocUp seals itself goes through Laravel's
+     * encrypter. `App\Credentials\EnvelopeCipher` is XChaCha20-Poly1305 with
+     * per-record data keys and record-bound AAD, for the reasons its own
+     * docblock gives. This setting governs Laravel's framework-level
+     * encryption only — encrypted cookies and the session payload.
+     *
+     * 🛑 Changing it invalidates existing cookies: a CBC payload carries a
+     * `mac` and a GCM payload carries a `tag`, so the encrypter cannot read
+     * the other's. Signed-in sessions are dropped once, at the upgrade that
+     * takes this change, and readers re-authenticate. That is the entire cost,
+     * it is paid once, and it is cheapest before 1.0 — which is why Phase 37
+     * is where it happens rather than a later phase with installations in the
+     * field.
+     *
+     * The key length is unchanged: both ciphers want 32 bytes, so no
+     * APP_KEY rotation is involved.
+     */
+    'cipher' => 'AES-256-GCM',
 
     'key' => env('APP_KEY'),
 

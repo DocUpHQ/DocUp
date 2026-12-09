@@ -105,6 +105,22 @@ RUN { \
       echo "upload_max_filesize=1G"; \
       echo "post_max_size=1G"; \
     } > /usr/local/etc/php/conf.d/30-docup-uploads.ini
+# 🛑 ASVS 5.0.0 V13.4.2: `X-Powered-By: PHP/8.5.11` on every response.
+#
+# Found by Phase 37's ASVS matrix, probing a running edge. The Caddyfile
+# already strips `X-Powered-By` on the artifact handoff (§8.9.8's header set),
+# which is the path that serves documentation — so the leak was only ever on
+# the dashboard and API responses, which is exactly where nobody looked.
+#
+# It is a version banner, not a vulnerability: what it costs is that an
+# attacker reads the patch level off a header instead of fingerprinting for
+# it. The reason to turn it off anyway is that it is free, and that a
+# published patch level turns a disclosed CVE into a target list.
+#
+# `expose_php` is a PHP_INI_SYSTEM setting and cannot be changed at runtime,
+# so a test asserting `ini_get` reads Off is asserting the image built
+# correctly rather than asserting the application remembered to.
+RUN echo "expose_php=Off" > /usr/local/etc/php/conf.d/31-docup-no-banner.ini
 
 
 # 🛑 SPEC 8.12.16: Laravel's ArgonHasher default is m=1024 KiB, roughly 19x

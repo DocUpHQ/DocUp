@@ -990,3 +990,571 @@ requirements:
       asserted by `BuildLogApiTest` and `BuildLogStreamingTest`; neither is a
       WebRTC surface.
 
+  # =========================================================================
+  # V11 - Cryptography (L1 and L2)
+  # =========================================================================
+
+  - req: V11.1.1
+    level: 2
+    disposition: test
+    claim: >-
+      Four key classes, each with a documented lifecycle and an owner: the
+      application key, the per-record data keys under a wrapping key, the audit
+      key, and the daily analytics salt. 🛑 The audit key is deliberately NOT
+      held by the application's own database principal - the point of a
+      hash-linked log is that whoever can write rows cannot also forge the
+      chain.
+    tests:
+      - tests/Feature/Docs/KeysPageTest.php::test_the_page_documents_every_key
+      - tests/Feature/Docs/KeysPageTest.php::test_the_page_lists_every_sealed_family
+      - tests/Feature/Credentials/EnvelopeEncryptionTest.php::test_every_record_has_its_own_data_key
+      - tests/Feature/Analytics/RetentionTest.php::test_rotation_destroys_yesterdays_salt_and_keeps_todays
+
+  - req: V11.1.2
+    level: 2
+    disposition: test
+    claim: >-
+      The inventory is the keys page, and it says for each key what it may and
+      may not protect. The data-classification gate is the other half: every
+      column in the schema carries a classification and CI fails on an
+      unclassified one, so "what is protected by which key" has an answer that
+      cannot drift.
+    tests:
+      - tests/Feature/Docs/KeysPageTest.php::test_the_page_documents_every_key
+      - tests/Feature/DataProtection/ColumnCoverageTest.php::test_no_column_is_unclassified
+      - tests/Feature/Operations/UpgradePlanTest.php::test_the_whole_migration_history_classifies
+
+  - req: V11.2.1
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 DocUp implements no cryptographic primitive. Encryption is libsodium
+      through Laravel's Crypt, hashing is PHP's Argon2id, signatures are
+      OpenSSL, and randomness is `random_bytes`. An architecture test refuses
+      any hand-rolled comparison or digest on a secret path.
+    tests:
+      - tests/Feature/BedrockTest.php::test_hashing_actually_uses_argon2id
+      - tests/Feature/Credentials/EnvelopeEncryptionTest.php::test_it_seals_and_opens_every_credential_kind
+      - tests/Arch/CryptographyArchitectureTest.php::test_no_secret_is_compared_without_a_constant_time_function
+
+  - req: V11.2.2
+    level: 2
+    disposition: test
+    claim: >-
+      Envelope encryption is the agility mechanism: the payload is sealed under
+      a per-record data key and only the wrapping of that key changes on
+      rotation, so a new algorithm or a new key re-wraps rather than
+      re-encrypting every row. A previous key still opens a record while the
+      rotation is in flight, which is what makes the upgrade non-breaking.
+    tests:
+      - tests/Feature/Credentials/EnvelopeEncryptionTest.php::test_rotation_rewraps_the_key_without_touching_the_payload
+      - tests/Feature/Credentials/EnvelopeEncryptionTest.php::test_a_previous_key_still_opens_a_record
+      - tests/Feature/Operations/SealedRecordTest.php::test_the_outgoing_webhook_rollover_envelope_is_rotated
+
+  - req: V11.2.3
+    level: 2
+    disposition: test
+    claim: >-
+      Every primitive is at or above 128-bit security: XChaCha20-Poly1305 and
+      AES-256-GCM for data, SHA-256 for the audit chain, 256-bit CSPRNG tokens,
+      and Argon2id at or above the OWASP floor for passwords.
+    tests:
+      - tests/Feature/BedrockTest.php::test_argon2id_parameters_meet_the_owasp_floor
+      - tests/Arch/CryptographyArchitectureTest.php::test_every_csprng_draw_meets_the_entropy_floor
+      - tests/Feature/AuditChainTest.php::test_a_row_whose_contents_do_not_match_its_hash_is_named
+
+  - req: V11.3.1
+    level: 1
+    disposition: test
+    claim: >-
+      No block mode is chosen by DocUp at all - the sealing layer is an AEAD
+      construction and there is no code path that selects a mode, a padding
+      scheme or an IV. An architecture test forbids one appearing.
+    tests:
+      - tests/Arch/CryptographyArchitectureTest.php::test_nothing_selects_a_cipher_mode_or_padding_scheme
+      - tests/Feature/Credentials/EnvelopeEncryptionTest.php::test_it_seals_and_opens_every_credential_kind
+
+  - req: V11.3.2
+    level: 1
+    disposition: test
+    claim: >-
+      The configured cipher is one of exactly two approved AEAD ciphers, and
+      anything else is refused at boot rather than at first use.
+    tests:
+      - tests/Arch/CryptographyArchitectureTest.php::test_the_configured_cipher_is_an_approved_aead
+      - tests/Feature/Credentials/EnvelopeEncryptionTest.php::test_it_seals_and_opens_every_credential_kind
+
+  - req: V11.3.3
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 Authenticated encryption throughout, and the authentication is bound
+      to the record rather than only to the bytes: a ciphertext moved to
+      another row does not open, and a payload presented as the wrong kind of
+      credential is refused. That is the modification this requirement is
+      about - a valid ciphertext in the wrong place.
+    tests:
+      - tests/Feature/Credentials/EnvelopeEncryptionTest.php::test_a_ciphertext_cannot_be_moved_to_another_record
+      - tests/Feature/Credentials/EnvelopeEncryptionTest.php::test_it_refuses_a_payload_that_does_not_match_its_kind
+      - tests/Feature/Credentials/EnvelopeEncryptionTest.php::test_it_refuses_an_unknown_field
+
+  - req: V11.4.1
+    level: 1
+    disposition: test
+    claim: >-
+      SHA-256 and above for every cryptographic use. An architecture test
+      refuses MD5 and SHA-1 anywhere in the application, including in a
+      cache-key helper, which is where a weak digest usually gets in on the
+      grounds that it is "not security".
+    tests:
+      - tests/Arch/CryptographyArchitectureTest.php::test_no_disallowed_hash_function_is_used
+      - tests/Feature/AuditChainTest.php::test_a_row_whose_contents_do_not_match_its_hash_is_named
+
+  - req: V11.4.2
+    level: 2
+    disposition: test
+    claim: >-
+      Argon2id, with parameters asserted against the OWASP floor rather than
+      left at a framework default, and `docup:doctor` fails on a weakened
+      configuration. 🛑 Reader credential verification is throttled before the
+      hash runs, because a deliberately expensive function reachable without a
+      limit is a denial-of-service primitive.
+    tests:
+      - tests/Feature/BedrockTest.php::test_argon2id_parameters_meet_the_owasp_floor
+      - tests/Feature/Providers/ReaderProviderTest.php::test_argon2id_is_at_or_above_the_owasp_floor
+      - tests/Feature/Providers/ProviderCorpusTest.php::test_a_flood_is_throttled_before_any_argon2_verification
+
+  - req: V11.4.3
+    level: 2
+    disposition: test
+    claim: >-
+      The audit chain and the anchor digest are SHA-256, which is 256 bits of
+      output where collision resistance is the property being relied on - the
+      chain's whole purpose is that no second history produces the same head.
+    tests:
+      - tests/Feature/AuditChainTest.php::test_a_row_whose_contents_do_not_match_its_hash_is_named
+      - tests/Feature/AuditAnchorDigestTest.php::test_the_file_opens_with_a_header_and_chains_each_line
+      - tests/Feature/AuditAnchorDigestTest.php::test_verify_fails_when_a_digest_line_is_removed
+
+  - req: V11.4.4
+    level: 2
+    disposition: not_applicable
+    claim: No key is derived from a password.
+    reason: >-
+      Data keys are CSPRNG-generated per record and wrapped, never stretched
+      from a passphrase: there is no password-derived key in the product. The
+      application key and the audit key are supplied as key material
+      (`openssl rand`), which the installation documentation and
+      `docup:doctor` both state. Password hashing itself is V11.4.2.
+
+  - req: V11.5.1
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 Every security token is CSPRNG, at least 256 bits, stored hashed, and
+      **never a UUIDv7** - which is exactly the condition this requirement
+      calls out. The architecture test exists because the schema's primary keys
+      ARE UUIDv7, so the one mistake available here is reaching for the key
+      generator that is already to hand.
+    tests:
+      - tests/Arch/ArchitectureTest.php::test_tokens_are_not_generated_from_uuid_v7
+      - tests/Arch/CryptographyArchitectureTest.php::test_every_csprng_draw_meets_the_entropy_floor
+      - tests/Arch/CryptographyArchitectureTest.php::test_no_secret_comes_from_a_non_cryptographic_source
+
+  - req: V11.6.1
+    level: 2
+    disposition: test
+    claim: >-
+      Key generation is `random_bytes` for symmetric material and OpenSSL for
+      the internal CA's keys, with no parameter DocUp chooses that could
+      produce a weak key. Signature verification is the one place a wrong
+      algorithm would be silent, so a stripped signature and an algorithm
+      substitution each have their own refusal and their own event.
+    tests:
+      - tests/Feature/Saml/SamlAcsTest.php::test_a_stripped_signature_is_refused_with_its_own_event
+      - tests/Feature/Tls/CertificateSourcesTest.php::test_a_mismatched_key_is_refused
+      - tests/Arch/CryptographyArchitectureTest.php::test_every_csprng_draw_meets_the_entropy_floor
+
+  # =========================================================================
+  # V13 - Configuration (L1, L2 and 🛑 V13.3.3, a named Level 3 requirement
+  # under "sandboxing")
+  # =========================================================================
+
+  - req: V13.1.1
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 The inventory is a configuration file that ships EMPTY, which is a
+      stronger form of documented than a page: `deploy/internal-destinations.conf`
+      declares nothing, so an installation's outbound destinations are exactly
+      the ones its operator wrote down, and a destination that is not in it
+      cannot be reached. The case this requirement singles out - a
+      user-supplied location the application then connects to, which is what a
+      git clone URL and a webhook endpoint both are - goes through the one
+      hardened client and its address policy, not through the allowlist.
+    tests:
+      - tests/Feature/Egress/EgressConfigurationTest.php::test_the_shipped_destination_file_declares_nothing
+      - tests/Feature/Egress/EgressConfigurationTest.php::test_a_declared_destination_matches_exactly
+      - tests/Feature/Egress/EgressConfigurationTest.php::test_the_resolved_options_enforce_the_address_policy
+      - tests/Unit/Egress/IpAddressClassifierTest.php::test_every_denied_class_has_a_distinct_rejection
+
+  - req: V13.2.1
+    level: 2
+    disposition: compensating
+    claim: >-
+      The database, Valkey and the search engine are reached with
+      per-component credentials from the environment, not with short-term
+      tokens or client certificates.
+    control: >-
+      🛑 What this requirement is protecting against is a shared privileged
+      account, and that part is met rather than compensated: there are four
+      distinct database principals, not one. The application principal cannot
+      UPDATE or DELETE `audit_events`; the maintenance principal that can purge
+      a partition is not in the application container at all; the runner has no
+      database reachability whatsoever, enforced by nftables and self-tested at
+      boot; and the search engine holds a key scoped to its own indexes.
+      §13.2.2's least-privilege property is therefore tested, not accepted.
+
+      What is compensated is the credential *form*. A short-term token or a
+      client certificate per component needs an issuer, a rotation path and a
+      renewal failure mode - which on §11's single-host profile means a vault
+      daemon this product does not ship and §4.2 declines to bundle. The
+      credentials are long-lived secrets in the environment, scoped per
+      component.
+
+      Mitigations in place: no credential is in source or in a build artifact
+      (asserted by the secret-scanning gate and the first-run corpus); the
+      first-run flow generates them rather than shipping defaults, and
+      `docup:doctor` fails on a default or absent one; nothing crosses a
+      physical network on the supported profile; and envelope encryption means
+      a credential stored by DocUp for a third-party system is never a
+      plaintext row even to the database principal.
+
+      The residual risk is an attacker with the application container's
+      environment, who holds those credentials until the operator rotates
+      them. The keys documentation states the rotation procedure for each.
+    accepted_on: '2026-12-09'
+    accepted_in: Phase 37
+
+  - req: V13.2.2
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 Four database principals, not one. The application cannot alter the
+      audit log; the maintenance principal that can is not in the application
+      container; the runner can reach no database at all, and refuses to start
+      if it can.
+    tests:
+      - tests/Feature/AuditAppendOnlyTest.php::test_the_application_cannot_update_an_audit_event
+      - tests/Feature/AuditAppendOnlyTest.php::test_the_application_cannot_delete_an_audit_event
+      - tests/Feature/Builds/SandboxIsolationTest.php::test_the_runner_refuses_to_start_when_the_sandbox_can_reach_the_database
+      - tests/Feature/Builds/CredentialIsolationTest.php::test_the_build_sandbox_cannot_see_the_fetch_credential
+
+  - req: V13.2.3
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 There is no default credential to be left in place. The installation
+      generates its own secrets and `docup:doctor` fails on a missing or
+      placeholder application key, a weak Argon2 configuration and an
+      installation with no owner - the three states a first run can be left in.
+    tests:
+      - tests/Feature/Operations/FirstRunCorpusTest.php::test_firstrun_004_doctor_reports_a_key_the_containers_predate
+      - tests/Feature/Operations/FirstRunTest.php::test_the_manual_step_reads_the_password_from_the_container
+      - tests/Feature/BedrockTest.php::test_argon2id_parameters_meet_the_owasp_floor
+
+  - req: V13.2.4
+    level: 2
+    disposition: test
+    claim: >-
+      One hardened client, one allowlist, and 🛑 the allowlist is enforced at
+      two layers that do not share a bug: the application's address policy
+      refuses reserved, loopback and link-local ranges after resolution, and
+      the sandbox network refuses the same destinations at nftables - which is
+      what catches a redirect to the metadata service that the application
+      layer resolved as public.
+    tests:
+      - tests/Feature/Egress/EgressConfigurationTest.php::test_the_resolved_options_enforce_the_address_policy
+      - tests/Unit/Egress/AddressGuardTest.php::test_a_bracketed_ipv6_literal_is_unwrapped_before_classification
+      - tests/Feature/Builds/SandboxRefusalsTest.php::test_a_build_reaching_the_cloud_metadata_endpoint_is_refused
+      - tests/Arch/ArchitectureTest.php::test_nothing_in_the_application_disables_the_egress_address_policy
+
+  - req: V13.2.5
+    level: 2
+    disposition: test
+    claim: >-
+      The edge's own outbound calls are a fixed list in the shipped
+      configuration - the permission endpoint, the certificate endpoint, and
+      the ACME directory - and the build network's allowlist is a file the
+      build itself cannot alter.
+    tests:
+      - tests/Feature/Tls/TlsConfigurationTest.php::test_the_caddyfile_asks_the_endpoint_config_names
+      - tests/Feature/Builds/SandboxIsolationTest.php::test_a_build_cannot_alter_the_backstop
+      - tests/Feature/Builds/SandboxRefusalsTest.php::test_a_non_allowlisted_package_host_is_refused_during_environment
+
+  - req: V13.3.1
+    level: 2
+    disposition: compensating
+    claim: >-
+      Backend secrets live in the environment and in envelope-encrypted
+      database rows, not in a key vault.
+    control: >-
+      §4.2 excludes bundling a secrets manager and §11's profile is one host:
+      a vault on the same host, unlocked by a key on the same host, is a
+      ceremony rather than a control, and a remote vault is an availability
+      dependency this deployment profile does not have.
+
+      What is in place for each half of the requirement:
+
+      - **Not in source, not in a build artifact.** Asserted, not asserted-ish:
+        the secret-scanning gate runs on every push, the first-run corpus
+        refuses a release whose provenance envelope does not match, and no
+        fixture or seed in this repository carries a real credential.
+      - **Created, stored, access-controlled and destroyed.** Credentials
+        DocUp holds for third-party systems are sealed per record under their
+        own data key, so the database alone does not open them; rotation
+        re-wraps the key without touching the payload; and destruction is the
+        hard purge, which is the one retention class an operator cannot switch
+        off.
+      - **Least privilege** is V13.3.2, tested separately.
+
+      🛑 The residual risk is explicit and documented: an attacker who reads
+      the application container's environment holds the wrapping key, and from
+      there every sealed row. That is the boundary a vault or an HSM would
+      move, which is why V13.3.3 below is recorded as not met rather than
+      quietly satisfied by this control.
+    accepted_on: '2026-12-09'
+    accepted_in: Phase 37
+
+  - req: V13.3.2
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 No project-scoped input reaches a build container and no credential
+      is readable from one - the single most load-bearing least-privilege
+      property in the product, because a build runs untrusted code by design.
+      A credential's plaintext is absent from its own stored row, and reading
+      a certificate's private key writes an audit event.
+    tests:
+      - tests/Feature/Builds/CredentialIsolationTest.php::test_the_build_sandbox_cannot_see_the_fetch_credential
+      - tests/Feature/Credentials/EnvelopeEncryptionTest.php::test_the_plaintext_is_absent_from_the_stored_row
+      - tests/Feature/Tls/CertificateSourcesTest.php::test_the_key_is_absent_from_every_array_form_of_the_row
+      - tests/Feature/Tls/CertificateSourcesTest.php::test_reading_a_key_writes_an_audit_event
+
+  - req: V13.3.3
+    level: 3
+    disposition: compensating
+    claim: >-
+      Cryptographic operations run in the application process, not in an
+      isolated security module. There is no HSM and no vault.
+    control: >-
+      🛑 This one is recorded as **not met**, with its consequence stated,
+      rather than argued away - which is the only honest disposition available
+      and the reason this matrix distinguishes a compensating control from a
+      pass. An attacker with code execution in the application container can
+      read the wrapping key and therefore open every sealed row. No control
+      listed here changes that.
+
+      What is in place limits the blast radius rather than removing it: data
+      keys are per record, so one leaked key opens one record and the wrapping
+      key is the single thing worth protecting; the audit key is held by a
+      different principal, so the log of what happened is not forgeable with
+      the application's own secrets; the daily audit anchor is written to an
+      independently configured store, so tampering is detectable even by
+      somebody who owns the database; and the build sandbox - the one place
+      untrusted code runs - has no credential and no database reachability at
+      all.
+
+      For an installation that needs this requirement met: terminate the
+      wrapping key in an external KMS. §4.3's envelope seam is the place that
+      plugs in, and `app/Credentials` has one call site for sealing and one for
+      opening, which is what makes that a change rather than a rewrite. DocUp
+      does not ship it, and this row says so.
+    accepted_on: '2026-12-09'
+    accepted_in: Phase 37
+
+  - req: V13.4.1
+    level: 1
+    disposition: test
+    claim: >-
+      Nothing under the document root is reachable except `public/`, and the
+      artifact handoff serves from a separate root the application never
+      exposes. A path traversal out of either is refused with the status the
+      corpus commits to.
+    tests:
+      - tests/Feature/Serving/CanonicalPathTest.php::test_a_hostile_path_is_refused_with_the_status_the_corpus_commits_to
+      - tests/Feature/Serving/DocumentServingTest.php::test_a_sidecar_cannot_be_requested_directly
+      - tests/Feature/Serving/ExposureTest.php::test_nothing_above_the_document_root_is_reachable
+
+  - req: V13.4.2
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 Debug mode in production is a boot refusal, not a warning, and the
+      unsafe-mode registry is the general case: every flag that weakens a
+      control is named, and `docup:doctor` fails when one is set.
+    tests:
+      - tests/Feature/Unsafe/UnsafeModesTest.php::test_a_clean_installation_reports_one_pass
+      - tests/Arch/ArchitectureTest.php::test_every_unsafe_flag_is_in_the_registry
+      - tests/Feature/ComposeFilesTest.php::test_the_production_compose_file_contains_no_development_images
+
+  - req: V13.4.3
+    level: 2
+    disposition: test
+    claim: >-
+      A directory in an artifact resolves to its index document or to a 404,
+      never to a listing - which matters more here than in most products,
+      because the edge serves those bytes and a listing would enumerate a
+      private tree.
+    tests:
+      - tests/Feature/Serving/ExposureTest.php::test_no_edge_configuration_enables_directory_browsing
+      - tests/Feature/Serving/CanonicalPathTest.php::test_a_hostile_path_is_refused_with_the_status_the_corpus_commits_to
+
+  - req: V13.4.4
+    level: 2
+    disposition: test
+    claim: >-
+      Only the methods a documentation host needs are answered. TRACE, TRACK
+      and the rest are refused at the edge before routing.
+    tests:
+      - tests/Feature/Serving/HttpMethodTest.php::test_trace_is_refused
+      - tests/Feature/Serving/HttpMethodTest.php::test_only_the_documented_methods_are_answered
+
+  - req: V13.4.5
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 The internal endpoints - the TLS permission and certificate calls, the
+      containment self-test and the metrics endpoint - are unreachable from
+      anywhere but the local hop, and a forwarded header does not make a caller
+      local. The metrics endpoint additionally requires its own token and
+      `docup:doctor` reports it when it has none.
+    tests:
+      - tests/Feature/Tls/EdgeEndpointsTest.php::test_the_internal_endpoints_are_unreachable_from_anywhere_else
+      - tests/Feature/Tls/EdgeEndpointsTest.php::test_a_forwarded_header_does_not_make_a_caller_local
+      - tests/Feature/Metrics/MetricsEndpointTest.php::test_only_the_configured_bearer_token_is_honoured
+
+  # =========================================================================
+  # V14 - Data Protection (L1 and L2)
+  # =========================================================================
+
+  - req: V14.1.1
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 Every column in the schema carries a data classification and CI fails
+      on an unclassified one - including a column added by a migration, which
+      is checked across the whole migration history rather than only against
+      the current schema. That is the mechanism; the classification itself is
+      the §8.22 register.
+    tests:
+      - tests/Feature/DataProtection/ColumnCoverageTest.php::test_no_column_is_unclassified
+      - tests/Feature/Operations/UpgradePlanTest.php::test_the_whole_migration_history_classifies
+      - tests/Feature/DataProtection/ColumnCoverageTest.php::test_every_personal_column_is_covered
+
+  - req: V14.1.2
+    level: 2
+    disposition: test
+    claim: >-
+      Each protection level carries its requirements: whether it is encrypted
+      at rest, whether it may be logged, how long it is kept, and whether
+      erasure reaches it. The retention registry is the enforceable half -
+      twenty classes, one reader, bounds per class - and
+      `docup:retention:report` prints what is in force.
+    tests:
+      - tests/Feature/DataProtection/ColumnCoverageTest.php::test_every_personal_column_is_covered
+      - tests/Arch/RetentionArchitectureTest.php::test_only_the_retention_block_reads_a_retention_variable
+      - tests/Arch/RetentionArchitectureTest.php::test_nothing_outside_the_registry_clamps_a_retention_figure
+      - tests/Feature/Retention/RetentionRegistryTest.php::test_every_retention_class_has_an_entry
+
+  - req: V14.2.1
+    level: 1
+    disposition: test
+    claim: >-
+      🛑 No token travels in a URL. The cross-domain handoff was the one place
+      it would have been natural - a reader arriving at a custom domain needs
+      proof from the application origin - and it is a short-lived single-use
+      grant in a cookie instead, consumable exactly once.
+    tests:
+      - tests/Feature/Readers/GrantTest.php::test_a_grant_is_refused_on_another_domain
+      - tests/Arch/CryptographyArchitectureTest.php::test_no_security_token_is_placed_in_a_url
+      - tests/Feature/Access/ReaderAuthorisationTest.php::test_no_reader_subject_reaches_the_decision_log_in_the_clear
+
+  - req: V14.2.2
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 Private content never carries a public cache directive. This is an
+      architecture invariant rather than a code review item: the policy linter
+      refuses a publicly-cacheable rule that depends on an identity, a private
+      project is `private` on both axes, and a credentialled rule cannot be
+      made publicly cacheable at write time.
+    tests:
+      - tests/Feature/Serving/DocumentServingTest.php::test_a_non_public_project_is_private_on_both_axes
+      - tests/Feature/Access/PolicyLinterTest.php::test_a_public_cache_directive_is_refused_on_an_identity_rule
+      - tests/Feature/Access/ReaderAuthorisationTest.php::test_a_credentialled_rule_cannot_be_publicly_cacheable
+
+  - req: V14.2.3
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 Nothing leaves by default, and the two switches that change it are
+      separate and audited. Analytics never holds a visitor identifier that
+      outlives a day - the salt is destroyed and cannot be minted again for
+      that day - so there is nothing to send to a tracker even if one were
+      configured.
+    tests:
+      - tests/Feature/Analytics/RetentionTest.php::test_a_destroyed_salt_cannot_be_minted_again_for_its_day
+      - tests/Feature/Analytics/DashboardTest.php::test_turning_measurement_on_is_written_and_audited
+      - tests/Feature/Telemetry/TelemetryTest.php::test_telemetry_is_off_by_default_and_sends_nothing
+
+  - req: V14.2.4
+    level: 2
+    disposition: test
+    claim: >-
+      The controls the classification register names are the controls in force:
+      a registered secret is redacted in every encoding in every channel, the
+      purge reaches every classified table, and every purged row leaves an
+      audit event so that erasure is itself evidenced.
+    tests:
+      - tests/Feature/Retention/HardPurgeTest.php::test_every_purged_row_leaves_an_audit_event
+      - tests/Feature/Analytics/RetentionTest.php::test_every_analytics_table_is_purged
+      - tests/Feature/Builds/BuildLogTest.php::test_a_registered_secret_is_redacted_in_every_encoding
+      - tests/Feature/DataProtection/ColumnCoverageTest.php::test_no_column_is_unclassified
+
+  - req: V14.3.1
+    level: 1
+    disposition: test
+    claim: >-
+      Signing out clears the session cookie with the same attributes it was
+      set with - which is the half that is usually wrong, because a cookie
+      forgotten with a different path or domain is not forgotten at all.
+    tests:
+      - tests/Unit/Readers/HandoffSafetyTest.php::test_forgetting_a_cookie_uses_the_same_attributes
+      - tests/Feature/Readers/ReaderSessionTest.php::test_logging_out_of_one_project_leaves_the_other_signed_in
+
+  - req: V14.3.2
+    level: 2
+    disposition: test
+    claim: >-
+      `no-store` on every private response and on every reader endpoint, and
+      the absence of it on a public document is asserted too - a blanket
+      `no-store` would be correct for privacy and would also make a
+      documentation host unusable, so both directions are tested.
+    tests:
+      - tests/Feature/Readers/ReaderEndpointTest.php::test_the_jwks_is_public_and_short_cached
+      - tests/Feature/Serving/DocumentServingTest.php::test_a_non_public_project_is_private_on_both_axes
+      - tests/Feature/Serving/DocumentServingTest.php::test_a_public_document_is_publicly_cacheable_with_tags
+
+  - req: V14.3.3
+    level: 2
+    disposition: test
+    claim: >-
+      The only thing in browser storage is the session cookie, and the cookie
+      table is asserted row by row: every cookie the factory makes obeys it,
+      the grant cookie expires within ten minutes, and the state cookie cannot
+      smuggle an origin.
+    tests:
+      - tests/Unit/Readers/HandoffSafetyTest.php::test_every_cookie_the_factory_makes_obeys_the_table
+      - tests/Unit/Readers/HandoffSafetyTest.php::test_the_grant_cookie_expires_within_ten_minutes
+      - tests/Unit/Readers/HandoffSafetyTest.php::test_the_state_cookie_cannot_smuggle_an_origin

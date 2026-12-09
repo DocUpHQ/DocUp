@@ -1,0 +1,182 @@
+<?php
+
+// SPDX-FileCopyrightText: 2026 The DocUp contributors
+// SPDX-License-Identifier: Apache-2.0
+
+declare(strict_types=1);
+
+namespace Tests\Feature\Serving;
+
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Tests\TestCase;
+
+/**
+ * 🛑 Which HTTP methods answer, and what a version banner costs (§13.4, ASVS
+ * 5.0.0 V13.4.2 and V13.4.4).
+ *
+ * Both findings came out of Phase 37's matrix probing a running edge rather
+ * than reading the code, and the pair is instructive about what each kind of
+ * check is good for:
+ *
+ * - **TRACE was already refused**, with `405` and an `Allow` header. Nothing
+ *   had asserted it, so the project could not have told you that — the method
+ *   policy was an emergent property of Laravel's router rather than a
+ *   decision, and an emergent property is one route definition away from
+ *   changing. It has a test now.
+ *
+ * - **`X-Powered-By: PHP/8.5.11` was on every application response.** The
+ *   Caddyfile strips it on the artifact handoff, which is the path that serves
+ *   documentation and therefore the path everybody looked at; the dashboard
+ *   and the API were never checked. `expose_php=Off` in the image closes it.
+ */
+final class HttpMethodTest extends TestCase
+{
+    use DatabaseTransactions;
+
+    /**
+     * TRACE is refused, and refused as a method rather than as an error.
+     *
+     * 🛑 The `Allow` header is part of the assertion. A bare 405 tells a
+     * client nothing; `Allow: GET, HEAD` is what makes the refusal a
+     * statement of policy, and it is also the thing that proves the router
+     * refused rather than something further in throwing.
+     */
+    public function test_trace_is_refused(): void
+    {
+        $response = $this->call('TRACE', '/');
+
+        $this->assertSame(405, $response->getStatusCode());
+        $this->assertNotNull($response->headers->get('Allow'));
+
+        /*
+         * 🛑 Header reflection — the actual cross-site-tracing property — is
+         * asserted below in `test_an_error_page_reflects_headers_only_while_
+         * debug_is_on`, because it depends on the debug setting and this test
+         * must hold whatever that is. What belongs here is the refusal
+         * itself: 405, with an Allow header, from the router rather than from
+         * something further in throwing.
+         */
+        $this->assertSame('GET, HEAD', $response->headers->get('Allow'));
+    }
+
+    /**
+     * Only the methods a documentation host needs reach a route at all.
+     *
+     * The dashboard and the API use the rest, so this is asserted on the
+     * documentation root specifically rather than installation-wide.
+     */
+    public function test_only_the_documented_methods_are_answered(): void
+    {
+        foreach (['TRACK', 'PUT', 'DELETE'] as $method) {
+            $response = $this->call($method, '/');
+
+            $this->assertSame(
+                405,
+                $response->getStatusCode(),
+                $method.' is answered on the documentation root',
+            );
+        }
+
+        // And the two that must work.
+        $this->assertLessThan(400, $this->get('/')->getStatusCode());
+        $this->assertLessThan(400, $this->head('/')->getStatusCode());
+    }
+
+    /**
+     * 🛑 No version banner.
+     *
+     * `expose_php` is `PHP_INI_SYSTEM`, so it cannot be set at runtime and
+     * this assertion is about the image rather than about the application: it
+     * fails when somebody builds without
+     * `conf.d/31-docup-no-banner.ini`, which is the only way it can regress.
+     */
+    public function test_php_announces_no_version(): void
+    {
+        $this->assertFalse(
+            (bool) ini_get('expose_php'),
+            'expose_php is on, so every response carries X-Powered-By with the patch level',
+        );
+
+        $this->assertArrayNotHasKey('X-Powered-By', $this->get('/')->headers->all());
+    }
+
+    /**
+     * The image sets it in both variants, because an installation on the
+     * nginx profile runs the FPM image and would otherwise be the one that
+     * still leaks.
+     */
+    public function test_both_images_turn_the_banner_off(): void
+    {
+        foreach (['deploy/Dockerfile', 'deploy/Dockerfile.fpm'] as $dockerfile) {
+            $this->assertStringContainsString(
+                'expose_php=Off',
+                (string) file_get_contents(base_path($dockerfile)),
+                $dockerfile.' no longer turns the version banner off',
+            );
+        }
+    }
+
+    /**
+     * 🛑 The probe that found the real finding, kept as the test for it.
+     *
+     * The echo below is Laravel's debug exception renderer, which dumps the
+     * trace, the request line and every inbound header. In development that
+     * is the feature. In production it is a session token in an HTML page,
+     * because the headers it dumps include `Cookie` — and that is why
+     * `docup:doctor` FAILS on `APP_DEBUG` in production rather than warning.
+     *
+     * This test asserts the two halves that make the finding true: that the
+     * renderer does reflect an arbitrary header when debug is on (so the
+     * doctor check is guarding something real, not a theory), and that the
+     * check exists and is a failure.
+     */
+    public function test_an_error_page_reflects_headers_only_while_debug_is_on(): void
+    {
+        $probe = 'docup-reflection-probe';
+
+        config()->set('app.debug', true);
+
+        $reflected = $this->call('TRACE', '/', server: [
+            'HTTP_X_DOCUP_PROBE' => $probe,
+        ])->getContent() ?: '';
+
+        $this->assertStringContainsString(
+            $probe,
+            $reflected,
+            'the debug renderer no longer reflects headers; if that is deliberate, say so here, '
+            .'because the doctor check below exists because it does',
+        );
+
+        config()->set('app.debug', false);
+
+        $plain = $this->call('TRACE', '/', server: [
+            'HTTP_X_DOCUP_PROBE' => $probe,
+        ])->getContent() ?: '';
+
+        $this->assertStringNotContainsString(
+            $probe,
+            $plain,
+            'a header is reflected into an error page with debug OFF, which is a leak on every '
+            .'production installation',
+        );
+    }
+
+    /** 🛑 And the check that keeps it off, which is a failure and not a note. */
+    public function test_doctor_fails_on_debug_mode_in_production(): void
+    {
+        $this->assertStringContainsString(
+            'checkDebugMode',
+            (string) file_get_contents(base_path('app/Console/Commands/DoctorCommand.php')),
+            'the debug-mode check has been removed from doctor',
+        );
+
+        $source = (string) file_get_contents(base_path('app/Console/Commands/DoctorCommand.php'));
+        $body = substr($source, (int) strpos($source, 'private function checkDebugMode'));
+        $body = substr($body, 0, (int) strpos($body, '
+    private function '));
+
+        $this->assertStringContainsString("environment('production')", $body);
+        $this->assertStringContainsString('recordFail', $body);
+        $this->assertStringContainsString('session', $body, 'the finding must say what it costs');
+    }
+}

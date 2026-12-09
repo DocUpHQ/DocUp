@@ -433,6 +433,16 @@ jobs:
           coverage: none
           tools: composer:v2
 
+          # 🛑 The archive cap, as in the baseline job. The corpus drivers
+          # include HandoffHeaderParityTest, which asserts PHP's own upload
+          # ceiling meets the 1 GB the upload API documents (§8.21.6) -- the
+          # exact defect Phase 08 found, where the image shipped PHP's 2M
+          # default and the API rejected anything over 2 MB with a 413 the
+          # application never saw. setup-php ships those same defaults, so a
+          # job that omits this line fails that test on its own environment
+          # rather than on the product.
+          ini-values: upload_max_filesize=1G, post_max_size=1G, memory_limit=512M
+
       - name: Provide an environment file before anything boots the app
         run: cp .env.example .env
 
