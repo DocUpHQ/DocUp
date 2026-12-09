@@ -51,6 +51,7 @@ nav:
       - Keys, escrow and rotation: operator/docs/keys.md
       - Upgrading: operator/docs/upgrading.md
       - Running it: operator/docs/operations.md
+      - Incident runbooks: operator/docs/incidents.md
   - Writing for DocUp:
       - Overview: author/docs/index.md
       - Builds: author/docs/builds.md

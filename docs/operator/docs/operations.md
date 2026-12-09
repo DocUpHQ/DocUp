@@ -518,9 +518,11 @@ Worth alerting on, in rough order of how likely it is to matter:
   getting it.
 - `docup_queue_wait_seconds > 600`. Builds are queued and not starting.
 - `rate(docup_penalty_box_trips_total[5m])` rising. New sources are being held
-  off; read it beside `docup_not_found_total` and the DDoS runbook.
+  off; read it beside `docup_not_found_total` and
+  [the flood runbook](incidents.md#a-flood-docup-cannot-cache-its-way-out-of).
 - `rate(docup_certificate_issuance_attempts_total{outcome="failed"}[1h]) > 0`.
-  See the certificate runbook before the budget is spent.
+  See [the certificate runbook](incidents.md#certificates-have-stopped-issuing)
+  before the budget is spent.
 
 ### What it costs
 

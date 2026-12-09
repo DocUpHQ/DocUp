@@ -21,6 +21,7 @@ nav:
   - Keys, escrow and rotation: keys.md
   - Upgrading: upgrading.md
   - Running it: operations.md
+  - Incident runbooks: incidents.md
 
 # 🛑 Three pages are in `.docup.yaml`'s nav and missing from THIS one:
 # `saml.md`, `directories.md` and `assurance.md`. Carried from Phase 27, which
