@@ -63,6 +63,7 @@ final class CommandInventory
     public const array WRITERS = [
         'docup:install' => 'Writes the installation. Its output is a transcript of what it did, and there is nothing to poll afterwards because the thing it reports on is the filesystem it just changed.',
         'docup:dogfood' => 'Provisions DocUp’s own documentation as a project. A development and release-gate tool; its answer is the project it created.',
+        'docup:perf:seed' => 'Writes §9.2’s measurement scale — 500 projects, 10,000 versions, 2,000 domains and 500,004 search sections. A development and release-gate tool whose answer is the database it just filled, and there is nothing to poll afterwards. It refuses to run in production with no flag to override, so a machine-readable report of what it wrote would describe a state no production installation can reach.',
         'docup:runner' => 'The build worker. A long-running claim loop with no terminal state to report — its output is a log, and §8.5 puts the machine-readable build record in the database rather than on stdout.',
         'docup:readers:maintain' => 'Retires expired grant keys and prunes reader sessions on the scheduler’s behalf. What it did is in the audit log, which is where §8.22 requires it to be readable from.',
         'docup:reingest-chrome' => 'Re-ingests the reader chrome bundle after an upgrade. One side effect, reported as a count.',
