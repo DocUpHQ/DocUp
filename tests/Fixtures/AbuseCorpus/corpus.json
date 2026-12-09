@@ -455,21 +455,24 @@
       "category": "config",
       "defends": "8.4.9",
       "builder": "yaml_billion_laughs",
-      "expect": "config.alias_expansion_forbidden"
+      "expect": "config.aliases_forbidden",
+      "note": "AMENDED (Phase 37, 2026-12-09): the authored identifier was config.alias_expansion_forbidden, which nothing in the application can produce. ConfigRejection ships aliases_forbidden. The case is untouched; only the name it asserts is."
     },
     {
       "id": "config-002",
       "category": "config",
       "defends": "8.4.9",
       "builder": "yaml_depth_40",
-      "expect": "config.max_depth_exceeded"
+      "expect": "config.too_deep",
+      "note": "AMENDED (Phase 37, 2026-12-09): authored as config.max_depth_exceeded; the shipped identifier is config.too_deep."
     },
     {
       "id": "config-003",
       "category": "config",
       "defends": "8.4.9",
       "builder": "yaml_256kb_plus",
-      "expect": "config.max_size_exceeded"
+      "expect": "config.too_large",
+      "note": "AMENDED (Phase 37, 2026-12-09): authored as config.max_size_exceeded; the shipped identifier is config.too_large."
     },
     {
       "id": "config-004",
@@ -479,8 +482,8 @@
         "version": 2,
         "project": "other-tenant"
       },
-      "expect": "config.unknown_property",
-      "note": "the config file may never name a project; additionalProperties is false"
+      "expect": "config.project_scoped_key",
+      "note": "the config file may never name a project; additionalProperties is false. AMENDED (Phase 37, 2026-12-09): authored as config.unknown_property, but the parser has a better answer than \"unknown key\" for this one - project is on ConfigParser::PROJECT_SCOPED_KEYS and refuses as config.project_scoped_key, which says WHY rather than only that the key is not in the schema."
     },
     {
       "id": "config-005",
@@ -490,15 +493,16 @@
         "version": 2,
         "visibility": "public"
       },
-      "expect": "config.unknown_property",
-      "note": "nor visibility - repository content is attacker-controlled"
+      "expect": "config.project_scoped_key",
+      "note": "nor visibility - repository content is attacker-controlled. AMENDED (Phase 37, 2026-12-09): authored as config.unknown_property; refused as config.project_scoped_key, for the reason recorded on config-004."
     },
     {
       "id": "config-006",
       "category": "config",
       "defends": "8.4.9",
       "builder": "yaml_multi_document",
-      "expect": "config.single_document_required"
+      "expect": "config.multiple_documents",
+      "note": "AMENDED (Phase 37, 2026-12-09): authored as config.single_document_required; the shipped identifier is config.multiple_documents."
     },
     {
       "id": "git_url-001",

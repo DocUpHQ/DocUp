@@ -308,6 +308,7 @@ jobs:
               git show "$1:phpstan.neon"        2>/dev/null | sed -n 's/^ *level: *\([0-9]*\).*/phpstan_level=\1/p'
               git show "$1:phpstan-strict.neon" 2>/dev/null | sed -n 's/^ *level: *\([0-9]*\).*/phpstan_strict_level=\1/p'
               git show "$1:config/docup.php"    2>/dev/null | sed -n "s/.*'mutation_min_score' *=> *\([0-9]*\).*/mutation_min_score=\1/p"
+              git show "$1:config/docup.php"    2>/dev/null | sed -n "s/.*'corpus_min_cases' *=> *\([0-9]*\).*/corpus_min_cases=\1/p"
             } | sort
           }
 
@@ -381,6 +382,165 @@ jobs:
           php artisan key:generate
           php artisan migrate --force
           php artisan docup:classify --check
+
+  # 🛑 §17 (Phase 37) and §9.3.1: the ASVS 5.0.0 conformance matrix is a GATE,
+  # not a release artefact.
+  #
+  # The exit criterion is that every applicable requirement maps to a passing
+  # test identifier or a signed compensating control, published. The publishing
+  # half is easy. The hard half is that it STAYS true — a matrix nobody
+  # verifies decays the first time a test is renamed, and a decayed matrix is
+  # worse than no matrix, because it is published and believed.
+  #
+  # Its own job, and no database, because the check is pure file work: it reads
+  # the standard's index, the matrix and the test files. That makes it the
+  # fastest job in the gate, which is the point — it runs on every push and
+  # catches a stale citation in the pull request that caused it rather than at
+  # a release.
+  asvs:
+    name: the ASVS matrix is complete and every citation resolves
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: pdo_mysql, intl, zip, gd, bcmath, sodium, pcntl, curl
+          coverage: none
+          tools: composer:v2
+
+      - name: Provide an environment file before anything boots the app
+        run: cp .env.example .env
+
+      - run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Every targeted requirement maps to evidence
+        run: |
+          php artisan key:generate
+          php artisan docup:asvs --check
+
+      # The command's own assertions, plus the ones a checker cannot make about
+      # itself: that the target set is still §9.3.1's, that the standard's prose
+      # has not been copied into the repository, and that the compensating
+      # controls still state what they do NOT cover.
+      - name: The matrix test
+        run: ./vendor/bin/pest tests/Feature/Assurance/AsvsMatrixTest.php
+
+      # 🛑 Published, which is half the exit criterion. The page is generated
+      # from the matrix rather than written beside it, so the two cannot
+      # disagree — and this step proves the generator still runs, which a
+      # published page going stale would not.
+      - name: The published page regenerates from the matrix
+        run: |
+          php artisan docup:asvs --json > /tmp/asvs.json
+          test -s /tmp/asvs.json
+          ./vendor/bin/pest tests/Feature/Docs/AssurancePageTest.php
+
+  # 🛑 §17 (Phase 37): "The abuse corpus and the sandbox-escape suite gate CI."
+  # Its own job rather than a line inside the baseline run, because attribution
+  # is the point: when a 3,000-test suite goes red, "the corpus case defending
+  # §8.5.9 stopped passing" is a different piece of news from "something is
+  # broken", and a security gate that cannot be read at a glance gets read as
+  # flakiness.
+  #
+  # The driver list is COMPUTED, not written down. Every test that defends a
+  # corpus case names it — that is what `CorpusCoverageTest` enforces — so the
+  # files mentioning the corpus are exactly its drivers, and a list in this
+  # file would be one more thing to keep in step.
+  #
+  # The sandbox half of the criterion is the `sandbox` job below: those ten
+  # cases need a real container runtime, a sandbox network and the warden
+  # image, none of which exist on this runner.
+  corpus:
+    name: the abuse corpus still defends what it claims
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: docup-root
+          MYSQL_DATABASE: docup_test
+          MYSQL_USER: docup
+          MYSQL_PASSWORD: docup
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -pdocup-root"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+
+      valkey:
+        image: valkey/valkey:8-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd="valkey-cli ping"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: pdo_mysql, intl, zip, gd, bcmath, sodium, pcntl, curl
+          coverage: none
+          tools: composer:v2
+
+          # 🛑 The archive cap, as in the baseline job. The corpus drivers
+          # include HandoffHeaderParityTest, which asserts PHP's own upload
+          # ceiling meets the 1 GB the upload API documents (§8.21.6) -- the
+          # exact defect Phase 08 found, where the image shipped PHP's 2M
+          # default and the API rejected anything over 2 MB with a 413 the
+          # application never saw. setup-php ships those same defaults, so a
+          # job that omits this line fails that test on its own environment
+          # rather than on the product.
+          ini-values: upload_max_filesize=1G, post_max_size=1G, memory_limit=512M
+
+      - name: Provide an environment file before anything boots the app
+        run: cp .env.example .env
+
+      - run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Run every test that defends a corpus case
+        env:
+          DB_HOST: 127.0.0.1
+          DB_DATABASE: docup_test
+          REDIS_HOST: 127.0.0.1
+        run: |
+          set -euo pipefail
+          php artisan key:generate
+          php artisan migrate --force
+
+          # §8.22.1's append-only triggers, which `migrate --force` does not
+          # install. Applied for the same reason the baseline job applies
+          # them: a corpus case about the audit log cannot pass against an
+          # unhardened database.
+          mysql -h 127.0.0.1 -u root -pdocup-root docup_test \
+            < deploy/mysql/init/10-audit-append-only.sql
+
+          mapfile -t drivers < <(
+            grep -rl 'AbuseCorpus' tests --include='*.php' \
+              | grep -v '^tests/Support/' \
+              | sort
+          )
+
+          echo "::notice::${#drivers[@]} test files defend abuse-corpus cases"
+          printf '  %s\n' "${drivers[@]}"
+
+          # 🛑 A floor on the driver count, because the list is computed: a
+          # change that stopped the files matching would produce an empty
+          # list, and `pest` with no arguments runs the whole suite and
+          # passes. A gate whose failure mode is "silently measured nothing"
+          # is worse than no gate.
+          if [ "${#drivers[@]}" -lt 20 ]; then
+            echo "::error::only ${#drivers[@]} corpus drivers found; there were 38 at Phase 37"
+            exit 1
+          fi
+
+          ./vendor/bin/pest --colors=never "${drivers[@]}"
 
   # §15.6: contribution is under the DCO, so every commit carries a sign-off.
   # Checked on EVERY commit in the pull request rather than only the tip,
@@ -1611,6 +1771,76 @@ jobs:
           set -o pipefail
           docker compose -f compose.yaml -f compose.tls.yaml exec -T -e DOCUP_E2E=1 -e NO_COLOR=1 app \
             ./vendor/bin/pest tests/Feature/Tls tests/Unit/Tls --colors=never 2>&1 | tee /tmp/tls.log
+
+      # §8.10.18's HTTPS redirect, through the real edge.
+      #
+      # 🛑 THE PROTOCOL FLOOR IS NOT MEASURED HERE, AND THAT IS THE POINT.
+      #
+      # Phase 37 first wrote the floor as a shell probe in this step, opening
+      # `openssl s_client` handshakes against `docup-docs.localhost`. Every
+      # deprecated protocol was refused, the probe reported the floor holding,
+      # and what it had actually measured was that the host had NO CERTIFICATE.
+      # The job only went red when TLS 1.2 was refused for the same reason.
+      #
+      # A gate whose failure mode is "silently measured nothing" is worse than
+      # no gate, because it is believed. So the floor moved to
+      # `tests/Feature/Tls/ProtocolFloorTest.php`, which uploads a certificate
+      # for its own hostname, asserts a handshake completes BEFORE reading any
+      # refusal as evidence, and fails when the local OpenSSL cannot even offer
+      # a deprecated protocol. That file is already run by the step above.
+      #
+      # What is left here is the half that genuinely needs no certificate,
+      # because it is plaintext HTTP on port 80.
+      - name: The edge upgrades plaintext to HTTPS
+        run: |
+          set -euo pipefail
+
+          compose="docker compose -f compose.yaml -f compose.tls.yaml"
+
+          get() {
+            $compose exec -T app \
+              curl -s -o /dev/null -w "%{$2}" -H "Host: $3" "http://127.0.0.1$1" | tr -d '\r'
+          }
+
+          code="$(get / http_code docs.example.com)"
+          location="$(get / redirect_url docs.example.com)"
+          if [ "$code" != "308" ] || [ "$location" != "https://docs.example.com/" ]; then
+            echo "::error::plaintext documentation was not upgraded: ${code} -> ${location:-nothing}"
+            exit 1
+          fi
+          echo "docs.example.com upgraded: ${code} -> ${location}"
+
+          # 🛑 The exemptions, each of which would break something real and
+          # in a different way if the redirect took it: an HTTP-01 validation
+          # is fetched over plaintext by definition, a health check behind
+          # the redirect would report a live installation as down, and the
+          # edge's own loopback certificate lookup would deadlock - it would
+          # make a certificate lookup depend on completing the handshake it
+          # is being asked about.
+          for path in /.well-known/acme-challenge/probe /_/health /_/edge/certificate; do
+            code="$(get "$path" http_code docs.example.com)"
+            if [ "$code" = "308" ]; then
+              echo "::error::${path} was redirected to HTTPS; it must answer on plaintext"
+              exit 1
+            fi
+            echo "${path} answered ${code} on plaintext"
+          done
+
+          # Development is unaffected, which is the other half of the design -
+          # and the half that broke first. 🛑 Every depth is checked, not just
+          # one label: `host *.localhost` matches exactly ONE label, so the
+          # first version of this redirect exempted `docup.localhost` and
+          # redirected `edgepub-a36fb917.docup-docs.localhost`, which is the
+          # shape the handoff tests generate. This loop is what would have
+          # caught it; a single-host check is what did not.
+          for dev in docup.localhost edgepub-a36fb917.docup-docs.localhost a.b.c.localhost; do
+            code="$(get /_/health http_code "$dev")"
+            if [ "$code" = "308" ]; then
+              echo "::error::${dev} was redirected to HTTPS; every depth under .localhost is the development exemption"
+              exit 1
+            fi
+            echo "${dev} answered ${code} on plaintext"
+          done
 
       - name: Logs, on failure
         if: failure()

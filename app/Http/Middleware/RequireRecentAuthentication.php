@@ -46,14 +46,33 @@ final class RequireRecentAuthentication
      *
      * @var list<string>
      */
+    /**
+     * 🛑 §8.13.5's six areas, complete. One entry per area, and the comment
+     * names the area so a reader can check the list against the requirement
+     * rather than against the code.
+     *
+     * This list was four entries until Phase 37, carrying a note that domains
+     * and share grants would "join this list when they exist, in Phases 10 and
+     * 21". Both phases shipped; nobody came back. Phase 37's ASVS matrix found
+     * it while mapping V7.5.1, because that requirement asks the question from
+     * outside - "is full re-authentication required before modifying sensitive
+     * attributes" - and answering it meant reading §8.13.5's list rather than
+     * this one.
+     *
+     * The two added entries are latent today: no dashboard route mutates a
+     * domain or a share grant yet, and the API is token-authenticated, where
+     * re-authentication is not a thing a caller can do. They are here anyway,
+     * because the day that route lands the window is already right - and
+     * `SessionSecurityTest` now enumerates the six AREAS, so a fifth area
+     * added to §8.13.5 fails a test instead of being noticed two phases later.
+     */
     private const SENSITIVE = [
         'installation.idp.manage',      // authentication providers
-        'installation.audit.export',    // audit export
+        'organisation.domain.manage',   // domains
         'project.visibility.update',    // visibility
+        'organisation.component.manage', // share grants (component grants are the surface today)
         'token.mint',                   // token minting
-        // Domains and share grants arrive in Phases 10 and 21; their
-        // capabilities join this list when they exist, which is why the list
-        // names capabilities that can be checked rather than routes that cannot.
+        'installation.audit.export',    // audit export
     ];
 
     public function handle(Request $request, \Closure $next, ?string $for = null): Response

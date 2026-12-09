@@ -11,6 +11,7 @@ use App\Redirects\RedirectRefused;
 use App\Redirects\RedirectRejection;
 use App\Redirects\RegexGuard;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\AbuseCorpus;
 
 /**
  * 🛑 §8.11.4's six controls, and §17's exit criterion: "A catastrophic-
@@ -54,6 +55,41 @@ final class RegexGuardTest extends TestCase
             );
 
             $this->assertRefused($pattern, RedirectRejection::RegexNestedQuantifier);
+        }
+    }
+
+    /**
+     * 🛑 The corpus's own two patterns, which were not among the six above.
+     *
+     * `redirect-004` is the textbook nested quantifier and `redirect-005` is
+     * four levels of it. Phase 37 found them committed to and driven by
+     * nothing: this file had six catastrophic patterns of its own and the
+     * corpus had two more, and no one had noticed the sets were different.
+     *
+     * Asserted at the linter rather than through a save, because a corpus
+     * pattern is a bare regular expression while a stored rule's `from` is a
+     * path — wrapping one in a plausible path would be this test inventing
+     * the fixture rather than reading it.
+     */
+    public function test_the_corpus_patterns_are_seen_by_the_linter(): void
+    {
+        $patterns = [];
+
+        foreach (AbuseCorpus::ofCategory('redirect') as $case) {
+            $input = $case['input'] ?? null;
+
+            if (is_array($input) && ($input['type'] ?? null) === 'regex') {
+                $patterns[$case['id']] = (string) $input['pattern'];
+            }
+        }
+
+        $this->assertCount(2, $patterns, 'the corpus lost a regex case; §9.4 is append-only');
+
+        foreach ($patterns as $id => $pattern) {
+            $this->assertNotNull(
+                RegexGuard::nestedQuantifier($pattern),
+                "Corpus case {$id} is catastrophic and the linter did not see it: {$pattern}",
+            );
         }
     }
 

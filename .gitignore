@@ -137,3 +137,14 @@ desktop.ini
 *.stackdump
 core
 core.*
+
+# Scanner output, and the directory Git Bash invents when a container path is
+# mangled on the way in. Both appeared in Phase 37's release-gate run: Psalm
+# was given `--report=/app/storage/psalm-taint.sarif`, Git Bash rewrote the
+# argument to a Windows path, and the container obediently created
+# `C:/Program Files/Git/app/storage/` inside the repository. A SARIF report is
+# a scan artifact with absolute paths and findings in it, so it is construction
+# material; the triage that reads it is the committed product
+# (`resources/assurance/taint-triage.md`).
+/storage/*.sarif
+/C/

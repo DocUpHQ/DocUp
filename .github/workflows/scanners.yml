@@ -1,0 +1,364 @@
+# The release-gate scanner stack (SPEC 9.4, SPEC 9.3.6, SPEC 17 Phase 37).
+#
+# 🛑 NOT on every push, and that is deliberate rather than lazy.
+#
+# SPEC 9.4 puts this stack in the "release gate (final two phases)" tier, and
+# the project's own working rule says it plainly: "Mutation testing and the
+# scanner stack (CodeQL, Semgrep, Psalm taint, Trivy) are stage- and
+# release-gate activities only. Never per change." A whole-program taint
+# analysis on every commit is twenty minutes a developer learns to ignore, and
+# a scanner people ignore is worse than one that does not run, because its
+# green tick is believed.
+#
+# So: weekly, on a tag, and on demand. The things that genuinely must run per
+# change are in `gate.yml` - Pint, Larastan, the suites, the architecture
+# tests, the abuse corpus, the sandbox suite, the ASVS matrix and
+# `composer audit`. Those are fast and they guard the catastrophic class.
+#
+# 🛑 WHAT THIS STACK CAN AND CANNOT SEE, stated here because believing
+# otherwise is the failure mode:
+#
+#   CodeQL          Vue/TypeScript and the GitHub Actions workflows ONLY.
+#                   *** CodeQL DOES NOT SUPPORT PHP. *** GitHub's own
+#                   documentation lists PHP among the languages it does not
+#                   analyse. SPEC 9.4 names CodeQL for a PHP-first codebase,
+#                   which is a specification error recorded in SPEC 18 rather
+#                   than papered over. What CodeQL does buy here is real -
+#                   the dashboard's front end is where a DOM XSS would live,
+#                   and `actions` analysis covers the supply-chain surface
+#                   SPEC 9.3.6 cares about - but it is not PHP coverage and
+#                   nothing in this repository may imply that it is.
+#
+#   Semgrep         The PHP coverage CodeQL cannot give. Pattern-based, so it
+#                   finds the shapes of known mistakes, not novel data flows.
+#
+#   Psalm taint     The whole-program PHP data-flow analysis. This is the one
+#                   that can say "request input reaches a shell argument
+#                   through four calls", which neither Larastan (a type
+#                   checker, with no taint model) nor Semgrep (a pattern
+#                   matcher, with no inter-procedural flow) can answer.
+#                   It is why Psalm is here ALONGSIDE PHPStan rather than
+#                   instead of it: they are different questions.
+#
+#   Trivy           Dependencies, the two shipped images, infrastructure
+#                   configuration and committed secrets.
+#
+#   Scorecard       🛑 A TREND, NOT A GATE. SPEC 9.3.6 is explicit, and the
+#                   reason is in the spec: "a repository with no history
+#                   cannot score". Making it a gate would mean failing builds
+#                   over a metric the project cannot move in a single commit.
+#
+name: scanners
+
+on:
+  schedule:
+    # Mondays at 03:17 UTC. An odd minute rather than the hour, because every
+    # scheduled workflow on GitHub fires at :00 and the queue is longest there.
+    - cron: '17 3 * * 1'
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+# 🛑 Least privilege by default (SPEC 9.3.6), widened per job and no further.
+# `security-events: write` is what SARIF upload needs and it is granted only to
+# the jobs that upload.
+permissions:
+  contents: read
+
+concurrency:
+  group: scanners-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ===========================================================================
+  # CodeQL - the front end and the workflows. NOT the PHP.
+  # ===========================================================================
+  codeql:
+    name: CodeQL (front end and workflows; PHP is unsupported)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+
+    strategy:
+      fail-fast: false
+      matrix:
+        # 🛑 `actions` is not an afterthought. SPEC 9.3.6 requires pinned
+        # action SHAs and a least-privilege token, and this analysis is what
+        # catches the regression - an unpinned action or an over-broad
+        # permission block introduced in a later phase.
+        language: [javascript-typescript, actions]
+
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Initialise CodeQL
+        uses: github/codeql-action/init@bd1677e6543e453c6fa94c1e3b3227af5a7d69d6 # v3
+        with:
+          languages: ${{ matrix.language }}
+          # `security-extended` rather than the default suite: this runs weekly
+          # and on tags, so the extra query time costs a developer nothing and
+          # buys the queries the default set leaves out for noise reasons.
+          queries: security-extended
+
+      - name: Analyse
+        uses: github/codeql-action/analyze@bd1677e6543e453c6fa94c1e3b3227af5a7d69d6 # v3
+        with:
+          category: /language:${{ matrix.language }}
+
+  # ===========================================================================
+  # Semgrep - the PHP coverage CodeQL cannot give
+  # ===========================================================================
+  semgrep:
+    name: Semgrep (PHP, secrets, OWASP Top Ten)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    permissions:
+      contents: read
+      security-events: write
+
+    container:
+      image: semgrep/semgrep
+
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      # 🛑 `--sarif` and `|| true`, with the gating decision made in the next
+      # step rather than by the scanner's exit code.
+      #
+      # Semgrep exits non-zero on any finding, including ones this project has
+      # considered and accepted. Letting that fail the job directly would mean
+      # the only way to get a green run is to suppress findings at the source,
+      # which puts `nosemgrep` comments in the code. Uploading the SARIF puts
+      # them in the security tab where they can be triaged with a reason.
+      - name: Scan
+        run: |
+          semgrep scan \
+            --config p/php \
+            --config p/security-audit \
+            --config p/secrets \
+            --config p/owasp-top-ten \
+            --config p/dockerfile \
+            --config p/github-actions \
+            --sarif --output semgrep.sarif \
+            --metrics off \
+            --exclude vendor --exclude node_modules --exclude public/build \
+            . || true
+
+          # A scan that produced no SARIF at all did not run. That is a
+          # failure, and a silent one if nobody checks: the upload step would
+          # succeed with an empty file and the security tab would simply show
+          # nothing new.
+          test -s semgrep.sarif
+
+      - name: Upload the findings
+        uses: github/codeql-action/upload-sarif@bd1677e6543e453c6fa94c1e3b3227af5a7d69d6 # v3
+        with:
+          sarif_file: semgrep.sarif
+          category: semgrep
+
+  # ===========================================================================
+  # Psalm taint analysis - the only whole-program PHP data-flow check here
+  # ===========================================================================
+  psalm-taint:
+    name: Psalm taint analysis
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    permissions:
+      contents: read
+      security-events: write
+
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: '8.4'
+          extensions: pdo_mysql, intl, zip, gd, bcmath, sodium, pcntl, curl
+          coverage: none
+          tools: composer:v2
+
+      - name: Provide an environment file before anything boots the app
+        run: cp .env.example .env
+
+      - run: composer install --no-interaction --prefer-dist --no-progress
+
+      # 🛑 `--taint-analysis` ONLY, and the reason matters.
+      #
+      # Psalm's ordinary issue set overlaps Larastan's almost completely and
+      # disagrees with it at the edges, so running both as type checkers would
+      # mean maintaining two baselines that contradict each other - and the
+      # project's committed gate is Larastan (SPEC 9.4). Taint analysis is the
+      # capability Larastan does not have at any level: it tracks a value from
+      # a source (request input) to a sink (a shell argument, an SQL fragment,
+      # a file path, HTML) across call boundaries.
+      #
+      # `|| true` for the same reason as Semgrep: the findings are triaged in
+      # the security tab, not suppressed in the source to make a job green.
+      - name: Analyse taint flows
+        run: |
+          php artisan key:generate
+          ./vendor/bin/psalm \
+            --taint-analysis \
+            --report=psalm-taint.sarif \
+            --no-cache \
+            --no-progress || true
+
+          test -s psalm-taint.sarif
+
+      - name: Upload the findings
+        uses: github/codeql-action/upload-sarif@bd1677e6543e453c6fa94c1e3b3227af5a7d69d6 # v3
+        with:
+          sarif_file: psalm-taint.sarif
+          category: psalm-taint
+
+  # ===========================================================================
+  # Trivy - dependencies, images, configuration and secrets
+  # ===========================================================================
+  trivy-repository:
+    name: Trivy (dependencies, configuration, secrets)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    permissions:
+      contents: read
+      security-events: write
+
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Scan the repository
+        uses: aquasecurity/trivy-action@475ab18123c21804f6ef7a5d0f5c80d7f136cc78 # master
+        with:
+          scan-type: fs
+          scanners: vuln,secret,misconfig
+          format: sarif
+          output: trivy-fs.sarif
+          # 🛑 `exit-code: 0` here and `1` on the image scan below, which is
+          # not an inconsistency. A filesystem scan reports misconfigurations
+          # and the project's deliberate choices among them (a container that
+          # runs a scheduler as root in the dev overlay, say); an image scan
+          # reports CVEs in shipped bytes, which is a release-blocking fact.
+          exit-code: '0'
+          severity: CRITICAL,HIGH,MEDIUM
+
+      - name: Upload the findings
+        uses: github/codeql-action/upload-sarif@bd1677e6543e453c6fa94c1e3b3227af5a7d69d6 # v3
+        with:
+          sarif_file: trivy-fs.sarif
+          category: trivy-filesystem
+
+  trivy-images:
+    name: Trivy (the two shipped images)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    permissions:
+      contents: read
+      security-events: write
+
+    strategy:
+      fail-fast: false
+      matrix:
+        # 🛑 BOTH images, because an installation on the nginx profile runs the
+        # FPM one - and a vulnerability present only there would be invisible
+        # to a stack that scanned the default image and called it done.
+        include:
+          - dockerfile: deploy/Dockerfile
+            tag: docup:scan-frankenphp
+            name: frankenphp
+          - dockerfile: deploy/Dockerfile.fpm
+            tag: docup:scan-fpm
+            name: fpm
+
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Build
+        run: docker build -f ${{ matrix.dockerfile }} -t ${{ matrix.tag }} .
+
+      - name: Scan
+        uses: aquasecurity/trivy-action@475ab18123c21804f6ef7a5d0f5c80d7f136cc78 # master
+        with:
+          scan-type: image
+          image-ref: ${{ matrix.tag }}
+          scanners: vuln,secret
+          format: sarif
+          output: trivy-${{ matrix.name }}.sarif
+          exit-code: '0'
+          severity: CRITICAL,HIGH
+
+      - name: Upload the findings
+        uses: github/codeql-action/upload-sarif@bd1677e6543e453c6fa94c1e3b3227af5a7d69d6 # v3
+        with:
+          sarif_file: trivy-${{ matrix.name }}.sarif
+          category: trivy-image-${{ matrix.name }}
+
+      # 🛑 And the release-blocking half, after the upload rather than instead
+      # of it. A CRITICAL in shipped bytes is a fact a tag must not carry, but
+      # it must still reach the security tab - a job that failed before
+      # uploading would block the release AND hide what blocked it.
+      - name: A critical vulnerability in shipped bytes blocks a tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: aquasecurity/trivy-action@475ab18123c21804f6ef7a5d0f5c80d7f136cc78 # master
+        with:
+          scan-type: image
+          image-ref: ${{ matrix.tag }}
+          scanners: vuln
+          format: table
+          exit-code: '1'
+          severity: CRITICAL
+          ignore-unfixed: true
+
+  # ===========================================================================
+  # Scorecard - 🛑 a TREND, not a gate (SPEC 9.3.6)
+  # ===========================================================================
+  scorecard:
+    name: OpenSSF Scorecard (tracked, never gating)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    permissions:
+      contents: read
+      security-events: write
+      id-token: write
+      actions: read
+
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Analyse
+        uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5 # v2.6.0
+        with:
+          results_file: scorecard.sarif
+          results_format: sarif
+          # 🛑 `publish_results: false`.
+          #
+          # Publishing sends the score to the public OpenSSF API, which is a
+          # decision about the project's public posture and not a CI setting.
+          # It belongs to whoever runs the repository, so it is off here with
+          # the reason stated rather than on by default.
+          publish_results: false
+
+      - name: Upload the findings
+        uses: github/codeql-action/upload-sarif@bd1677e6543e453c6fa94c1e3b3227af5a7d69d6 # v3
+        with:
+          sarif_file: scorecard.sarif
+          category: scorecard
+
+      # The trend, kept as an artefact so a release can quote last week's score
+      # alongside this week's. A single number with nothing to compare it to is
+      # not a trend, and SPEC 9.3.6 asks for a trend.
+      - name: Keep the result
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: scorecard-${{ github.sha }}
+          path: scorecard.sarif
+          retention-days: 90

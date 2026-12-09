@@ -10,6 +10,7 @@ namespace Tests\Feature\Install;
 use App\Auth\Capability;
 use App\Auth\InstallationOwners;
 use App\Auth\OrganisationContext;
+use App\Auth\PasswordPolicy;
 use App\Auth\Role;
 use App\Auth\Scope;
 use App\Models\RoleAssignment;
@@ -135,7 +136,28 @@ final class InstallationOwnerTest extends TestCase
             ->expectsConfirmation('Create the first administrator account now?', 'yes')
             ->expectsQuestion('Name', 'Ada Lovelace')
             ->expectsQuestion('Email address', 'ada@example.test')
-            ->expectsQuestion('Password (not echoed, not stored in shell history)', 'correct-horse-battery')
+            /*
+             * 🛑 The prompt names the floor, so this string is built from
+             * `PasswordPolicy::MINIMUM_LENGTH` rather than typed out. A literal
+             * here would have to be edited in step with the policy, and the
+             * failure mode when somebody forgot is this test going red for a
+             * reason that has nothing to do with what it asserts - which is
+             * exactly what happened when the floor moved from 12 to 15.
+             */
+            ->expectsQuestion(
+                sprintf(
+                    'Password (at least %d characters; not echoed, not stored in shell history)',
+                    PasswordPolicy::MINIMUM_LENGTH,
+                ),
+                /*
+                 * Long enough for the policy and deliberately not a famous
+                 * example: `NotACommonPassword` bans the canonical
+                 * correct-horse-battery-staple, and a fixture that sat one
+                 * word away from a banned string is a trap for whoever edits
+                 * this next.
+                 */
+                'ferrous-lantern-antiquary-7',
+            )
             ->assertSuccessful();
     }
 

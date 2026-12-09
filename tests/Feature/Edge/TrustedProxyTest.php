@@ -11,6 +11,7 @@ use App\Http\Middleware\TrustEdgeProxies;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Config;
 use Symfony\Component\HttpFoundation\Response;
+use Tests\Support\AbuseCorpus;
 use Tests\TestCase;
 
 /**
@@ -68,6 +69,12 @@ final class TrustedProxyTest extends TestCase
      */
     public function test_a_spoofed_header_from_an_untrusted_hop_is_ignored(): void
     {
+        // §9.4's `header-004`: an X-Forwarded-For beyond the trusted hop
+        // count is ignored (§9.3.5). Every rate limit and every audit record
+        // is addressed by the derived client IP, so a header that wins here
+        // renames the attacker.
+        $this->assertSame('ignored', AbuseCorpus::expect('header-004'));
+
         $this->assertSame(
             self::PEER,
             $this->resolve('10.0.0.0/8'),

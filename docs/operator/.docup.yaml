@@ -10,11 +10,14 @@ nav:
   - Composition modes: composition.html
   - Redirects and crawlers: redirects.html
   - Who may read it: access.html
+  - Signing in to the dashboard: authentication.html
   - Private without an IdP: providers.html
   - Connecting an IdP: oidc.html
+  - Sessions and their limits: sessions.html
   - Connecting SAML: saml.html
   - Directories and edge identity: directories.html
   - Proving who may read it: assurance.html
+  - The ASVS 5.0.0 matrix: asvs.html
   - Branding and themes: branding.html
   - Reader chrome: addons.html
   - Search: search.html

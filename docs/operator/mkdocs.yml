@@ -7,8 +7,14 @@ nav:
   - Composition modes: composition.md
   - Redirects and crawlers: redirects.md
   - Who may read it: access.md
+  - Signing in to the dashboard: authentication.md
   - Private without an IdP: providers.md
   - Connecting an IdP: oidc.md
+  - Sessions and their limits: sessions.md
+  - Connecting SAML: saml.md
+  - Directories and edge identity: directories.md
+  - Proving who may read it: assurance.md
+  - The ASVS 5.0.0 matrix: asvs.md
   - Branding and themes: branding.md
   - Reader chrome: addons.md
   - Search: search.md
@@ -24,9 +30,11 @@ nav:
   - Running it: operations.md
   - Incident runbooks: incidents.md
 
-# 🛑 Three pages are in `.docup.yaml`'s nav and missing from THIS one:
-# `saml.md`, `directories.md` and `assurance.md`. Carried from Phase 27, which
-# recorded them as owed.
+# 🛑 Phase 27 recorded three pages as owed here - `saml.md`, `directories.md`
+# and `assurance.md` were in `.docup.yaml`'s nav and missing from this one, so
+# a reader of the MkDocs build could not reach them. Phase 37 closed that while
+# adding `sessions.md`, and `DogfoodManualTest` now asserts the two navs name
+# the same set rather than leaving the next drift to be noticed by eye.
 #
 # The consequence is narrower than it looks and worth stating so nobody fixes
 # the wrong thing: SPEC 8.7.6 makes the `.docup.yaml` nav authoritative for the

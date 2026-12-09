@@ -12,6 +12,7 @@ use App\Serving\CachePolicy;
 use App\Serving\CaddyInterceptHandoff;
 use App\Serving\NginxAccelHandoff;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Support\AbuseCorpus;
 use Tests\TestCase;
 
 /**
@@ -78,6 +79,11 @@ final class HandoffHeaderParityTest extends TestCase
     #[DataProvider('drivers')]
     public function test_a_private_response_is_private_on_both_axes(ArtifactHandoff $handoff): void
     {
+        // §9.4's `header-005`: ADR 0001 - the edge drops the application's
+        // headers unless they are re-emitted, so this is the guard that the
+        // private directives and Vary: Cookie survive the internal redirect.
+        $this->assertStringContainsString('Vary: Cookie', AbuseCorpus::expect('header-005'));
+
         $response = $handoff->respond('builds/abc/html/index.html', $this->privateHeaders());
 
         /*
@@ -324,6 +330,10 @@ final class HandoffHeaderParityTest extends TestCase
      */
     public function test_the_internal_location_ignores_upstream_accel_headers(): void
     {
+        // §9.4's `header-003`: nginx honours X-Accel-* from ANY upstream, so
+        // the storage hop is where that has to be switched off.
+        $this->assertSame('ignored', AbuseCorpus::expect('header-003'));
+
         $config = (string) file_get_contents(base_path('deploy/nginx.conf'));
 
         foreach (['X-Accel-Redirect', 'X-Accel-Buffering', 'X-Accel-Charset', 'X-Accel-Expires'] as $header) {

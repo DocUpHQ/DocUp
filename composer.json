@@ -38,7 +38,8 @@
         "pestphp/pest": "^5.0",
         "pestphp/pest-plugin-laravel": "^5.0",
         "phpunit/phpunit": "^13.4",
-        "rector/rector": "^2.0"
+        "rector/rector": "^2.0",
+        "vimeo/psalm": "^7.33"
     },
     "autoload": {
         "psr-4": {

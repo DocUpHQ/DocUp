@@ -33,6 +33,41 @@ final class DogfoodPlan
     public const PROJECT = 'docup';
 
     /**
+     * The two custom hosts §17 Phase 37 requires the manual to be served on.
+     *
+     * 🛑 Two, not one, and that is the whole point of the criterion. One
+     * custom domain proves a host can be attached; two prove the things that
+     * only break in the plural — §8.9.4's rule that a project is resolved from
+     * the host and from no request header, §12.3's per-host `mount_exposure`,
+     * the canonical-host choice that decides which of the two a redirect and a
+     * `rel=canonical` point at, and a cookie domain that must not be shared
+     * between them.
+     *
+     * `.invalid` is reserved by RFC 2606 and can never resolve, so these are
+     * safe defaults for an installation that has not been told its real hosts:
+     * the provisioner attaches them `pending` and an operator passes the real
+     * ones. A default that looked resolvable is how a test installation starts
+     * issuing certificates for somebody else's name.
+     */
+    public const HOSTS = [
+        'docs.docup.invalid',
+        'manual.docup.invalid',
+    ];
+
+    /**
+     * The name of the SSO binding the manual sits behind.
+     *
+     * 🛑 The dogfood is gated deliberately. §17 Phase 37 asks for DocUp's own
+     * documentation to be served "behind SSO" because a public dogfood would
+     * exercise none of §12.3: the authorisation kernel's whole job is deciding
+     * who may read, and a project anybody may read never asks it anything
+     * interesting. Serving the manual to an authenticated reader is the only
+     * configuration in which the dogfood tests the kernel rather than the
+     * static-file path.
+     */
+    public const SSO_BINDING = 'DocUp maintainers';
+
+    /**
      * The three guides, in presentation order.
      *
      * `directory` is where the guide lives in this repository; in a real
@@ -51,7 +86,7 @@ final class DogfoodPlan
                 'mount' => '',
                 'directory' => 'docs/operator',
                 'repository' => 'https://github.com/DocUpHQ/docup-docs-operator',
-                'pages' => ['index', 'installing', 'tls', 'composition', 'redirects', 'access', 'providers', 'oidc', 'saml', 'directories', 'assurance', 'branding', 'addons', 'search', 'analytics', 'webhooks', 'notifications', 'migrating', 'data-protection', 'cli', 'backup', 'keys', 'upgrading', 'operations', 'incidents'],
+                'pages' => ['index', 'installing', 'tls', 'composition', 'redirects', 'access', 'authentication', 'providers', 'oidc', 'sessions', 'saml', 'directories', 'assurance', 'asvs', 'branding', 'addons', 'search', 'analytics', 'webhooks', 'notifications', 'migrating', 'data-protection', 'cli', 'backup', 'keys', 'upgrading', 'operations', 'incidents'],
             ],
             [
                 'key' => 'docup-author',
@@ -59,7 +94,7 @@ final class DogfoodPlan
                 'mount' => 'author',
                 'directory' => 'docs/author',
                 'repository' => 'https://github.com/DocUpHQ/docup-docs-author',
-                'pages' => ['index', 'builds', 'navigation'],
+                'pages' => ['index', 'builds', 'navigation', 'uploads'],
             ],
             [
                 'key' => 'docup-reference',

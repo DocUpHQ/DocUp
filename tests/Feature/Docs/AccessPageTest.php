@@ -1,0 +1,143 @@
+<?php
+
+// SPDX-FileCopyrightText: 2026 The DocUp contributors
+// SPDX-License-Identifier: Apache-2.0
+
+declare(strict_types=1);
+
+namespace Tests\Feature\Docs;
+
+use App\Access\AccessReason;
+use App\Docs\DogfoodPlan;
+use Tests\TestCase;
+
+/**
+ * 🛑 §12's authorisation model, as an operator can actually read it (ASVS
+ * 5.0.0 V8.1.1).
+ *
+ * The page was written in Phase 12 and is good: the lattice, the six conjuncts
+ * in order, first-match-wins, the two pre-checks, the enforcement topologies.
+ * What Phase 37's ASVS matrix found while mapping V8.1.1 is narrower and
+ * sharper — the page told operators that `X-DocUp-Decision` carries "a fixed
+ * vocabulary" of reason codes and then listed **four of the fifteen**.
+ *
+ * That is the documentation failure mode worth testing for. A page that omits
+ * a topic is visibly incomplete; a page that describes a closed vocabulary and
+ * shows a sample of it reads as complete and leaves an operator holding a code
+ * with nowhere to look it up, mid-incident, which is the only time anybody
+ * reads a decision header.
+ *
+ * So the test below is an enumeration, not a spot check: every case of
+ * {@see AccessReason} must appear. A new conjunct added to the decision
+ * function fails this test until the page explains it, which is the only
+ * mechanism that keeps a fixed vocabulary fixed.
+ */
+final class AccessPageTest extends TestCase
+{
+    private const string PAGE = 'docs/operator/docs/access.md';
+
+    /**
+     * Every reason code the application can emit is documented.
+     *
+     * 🛑 Asserted against the enum rather than a list in this file, because a
+     * list here would be a second vocabulary to keep in step and would pass
+     * forever once somebody forgot it.
+     */
+    public function test_the_page_documents_every_reason_code(): void
+    {
+        $page = $this->page();
+
+        foreach (AccessReason::cases() as $reason) {
+            $this->assertStringContainsString(
+                '| `'.$reason->value.'` |',
+                $page,
+                $reason->value.' is a code a reader can see in X-DocUp-Decision and the page '
+                .'does not explain it',
+            );
+        }
+
+        // The count, stated in prose, so a reader can tell the table is whole.
+        $this->assertStringContainsString(
+            count(AccessReason::cases()).' codes',
+            $page,
+            'the page states a different number of codes than the application has',
+        );
+    }
+
+    /**
+     * Every input the decision actually reads is documented, including the two
+     * that are not reason codes.
+     *
+     * 🛑 The IP allowlist and the clock are the inputs that make a refusal
+     * look non-deterministic from the outside: the same identity on the same
+     * URL is allowed this morning and refused this afternoon, and nothing in
+     * the reason code says why. ASVS V8.1.3 and V8.1.4 are about exactly that
+     * — contextual attributes, re-evaluated per request — and an operator who
+     * does not know they are inputs cannot debug them.
+     */
+    public function test_the_page_documents_every_decision_input(): void
+    {
+        $page = $this->page();
+
+        // The six conjuncts, by the name the decision function uses.
+        foreach ([
+            'visibility',
+            'reader-policy rule',
+            'exposure',
+            'min_access',
+            'scope',
+        ] as $conjunct) {
+            $this->assertStringContainsString($conjunct, $page, 'the page omits '.$conjunct);
+        }
+
+        // The two pre-checks, which deny before any conjunct is read.
+        $this->assertStringContainsString('degraded', $page);
+        $this->assertStringContainsString('generation', $page);
+
+        // 🛑 The contextual inputs, and the rule that stops one standing alone.
+        $this->assertStringContainsString('IP allowlist', $page);
+        $this->assertStringContainsString('per request', $page);
+        $this->assertStringContainsString('an address is not an identity', $page);
+        $this->assertStringContainsString('reads the clock at request time', $page);
+    }
+
+    /**
+     * 🛑 The page says plainly that a refusal discloses nothing.
+     *
+     * V8.1.1's model is not documented until the *shape* of a refusal is: an
+     * operator who believes a 404 means "absent" will spend an incident
+     * looking for a missing file.
+     */
+    public function test_the_page_explains_what_a_refusal_discloses(): void
+    {
+        $page = $this->page();
+
+        $this->assertStringContainsString('never what exists', $page);
+        $this->assertStringContainsString('including the thousands that do not', $page);
+    }
+
+    /** Registered in all four places a page has to be declared. */
+    public function test_the_page_is_registered_everywhere(): void
+    {
+        $this->assertFileExists(base_path(self::PAGE));
+
+        $this->assertStringContainsString(
+            'access.html',
+            (string) file_get_contents(base_path('docs/operator/.docup.yaml')),
+        );
+        $this->assertStringContainsString(
+            'access.md',
+            (string) file_get_contents(base_path('docs/operator/mkdocs.yml')),
+        );
+        $this->assertStringContainsString(
+            'operator/docs/access.md',
+            (string) file_get_contents(base_path('mkdocs.yml')),
+        );
+        $this->assertContains('docs/operator/docs/access.md', DogfoodPlan::sourcePages());
+    }
+
+    private function page(): string
+    {
+        return (string) file_get_contents(base_path(self::PAGE));
+    }
+}

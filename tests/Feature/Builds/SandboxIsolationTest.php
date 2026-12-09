@@ -77,6 +77,9 @@ final class SandboxIsolationTest extends TestCase
     {
         $this->requireSandbox();
 
+        // §9.4's `sandbox-010`: "the runner refuses to start".
+        $this->assertStringContainsString('refuses to start', self::corpusCase('sandbox-010')['expect']);
+
         $docker = new Docker;
 
         /*
@@ -183,6 +186,11 @@ final class SandboxIsolationTest extends TestCase
     {
         $this->requireSandbox();
 
+        // §9.4's `sandbox-009`: "dropped by the nftables backstop" — the case
+        // an `internal: true` network does NOT close, because internal means
+        // no route off the host, not no route across it.
+        $this->assertStringContainsString('backstop', self::corpusCase('sandbox-009')['expect']);
+
         $docker = new Docker;
         $warden = new Warden;
         $network = (string) config('builds.sandbox.network');
@@ -219,7 +227,11 @@ final class SandboxIsolationTest extends TestCase
             $this->assertStringNotContainsString('REACHED', $output);
 
             // ...and the attempt is counted, which is what makes
-            // `user.egress_blocked_at_layer3` a fact rather than a guess.
+            // `user.egress_blocked_at_layer3` a fact rather than a guess —
+            // §9.4's `sandbox-006`, whose whole point is that "Connection
+            // timed out" is what a dropped packet and a dependency server
+            // being down both look like. The counter is what tells them apart.
+            $this->assertSame('user.egress_blocked_at_layer3', self::corpusCase('sandbox-006')['expect']);
             $this->assertGreaterThan(0, $warden->blockedPackets($wardenName));
         } finally {
             if ($wardenName !== null) {
@@ -273,5 +285,36 @@ final class SandboxIsolationTest extends TestCase
         if ((new Warden)->proxyAddress() === null) {
             $this->skipOrFailForImages('no egress proxy on the sandbox network; start the `proxy` service');
         }
+    }
+
+    /**
+     * One case from the permanent abuse corpus (§9.4).
+     *
+     * 🛑 Three of the ten `sandbox` cases are demonstrated here rather than in
+     * `SandboxRefusalsTest`, because their evidence is not a build outcome: it
+     * is an nft counter, a sibling container's refused socket and a non-zero
+     * exit from the runner itself. Reading the case keeps that split visible
+     * from both sides — the coverage gate in `CorpusCoverageTest` is what
+     * noticed the three were committed to and driven by nothing.
+     *
+     * @return array<string, mixed>
+     */
+    private static function corpusCase(string $caseId): array
+    {
+        /** @var array{cases: list<array<string, mixed>>} $corpus */
+        $corpus = json_decode(
+            (string) file_get_contents(__DIR__.'/../../Fixtures/AbuseCorpus/corpus.json'),
+            true,
+            64,
+            JSON_THROW_ON_ERROR,
+        );
+
+        foreach ($corpus['cases'] as $case) {
+            if (($case['id'] ?? null) === $caseId) {
+                return $case;
+            }
+        }
+
+        throw new \RuntimeException("The abuse corpus has no case [{$caseId}].");
     }
 }

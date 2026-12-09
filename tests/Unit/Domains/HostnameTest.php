@@ -11,6 +11,7 @@ use App\Domains\DomainRefused;
 use App\Domains\DomainRejection;
 use App\Domains\Hostname;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\AbuseCorpus;
 
 /**
  * 🛑 §8.10.7's normalisation and confusable rejection.
@@ -42,6 +43,9 @@ final class HostnameTest extends TestCase
      */
     public function test_a_mixed_script_label_is_refused(): void
     {
+        // §9.4's `host-004`: the Cyrillic-o homoglyph, refused at save.
+        $this->assertSame('reject-at-save', AbuseCorpus::expect('host-004'));
+
         $this->assertRefused("\u{0430}pple.com", DomainRejection::HostConfusable);
     }
 
@@ -55,6 +59,10 @@ final class HostnameTest extends TestCase
      */
     public function test_a_pre_encoded_confusable_is_refused(): void
     {
+        // §9.4's `host-005`: the punycode spelling of the same attack, which
+        // is the spelling an attacker uses once the first one is refused.
+        $this->assertSame('reject-at-save', AbuseCorpus::expect('host-005'));
+
         $this->assertRefused('xn--pple-43d.com', DomainRejection::HostConfusable);
     }
 

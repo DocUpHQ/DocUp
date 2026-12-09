@@ -1,0 +1,2472 @@
+{
+  "$comment": "The OWASP Application Security Verification Standard 5.0.0 requirement INDEX: identifiers, chapters, sections and levels. Requirement TEXT is deliberately absent - read it in the published standard. A copy of the prose here would be a second source of truth that goes stale, and the matrix is reviewable without it because every row carries its own one-line claim in DocUp's words.",
+  "$source": "https://github.com/OWASP/ASVS/blob/master/5.0/docs_en/OWASP_Application_Security_Verification_Standard_5.0.0_en.flat.json",
+  "$source_commit": "5cf9b032440be53ce345ab3c130fda46ba1ce7a2",
+  "$source_published": "2025-05-30",
+  "$licence": "CC-BY-SA-4.0, (c) The OWASP Foundation. Identifiers and section titles are reproduced under it; see NOTICE.",
+  "version": "5.0.0",
+  "chapters": [
+    {
+      "id": "V1",
+      "name": "Encoding and Sanitization"
+    },
+    {
+      "id": "V2",
+      "name": "Validation and Business Logic"
+    },
+    {
+      "id": "V3",
+      "name": "Web Frontend Security"
+    },
+    {
+      "id": "V4",
+      "name": "API and Web Service"
+    },
+    {
+      "id": "V5",
+      "name": "File Handling"
+    },
+    {
+      "id": "V6",
+      "name": "Authentication"
+    },
+    {
+      "id": "V7",
+      "name": "Session Management"
+    },
+    {
+      "id": "V8",
+      "name": "Authorization"
+    },
+    {
+      "id": "V9",
+      "name": "Self-contained Tokens"
+    },
+    {
+      "id": "V10",
+      "name": "OAuth and OIDC"
+    },
+    {
+      "id": "V11",
+      "name": "Cryptography"
+    },
+    {
+      "id": "V12",
+      "name": "Secure Communication"
+    },
+    {
+      "id": "V13",
+      "name": "Configuration"
+    },
+    {
+      "id": "V14",
+      "name": "Data Protection"
+    },
+    {
+      "id": "V15",
+      "name": "Secure Coding and Architecture"
+    },
+    {
+      "id": "V16",
+      "name": "Security Logging and Error Handling"
+    },
+    {
+      "id": "V17",
+      "name": "WebRTC"
+    }
+  ],
+  "requirements": [
+    {
+      "id": "V1.1.1",
+      "chapter": "V1",
+      "section": "V1.1",
+      "level": 2
+    },
+    {
+      "id": "V1.1.2",
+      "chapter": "V1",
+      "section": "V1.1",
+      "level": 2
+    },
+    {
+      "id": "V1.2.1",
+      "chapter": "V1",
+      "section": "V1.2",
+      "level": 1
+    },
+    {
+      "id": "V1.2.2",
+      "chapter": "V1",
+      "section": "V1.2",
+      "level": 1
+    },
+    {
+      "id": "V1.2.3",
+      "chapter": "V1",
+      "section": "V1.2",
+      "level": 1
+    },
+    {
+      "id": "V1.2.4",
+      "chapter": "V1",
+      "section": "V1.2",
+      "level": 1
+    },
+    {
+      "id": "V1.2.5",
+      "chapter": "V1",
+      "section": "V1.2",
+      "level": 1
+    },
+    {
+      "id": "V1.2.6",
+      "chapter": "V1",
+      "section": "V1.2",
+      "level": 2
+    },
+    {
+      "id": "V1.2.7",
+      "chapter": "V1",
+      "section": "V1.2",
+      "level": 2
+    },
+    {
+      "id": "V1.2.8",
+      "chapter": "V1",
+      "section": "V1.2",
+      "level": 2
+    },
+    {
+      "id": "V1.2.9",
+      "chapter": "V1",
+      "section": "V1.2",
+      "level": 2
+    },
+    {
+      "id": "V1.2.10",
+      "chapter": "V1",
+      "section": "V1.2",
+      "level": 3
+    },
+    {
+      "id": "V1.3.1",
+      "chapter": "V1",
+      "section": "V1.3",
+      "level": 1
+    },
+    {
+      "id": "V1.3.2",
+      "chapter": "V1",
+      "section": "V1.3",
+      "level": 1
+    },
+    {
+      "id": "V1.3.3",
+      "chapter": "V1",
+      "section": "V1.3",
+      "level": 2
+    },
+    {
+      "id": "V1.3.4",
+      "chapter": "V1",
+      "section": "V1.3",
+      "level": 2
+    },
+    {
+      "id": "V1.3.5",
+      "chapter": "V1",
+      "section": "V1.3",
+      "level": 2
+    },
+    {
+      "id": "V1.3.6",
+      "chapter": "V1",
+      "section": "V1.3",
+      "level": 2
+    },
+    {
+      "id": "V1.3.7",
+      "chapter": "V1",
+      "section": "V1.3",
+      "level": 2
+    },
+    {
+      "id": "V1.3.8",
+      "chapter": "V1",
+      "section": "V1.3",
+      "level": 2
+    },
+    {
+      "id": "V1.3.9",
+      "chapter": "V1",
+      "section": "V1.3",
+      "level": 2
+    },
+    {
+      "id": "V1.3.10",
+      "chapter": "V1",
+      "section": "V1.3",
+      "level": 2
+    },
+    {
+      "id": "V1.3.11",
+      "chapter": "V1",
+      "section": "V1.3",
+      "level": 2
+    },
+    {
+      "id": "V1.3.12",
+      "chapter": "V1",
+      "section": "V1.3",
+      "level": 3
+    },
+    {
+      "id": "V1.4.1",
+      "chapter": "V1",
+      "section": "V1.4",
+      "level": 2
+    },
+    {
+      "id": "V1.4.2",
+      "chapter": "V1",
+      "section": "V1.4",
+      "level": 2
+    },
+    {
+      "id": "V1.4.3",
+      "chapter": "V1",
+      "section": "V1.4",
+      "level": 2
+    },
+    {
+      "id": "V1.5.1",
+      "chapter": "V1",
+      "section": "V1.5",
+      "level": 1
+    },
+    {
+      "id": "V1.5.2",
+      "chapter": "V1",
+      "section": "V1.5",
+      "level": 2
+    },
+    {
+      "id": "V1.5.3",
+      "chapter": "V1",
+      "section": "V1.5",
+      "level": 3
+    },
+    {
+      "id": "V2.1.1",
+      "chapter": "V2",
+      "section": "V2.1",
+      "level": 1
+    },
+    {
+      "id": "V2.1.2",
+      "chapter": "V2",
+      "section": "V2.1",
+      "level": 2
+    },
+    {
+      "id": "V2.1.3",
+      "chapter": "V2",
+      "section": "V2.1",
+      "level": 2
+    },
+    {
+      "id": "V2.2.1",
+      "chapter": "V2",
+      "section": "V2.2",
+      "level": 1
+    },
+    {
+      "id": "V2.2.2",
+      "chapter": "V2",
+      "section": "V2.2",
+      "level": 1
+    },
+    {
+      "id": "V2.2.3",
+      "chapter": "V2",
+      "section": "V2.2",
+      "level": 2
+    },
+    {
+      "id": "V2.3.1",
+      "chapter": "V2",
+      "section": "V2.3",
+      "level": 1
+    },
+    {
+      "id": "V2.3.2",
+      "chapter": "V2",
+      "section": "V2.3",
+      "level": 2
+    },
+    {
+      "id": "V2.3.3",
+      "chapter": "V2",
+      "section": "V2.3",
+      "level": 2
+    },
+    {
+      "id": "V2.3.4",
+      "chapter": "V2",
+      "section": "V2.3",
+      "level": 2
+    },
+    {
+      "id": "V2.3.5",
+      "chapter": "V2",
+      "section": "V2.3",
+      "level": 3
+    },
+    {
+      "id": "V2.4.1",
+      "chapter": "V2",
+      "section": "V2.4",
+      "level": 2
+    },
+    {
+      "id": "V2.4.2",
+      "chapter": "V2",
+      "section": "V2.4",
+      "level": 3
+    },
+    {
+      "id": "V3.1.1",
+      "chapter": "V3",
+      "section": "V3.1",
+      "level": 3
+    },
+    {
+      "id": "V3.2.1",
+      "chapter": "V3",
+      "section": "V3.2",
+      "level": 1
+    },
+    {
+      "id": "V3.2.2",
+      "chapter": "V3",
+      "section": "V3.2",
+      "level": 1
+    },
+    {
+      "id": "V3.2.3",
+      "chapter": "V3",
+      "section": "V3.2",
+      "level": 3
+    },
+    {
+      "id": "V3.3.1",
+      "chapter": "V3",
+      "section": "V3.3",
+      "level": 1
+    },
+    {
+      "id": "V3.3.2",
+      "chapter": "V3",
+      "section": "V3.3",
+      "level": 2
+    },
+    {
+      "id": "V3.3.3",
+      "chapter": "V3",
+      "section": "V3.3",
+      "level": 2
+    },
+    {
+      "id": "V3.3.4",
+      "chapter": "V3",
+      "section": "V3.3",
+      "level": 2
+    },
+    {
+      "id": "V3.3.5",
+      "chapter": "V3",
+      "section": "V3.3",
+      "level": 3
+    },
+    {
+      "id": "V3.4.1",
+      "chapter": "V3",
+      "section": "V3.4",
+      "level": 1
+    },
+    {
+      "id": "V3.4.2",
+      "chapter": "V3",
+      "section": "V3.4",
+      "level": 1
+    },
+    {
+      "id": "V3.4.3",
+      "chapter": "V3",
+      "section": "V3.4",
+      "level": 2
+    },
+    {
+      "id": "V3.4.4",
+      "chapter": "V3",
+      "section": "V3.4",
+      "level": 2
+    },
+    {
+      "id": "V3.4.5",
+      "chapter": "V3",
+      "section": "V3.4",
+      "level": 2
+    },
+    {
+      "id": "V3.4.6",
+      "chapter": "V3",
+      "section": "V3.4",
+      "level": 2
+    },
+    {
+      "id": "V3.4.7",
+      "chapter": "V3",
+      "section": "V3.4",
+      "level": 3
+    },
+    {
+      "id": "V3.4.8",
+      "chapter": "V3",
+      "section": "V3.4",
+      "level": 3
+    },
+    {
+      "id": "V3.5.1",
+      "chapter": "V3",
+      "section": "V3.5",
+      "level": 1
+    },
+    {
+      "id": "V3.5.2",
+      "chapter": "V3",
+      "section": "V3.5",
+      "level": 1
+    },
+    {
+      "id": "V3.5.3",
+      "chapter": "V3",
+      "section": "V3.5",
+      "level": 1
+    },
+    {
+      "id": "V3.5.4",
+      "chapter": "V3",
+      "section": "V3.5",
+      "level": 2
+    },
+    {
+      "id": "V3.5.5",
+      "chapter": "V3",
+      "section": "V3.5",
+      "level": 2
+    },
+    {
+      "id": "V3.5.6",
+      "chapter": "V3",
+      "section": "V3.5",
+      "level": 3
+    },
+    {
+      "id": "V3.5.7",
+      "chapter": "V3",
+      "section": "V3.5",
+      "level": 3
+    },
+    {
+      "id": "V3.5.8",
+      "chapter": "V3",
+      "section": "V3.5",
+      "level": 3
+    },
+    {
+      "id": "V3.6.1",
+      "chapter": "V3",
+      "section": "V3.6",
+      "level": 3
+    },
+    {
+      "id": "V3.7.1",
+      "chapter": "V3",
+      "section": "V3.7",
+      "level": 2
+    },
+    {
+      "id": "V3.7.2",
+      "chapter": "V3",
+      "section": "V3.7",
+      "level": 2
+    },
+    {
+      "id": "V3.7.3",
+      "chapter": "V3",
+      "section": "V3.7",
+      "level": 3
+    },
+    {
+      "id": "V3.7.4",
+      "chapter": "V3",
+      "section": "V3.7",
+      "level": 3
+    },
+    {
+      "id": "V3.7.5",
+      "chapter": "V3",
+      "section": "V3.7",
+      "level": 3
+    },
+    {
+      "id": "V4.1.1",
+      "chapter": "V4",
+      "section": "V4.1",
+      "level": 1
+    },
+    {
+      "id": "V4.1.2",
+      "chapter": "V4",
+      "section": "V4.1",
+      "level": 2
+    },
+    {
+      "id": "V4.1.3",
+      "chapter": "V4",
+      "section": "V4.1",
+      "level": 2
+    },
+    {
+      "id": "V4.1.4",
+      "chapter": "V4",
+      "section": "V4.1",
+      "level": 3
+    },
+    {
+      "id": "V4.1.5",
+      "chapter": "V4",
+      "section": "V4.1",
+      "level": 3
+    },
+    {
+      "id": "V4.2.1",
+      "chapter": "V4",
+      "section": "V4.2",
+      "level": 2
+    },
+    {
+      "id": "V4.2.2",
+      "chapter": "V4",
+      "section": "V4.2",
+      "level": 3
+    },
+    {
+      "id": "V4.2.3",
+      "chapter": "V4",
+      "section": "V4.2",
+      "level": 3
+    },
+    {
+      "id": "V4.2.4",
+      "chapter": "V4",
+      "section": "V4.2",
+      "level": 3
+    },
+    {
+      "id": "V4.2.5",
+      "chapter": "V4",
+      "section": "V4.2",
+      "level": 3
+    },
+    {
+      "id": "V4.3.1",
+      "chapter": "V4",
+      "section": "V4.3",
+      "level": 2
+    },
+    {
+      "id": "V4.3.2",
+      "chapter": "V4",
+      "section": "V4.3",
+      "level": 2
+    },
+    {
+      "id": "V4.4.1",
+      "chapter": "V4",
+      "section": "V4.4",
+      "level": 1
+    },
+    {
+      "id": "V4.4.2",
+      "chapter": "V4",
+      "section": "V4.4",
+      "level": 2
+    },
+    {
+      "id": "V4.4.3",
+      "chapter": "V4",
+      "section": "V4.4",
+      "level": 2
+    },
+    {
+      "id": "V4.4.4",
+      "chapter": "V4",
+      "section": "V4.4",
+      "level": 2
+    },
+    {
+      "id": "V5.1.1",
+      "chapter": "V5",
+      "section": "V5.1",
+      "level": 2
+    },
+    {
+      "id": "V5.2.1",
+      "chapter": "V5",
+      "section": "V5.2",
+      "level": 1
+    },
+    {
+      "id": "V5.2.2",
+      "chapter": "V5",
+      "section": "V5.2",
+      "level": 1
+    },
+    {
+      "id": "V5.2.3",
+      "chapter": "V5",
+      "section": "V5.2",
+      "level": 2
+    },
+    {
+      "id": "V5.2.4",
+      "chapter": "V5",
+      "section": "V5.2",
+      "level": 3
+    },
+    {
+      "id": "V5.2.5",
+      "chapter": "V5",
+      "section": "V5.2",
+      "level": 3
+    },
+    {
+      "id": "V5.2.6",
+      "chapter": "V5",
+      "section": "V5.2",
+      "level": 3
+    },
+    {
+      "id": "V5.3.1",
+      "chapter": "V5",
+      "section": "V5.3",
+      "level": 1
+    },
+    {
+      "id": "V5.3.2",
+      "chapter": "V5",
+      "section": "V5.3",
+      "level": 1
+    },
+    {
+      "id": "V5.3.3",
+      "chapter": "V5",
+      "section": "V5.3",
+      "level": 3
+    },
+    {
+      "id": "V5.4.1",
+      "chapter": "V5",
+      "section": "V5.4",
+      "level": 2
+    },
+    {
+      "id": "V5.4.2",
+      "chapter": "V5",
+      "section": "V5.4",
+      "level": 2
+    },
+    {
+      "id": "V5.4.3",
+      "chapter": "V5",
+      "section": "V5.4",
+      "level": 2
+    },
+    {
+      "id": "V6.1.1",
+      "chapter": "V6",
+      "section": "V6.1",
+      "level": 1
+    },
+    {
+      "id": "V6.1.2",
+      "chapter": "V6",
+      "section": "V6.1",
+      "level": 2
+    },
+    {
+      "id": "V6.1.3",
+      "chapter": "V6",
+      "section": "V6.1",
+      "level": 2
+    },
+    {
+      "id": "V6.2.1",
+      "chapter": "V6",
+      "section": "V6.2",
+      "level": 1
+    },
+    {
+      "id": "V6.2.2",
+      "chapter": "V6",
+      "section": "V6.2",
+      "level": 1
+    },
+    {
+      "id": "V6.2.3",
+      "chapter": "V6",
+      "section": "V6.2",
+      "level": 1
+    },
+    {
+      "id": "V6.2.4",
+      "chapter": "V6",
+      "section": "V6.2",
+      "level": 1
+    },
+    {
+      "id": "V6.2.5",
+      "chapter": "V6",
+      "section": "V6.2",
+      "level": 1
+    },
+    {
+      "id": "V6.2.6",
+      "chapter": "V6",
+      "section": "V6.2",
+      "level": 1
+    },
+    {
+      "id": "V6.2.7",
+      "chapter": "V6",
+      "section": "V6.2",
+      "level": 1
+    },
+    {
+      "id": "V6.2.8",
+      "chapter": "V6",
+      "section": "V6.2",
+      "level": 1
+    },
+    {
+      "id": "V6.2.9",
+      "chapter": "V6",
+      "section": "V6.2",
+      "level": 2
+    },
+    {
+      "id": "V6.2.10",
+      "chapter": "V6",
+      "section": "V6.2",
+      "level": 2
+    },
+    {
+      "id": "V6.2.11",
+      "chapter": "V6",
+      "section": "V6.2",
+      "level": 2
+    },
+    {
+      "id": "V6.2.12",
+      "chapter": "V6",
+      "section": "V6.2",
+      "level": 2
+    },
+    {
+      "id": "V6.3.1",
+      "chapter": "V6",
+      "section": "V6.3",
+      "level": 1
+    },
+    {
+      "id": "V6.3.2",
+      "chapter": "V6",
+      "section": "V6.3",
+      "level": 1
+    },
+    {
+      "id": "V6.3.3",
+      "chapter": "V6",
+      "section": "V6.3",
+      "level": 2
+    },
+    {
+      "id": "V6.3.4",
+      "chapter": "V6",
+      "section": "V6.3",
+      "level": 2
+    },
+    {
+      "id": "V6.3.5",
+      "chapter": "V6",
+      "section": "V6.3",
+      "level": 3
+    },
+    {
+      "id": "V6.3.6",
+      "chapter": "V6",
+      "section": "V6.3",
+      "level": 3
+    },
+    {
+      "id": "V6.3.7",
+      "chapter": "V6",
+      "section": "V6.3",
+      "level": 3
+    },
+    {
+      "id": "V6.3.8",
+      "chapter": "V6",
+      "section": "V6.3",
+      "level": 3
+    },
+    {
+      "id": "V6.4.1",
+      "chapter": "V6",
+      "section": "V6.4",
+      "level": 1
+    },
+    {
+      "id": "V6.4.2",
+      "chapter": "V6",
+      "section": "V6.4",
+      "level": 1
+    },
+    {
+      "id": "V6.4.3",
+      "chapter": "V6",
+      "section": "V6.4",
+      "level": 2
+    },
+    {
+      "id": "V6.4.4",
+      "chapter": "V6",
+      "section": "V6.4",
+      "level": 2
+    },
+    {
+      "id": "V6.4.5",
+      "chapter": "V6",
+      "section": "V6.4",
+      "level": 3
+    },
+    {
+      "id": "V6.4.6",
+      "chapter": "V6",
+      "section": "V6.4",
+      "level": 3
+    },
+    {
+      "id": "V6.5.1",
+      "chapter": "V6",
+      "section": "V6.5",
+      "level": 2
+    },
+    {
+      "id": "V6.5.2",
+      "chapter": "V6",
+      "section": "V6.5",
+      "level": 2
+    },
+    {
+      "id": "V6.5.3",
+      "chapter": "V6",
+      "section": "V6.5",
+      "level": 2
+    },
+    {
+      "id": "V6.5.4",
+      "chapter": "V6",
+      "section": "V6.5",
+      "level": 2
+    },
+    {
+      "id": "V6.5.5",
+      "chapter": "V6",
+      "section": "V6.5",
+      "level": 2
+    },
+    {
+      "id": "V6.5.6",
+      "chapter": "V6",
+      "section": "V6.5",
+      "level": 3
+    },
+    {
+      "id": "V6.5.7",
+      "chapter": "V6",
+      "section": "V6.5",
+      "level": 3
+    },
+    {
+      "id": "V6.5.8",
+      "chapter": "V6",
+      "section": "V6.5",
+      "level": 3
+    },
+    {
+      "id": "V6.6.1",
+      "chapter": "V6",
+      "section": "V6.6",
+      "level": 2
+    },
+    {
+      "id": "V6.6.2",
+      "chapter": "V6",
+      "section": "V6.6",
+      "level": 2
+    },
+    {
+      "id": "V6.6.3",
+      "chapter": "V6",
+      "section": "V6.6",
+      "level": 2
+    },
+    {
+      "id": "V6.6.4",
+      "chapter": "V6",
+      "section": "V6.6",
+      "level": 3
+    },
+    {
+      "id": "V6.7.1",
+      "chapter": "V6",
+      "section": "V6.7",
+      "level": 3
+    },
+    {
+      "id": "V6.7.2",
+      "chapter": "V6",
+      "section": "V6.7",
+      "level": 3
+    },
+    {
+      "id": "V6.8.1",
+      "chapter": "V6",
+      "section": "V6.8",
+      "level": 2
+    },
+    {
+      "id": "V6.8.2",
+      "chapter": "V6",
+      "section": "V6.8",
+      "level": 2
+    },
+    {
+      "id": "V6.8.3",
+      "chapter": "V6",
+      "section": "V6.8",
+      "level": 2
+    },
+    {
+      "id": "V6.8.4",
+      "chapter": "V6",
+      "section": "V6.8",
+      "level": 2
+    },
+    {
+      "id": "V7.1.1",
+      "chapter": "V7",
+      "section": "V7.1",
+      "level": 2
+    },
+    {
+      "id": "V7.1.2",
+      "chapter": "V7",
+      "section": "V7.1",
+      "level": 2
+    },
+    {
+      "id": "V7.1.3",
+      "chapter": "V7",
+      "section": "V7.1",
+      "level": 2
+    },
+    {
+      "id": "V7.2.1",
+      "chapter": "V7",
+      "section": "V7.2",
+      "level": 1
+    },
+    {
+      "id": "V7.2.2",
+      "chapter": "V7",
+      "section": "V7.2",
+      "level": 1
+    },
+    {
+      "id": "V7.2.3",
+      "chapter": "V7",
+      "section": "V7.2",
+      "level": 1
+    },
+    {
+      "id": "V7.2.4",
+      "chapter": "V7",
+      "section": "V7.2",
+      "level": 1
+    },
+    {
+      "id": "V7.3.1",
+      "chapter": "V7",
+      "section": "V7.3",
+      "level": 2
+    },
+    {
+      "id": "V7.3.2",
+      "chapter": "V7",
+      "section": "V7.3",
+      "level": 2
+    },
+    {
+      "id": "V7.4.1",
+      "chapter": "V7",
+      "section": "V7.4",
+      "level": 1
+    },
+    {
+      "id": "V7.4.2",
+      "chapter": "V7",
+      "section": "V7.4",
+      "level": 1
+    },
+    {
+      "id": "V7.4.3",
+      "chapter": "V7",
+      "section": "V7.4",
+      "level": 2
+    },
+    {
+      "id": "V7.4.4",
+      "chapter": "V7",
+      "section": "V7.4",
+      "level": 2
+    },
+    {
+      "id": "V7.4.5",
+      "chapter": "V7",
+      "section": "V7.4",
+      "level": 2
+    },
+    {
+      "id": "V7.5.1",
+      "chapter": "V7",
+      "section": "V7.5",
+      "level": 2
+    },
+    {
+      "id": "V7.5.2",
+      "chapter": "V7",
+      "section": "V7.5",
+      "level": 2
+    },
+    {
+      "id": "V7.5.3",
+      "chapter": "V7",
+      "section": "V7.5",
+      "level": 3
+    },
+    {
+      "id": "V7.6.1",
+      "chapter": "V7",
+      "section": "V7.6",
+      "level": 2
+    },
+    {
+      "id": "V7.6.2",
+      "chapter": "V7",
+      "section": "V7.6",
+      "level": 2
+    },
+    {
+      "id": "V8.1.1",
+      "chapter": "V8",
+      "section": "V8.1",
+      "level": 1
+    },
+    {
+      "id": "V8.1.2",
+      "chapter": "V8",
+      "section": "V8.1",
+      "level": 2
+    },
+    {
+      "id": "V8.1.3",
+      "chapter": "V8",
+      "section": "V8.1",
+      "level": 3
+    },
+    {
+      "id": "V8.1.4",
+      "chapter": "V8",
+      "section": "V8.1",
+      "level": 3
+    },
+    {
+      "id": "V8.2.1",
+      "chapter": "V8",
+      "section": "V8.2",
+      "level": 1
+    },
+    {
+      "id": "V8.2.2",
+      "chapter": "V8",
+      "section": "V8.2",
+      "level": 1
+    },
+    {
+      "id": "V8.2.3",
+      "chapter": "V8",
+      "section": "V8.2",
+      "level": 2
+    },
+    {
+      "id": "V8.2.4",
+      "chapter": "V8",
+      "section": "V8.2",
+      "level": 3
+    },
+    {
+      "id": "V8.3.1",
+      "chapter": "V8",
+      "section": "V8.3",
+      "level": 1
+    },
+    {
+      "id": "V8.3.2",
+      "chapter": "V8",
+      "section": "V8.3",
+      "level": 3
+    },
+    {
+      "id": "V8.3.3",
+      "chapter": "V8",
+      "section": "V8.3",
+      "level": 3
+    },
+    {
+      "id": "V8.4.1",
+      "chapter": "V8",
+      "section": "V8.4",
+      "level": 2
+    },
+    {
+      "id": "V8.4.2",
+      "chapter": "V8",
+      "section": "V8.4",
+      "level": 3
+    },
+    {
+      "id": "V9.1.1",
+      "chapter": "V9",
+      "section": "V9.1",
+      "level": 1
+    },
+    {
+      "id": "V9.1.2",
+      "chapter": "V9",
+      "section": "V9.1",
+      "level": 1
+    },
+    {
+      "id": "V9.1.3",
+      "chapter": "V9",
+      "section": "V9.1",
+      "level": 1
+    },
+    {
+      "id": "V9.2.1",
+      "chapter": "V9",
+      "section": "V9.2",
+      "level": 1
+    },
+    {
+      "id": "V9.2.2",
+      "chapter": "V9",
+      "section": "V9.2",
+      "level": 2
+    },
+    {
+      "id": "V9.2.3",
+      "chapter": "V9",
+      "section": "V9.2",
+      "level": 2
+    },
+    {
+      "id": "V9.2.4",
+      "chapter": "V9",
+      "section": "V9.2",
+      "level": 2
+    },
+    {
+      "id": "V10.1.1",
+      "chapter": "V10",
+      "section": "V10.1",
+      "level": 2
+    },
+    {
+      "id": "V10.1.2",
+      "chapter": "V10",
+      "section": "V10.1",
+      "level": 2
+    },
+    {
+      "id": "V10.2.1",
+      "chapter": "V10",
+      "section": "V10.2",
+      "level": 2
+    },
+    {
+      "id": "V10.2.2",
+      "chapter": "V10",
+      "section": "V10.2",
+      "level": 2
+    },
+    {
+      "id": "V10.2.3",
+      "chapter": "V10",
+      "section": "V10.2",
+      "level": 3
+    },
+    {
+      "id": "V10.3.1",
+      "chapter": "V10",
+      "section": "V10.3",
+      "level": 2
+    },
+    {
+      "id": "V10.3.2",
+      "chapter": "V10",
+      "section": "V10.3",
+      "level": 2
+    },
+    {
+      "id": "V10.3.3",
+      "chapter": "V10",
+      "section": "V10.3",
+      "level": 2
+    },
+    {
+      "id": "V10.3.4",
+      "chapter": "V10",
+      "section": "V10.3",
+      "level": 2
+    },
+    {
+      "id": "V10.3.5",
+      "chapter": "V10",
+      "section": "V10.3",
+      "level": 3
+    },
+    {
+      "id": "V10.4.1",
+      "chapter": "V10",
+      "section": "V10.4",
+      "level": 1
+    },
+    {
+      "id": "V10.4.2",
+      "chapter": "V10",
+      "section": "V10.4",
+      "level": 1
+    },
+    {
+      "id": "V10.4.3",
+      "chapter": "V10",
+      "section": "V10.4",
+      "level": 1
+    },
+    {
+      "id": "V10.4.4",
+      "chapter": "V10",
+      "section": "V10.4",
+      "level": 1
+    },
+    {
+      "id": "V10.4.5",
+      "chapter": "V10",
+      "section": "V10.4",
+      "level": 1
+    },
+    {
+      "id": "V10.4.6",
+      "chapter": "V10",
+      "section": "V10.4",
+      "level": 2
+    },
+    {
+      "id": "V10.4.7",
+      "chapter": "V10",
+      "section": "V10.4",
+      "level": 2
+    },
+    {
+      "id": "V10.4.8",
+      "chapter": "V10",
+      "section": "V10.4",
+      "level": 2
+    },
+    {
+      "id": "V10.4.9",
+      "chapter": "V10",
+      "section": "V10.4",
+      "level": 2
+    },
+    {
+      "id": "V10.4.10",
+      "chapter": "V10",
+      "section": "V10.4",
+      "level": 2
+    },
+    {
+      "id": "V10.4.11",
+      "chapter": "V10",
+      "section": "V10.4",
+      "level": 2
+    },
+    {
+      "id": "V10.4.12",
+      "chapter": "V10",
+      "section": "V10.4",
+      "level": 3
+    },
+    {
+      "id": "V10.4.13",
+      "chapter": "V10",
+      "section": "V10.4",
+      "level": 3
+    },
+    {
+      "id": "V10.4.14",
+      "chapter": "V10",
+      "section": "V10.4",
+      "level": 3
+    },
+    {
+      "id": "V10.4.15",
+      "chapter": "V10",
+      "section": "V10.4",
+      "level": 3
+    },
+    {
+      "id": "V10.4.16",
+      "chapter": "V10",
+      "section": "V10.4",
+      "level": 3
+    },
+    {
+      "id": "V10.5.1",
+      "chapter": "V10",
+      "section": "V10.5",
+      "level": 2
+    },
+    {
+      "id": "V10.5.2",
+      "chapter": "V10",
+      "section": "V10.5",
+      "level": 2
+    },
+    {
+      "id": "V10.5.3",
+      "chapter": "V10",
+      "section": "V10.5",
+      "level": 2
+    },
+    {
+      "id": "V10.5.4",
+      "chapter": "V10",
+      "section": "V10.5",
+      "level": 2
+    },
+    {
+      "id": "V10.5.5",
+      "chapter": "V10",
+      "section": "V10.5",
+      "level": 2
+    },
+    {
+      "id": "V10.6.1",
+      "chapter": "V10",
+      "section": "V10.6",
+      "level": 2
+    },
+    {
+      "id": "V10.6.2",
+      "chapter": "V10",
+      "section": "V10.6",
+      "level": 2
+    },
+    {
+      "id": "V10.7.1",
+      "chapter": "V10",
+      "section": "V10.7",
+      "level": 2
+    },
+    {
+      "id": "V10.7.2",
+      "chapter": "V10",
+      "section": "V10.7",
+      "level": 2
+    },
+    {
+      "id": "V10.7.3",
+      "chapter": "V10",
+      "section": "V10.7",
+      "level": 2
+    },
+    {
+      "id": "V11.1.1",
+      "chapter": "V11",
+      "section": "V11.1",
+      "level": 2
+    },
+    {
+      "id": "V11.1.2",
+      "chapter": "V11",
+      "section": "V11.1",
+      "level": 2
+    },
+    {
+      "id": "V11.1.3",
+      "chapter": "V11",
+      "section": "V11.1",
+      "level": 3
+    },
+    {
+      "id": "V11.1.4",
+      "chapter": "V11",
+      "section": "V11.1",
+      "level": 3
+    },
+    {
+      "id": "V11.2.1",
+      "chapter": "V11",
+      "section": "V11.2",
+      "level": 2
+    },
+    {
+      "id": "V11.2.2",
+      "chapter": "V11",
+      "section": "V11.2",
+      "level": 2
+    },
+    {
+      "id": "V11.2.3",
+      "chapter": "V11",
+      "section": "V11.2",
+      "level": 2
+    },
+    {
+      "id": "V11.2.4",
+      "chapter": "V11",
+      "section": "V11.2",
+      "level": 3
+    },
+    {
+      "id": "V11.2.5",
+      "chapter": "V11",
+      "section": "V11.2",
+      "level": 3
+    },
+    {
+      "id": "V11.3.1",
+      "chapter": "V11",
+      "section": "V11.3",
+      "level": 1
+    },
+    {
+      "id": "V11.3.2",
+      "chapter": "V11",
+      "section": "V11.3",
+      "level": 1
+    },
+    {
+      "id": "V11.3.3",
+      "chapter": "V11",
+      "section": "V11.3",
+      "level": 2
+    },
+    {
+      "id": "V11.3.4",
+      "chapter": "V11",
+      "section": "V11.3",
+      "level": 3
+    },
+    {
+      "id": "V11.3.5",
+      "chapter": "V11",
+      "section": "V11.3",
+      "level": 3
+    },
+    {
+      "id": "V11.4.1",
+      "chapter": "V11",
+      "section": "V11.4",
+      "level": 1
+    },
+    {
+      "id": "V11.4.2",
+      "chapter": "V11",
+      "section": "V11.4",
+      "level": 2
+    },
+    {
+      "id": "V11.4.3",
+      "chapter": "V11",
+      "section": "V11.4",
+      "level": 2
+    },
+    {
+      "id": "V11.4.4",
+      "chapter": "V11",
+      "section": "V11.4",
+      "level": 2
+    },
+    {
+      "id": "V11.5.1",
+      "chapter": "V11",
+      "section": "V11.5",
+      "level": 2
+    },
+    {
+      "id": "V11.5.2",
+      "chapter": "V11",
+      "section": "V11.5",
+      "level": 3
+    },
+    {
+      "id": "V11.6.1",
+      "chapter": "V11",
+      "section": "V11.6",
+      "level": 2
+    },
+    {
+      "id": "V11.6.2",
+      "chapter": "V11",
+      "section": "V11.6",
+      "level": 3
+    },
+    {
+      "id": "V11.7.1",
+      "chapter": "V11",
+      "section": "V11.7",
+      "level": 3
+    },
+    {
+      "id": "V11.7.2",
+      "chapter": "V11",
+      "section": "V11.7",
+      "level": 3
+    },
+    {
+      "id": "V12.1.1",
+      "chapter": "V12",
+      "section": "V12.1",
+      "level": 1
+    },
+    {
+      "id": "V12.1.2",
+      "chapter": "V12",
+      "section": "V12.1",
+      "level": 2
+    },
+    {
+      "id": "V12.1.3",
+      "chapter": "V12",
+      "section": "V12.1",
+      "level": 2
+    },
+    {
+      "id": "V12.1.4",
+      "chapter": "V12",
+      "section": "V12.1",
+      "level": 3
+    },
+    {
+      "id": "V12.1.5",
+      "chapter": "V12",
+      "section": "V12.1",
+      "level": 3
+    },
+    {
+      "id": "V12.2.1",
+      "chapter": "V12",
+      "section": "V12.2",
+      "level": 1
+    },
+    {
+      "id": "V12.2.2",
+      "chapter": "V12",
+      "section": "V12.2",
+      "level": 1
+    },
+    {
+      "id": "V12.3.1",
+      "chapter": "V12",
+      "section": "V12.3",
+      "level": 2
+    },
+    {
+      "id": "V12.3.2",
+      "chapter": "V12",
+      "section": "V12.3",
+      "level": 2
+    },
+    {
+      "id": "V12.3.3",
+      "chapter": "V12",
+      "section": "V12.3",
+      "level": 2
+    },
+    {
+      "id": "V12.3.4",
+      "chapter": "V12",
+      "section": "V12.3",
+      "level": 2
+    },
+    {
+      "id": "V12.3.5",
+      "chapter": "V12",
+      "section": "V12.3",
+      "level": 3
+    },
+    {
+      "id": "V13.1.1",
+      "chapter": "V13",
+      "section": "V13.1",
+      "level": 2
+    },
+    {
+      "id": "V13.1.2",
+      "chapter": "V13",
+      "section": "V13.1",
+      "level": 3
+    },
+    {
+      "id": "V13.1.3",
+      "chapter": "V13",
+      "section": "V13.1",
+      "level": 3
+    },
+    {
+      "id": "V13.1.4",
+      "chapter": "V13",
+      "section": "V13.1",
+      "level": 3
+    },
+    {
+      "id": "V13.2.1",
+      "chapter": "V13",
+      "section": "V13.2",
+      "level": 2
+    },
+    {
+      "id": "V13.2.2",
+      "chapter": "V13",
+      "section": "V13.2",
+      "level": 2
+    },
+    {
+      "id": "V13.2.3",
+      "chapter": "V13",
+      "section": "V13.2",
+      "level": 2
+    },
+    {
+      "id": "V13.2.4",
+      "chapter": "V13",
+      "section": "V13.2",
+      "level": 2
+    },
+    {
+      "id": "V13.2.5",
+      "chapter": "V13",
+      "section": "V13.2",
+      "level": 2
+    },
+    {
+      "id": "V13.2.6",
+      "chapter": "V13",
+      "section": "V13.2",
+      "level": 3
+    },
+    {
+      "id": "V13.3.1",
+      "chapter": "V13",
+      "section": "V13.3",
+      "level": 2
+    },
+    {
+      "id": "V13.3.2",
+      "chapter": "V13",
+      "section": "V13.3",
+      "level": 2
+    },
+    {
+      "id": "V13.3.3",
+      "chapter": "V13",
+      "section": "V13.3",
+      "level": 3
+    },
+    {
+      "id": "V13.3.4",
+      "chapter": "V13",
+      "section": "V13.3",
+      "level": 3
+    },
+    {
+      "id": "V13.4.1",
+      "chapter": "V13",
+      "section": "V13.4",
+      "level": 1
+    },
+    {
+      "id": "V13.4.2",
+      "chapter": "V13",
+      "section": "V13.4",
+      "level": 2
+    },
+    {
+      "id": "V13.4.3",
+      "chapter": "V13",
+      "section": "V13.4",
+      "level": 2
+    },
+    {
+      "id": "V13.4.4",
+      "chapter": "V13",
+      "section": "V13.4",
+      "level": 2
+    },
+    {
+      "id": "V13.4.5",
+      "chapter": "V13",
+      "section": "V13.4",
+      "level": 2
+    },
+    {
+      "id": "V13.4.6",
+      "chapter": "V13",
+      "section": "V13.4",
+      "level": 3
+    },
+    {
+      "id": "V13.4.7",
+      "chapter": "V13",
+      "section": "V13.4",
+      "level": 3
+    },
+    {
+      "id": "V14.1.1",
+      "chapter": "V14",
+      "section": "V14.1",
+      "level": 2
+    },
+    {
+      "id": "V14.1.2",
+      "chapter": "V14",
+      "section": "V14.1",
+      "level": 2
+    },
+    {
+      "id": "V14.2.1",
+      "chapter": "V14",
+      "section": "V14.2",
+      "level": 1
+    },
+    {
+      "id": "V14.2.2",
+      "chapter": "V14",
+      "section": "V14.2",
+      "level": 2
+    },
+    {
+      "id": "V14.2.3",
+      "chapter": "V14",
+      "section": "V14.2",
+      "level": 2
+    },
+    {
+      "id": "V14.2.4",
+      "chapter": "V14",
+      "section": "V14.2",
+      "level": 2
+    },
+    {
+      "id": "V14.2.5",
+      "chapter": "V14",
+      "section": "V14.2",
+      "level": 3
+    },
+    {
+      "id": "V14.2.6",
+      "chapter": "V14",
+      "section": "V14.2",
+      "level": 3
+    },
+    {
+      "id": "V14.2.7",
+      "chapter": "V14",
+      "section": "V14.2",
+      "level": 3
+    },
+    {
+      "id": "V14.2.8",
+      "chapter": "V14",
+      "section": "V14.2",
+      "level": 3
+    },
+    {
+      "id": "V14.3.1",
+      "chapter": "V14",
+      "section": "V14.3",
+      "level": 1
+    },
+    {
+      "id": "V14.3.2",
+      "chapter": "V14",
+      "section": "V14.3",
+      "level": 2
+    },
+    {
+      "id": "V14.3.3",
+      "chapter": "V14",
+      "section": "V14.3",
+      "level": 2
+    },
+    {
+      "id": "V15.1.1",
+      "chapter": "V15",
+      "section": "V15.1",
+      "level": 1
+    },
+    {
+      "id": "V15.1.2",
+      "chapter": "V15",
+      "section": "V15.1",
+      "level": 2
+    },
+    {
+      "id": "V15.1.3",
+      "chapter": "V15",
+      "section": "V15.1",
+      "level": 2
+    },
+    {
+      "id": "V15.1.4",
+      "chapter": "V15",
+      "section": "V15.1",
+      "level": 3
+    },
+    {
+      "id": "V15.1.5",
+      "chapter": "V15",
+      "section": "V15.1",
+      "level": 3
+    },
+    {
+      "id": "V15.2.1",
+      "chapter": "V15",
+      "section": "V15.2",
+      "level": 1
+    },
+    {
+      "id": "V15.2.2",
+      "chapter": "V15",
+      "section": "V15.2",
+      "level": 2
+    },
+    {
+      "id": "V15.2.3",
+      "chapter": "V15",
+      "section": "V15.2",
+      "level": 2
+    },
+    {
+      "id": "V15.2.4",
+      "chapter": "V15",
+      "section": "V15.2",
+      "level": 3
+    },
+    {
+      "id": "V15.2.5",
+      "chapter": "V15",
+      "section": "V15.2",
+      "level": 3
+    },
+    {
+      "id": "V15.3.1",
+      "chapter": "V15",
+      "section": "V15.3",
+      "level": 1
+    },
+    {
+      "id": "V15.3.2",
+      "chapter": "V15",
+      "section": "V15.3",
+      "level": 2
+    },
+    {
+      "id": "V15.3.3",
+      "chapter": "V15",
+      "section": "V15.3",
+      "level": 2
+    },
+    {
+      "id": "V15.3.4",
+      "chapter": "V15",
+      "section": "V15.3",
+      "level": 2
+    },
+    {
+      "id": "V15.3.5",
+      "chapter": "V15",
+      "section": "V15.3",
+      "level": 2
+    },
+    {
+      "id": "V15.3.6",
+      "chapter": "V15",
+      "section": "V15.3",
+      "level": 2
+    },
+    {
+      "id": "V15.3.7",
+      "chapter": "V15",
+      "section": "V15.3",
+      "level": 2
+    },
+    {
+      "id": "V15.4.1",
+      "chapter": "V15",
+      "section": "V15.4",
+      "level": 3
+    },
+    {
+      "id": "V15.4.2",
+      "chapter": "V15",
+      "section": "V15.4",
+      "level": 3
+    },
+    {
+      "id": "V15.4.3",
+      "chapter": "V15",
+      "section": "V15.4",
+      "level": 3
+    },
+    {
+      "id": "V15.4.4",
+      "chapter": "V15",
+      "section": "V15.4",
+      "level": 3
+    },
+    {
+      "id": "V16.1.1",
+      "chapter": "V16",
+      "section": "V16.1",
+      "level": 2
+    },
+    {
+      "id": "V16.2.1",
+      "chapter": "V16",
+      "section": "V16.2",
+      "level": 2
+    },
+    {
+      "id": "V16.2.2",
+      "chapter": "V16",
+      "section": "V16.2",
+      "level": 2
+    },
+    {
+      "id": "V16.2.3",
+      "chapter": "V16",
+      "section": "V16.2",
+      "level": 2
+    },
+    {
+      "id": "V16.2.4",
+      "chapter": "V16",
+      "section": "V16.2",
+      "level": 2
+    },
+    {
+      "id": "V16.2.5",
+      "chapter": "V16",
+      "section": "V16.2",
+      "level": 2
+    },
+    {
+      "id": "V16.3.1",
+      "chapter": "V16",
+      "section": "V16.3",
+      "level": 2
+    },
+    {
+      "id": "V16.3.2",
+      "chapter": "V16",
+      "section": "V16.3",
+      "level": 2
+    },
+    {
+      "id": "V16.3.3",
+      "chapter": "V16",
+      "section": "V16.3",
+      "level": 2
+    },
+    {
+      "id": "V16.3.4",
+      "chapter": "V16",
+      "section": "V16.3",
+      "level": 2
+    },
+    {
+      "id": "V16.4.1",
+      "chapter": "V16",
+      "section": "V16.4",
+      "level": 2
+    },
+    {
+      "id": "V16.4.2",
+      "chapter": "V16",
+      "section": "V16.4",
+      "level": 2
+    },
+    {
+      "id": "V16.4.3",
+      "chapter": "V16",
+      "section": "V16.4",
+      "level": 2
+    },
+    {
+      "id": "V16.5.1",
+      "chapter": "V16",
+      "section": "V16.5",
+      "level": 2
+    },
+    {
+      "id": "V16.5.2",
+      "chapter": "V16",
+      "section": "V16.5",
+      "level": 2
+    },
+    {
+      "id": "V16.5.3",
+      "chapter": "V16",
+      "section": "V16.5",
+      "level": 2
+    },
+    {
+      "id": "V16.5.4",
+      "chapter": "V16",
+      "section": "V16.5",
+      "level": 3
+    },
+    {
+      "id": "V17.1.1",
+      "chapter": "V17",
+      "section": "V17.1",
+      "level": 2
+    },
+    {
+      "id": "V17.1.2",
+      "chapter": "V17",
+      "section": "V17.1",
+      "level": 3
+    },
+    {
+      "id": "V17.2.1",
+      "chapter": "V17",
+      "section": "V17.2",
+      "level": 2
+    },
+    {
+      "id": "V17.2.2",
+      "chapter": "V17",
+      "section": "V17.2",
+      "level": 2
+    },
+    {
+      "id": "V17.2.3",
+      "chapter": "V17",
+      "section": "V17.2",
+      "level": 2
+    },
+    {
+      "id": "V17.2.4",
+      "chapter": "V17",
+      "section": "V17.2",
+      "level": 2
+    },
+    {
+      "id": "V17.2.5",
+      "chapter": "V17",
+      "section": "V17.2",
+      "level": 3
+    },
+    {
+      "id": "V17.2.6",
+      "chapter": "V17",
+      "section": "V17.2",
+      "level": 3
+    },
+    {
+      "id": "V17.2.7",
+      "chapter": "V17",
+      "section": "V17.2",
+      "level": 3
+    },
+    {
+      "id": "V17.2.8",
+      "chapter": "V17",
+      "section": "V17.2",
+      "level": 3
+    },
+    {
+      "id": "V17.3.1",
+      "chapter": "V17",
+      "section": "V17.3",
+      "level": 2
+    },
+    {
+      "id": "V17.3.2",
+      "chapter": "V17",
+      "section": "V17.3",
+      "level": 2
+    }
+  ],
+  "sections": [
+    {
+      "id": "V1.1",
+      "name": "Encoding and Sanitization Architecture"
+    },
+    {
+      "id": "V1.2",
+      "name": "Injection Prevention"
+    },
+    {
+      "id": "V1.3",
+      "name": "Sanitization"
+    },
+    {
+      "id": "V1.4",
+      "name": "Memory, String, and Unmanaged Code"
+    },
+    {
+      "id": "V1.5",
+      "name": "Safe Deserialization"
+    },
+    {
+      "id": "V2.1",
+      "name": "Validation and Business Logic Documentation"
+    },
+    {
+      "id": "V2.2",
+      "name": "Input Validation"
+    },
+    {
+      "id": "V2.3",
+      "name": "Business Logic Security"
+    },
+    {
+      "id": "V2.4",
+      "name": "Anti-automation"
+    },
+    {
+      "id": "V3.1",
+      "name": "Web Frontend Security Documentation"
+    },
+    {
+      "id": "V3.2",
+      "name": "Unintended Content Interpretation"
+    },
+    {
+      "id": "V3.3",
+      "name": "Cookie Setup"
+    },
+    {
+      "id": "V3.4",
+      "name": "Browser Security Mechanism Headers"
+    },
+    {
+      "id": "V3.5",
+      "name": "Browser Origin Separation"
+    },
+    {
+      "id": "V3.6",
+      "name": "External Resource Integrity"
+    },
+    {
+      "id": "V3.7",
+      "name": "Other Browser Security Considerations"
+    },
+    {
+      "id": "V4.1",
+      "name": "Generic Web Service Security"
+    },
+    {
+      "id": "V4.2",
+      "name": "HTTP Message Structure Validation"
+    },
+    {
+      "id": "V4.3",
+      "name": "GraphQL"
+    },
+    {
+      "id": "V4.4",
+      "name": "WebSocket"
+    },
+    {
+      "id": "V5.1",
+      "name": "File Handling Documentation"
+    },
+    {
+      "id": "V5.2",
+      "name": "File Upload and Content"
+    },
+    {
+      "id": "V5.3",
+      "name": "File Storage"
+    },
+    {
+      "id": "V5.4",
+      "name": "File Download"
+    },
+    {
+      "id": "V6.1",
+      "name": "Authentication Documentation"
+    },
+    {
+      "id": "V6.2",
+      "name": "Password Security"
+    },
+    {
+      "id": "V6.3",
+      "name": "General Authentication Security"
+    },
+    {
+      "id": "V6.4",
+      "name": "Authentication Factor Lifecycle and Recovery"
+    },
+    {
+      "id": "V6.5",
+      "name": "General Multi-factor authentication requirements"
+    },
+    {
+      "id": "V6.6",
+      "name": "Out-of-Band authentication mechanisms"
+    },
+    {
+      "id": "V6.7",
+      "name": "Cryptographic authentication mechanism"
+    },
+    {
+      "id": "V6.8",
+      "name": "Authentication with an Identity Provider"
+    },
+    {
+      "id": "V7.1",
+      "name": "Session Management Documentation"
+    },
+    {
+      "id": "V7.2",
+      "name": "Fundamental Session Management Security"
+    },
+    {
+      "id": "V7.3",
+      "name": "Session Timeout"
+    },
+    {
+      "id": "V7.4",
+      "name": "Session Termination"
+    },
+    {
+      "id": "V7.5",
+      "name": "Defenses Against Session Abuse"
+    },
+    {
+      "id": "V7.6",
+      "name": "Federated Re-authentication"
+    },
+    {
+      "id": "V8.1",
+      "name": "Authorization Documentation"
+    },
+    {
+      "id": "V8.2",
+      "name": "General Authorization Design"
+    },
+    {
+      "id": "V8.3",
+      "name": "Operation Level Authorization"
+    },
+    {
+      "id": "V8.4",
+      "name": "Other Authorization Considerations"
+    },
+    {
+      "id": "V9.1",
+      "name": "Token source and integrity"
+    },
+    {
+      "id": "V9.2",
+      "name": "Token content"
+    },
+    {
+      "id": "V10.1",
+      "name": "Generic OAuth and OIDC Security"
+    },
+    {
+      "id": "V10.2",
+      "name": "OAuth Client"
+    },
+    {
+      "id": "V10.3",
+      "name": "OAuth Resource Server"
+    },
+    {
+      "id": "V10.4",
+      "name": "OAuth Authorization Server"
+    },
+    {
+      "id": "V10.5",
+      "name": "OIDC Client"
+    },
+    {
+      "id": "V10.6",
+      "name": "OpenID Provider"
+    },
+    {
+      "id": "V10.7",
+      "name": "Consent Management"
+    },
+    {
+      "id": "V11.1",
+      "name": "Cryptographic Inventory and Documentation"
+    },
+    {
+      "id": "V11.2",
+      "name": "Secure Cryptography Implementation"
+    },
+    {
+      "id": "V11.3",
+      "name": "Encryption Algorithms"
+    },
+    {
+      "id": "V11.4",
+      "name": "Hashing and Hash-based Functions"
+    },
+    {
+      "id": "V11.5",
+      "name": "Random Values"
+    },
+    {
+      "id": "V11.6",
+      "name": "Public Key Cryptography"
+    },
+    {
+      "id": "V11.7",
+      "name": "In-Use Data Cryptography"
+    },
+    {
+      "id": "V12.1",
+      "name": "General TLS Security Guidance"
+    },
+    {
+      "id": "V12.2",
+      "name": "HTTPS Communication with External Facing Services"
+    },
+    {
+      "id": "V12.3",
+      "name": "General Service to Service Communication Security"
+    },
+    {
+      "id": "V13.1",
+      "name": "Configuration Documentation"
+    },
+    {
+      "id": "V13.2",
+      "name": "Backend Communication Configuration"
+    },
+    {
+      "id": "V13.3",
+      "name": "Secret Management"
+    },
+    {
+      "id": "V13.4",
+      "name": "Unintended Information Leakage"
+    },
+    {
+      "id": "V14.1",
+      "name": "Data Protection Documentation"
+    },
+    {
+      "id": "V14.2",
+      "name": "General Data Protection"
+    },
+    {
+      "id": "V14.3",
+      "name": "Client-side Data Protection"
+    },
+    {
+      "id": "V15.1",
+      "name": "Secure Coding and Architecture Documentation"
+    },
+    {
+      "id": "V15.2",
+      "name": "Security Architecture and Dependencies"
+    },
+    {
+      "id": "V15.3",
+      "name": "Defensive Coding"
+    },
+    {
+      "id": "V15.4",
+      "name": "Safe Concurrency"
+    },
+    {
+      "id": "V16.1",
+      "name": "Security Logging Documentation"
+    },
+    {
+      "id": "V16.2",
+      "name": "General Logging"
+    },
+    {
+      "id": "V16.3",
+      "name": "Security Events"
+    },
+    {
+      "id": "V16.4",
+      "name": "Log Protection"
+    },
+    {
+      "id": "V16.5",
+      "name": "Error Handling"
+    },
+    {
+      "id": "V17.1",
+      "name": "TURN Server"
+    },
+    {
+      "id": "V17.2",
+      "name": "Media"
+    },
+    {
+      "id": "V17.3",
+      "name": "Signaling"
+    }
+  ]
+}

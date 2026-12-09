@@ -22,6 +22,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Symfony\Component\HttpFoundation\Response;
+use Tests\Support\AbuseCorpus;
 use Tests\Support\ArchiveWriter;
 use Tests\TestCase;
 
@@ -434,6 +435,11 @@ final class DocumentServingTest extends TestCase
     /** 🛑 §8.9.3: an unknown host is a hard 404 and never a default project. */
     public function test_an_unknown_host_is_a_hard_404(): void
     {
+        // §9.4's `host-003`: a hard 404, and 🛑 never a fall-through to a
+        // default project - which is the half that would be a cross-tenant
+        // disclosure rather than a wrong page.
+        $this->assertSame('8.9.3', AbuseCorpus::defends('host-003'));
+
         $this->publish();
 
         $response = $this->getExactly('http://nobody.'.$this->docsApex().'/en/latest/');

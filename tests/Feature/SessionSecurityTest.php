@@ -19,6 +19,7 @@ use App\Models\User;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Route;
 use Tests\TestCase;
 
 /**
@@ -212,23 +213,137 @@ final class SessionSecurityTest extends TestCase
     }
 
     /** The §8.13.5 sensitive list is asked of capabilities, not route names. */
-    public function test_the_sensitive_list_covers_the_specified_capabilities(): void
+    /**
+     * 🛑 §8.13.5's SIX areas, each with the capability that is it.
+     *
+     * This test used to enumerate four capabilities - the four that were on
+     * the list - which means it was written against the implementation and
+     * could never have failed. §8.13.5 names six areas: authentication
+     * providers, domains, visibility, share grants, token minting and audit
+     * export. Domains and share grants were absent from the list for two
+     * phases behind a comment saying they would be added when their phases
+     * shipped. They shipped.
+     *
+     * So the list below is the REQUIREMENT'S list, written out in the
+     * requirement's own order with the area beside each capability. A seventh
+     * area added to §8.13.5 fails here, and a capability quietly dropped from
+     * the middleware fails here too.
+     */
+    public function test_the_sensitive_list_covers_every_area_the_requirement_names(): void
     {
-        foreach (
-            [
-                Capability::InstallationIdpManage,
-                Capability::InstallationAuditExport,
-                Capability::ProjectVisibilityUpdate,
-                Capability::TokenMint,
-            ] as $capability
-        ) {
+        $areas = [
+            'authentication providers' => Capability::InstallationIdpManage,
+            'domains' => Capability::OrganisationDomainManage,
+            'visibility' => Capability::ProjectVisibilityUpdate,
+            'share grants' => Capability::OrganisationComponentManage,
+            'token minting' => Capability::TokenMint,
+            'audit export' => Capability::InstallationAuditExport,
+        ];
+
+        $this->assertCount(6, $areas, '§8.13.5 names six areas');
+
+        foreach ($areas as $area => $capability) {
             $this->assertTrue(
                 RequireRecentAuthentication::isSensitive($capability),
-                "[{$capability->value}] is named by §8.13.5 but is not on the 5-minute list"
+                "§8.13.5 requires a 5-minute window for mutations to {$area}, and "
+                ."[{$capability->value}] is not on the list"
             );
         }
 
+        /*
+         * The negative control, which is what makes the positives mean
+         * something: an ordinary read is not sensitive, so the list is a list
+         * rather than "everything".
+         */
         $this->assertFalse(RequireRecentAuthentication::isSensitive(Capability::ProjectView));
+        $this->assertFalse(RequireRecentAuthentication::isSensitive(Capability::OrganisationView));
+    }
+
+    /**
+     * 🛑 Every mutating dashboard route in one of §8.13.5's areas carries the
+     * middleware.
+     *
+     * The list above is necessary and not sufficient: a capability on the
+     * 5-minute list protects nothing if no route asks. This reads the real
+     * route table and checks the pairing, which is the assertion that would
+     * have caught a mutation route shipped without `stepup`.
+     *
+     * 🛑 The API is deliberately out of scope and that is not an omission:
+     * every `/api/v3` route is behind `api.token`, and a bearer token has no
+     * session to re-authenticate. §8.13.5's window is an interactive control;
+     * the API's equivalent is the mint-time capability clamp, which
+     * `TokenApiTest` covers.
+     */
+    public function test_every_sensitive_dashboard_mutation_requires_a_recent_login(): void
+    {
+        $sensitive = [
+            Capability::InstallationIdpManage->value,
+            Capability::OrganisationDomainManage->value,
+            Capability::ProjectVisibilityUpdate->value,
+            Capability::OrganisationComponentManage->value,
+            Capability::TokenMint->value,
+            Capability::InstallationAuditExport->value,
+        ];
+
+        $checked = 0;
+
+        /*
+         * `getRoutes()` is typed as the interface, which is iterable at
+         * runtime and not declared as such. `->getRoutes()` on the collection
+         * gives the array, which is what both this loop and the floor below
+         * need.
+         *
+         * @var list<\Illuminate\Routing\Route> $routes
+         */
+        $routes = Route::getRoutes()->getRoutes();
+
+        foreach ($routes as $route) {
+            $methods = $route->methods();
+
+            if (array_intersect($methods, ['POST', 'PUT', 'PATCH', 'DELETE']) === []) {
+                continue;
+            }
+
+            $middleware = $route->gatherMiddleware();
+
+            // Token-authenticated routes are out of scope; see the docblock.
+            if (in_array('api.token', $middleware, true)) {
+                continue;
+            }
+
+            foreach ($middleware as $layer) {
+                if (! is_string($layer) || ! str_starts_with($layer, 'can:')) {
+                    continue;
+                }
+
+                $capability = explode(',', substr($layer, 4))[0];
+
+                if (! in_array($capability, $sensitive, true)) {
+                    continue;
+                }
+
+                $checked++;
+
+                $this->assertTrue(
+                    in_array('stepup:'.$capability, $middleware, true)
+                        || in_array('stepup:5', $middleware, true),
+                    "[{$route->uri()}] mutates one of §8.13.5's areas behind [{$capability}] "
+                    .'but carries no stepup middleware'
+                );
+            }
+        }
+
+        /*
+         * 🛑 Not asserted as a count, because the dashboard's mutation surface
+         * is genuinely small today and a floor would break on the next route
+         * added. What IS recorded is that the check ran over the real route
+         * table rather than an empty one.
+         */
+        $this->assertGreaterThan(
+            0,
+            count($routes),
+            'the route table is empty, so this test measured nothing'
+        );
     }
 
     /**

@@ -26,6 +26,7 @@ use App\Features\Feature;
 use App\Features\Features;
 use App\Metrics\MetricsToken;
 use App\Models\AcmeAccount;
+use App\Models\Domain;
 use App\Models\RoleAssignment;
 use App\Operations\MaintenanceWindow;
 use App\Operations\PartitionedTable;
@@ -92,9 +93,12 @@ final class DoctorCommand extends Command
         $this->checkDnsWildcard();
         $this->checkClockSkew();
         $this->checkUnsafeModes();
+        $this->checkDebugMode();
         $this->checkFeatureFlags();
         $this->checkTelemetry();
         $this->checkDatabase();
+        $this->checkDatabaseTransport();
+        $this->checkHsts();
         $this->checkArgon();
         $this->checkInstallationOwner();
         $this->checkDevelopmentServices();
@@ -1016,6 +1020,57 @@ final class DoctorCommand extends Command
         }
     }
 
+    /**
+     * 🛑 Debug mode in production (ASVS 5.0.0 V13.4.2).
+     *
+     * Found in Phase 37 by probing a running edge, and the cost is not a
+     * stack trace. Laravel's debug exception renderer dumps the trace, the
+     * request line and **every inbound header** into the response body - so
+     * on a production installation with debug left on, any error page carries
+     * the requester's own `Cookie` header, which is a session token in an HTML
+     * page that proxies and error-tracking services both keep.
+     *
+     * Verified by sending `X-Docup-Probe` with an unrouted method and reading
+     * it back out of the response. `tests/Feature/Serving/HttpMethodTest.php`
+     * records what the probe did.
+     *
+     * 🛑 A failure rather than a warning, and only in production. §20.4's
+     * unsafe-mode registry would have been the natural home, but every entry
+     * there is a DocUp variable with a DocUp default: `APP_DEBUG` is
+     * Laravel's, is `true` in `.env.example` because that is correct for
+     * development, and is one of the two variables an operator edits by hand
+     * on first run. A registry entry would have made the development default
+     * a permanent warning, which is how a finding stops being read.
+     */
+    private function checkDebugMode(): void
+    {
+        $ref = 'SPEC 20.4';
+
+        if (! app()->environment('production')) {
+            $this->recordPass(
+                'Debug mode',
+                'not checked outside production (this installation is '.app()->environment().')',
+                $ref,
+            );
+
+            return;
+        }
+
+        if (config('app.debug') === true) {
+            $this->recordFail(
+                'Debug mode',
+                'APP_DEBUG is true in production. Every error page will carry the stack trace, the '
+                .'request and all of its headers - including the requester\'s Cookie, which is their '
+                .'session. Set APP_DEBUG=false and restart.',
+                $ref,
+            );
+
+            return;
+        }
+
+        $this->recordPass('Debug mode', 'APP_DEBUG is off', $ref);
+    }
+
     private function checkDatabase(): void
     {
         try {
@@ -1069,6 +1124,149 @@ final class DoctorCommand extends Command
      * §8.10.11's issuance path is where pointing-here is enforced, per
      * hostname, where it has a verdict to attach it to.
      */
+    /**
+     * 🛑 Is the database link actually encrypted? (SPEC 9.3, ASVS V12.3.1.)
+     *
+     * Phase 36's exit criterion names "a non-TLS database link" as one of the
+     * seven conditions this command must catch, and Phase 36's build log
+     * recorded all seven as present. This one was not: `checkDatabase()` above
+     * reads the server VERSION, which is a different fact. Phase 37's ASVS
+     * matrix found it, which is what a matrix is for.
+     *
+     * Read from the session's own cipher rather than from configuration,
+     * because `MYSQL_ATTR_SSL_CA` being set says what was asked for and
+     * `Ssl_cipher` says what happened. A CA path that does not resolve, a
+     * server built without TLS and a `require_secure_transport` the client
+     * silently did not honour all look correct in the configuration file.
+     *
+     * Severity: a warning rather than a failure, and the reason is in the
+     * detail. §11's profile is one host, where every hop is a Docker bridge
+     * that never reaches a physical network; a check that went red on the
+     * shipped default is a check operators learn to scroll past. It says
+     * plainly which configuration makes it a must-fix.
+     */
+    private function checkDatabaseTransport(): void
+    {
+        $ref = 'SPEC 9.3';
+
+        try {
+            /** @var object{Variable_name: string, Value: string}|null $row */
+            $row = DB::selectOne("SHOW SESSION STATUS LIKE 'Ssl_cipher'");
+
+            if ($row === null) {
+                /*
+                 * Not MySQL, or a server that does not expose the variable.
+                 * Reporting "unencrypted" here would be a guess presented as a
+                 * finding, which is worse than reporting nothing.
+                 */
+                $this->recordWarn(
+                    'Database transport',
+                    'This server does not report Ssl_cipher, so DocUp cannot tell whether the link is '
+                    .'encrypted. Check it at the server.',
+                    $ref,
+                );
+
+                return;
+            }
+
+            $cipher = trim($row->Value);
+
+            if ($cipher !== '') {
+                $this->recordPass('Database transport', "encrypted ({$cipher})", $ref);
+
+                return;
+            }
+
+            $host = (string) config('database.connections.'.config('database.default').'.host');
+
+            $this->recordWarn(
+                'Database transport',
+                "The link to [{$host}] is NOT encrypted. On the single-host profile every hop is a "
+                .'Docker bridge on this host, which is why this is a warning. 🛑 It is a must-fix the '
+                .'moment the database lives anywhere else: set MYSQL_ATTR_SSL_CA to the CA bundle of '
+                .'the server, and require_secure_transport=ON at the server, then run this check '
+                .'again - it reads the session cipher, so it tells you whether the client honoured it.',
+                $ref,
+            );
+        } catch (\Throwable $e) {
+            $this->recordWarn('Database transport', $e->getMessage(), $ref);
+        }
+    }
+
+    /**
+     * 🛑 Custom domains serving without HSTS (ASVS 5.0.0 V3.4.1).
+     *
+     * §8.10.19 makes HSTS default to **off** and that default is right: a
+     * hostname an operator has just pointed at DocUp may also serve their own
+     * application, and committing it to HTTPS-only for a year - on a product's
+     * initiative, over paths the product has never seen - breaks sites DocUp
+     * is not responsible for. `includeSubDomains` makes that worse, which is
+     * why it is a validation error over another tenant's hostname.
+     *
+     * But a deliberate default is not the same as a visible one. Before Phase
+     * 37 nothing in the product told an operator that a verified, serving
+     * custom domain had no HSTS policy, so the honest reading of V3.4.1 was
+     * "not met, and nobody would ever find out". This check is the half that
+     * makes the compensating control true: the matrix row for V3.4.1 states
+     * that DocUp defaults HSTS off and reports every domain where it is off,
+     * and this is what does the reporting.
+     *
+     * A warning rather than a failure, for the same reason the database
+     * transport check warns: it is reporting the shipped default, and a check
+     * that goes red on the shipped default is a check operators learn to
+     * scroll past - which costs more than it finds.
+     */
+    private function checkHsts(): void
+    {
+        $ref = 'SPEC 8.10.19';
+
+        try {
+            $serving = Domain::query()
+                ->withoutGlobalScopes()
+                ->where('kind', 'custom')
+                ->where('state', 'active')
+                ->get(['host', 'hsts_max_age', 'shared_origin']);
+
+            if ($serving->isEmpty()) {
+                $this->recordPass('HSTS', 'no custom domain is serving yet', $ref);
+
+                return;
+            }
+
+            $without = $serving->filter(static fn (Domain $d): bool => $d->hsts_max_age === null);
+
+            if ($without->isEmpty()) {
+                $this->recordPass(
+                    'HSTS',
+                    'every serving custom domain carries a policy ('.$serving->count().')',
+                    $ref,
+                );
+
+                return;
+            }
+
+            /*
+             * Named, up to five, rather than counted. "3 domains" sends an
+             * operator to a list; the hostnames are the remedy's argument.
+             */
+            $named = $without->take(5)->map(static fn (Domain $d): string => $d->host)->implode(', ');
+            $more = $without->count() > 5 ? ' and '.($without->count() - 5).' more' : '';
+
+            $this->recordWarn(
+                'HSTS',
+                "No HSTS policy on {$without->count()} of {$serving->count()} serving custom domains: "
+                ."{$named}{$more}. A first visit over plaintext is therefore downgradeable, even though "
+                .'every later one is redirected to HTTPS. 🛑 Off is the deliberate default (a hostname '
+                .'may serve the operator\'s own application too, and a year of HTTPS-only is not a '
+                .'product\'s decision to make), so this is a warning: set a max-age per domain where '
+                .'you own the whole hostname. includeSubDomains is refused on a shared apex.',
+                $ref,
+            );
+        } catch (\Throwable $e) {
+            $this->recordWarn('HSTS', $e->getMessage(), $ref);
+        }
+    }
+
     private function checkDnsWildcard(): void
     {
         /*
@@ -1945,14 +2143,43 @@ final class DoctorCommand extends Command
         $threshold = is_numeric($threshold) ? (int) $threshold : 200_000;
         $sections = $engine->sectionCount();
 
+        /*
+         * 🛑 The figures in this message were measured, replaced once, and
+         * are the reason this row exists at all — so they are worth guarding.
+         *
+         * It used to say "p95 80 ms against 10 ms unfiltered at that size",
+         * taken from §8.16.11's measurement at ~200,000 sections. Phase 37 ran
+         * §9.2's own scale (`docup:perf:seed`, 500,004 sections) and found the
+         * **`MATCH` predicate alone costs ~199 ms** there - a bare `COUNT(*)`
+         * over the corpus for a rare term, no ranking, no scope filter, no
+         * rows returned. §9.2's whole 200 ms budget goes on the index lookup.
+         * The shipped query, with §8.16.3's three-level boost, measured 774 ms.
+         *
+         * 🛑 Narrowing the scope does not recover it: the same term over one
+         * project's 10,000 sections measured 195.56 ms, and five builds against
+         * twenty were indistinguishable. The cost tracks the corpus, not the
+         * reader's reach, which is why this row is about the driver and not
+         * about how much a reader may see.
+         *
+         * An operator reads this row to decide whether to run another service.
+         * Quoting 80 ms where the floor is 199 ms is not a stale number, it is
+         * advice that would keep somebody on a driver that cannot meet the
+         * budget at this size. §18.4's consequence column pre-decided this
+         * case, and this is it being applied.
+         */
         if ($engine->driver() === SearchDriver::MysqlFulltext && $sections > $threshold) {
             $this->recordWarn(
                 'Search index size',
                 sprintf(
                     'about %s sections, above the %s at which Meilisearch is recommended. '
-                    .'The filtered query was measured at p95 80 ms against 10 ms unfiltered at that size, '
-                    .'and the cost scales with match-set size rather than result limit — so a smaller '
-                    .'result limit does not make a broad query cheap. Set DOCUP_SEARCH_DRIVER=meilisearch.',
+                    .'Measured at 500,004 sections: the full-text index lookup alone costs about '
+                    .'199 ms there - before ranking, before the reader scope, before PHP - which is '
+                    .'the whole of the 200 ms search budget in SPEC 9.2. The ranked query measured '
+                    .'774 ms. Reducing what a reader may search does not help: one project of '
+                    .'10,000 sections measured the same as the whole corpus, because the cost '
+                    .'tracks the index rather than the scope. Above this threshold Meilisearch is '
+                    .'the recommended driver, not an alternative one: set '
+                    .'DOCUP_SEARCH_DRIVER=meilisearch.',
                     number_format($sections),
                     number_format($threshold),
                 ),

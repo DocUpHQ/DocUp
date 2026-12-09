@@ -10,6 +10,7 @@ namespace App\Access;
 use App\Audit\ActorType;
 use App\Audit\Audit;
 use App\Auth\AccessLevel;
+use App\Auth\Providers\Bindings;
 use App\Models\Project;
 use App\Support\Invalidation;
 use App\Support\Uuid;
@@ -290,6 +291,33 @@ final readonly class ReaderPolicies
      *
      * @return list<string> project slugs, sorted
      */
+    /**
+     * Whether this project already has a rule with this exact label, uncached.
+     *
+     * 🛑 Deliberately bypasses {@see forProject()}'s cache, for the same
+     * reason {@see Bindings::idForName()} exists: a
+     * cached policy cannot answer whether a rule is present *now*, and a
+     * caller standing one up idempotently gets "absent" from a stale view and
+     * appends a duplicate. §10.6 caps rules per project, so a provisioner that
+     * appended on every run would eventually refuse for a reason that had
+     * nothing to do with the operator.
+     *
+     * §12.3 reserves these tables to this namespace for reads as well as
+     * writes, so the lookup belongs here.
+     *
+     * @param  Project|string  $project  the project, or its id as raw 16 bytes
+     */
+    public function hasRuleLabelled(Project|string $project, string $label): bool
+    {
+        $projectId = $project instanceof Project ? $project->id : $project;
+
+        return DB::table('reader_policy_rules as r')
+            ->join('reader_policies as p', 'p.id', '=', 'r.policy_id')
+            ->where('p.project_id', $projectId)
+            ->where('r.label', $label)
+            ->exists();
+    }
+
     /**
      * Every project that has a reader policy, for §8.12.22's nightly linter.
      *

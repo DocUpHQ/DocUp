@@ -814,6 +814,69 @@ final class ArchitectureTest extends TestCase
     }
 
     /**
+     * 🛑 An archive reader is constructed by `ArchiveReaderFactory` and by
+     * nothing else, because the factory is where the path is checked.
+     *
+     * This test exists because Psalm's taint analysis found the sink and this
+     * repository had no invariant protecting it. `TarArchiveReader` opens
+     * `compress.zlib://`.$path and `ZipArchiveReader` opens $path; PHP resolves
+     * a stream wrapper in both, so `fopen` is a URL fetch whenever the path is
+     * attacker-influenced - and `compress.zlib://http://host/` is the published
+     * way to chain the two.
+     *
+     * What stands between the two today is `ArchiveReaderFactory::open()`,
+     * which calls `is_file()` and `is_readable()` first. That genuinely closes
+     * it: `is_file()` is false for an `http://` URL, so a remote path cannot
+     * reach the reader through the factory. But it was a **convention** rather
+     * than an invariant - every construction happened to go through the
+     * factory, and nothing said it had to.
+     *
+     * 🛑 The existing SPEC 8.3.9 test does not cover this. It matches
+     * `fopen` only where the URL is a **literal** (`/fopen\s*\(\s*['"]https?:/`),
+     * so a variable carrying a URL walks straight past it. That is exactly the
+     * difference §9.4 names when it pairs the architecture tests with Psalm:
+     * one reads shapes, the other follows data between functions. Each finds
+     * what the other cannot, and this is a case where the second found a gap in
+     * the first.
+     *
+     * Allowlisted by path, as the egress and artifact tests are, so the
+     * exemption cannot be claimed by writing the right words in a file
+     * somewhere else.
+     */
+    public function test_an_archive_reader_is_only_constructed_by_its_factory(): void
+    {
+        $allowed = ['app/Artifacts/ArchiveReaderFactory.php'];
+        $offenders = [];
+
+        foreach ($this->sourceFiles() as $file) {
+            $relative = str_replace(DIRECTORY_SEPARATOR, '/', str_replace(base_path().DIRECTORY_SEPARATOR, '', $file));
+
+            if (in_array($relative, $allowed, true)) {
+                continue;
+            }
+
+            $source = $this->code($file);
+
+            foreach (['new TarArchiveReader', 'new ZipArchiveReader'] as $construction) {
+                if (str_contains($source, $construction)) {
+                    $offenders[] = $relative.' ('.$construction.')';
+                }
+            }
+        }
+
+        sort($offenders);
+
+        $this->assertSame(
+            [],
+            $offenders,
+            '🛑 An archive reader opens a path with `fopen`, and PHP resolves a stream wrapper '
+            .'there - so the path must have passed `ArchiveReaderFactory::open()`\'s `is_file()` check, '
+            .'which is what makes a remote URL unreachable. Construct the reader through the factory. '
+            .'Offenders: '.implode(', ', $offenders),
+        );
+    }
+
+    /**
      * 🛑 SPEC 8.3.9: "The system MUST route every outbound request derived
      * from user-supplied configuration ... through **one**
      * `HardenedEgressClient` ... One class, sole call site,

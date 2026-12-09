@@ -25,6 +25,7 @@ use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
+use Tests\Support\AbuseCorpus;
 use Tests\TestCase;
 
 /**
@@ -197,6 +198,12 @@ final class BuildGovernorTest extends TestCase
      */
     public function test_an_infrastructure_failure_does_not_launder_the_counter(): void
     {
+        // §9.4's `buildlog-008`: 🛑 they neither increment NOR reset.
+        // Resetting is the intuitive implementation and it is wrong - our own
+        // outage would launder somebody's twenty-five consecutive broken
+        // configurations back to zero.
+        $this->assertStringContainsString('counter unchanged', AbuseCorpus::expect('buildlog-008'));
+
         $governor = new BuildGovernor;
 
         for ($i = 0; $i < 10; $i++) {

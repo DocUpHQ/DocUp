@@ -615,6 +615,37 @@ final readonly class Bindings
     }
 
     /**
+     * The id of a project-scoped binding with this exact name, uncached.
+     *
+     * 🛑 Deliberately bypasses {@see forProject()}'s 300-second cache, and
+     * exists because that cache makes every other read here useless for
+     * deciding whether a row is present *now*.
+     *
+     * A caller standing a binding up idempotently — {@see
+     * \App\Docs\DogfoodProvisioner::publish()} is the first — must know
+     * whether to create or adopt, and a cached answer from before the last
+     * create says "absent" and produces a unique-constraint violation on the
+     * second run. §8.12.4 reserves these tables to this namespace for reads as
+     * well as writes, so the lookup belongs here rather than in the caller
+     * reaching past the boundary.
+     *
+     * @param  Project|string  $project  the project, or its id as raw 16 bytes
+     * @return string|null the binding id as raw 16 bytes, or null
+     */
+    public function idForName(Project|string $project, string $name): ?string
+    {
+        $projectId = $project instanceof Project ? $project->id : $project;
+
+        $id = DB::table('auth_provider_bindings')
+            ->where('scope_type', 'project')
+            ->where('scope_id', $projectId)
+            ->where('name', $name)
+            ->value('id');
+
+        return is_string($id) ? $id : null;
+    }
+
+    /**
      * Every binding in scope for a project, as driver contexts.
      *
      * The one method the serving path calls.

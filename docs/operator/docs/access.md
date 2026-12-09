@@ -396,6 +396,44 @@ name **which check refused** and never what exists — `project_visibility` is
 true of every path on a guarded project, including the thousands that do not
 exist.
 
+### The whole vocabulary
+
+There are 15 codes, and this is all of them. If you read one that is not here, the
+page is out of date and that is a bug — the list is asserted against the
+enumeration the application decides with, so it cannot drift silently.
+
+| Code | What refused, and what to do about it |
+|---|---|
+| `allowed` | Nothing refused. The header also names the rule position and the leaf that satisfied it. |
+| `break_glass` | The read override admitted this request and **no policy rule did**. Its own code on purpose: every use of the override is distinguishable afterwards, and a response admitted this way can never be publicly cached. |
+| `project_visibility` | The project's own visibility refused it, before any rule was consulted. A project at `members` serves nothing publicly however permissive a version or a rule is. |
+| `policy_empty` | Reader authentication is on and **nobody has written a rule yet**. Denies loudly rather than falling back to the project's visibility. Write a rule. |
+| `policy_default_deny` | Rules exist and **none matched**. Different from the above because the fix is different: your selectors are wrong, not missing. |
+| `rule_denied` | The first matching rule's effect was `deny`. First-match-wins, so a later allow rule cannot rescue it — check the order. |
+| `requirement_unsatisfied` | A matching allow rule, but the reader did not satisfy its requirement tree. The simulator will tell you which leaf was missing. |
+| `version_visibility` | The version's visibility refused it. A private version on a public project is the common case. |
+| `mount_exposure` | The domain mount's exposure refused it. Exposure narrows and never widens, so this cannot be the code that let somebody in. |
+| `component_min_access` | A composed component's `min_access` ceiling refused it, re-checked after the mount matched. |
+| `scope_mismatch` | A share link or bearer token got the reader in, and its scope does not cover this project, version or path. |
+| `credential_rejected` | A credential was presented and rejected. One of exactly two cases where DocUp answers `401`. |
+| `authentication_required` | The resource's **existence is already public** and only its content needs a credential, so a challenge discloses nothing. The other `401` case. |
+| `binding_degraded` | The identity binding is degraded: `503`, naming the binding, never falling back to another provider and never to public. If your IdP is down, private documentation is unavailable. |
+| `search_generation_stale` | Search is disabled while its index generation lags your policy generation. Transient; it clears when the index catches up. |
+
+Two inputs are not codes of their own, because they are part of the reader's
+identity rather than a separate check, and both are worth knowing about when a
+refusal surprises you:
+
+- **The reader IP allowlist.** A requirement can name a network, and it is
+  evaluated per request against the IP the edge reports — so a session that
+  worked this morning is refused from a different network this afternoon, with
+  `requirement_unsatisfied`. 🛑 A requirement that an IP allowlist *alone*
+  satisfies is refused when you save it: an address is not an identity.
+- **Time.** A grant, a share link and a break-glass window all expire, and the
+  decision reads the clock at request time rather than at sign-in. An expired
+  share link is `scope_mismatch`; an expired grant removes the leaf that
+  satisfied the requirement.
+
 Denials and challenges are also recorded individually in `access_decisions`,
 kept for 90 days. Allows are aggregated to one row per session, version, hour
 and surface, because a reader opening a page with sixty assets authorises sixty

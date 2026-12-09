@@ -12,6 +12,7 @@ use App\Builds\Runner\SandboxPlacement;
 use App\Builds\RunSpecification;
 use App\Builds\Sandbox\EgressMode;
 use App\Builds\Stage;
+use Tests\Support\AbuseCorpus;
 use Tests\TestCase;
 
 /**
@@ -50,6 +51,11 @@ final class RunSpecificationTest extends TestCase
      */
     public function test_an_image_outside_the_allowlist_is_refused(): void
     {
+        // §9.4's `runner-001`: 🛑 the image is an allowlist KEY, never a
+        // reference, so `ubuntu --privileged -v /:/host` reaches an
+        // array_key_exists rather than argv. The first thing anyone tries.
+        $this->assertStringContainsString('unknown build image', AbuseCorpus::expect('runner-001'));
+
         foreach ([
             'ubuntu',
             'ubuntu:latest',
@@ -105,6 +111,19 @@ final class RunSpecificationTest extends TestCase
     /** Control characters never reach argv, in a command or in the environment. */
     public function test_control_characters_are_refused(): void
     {
+        /*
+         * §9.4's `runner-003`: a newline is how one argument becomes two lines
+         * in anything that logs or re-parses argv, and a NUL truncates at the
+         * execve boundary - everything after it is invisible to a check made
+         * in PHP and still reaches the kernel.
+         *
+         * Read into the failure message rather than asserted, because this
+         * test declares `expectNotToPerformAssertions()` below: an assertion
+         * here makes it risky instead of green. Reading the case is still the
+         * binding - `AbuseCorpus::expect()` throws if the case is gone.
+         */
+        $expected = AbuseCorpus::expect('runner-003');
+
         foreach ([
             ['command' => ['mkdocs', "build\n--privileged"]],
             ['command' => ['mkdocs', "build\x00--rm"]],
@@ -114,7 +133,7 @@ final class RunSpecificationTest extends TestCase
 
             try {
                 $this->spec($hostile);
-                $this->fail('accepted a control character');
+                $this->fail('accepted a control character; the corpus expects: '.$expected);
             } catch (\InvalidArgumentException) {
                 // expected
             }
@@ -161,6 +180,11 @@ final class RunSpecificationTest extends TestCase
      */
     public function test_only_the_fetch_stage_may_read_a_credential(): void
     {
+        // §9.4's `runner-004`: the credential separation as an invariant
+        // rather than a convention. Read the Docs runs post_checkout in the
+        // credentialed context; §8.5.7 says doing so voids the separation.
+        $this->assertStringContainsString('fetch stage', AbuseCorpus::expect('runner-004'));
+
         $fetch = $this->spec(['stage' => Stage::Fetch, 'imageKey' => 'fetch', 'acceptsStdin' => true]);
         $this->assertTrue($fetch->acceptsStdin);
 
