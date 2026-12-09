@@ -34,6 +34,14 @@ final class HttpMethodTest extends TestCase
     use DatabaseTransactions;
 
     /**
+     * The ini file both Dockerfiles write to turn the version banner off.
+     *
+     * Named once, because two tests depend on the same path: one skips when it
+     * is absent and the other asserts the Dockerfiles write it.
+     */
+    private const string BANNER_INI = '/usr/local/etc/php/conf.d/31-docup-no-banner.ini';
+
+    /**
      * TRACE is refused, and refused as a method rather than as an error.
      *
      * 🛑 The `Allow` header is part of the assertion. A bare 405 tells a
@@ -92,6 +100,30 @@ final class HttpMethodTest extends TestCase
      */
     public function test_php_announces_no_version(): void
     {
+        /*
+         * 🛑 Skipped OUTSIDE DocUp's own image, and the condition is the
+         * shipped ini file rather than an environment variable.
+         *
+         * `expose_php` is a property of the runtime, not of the application:
+         * it is set by a file the Dockerfiles write, so it can only be
+         * asserted where that file is. The baseline CI job runs on `setup-php`
+         * with PHP's defaults, where this assertion measured the runner and
+         * failed - correctly, and uselessly.
+         *
+         * Keying the skip on the presence of DocUp's own ini file means the
+         * skip states a fact ("this is not an image DocUp built") rather than
+         * trusting a flag somebody can set. The static half of the claim -
+         * that BOTH images turn the banner off - is asserted unconditionally
+         * by the test below and is what gates every job.
+         */
+        if (! file_exists(self::BANNER_INI)) {
+            $this->markTestSkipped(
+                'not running in an image DocUp built ('.self::BANNER_INI.' is absent), so '
+                .'expose_php here is the runner default; test_both_images_turn_the_banner_off '
+                .'is the assertion that holds everywhere'
+            );
+        }
+
         $this->assertFalse(
             (bool) ini_get('expose_php'),
             'expose_php is on, so every response carries X-Powered-By with the patch level',
@@ -108,10 +140,26 @@ final class HttpMethodTest extends TestCase
     public function test_both_images_turn_the_banner_off(): void
     {
         foreach (['deploy/Dockerfile', 'deploy/Dockerfile.fpm'] as $dockerfile) {
+            $contents = (string) file_get_contents(base_path($dockerfile));
+
             $this->assertStringContainsString(
                 'expose_php=Off',
-                (string) file_get_contents(base_path($dockerfile)),
+                $contents,
                 $dockerfile.' no longer turns the version banner off',
+            );
+
+            /*
+             * 🛑 And it writes it to the path the runtime test keys its skip
+             * on. Without this the two tests could drift: the Dockerfile
+             * could set `expose_php=Off` in a differently named file, the
+             * runtime test would skip for ever, and the pair would report a
+             * pass nobody had earned.
+             */
+            $this->assertStringContainsString(
+                basename(self::BANNER_INI),
+                $contents,
+                $dockerfile.' writes expose_php somewhere other than '.self::BANNER_INI
+                .', so the runtime assertion will skip instead of running',
             );
         }
     }
