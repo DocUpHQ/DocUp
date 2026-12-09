@@ -1,0 +1,174 @@
+<?xml version="1.0"?>
+<!--
+    Psalm, configured for ONE job: taint analysis (SPEC 9.4's release gate).
+
+    🛑 This is not a second type checker, and configuring it as one would be a
+    mistake with a cost.
+
+    The project's committed static-analysis gate is Larastan - level 8
+    repository-wide and level 9 in the serving, authentication, artifact and
+    configuration namespaces (SPEC 9.4). Psalm's ordinary issue set overlaps
+    that almost completely and disagrees with it at the edges, so running both
+    as type checkers would mean maintaining two baselines that contradict each
+    other, and the first time they disagreed somebody would suppress the issue
+    in whichever tool was easier to silence.
+
+    What Psalm has that Larastan does not have at ANY level is taint analysis:
+    tracking a value from a source (request input, a header, a database row)
+    to a sink (a shell argument, an SQL fragment, a file path, HTML output)
+    ACROSS CALL BOUNDARIES. Larastan is a type checker with no taint model;
+    Semgrep is a pattern matcher with no inter-procedural flow. Neither can
+    answer "does request input reach `proc_open` through four calls", which is
+    the question that matters for a product that clones repositories and runs
+    build tools.
+
+    So `errorLevel` is 8 - the most permissive - and every non-taint issue
+    class is suppressed below. The run is taint analysis only, and a finding is
+    a data flow rather than a type complaint.
+
+    NOTE: no XML comment here may contain a double hyphen - XML forbids it, and
+    psalm reports the resulting parse failure as "Missing psalm node" while
+    still exiting 0, which is why the workflow checks the SARIF is non-empty
+    rather than trusting the exit code.
+-->
+<psalm
+    errorLevel="8"
+    resolveFromConfigFile="true"
+    findUnusedBaselineEntry="false"
+    findUnusedCode="false"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xmlns="https://getpsalm.org/schema/config"
+    xsi:schemaLocation="https://getpsalm.org/schema/config vendor/vimeo/psalm/config.xsd"
+>
+    <projectFiles>
+        <!--
+            🛑 `app/` only, plus the two entry points.
+
+            Taint analysis follows flows INTO the project files from anywhere,
+            so adding `tests/` would not improve coverage of the application -
+            it would add the fixtures' own deliberate hostile inputs as taint
+            sources reaching assertions, which is noise of exactly the kind
+            that teaches people to stop reading a report.
+        -->
+        <directory name="app" />
+        <file name="public/index.php" />
+        <file name="artisan" />
+
+        <ignoreFiles>
+            <directory name="vendor" />
+            <directory name="storage" />
+            <directory name="bootstrap/cache" />
+        </ignoreFiles>
+    </projectFiles>
+
+    <!--
+        Laravel's own stubs, so the framework's magic does not read as an
+        untracked flow. Without these, every Eloquent accessor and every facade
+        call is an unknown return and the taint graph stops at the framework
+        boundary - which is where most of the interesting flows pass through.
+    -->
+    <stubs>
+        <file name="vendor/laravel/framework/src/Illuminate/Collections/Enumerable.php" />
+    </stubs>
+
+    <issueHandlers>
+        <!--
+            Everything that is not a taint finding, silenced.
+
+            Listed individually rather than with a wildcard, because a wildcard
+            would also silence a future taint issue class and nobody would
+            notice. Each of these is Larastan's job and Larastan does it at a
+            stricter level than Psalm would.
+        -->
+        <MixedArgument errorLevel="suppress" />
+        <MixedArgumentTypeCoercion errorLevel="suppress" />
+        <MixedArrayAccess errorLevel="suppress" />
+        <MixedArrayAssignment errorLevel="suppress" />
+        <MixedArrayOffset errorLevel="suppress" />
+        <MixedAssignment errorLevel="suppress" />
+        <MixedMethodCall errorLevel="suppress" />
+        <MixedOperand errorLevel="suppress" />
+        <MixedPropertyFetch errorLevel="suppress" />
+        <MixedPropertyAssignment errorLevel="suppress" />
+        <MixedReturnStatement errorLevel="suppress" />
+        <MixedStringOffsetAssignment errorLevel="suppress" />
+        <UndefinedMagicMethod errorLevel="suppress" />
+        <UndefinedMagicPropertyFetch errorLevel="suppress" />
+        <UndefinedMethod errorLevel="suppress" />
+        <UndefinedPropertyFetch errorLevel="suppress" />
+        <UndefinedDocblockClass errorLevel="suppress" />
+        <InvalidReturnType errorLevel="suppress" />
+        <InvalidReturnStatement errorLevel="suppress" />
+        <InvalidTemplateParam errorLevel="suppress" />
+        <MissingTemplateParam errorLevel="suppress" />
+        <PropertyNotSetInConstructor errorLevel="suppress" />
+        <PossiblyNullReference errorLevel="suppress" />
+        <PossiblyUndefinedMethod errorLevel="suppress" />
+        <TooManyTemplateParams errorLevel="suppress" />
+        <DeprecatedMethod errorLevel="suppress" />
+        <InternalMethod errorLevel="suppress" />
+        <UnusedClass errorLevel="suppress" />
+        <PossiblyUnusedMethod errorLevel="suppress" />
+        <!--
+            Added from a real run rather than from memory (Phase 37).
+
+            The first version of this list was written from knowledge of
+            Psalm's catalogue and missed 42 classes, so the first run reported
+            1,301 findings of which only 57 were taint. 1,244 type
+            complaints in a security report is not a noisy gate, it is an
+            ignored one.
+
+            Every class below was observed in that run against this
+            codebase. Larastan already covers each at a stricter level than
+            Psalm applies here.
+
+            One observed class is deliberately NOT here:
+            `PublicModelAccessor` is contributed by a plugin, so Psalm
+            emits it but its own schema rejects it as a handler name -
+            and a rejected name takes the whole config down while Psalm
+            still exits 0. It is left to surface as one finding rather
+            than silencing the gate.
+        -->
+        <ArgumentTypeCoercion errorLevel="suppress" />
+        <DeprecatedFunction errorLevel="suppress" />
+        <DeprecatedInterface errorLevel="suppress" />
+        <DocblockTypeContradiction errorLevel="suppress" />
+        <ImplicitToStringCast errorLevel="suppress" />
+        <InvalidArgument errorLevel="suppress" />
+        <InvalidCast errorLevel="suppress" />
+        <InvalidLiteralArgument errorLevel="suppress" />
+        <InvalidOperand errorLevel="suppress" />
+        <InvalidPropertyAssignmentValue errorLevel="suppress" />
+        <LessSpecificReturnStatement errorLevel="suppress" />
+        <MissingClassConstType errorLevel="suppress" />
+        <MissingClosureParamType errorLevel="suppress" />
+        <MissingClosureReturnType errorLevel="suppress" />
+        <MissingExtensionRequirement errorLevel="suppress" />
+        <MissingOverrideAttribute errorLevel="suppress" />
+        <NoValue errorLevel="suppress" />
+        <NullableReturnStatement errorLevel="suppress" />
+        <PossiblyFalseArgument errorLevel="suppress" />
+        <PossiblyFalseOperand errorLevel="suppress" />
+        <PossiblyInvalidArgument errorLevel="suppress" />
+        <PossiblyInvalidArrayOffset errorLevel="suppress" />
+        <PossiblyInvalidCast errorLevel="suppress" />
+        <PossiblyNullArgument errorLevel="suppress" />
+        <PossiblyNullArrayAccess errorLevel="suppress" />
+        <PossiblyNullArrayOffset errorLevel="suppress" />
+        <PossiblyNullIterator errorLevel="suppress" />
+        <PossiblyNullOperand errorLevel="suppress" />
+        <PossiblyNullPropertyFetch errorLevel="suppress" />
+        <PossiblyUndefinedArrayOffset errorLevel="suppress" />
+        <RedundantCast errorLevel="suppress" />
+        <RedundantCastGivenDocblockType errorLevel="suppress" />
+        <RedundantCondition errorLevel="suppress" />
+        <RedundantConditionGivenDocblockType errorLevel="suppress" />
+        <RedundantFunctionCall errorLevel="suppress" />
+        <RedundantFunctionCallGivenDocblockType errorLevel="suppress" />
+        <RiskyCast errorLevel="suppress" />
+        <RiskyTruthyFalsyComparison errorLevel="suppress" />
+        <TypeDoesNotContainNull errorLevel="suppress" />
+        <TypeDoesNotContainType errorLevel="suppress" />
+        <UnresolvableInclude errorLevel="suppress" />
+    </issueHandlers>
+</psalm>
