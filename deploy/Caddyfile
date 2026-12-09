@@ -248,8 +248,16 @@
 	# 308, not 301 or 302: it preserves the method and the body, and nothing
 	# here may silently turn a POST into a GET.
 	# -----------------------------------------------------------------------
+	# 🛑 The exemption is a SUFFIX test, not a wildcard. `host *.localhost`
+	# matches exactly ONE label, so it covers `docup.localhost` and misses
+	# `edgepub-a36fb917.docup-docs.localhost` - which is precisely the shape
+	# the handoff tests and the preview hosts generate. Phase 37 shipped the
+	# wildcard form, CI went red on the edge-driver job within the hour, and
+	# the redirect was doing exactly what it was told. A `*.*.localhost`
+	# second line would have moved the cliff rather than removed it.
 	@insecure {
-		not host *.localhost localhost 127.0.0.1 ::1 [::1]
+		not expression {http.request.host}.endsWith(".localhost")
+		not host localhost 127.0.0.1 ::1 [::1]
 		not path /.well-known/acme-challenge/* /_/edge/* /_/health
 	}
 

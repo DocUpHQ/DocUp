@@ -175,9 +175,46 @@ final class EdgeTlsPolicyTest extends TestCase
          * e2e suites and the containment self-test working unchanged.
          */
         $this->assertStringContainsString(
-            'not host *.localhost localhost 127.0.0.1',
+            'not host localhost 127.0.0.1',
             $insecure,
-            'the redirect no longer exempts development and loopback hosts by name',
+            'the redirect no longer exempts the loopback addresses by name',
+        );
+    }
+
+    /**
+     * 🛑 The `.localhost` exemption is a SUFFIX test at ANY label depth, and
+     * this test exists because the wildcard form passed its own assertions
+     * while being wrong.
+     *
+     * Caddy's `host *.localhost` matches exactly one label. That covers
+     * `docup.localhost` and misses `edgepub-a36fb917.docup-docs.localhost`,
+     * which is the shape the handoff tests and the preview hosts generate - so
+     * the first version of this redirect 308'd the CI edge-driver job's publish
+     * and the first version of this test did not notice, because it asserted
+     * the text of the matcher rather than what the matcher covers.
+     *
+     * Asserting the host-matcher form is therefore not enough. What has to be
+     * true is that a name of any depth under `.localhost` is exempt, and the
+     * only configuration form that makes that true is a suffix test.
+     */
+    public function test_the_localhost_exemption_holds_at_any_label_depth(): void
+    {
+        $insecure = $this->matcherBody($this->contents('deploy/Caddyfile'), '@insecure');
+
+        $this->assertStringContainsString(
+            '.endsWith(".localhost")',
+            $insecure,
+            'the .localhost exemption is no longer a suffix test, so a multi-label '
+            .'development host such as edgepub-x.docup-docs.localhost is redirected to '
+            .'HTTPS and every handoff test that publishes through the real edge fails',
+        );
+
+        // A wildcard host matcher for `.localhost` is the specific regression.
+        $this->assertDoesNotMatchRegularExpression(
+            '/not host[^
+]*\*\.localhost/',
+            $insecure,
+            'the redirect is back to a one-label wildcard for .localhost',
         );
     }
 

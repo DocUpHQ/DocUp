@@ -79,7 +79,14 @@ acceptance:
 #
 # A `test` row's identifiers are checked for existence by `docup:asvs --check`
 # and RUN by the release gate, so a row cannot point at a test that was deleted
-# or renamed.
+# or renamed. There are two legal citation forms:
+#
+#   tests/path/ToTest.php::test_method   a named test method, which must exist
+#   tests/Arch/SomeTest.php              a whole Pest architecture file
+#
+# The second exists because a Pest `arch()` file has no named methods, so there
+# is nothing to cite; the checker requires such a file to exist and to contain
+# at least one `arch()` expectation.
 requirements:
 
   # =========================================================================
@@ -1558,3 +1565,565 @@ requirements:
       - tests/Unit/Readers/HandoffSafetyTest.php::test_every_cookie_the_factory_makes_obeys_the_table
       - tests/Unit/Readers/HandoffSafetyTest.php::test_the_grant_cookie_expires_within_ten_minutes
       - tests/Unit/Readers/HandoffSafetyTest.php::test_the_state_cookie_cannot_smuggle_an_origin
+
+  # =========================================================================
+  # V2 - Validation and Business Logic (L1 and L2)
+  # =========================================================================
+
+  - req: V2.1.1
+    level: 1
+    disposition: test
+    claim: >-
+      The one structured input a project supplies is `.docup.yaml`, and its
+      rules are a published reference guide plus a schema that refuses
+      anything outside it - including a misspelling, which is reported as a
+      typo rather than as an unsupported feature.
+    tests:
+      - tests/Feature/Config/ConfigContractTest.php::test_a_misspelled_conda_key_is_a_typo_rather_than_an_unsupported_feature
+      - tests/Feature/Config/ConfigContractTest.php::test_a_project_scoped_key_is_rejected_by_the_schema
+      - tests/Feature/Docs/DogfoodManualTest.php::test_every_page_in_the_plan_exists
+
+  - req: V2.1.2
+    level: 2
+    disposition: test
+    claim: >-
+      The combinations that have to be consistent are documented where they
+      are refused: a reader-policy rule and the binding it points at, a mount
+      scoped to a preview version, a component ceiling and the version it
+      composes. Each is a write-time refusal naming its own identifier rather
+      than a runtime surprise.
+    tests:
+      - tests/Feature/Api/ResourceApiTest.php::test_a_mount_scoped_to_a_preview_version_is_refused_with_422
+      - tests/Feature/Access/ReaderAuthorisationTest.php::test_a_gate_only_rule_is_refused_at_write_time
+      - tests/Feature/Api/ResourceApiTest.php::test_a_service_refusal_becomes_a_422_naming_its_identifier
+
+  - req: V2.1.3
+    level: 2
+    disposition: test
+    claim: >-
+      The limits are published figures, not implementation details: the rule
+      cap, the ingest caps, the rate budgets per credential and per anonymous
+      caller, and the version and storage quotas. The API discovery document
+      publishes its own limits, which is the per-user half this requirement
+      asks for.
+    tests:
+      - tests/Feature/Api/RateLimitTest.php::test_the_discovery_document_publishes_the_limits_and_the_credential
+      - tests/Feature/Docs/UploadLimitsPageTest.php::test_every_documented_cap_matches_the_configured_one
+      - tests/Feature/Access/ReaderAuthorisationTest.php::test_the_rule_cap_is_enforced
+      - tests/Feature/Artifacts/PublishPointerTest.php::test_a_version_quota_refuses_a_new_version
+
+  - req: V2.2.1
+    level: 1
+    disposition: test
+    claim: >-
+      🛑 Positive validation, and the corpus is how it is proven: 397 hostile
+      inputs, each with the identifier it must be refused with, and a CI gate
+      that fails when a case has no test driving it. An allowlist is only a
+      control if something has tried to get past it.
+    tests:
+      - tests/Feature/Assurance/CorpusCoverageTest.php::test_every_corpus_case_is_claimed_by_a_test
+      - tests/Feature/Config/ConfigCorpusTest.php::test_a_hostile_configuration_is_refused_with_the_committed_identifier
+      - tests/Feature/Artifacts/ArtifactIngestorTest.php::test_a_hostile_archive_is_refused_with_the_committed_identifier
+      - tests/Feature/Builds/RunSpecificationTest.php::test_the_allowlisted_keys_are_accepted
+
+  - req: V2.2.2
+    level: 1
+    disposition: test
+    claim: >-
+      🛑 Nothing client-side decides anything. The serving path has no
+      JavaScript in it at all - documentation bytes never traverse PHP and
+      nothing rewrites them - and the one decision that could have been
+      delegated to a client, whether a reader may read a page, is a
+      server-side function with a single call site.
+    tests:
+      - tests/Arch/ArchitectureTest.php::test_only_the_access_namespace_decides_reader_access
+      - tests/Feature/Access/ReaderAuthorisationTest.php::test_a_private_version_200s_for_a_member_through_the_gate
+      - tests/Feature/Serving/CanonicalPathTest.php::test_a_hostile_path_is_refused_with_the_status_the_corpus_commits_to
+
+  - req: V2.2.3
+    level: 2
+    disposition: test
+    claim: >-
+      Related items are checked against each other rather than only
+      individually: a widening policy override is refused while a narrowing
+      one is accepted, a credentialled rule cannot also be publicly cacheable,
+      and a composed version with no build does not publish.
+    tests:
+      - tests/Feature/Access/ReaderAuthorisationTest.php::test_a_widening_override_is_refused_and_a_narrowing_one_is_accepted
+      - tests/Feature/Access/ReaderAuthorisationTest.php::test_a_credentialled_rule_cannot_be_publicly_cacheable
+      - tests/Feature/Composition/SinglePassPlanTest.php::test_a_composed_version_with_no_build_does_not_publish
+
+  - req: V2.3.1
+    level: 1
+    disposition: test
+    claim: >-
+      🛑 The sequences that matter are the ones where skipping a step is the
+      attack. A key rotation publishes, then promotes, then retires, and a
+      grant signed by a retired key is refused while one signed by a retiring
+      key still verifies; a provider binding reaches `active` only through
+      `verifying`, and a passing probe on a degraded binding does not shortcut
+      to healthy.
+    tests:
+      - tests/Feature/Readers/GrantTest.php::test_rotation_publishes_then_promotes_then_retires
+      - tests/Feature/Readers/GrantTest.php::test_a_grant_signed_by_a_retired_key_is_refused
+      - tests/Feature/Providers/ProviderCorpusTest.php::test_a_passing_probe_on_a_degraded_binding_reaches_verifying_not_active
+      - tests/Feature/Readers/GrantTest.php::test_a_stalled_rotation_refuses_to_mint
+
+  - req: V2.3.2
+    level: 2
+    disposition: test
+    claim: >-
+      The documented limits are the enforced limits. The build governor is the
+      clearest case: twenty-six consecutive user failures disable webhook
+      triggering, and 🛑 fifty infrastructure failures disable nothing -
+      because punishing a project for the installation's own outage is a limit
+      that creates an outage.
+    tests:
+      - tests/Feature/Builds/BuildGovernorTest.php::test_the_twenty_sixth_consecutive_user_failure_disables_webhook_triggering
+      - tests/Feature/Builds/BuildGovernorTest.php::test_fifty_infrastructure_failures_disable_nothing
+      - tests/Feature/Builds/BuildGovernorTest.php::test_an_infrastructure_failure_does_not_launder_the_counter
+      - tests/Feature/Access/ReaderAuthorisationTest.php::test_the_rule_cap_is_enforced
+
+  - req: V2.3.3
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 The publish is the transaction that matters, and it is a pointer
+      swap: a version is published or it is not, and a rollback restores the
+      previous build's bytes exactly. A rolled-back transaction leaves no
+      audit row either, which is the half that would otherwise make the log
+      disagree with the data.
+    tests:
+      - tests/Feature/Artifacts/PublishPointerTest.php::test_rollback_restores_the_previous_builds_bytes_exactly
+      - tests/Feature/AuditChainTest.php::test_a_rolled_back_transaction_leaves_no_audit_row
+      - tests/Feature/Artifacts/PublishPointerTest.php::test_rollback_outside_a_request_refuses_an_unpublished_version
+
+  - req: V2.3.4
+    level: 2
+    disposition: test
+    claim: >-
+      The limited-quantity resources here are a single-use share link, a
+      single-use reader grant and the canonical mount a project may hold
+      exactly one of. Each is enforced by a database constraint or an atomic
+      counter rather than by a read-then-write.
+    tests:
+      - tests/Feature/Providers/ProviderCorpusTest.php::test_a_single_use_link_counts_atomically
+      - tests/Feature/Api/ResourceApiTest.php::test_detaching_the_canonical_mount_promotes_the_next_one
+      - tests/Feature/Api/NotificationSubscriptionApiTest.php::test_posting_the_same_preference_twice_leaves_one_row
+
+  - req: V2.4.1
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 Anti-automation is a named registry rather than a middleware
+      somebody remembered: every limiter is declared with its budget, the API
+      limits anonymous and credentialled callers separately so a token is not
+      starved by the internet, a reader credential flood is throttled before
+      any Argon2 verification, and five hundred bogus TLS handshakes cost
+      nothing.
+    tests:
+      - tests/Feature/Api/RateLimitTest.php::test_a_credentialed_caller_is_limited_per_token_and_not_as_anonymous
+      - tests/Feature/Api/RateLimitTest.php::test_an_anonymous_caller_is_refused_with_an_identifier_and_a_retry_after
+      - tests/Feature/Providers/ProviderCorpusTest.php::test_a_flood_is_throttled_before_any_argon2_verification
+      - tests/Feature/Tls/IssuancePermissionTest.php::test_five_hundred_bogus_handshakes_cost_nothing
+
+  # =========================================================================
+  # V4 - API and Web Service (L1 and L2)
+  # =========================================================================
+
+  - req: V4.1.1
+    level: 1
+    disposition: test
+    claim: >-
+      The API document is served with its own media type, the handoff's header
+      set is byte-identical between the two edge drivers, and every declared
+      API response is validated against a body the kernel actually produced -
+      so a declared content type that the application does not emit fails CI.
+    tests:
+      - tests/Feature/Api/OpenApiTest.php::test_the_document_is_served_with_its_own_media_type
+      - tests/Feature/Api/OpenApiTest.php::test_every_declared_response_is_validated_against_a_body_the_kernel_produced
+      - tests/Feature/Serving/HandoffHeaderParityTest.php::test_every_preserved_header_is_classified_for_nginx
+
+  - req: V4.1.2
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 Exactly what this requirement asks for, and the reason the exemptions
+      exist. The HTTPS redirect this phase added covers browser-facing paths
+      on a configured hostname; the ACME challenge, the health check and the
+      edge's own loopback calls are exempt, so a client sending unencrypted
+      requests to those is not silently upgraded.
+    tests:
+      - tests/Feature/Tls/EdgeTlsPolicyTest.php::test_the_plaintext_listener_redirects_to_https
+      - tests/Feature/Tls/EdgeTlsPolicyTest.php::test_the_redirect_is_not_configurable
+      - tests/Feature/Tls/EdgeEndpointsTest.php::test_the_internal_endpoints_are_unreachable_from_anywhere_else
+
+  - req: V4.1.3
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 There is no trusted project-resolution request header in any
+      environment - an architecture test enforces that, because a header that
+      selects a project is a one-line tenant bypass. A forwarded header is
+      honoured only from a configured trusted hop, a spoofed one from an
+      untrusted hop is ignored, and the application and the proxy agree on the
+      allowlist byte for byte.
+    tests:
+      - tests/Arch/ArchitectureTest.php::test_no_code_trusts_the_forwarded_host_header
+      - tests/Feature/Edge/TrustedProxyTest.php::test_a_spoofed_header_from_an_untrusted_hop_is_ignored
+      - tests/Feature/Edge/TrustedProxyTest.php::test_a_forwarded_host_never_selects_the_project
+      - tests/Feature/Domains/HeaderAllowlistTest.php::test_the_application_and_the_proxy_agree_byte_for_byte
+
+  - req: V4.2.1
+    level: 2
+    disposition: compensating
+    claim: >-
+      Message framing is the edge's job and DocUp does not implement an HTTP
+      parser.
+    control: >-
+      Caddy terminates every connection and is the only component that reads a
+      request off the wire: it rejects a request carrying both
+      `Transfer-Encoding` and `Content-Length`, and on HTTP/2 enforces DATA
+      frame consistency. DocUp adds no second parser and no second hop that
+      could disagree with the first - which is the condition request smuggling
+      needs.
+
+      🛑 What IS tested here is the property smuggling is usually used to
+      reach: the application and the proxy agree byte for byte on the header
+      allowlist (`HeaderAllowlistTest`), no request header selects a project
+      (`ArchitectureTest`), and the internal edge endpoints refuse any caller
+      that is not the local hop. A desynchronised second request could
+      therefore not reach a surface that trusts a header.
+
+      Not tested, and named as such: framing itself. Asserting it would mean
+      shipping a raw-socket test that writes malformed HTTP/1.1 at a real
+      Caddy, which tests Caddy rather than DocUp, and the nginx profile would
+      need its own. The release-gate scanner stack and the penetration test
+      are where that belongs, and the pen-test scope names it.
+    accepted_on: '2026-12-09'
+    accepted_in: Phase 37
+
+  - req: V4.3.1
+    level: 2
+    disposition: not_applicable
+    claim: There is no GraphQL endpoint and no client-supplied query language.
+    reason: >-
+      The API is REST with fixed resources, and §4.2 excludes a query API
+      outright. The nearest thing to a client-shaped query is search, which
+      has its own cost controls: an operator-like query degrades to terms
+      rather than being executed, a hostile query never becomes a filter or
+      an exclusion, and the index is refused while its generation lags the
+      policy generation. Those are verified under V2.4.1 and V8.
+
+  - req: V4.3.2
+    level: 2
+    disposition: not_applicable
+    claim: There is no GraphQL introspection to disable.
+    reason: >-
+      See V4.3.1. The API's own discovery document is deliberately published,
+      needs a credential and no capability, and is asserted to describe
+      exactly the route table - which is the opposite failure mode from
+      introspection and is tested as such by `OpenApiTest`.
+
+  - req: V4.4.1
+    level: 1
+    disposition: test
+    claim: >-
+      🛑 There is one WebSocket surface - the build-log stream - and the core
+      compose file contains no WebSocket service at all: it is an optional
+      overlay, off by default, and broadcasting defaults to null. When it is
+      turned on it is behind the same edge as everything else, where the HTTPS
+      redirect and the mandatory TLS of V12.2.1 apply.
+    tests:
+      - tests/Feature/Builds/BuildLogBroadcastTest.php::test_the_core_compose_file_contains_no_websocket_service
+      - tests/Feature/Builds/BuildLogBroadcastTest.php::test_broadcasting_defaults_to_null
+      - tests/Feature/Builds/BuildLogBroadcastTest.php::test_the_optional_overlay_exists_and_declares_the_service
+
+  - req: V4.4.2
+    level: 2
+    disposition: test
+    claim: >-
+      The channel is private and named for the build, and its authorisation
+      callback is registered rather than assumed - so a connection is
+      authorised against the same access decision a page request is, by
+      origin and by identity both.
+    tests:
+      - tests/Feature/Builds/BuildLogBroadcastTest.php::test_the_channel_is_private_and_named_for_the_build
+      - tests/Feature/Builds/BuildLogBroadcastTest.php::test_the_channel_authorisation_is_registered
+
+  - req: V4.4.3
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 No dedicated token exists, which is the strongest form of compliance
+      available here: the stream uses the standard session, and the payload
+      that crosses it is a cursor and nothing else. A client learns that
+      there is more to read and must fetch it through the authorised API.
+    tests:
+      - tests/Feature/Builds/BuildLogBroadcastTest.php::test_the_broadcast_payload_is_a_cursor_and_nothing_else
+      - tests/Feature/Builds/BuildLogBroadcastTest.php::test_the_channel_authorisation_is_registered
+
+  - req: V4.4.4
+    level: 2
+    disposition: test
+    claim: >-
+      The transition carries no new credential: authorisation for the channel
+      is the authenticated session's, evaluated at subscribe time by the
+      registered callback. See V4.4.3 - there is no second token to obtain.
+    tests:
+      - tests/Feature/Builds/BuildLogBroadcastTest.php::test_the_channel_authorisation_is_registered
+      - tests/Feature/Builds/BuildLogBroadcastTest.php::test_the_channel_is_private_and_named_for_the_build
+
+  # =========================================================================
+  # V15 - Secure Coding and Architecture
+  # (L1, L2 and 🛑 four named Level 3 requirements under "sandboxing")
+  # =========================================================================
+
+  - req: V15.1.1
+    level: 1
+    disposition: test
+    claim: >-
+      The remediation windows are published figures in the governance
+      documents, with the support window and the release cadence, and the
+      security release process is set out rather than implied.
+    tests:
+      - tests/Feature/Governance/GovernanceArtefactsTest.php::test_governance_states_the_support_window_and_the_cadence_in_figures
+      - tests/Feature/Governance/GovernanceArtefactsTest.php::test_governance_sets_out_the_security_release_process
+      - tests/Feature/Governance/GovernanceArtefactsTest.php::test_the_governance_set_is_complete
+
+  - req: V15.1.2
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 A CycloneDX SBOM per release, and an **attestation** rather than a
+      claim: the release workflow attests its own provenance and then verifies
+      what it attested, and the first-run corpus checks the gate against what
+      the envelope says. Two artefacts per SBOM, because "this document is the
+      SBOM" and "this SBOM describes these bytes" are different questions.
+    tests:
+      - tests/Feature/Governance/GovernanceArtefactsTest.php::test_the_release_workflow_attests_and_verifies_its_own_provenance
+      - tests/Feature/Operations/FirstRunCorpusTest.php::test_provenance_001_the_release_gate_checks_what_the_envelope_claims
+
+  - req: V15.1.3
+    level: 2
+    disposition: test
+    claim: >-
+      The expensive functionality is documented and bounded where it is
+      documented: a build is asynchronous with a queue position a caller can
+      read, a stage has a timeout, a workspace has a size ceiling, and search
+      and analytics both degrade rather than block. 🛑 One organisation's
+      fifty builds do not delay another's, which is the per-user half.
+    tests:
+      - tests/Feature/Builds/FairAdmissionTest.php::test_fifty_builds_from_one_organisation_do_not_delay_another
+      - tests/Feature/Builds/BuildLogApiTest.php::test_the_build_endpoint_carries_the_queue_position
+      - tests/Feature/Builds/SandboxRefusalsTest.php::test_a_long_sleep_hits_the_stage_timeout
+      - tests/Feature/Builds/SandboxRefusalsTest.php::test_a_large_writer_exhausts_the_workspace
+
+  - req: V15.1.4
+    level: 3
+    disposition: test
+    claim: >-
+      🛑 The risky components are named, and the naming is load-bearing rather
+      than advisory: the build toolchains - MkDocs, Sphinx, mdBook, Node - run
+      arbitrary project code by design, so they are the components this
+      requirement is about, and the build-image allowlist is where they are
+      enumerated. An image outside it is refused, and an unpinned one is
+      reported.
+    tests:
+      - tests/Feature/Builds/RunSpecificationTest.php::test_an_image_outside_the_allowlist_is_refused
+      - tests/Feature/Unsafe/BuildImagePinningTest.php::test_an_unpinned_image_is_reported
+      - tests/Arch/ArchitectureTest.php::test_every_preset_names_an_allowlisted_image_key
+
+  - req: V15.1.5
+    level: 3
+    disposition: test
+    claim: >-
+      🛑 The dangerous functionality is a documented list, and every item on
+      it is a refusal rather than a caution: executing a project's build
+      commands, reading a project's YAML, following a project's git URL,
+      serving a project's bytes. Each has its own corpus family and each is
+      refused with a committed identifier.
+    tests:
+      - tests/Feature/Assurance/CorpusCoverageTest.php::test_every_corpus_case_is_claimed_by_a_test
+      - tests/Feature/Assurance/CorpusCoverageTest.php::test_every_expected_identifier_is_one_the_application_emits
+      - tests/Feature/Builds/SandboxRefusalsTest.php::test_every_exit_criterion_has_a_distinct_identifier_and_its_own_message
+
+  - req: V15.2.1
+    level: 1
+    disposition: test
+    claim: >-
+      The release tag runs the gate, and the gate includes the restore drill
+      and the dependency audit - so a release cannot be cut on components
+      outside the published window without the gate failing first.
+    tests:
+      - tests/Feature/Governance/GovernanceArtefactsTest.php::test_a_release_tag_runs_the_restore_drill
+      - tests/Feature/Governance/GovernanceArtefactsTest.php::test_the_release_workflow_attests_and_verifies_its_own_provenance
+
+  - req: V15.2.2
+    level: 2
+    disposition: test
+    claim: >-
+      The defences are the ones V15.1.3 documents, asserted: a stage timeout,
+      a PID ceiling a fork bomb exhausts rather than the host, a workspace
+      ceiling, a response cap the egress client aborts rather than buffers,
+      and a cancellation that reaches a running container within five seconds.
+    tests:
+      - tests/Feature/Builds/SandboxRefusalsTest.php::test_a_fork_bomb_exhausts_the_pid_ceiling
+      - tests/Feature/Builds/SandboxRefusalsTest.php::test_a_long_sleep_hits_the_stage_timeout
+      - tests/Feature/Egress/HardenedEgressClientTest.php::test_it_aborts_a_response_that_exceeds_the_cap_rather_than_buffering_it
+      - tests/Feature/Builds/BuildLogStreamingTest.php::test_a_running_container_is_cancelled_within_five_seconds
+
+  - req: V15.2.3
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 MailPit and phpMyAdmin are ABSENT from the production compose file as
+      images, not merely disabled - a disabled service is a service somebody
+      enables. The production stack is the five services the specification
+      names, the development overlay provides the rest on loopback only, and
+      the Docker client exists in the runner image alone.
+    tests:
+      - tests/Feature/ComposeFilesTest.php::test_the_production_compose_file_contains_no_development_images
+      - tests/Feature/ComposeFilesTest.php::test_the_production_stack_is_the_five_services_the_spec_names
+      - tests/Feature/ComposeFilesTest.php::test_the_development_overlay_provides_them_on_loopback_only
+      - tests/Feature/Builds/RunnerIsolationTest.php::test_the_docker_client_is_only_in_the_runner_image
+
+  - req: V15.2.4
+    level: 3
+    disposition: test
+    claim: >-
+      Every build image is pinned by digest and drawn from the allowlist, and
+      🛑 the acknowledgement flag for an unpinned one does not turn the
+      finding into a pass - it stays a finding, which is the difference
+      between an operator accepting a risk and an operator hiding it.
+    tests:
+      - tests/Feature/Unsafe/BuildImagePinningTest.php::test_a_fully_pinned_set_passes
+      - tests/Feature/Unsafe/BuildImagePinningTest.php::test_an_unpinned_image_is_reported
+      - tests/Feature/Unsafe/BuildImagePinningTest.php::test_the_acknowledgement_does_not_turn_the_finding_into_a_pass
+
+  - req: V15.2.5
+    level: 3
+    disposition: test
+    claim: >-
+      🛑 This is the requirement DocUp's architecture is built around, and the
+      strongest row in this matrix. The dangerous functionality - running a
+      project's own build - executes in a container with no credential, no
+      database reachability, an egress allowlist enforced at nftables, a PID
+      ceiling, a disk ceiling and a timeout; the runner REFUSES TO START if
+      the sandbox can reach the database; a build cannot reach a sibling on
+      its own network; and it cannot alter the backstop that enforces any of
+      it.
+    tests:
+      - tests/Feature/Builds/SandboxIsolationTest.php::test_the_runner_refuses_to_start_when_the_sandbox_can_reach_the_database
+      - tests/Feature/Builds/SandboxIsolationTest.php::test_a_build_cannot_reach_a_sibling_on_the_sandbox_network
+      - tests/Feature/Builds/SandboxIsolationTest.php::test_a_build_cannot_alter_the_backstop
+      - tests/Feature/Builds/CredentialIsolationTest.php::test_the_build_sandbox_cannot_see_the_fetch_credential
+      - tests/Feature/Builds/TrustZoneTopologyTest.php::test_the_proxy_is_the_only_bridge_out_of_the_sandbox_zone
+
+  - req: V15.3.1
+    level: 1
+    disposition: test
+    claim: >-
+      Every API resource is a declared presenter and the presenter set and the
+      declared resource set are asserted to be the same - so a field reaches a
+      client only by being written into a presenter. A secret column cannot be
+      selected even by a permitted exception.
+    tests:
+      - tests/Feature/Api/OpenApiTest.php::test_the_presenter_methods_and_the_declared_resources_are_the_same_set
+      - tests/Arch/ArchitectureTest.php::test_no_permitted_exception_selects_a_secret_column
+      - tests/Feature/Credentials/EnvelopeEncryptionTest.php::test_the_plaintext_is_absent_from_the_stored_row
+
+  - req: V15.3.2
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 The one egress client does not follow redirects, and git's own
+      redirect following is disabled separately - which matters because a
+      redirect is how an allowlisted host becomes the metadata service after
+      the address check has already passed.
+    tests:
+      - tests/Feature/Source/GitSafetyTest.php::test_it_disables_git_redirect_following
+      - tests/Feature/Egress/EgressConfigurationTest.php::test_the_default_options_are_the_safe_ones
+      - tests/Feature/Egress/EgressConfigurationTest.php::test_the_resolved_options_enforce_the_address_policy
+
+  - req: V15.3.3
+    level: 2
+    disposition: test
+    claim: >-
+      No model is mass-assigned from a request. Every write goes through a
+      declared service whose refusals have identifiers, an unknown field on a
+      sealed record is refused outright, and a token cannot mint capability
+      beyond the credential that asked for it.
+    tests:
+      - tests/Feature/Credentials/EnvelopeEncryptionTest.php::test_it_refuses_an_unknown_field
+      - tests/Arch/ArchitectureTest.php::test_no_api_controller_mints_a_token_without_the_credential_clamp
+      - tests/Feature/Api/TokenApiTest.php::test_a_rotation_is_clamped_to_the_credential_that_asks
+      - tests/Feature/Api/ResourceApiTest.php::test_an_undeclared_versioning_scheme_is_refused
+
+  - req: V15.3.4
+    level: 2
+    disposition: test
+    claim: >-
+      The client IP comes from a trusted hop or not at all, the derivation
+      rule is in the runbook so an operator can tell what their configuration
+      implies, and 🛑 the requirement's own caveat - that even a correct IP is
+      unreliable - is why an IP allowlist alone cannot satisfy a reader-policy
+      requirement.
+    tests:
+      - tests/Feature/Edge/TrustedProxyTest.php::test_a_header_from_a_trusted_hop_is_honoured
+      - tests/Feature/Edge/TrustedProxyTest.php::test_a_spoofed_header_from_an_untrusted_hop_is_ignored
+      - tests/Feature/Docs/RunbookTest.php::test_the_runbook_states_the_client_ip_derivation_rule
+      - tests/Feature/Access/ReaderAuthorisationTest.php::test_a_gate_only_rule_is_refused_at_write_time
+
+  - req: V15.3.5
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 `declare(strict_types=1)` in every file and Larastan at level 8
+      repo-wide, level 9 in the serving, authentication, artifact and
+      configuration namespaces - which is where type confusion would be
+      exploitable rather than merely a bug. The architecture preset asserts
+      the declaration rather than trusting it, and an attempt counter read
+      from a header is read numerically.
+    tests:
+      - tests/Arch/PresetsTest.php
+      - tests/Unit/Readers/HandoffSafetyTest.php::test_the_attempt_counter_is_read_numerically
+    note: >-
+      🛑 `tests/Arch/PresetsTest.php` is cited as a WHOLE FILE and that is the
+      second legal citation form. A Pest architecture file is a list of
+      `arch()` expectations with no named test methods, so there is no
+      `::method` to name - and the four presets it holds (`php`, `security`,
+      `laravel`, `strict`) are what assert `declare(strict_types=1)` across the
+      repository. `docup:asvs --check` resolves a citation without `::` by
+      requiring the file to exist and to contain at least one `arch()`
+      expectation.
+      - tests/Feature/UuidKeyTest.php::test_find_and_where_in_resolve_canonical_strings
+
+  - req: V15.3.6
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 The only JavaScript DocUp ships is the dashboard, and it never
+      receives documentation content: nothing rewrites documentation on the
+      serving path, so there is no path by which project-controlled data
+      reaches a client-side object graph. The branding token registry is the
+      one place project data becomes client-side CSS, and no token admits raw
+      markup or script.
+    tests:
+      - tests/Arch/BrandingArchitectureTest.php::test_no_token_type_admits_raw_markup_or_script
+      - tests/Arch/BrandingArchitectureTest.php::test_the_registry_holds_forty_five_tokens
+      - tests/Feature/Seo/GeneratedArtifactsTest.php::test_llms_txt_escapes_a_hostile_title
+
+  - req: V15.3.7
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 A duplicated header is refused outright rather than resolved to the
+      first or the last value - which is the only safe answer, because every
+      other answer is a guess about which hop the attacker controls. A second
+      URI parameter cannot redirect an authorisation decision, and an ordinary
+      query string still authorises.
+    tests:
+      - tests/Feature/Mtls/MtlsBoundaryTest.php::test_a_duplicated_certificate_header_is_refused_outright
+      - tests/Feature/Readers/ReaderEndpointTest.php::test_a_second_uri_parameter_cannot_redirect_the_tier_b_decision
+      - tests/Feature/Readers/ReaderEndpointTest.php::test_an_ordinary_query_string_still_authorises
