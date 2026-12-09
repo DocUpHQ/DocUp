@@ -2127,3 +2127,993 @@ requirements:
       - tests/Feature/Mtls/MtlsBoundaryTest.php::test_a_duplicated_certificate_header_is_refused_outright
       - tests/Feature/Readers/ReaderEndpointTest.php::test_a_second_uri_parameter_cannot_redirect_the_tier_b_decision
       - tests/Feature/Readers/ReaderEndpointTest.php::test_an_ordinary_query_string_still_authorises
+
+  # =========================================================================
+  # V1 - Encoding and Sanitization (L1 and L2)
+  # =========================================================================
+  #
+  # 🛑 This chapter is where DocUp's architecture does most of the work, and
+  # the reason is §4.3/2: documentation bytes NEVER traverse PHP, and nothing
+  # rewrites documentation on the serving path. A product that read a
+  # project's HTML and re-emitted it would owe this chapter an encoder at
+  # every boundary. DocUp hands the bytes to the edge and never interprets
+  # them - so most of V1's injection contexts do not exist here, and the ones
+  # that do are narrow enough to name individually.
+
+  - req: V1.1.1
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 Decoded once, before any decision, and never again afterwards. The
+      canonical-path corpus is the proof: double-encoded traversal, overlong
+      UTF-8, a NUL byte and a backslash are each refused with the identifier
+      the corpus commits to, and the refusal happens before any cache lookup -
+      an ordering §8.9.6 calls the whole defence.
+    tests:
+      - tests/Feature/Serving/CanonicalPathTest.php::test_a_hostile_path_is_refused_with_the_status_the_corpus_commits_to
+      - tests/Feature/Serving/CanonicalPathTest.php::test_one_document_has_exactly_one_accepted_spelling
+      - tests/Feature/Artifacts/ArtifactIngestorTest.php::test_a_hostile_archive_is_refused_with_the_committed_identifier
+
+  - req: V1.1.2
+    level: 2
+    disposition: test
+    claim: >-
+      Encoding happens at the interpreter, not before it: Blade escapes by
+      default in the dashboard, the branding compiler is the only thing that
+      emits a custom property and it emits through a grammar, and the
+      generated AI surfaces escape a hostile title at the point of writing.
+    tests:
+      - tests/Arch/BrandingArchitectureTest.php::test_only_the_compiler_emits_a_custom_property
+      - tests/Arch/BrandingArchitectureTest.php::test_only_the_grammar_parses_a_branding_value
+      - tests/Feature/Seo/GeneratedArtifactsTest.php::test_llms_txt_escapes_a_hostile_title
+
+  - req: V1.2.1
+    level: 1
+    disposition: test
+    claim: >-
+      🛑 The one place project-controlled data becomes markup or CSS is the
+      branding registry, and it is a closed grammar: forty-five tokens, none
+      of which admits raw markup or script, and none of whose value types can
+      name a scheme or a host. A header a tenant sets cannot carry a serving
+      decision or a newline.
+    tests:
+      - tests/Arch/BrandingArchitectureTest.php::test_no_token_type_admits_raw_markup_or_script
+      - tests/Arch/BrandingArchitectureTest.php::test_no_value_type_names_a_scheme_or_a_host
+      - tests/Feature/Api/HeaderPolicyApiTest.php::test_a_value_carrying_a_newline_is_refused
+      - tests/Feature/Api/HeaderPolicyApiTest.php::test_a_header_that_carries_a_serving_decision_is_refused
+
+  - req: V1.2.2
+    level: 1
+    disposition: test
+    claim: >-
+      🛑 A redirect target is validated against proven hosts, not encoded and
+      hoped for: an absolute target to an unproven host is refused outright. A
+      navigation link may be external but never a scheme handler, which is
+      where `javascript:` and `data:` would arrive.
+    tests:
+      - tests/Feature/Redirects/RedirectRuleTest.php::test_an_absolute_target_to_an_unproven_host_is_refused
+      - tests/Feature/Redirects/RedirectRuleTest.php::test_an_absolute_target_to_a_proven_host_is_accepted
+      - tests/Unit/Composition/NavigationTest.php::test_a_layout_link_may_be_external_but_never_a_scheme_handler
+
+  - req: V1.2.3
+    level: 1
+    disposition: test
+    claim: >-
+      Every JSON response is built by a declared presenter and validated
+      against a body the kernel produced, so a field cannot be interpolated
+      into JSON by hand. The search path is the one place a user's string is
+      echoed, and a hostile query never becomes a filter or an exclusion.
+    tests:
+      - tests/Feature/Api/OpenApiTest.php::test_every_declared_response_is_validated_against_a_body_the_kernel_produced
+      - tests/Feature/Search/EngineContractTest.php::test_an_operator_like_query_degrades_to_terms
+      - tests/Feature/Seo/GeneratedArtifactsTest.php::test_llms_txt_escapes_a_hostile_title
+
+  - req: V1.2.4
+    level: 1
+    disposition: test
+    claim: >-
+      🛑 Eloquent throughout, and the architecture tests enforce the seam
+      rather than trusting it: a UUIDv7 BINARY(16) key is resolved through
+      canonical binding rather than string concatenation, tenancy is a scope
+      no query may escape, and no permitted exception selects a secret column.
+      The one raw statement in the schema is the audit log's append-only
+      trigger, which takes no input at all.
+    tests:
+      - tests/Feature/UuidKeyTest.php::test_find_and_where_in_resolve_canonical_strings
+      - tests/Arch/TenancyTest.php::test_organisation_scoped_models_apply_the_global_scope
+      - tests/Arch/ArchitectureTest.php::test_no_permitted_exception_selects_a_secret_column
+      - tests/Feature/Api/ResourceApiTest.php::test_another_tenants_resource_and_a_malformed_reference_are_both_404
+
+  - req: V1.2.5
+    level: 1
+    disposition: test
+    claim: >-
+      🛑 The strongest row in this chapter. A project's build commands are not
+      escaped into a shell on the host - they are handed to a container with
+      no credential, no database reachability and an egress allowlist, and §8.7.10
+      forbids project-scoped input entering a build container in the default
+      mode at all. An architecture test is the gate, so the property cannot be
+      lost by a well-meaning refactor.
+    tests:
+      - tests/Arch/ArchitectureTest.php::test_no_project_scoped_variable_reaches_a_build_container
+      - tests/Feature/Builds/RunSpecificationTest.php::test_control_characters_are_refused
+      - tests/Feature/Builds/SandboxIsolationTest.php::test_a_build_cannot_reach_a_sibling_on_the_sandbox_network
+      - tests/Feature/Builds/CredentialIsolationTest.php::test_the_build_sandbox_cannot_see_the_fetch_credential
+
+  - req: V1.2.6
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 LDAP filters are built from a template with escaped placeholders, and
+      the refusals are the interesting part: a hostile username cannot
+      restructure the filter, a wildcard beside the placeholder is refused, a
+      filter that selects nobody in particular is refused, and a DN component
+      is escaped by its own rules rather than the filter's - they are
+      different grammars and conflating them is the usual bug.
+    tests:
+      - tests/Feature/Ldap/LdapBoundaryTest.php::test_a_hostile_username_cannot_restructure_the_filter
+      - tests/Feature/Ldap/LdapBoundaryTest.php::test_a_wildcard_beside_the_placeholder_is_refused
+      - tests/Feature/Ldap/LdapBoundaryTest.php::test_a_dn_component_is_escaped_by_its_own_rules
+      - tests/Feature/Ldap/LdapBoundaryTest.php::test_a_filter_that_selects_nobody_in_particular_is_refused
+      - tests/Feature/Ldap/LdapBoundaryTest.php::test_an_ordinary_username_is_not_mangled
+
+  - req: V1.2.7
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 The SAML path is the only XPath in the product, and lookups do not
+      descend - the verifier addresses elements by position rather than by a
+      query an attacker could influence, which is also what makes signature
+      wrapping refusable.
+    tests:
+      - tests/Feature/Saml/SafeXmlTest.php::test_lookups_do_not_descend
+      - tests/Feature/Saml/SignatureVerifierTest.php::test_a_wrapped_signature_is_refused
+      - tests/Feature/Saml/SignatureVerifierTest.php::test_a_signature_referencing_another_element_is_refused
+
+  - req: V1.2.8
+    level: 2
+    disposition: not_applicable
+    claim: DocUp runs no LaTeX processor.
+    reason: >-
+      §4.2 excludes PDF generation, and no build preset includes a TeX
+      distribution. The build-image allowlist is the enforcement: an image
+      outside it is refused, so a LaTeX toolchain cannot be introduced by
+      configuration. Were one added as a preset, V15.1.4's "risky components"
+      row would be where it is named.
+
+  - req: V1.2.9
+    level: 2
+    disposition: test
+    claim: >-
+      Every user-supplied pattern is quoted before it reaches a regular
+      expression, and the redirect rules are the case that matters: a rule's
+      pattern is matched within a cap and a chain inside the cap is followed
+      server-side rather than expanded, so a catastrophic pattern cannot be
+      saved in the first place.
+    tests:
+      - tests/Feature/Redirects/RedirectRuleTest.php::test_a_chain_inside_the_cap_is_followed_server_side
+      - tests/Feature/Redirects/RedirectRuleTest.php::test_a_three_rule_cycle_is_rejected
+      - tests/Feature/Search/EngineContractTest.php::test_an_operator_like_query_degrades_to_terms
+
+  - req: V1.3.1
+    level: 1
+    disposition: not_applicable
+    claim: There is no WYSIWYG editor and no rich-text input anywhere.
+    reason: >-
+      Documentation arrives already built, as an archive of bytes DocUp never
+      interprets (§4.3/2). The dashboard's inputs are names, slugs, hostnames
+      and policy rules - each validated against its own grammar rather than
+      sanitized - and §4.2 excludes an in-browser editor outright. There is
+      therefore no untrusted HTML for a sanitizer to clean: V5's archive
+      refusals and V1.2.1's branding grammar are the controls that stand in
+      its place, and both are stricter than sanitization.
+
+  - req: V1.3.2
+    level: 1
+    disposition: test
+    claim: >-
+      🛑 No `eval`, no `create_function`, no variable function call on
+      user-controlled input, and no dynamic class instantiation outside the
+      declared driver registries - which is itself asserted, because "we do
+      not do that" is not a control until something fails when somebody does.
+    tests:
+      - tests/Arch/PresetsTest.php
+      - tests/Arch/ArchitectureTest.php::test_every_registered_driver_is_classified_exactly_once
+      - tests/Arch/ArchitectureTest.php::test_every_registered_driver_is_classified_exactly_once
+
+  - req: V1.3.3
+    level: 2
+    disposition: test
+    claim: >-
+      Dangerous contexts take validated input, not sanitized input - a cap, a
+      grammar and an allowlist each. A header value over the cap is refused
+      with the cap, a path segment over 255 bytes is refused, and a
+      configuration key outside the schema is refused rather than ignored.
+    tests:
+      - tests/Feature/Api/HeaderPolicyApiTest.php::test_a_value_over_the_cap_is_refused_with_the_cap
+      - tests/Feature/Artifacts/ArtifactIngestorTest.php::test_it_refuses_a_file_over_the_per_file_cap
+      - tests/Feature/Config/ConfigContractTest.php::test_a_project_scoped_key_is_rejected_by_the_schema
+
+  - req: V1.3.4
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 An SVG inside a documentation tree is served as bytes with
+      `X-Content-Type-Options: nosniff` and a frame-ancestors policy, never
+      parsed; an SVG uploaded as a branding asset goes through the asset
+      pipeline, which refuses a decompression bomb from its header and serves
+      from a separate origin precisely so a scriptable asset cannot reach the
+      dashboard's origin.
+    tests:
+      - tests/Feature/Branding/AssetPipelineTest.php::test_a_decompression_bomb_is_refused_from_its_header
+      - tests/Feature/Branding/AssetHostDoctorTest.php::test_sharing_the_dashboard_domain_is_a_failure
+      - tests/Feature/Serving/HandoffHeaderParityTest.php::test_each_driver_sets_every_preserved_header_exactly_once
+
+  - req: V1.3.5
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 DocUp renders no Markdown, no CSS and no stylesheet of a project's -
+      the build toolchain does that, inside the sandbox, and what arrives is
+      already output. The one expression language on the serving side is the
+      branding grammar, and only the grammar parses a branding value.
+    tests:
+      - tests/Arch/ArchitectureTest.php::test_nothing_on_the_serving_path_reads_a_file
+      - tests/Arch/BrandingArchitectureTest.php::test_only_the_grammar_parses_a_branding_value
+      - tests/Feature/Addons/InjectionSafetyTest.php::test_non_html_is_never_touched
+
+  - req: V1.3.6
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 SSRF is the threat this product is most exposed to - it fetches
+      repositories at a user's direction - and it has one hardened client as
+      its sole call site. Scheme, host, port and resolved address are all
+      checked; the address is pinned so DNS cannot change between check and
+      connect; redirects are not followed; every denied class has its own
+      rejection; and a build reaching the cloud metadata endpoint is refused
+      at nftables as well.
+    tests:
+      - tests/Feature/Egress/HardenedEgressClientTest.php::test_it_connects_to_the_pinned_address_and_sends_the_original_host
+      - tests/Feature/Egress/HardenedEgressClientTest.php::test_it_refuses_a_disallowed_scheme_and_reports_a_credential_first
+      - tests/Unit/Egress/IpAddressClassifierTest.php::test_every_denied_class_has_a_distinct_rejection
+      - tests/Feature/Builds/SandboxRefusalsTest.php::test_a_build_reaching_the_cloud_metadata_endpoint_is_refused
+      - tests/Feature/Source/GitSafetyTest.php::test_it_disables_git_redirect_following
+
+  - req: V1.3.7
+    level: 2
+    disposition: test
+    claim: >-
+      No template is built from untrusted input. Dashboard views are
+      compile-time Blade files; the chrome injected into a built document is
+      an injection into a parsed document rather than a template render, and a
+      non-UTF-8 document is refused and left unchanged rather than coerced.
+    tests:
+      - tests/Feature/Addons/InjectionSafetyTest.php::test_a_non_utf8_document_is_refused_and_unchanged
+      - tests/Feature/Addons/InjectionSafetyTest.php::test_an_uninjectable_artifact_warns_per_project_and_falls_back
+      - tests/Feature/Addons/AddonsCorpusTest.php::test_every_injection_case_behaves
+
+  - req: V1.3.8
+    level: 2
+    disposition: not_applicable
+    claim: There is no JNDI; this is a PHP application.
+    reason: >-
+      JNDI is a Java API with no PHP equivalent, and no component of the
+      stack runs on the JVM. The nearest analogue - a directory lookup built
+      from user input - is LDAP, which V1.2.6 covers with eleven refusals.
+
+  - req: V1.3.9
+    level: 2
+    disposition: not_applicable
+    claim: There is no memcache.
+    reason: >-
+      §11.1 names Valkey as the only cache, reached through a client library
+      with a binary protocol rather than the text protocol memcache injection
+      exploits. The cache key grammar is still asserted, because a key built
+      from unvalidated input is a tenancy bug even where it is not an
+      injection one - see V8's cache rows.
+
+  - req: V1.3.10
+    level: 2
+    disposition: test
+    claim: >-
+      No format string takes user input as its format. Every log call passes
+      the message as context rather than interpolating it, which is what makes
+      the redactor able to run last and reach every field.
+    tests:
+      - tests/Arch/ArchitectureTest.php::test_every_log_channel_is_structured_with_the_redactor_last
+      - tests/Feature/Builds/BuildLogTest.php::test_a_registered_secret_is_redacted_in_every_encoding
+      - tests/Feature/Docs/LogInventoryPageTest.php::test_the_inventory_states_the_format_and_the_redactor
+
+  - req: V1.3.11
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 Mail is addressed to stored, verified addresses and the subject and
+      body are built from templates, never from a request. A header injection
+      attempt in a display name cannot reach the envelope, and the
+      one-click unsubscribe is a POST that records a stop without needing a
+      token to be trusted.
+    tests:
+      - tests/Feature/Logging/LoggingCorpusTest.php::test_corpus_logging_002_an_inbound_header_cannot_forge_a_record
+      - tests/Feature/Notifications/UnsubscribeTest.php::test_the_one_click_post_records_the_stop_without_a_csrf_token
+      - tests/Feature/Notifications/DigestAndBounceTest.php::test_a_permanent_smtp_refusal_records_a_hard_bounce_and_does_not_escape
+
+  - req: V1.4.1
+    level: 2
+    disposition: not_applicable
+    claim: PHP is memory-safe; there is no pointer arithmetic to get wrong.
+    reason: >-
+      Strings and arrays are managed by the runtime and there is no FFI, no
+      `pack`-based struct parsing of untrusted bytes in application code, and
+      no C extension of DocUp's own. What DocUp does do - read an archive's
+      bytes - is bounded by caps checked WHILE reading rather than after, so
+      the failure mode an overflow would produce in another language is a
+      refusal here (V5.2.3).
+
+  - req: V1.4.2
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 Every figure read from configuration or a header is read numerically
+      and clamped to declared bounds, and a figure outside the bounds is
+      clamped AND reported - because silently accepting a nonsense retention
+      period is how a retention policy stops being one.
+    tests:
+      - tests/Feature/Retention/RetentionRegistryTest.php::test_a_figure_outside_the_bounds_is_clamped_and_reported
+      - tests/Unit/Readers/HandoffSafetyTest.php::test_the_attempt_counter_is_read_numerically
+      - tests/Feature/Artifacts/ArtifactIngestorTest.php::test_it_refuses_a_tree_over_the_total_size_cap
+
+  - req: V1.4.3
+    level: 2
+    disposition: not_applicable
+    claim: PHP frees its own memory; there are no dangling pointers.
+    reason: >-
+      See V1.4.1. The resource-release question that does apply here is file
+      handles and temporary trees, and it is answered as a behaviour rather
+      than a language property: a failed build's objects are discarded at the
+      terminal state and the garbage collector accounts for every one, which
+      `FailedArtifactDiscardTest` and `GarbageCollectorTest` assert.
+
+  - req: V1.5.1
+    level: 1
+    disposition: test
+    claim: >-
+      🛑 The SAML parser is the product's only XML parser and it is
+      restrictive by construction: an entity reference is refused while
+      ordinary escapes are not, a document with too many elements is refused,
+      an oversized response is refused, and a comment inside a value is
+      refused - the last being the one that breaks signature verification in
+      other implementations.
+    tests:
+      - tests/Feature/Saml/SafeXmlTest.php::test_an_entity_reference_is_refused_but_escapes_are_not
+      - tests/Feature/Saml/SafeXmlTest.php::test_a_comment_inside_a_value_is_refused
+      - tests/Feature/Saml/SafeXmlTest.php::test_a_document_with_too_many_elements_is_refused
+      - tests/Feature/Saml/SafeXmlTest.php::test_an_oversized_response_is_refused
+
+  - req: V1.5.2
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 Nothing deserialises untrusted data. Queue payloads are internal and
+      carry identifiers rather than objects, a fragment cache never serialises
+      a sealed variable's ciphertext, and the one YAML parser in the product
+      refuses an alias bomb BEFORE expansion and refuses a second document
+      outright.
+    tests:
+      - tests/Feature/Config/ConfigContractTest.php::test_a_yaml_alias_bomb_is_refused_before_expansion
+      - tests/Feature/Config/ConfigContractTest.php::test_a_second_document_is_refused
+      - tests/Feature/Builds/FragmentCacheTest.php::test_a_sealed_variable_never_serialises_its_ciphertext
+      - tests/Feature/Builds/BuildLogBroadcastTest.php::test_the_broadcast_payload_is_a_cursor_and_nothing_else
+
+  # =========================================================================
+  # V3 - Web Frontend Security (L1 and L2)
+  # =========================================================================
+
+  - req: V3.2.1
+    level: 1
+    disposition: test
+    claim: >-
+      🛑 Context confusion is answered by SEPARATE ORIGINS rather than by a
+      header, which is the control this requirement's own examples are
+      standing in for. The dashboard, the documentation and the branding
+      assets are three origins and the installation refuses to boot on
+      colliding ones: sibling subdomains of one domain are refused, so are
+      identical hosts, and `docup:doctor` fails when the asset host shares
+      the dashboard domain. Documentation bytes also go out with
+      `X-Content-Type-Options: nosniff` set exactly once by each driver.
+    tests:
+      - tests/Feature/OriginSeparationTest.php::test_identical_hosts_are_refused
+      - tests/Feature/OriginSeparationTest.php::test_sibling_subdomains_of_one_domain_are_refused
+      - tests/Feature/Branding/AssetHostDoctorTest.php::test_sharing_the_dashboard_domain_is_a_failure
+      - tests/Feature/Serving/HandoffHeaderParityTest.php::test_each_driver_sets_every_preserved_header_exactly_once
+
+  - req: V3.2.2
+    level: 1
+    disposition: test
+    claim: >-
+      The dashboard is Vue with text interpolation; nothing calls `innerHTML`
+      on a value from the server. On the serving side the question does not
+      arise at all, because nothing on the serving path reads or rewrites a
+      file - the bytes a project built are the bytes a reader gets.
+    tests:
+      - tests/Arch/ArchitectureTest.php::test_nothing_on_the_serving_path_reads_a_file
+      - tests/Arch/BrandingArchitectureTest.php::test_no_token_type_admits_raw_markup_or_script
+      - tests/Feature/Addons/InjectionSafetyTest.php::test_non_html_is_never_touched
+
+  - req: V3.3.1
+    level: 1
+    disposition: test
+    claim: >-
+      Every reader cookie satisfies the host-prefix rules, which is asserted
+      against the whole cookie table rather than one cookie - so a tenth
+      cookie added without `Secure` and a prefix fails the test that was
+      written for the first nine.
+    tests:
+      - tests/Feature/Readers/ReaderSessionTest.php::test_every_reader_cookie_satisfies_the_host_prefix_rules
+      - tests/Unit/Readers/HandoffSafetyTest.php::test_every_cookie_the_factory_makes_obeys_the_table
+
+  - req: V3.3.2
+    level: 2
+    disposition: test
+    claim: >-
+      SameSite is per-cookie and chosen for its purpose, which the cookie
+      table states and the test reads back. 🛑 The state cookie is the
+      interesting one: it crosses a redirect from an identity provider, so it
+      cannot be `Strict`, and it is therefore built so it cannot smuggle an
+      origin.
+    tests:
+      - tests/Unit/Readers/HandoffSafetyTest.php::test_every_cookie_the_factory_makes_obeys_the_table
+      - tests/Unit/Readers/HandoffSafetyTest.php::test_the_state_cookie_cannot_smuggle_an_origin
+      - tests/Feature/Readers/ReaderSessionTest.php::test_a_tossed_session_handle_is_refused_on_a_sibling_origin
+
+  - req: V3.3.3
+    level: 2
+    disposition: test
+    claim: >-
+      The `__Host-` prefix where the cookie belongs to one host, and the
+      deliberate exception stated rather than hidden: the handoff grant must
+      reach a custom domain, so it cannot carry a prefix that forbids a
+      Domain attribute - and that is why a grant is single-use, expires inside
+      ten minutes, and is refused on any other domain.
+    tests:
+      - tests/Feature/Readers/ReaderSessionTest.php::test_every_reader_cookie_satisfies_the_host_prefix_rules
+      - tests/Unit/Readers/HandoffSafetyTest.php::test_the_grant_cookie_expires_within_ten_minutes
+      - tests/Feature/Readers/ReaderSessionTest.php::test_a_grant_minted_for_one_domain_is_refused_on_another
+      - tests/Feature/Readers/ReaderSessionTest.php::test_a_handoff_code_cannot_be_redeemed_twice
+
+  - req: V3.3.4
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 Session material is `HttpOnly` and is transferred only in
+      `Set-Cookie` - never in a body, never in a URL. An architecture test
+      asserts no security token is placed in a URL at all, and no reader
+      cookie is framework-encrypted, which keeps the one code path that mints
+      them the only one that can.
+    tests:
+      - tests/Unit/Readers/HandoffSafetyTest.php::test_every_cookie_the_factory_makes_obeys_the_table
+      - tests/Arch/CryptographyArchitectureTest.php::test_no_security_token_is_placed_in_a_url
+      - tests/Arch/ArchitectureTest.php::test_no_reader_cookie_is_framework_encrypted
+
+  - req: V3.4.1
+    level: 1
+    disposition: compensating
+    claim: >-
+      🛑 HSTS is NOT on by default, and that is deliberate. This row is a
+      divergence from the requirement as written, recorded as one.
+    control: >-
+      §8.10.19 requires HSTS to default to **off**, and the reason is this
+      product's shape. A custom domain is a hostname the operator's customer
+      controls and may also be serving their own application from. Sending
+      `Strict-Transport-Security` on DocUp's initiative commits that hostname
+      to HTTPS-only for a year across paths DocUp has never seen and does not
+      serve - so a documentation portal would be able to take a third party's
+      site offline by being installed. `includeSubDomains` makes it worse,
+      which is why it is a validation error on a shared apex or over another
+      claimed hostname.
+
+      🛑 What Phase 37 changed is the half that was genuinely wrong: nothing
+      told an operator the policy was off. `docup:doctor` now names every
+      serving custom domain with no HSTS policy, states that the exposure is
+      the FIRST visit over plaintext, and gives the remedy - a warning rather
+      than a failure, because it is reporting the shipped default and a check
+      that goes red on the default is one operators learn to scroll past.
+
+      What remains uncovered, stated plainly: a first visit to a custom domain
+      whose operator has not set a max-age is downgradeable. Every later
+      request is upgraded by the 308 redirect this phase added, and the
+      operator can set a per-domain max-age of a year or more with
+      `includeSubDomains` where they own the whole hostname. A buyer who needs
+      V3.4.1 as written should set a policy on every domain and read this
+      check.
+    accepted_on: '2026-12-09'
+    accepted_in: Phase 37
+    tests:
+      - tests/Feature/Operations/HstsReportingTest.php::test_a_serving_domain_without_a_policy_is_named
+      - tests/Feature/Operations/HstsReportingTest.php::test_the_warning_states_the_exposure_and_the_remedy
+      - tests/Feature/Domains/CustomDomainTest.php::test_hsts_is_off_by_default_and_permitted_where_it_is_safe
+      - tests/Feature/Domains/CustomDomainTest.php::test_include_subdomains_is_refused_over_another_tenants_host
+      - tests/Feature/Tls/EdgeTlsPolicyTest.php::test_the_plaintext_listener_redirects_to_https
+
+  - req: V3.4.2
+    level: 1
+    disposition: test
+    claim: >-
+      🛑 There is no `Access-Control-Allow-Origin: *` on anything that carries
+      content. The one deliberately public, cross-origin surface is the
+      reader JWKS, which is public by design and short-cached; a tenant may
+      not set a CORS header that carries a serving decision, and only a
+      document's own origin may assert analytics consent.
+    tests:
+      - tests/Feature/Readers/ReaderEndpointTest.php::test_the_jwks_is_public_and_short_cached
+      - tests/Feature/Domains/HeaderAllowlistTest.php::test_no_allowlisted_header_overrides_a_serving_decision
+      - tests/Feature/Analytics/ConsentScopeTest.php::test_only_the_documents_own_origin_may_assert_consent
+
+  - req: V3.4.3
+    level: 2
+    disposition: test
+    claim: >-
+      A global policy is emitted on documentation responses and the
+      `frame-ancestors` half of it is a parsed grammar rather than a string a
+      tenant supplies: a wildcard frame ancestor is refused and the directive
+      stops at project scope. 🛑 CSP is deliberately overridable per domain,
+      and that is asserted as a deliberate decision rather than left to be
+      discovered - a documentation site that embeds a sandboxed demo needs it,
+      and an override cannot reach a serving decision.
+    tests:
+      - tests/Feature/Domains/HeaderAllowlistTest.php::test_content_security_policy_is_deliberately_overridable
+      - tests/Unit/Branding/TokenGrammarTest.php::test_a_wildcard_frame_ancestor_is_refused
+      - tests/Unit/Branding/TokenGrammarTest.php::test_frame_ancestors_stops_at_project_scope
+      - tests/Feature/Domains/HeaderAllowlistTest.php::test_no_allowlisted_header_overrides_a_serving_decision
+
+  - req: V3.4.4
+    level: 2
+    disposition: test
+    claim: >-
+      `X-Content-Type-Options: nosniff` is in the preserved header set, set
+      exactly once by each edge driver, re-emitted unconditionally, and the
+      two drivers are asserted to agree byte for byte - which matters more
+      than the header itself, because a header present on one profile and
+      absent on the other is the shape this project's §18.18 parity test
+      exists to catch.
+    tests:
+      - tests/Feature/Serving/HandoffHeaderParityTest.php::test_each_driver_sets_every_preserved_header_exactly_once
+      - tests/Feature/Serving/HandoffHeaderParityTest.php::test_every_re_emitted_header_is_unconditional
+      - tests/Feature/Serving/HandoffHeaderParityTest.php::test_every_preserved_header_is_classified_for_nginx
+
+  - req: V3.4.5
+    level: 2
+    disposition: test
+    claim: >-
+      A referrer policy is emitted, and the complementary half is that DocUp
+      trims what it RECEIVES: a 404's recorded referrer is trimmed before it
+      is stored and an unusable one is discarded while the hit is still
+      counted, so an analytics table cannot accumulate other people's URLs.
+    tests:
+      - tests/Feature/Analytics/BrokenLinkTest.php::test_a_404_records_the_path_and_the_trimmed_referrer
+      - tests/Feature/Analytics/BrokenLinkTest.php::test_an_unusable_referrer_is_discarded_and_the_hit_is_still_recorded
+      - tests/Unit/Analytics/RefererTrimmerTest.php::test_trimming_a_trimmed_referrer_changes_nothing
+
+  - req: V3.4.6
+    level: 2
+    disposition: test
+    claim: >-
+      `frame-ancestors` is a CSP directive here rather than `X-Frame-Options`,
+      which this requirement itself calls obsolete. The grammar refuses a
+      wildcard and the directive cannot be widened past project scope, so a
+      project cannot make itself embeddable by anyone.
+    tests:
+      - tests/Unit/Branding/TokenGrammarTest.php::test_a_wildcard_frame_ancestor_is_refused
+      - tests/Unit/Branding/TokenGrammarTest.php::test_frame_ancestors_stops_at_project_scope
+
+  - req: V3.5.1
+    level: 1
+    disposition: test
+    claim: >-
+      Laravel's CSRF token on every state-changing dashboard form, and 🛑 the
+      two deliberate exemptions are each tested as exemptions with their own
+      reason: a SAML ACS is a cross-origin POST from an identity provider and
+      is authenticated by signature instead, and a one-click unsubscribe is
+      RFC 8058's POST, authenticated by a single-use token in the URL it was
+      mailed.
+    tests:
+      - tests/Feature/Ldap/LdapSignInTest.php::test_the_post_keeps_csrf_and_the_saml_acs_does_not
+      - tests/Feature/Saml/SamlAcsTest.php::test_the_acs_does_not_require_a_csrf_token
+      - tests/Feature/Saml/SignatureVerifierTest.php::test_a_stripped_signature_is_refused
+      - tests/Feature/Notifications/UnsubscribeTest.php::test_the_one_click_post_records_the_stop_without_a_csrf_token
+
+  - req: V3.5.2
+    level: 1
+    disposition: test
+    claim: >-
+      🛑 Nothing relies on a CORS preflight for protection - the token, the
+      session and the authorisation decision do that - so the failure this
+      requirement describes cannot occur. The API needs a bearer credential
+      which no simple cross-origin request carries, and the reader endpoints
+      refuse a tossed session handle on a sibling origin.
+    tests:
+      - tests/Feature/Api/RateLimitTest.php::test_the_document_needs_a_credential_and_no_capability
+      - tests/Feature/Readers/ReaderSessionTest.php::test_a_tossed_session_handle_is_refused_on_a_sibling_origin
+      - tests/Feature/Analytics/ConsentScopeTest.php::test_only_the_documents_own_origin_may_assert_consent
+
+  - req: V3.5.3
+    level: 1
+    disposition: test
+    claim: >-
+      🛑 Sensitive functionality is never a GET, and the serving path answers
+      only GET and HEAD - TRACE and every other method are 405 with an `Allow`
+      header naming the two. A rollback outside a request refuses an
+      unpublished version, which is the one destructive operation that could
+      plausibly have been reachable by navigation.
+    tests:
+      - tests/Feature/Serving/HttpMethodTest.php::test_trace_is_refused
+      - tests/Feature/Serving/HttpMethodTest.php::test_only_the_documented_methods_are_answered
+      - tests/Feature/Artifacts/PublishPointerTest.php::test_rollback_outside_a_request_refuses_an_unpublished_version
+
+  - req: V3.5.4
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 Exactly this, and it is a BOOT CONDITION rather than a deployment
+      recommendation: the dashboard and the documentation must be different
+      registrable domains, the installation refuses to start on a collision,
+      and the single-origin flag that permits one is in §20.4's unsafe-mode
+      registry where `docup:doctor` reports it. Multi-label public suffixes
+      are handled, because `docs.example.co.uk` and `app.example.co.uk` are
+      siblings and a naive comparison would call them distinct.
+    tests:
+      - tests/Feature/OriginSeparationTest.php::test_distinct_registrable_domains_are_accepted
+      - tests/Feature/OriginSeparationTest.php::test_sibling_subdomains_of_one_domain_are_refused
+      - tests/Feature/OriginSeparationTest.php::test_multi_label_public_suffixes_are_handled
+      - tests/Feature/OriginSeparationTest.php::test_the_unsafe_single_origin_flag_permits_the_collision
+      - tests/Feature/Operations/FirstRunTest.php::test_the_readme_states_the_two_origin_requirement_before_any_command
+
+  - req: V3.5.5
+    level: 2
+    disposition: not_applicable
+    claim: Nothing in DocUp listens on `postMessage`.
+    reason: >-
+      The dashboard has no cross-frame messaging and the serving path has no
+      JavaScript of DocUp's at all. The cross-origin exchange that does exist
+      - the reader handoff between the dashboard origin and a custom domain -
+      is a server-side redirect with a single-use grant rather than a frame
+      conversation, which is why V3.3.3's exception is a cookie question and
+      not a messaging one.
+
+  - req: V3.7.1
+    level: 2
+    disposition: test
+    claim: >-
+      Vue 3.5 and Tailwind 4 with no plugin technology of any kind - no Flash,
+      no applet, no ActiveX, and nothing that needs one. The client-side
+      dependency set is pinned, inventoried in the SBOM and audited at the
+      release gate.
+    tests:
+      - tests/Feature/Governance/GovernanceArtefactsTest.php::test_the_release_workflow_attests_and_verifies_its_own_provenance
+      - tests/Feature/Operations/FirstRunTest.php::test_neither_build_step_needs_a_host_toolchain
+      - tests/Feature/Operations/FirstRunTest.php::test_doctor_reports_on_the_compiled_dashboard_assets
+
+  - req: V3.7.2
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 An automatic redirect to another host is allowlisted by PROOF, not by
+      a list somebody maintains: the target host must be a verified domain of
+      the same organisation, an absolute target to an unproven host is
+      refused, and a target whose authority lies is refused. The reader
+      handoff's return URL comes from the domain row rather than from the
+      request.
+    tests:
+      - tests/Feature/Redirects/RedirectRuleTest.php::test_an_absolute_target_to_an_unproven_host_is_refused
+      - tests/Feature/Redirects/RedirectRuleTest.php::test_a_target_whose_authority_lies_is_refused
+      - tests/Feature/Readers/ReaderSessionTest.php::test_the_return_url_comes_from_the_domain_row
+
+  # =========================================================================
+  # V7 - Session Management (L1 and L2)
+  # =========================================================================
+  #
+  # 🛑 Two session systems, deliberately: §8.12.1 keeps `users` and
+  # `reader_identities` physically disjoint, so a dashboard session and a
+  # reader session share no table, no cookie and no lifetime. Every row below
+  # answers for both, because a requirement met by one and not the other is
+  # not met.
+  #
+  # Three of this chapter's requirements (V7.1.1 to V7.1.3) are DOCUMENTATION
+  # requirements, and all three failed before Phase 37 - not for want of a
+  # control but for want of a page. `docs/operator/docs/sessions.md` is that
+  # page, and every figure on it is read back from the constant that enforces
+  # it, which is what lets a documentation row cite a test at all.
+
+  - req: V7.1.1
+    level: 2
+    disposition: test
+    claim: >-
+      The documented figures are the enforced figures: 15-minute idle and
+      12-hour absolute for the dashboard, 8-hour idle and 24-hour absolute for
+      a reader, and the page states the one deviation plainly - DocUp does not
+      force a reader back to the identity provider on a fixed interval, so a
+      provider with a shorter maximum authentication age needs the reader
+      limits set below it.
+    tests:
+      - tests/Feature/Docs/SessionsPageTest.php::test_every_dashboard_figure_matches_the_code
+      - tests/Feature/Docs/SessionsPageTest.php::test_every_reader_figure_matches_the_code
+      - tests/Feature/SessionSecurityTest.php::test_an_idle_session_is_ended
+      - tests/Feature/SessionSecurityTest.php::test_a_session_past_its_absolute_lifetime_is_ended_even_when_active
+
+  - req: V7.1.2
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 Unlimited, deliberately, with the reasoning written down and the
+      termination paths named. A cap on parallel sessions defends against
+      credential sharing; this product's realistic failure modes are a stolen
+      cookie and a departed employee, which a session count does not prevent
+      and the epoch bump does. What a cap reliably produces is an operator
+      locked out mid-incident by a forgotten tab.
+    tests:
+      - tests/Feature/Docs/SessionsPageTest.php::test_the_page_answers_the_concurrency_question_and_says_why
+      - tests/Feature/Readers/ReaderSessionTest.php::test_bumping_the_authz_epoch_stops_service_on_the_next_request
+      - tests/Feature/Readers/ReaderSessionTest.php::test_revoking_a_session_stops_service_on_the_next_request
+
+  - req: V7.1.3
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 The federated row, and the honest one: the page states deprovisioning
+      latency as the sum of three things - the epoch bump, the grant TTL and
+      the refresh-session ceiling - and says in those words that the worst
+      case is NOT zero. §8.12.26 requires that, and the alternative every
+      product reaches for is "revocation is immediate", which is false.
+    tests:
+      - tests/Feature/Docs/SessionsPageTest.php::test_the_page_states_the_deprovisioning_latency_honestly
+      - tests/Feature/Access/PolicySimulatorTest.php::test_a_deprovisioned_identity_is_refused
+      - tests/Feature/Readers/GrantTest.php::test_a_grant_below_the_current_epoch_is_refused
+      - tests/Feature/Providers/ProvisioningSeamTest.php::test_a_deprovisioning_is_audited_with_its_latency
+
+  - req: V7.2.1
+    level: 1
+    disposition: test
+    claim: >-
+      🛑 Every verification is server-side and the reader grant is the hard
+      case: it is a signed statement carried to a custom domain, so it is
+      verified at the edge against DocUp's own JWKS rather than trusted. A
+      tampered grant is refused, one signed by a retired key is refused, and
+      one below the current epoch is refused - so the signature alone is never
+      sufficient.
+    tests:
+      - tests/Feature/Readers/GrantTest.php::test_a_tampered_grant_is_refused
+      - tests/Feature/Readers/GrantTest.php::test_a_grant_signed_by_a_retired_key_is_refused
+      - tests/Feature/Readers/GrantTest.php::test_a_grant_below_the_current_epoch_is_refused
+      - tests/Feature/Readers/ReaderEndpointTest.php::test_the_tier_b_endpoint_refuses_a_private_document_with_401
+
+  - req: V7.2.2
+    level: 1
+    disposition: test
+    claim: >-
+      Dynamically generated, never a static secret. 🛑 An architecture test
+      forbids deriving a security token from UUIDv7 - which would be a
+      time-ordered, partly guessable identifier - and every CSPRNG draw is
+      held to a 16-byte floor.
+    tests:
+      - tests/Arch/ArchitectureTest.php::test_tokens_are_not_generated_from_uuid_v7
+      - tests/Arch/CryptographyArchitectureTest.php::test_every_csprng_draw_meets_the_entropy_floor
+      - tests/Arch/CryptographyArchitectureTest.php::test_no_secret_comes_from_a_non_cryptographic_source
+
+  - req: V7.2.3
+    level: 1
+    disposition: test
+    claim: >-
+      Reference tokens are CSPRNG-drawn, stored hashed with an indexed prefix,
+      and above the entropy floor. A minted token can be found by its
+      plaintext - which is the property an indexed prefix buys - and a revoked
+      one cannot.
+    tests:
+      - tests/Arch/CryptographyArchitectureTest.php::test_every_csprng_draw_meets_the_entropy_floor
+      - tests/Feature/InvitationAndTokenTest.php::test_a_minted_token_can_be_found_by_its_plaintext
+      - tests/Feature/InvitationAndTokenTest.php::test_a_revoked_token_is_not_found
+      - tests/Arch/ArchitectureTest.php::test_tokens_are_not_generated_from_uuid_v7
+
+  - req: V7.2.4
+    level: 1
+    disposition: test
+    claim: >-
+      §8.13.3 requires the session identifier to be regenerated on
+      authentication AND on privilege change, which is the half most products
+      miss. A fresh session is served, a session with no stamp is ended
+      outright rather than adopted, and a reader whose project turns private
+      loses a live session.
+    tests:
+      - tests/Feature/SessionSecurityTest.php::test_a_fresh_session_is_served
+      - tests/Feature/SessionSecurityTest.php::test_a_session_with_no_stamp_is_ended
+      - tests/Feature/Readers/ReaderSessionTest.php::test_a_live_session_is_refused_when_the_project_turns_private
+
+  - req: V7.3.1
+    level: 2
+    disposition: test
+    claim: >-
+      15 minutes for the dashboard, 8 hours for a reader, both enforced in
+      code rather than left to the session store - and the page explains why
+      the store's lifetime is deliberately longer than the idle limit: a
+      15-minute store lifetime would discard the stamp the absolute limit is
+      measured from.
+    tests:
+      - tests/Feature/SessionSecurityTest.php::test_an_idle_session_is_ended
+      - tests/Feature/Docs/SessionsPageTest.php::test_every_dashboard_figure_matches_the_code
+      - tests/Feature/Docs/SessionsPageTest.php::test_every_reader_figure_matches_the_code
+
+  - req: V7.3.2
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 12 hours for the dashboard and 24 for a reader, and the test that
+      matters is the one asserting a session past its absolute lifetime is
+      ended EVEN WHEN ACTIVE - because an absolute limit a busy user renews is
+      an idle limit with a longer number.
+    tests:
+      - tests/Feature/SessionSecurityTest.php::test_a_session_past_its_absolute_lifetime_is_ended_even_when_active
+      - tests/Feature/SessionSecurityTest.php::test_an_expired_api_session_gets_401
+      - tests/Feature/Docs/SessionsPageTest.php::test_every_reader_figure_matches_the_code
+
+  - req: V7.4.1
+    level: 1
+    disposition: test
+    claim: >-
+      🛑 Termination is stateful and immediate, and the grant - the one
+      self-contained token in the system - is handled the way this
+      requirement's own text prescribes: a per-user epoch that every grant is
+      compared against, so raising it invalidates every grant issued before
+      it without a revocation list to distribute.
+    tests:
+      - tests/Feature/Readers/ReaderSessionTest.php::test_revoking_a_session_stops_service_on_the_next_request
+      - tests/Feature/Readers/ReaderSessionTest.php::test_bumping_the_authz_epoch_stops_service_on_the_next_request
+      - tests/Feature/Readers/GrantTest.php::test_a_grant_below_the_current_epoch_is_refused
+      - tests/Feature/Readers/GrantTest.php::test_an_expired_grant_is_refused
+
+  - req: V7.4.2
+    level: 1
+    disposition: test
+    claim: >-
+      A disabled or deleted identity loses every session: revoking a reader
+      identity ends all of them, a deprovisioned identity is refused by the
+      simulator and by a live request alike, and IdP-sourced role assignments
+      are reconciled - added AND REMOVED - on every login.
+    tests:
+      - tests/Feature/Access/PolicySimulatorTest.php::test_a_deprovisioned_identity_is_refused
+      - tests/Feature/Readers/ReaderSessionTest.php::test_revoking_a_session_stops_service_on_the_next_request
+      - tests/Feature/Providers/ProvisioningSeamTest.php::test_a_deactivation_stamps_the_column_and_revokes_the_sessions
+
+  - req: V7.4.3
+    level: 2
+    disposition: compensating
+    claim: >-
+      Changing an authentication factor does not offer to end other sessions,
+      because DocUp has no cross-session termination for a dashboard user.
+    control: >-
+      Password reset and MFA changes go through Laravel Fortify, which rotates
+      the acting session's identifier and - for a password change - invalidates
+      other sessions through the framework's own `AuthenticateSession`
+      behaviour where it is enabled. What DocUp does NOT have is the explicit
+      OPTION this requirement asks for: a prompt reading "sign out my other
+      sessions".
+
+      What stands in its place: the 12-hour absolute lifetime, which is short
+      enough that an unended session is bounded without any action; the
+      15-minute idle limit; and the permission epoch, which is compared on
+      every request, so a role change ends service for every session it
+      applies to on the next request rather than at the next login.
+
+      🛑 For readers, which is the larger population and the one holding
+      cross-domain sessions, the control DOES exist and is stronger than the
+      requirement: revoking a reader identity ends every session everywhere at
+      once. The gap is the dashboard's, where the population is the operator's
+      own staff and the absolute lifetime is twelve hours.
+
+      Recorded as a gap in `docs/operator/docs/sessions.md` under "What we have
+      not built" rather than argued away, so a buyer reads it before asking.
+    accepted_on: '2026-12-09'
+    accepted_in: Phase 37
+    tests:
+      - tests/Feature/Docs/SessionsPageTest.php::test_the_page_names_what_is_not_built
+      - tests/Feature/SessionSecurityTest.php::test_a_session_past_its_absolute_lifetime_is_ended_even_when_active
+      - tests/Feature/Readers/ReaderSessionTest.php::test_revoking_a_session_stops_service_on_the_next_request
+
+  - req: V7.4.4
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 Logout is reachable from every authenticated page, and the test that
+      proves it is the awkward case: logout is reachable even while the MFA
+      enrolment gate is holding the user - because a gate that traps somebody
+      with no way out is a support ticket, and a product that makes signing
+      out hard trains people to leave sessions open.
+    tests:
+      - tests/Feature/Auth/MfaEnforcementTest.php::test_logout_is_reachable_while_blocked
+      - tests/Feature/Readers/ReaderSessionTest.php::test_logging_out_of_one_project_leaves_the_other_signed_in
+
+  - req: V7.4.5
+    level: 2
+    disposition: test
+    claim: >-
+      An administrator can end sessions for one identity or for all of them:
+      revoke a reader identity, revoke every session on a project, or bump the
+      authorisation epoch - which is the installation-wide instrument and
+      takes effect on the next request.
+    tests:
+      - tests/Feature/Readers/ReaderSessionTest.php::test_revoking_a_session_stops_service_on_the_next_request
+      - tests/Feature/Readers/ReaderSessionTest.php::test_bumping_the_authz_epoch_stops_service_on_the_next_request
+      - tests/Feature/Docs/SessionsPageTest.php::test_the_page_answers_the_concurrency_question_and_says_why
+
+  - req: V7.5.1
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 §8.13.5's five-minute window, and Phase 37 found the list two areas
+      short: it held four of the six the requirement names, with a comment
+      saying domains and share grants would be added "when their phases ship".
+      Both had shipped. The list is now the requirement's six, the test
+      enumerates the REQUIREMENT'S areas rather than the code's list, and a
+      second test reads the real route table to check that every sensitive
+      mutation route carries the middleware.
+    tests:
+      - tests/Feature/SessionSecurityTest.php::test_the_sensitive_list_covers_every_area_the_requirement_names
+      - tests/Feature/SessionSecurityTest.php::test_every_sensitive_dashboard_mutation_requires_a_recent_login
+      - tests/Feature/SessionSecurityTest.php::test_a_sensitive_mutation_needs_confirmation_within_five_minutes
+      - tests/Feature/SessionSecurityTest.php::test_the_step_up_refusal_is_not_401
+
+  - req: V7.5.2
+    level: 2
+    disposition: compensating
+    claim: >-
+      A user cannot list their own active sessions, and cannot terminate a
+      chosen one. Not built.
+    control: >-
+      There is no session-management screen in the dashboard. What exists is
+      every other half of the lifecycle: a 15-minute idle limit, a 12-hour
+      absolute limit that an active user cannot renew, an identifier
+      regenerated on authentication and privilege change, and a permission
+      epoch compared on every request.
+
+      For readers, revoking an identity ends every session it holds, which is
+      what this requirement is ultimately asking for - but it is an
+      administrator's action rather than the user's own.
+
+      🛑 Stated as not built, in the page and here, rather than answered with
+      the controls above as though they were the same thing. They are not: a
+      user who suspects a stolen cookie has no self-service remedy and must
+      ask an administrator. The 12-hour ceiling bounds the damage; it does not
+      remove the need.
+    accepted_on: '2026-12-09'
+    accepted_in: Phase 37
+    tests:
+      - tests/Feature/Docs/SessionsPageTest.php::test_the_page_names_what_is_not_built
+      - tests/Feature/SessionSecurityTest.php::test_a_session_past_its_absolute_lifetime_is_ended_even_when_active
+
+  - req: V7.6.1
+    level: 2
+    disposition: test
+    claim: >-
+      Behaves as documented, and the documentation is the honest version: the
+      page states the three components of deprovisioning latency and that the
+      worst case is not zero. A grant below the current epoch is refused and a
+      deprovisioned identity is refused, so the coordination is enforced
+      rather than described.
+    tests:
+      - tests/Feature/Docs/SessionsPageTest.php::test_the_page_states_the_deprovisioning_latency_honestly
+      - tests/Feature/Readers/GrantTest.php::test_a_grant_below_the_current_epoch_is_refused
+      - tests/Feature/Access/PolicySimulatorTest.php::test_a_deprovisioned_identity_is_refused
+
+  - req: V7.6.2
+    level: 2
+    disposition: test
+    claim: >-
+      🛑 A session is never created without an explicit act. A handoff code is
+      single-use and expires in thirty seconds, a grant cannot be minted from
+      a denial, a share link in a query string converts to a cookie only on
+      the reader's own navigation, and a stalled key rotation refuses to mint
+      rather than minting under an uncertain key.
+    tests:
+      - tests/Feature/Readers/ReaderSessionTest.php::test_a_handoff_code_cannot_be_redeemed_twice
+      - tests/Feature/Readers/GrantTest.php::test_a_denial_cannot_be_minted
+      - tests/Feature/Providers/ReaderProviderTest.php::test_a_share_link_in_a_query_string_converts_to_a_cookie
+      - tests/Feature/Readers/GrantTest.php::test_a_stalled_rotation_refuses_to_mint

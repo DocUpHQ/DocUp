@@ -95,6 +95,53 @@ final class DogfoodManualTest extends TestCase
     }
 
     /**
+     * 🛑 A guide's `mkdocs.yml` names the same pages as its `.docup.yaml`.
+     *
+     * Two navs, two readers. `.docup.yaml` is what DocUp builds from (§8.7.6)
+     * and `mkdocs.yml` is what a contributor running `mkdocs serve` locally
+     * sees - so a page in one and not the other is a page that either the
+     * product cannot serve or a contributor cannot reach, and nobody notices
+     * until somebody goes looking for it.
+     *
+     * Three pages were in exactly that state for ten phases: `saml.md`,
+     * `directories.md` and `assurance.md` were declared in `.docup.yaml` and
+     * absent from `mkdocs.yml`, recorded as owed in a comment in Phase 27 and
+     * still owed in Phase 37. A comment is not a tripwire. This is.
+     */
+    public function test_each_guides_two_navs_name_the_same_pages(): void
+    {
+        foreach (DogfoodPlan::guides() as $guide) {
+            $mkdocs = base_path($guide['directory'].'/mkdocs.yml');
+
+            if (! file_exists($mkdocs)) {
+                continue;
+            }
+
+            /** @var array{nav?: list<mixed>} $parsed */
+            $parsed = Yaml::parseFile($mkdocs);
+
+            $declared = [];
+
+            foreach ($this->flatten($parsed['nav'] ?? []) as $href) {
+                $declared[] = pathinfo($href, PATHINFO_FILENAME);
+            }
+
+            sort($declared);
+            $expected = $guide['pages'];
+            sort($expected);
+
+            $this->assertSame(
+                $expected,
+                $declared,
+                $guide['key'].': mkdocs.yml and DogfoodPlan disagree about which pages this '
+                    .'guide has. A page missing from mkdocs.yml is unreachable to a '
+                    .'contributor running mkdocs serve; one missing from the plan is '
+                    .'unreachable to a reader of the built site.',
+            );
+        }
+    }
+
+    /**
      * 🛑 Each guide is independently buildable, which is what makes it a
      * repository rather than a directory.
      *

@@ -128,12 +128,12 @@ not need to know it and nothing of yours has to hold it. Safe to run twice.
 docker compose exec app php artisan docup:doctor
 ```
 
-Thirty-eight checks (38). It is meant to be read, not merely to exit zero: it
+Thirty-nine checks (39). It is meant to be read, not merely to exit zero: it
 finds a missing DNS wildcard, weak Argon2 parameters, an exposed phpMyAdmin, a
-non-TLS database link, debug mode left on in production, an unsandboxed build
-runtime, a missing next-month partition, a cached private asset, an unbuilt
-dashboard and an ACME directory with no account behind it. A failure names the
-remedy rather than the symptom.
+non-TLS database link, debug mode left on in production, a serving domain with
+no HSTS policy, an unsandboxed build runtime, a missing next-month partition, a
+cached private asset, an unbuilt dashboard and an ACME directory with no
+account behind it. A failure names the remedy rather than the symptom.
 
 ### 7. Open it
 

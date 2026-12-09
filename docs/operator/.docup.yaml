@@ -12,6 +12,7 @@ nav:
   - Who may read it: access.html
   - Private without an IdP: providers.html
   - Connecting an IdP: oidc.html
+  - Sessions and their limits: sessions.html
   - Connecting SAML: saml.html
   - Directories and edge identity: directories.html
   - Proving who may read it: assurance.html
