@@ -49,25 +49,44 @@ would make that possible is a stronger guarantee than promising not to use them.
 
 ## 2. Before you start writing
 
-Three documents, in this order:
+### 🛑 About the `§` references you will see everywhere
 
-1. **`_docs/01-CORE-SPECIFICATION.md`** — the single source of truth for what is
-   being built, what is deliberately **out** of scope (§4.2 lists 26 exclusions,
-   each with its reason), how it is modelled, and in what order (§17).
-2. **`_docs/readme.md`** — the build log. Where the build actually stands now.
-   The specification is the plan; the build log is the record.
-3. **`_docs/adr/`** — why a decision was made, with the rejected alternative
-   named. §19 holds the index.
+Code comments, commit messages and these governance files cite sections of a
+numbered specification — `§8.9.6`, `§12.3`, `§17.4`. That document is
+**maintainer-held and is not in this repository**: it is construction material,
+excluded by `.gitignore` along with the build log and the architecture decision
+records.
 
-The specification is numbered so it can be cited precisely. Cite sections
-(§8.9.6) in commit messages, code comments and pull requests rather than
-paraphrasing them.
+So a citation is a *stable label for a requirement*, not a link you can follow.
+It is still the right thing to write — a reviewer and a maintainer can resolve
+it, and a paraphrase drifts — but you do not need the document to contribute,
+and nothing below assumes you have it.
 
-**If the specification is wrong, say so.** §1.1 defines the amendment protocol:
-a failed assumption is struck in place, marked **FAILED** with its phase and
-date, and what it cost is recorded. A failed assumption with its consequence
-written down is more valuable than a deleted one. Silently diverging from the
-specification is the one thing that will get a pull request closed unread.
+What **is** here, and is enough:
+
+1. **The architecture tests** (`tests/Arch/`). The invariants, executable. If
+   you are wondering whether something is allowed, this is the answer with no
+   interpretation in between.
+2. **The operator and author guides** (`docs/`). What the product does, written
+   for the people who run it. Built and served by DocUp itself, so they are
+   never stale in the way a wiki is.
+3. **The abuse corpus** (`tests/Fixtures/AbuseCorpus/`), and especially its
+   `README.md`. Every case is something that was once possible or nearly was,
+   with the reasoning written out. It is the closest thing in the repository to
+   the threat model, and it is better reading than a threat model because every
+   entry is also a test.
+4. **The code's own comments.** The house style is to put the reason beside the
+   rule, so a constraint whose reason is missing gets deleted by someone who
+   cannot see what it was protecting. If you find a rule with no reason beside
+   it, that is a bug worth reporting on its own.
+
+**If a requirement looks wrong, say so in the pull request.** The specification
+has an amendment protocol — a failed assumption is struck in place, marked
+**FAILED** with its phase and date, and what it cost is recorded, because a
+failed assumption with its consequence written down is more valuable than a
+deleted one. You do not need access to the document to invoke it; describe what
+you found and a maintainer will amend it. Silently diverging is the one thing
+that will get a pull request closed unread.
 
 Open an issue before a large change. A rejected pull request is a worse outcome
 for you than a redirected issue, and scope is the usual reason for rejection.
@@ -208,7 +227,7 @@ it.
 
 ## 8. Reviews
 
-Maintainers aim to triage within the SLAs in §15.6. A review that asks for
+Maintainers aim to triage within the SLAs in [GOVERNANCE.md](GOVERNANCE.md), which states them in working days. A review that asks for
 changes is not a rejection — most changes to the serving and authentication
 paths go round twice, including ours.
 

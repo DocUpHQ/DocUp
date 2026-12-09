@@ -4,12 +4,38 @@
 # Release provenance (§15.6, Phase 01 exit criteria).
 #
 # Produces, for every tag, two Software Bills of Materials in the two formats
-# procurement actually asks for — CycloneDX and SPDX — and a cosign signature
-# over each, then VERIFIES those signatures in the same run.
+# procurement actually asks for — CycloneDX and SPDX — then, over each, BOTH
+# a detached signature and an in-toto ATTESTATION, and verifies all four in the
+# same run.
 #
-# 🛑 The verify step is not ceremony. A signing step that silently produced an
-# unverifiable signature would leave the release looking signed, which is worse
-# than an unsigned release because it stops anyone checking. Signing and
+# 🛑 Two artefacts per SBOM, because they answer different questions and an
+# evaluator will ask both:
+#
+#   signature   (cosign sign-blob / verify-blob)
+#               "these bytes came from this repository and have not changed"
+#
+#   attestation (cosign attest-blob / verify-blob-attestation)
+#               "this repository STATES that this document is the CycloneDX SBOM
+#                of release v1.2.3" — a signed claim ABOUT the artefact, with a
+#                predicate type, which is what a policy engine can evaluate
+#
+# A signature alone is not provenance: it proves origin and integrity and says
+# nothing about what the file is for. Kyverno, Conftest and the rest consume
+# attestations, not detached signatures, because a predicate type is something
+# a rule can match on.
+#
+# 🛑 `attest-blob` / `verify-blob-attestation`, NOT `attest` /
+# `verify-attestation`. The OCI-flavoured pair attaches an attestation to an
+# image in a registry by digest, and DocUp publishes no image: §11's deployment
+# profile is `docker compose` building from this source tree on the operator's
+# own host, so there is no digest in any registry to attach anything to. The
+# blob pair is the same in-toto envelope, the same Sigstore bundle and the same
+# keyless certificate, carried in a file instead of a registry. §17's exit
+# criterion named the OCI command and was amended in place (§1.1, Phase 36).
+#
+# 🛑 The verify steps are not ceremony. A signing step that silently produced
+# an unverifiable signature would leave the release looking signed, which is
+# worse than an unsigned release because it stops anyone checking. Signing and
 # verifying in the same job is what makes the claim testable.
 #
 # Signing is keyless (Sigstore, via the Actions OIDC token). There is no private
@@ -38,7 +64,7 @@ concurrency:
 jobs:
 
   provenance:
-    name: SBOM and signature
+    name: SBOM, signature and attestation
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -186,15 +212,75 @@ jobs:
             echo "verified $f"
           done
 
-      - name: Record how to verify these signatures
+      # 🛑 The attestation half. One per SBOM, with the predicate type that says
+      # what the document IS — which is the whole difference from a signature.
+      #
+      # 🛑 `--type` is NOT cosmetic and is not interchangeable between the two
+      # files. `cyclonedx` and `spdx` are in-toto predicate types a policy
+      # engine matches on, so an SBOM attested under the wrong type is a claim
+      # nothing will find: a rule asking "is there a CycloneDX attestation for
+      # this release?" gets no for a CycloneDX document attested as SPDX. The
+      # loop derives the type from the filename rather than attesting both
+      # files under one type, because one type for two documents is the mistake
+      # that reads as working.
+      - name: Attest both SBOMs
+        run: |
+          set -euo pipefail
+          for f in build/sbom/*.cdx.json build/sbom/*.spdx.json; do
+            case "$f" in
+              *.cdx.json)  type=cyclonedx ;;
+              *.spdx.json) type=spdx ;;
+              *) echo "no predicate type for $f" >&2; exit 1 ;;
+            esac
+
+            cosign attest-blob \
+              --yes \
+              --predicate "$f" \
+              --type "$type" \
+              --bundle "${f}.att.bundle" \
+              "$f"
+            echo "attested $f as $type"
+          done
+
+      # 🛑 Prove the attestations verify, for the reason the signature verify
+      # exists: an unverifiable attestation is worse than none, because it is
+      # the thing a policy engine was going to trust.
+      #
+      # 🛑 `--type` is passed here too, and that is the assertion that matters.
+      # Without it the command verifies the envelope and ignores what the
+      # envelope CLAIMS, so an SBOM attested under the wrong predicate type
+      # would pass — and the mistake would surface months later as a policy
+      # rule that silently matches nothing.
+      - name: Verify both attestations
+        run: |
+          set -euo pipefail
+          for f in build/sbom/*.cdx.json build/sbom/*.spdx.json; do
+            case "$f" in
+              *.cdx.json)  type=cyclonedx ;;
+              *.spdx.json) type=spdx ;;
+            esac
+
+            cosign verify-blob-attestation \
+              --bundle "${f}.att.bundle" \
+              --type "$type" \
+              --certificate-identity-regexp "^https://github.com/${{ github.repository }}/" \
+              --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+              "$f"
+            echo "verified attestation for $f ($type)"
+          done
+
+      - name: Record how to verify all four bundles
         run: |
           set -euo pipefail
           cat > build/sbom/VERIFYING.md <<'DOC'
           # Verifying this release
 
-          Each SBOM ships with a Sigstore bundle. No key to fetch: the signature
-          carries its own certificate, and the certificate names the repository
-          and workflow that produced it.
+          Each SBOM ships with **two** Sigstore bundles, and they answer
+          different questions. No key to fetch for either: the bundle carries
+          its own certificate, and the certificate names the repository and the
+          workflow that produced it.
+
+          ## The signature: did these bytes come from here, unchanged?
 
               cosign verify-blob \
                 --bundle docup-<version>.cdx.json.cosign.bundle \
@@ -202,10 +288,37 @@ jobs:
                 --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' \
                 docup-<version>.cdx.json
 
-          A signature that verifies tells you the file came from this
-          repository's release workflow and has not changed since. It does not
-          tell you the contents are free of vulnerabilities — feed the SBOM to a
-          scanner for that. See SECURITY.md.
+          ## The attestation: does this project state what the file IS?
+
+              cosign verify-blob-attestation \
+                --bundle docup-<version>.cdx.json.att.bundle \
+                --type cyclonedx \
+                --certificate-identity-regexp '^https://github.com/REPO/' \
+                --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' \
+                docup-<version>.cdx.json
+
+          Use `--type spdx` with the `.spdx.json` file.
+
+          **Pass `--type`.** Without it the command verifies the envelope and
+          ignores what the envelope claims, which is most of the value.
+
+          This is the one to automate. An attestation carries a predicate type,
+          so a policy engine can express "this release must have a CycloneDX
+          attestation from this repository" as a rule. A detached signature
+          cannot be matched on that way.
+
+          ## What neither of them tells you
+
+          That the contents are free of vulnerabilities. Both prove origin and
+          integrity; feed the SBOM to a scanner for the rest. See SECURITY.md.
+
+          ## Why not `cosign verify-attestation`
+
+          That command verifies an attestation attached to a container image in
+          a registry, by digest. DocUp publishes no image - it is built from
+          this source tree by `docker compose` on your own host - so there is no
+          digest to attach one to. `verify-blob-attestation` is the same in-toto
+          envelope and the same keyless certificate, carried in a file.
           DOC
           sed -i "s|REPO|${{ github.repository }}|g" build/sbom/VERIFYING.md
 

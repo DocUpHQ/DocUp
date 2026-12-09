@@ -1,0 +1,198 @@
+<?php
+
+// SPDX-FileCopyrightText: 2026 The DocUp contributors
+// SPDX-License-Identifier: Apache-2.0
+
+declare(strict_types=1);
+
+namespace Tests\Feature\Governance;
+
+use Tests\Feature\Docs\RunbookTest;
+use Tests\TestCase;
+
+/**
+ * 🛑 §15.6's governance set, as tests.
+ *
+ * > "Apache-2.0, DCO, a trademark policy covering name, logo and forks, SPDX
+ * > headers, a generated `NOTICE`, `CODEOWNERS`, triage SLAs, `main` always
+ * > releasable, release cadence and a stated support window (every enterprise
+ * > evaluator asks), a two-minor deprecation rule for all three public
+ * > contracts (§8.1.11), signed tags, a security-release process (embargo,
+ * > private fork, coordinated disclosure, CVE issuance) and a backport policy."
+ *
+ * Thirteen items, and the ones that go missing are never the licence. They are
+ * the figures — the support window, the triage days, the backport conditions —
+ * because a figure is the part somebody is tempted to leave until it is
+ * decided, and "we support recent versions" reads fine in a file nobody
+ * measures.
+ *
+ * The assertions are about **substance, not wording**, for the reason
+ * {@see RunbookTest} gives: prose has no other gate on it,
+ * and a test that pinned sentences would be rewritten by whoever improved the
+ * page and would then guard nothing.
+ */
+final class GovernanceArtefactsTest extends TestCase
+{
+    /** Every file §15.6 names, present. */
+    public function test_the_governance_set_is_complete(): void
+    {
+        foreach ([
+            'LICENSE' => 'Apache-2.0 (§15.6)',
+            'NOTICE' => 'Apache §4(d) attribution',
+            'CONTRIBUTING.md' => 'the DCO and the contribution terms',
+            'SECURITY.md' => 'the vulnerability-reporting route',
+            'TRADEMARKS.md' => 'name, logo and forks',
+            'GOVERNANCE.md' => 'the figures an evaluator asks for',
+            '.github/CODEOWNERS' => 'who must read a change to the gates',
+        ] as $file => $what) {
+            $this->assertFileExists(base_path($file), "§15.6 requires {$what}");
+        }
+    }
+
+    /**
+     * 🛑 The figures, which are the part that goes missing.
+     *
+     * "Every enterprise evaluator asks" is §15.6's own aside about the support
+     * window, and it is the reason this is a test: an answer that lives in a
+     * maintainer's head is not an answer an evaluator can read.
+     */
+    public function test_governance_states_the_support_window_and_the_cadence_in_figures(): void
+    {
+        $page = $this->governance();
+
+        $this->assertStringContainsStringIgnoringCase('supported versions', $page);
+        $this->assertStringContainsStringIgnoringCase('previous minor', $page);
+        $this->assertStringContainsStringIgnoringCase('cadence', $page);
+
+        // Triage in working days, per item, not "promptly".
+        $this->assertStringContainsStringIgnoringCase('working days', $page);
+
+        /*
+         * The window has to be the SAME two minors as the rest of the product,
+         * and the page has to say why: the supported upgrade jump is two
+         * minors, the expand/contract rule holds a removed column for two
+         * minors so a rollback works, and the contracts deprecate over two
+         * minors. A shorter window strands an installation that followed the
+         * documented upgrade path.
+         */
+        $this->assertStringContainsStringIgnoringCase('two minors', $page);
+        $this->assertStringContainsStringIgnoringCase('expand/contract', $page);
+    }
+
+    /** §8.1.11's three contracts, each named, with the two-minor rule. */
+    public function test_governance_names_all_three_public_contracts(): void
+    {
+        $page = $this->governance();
+
+        $this->assertStringContainsString('.docup.yaml', $page);
+        $this->assertStringContainsString('/_/addons', $page);
+        $this->assertStringContainsStringIgnoringCase('API v3', $page);
+
+        /*
+         * 🛑 The addons payload is the one that gets left off, and §8.1.11 says
+         * why in as many words: it "becomes a de-facto public API the moment
+         * anyone writes a custom theme; versioning it later is not possible".
+         */
+        $this->assertStringContainsStringIgnoringCase('two-minor', $page);
+    }
+
+    /** §15.6's security-release process: embargo, private fork, disclosure, CVE. */
+    public function test_governance_sets_out_the_security_release_process(): void
+    {
+        $page = $this->governance();
+
+        foreach (['embargo', 'private fork', 'CVE', 'backport'] as $step) {
+            $this->assertStringContainsStringIgnoringCase(
+                $step,
+                $page,
+                "§15.6 names {$step} as part of the security-release process",
+            );
+        }
+
+        /*
+         * 🛑 The private fork is the step that gets skipped under pressure and
+         * the one that cannot be: the fix IS the exploit, so a public commit
+         * titled "reject the path before the cache lookup" tells a reader what
+         * to try against every installation that has not upgraded.
+         */
+        $this->assertStringContainsStringIgnoringCase('the fix is also the exploit', $page);
+    }
+
+    /**
+     * 🛑 §15.6's "signed tags", and the exit criterion's attestation.
+     *
+     * The exit criterion was amended in place (§1.1) from
+     * `cosign verify-attestation` to `cosign verify-blob-attestation`, because
+     * the OCI command attaches to an image in a registry by digest and §11's
+     * deployment profile publishes no image. The requirement the criterion was
+     * expressing — provenance is an **attestation** with a predicate type, not
+     * merely a detached signature, and it verifies in the release run — is
+     * what this asserts.
+     */
+    public function test_the_release_workflow_attests_and_verifies_its_own_provenance(): void
+    {
+        $workflow = (string) file_get_contents(base_path('.github/workflows/release.yml'));
+
+        $this->assertStringContainsString('cosign attest-blob', $workflow, 'a signature is not provenance');
+        $this->assertStringContainsString('cosign verify-blob-attestation', $workflow, 'an unverified attestation is worse than none, because it is the thing a policy engine was going to trust');
+
+        // Both predicate types, because an SBOM attested under the wrong one
+        // is a claim no policy rule will ever find.
+        $this->assertStringContainsString('cyclonedx', $workflow);
+        $this->assertStringContainsString('spdx', $workflow);
+
+        /*
+         * 🛑 `--type` on the VERIFY side is the assertion that matters.
+         * Without it the command checks the envelope and ignores what the
+         * envelope claims, so a wrong predicate type would pass here and
+         * surface months later as a policy rule that silently matches nothing.
+         */
+        $verify = substr($workflow, (int) strpos($workflow, 'cosign verify-blob-attestation'));
+        $this->assertStringContainsString('--type', substr($verify, 0, 400));
+
+        // And the signature half is still there: the two answer different
+        // questions and an evaluator will ask both.
+        $this->assertStringContainsString('cosign sign-blob', $workflow);
+        $this->assertStringContainsString('cosign verify-blob', $workflow);
+    }
+
+    /**
+     * 🛑 CONTRIBUTING must not send a contributor to a file that is not here.
+     *
+     * The specification, the build log and the ADRs are maintainer-held and
+     * excluded by `.gitignore`. CONTRIBUTING used to open by telling every
+     * contributor to read `_docs/01-CORE-SPECIFICATION.md` first, which is an
+     * instruction nobody who clones this repository can follow — and it was
+     * the FIRST thing they were asked to do.
+     */
+    public function test_contributing_does_not_send_a_contributor_to_an_absent_document(): void
+    {
+        $contributing = (string) file_get_contents(base_path('CONTRIBUTING.md'));
+
+        // It says so plainly rather than implying it.
+        $this->assertStringContainsStringIgnoringCase('not in this repository', $contributing);
+
+        /*
+         * And it points at what IS here: the architecture tests (the
+         * invariants, executable), the guides, and the abuse corpus with its
+         * README, which is the closest thing in the repository to the threat
+         * model and better reading than one because every entry is a test.
+         */
+        foreach (['tests/Arch', 'docs/', 'AbuseCorpus'] as $present) {
+            $this->assertStringContainsString($present, $contributing);
+            $this->assertTrue(
+                file_exists(base_path(rtrim($present, '/'))) || file_exists(base_path('tests/Fixtures/'.$present)),
+                "CONTRIBUTING points at {$present} and it is not there",
+            );
+        }
+    }
+
+    private function governance(): string
+    {
+        $path = base_path('GOVERNANCE.md');
+
+        $this->assertFileExists($path);
+
+        return (string) file_get_contents($path);
+    }
+}
