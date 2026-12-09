@@ -2143,14 +2143,43 @@ final class DoctorCommand extends Command
         $threshold = is_numeric($threshold) ? (int) $threshold : 200_000;
         $sections = $engine->sectionCount();
 
+        /*
+         * 🛑 The figures in this message were measured, replaced once, and
+         * are the reason this row exists at all — so they are worth guarding.
+         *
+         * It used to say "p95 80 ms against 10 ms unfiltered at that size",
+         * taken from §8.16.11's measurement at ~200,000 sections. Phase 37 ran
+         * §9.2's own scale (`docup:perf:seed`, 500,004 sections) and found the
+         * **`MATCH` predicate alone costs ~199 ms** there - a bare `COUNT(*)`
+         * over the corpus for a rare term, no ranking, no scope filter, no
+         * rows returned. §9.2's whole 200 ms budget goes on the index lookup.
+         * The shipped query, with §8.16.3's three-level boost, measured 774 ms.
+         *
+         * 🛑 Narrowing the scope does not recover it: the same term over one
+         * project's 10,000 sections measured 195.56 ms, and five builds against
+         * twenty were indistinguishable. The cost tracks the corpus, not the
+         * reader's reach, which is why this row is about the driver and not
+         * about how much a reader may see.
+         *
+         * An operator reads this row to decide whether to run another service.
+         * Quoting 80 ms where the floor is 199 ms is not a stale number, it is
+         * advice that would keep somebody on a driver that cannot meet the
+         * budget at this size. §18.4's consequence column pre-decided this
+         * case, and this is it being applied.
+         */
         if ($engine->driver() === SearchDriver::MysqlFulltext && $sections > $threshold) {
             $this->recordWarn(
                 'Search index size',
                 sprintf(
                     'about %s sections, above the %s at which Meilisearch is recommended. '
-                    .'The filtered query was measured at p95 80 ms against 10 ms unfiltered at that size, '
-                    .'and the cost scales with match-set size rather than result limit — so a smaller '
-                    .'result limit does not make a broad query cheap. Set DOCUP_SEARCH_DRIVER=meilisearch.',
+                    .'Measured at 500,004 sections: the full-text index lookup alone costs about '
+                    .'199 ms there - before ranking, before the reader scope, before PHP - which is '
+                    .'the whole of the 200 ms search budget in SPEC 9.2. The ranked query measured '
+                    .'774 ms. Reducing what a reader may search does not help: one project of '
+                    .'10,000 sections measured the same as the whole corpus, because the cost '
+                    .'tracks the index rather than the scope. Above this threshold Meilisearch is '
+                    .'the recommended driver, not an alternative one: set '
+                    .'DOCUP_SEARCH_DRIVER=meilisearch.',
                     number_format($sections),
                     number_format($threshold),
                 ),

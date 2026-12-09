@@ -77,6 +77,8 @@ machine asking the question wants the status, not a document.
 | `docup:maintenance` | Take the dashboard down while documentation keeps serving (SPEC 15.3) | yes |
 | `docup:notifications:digest` | Send the SPEC 8.18.4 notification digests that are due | yes |
 | `docup:partitions:maintain` | Keep the partition horizon ahead of now, and alert when it cannot (SPEC 10.9) | yes |
+| `docup:perf:measure` | Measure §9.2's resolution and authorisation budgets at seeded scale | yes |
+| `docup:perf:seed` | Seed §9.2's measurement scale: 500 projects, 10,000 versions, 2,000 domains | no — writes |
 | `docup:policy:lint` | Re-validate every reader access rule and alert on reachability changes (SPEC 8.12.22) | yes |
 | `docup:previews:purge` | Discard the artifacts of previews closed more than 7 days ago (§8.20.4) | yes |
 | `docup:purge` | Hard-purge rows past the SPEC 8.22.6 recovery window, and sweep the SPEC 20.3 classes this job owns | yes |
