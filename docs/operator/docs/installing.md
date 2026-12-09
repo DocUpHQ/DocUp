@@ -56,6 +56,21 @@ failure names the remedy rather than the symptom.
 
 Run it after installing, after upgrading, and when something is strange.
 
+### 🛑 Never put a `robots.txt` in `public/`
+
+If you are tempted to "just add a robots.txt" to the document root, don't. The
+web server serves an existing file from `public/` **before PHP runs**, so one
+static file there answers every `robots.txt` request on every host of the
+installation — and silently replaces the per-host file DocUp computes, which is
+the only one that knows whether a given hostname is a canonical mount, a
+serving alias or a pull-request preview.
+
+DocUp answers `robots.txt` on every host it serves, and a test fails the build
+if `robots.txt`, `sitemap.xml`, `llms.txt` or `llms-full.txt` reappears in
+`public/`. To change what a project's crawl rules say, use the project's
+settings or ship the file from your build; both are per project, which is the
+level the decision belongs at.
+
 ### The DNS wildcard
 
 🛑 Two of its checks need explaining, because what they can and cannot prove

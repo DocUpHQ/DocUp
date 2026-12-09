@@ -12,6 +12,8 @@ use App\Http\Controllers\BreakGlassController;
 use App\Http\Controllers\Health\LiveController;
 use App\Http\Controllers\Health\ReadyController;
 use App\Http\Controllers\Health\SelfTestController;
+use App\Http\Controllers\Installation\DisallowCrawlingController;
+use App\Http\Controllers\Installation\IndexController as InstallationIndexController;
 use App\Http\Controllers\MetricsController;
 use App\Http\Controllers\MfaEnrolmentController;
 use App\Http\Controllers\PolicySimulatorController;
@@ -29,6 +31,7 @@ use App\Http\Controllers\SchemaController;
 use App\Http\Controllers\UnsubscribeController;
 use App\Http\Middleware\RequireMetricsToken;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
@@ -99,7 +102,55 @@ Route::get('metrics', MetricsController::class)
 | obvious move and it would have answered 419 to every genuine delivery.
 */
 
-Route::get('/', fn () => redirect()->route('login'));
+/*
+|------------------------------------------------------------------------------
+| §8.2.7's index at the dashboard root, and the dashboard's own robots.txt
+|------------------------------------------------------------------------------
+| > "The system MUST serve a visibility-filtered project index at the
+| > documentation apex **and at the dashboard root for anonymous visitors**."
+|
+| 🛑 For ANONYMOUS visitors, which is the whole of the branch below. An
+| anonymous visitor used to be bounced straight to `/login`, which told them
+| nothing about what the installation is or publishes. A signed-in user keeps
+| the behaviour they have: `config/fortify.php` records that there is no
+| dashboard surface yet and that the login page is the honest landing until
+| there is, and answering a signed-in user with the public index would be a
+| regression dressed up as a feature. This line changes when that surface
+| arrives, not before.
+|
+| 🛑 The index copy served here is `private`, `noindex` and carries a canonical
+| link to the documentation apex. The controller works that out from the
+| REQUEST rather than from this route, and its docblock says why: this route is
+| inside the `web` group, so a session has started, and a `Set-Cookie` on a
+| publicly-cached response is how one visitor's session reaches another. A
+| boolean passed from here would be a thing a route could get wrong in the
+| permissive direction.
+*/
+Route::get('/', function (Request $request) {
+    if ($request->user() !== null) {
+        return redirect()->route('login');
+    }
+
+    return app(InstallationIndexController::class)($request);
+})->name('home');
+
+/*
+| 🛑 The dashboard host's `robots.txt`: `Disallow: /`.
+|
+| Laravel ships `public/robots.txt` containing `User-agent: *` and a bare
+| `Disallow:` — which means "crawl everything" — and FrankenPHP's `php_server`
+| serves an existing file from the document root BEFORE PHP is reached. That
+| one file was therefore answering every `robots.txt` request on every host of
+| the installation, shadowing §8.11.6's per-mount file completely: the preview
+| hosts and serving aliases that are supposed to say `Disallow: /` were saying
+| the opposite, and had been since Phase 01 put the file there. It is deleted,
+| which is why this route and the apex ones now exist.
+|
+| Nothing on the dashboard should be indexed. It is an application: every path
+| is either a credential page or behind one.
+*/
+Route::get('/robots.txt', DisallowCrawlingController::class)
+    ->name('dashboard.robots');
 
 /*
 | 🛑 `/login` and `/user/confirm-password` are registered by FORTIFY, not here.

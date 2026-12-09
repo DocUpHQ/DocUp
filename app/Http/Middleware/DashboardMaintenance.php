@@ -43,7 +43,7 @@ final class DashboardMaintenance
      *
      * @var list<string>
      */
-    private const array ANSWERS_DURING_MAINTENANCE = ['health.', 'metrics'];
+    private const array ANSWERS_DURING_MAINTENANCE = ['health.', 'metrics', 'dashboard.robots'];
 
     public function handle(Request $request, \Closure $next): Response
     {
@@ -113,6 +113,16 @@ final class DashboardMaintenance
      * slow?" — and any alert written on the scrape target being up pages
      * somebody about a planned event. Monitoring that goes down with the thing
      * it monitors is not monitoring.
+     *
+     * 🛑 §8.2.7's `dashboard.robots` is exempt for a fourth reason, and it is
+     * the only one that is a SECURITY argument rather than an operational one.
+     * The file says `Disallow: /`, and a 503 in its place does not say
+     * "Disallow: /" more weakly — a crawler that cannot read `robots.txt` is
+     * permitted by the standard to assume nothing is disallowed. So answering
+     * 503 here would, for the length of every maintenance window, invite a
+     * crawl of the dashboard: the one surface that is entirely credential
+     * pages and things behind them. The file is four bytes of constant and
+     * depends on nothing an upgrade can break.
      *
      * These routes live in `routes/web.php` and so are inside this group; the
      * exemption is by route NAME rather than by path, because a path prefix

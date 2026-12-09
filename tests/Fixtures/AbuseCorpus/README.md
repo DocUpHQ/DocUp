@@ -639,3 +639,58 @@ and the hardest to notice — `firstOrCreate` rather than `updateOrCreate`, one
 method name. Refreshing `marked_at` on a repeat observation restarts the dwell
 every night, so nothing is ever swept, for ever, while the nightly report shows
 a healthy mark count. The symptom is a disk that fills up over months.
+
+### `index` — four cases, and one of them was live in production for thirty-five phases
+
+§8.2.7's project index is the installation's statement of **what exists
+publicly**, which is a stranger-facing claim and therefore a corpus category.
+
+`index-001` and `index-002` are the two ways the filter is got wrong, and
+neither is a leaked name. The first is a **count**: a listing that filters
+correctly and then prints "showing 1 of 4" has told a stranger there are three
+things here they cannot see, which is the fact the filter existed to withhold.
+§8.2.7 says the absence must be "indistinguishable from non-existence", so the
+page is built without ever being given the second number — there is nowhere to
+put it. The same case covers the lattice, because a filter written as
+`!= 'members'` passes a test that only checks `members`, and the bug it leaves
+is a project at `authenticated` published to the world: the one level whose
+name suggests to its owner that a reader has to sign in for something.
+
+`index-002` is the subtler one, and it is the case a product request will
+eventually argue with. "Show me my projects on the landing page" is reasonable;
+it is also forbidden here, because §8.12.23 makes this index decide whether a
+private resource answers 401 or 404 — "the resource's existence is already
+public, because the project appears in the visibility-filtered index of
+§8.2.7". An index that grew when a member signed in would make that choice vary
+by principal, which §8.9.4 and §8.12.24 each spent a phase establishing it must
+never do. So `PublicProjectIndex::entries()` takes **no principal**: not a flag
+defaulting to false, no parameter at all.
+
+🛑 `index-003` is not a hypothetical, and it is the most useful case in this
+file. Laravel ships `public/robots.txt` containing `User-agent: *` and a bare
+`Disallow:` — "crawl everything" — and FrankenPHP's `php_server` serves an
+existing file from the document root **before PHP is reached**. That single
+static file answered every `robots.txt` request on every host of the
+installation and shadowed §8.11.6 completely: the preview hosts and serving
+aliases that are *required* to say `Disallow: /` were saying the opposite, from
+Phase 01 until Phase 36 fetched one through the real web server and read the
+`Last-Modified` header.
+
+No test caught it, and no test of that kind could: Laravel's test client goes
+straight to the router, so every per-mount `robots.txt` test passed, on the
+correct body, while production served the file from disk. It is the same lesson
+§8.12.22's containment self-test is built on — some properties are only true of
+the deployed stack and have to be fetched to be known — and the guard that
+exists now is a filesystem assertion rather than a fetch, because the *cause*
+is one file in a directory and that is cheap to check on every run.
+
+`index-004` is a maintenance-window case with a security argument rather than
+an operational one. A 503 in place of `robots.txt` does not say `Disallow: /`
+more weakly: a crawler that cannot read the file may assume nothing is
+disallowed. So answering 503 there would invite a crawl of the dashboard — all
+credential pages and things behind them — for the length of every window.
+`DashboardMaintenance` exempts the route by name alongside the health endpoints
+and §15.1's metrics, for a different reason than theirs: those three are exempt
+so an operator and an orchestrator can see in, this one because the permissive
+failure is a disclosure.
+

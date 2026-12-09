@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Models\User;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Hash;
@@ -24,9 +25,31 @@ final class BedrockTest extends TestCase
     // which looks like a broken seeder rather than a dirty database.
     use DatabaseTransactions;
 
-    public function test_the_root_path_redirects_to_the_login_page(): void
+    /**
+     * §8.2.7 AMENDED this in Phase 36 (§1.1), and the superseded assertion is
+     * recorded here rather than deleted, because the change is worth finding.
+     *
+     * ~~The root path redirects to the login page.~~ **SUPERSEDED (Phase 36,
+     * 2026-12-09).** Phase 01 sent every visitor at the dashboard root to
+     * `/login`, which told a stranger nothing about what the installation is
+     * or publishes. §8.2.7 requires the visibility-filtered project index "at
+     * the documentation apex **and at the dashboard root for anonymous
+     * visitors**", so an anonymous visitor now gets that page.
+     *
+     * A SIGNED-IN user keeps Phase 01's behaviour exactly, and that half is
+     * asserted below: `config/fortify.php` records that there is no dashboard
+     * surface yet and that the login page is the honest landing until there
+     * is. `Feature\Installation\ProjectIndexTest` owns the filtering itself.
+     */
+    public function test_the_root_path_serves_the_public_index_and_sends_a_signed_in_user_to_login(): void
     {
-        $this->get('/')->assertRedirectToRoute('login');
+        $this->get('/')
+            ->assertOk()
+            ->assertHeader('X-Robots-Tag', 'noindex');
+
+        $this->actingAs(User::factory()->create())
+            ->get('/')
+            ->assertRedirectToRoute('login');
     }
 
     public function test_the_login_page_renders(): void
