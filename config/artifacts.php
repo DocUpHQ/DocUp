@@ -114,6 +114,37 @@ return [
 
     /*
     |---------------------------------------------------------------------------
+    | Garbage collection (SPEC 8.8.9)
+    |---------------------------------------------------------------------------
+    | SPEC 8.8.9's two numbers. The third - the 14-day quarantine grace - is a
+    | SPEC 20.3 retention class (`quarantined_objects`) and lives in
+    | config/retention.php, because that file is the one place a retention
+    | period may be declared.
+    |
+    | `age_floor_hours` is SPEC 8.8.9's "older than 24 hours", verbatim, and 24
+    | is also the FLOOR: a shorter floor is not a tuning choice, it is a
+    | different requirement. A busy installation may want longer.
+    |
+    | 🛑 `mark_dwell_hours` is the gap between the two phases, and it is the
+    | whole of why there are two. Liveness is a property of pointers that move:
+    | SPEC 8.8.4's publish is a compare-and-swap and SPEC 8.8.5's rollback flips
+    | it backwards, so a build unreferenced at the instant the collector looks
+    | may be the published build a millisecond later. A single pass could only
+    | be made safe by locking every version in the installation for the length
+    | of a walk of object storage. Two looks, a day apart, buy the same safety
+    | with time.
+    |
+    | Floored at one hour in code, not here: a dwell of zero collapses the two
+    | phases into one pass with extra bookkeeping, which is the design SPEC
+    | 8.8.9 rejects, so it is not something configuration may ask for.
+    */
+    'gc' => [
+        'age_floor_hours' => (int) env('DOCUP_GC_AGE_FLOOR_HOURS', 24),
+        'mark_dwell_hours' => (int) env('DOCUP_GC_MARK_DWELL_HOURS', 24),
+    ],
+
+    /*
+    |---------------------------------------------------------------------------
     | Quotas (SPEC 8.8.10)
     |---------------------------------------------------------------------------
     | Installation-wide defaults, overridable per organisation once the

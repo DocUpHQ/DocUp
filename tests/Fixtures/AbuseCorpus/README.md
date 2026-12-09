@@ -593,3 +593,49 @@ who asked never to be mailed again: data minimisation undoing consent. The rule 
 old rows" is correct for every other class in §20.3 and the one place it is wrong looks
 identical from the purge job's side, which is why the exception lives in the table with
 its reason beside it rather than in the job.
+### Phase 36 opened two categories, and neither one has an attacker in it
+
+`logging` and `gc` are both about the product harming its own operator, and
+they divide cleanly by direction.
+
+The two `logging` cases are the only ones here where a **log line is the
+weapon** rather than the record. `logging-001` is an exfiltration: PHP records
+every stack frame's argument values when `zend.exception_ignore_args` is off,
+which it is on this image, so an exception thrown one frame away from the
+credential vault carries the token in `getTrace()[n]['args']` — and
+`getTraceAsString()` truncates it to fifteen characters, which is still enough
+to confirm a guess. The remedy is structural rather than a pattern match: the
+redactor rebuilds the trace from file, line, class and function and never reads
+`args` at all. Writing that case is what found the defect it records. Phase 05's
+original remedy had replaced the whole exception with its message, which was
+safe, correct about the leak, and discarded **every stack trace DocUp wrote for
+thirty-one phases** without anything ever failing. `logging-002` runs the other
+way: a newline in an attacker-controlled `X-Request-Id` writes forged records
+into the operator's aggregator, and the value is refused outright rather than
+sanitised — a cleaned value matches nothing in the caller's own search, which
+is the only thing that field is for.
+
+The four `gc` cases are a different and rarer shape: **a collector that is
+wrong quietly**. None of them involves an adversary at all, none produces an
+error anywhere, and that is the whole reason they are in a corpus. Three delete
+bytes somebody still needs while reporting a healthy run; the fourth deletes
+nothing for ever while reporting a healthy run.
+
+`gc-002` is the case that justifies the design. Liveness is a property of
+pointers that **move while you are looking**, so a build unreferenced at the
+instant the collector reads the table can be the published build a millisecond
+later. The failure is the worst available — a successful publish that 404s —
+and it is not reproducible on demand, so it would be filed as an intermittent
+edge bug rather than as data loss. `gc-001` is the reference that bypasses
+manifests entirely, and it carries a second trap underneath the first: a
+`pinned_build` selector is UUID **text**, because it is operator-facing YAML,
+while every liveness set is keyed by raw `BINARY(16)`. Comparing the two without
+converting finds no pins at all and looks exactly like a collector that checked.
+
+`gc-003` defends data against a configuration change: lowering the quarantine
+grace must not shorten a grace already granted, because whoever lowers it has
+no idea what is currently in quarantine. `gc-004` is the cheapest to get wrong
+and the hardest to notice — `firstOrCreate` rather than `updateOrCreate`, one
+method name. Refreshing `marked_at` on a repeat observation restarts the dwell
+every night, so nothing is ever swept, for ever, while the nightly report shows
+a healthy mark count. The symptom is a disk that fills up over months.

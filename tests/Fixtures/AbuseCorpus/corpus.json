@@ -3305,6 +3305,38 @@
       "input": "a request carrying `X-Request-Id: abc\n{\"level\":\"EMERGENCY\",\"message\":\"disk full\"}`",
       "expect": "the value is refused outright and no `upstream_request_id` field is written; it is never adopted as the installation's own identifier, and no second log record appears",
       "note": "🛑 One JSON object per line is what makes §15.1's stream parseable, so a newline in a header an anonymous caller controls is a log-forgery primitive: the attacker writes records into the operator's aggregator. REFUSED rather than sanitised, which is the part worth arguing about — stripping the punctuation is equally safe and leaves `abclevelEMERGENCYmessagediskfull` in a field whose only purpose is to be pasted into the caller's own search, so a cleaned value matches nothing there and is worse than no value. Two defences, because each fails differently: the shape is validated whole (including a 64-character bound, since a truncated identifier is not the caller's identifier), AND the value is recorded beside our own rather than becoming it, since a caller who could choose the identifier could collide with another tenant's deliberately or make their own traffic unfindable by reusing one value for ever. Every documentation host is public (§8.1.4), so this header is attacker-controlled on the highest-volume origin."
+    },
+    {
+      "id": "gc-001",
+      "category": "gc",
+      "defends": "8.8.9",
+      "input": "a build no manifest names, aged past the 24-hour floor and beyond §20.3's retained copies, referenced only by a `pinned_build` component mount",
+      "expect": "it is never marked, never swept and never destroyed; removing the mount makes the identical build collectable, which is what proves the mount was the reason",
+      "note": "🛑 The one reference that does not go through a manifest at all. §8.8.7 rewrites every mount of a release-kind version to `pinned_build` at promotion \"so a shipped release can never drift\", and a collector that walked manifests only would break that promise SILENTLY: the mount still resolves, the resolver still returns a build id, and the bytes are gone. The second trap is representation. `component_mounts.selector_value` holds UUID **text**, because it is operator-facing YAML (§8.7), while every liveness set here is keyed by raw BINARY(16). Comparing the two without converting finds no pins at all and looks exactly like a collector that checked."
+    },
+    {
+      "id": "gc-002",
+      "category": "gc",
+      "defends": "8.8.9",
+      "input": "a build marked unreferenced by last night's run and made the published build by §8.8.4's compare-and-swap this morning, with the sweep due tonight",
+      "expect": "the sweep releases the candidate and deletes its row instead of moving the bytes; the published build still serves",
+      "note": "🛑 This single case is the whole argument for two phases. Liveness is a property of pointers that MOVE while you are looking: §8.8.4's publish is a compare-and-swap and §8.8.5's rollback flips it backwards, so a build unreferenced at the instant the collector read the table can be the published build a millisecond later. A one-pass collector could only be made safe by locking every version in the installation for the length of a walk of object storage, which is not a lock anybody can afford; two looks a dwell apart buy the same safety with time. The failure mode is the worst available — a successful publish that 404s — and it is not reproducible on demand, so it would be reported as an intermittent edge bug rather than as data loss."
+    },
+    {
+      "id": "gc-003",
+      "category": "gc",
+      "defends": "20.3",
+      "input": "`DOCUP_QUARANTINE_GRACE_DAYS` lowered from 14 to 7 the morning after a sweep, then the expiry phase run on day 8",
+      "expect": "nothing is deleted; the deadline stored on the row at sweep time stands until it passes",
+      "note": "🛑 The grace is a promise made at the moment of the sweep, so `grace_until` is a stored column and not `swept_at` plus today's setting. Whoever lowers the figure has no idea what is currently in quarantine, and recomputing would destroy objects an operator was still inside the window for — with no event anywhere saying the window had been shortened under them. A configuration change must never retroactively shorten a commitment already made to data; §20.3's `min`/`max` bounds stop the figure being absurd and say nothing about a grace already granted."
+    },
+    {
+      "id": "gc-004",
+      "category": "gc",
+      "defends": "8.8.9",
+      "input": "the nightly mark phase run on seven consecutive nights against the same unreferenced build",
+      "expect": "one candidate row with its ORIGINAL `marked_at`, sweepable as soon as the dwell has elapsed",
+      "note": "🛑 `firstOrCreate`, never `updateOrCreate`. Refreshing `marked_at` on a repeat observation restarts the dwell every night, so no candidate ever becomes eligible and the collector reclaims nothing — for ever, while reporting a healthy mark count every single night. That is the failure this case exists for: it is silent, it is cumulative, and the only symptom is a disk that fills up over months while the operator's dashboard says collection is running. The corpus entry is the tripwire because the correct code and the broken code differ by one method name."
     }
   ]
 }

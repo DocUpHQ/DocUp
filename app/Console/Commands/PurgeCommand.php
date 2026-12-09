@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Artifacts\ArtifactReaper;
+use App\Artifacts\GarbageCollector;
 use App\Audit\ActorType;
 use App\Audit\Audit;
 use App\Auth\OrganisationContext;
@@ -73,8 +74,12 @@ final class PurgeCommand extends Command
 
     protected $description = 'Hard-purge rows past the SPEC 8.22.6 recovery window, and sweep the SPEC 20.3 classes this job owns';
 
-    public function handle(Retention $retention, RetentionSweep $sweep, ArtifactReaper $reaper): int
-    {
+    public function handle(
+        Retention $retention,
+        RetentionSweep $sweep,
+        ArtifactReaper $reaper,
+        GarbageCollector $collector,
+    ): int {
         $days = $retention->days(RetentionClass::SoftDeletedRows);
         $cutoff = now()->subDays($days);
         $dryRun = $this->option('dry-run') === true;
@@ -94,14 +99,45 @@ final class PurgeCommand extends Command
          * reversed; this is the second time it has been made, which is why
          * both are written down.
          */
-        [$purged, $swept] = app(OrganisationContext::class)->acrossAllOrganisations(
+        [$purged, $swept, $collected] = app(OrganisationContext::class)->acrossAllOrganisations(
             fn (): array => [
                 $this->hardPurge($cutoff, $days, $dryRun, $reaper),
                 $sweep->run($dryRun),
+                $this->collect($collector, $dryRun),
             ],
         );
 
-        return $this->render($retention, $purged, $swept, $cutoff, $days, $dryRun);
+        return $this->render($retention, $purged, $swept, $collected, $cutoff, $days, $dryRun);
+    }
+
+    /**
+     * §8.8.9's two-phase collection, in the order the phases depend on.
+     *
+     * 🛑 The order is not arbitrary and is not alphabetical:
+     *
+     * 1. `discardFailed` first, and alone in needing no coordination. A failed
+     *    build's objects are exempt from the floor and the quarantine both, so
+     *    nothing else in this run can change the answer.
+     * 2. `expire` before `sweep`, so a run reclaims the space it already owes
+     *    before it moves more objects in. On an installation that is short of
+     *    disk — which is why anybody looks at this command — the other order
+     *    needs the peak of both at once.
+     * 3. `mark` before `sweep`, so tonight's released candidates are gone
+     *    before the sweep walks them. Marking cannot make anything sweepable in
+     *    the same run: the dwell is measured from `marked_at`, so a row written
+     *    a moment ago is ineligible by construction. Worth saying, because
+     *    "mark then sweep" reads like a one-pass collector and is not one.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    private function collect(GarbageCollector $collector, bool $dryRun): array
+    {
+        return [
+            'failed' => $collector->discardFailed($dryRun),
+            'expired' => $collector->expire($dryRun),
+            'marked' => $collector->mark($dryRun),
+            'swept' => $collector->sweep($dryRun),
+        ];
     }
 
     /**
@@ -210,11 +246,13 @@ final class PurgeCommand extends Command
     /**
      * @param  array<string, int>  $purged
      * @param  array<string, array{class: string, deleted: int, incomplete: bool, detail: string}>  $swept
+     * @param  array<string, array<string, mixed>>  $collected
      */
     private function render(
         Retention $retention,
         array $purged,
         array $swept,
+        array $collected,
         Carbon $cutoff,
         int $days,
         bool $dryRun,
@@ -266,6 +304,7 @@ final class PurgeCommand extends Command
 
                 'purged' => $purged,
                 'swept' => $swept,
+                'garbage_collection' => $collected,
                 'owned' => $owned,
                 'delegated' => $delegated,
                 'unswept' => $unswept,
@@ -308,6 +347,8 @@ final class PurgeCommand extends Command
             ));
         }
 
+        $this->renderCollection($collected);
+
         if ($delegated !== []) {
             $this->newLine();
             $this->line('  <options=bold>owned elsewhere</>');
@@ -331,5 +372,78 @@ final class PurgeCommand extends Command
         $this->newLine();
 
         return self::SUCCESS;
+    }
+
+    /**
+     * §8.8.9's collection, reported as four phases rather than one number.
+     *
+     * 🛑 Four lines because the four numbers answer four different questions,
+     * and collapsing them would hide the one that matters. "Marked 40, swept 0"
+     * is a healthy first night. "Marked 0, released 40" every night means
+     * something is republishing what the collector keeps proposing. "Swept 0,
+     * eligible 40" means the sweep is failing and the report would otherwise
+     * look identical to a quiet night.
+     *
+     * @param  array<string, array<string, mixed>>  $collected
+     */
+    private function renderCollection(array $collected): void
+    {
+        $this->newLine();
+        $this->line('  <options=bold>artifact collection</> <fg=gray>(§8.8.9, two-phase with quarantine)</>');
+
+        $lines = [
+            'failed discarded' => ['discarded', 'bytes', 'exempt from the floor and the quarantine (§8.8.9)'],
+            'quarantine expired' => ['deleted', 'bytes', 'grace elapsed; destroyed'],
+            'marked' => ['marked', null, 'phase one: observed unreferenced'],
+            'swept' => ['swept', 'bytes', 'phase two: moved to quarantine'],
+        ];
+
+        foreach ($lines as $label => [$countKey, $bytesKey, $detail]) {
+            $key = match ($label) {
+                'failed discarded' => 'failed',
+                'quarantine expired' => 'expired',
+                'marked' => 'marked',
+                default => 'swept',
+            };
+
+            $phase = $collected[$key] ?? [];
+            $count = is_int($phase[$countKey] ?? null) ? $phase[$countKey] : 0;
+            $bytes = $bytesKey !== null && is_int($phase[$bytesKey] ?? null) ? $phase[$bytesKey] : null;
+            $released = is_int($phase['released'] ?? null) ? $phase['released'] : null;
+
+            $this->line(sprintf(
+                '        %-24s %5d  %s%s%s%s',
+                $label,
+                $count,
+                $detail,
+                $bytes !== null ? sprintf(' <fg=gray>(%s)</>', $this->humanBytes($bytes)) : '',
+                $released !== null && $released > 0 ? sprintf(' <fg=cyan>%d released</>', $released) : '',
+                ($phase['incomplete'] ?? false) === true ? ' <fg=yellow>(incomplete: ceiling reached)</>' : '',
+            ));
+        }
+
+        $sweep = $collected['swept']['sweep'] ?? null;
+
+        if (is_string($sweep)) {
+            $this->line(sprintf(
+                '        <fg=gray>quarantine prefix: quarantine/%s — restore from here within the grace</>',
+                $sweep,
+            ));
+        }
+    }
+
+    /** Bytes an operator can read at a glance. */
+    private function humanBytes(int $bytes): string
+    {
+        $units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
+        $value = (float) $bytes;
+        $unit = 0;
+
+        while ($value >= 1024.0 && $unit < count($units) - 1) {
+            $value /= 1024.0;
+            $unit++;
+        }
+
+        return sprintf($unit === 0 ? '%d %s' : '%.1f %s', $value, $units[$unit]);
     }
 }

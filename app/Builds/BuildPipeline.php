@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Builds;
 
+use App\Artifacts\ArtifactReaper;
 use App\Artifacts\ArtifactStore;
 use App\Artifacts\Publisher;
 use App\Artifacts\PublishOutcome;
@@ -55,6 +56,7 @@ use App\Search\SearchRanking;
 use App\Support\Uuid;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 /**
  * §8.5.6's twelve stages, driven from the worker.
@@ -2505,5 +2507,52 @@ final class BuildPipeline
             subjectId: $build->id,
             payload: ['failure' => $failure->identifier()],
         );
+
+        $this->discardFailedArtifacts($build);
+    }
+
+    /**
+     * §8.8.9's exemption, applied where §20.3 says it applies: at the
+     * terminal state.
+     *
+     * > "The objects of a build in a **failed** terminal state are exempt from
+     * > both the age floor and quarantine — they can never have been
+     * > published, so neither buys anything — and are deleted at terminal
+     * > state."
+     *
+     * 🛑 The exemption looks like a shortcut and is not. A failed build never
+     * reached §8.8.4's compare-and-swap, so no manifest can name it and no
+     * pointer can move onto it. The two things the general collection path buys
+     * — a second look at a pointer that might change, and a window in which to
+     * undo a mistake — have nothing here to protect.
+     *
+     * 🛑 Failure here is swallowed, deliberately and narrowly. This runs on
+     * the path that is already reporting a failure to an author: an object
+     * store that is unreachable must not turn `source.clone_failed` into an
+     * unhandled exception, which would lose the diagnosis the author actually
+     * needs. §8.8.9's collector in `docup:purge` is the belt and will find the
+     * objects on its next run, so the cost of swallowing is bounded at one
+     * night rather than for ever.
+     */
+    private function discardFailedArtifacts(Build $build): void
+    {
+        try {
+            $discarded = (new ArtifactReaper(app(ArtifactStore::class)))->discardIfFailed($build);
+
+            if ($discarded === 0) {
+                return;
+            }
+
+            // Narrated into the BUILD log, which is the stream the author
+            // reads (§8.5.22). An author whose build failed at `store` and
+            // whose partial tree then vanished should be told so here rather
+            // than finding a half-written tree in the operator's metrics.
+            $this->narrate($discarded.' artifact object(s) discarded: a failed build is never published (§20.3)');
+        } catch (\Throwable $caught) {
+            Log::warning('could not discard the artifacts of a failed build', [
+                'build' => bin2hex($build->id),
+                'exception' => $caught,
+            ]);
+        }
     }
 }

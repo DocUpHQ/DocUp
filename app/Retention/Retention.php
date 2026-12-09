@@ -50,16 +50,22 @@ final class Retention
      * the pressure without the noise — the state is printed every run as a
      * finding, and a THIRD unswept class fails the command.
      *
-     * The two today, both with the reason beside them in
-     * `config/retention.php`:
+     * The one today, with the reason beside it in `config/retention.php`:
      *
-     * - `quarantined_objects` — §15's two-phase collection is Phase 36.
      * - `manifest_revisions` — the count is not the hard part; a revision
      *   referenced by a live preview or an unpromoted candidate must survive,
      *   and §18.26 has not measured whether twenty is affordable. Pruning on a
      *   guess deletes the manifest a rollback needs.
+     *
+     * ~~`quarantined_objects` — §15's two-phase collection is Phase 36.~~
+     * **CLOSED (Phase 36, 2026-12-08).** §8.8.9's collector now runs inside
+     * `docup:purge` and expires quarantined objects on the deadline stored at
+     * sweep time, so the ceiling drops from 2 to 1. Amended in place per §1.1:
+     * a deferral that was honoured is worth as much on the record as one that
+     * failed, because the next reader needs to know the ceiling moved for a
+     * reason and not because somebody found it inconvenient.
      */
-    public const int UNSWEPT_CEILING = 2;
+    public const int UNSWEPT_CEILING = 1;
 
     /**
      * The owner name that means "not this application".

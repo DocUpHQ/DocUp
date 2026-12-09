@@ -248,9 +248,9 @@ return [
             'max' => null,
             'variable' => 'DOCUP_BUILD_ARTIFACT_COPIES',
             'tables' => [],
-            // reaped inline when a version publishes, not on a schedule: the count is per version and only that version's publish knows it
-            'owner' => 'App\Artifacts\ArtifactReaper',
-            'note' => 'plus anything referenced by a manifest or a pin, which is never swept',
+            // ~~reaped inline when a version publishes, not on a schedule: the count is per version and only that version's publish knows it~~ FAILED (Phase 36, 2026-12-08): nothing ever called the reaper on publish, and a publish CANNOT do this job - SPEC 8.8.9 requires a build to be observed unreferenced TWICE at two separate times, and a publish is one moment. Owned by the two-phase collector, which SPEC 8.8.9 always required
+            'owner' => 'docup:purge',
+            'note' => 'plus anything referenced by a manifest or a pin, which is never swept; counted per (version, component), because three copies of one component is not three copies of a composed version',
         ],
 
         'build_artifacts_failed' => [
@@ -258,8 +258,8 @@ return [
             'max' => null,
             'variable' => null,
             'tables' => [],
-            // discarded at the terminal state, which is inline by definition
-            'owner' => 'App\Artifacts\ArtifactReaper',
+            // discarded at the terminal state by BuildPipeline, which is inline by definition; `docup:purge` is the belt for the build whose worker died between the failure and the discard
+            'owner' => 'docup:purge',
             'note' => 'deleted at the terminal state; there is no window to configure',
         ],
 
@@ -286,10 +286,10 @@ return [
             'min' => 7,
             'max' => 90,
             'variable' => 'DOCUP_QUARANTINE_GRACE_DAYS',
-            'tables' => [],
-            // 🛑 NOT SWEPT. §15's two-phase collection with quarantine is Phase 36 and will extend `docup:purge` rather than add a second job
-            'owner' => null,
-            'note' => 'grace before hard delete; the quarantine is object storage rather than rows',
+            'tables' => ['gc_candidates'],
+            // swept by SPEC 8.8.9's collector inside `docup:purge`, as Phase 02 said it would be. 🛑 `grace_until` is STORED on the row, not recomputed from this figure: the grace is a promise made at the moment of the sweep, and lowering this would otherwise destroy objects an operator was still inside the window for
+            'owner' => 'docup:purge',
+            'note' => 'grace before hard delete; the quarantine is object storage, and `gc_candidates` is only the register that names it',
         ],
 
         /*

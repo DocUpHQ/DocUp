@@ -1062,6 +1062,60 @@ final class ArchitectureTest extends TestCase
     }
 
     /**
+     * 🛑 The terminal-state discard of §20.3 has exactly one decision site,
+     * and both of its callers go through it.
+     *
+     * > §20.3: "Build artifacts (failed) | immediate | — | — | Deleted at
+     * > terminal state"
+     *
+     * A source assertion rather than a behavioural one, deliberately. What this
+     * guards is not a computation — `ArtifactReaper::discardIfFailed()` is
+     * tested directly — but the WIRING: the pipeline's one line is what makes
+     * the deletion happen *at* the terminal state rather than on the collector's
+     * next nightly run, and it is a line that reads like a tidy-up and deletes
+     * cleanly. Losing it degrades §20.3's "immediate" to "within a day" with
+     * nothing failing anywhere.
+     *
+     * The second half matters as much: neither caller may reach
+     * `ArtifactReaper::discard()` on a failure path, because that method does
+     * not ask which state the build is in.
+     */
+    public function test_a_failed_builds_objects_are_discarded_at_the_terminal_state(): void
+    {
+        $pipeline = (string) file_get_contents(app_path('Builds/BuildPipeline.php'));
+
+        $this->assertStringContainsString(
+            '$this->discardFailedArtifacts($build);',
+            $pipeline,
+            'SPEC 20.3: `failBuild()` no longer discards a failed build\'s objects',
+        );
+
+        $this->assertStringContainsString(
+            'discardIfFailed($build)',
+            $pipeline,
+            'SPEC 20.3: the pipeline discards without asking the state predicate',
+        );
+
+        $collector = (string) file_get_contents(app_path('Artifacts/GarbageCollector.php'));
+
+        $this->assertStringContainsString(
+            'discardIfFailed($build)',
+            $collector,
+            'SPEC 8.8.9: the nightly belt discards without asking the state predicate',
+        );
+
+        // One decision site, so the predicate cannot be restated and drift.
+        $reaper = (string) file_get_contents(app_path('Artifacts/ArtifactReaper.php'));
+
+        $this->assertStringContainsString('isSweepableImmediately()', $reaper);
+        $this->assertSame(
+            0,
+            substr_count($pipeline, 'isSweepableImmediately') + substr_count($collector, 'isSweepableImmediately'),
+            'SPEC 20.3: the predicate is restated outside ArtifactReaper',
+        );
+    }
+
+    /**
      * Every `git_url` case in the abuse corpus names an identifier
      * `App\Source\SourceRejection` actually carries.
      *

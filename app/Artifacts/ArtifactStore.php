@@ -48,6 +48,40 @@ interface ArtifactStore
     public function prefixFor(string $buildId): string;
 
     /**
+     * Everything one SWEEP owns, as a prefix: §10.3's `quarantine/<sweep_id>/`.
+     *
+     * 🛑 The second key grammar in this schema, and here for the same reason
+     * the first one is: one construction site. §8.8.9 requires swept objects to
+     * be moved "to a quarantine prefix with a 14-day grace before permanent
+     * deletion", and a collector that assembled that path itself would be a
+     * second place that knows where bytes live — which is how the wrong prefix
+     * eventually gets deleted.
+     *
+     * Keyed by the SWEEP and not by the build, deliberately: an operator
+     * restoring from quarantine is recovering from one bad run, so the unit of
+     * recovery is the run. A per-build quarantine would make them hunt.
+     *
+     * @param  string  $sweepId  raw 16 bytes
+     */
+    public function quarantinePrefixFor(string $sweepId): string;
+
+    /**
+     * Move every object under one prefix to another, returning how many moved.
+     *
+     * 🛑 A move, not a copy-then-delete by the caller, because the window
+     * between the two is the dangerous part: a copy that succeeds and a delete
+     * that fails leaves the bytes in two places and §8.8.10's quota counting
+     * twice, and the reverse leaves a published build with no bytes. Neither
+     * driver can make it atomic across a whole prefix — an object store has no
+     * directory to rename — so this is per-object and the caller must treat a
+     * partial result as a partial result.
+     *
+     * Returns the number of objects moved rather than void, so a caller can
+     * tell "nothing was there" from "everything moved".
+     */
+    public function movePrefix(string $from, string $to): int;
+
+    /**
      * The storage key for one media type of one build.
      *
      * @param  string  $buildId  raw 16 bytes, as every key in this schema is

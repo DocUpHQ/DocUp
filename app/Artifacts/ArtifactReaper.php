@@ -71,4 +71,44 @@ final readonly class ArtifactReaper
     {
         return $this->store->list($this->store->prefixFor($build->id)) !== [];
     }
+
+    /**
+     * §20.3's "deleted at terminal state", for a build that just failed.
+     *
+     * > §20.3: "Build artifacts (failed) | immediate | — | — | Deleted at
+     * > terminal state"
+     *
+     * 🛑 The DECISION lives here and nowhere else, and it is asked of the
+     * build rather than restated: {@see Build::isSweepableImmediately()} is
+     * what knows that a failed build never reached §8.8.4's compare-and-swap,
+     * so neither §8.8.9's age floor nor its quarantine has anything to
+     * protect. Two call sites need this — the pipeline at the moment of
+     * failure and the nightly collector catching the build whose worker died
+     * between the two — and a second copy of the predicate is how one of them
+     * comes to disagree about which states are safe to delete outright.
+     *
+     * Idempotent, and counted rather than boolean: a caller that wants to say
+     * "discarded 240 objects" in a build log should not have to list the prefix
+     * itself, and a caller that only wants to know whether anything happened
+     * reads `> 0`.
+     *
+     * @return int objects discarded; 0 when the build has not failed, or had
+     *             nothing stored
+     */
+    public function discardIfFailed(Build $build): int
+    {
+        if (! $build->isSweepableImmediately()) {
+            return 0;
+        }
+
+        $held = count($this->store->list($this->store->prefixFor($build->id)));
+
+        if ($held === 0) {
+            return 0;
+        }
+
+        $this->discard($build);
+
+        return $held;
+    }
 }

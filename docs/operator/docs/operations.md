@@ -194,10 +194,114 @@ and the purge runs from the scheduler. Audit events are purged by dropping a
 partition rather than deleting rows, which is why the append-only trigger does
 not get in its way.
 
-Garbage collection is two-phase: a terminal build older than 24 hours is
-marked, swept to a quarantine prefix, and deleted 14 days later. A **failed**
-build skips both — it can never have been published, so the age floor and the
-quarantine buy nothing.
+## Reclaiming artifact storage
+
+Built documentation is the largest thing an installation stores, and almost all
+of it is history: superseded builds of versions that are still published.
+`docup:purge` reclaims it in **four phases**, and they are four separate
+decisions rather than one job with four steps.
+
+```
+docup:purge --dry-run      # the whole report, nothing touched
+docup:purge                # the nightly run; §15.3 schedules it
+```
+
+```
+  artifact collection (§8.8.9, two-phase with quarantine)
+        failed discarded             3  exempt from the floor and the quarantine (§8.8.9) (41.2 MiB)
+        quarantine expired           7  grace elapsed; destroyed (1.1 GiB)
+        marked                      12  phase one: observed unreferenced
+        swept                        9  phase two: moved to quarantine (780.4 MiB)
+```
+
+Read those four numbers as four different questions:
+
+| Line | Question it answers |
+|---|---|
+| `failed discarded` | How much is being wasted on builds that never published? |
+| `quarantine expired` | What left the installation permanently last night? |
+| `marked` | What is being proposed for collection? |
+| `swept` | What stopped being served last night, and is still recoverable? |
+
+A phase that reprieved a candidate also prints `N released` on its line — a
+build that was marked and has since become live again. One or two is the design
+working.
+
+🛑 **`marked` high, `swept` zero and `released` high, night after night, is a
+signal and not a steady state.** It means something keeps republishing exactly
+what the collector keeps proposing — usually a scheduled rebuild of an
+unchanged version — and the storage is never actually reclaimed. A line also
+says `(incomplete: ceiling reached)` when the phase stopped at its bound; the
+next run continues, but several nights in a row means the backlog is growing
+faster than one run clears it.
+
+### Why two phases
+
+A build must be observed unreferenced **twice, a dwell apart**, before anything
+moves. Liveness is a property of pointers that move while you are looking: a
+publish is a compare-and-swap on the version's published manifest and a
+rollback flips it backwards, so a build that is unreferenced at the instant the
+collector reads the table can be the published build a millisecond later. One
+pass could only be made safe by locking every version in the installation for
+the length of a walk of object storage. Two looks buy the same safety with
+time, and `DOCUP_GC_MARK_DWELL_HOURS` is how much time.
+
+A build survives collection if **any** of these is true:
+
+- a version's `published_manifest_id` or `previous_manifest_id` names a
+  manifest that names it — the second is the rollback target, and it is not
+  what serves, so it is easy to mistake for dead;
+- a component mount names it directly as a `pinned_build`, which is what a
+  promoted release does so it can never drift;
+- any manifest of a **pinned** version names it — wider than the two pointers,
+  because a pin is what somebody sets when they are unsure;
+- it is one of the newest `build_artifacts_retained` copies of its
+  (version, component) pair.
+
+### Quarantine, and what you can get back
+
+A sweep moves objects to `quarantine/<sweep_id>/builds/<build_id>/...`, a
+**sibling** of `builds/` and therefore outside the tree the edge serves. So a
+swept build stops being reachable over HTTP at the moment of the sweep rather
+than at the moment of deletion, and a mistaken sweep is recoverable **as one
+unit** — one sweep id, one run, one `mv` back.
+
+```sql
+-- What is in quarantine, and until when. One row per swept build; the
+-- sweep id is the unit of recovery, so rows sharing one are one run.
+SELECT HEX(sweep_id) AS sweep, HEX(build_id) AS build, bytes, grace_until
+  FROM gc_candidates
+ WHERE state = 'quarantined'
+ ORDER BY grace_until;
+```
+
+🛑 **Lowering `DOCUP_QUARANTINE_GRACE_DAYS` does not shorten a grace already
+granted.** The deadline is stored on the row at sweep time, not recomputed from
+today's setting — whoever lowers the figure has no idea what is currently in
+quarantine, and recomputing would destroy objects somebody was still inside the
+window for with nothing anywhere saying it had happened.
+
+### Failed builds are different
+
+A **failed** build's objects are deleted **at the terminal state**: no age
+floor, no mark, no dwell, no quarantine. A failed build never reached the
+publish compare-and-swap, so no manifest can name it and no pointer can move
+onto it — the two things the general path buys have nothing here to protect.
+The build log says so when it happens. `docup:purge` catches the build whose
+worker died between failing and discarding.
+
+### Settings
+
+| Variable | Default | What it governs |
+|---|---|---|
+| `DOCUP_GC_AGE_FLOOR_HOURS` | `24` | Minimum age before a terminal build may be marked. Values below 24 are raised to 24. |
+| `DOCUP_GC_MARK_DWELL_HOURS` | `24` | The gap between the two looks. Floored at 1; zero would collapse the two phases. |
+| `DOCUP_QUARANTINE_GRACE_DAYS` | `14` | Days in quarantine before permanent deletion (minimum 7, maximum 90). |
+
+Every sweep and every permanent deletion is an audit event
+(`artifact.swept`, `artifact.quarantine_expired`, `artifact.failed_discarded`)
+carrying the build, the byte count, the reason and the sweep id — so the record
+of what was destroyed outlives the rows that described it.
 
 ## Partitions, and the outage that waits fourteen months
 

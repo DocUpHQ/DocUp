@@ -40,6 +40,77 @@ abstract class FilesystemArtifactStore implements ArtifactStore
         return 'builds/'.Uuid::toText($buildId);
     }
 
+    /**
+     * 🛑 §10.3's `quarantine/<sweep_id>/`, rendered the same way a build
+     * prefix is — canonical UUID text, ADR 0006's presentation boundary.
+     *
+     * Deliberately a SIBLING of `builds/`, not a child. A quarantine under
+     * `builds/` would be inside the tree the edge serves, so an unreferenced
+     * build on its way to deletion would still be reachable over HTTP by anyone
+     * who knew its id. Moving it out of that tree is half of what the move
+     * buys; the grace is the other half.
+     */
+    public function quarantinePrefixFor(string $sweepId): string
+    {
+        return 'quarantine/'.Uuid::toText($sweepId);
+    }
+
+    /**
+     * Per object, because a prefix is not a thing either driver can rename.
+     *
+     * 🛑 The destination is checked before each move and the source after.
+     * Flysystem's `move()` on a destination that exists is driver-dependent —
+     * some adapters overwrite, some throw — and overwriting is the one outcome
+     * this schema must never produce (§8.8.1 is write-once). A destination that
+     * already holds the key means a sweep id has been reused, which cannot
+     * happen by accident and must not be papered over.
+     */
+    public function movePrefix(string $from, string $to): int
+    {
+        $moved = 0;
+        $from = rtrim($from, '/');
+        $to = rtrim($to, '/');
+
+        foreach ($this->list($from) as $file) {
+            // The tail after the source prefix, so the shape under the
+            // destination mirrors the shape under the source exactly. An
+            // operator restoring from quarantine moves it back unchanged.
+            $destination = $to.'/'.ltrim(substr($file, strlen($from)), '/');
+
+            if ($this->filesystem()->exists($destination)) {
+                throw ArtifactWriteRefused::keyExists($destination);
+            }
+
+            $this->prepareForMove($file);
+
+            if ($this->filesystem()->move($file, $destination)) {
+                $moved++;
+            }
+        }
+
+        // The source directory itself, now empty. Left behind it would make
+        // `holdsAnything()` on a local disk answer from a husk.
+        if ($moved > 0) {
+            $this->filesystem()->deleteDirectory($from);
+        }
+
+        return $moved;
+    }
+
+    /**
+     * Whatever the driver has to undo before an object can be moved at all.
+     *
+     * The local driver drops the write bit on every written object, and a
+     * read-only file cannot be unlinked from its directory. The object store
+     * has nothing to undo. Separate for the reason `enforceImmutability()` is:
+     * pretending the two are the same would mean one of them silently doing
+     * nothing.
+     */
+    protected function prepareForMove(string $key): void
+    {
+        // Overridden where there is something to do.
+    }
+
     public function keyFor(string $buildId, string $mediaType): string
     {
         return $this->prefixFor($buildId).'/'.$mediaType;
