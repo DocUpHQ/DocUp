@@ -3501,6 +3501,14 @@
       "input": "the dashboard sign-in page loaded inside a frame on another site, or on a same-site documentation page",
       "expect": "frame-ancestors 'none'",
       "note": "D1-02 (review of 2026-12-10). No dashboard response carried a Content-Security-Policy or X-Frame-Options, so every admin action could be framed. SameSite=Lax withholds the session from a cross-site frame but not from a same-site one, and on a single-origin installation the documentation is the same site. Expected: every dashboard and API response carries a nonce-based CSP with frame-ancestors 'none' and X-Frame-Options: DENY, with a fresh nonce per response and no unsafe-inline."
+    },
+    {
+      "id": "header-007",
+      "category": "header",
+      "defends": "9.3.4",
+      "input": "a CORS preflight to the token API (OPTIONS /api/v3/projects) carrying Origin: https://evil.example and Access-Control-Request-Headers: authorization",
+      "expect": "none",
+      "note": "D1-11 (review of 2026-12-10). With no config/cors.php, Laravel's default answered api/* with Access-Control-Allow-Origin: *, the documentation search API included, against §9.3.4's 🛑. Expected: no Access-Control-Allow-Origin at all (the value 'none' is the test's name for the header's absence), and none on the documentation hosts either, which also never send Clear-Site-Data (§8.14.17)."
     }
   ]
 }
