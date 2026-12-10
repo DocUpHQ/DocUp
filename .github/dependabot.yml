@@ -1,0 +1,71 @@
+# SPDX-FileCopyrightText: 2026 The DocUp contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# 🛑 §9.3.6, §17 Phase 39 (CI-06, CI-07): every ecosystem DocUp ships or runs
+# is watched, so a fix upstream becomes a pull request here without anyone
+# having to look for it.
+#
+# Until Phase 39 nothing did. The 2026-12-10 review found no update automation
+# at all, and closing Phase 38 found the lock file shipping seven advisories
+# published the day before (#207). The scheduled audit in `audit.yml` is the
+# other half: Dependabot proposes, the audit fails loudly when nobody merged.
+#
+# Weekly and grouped, so the queue stays small enough to be read. Security
+# updates are not grouped and not held to the schedule: GitHub raises those as
+# soon as an advisory is published, independently of this file, once the
+# repository's Dependabot security updates are on.
+#
+# Not covered here, deliberately, and owned elsewhere:
+# - packages the builder images install inline (`pip install`, `npm install -g`
+#   in `deploy/Dockerfile.*`). No manifest names them, so Dependabot cannot see
+#   them; the image scan (CI-10) is what watches those.
+# - image digests in `.github/workflows/`. GitHub documents Dependabot updating
+#   a workflow's `uses:` references, and says nothing of `container:` or
+#   `services:` images, so until a pull request shows otherwise those digests
+#   are refreshed by hand.
+version: 2
+
+updates:
+  - package-ecosystem: composer
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      composer-minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      npm-minor-and-patch:
+        update-types: [minor, patch]
+
+  # The Dockerfiles in `deploy/`. `Dockerfile.runner` builds FROM the local
+  # `docup-app` image, which no registry holds, so it is ignored by name
+  # rather than left to fail a lookup on every run.
+  - package-ecosystem: docker
+    directory: /deploy
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: docup-app
+
+  # Which of the eight compose files it reads is not documented. Phase 39's
+  # exit criterion, a Dependabot pull request per ecosystem, is what shows it.
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+
+  # The pins in `.github/workflows/` (CI-07). Dependabot keeps the SHA and
+  # rewrites the version comment beside it, which is the form
+  # WorkflowSupplyChainTest requires.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ['*']
