@@ -104,6 +104,7 @@ final class ScannerStackTest extends TestCase
             'trivy-images' => 'both shipped images',
             'scorecard' => 'the tracked supply-chain trend',
             'schedule-watch' => 'the warning before GitHub disables the schedule (CI-04)',
+            'notify' => 'the issue a failure nobody is watching opens (CI-05)',
         ];
 
         foreach ($expected as $job => $what) {
@@ -187,7 +188,15 @@ final class ScannerStackTest extends TestCase
         $this->assertNotSame([], $paths, 'the pull request trigger has no path filter, so every pull request runs the whole stack (§9.4)');
         $this->assertArrayNotHasKey('paths-ignore', $pullRequest, 'a paths-ignore list admits every path nobody thought to exclude');
 
-        foreach (['.github/workflows/**', 'deploy/**', 'composer.lock', 'package-lock.json', 'psalm.xml'] as $guarded) {
+        foreach ([
+            '.github/workflows/**',
+            '.trivyignore.yaml',
+            'composer.lock',
+            'deploy/**',
+            'package-lock.json',
+            'psalm-baseline.xml',
+            'psalm.xml',
+        ] as $guarded) {
             $this->assertContains($guarded, $paths, '`'.$guarded.'` is read by the stack and nothing else, and a change to it no longer runs the stack');
         }
 
@@ -554,12 +563,16 @@ final class ScannerStackTest extends TestCase
     }
 
     /**
-     * 🛑 A CRITICAL vulnerability in shipped bytes blocks a tag.
+     * 🛑 A CRITICAL vulnerability in shipped bytes blocks a tag, whatever the
+     * committed baseline accepts.
      *
-     * This is the one place in the stack where a finding fails the build, and
-     * the ordering is deliberate: the SARIF upload happens FIRST, so a blocked
-     * release also says what blocked it. A job that failed before uploading
-     * would block the tag and hide the reason.
+     * Until Phase 39 this was the one place in the stack where a finding
+     * failed the build. Since CI-05 every scanner gates against a baseline,
+     * and this step is the one no acceptance can quiet: it passes no ignore
+     * file and points Trivy's default one at /dev/null (ScannerGateTest holds
+     * the rest of that). The ordering is deliberate too: the SARIF upload
+     * happens FIRST, so a blocked release also says what blocked it. A job
+     * that failed before uploading would block the tag and hide the reason.
      */
     public function test_a_critical_in_a_shipped_image_blocks_a_tag(): void
     {
@@ -569,24 +582,30 @@ final class ScannerStackTest extends TestCase
         $steps = $workflow['jobs']['trivy-images']['steps'];
 
         $uploadIndex = null;
-        $blockIndex = null;
+        $blockers = [];
 
         foreach ($steps as $index => $step) {
-            /** @var array{uses?: string, with?: array<string, mixed>, if?: string} $step */
+            /** @var array{uses?: string, with?: array<string, mixed>, env?: array<string, string>, if?: string} $step */
             if (str_contains((string) ($step['uses'] ?? ''), 'upload-sarif')) {
                 $uploadIndex = $index;
             }
 
-            if (($step['with']['exit-code'] ?? null) === '1') {
-                $blockIndex = $index;
-
-                $this->assertSame('CRITICAL', $step['with']['severity'] ?? null);
-                $this->assertStringContainsString('refs/tags/v', (string) ($step['if'] ?? ''));
+            if (str_contains((string) ($step['if'] ?? ''), 'refs/tags/v')) {
+                $blockers[$index] = $step;
             }
         }
 
         $this->assertNotNull($uploadIndex, 'the image scan no longer uploads its findings');
-        $this->assertNotNull($blockIndex, 'a CRITICAL in shipped bytes no longer blocks a tag');
+        $this->assertCount(1, $blockers, 'a CRITICAL in shipped bytes no longer blocks a tag');
+
+        $blockIndex = (int) array_key_first($blockers);
+        $with = (array) ($blockers[$blockIndex]['with'] ?? []);
+        $env = (array) ($blockers[$blockIndex]['env'] ?? []);
+
+        $this->assertSame('1', $with['exit-code'] ?? null, 'the tag blocker reports and lets the tag through');
+        $this->assertSame('CRITICAL', $with['severity'] ?? null);
+        $this->assertArrayNotHasKey('trivyignores', $with, 'an acceptance can now quiet the tag blocker');
+        $this->assertSame('/dev/null', $env['TRIVY_IGNOREFILE'] ?? null, "the tag blocker reads Trivy's default ignore file");
 
         $this->assertLessThan(
             $blockIndex,

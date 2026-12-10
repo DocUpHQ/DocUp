@@ -135,8 +135,15 @@ jobs:
       # Until Phase 39 this ran only in `scanners.yml`, beside a release that
       # had already been published. `ignore-unfixed`, because a finding with no
       # fix to take would block every release until upstream ships one.
+      #
+      # 🛑 And no ignore file, explicitly (CI-05). An acceptance in
+      # `.trivyignore.yaml` quiets the weekly gate, never the release. Trivy
+      # reads `.trivyignore` unasked and says it will read `.trivyignore.yaml`
+      # unasked once that format is stable, so it is pointed at /dev/null.
       - name: A fixable critical vulnerability blocks the release
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_IGNOREFILE: /dev/null
         with:
           # Kept in step with scanners.yml: the scanner, not the action's default.
           version: v0.77.0

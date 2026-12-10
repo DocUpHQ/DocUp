@@ -107,6 +107,17 @@ Measured in working days, from when a maintainer could reasonably have seen it.
 | Bug report | triaged in 5: labelled, and either accepted, asked about, or declined with a reason |
 | Feature request | triaged in 10, and checked against the non-goals first |
 | Pull request | first response in 5 |
+| Scanner finding: a code-scanning alert, or an issue `scanners.yml` opened | triaged weekly: fixed, or accepted in its committed baseline with a reason |
+| Dependabot pull request or alert | triaged weekly: merged, or closed with a reason |
+| Secret-scanning alert | handled as a security report, with the credential revoked before anything else |
+
+🛑 **Weekly is a choice, not a derived figure.** It matches the scanners'
+Monday run, so each week's findings are read before the next week's arrive,
+and a maintainer may tighten it. A scanner finding is triaged when it is fixed,
+or when it is accepted in the baseline its gate reads: `psalm-baseline.xml`, an
+expiring entry in `.trivyignore.yaml`, or a `nosemgrep` comment with its reason.
+Dismissing an alert in the security tab is not triage, because no gate reads
+the security tab.
 
 "Triaged" is not "fixed". A triage that declines something is a triage: the
 non-goals list exists so that "no, and here is why" is a complete answer rather
