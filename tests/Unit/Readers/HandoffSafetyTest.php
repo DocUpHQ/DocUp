@@ -389,6 +389,19 @@ final class HandoffSafetyTest extends TestCase
             HandoffRejection::cases(),
         );
 
+        /*
+         * The resolver outcomes the generated-file route writes to its resolver
+         * header, read from the controller's source because a unit test has no
+         * application to ask. Literal on purpose: an outcome the controller no
+         * longer emits is a case that no longer names anything real.
+         */
+        preg_match_all(
+            "/'(generated\\.[a-z_]+)'/",
+            (string) file_get_contents(dirname(__DIR__, 3).'/app/Http/Controllers/Serving/GeneratedFileController.php'),
+            $emitted,
+        );
+        $outcomes = $emitted[1];
+
         $unknown = [];
         $named = 0;
 
@@ -401,12 +414,15 @@ final class HandoffSafetyTest extends TestCase
             $expect = (string) ($case['expect'] ?? '');
 
             /*
-             * Three expectation shapes, each legitimate: a {@see HandoffRejection}
-             * value, an HTTP status (§8.12.23's rule is about a response), and
-             * a normalised return path (`reader-003`, whose whole point is what
-             * the value becomes rather than that it is refused).
+             * Four expectation shapes, each legitimate: a {@see HandoffRejection}
+             * value, an HTTP status (§8.12.23's rule is about a response), a
+             * normalised return path (`reader-003`, whose whole point is what
+             * the value becomes rather than that it is refused), and since
+             * Phase 38 a generated-file resolver outcome (`reader-011`, whose
+             * whole point is which copy is served, not that anything is
+             * refused).
              */
-            if (ctype_digit($expect) || str_starts_with($expect, '/')) {
+            if (ctype_digit($expect) || str_starts_with($expect, '/') || in_array($expect, $outcomes, true)) {
                 continue;
             }
 
