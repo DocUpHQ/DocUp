@@ -775,28 +775,32 @@ jobs:
           set -euo pipefail
           cp .env.example .env
 
-          # Written directly rather than with `artisan key:generate`, which
-          # needs a bootable application and the application needs the key.
-          printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)" >> .env
-          printf 'APP_ENV=local\n' >> .env
+          {
+            # Written directly rather than with `artisan key:generate`, which
+            # needs a bootable application and the application needs the key.
+            printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)"
+            printf 'APP_ENV=local\n'
 
-          # 🛑 SPEC 8.22.1 refuses to start without this, and the fixture script
-          # mints an API token, which writes an audit entry. .env.example ships it
-          # EMPTY on purpose -- a committed default audit key is a key an attacker
-          # also has, and whoever holds it can forge a chain that verifies -- so
-          # every environment has to generate its own. A throwaway one is correct
-          # here: the run is destroyed with the runner, and nothing verifies a
-          # chain across runs.
-          printf 'DOCUP_AUDIT_KEY=%s\n' "$(openssl rand -hex 32)" >> .env
-          printf 'DOCUP_EDGE_DRIVER=%s\n' '${{ matrix.driver }}' >> .env
+            # 🛑 SPEC 8.22.1 refuses to start without this, and the fixture
+            # script mints an API token, which writes an audit entry.
+            # .env.example ships it EMPTY on purpose -- a committed default
+            # audit key is a key an attacker also has, and whoever holds it can
+            # forge a chain that verifies -- so every environment has to
+            # generate its own. A throwaway one is correct here: the run is
+            # destroyed with the runner, and nothing verifies a chain across
+            # runs.
+            printf 'DOCUP_AUDIT_KEY=%s\n' "$(openssl rand -hex 32)"
+            printf 'DOCUP_EDGE_DRIVER=%s\n' '${{ matrix.driver }}'
 
-          # The hosts the script sends as `Host:`. They never resolve and do not
-          # need to: every request goes to localhost with an explicit header,
-          # which is also what SPEC 8.9.4 says a project must be resolved from.
-          printf 'DOCUP_APP_HOST=docup.localhost\n' >> .env
-          printf 'DOCUP_DOCS_APEX=docup-docs.localhost\n' >> .env
-          printf 'DOCUP_PREVIEW_APEX=docup-previews.localhost\n' >> .env
-          printf 'DOCUP_ASSET_HOST=assets.docup-docs.localhost\n' >> .env
+            # The hosts the script sends as `Host:`. They never resolve and do
+            # not need to: every request goes to localhost with an explicit
+            # header, which is also what SPEC 8.9.4 says a project must be
+            # resolved from.
+            printf 'DOCUP_APP_HOST=docup.localhost\n'
+            printf 'DOCUP_DOCS_APEX=docup-docs.localhost\n'
+            printf 'DOCUP_PREVIEW_APEX=docup-previews.localhost\n'
+            printf 'DOCUP_ASSET_HOST=assets.docup-docs.localhost\n'
+          } >> .env
 
       - name: Build the image
         run: docker compose -f '${{ matrix.compose }}' build app
@@ -1157,6 +1161,11 @@ jobs:
           # but a sandbox broken enough to skip them would have passed this
           # job. GateIntegrityTest now holds that an E2E flag set on a step
           # reaches each `sudo env` that runs the suite.
+          #
+          # `$argv` below is PHP's, so the single quotes that keep it from the
+          # shell are the point; ShellCheck cannot tell PHP from a forgotten
+          # double quote (SC2016, Phase 39, CI-12).
+          # shellcheck disable=SC2016
           php -r 'printf("%s: DB_HOST=%s DOCUP_CGROUP_ROOT=%s".PHP_EOL, $argv[1], getenv("DB_HOST") ?: "(unset)", getenv("DOCUP_CGROUP_ROOT") ?: "(unset)");' -- 'before sudo'
           sudo env "PATH=$PATH" "DB_HOST=${DB_HOST}" "DOCUP_CGROUP_ROOT=${DOCUP_CGROUP_ROOT}" \
             php -r 'printf("%s: DB_HOST=%s DOCUP_CGROUP_ROOT=%s".PHP_EOL, $argv[1], getenv("DB_HOST") ?: "(unset)", getenv("DOCUP_CGROUP_ROOT") ?: "(unset)");' -- ' after sudo'
@@ -1287,6 +1296,10 @@ jobs:
         run: |
           set -o pipefail
 
+          # `$app` is PHP's, so the single quotes that keep it from the shell
+          # are the point; ShellCheck cannot tell PHP from a forgotten double
+          # quote (SC2016, Phase 39, CI-12).
+          # shellcheck disable=SC2016
           min="$(
             php -r 'require "vendor/autoload.php";
               $app = require "bootstrap/app.php";
@@ -1414,13 +1427,15 @@ jobs:
         run: |
           set -euo pipefail
           cp .env.example .env
-          printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)" >> .env
-          printf 'APP_ENV=local\n' >> .env
-          printf 'DOCUP_AUDIT_KEY=%s\n' "$(openssl rand -hex 32)" >> .env
-          printf 'DOCUP_APP_HOST=docup.localhost\n' >> .env
-          printf 'DOCUP_DOCS_APEX=docup-docs.localhost\n' >> .env
-          printf 'DOCUP_PREVIEW_APEX=docup-previews.localhost\n' >> .env
-          printf 'DOCUP_ASSET_HOST=assets.docup-docs.localhost\n' >> .env
+          {
+            printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)"
+            printf 'APP_ENV=local\n'
+            printf 'DOCUP_AUDIT_KEY=%s\n' "$(openssl rand -hex 32)"
+            printf 'DOCUP_APP_HOST=docup.localhost\n'
+            printf 'DOCUP_DOCS_APEX=docup-docs.localhost\n'
+            printf 'DOCUP_PREVIEW_APEX=docup-previews.localhost\n'
+            printf 'DOCUP_ASSET_HOST=assets.docup-docs.localhost\n'
+          } >> .env
 
       # 🛑 BEFORE the stack comes up. The certificate is a bind mount and the
       # entrypoint refuses to start without it — slapd reads
@@ -1544,13 +1559,15 @@ jobs:
         run: |
           set -euo pipefail
           cp .env.example .env
-          printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)" >> .env
-          printf 'APP_ENV=local\n' >> .env
-          printf 'DOCUP_AUDIT_KEY=%s\n' "$(openssl rand -hex 32)" >> .env
-          printf 'DOCUP_APP_HOST=docup.localhost\n' >> .env
-          printf 'DOCUP_DOCS_APEX=docup-docs.localhost\n' >> .env
-          printf 'DOCUP_PREVIEW_APEX=docup-previews.localhost\n' >> .env
-          printf 'DOCUP_ASSET_HOST=assets.docup-docs.localhost\n' >> .env
+          {
+            printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)"
+            printf 'APP_ENV=local\n'
+            printf 'DOCUP_AUDIT_KEY=%s\n' "$(openssl rand -hex 32)"
+            printf 'DOCUP_APP_HOST=docup.localhost\n'
+            printf 'DOCUP_DOCS_APEX=docup-docs.localhost\n'
+            printf 'DOCUP_PREVIEW_APEX=docup-previews.localhost\n'
+            printf 'DOCUP_ASSET_HOST=assets.docup-docs.localhost\n'
+          } >> .env
 
       # 🛑 BEFORE the stack comes up. The certificate is a bind mount, so
       # Keycloak needs it to exist at start-up — a container that starts without
@@ -1715,13 +1732,15 @@ jobs:
         run: |
           set -euo pipefail
           cp .env.example .env
-          printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)" >> .env
-          printf 'APP_ENV=local\n' >> .env
-          printf 'DOCUP_AUDIT_KEY=%s\n' "$(openssl rand -hex 32)" >> .env
-          printf 'DOCUP_APP_HOST=docup.localhost\n' >> .env
-          printf 'DOCUP_DOCS_APEX=docup-docs.localhost\n' >> .env
-          printf 'DOCUP_PREVIEW_APEX=docup-previews.localhost\n' >> .env
-          printf 'DOCUP_ASSET_HOST=assets.docup-docs.localhost\n' >> .env
+          {
+            printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)"
+            printf 'APP_ENV=local\n'
+            printf 'DOCUP_AUDIT_KEY=%s\n' "$(openssl rand -hex 32)"
+            printf 'DOCUP_APP_HOST=docup.localhost\n'
+            printf 'DOCUP_DOCS_APEX=docup-docs.localhost\n'
+            printf 'DOCUP_PREVIEW_APEX=docup-previews.localhost\n'
+            printf 'DOCUP_ASSET_HOST=assets.docup-docs.localhost\n'
+          } >> .env
 
       - name: Build the image
         run: docker compose -f compose.yaml -f compose.meilisearch.yaml build app
@@ -1814,13 +1833,15 @@ jobs:
         run: |
           set -euo pipefail
           cp .env.example .env
-          printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)" >> .env
-          printf 'APP_ENV=local\n' >> .env
-          printf 'DOCUP_AUDIT_KEY=%s\n' "$(openssl rand -hex 32)" >> .env
-          printf 'DOCUP_APP_HOST=docup.localhost\n' >> .env
-          printf 'DOCUP_DOCS_APEX=docup-docs.localhost\n' >> .env
-          printf 'DOCUP_PREVIEW_APEX=docup-previews.localhost\n' >> .env
-          printf 'DOCUP_ASSET_HOST=assets.docup-docs.localhost\n' >> .env
+          {
+            printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)"
+            printf 'APP_ENV=local\n'
+            printf 'DOCUP_AUDIT_KEY=%s\n' "$(openssl rand -hex 32)"
+            printf 'DOCUP_APP_HOST=docup.localhost\n'
+            printf 'DOCUP_DOCS_APEX=docup-docs.localhost\n'
+            printf 'DOCUP_PREVIEW_APEX=docup-previews.localhost\n'
+            printf 'DOCUP_ASSET_HOST=assets.docup-docs.localhost\n'
+          } >> .env
 
       - name: Build the image
         run: docker compose -f compose.yaml -f compose.tls.yaml build app
