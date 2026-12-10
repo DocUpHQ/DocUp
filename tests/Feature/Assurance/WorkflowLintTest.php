@@ -125,7 +125,8 @@ final class WorkflowLintTest extends TestCase
 
     /**
      * 🛑 hadolint lints every tracked Dockerfile, found rather than listed, at
-     * its default threshold, and obeys no `# hadolint ignore=` comment.
+     * its default threshold, obeys no `# hadolint ignore=` comment, and
+     * switches off only the three rules SPEC §19 accepts.
      */
     public function test_hadolint_lints_every_dockerfile_and_obeys_no_pragma(): void
     {
@@ -137,7 +138,18 @@ final class WorkflowLintTest extends TestCase
         $this->assertStringContainsString('"${files[@]/#//repo/}"', $command, 'the Dockerfiles found are not the ones linted');
         $this->assertStringContainsString('--disable-ignore-pragma', $command);
 
-        foreach (['--no-fail', '--ignore', '--failure-threshold', ' -t ', '--config', ' -c ', '-w '] as $flag) {
+        // 🛑 SPEC §19 (Phase 39): three rules are accepted, and only these.
+        // Accepting a fourth is a change to the gate, so it fails here until
+        // the decision and this list change with it.
+        preg_match_all('/--ignore[\s=]+(\S+)/', $command, $ignored);
+        $accepted = $ignored[1];
+        sort($accepted);
+        $this->assertSame(['DL3008', 'DL3018', 'DL3059'], $accepted, 'hadolint: the rules switched off are not the three SPEC §19 accepts');
+
+        // `--style RULE` demotes a rule below the `info` threshold, which
+        // passes it as surely as `--ignore`, and hadolint reads its whole
+        // configuration from HADOLINT_* variables too.
+        foreach (['--no-fail', '--failure-threshold', ' -t ', '--config', ' -c ', '-w ', '--style', 'HADOLINT_'] as $flag) {
             $this->assertStringNotContainsString($flag, $command, "hadolint: `{$flag}` lets a finding pass, or reads a configuration from the pull request");
         }
     }

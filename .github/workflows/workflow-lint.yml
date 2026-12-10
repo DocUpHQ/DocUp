@@ -117,6 +117,19 @@ jobs:
       # --disable-ignore-pragma: no `# hadolint ignore=` comment is obeyed.
       # The working directory is `/`, not the checkout, so no .hadolint.yaml
       # in the pull request is read.
+      # 🛑 Three rules are accepted, here and nowhere else (SPEC §19, decided
+      # in Phase 39), and WorkflowLintTest pins the list:
+      #   DL3018, DL3008  apk and apt package versions are not pinned. What is
+      #                   pinned is the image: each base by digest (CI-10),
+      #                   and each build image by digest where it runs
+      #                   (§8.5.14). Alpine and Debian drop a version once it
+      #                   is superseded, so a pinned package breaks the next
+      #                   build after every security update, and Dependabot
+      #                   cannot move it. apk and apt check the distribution's
+      #                   signatures, and Trivy scans what was installed.
+      #                   Byte reproducibility is not claimed (§4.2).
+      #   DL3059          consecutive RUN lines: layer count is a size and
+      #                   cache trade-off, not a defect.
       - name: Lint every Dockerfile
         run: |
           set -euo pipefail
@@ -133,7 +146,9 @@ jobs:
           docker run --rm --network none \
             -v "$PWD:/repo:ro" \
             ghcr.io/hadolint/hadolint:v2.16.1@sha256:e34c5043282e5d76212d5aff8e0cf002fb9348d6ccf19bd487b4a4675a16ff6d \
-            hadolint --no-color --disable-ignore-pragma "${files[@]/#//repo/}" \
+            hadolint --no-color --disable-ignore-pragma \
+              --ignore DL3008 --ignore DL3018 --ignore DL3059 \
+              "${files[@]/#//repo/}" \
             || status=$?
           echo "::${token}::"
           exit "$status"
