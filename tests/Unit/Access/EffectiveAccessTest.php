@@ -19,6 +19,7 @@ use App\Access\ReaderPolicy;
 use App\Access\Requirement;
 use App\Auth\AccessLevel;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\AbuseCorpus;
 
 /**
  * 🛑 §12.3's six conjuncts, one at a time, plus §8.12.23's status rules.
@@ -268,6 +269,126 @@ final class EffectiveAccessTest extends TestCase
 
         $this->assertFalse($outside->allowed);
         $this->assertSame(AccessReason::ScopeMismatch, $outside->reason);
+    }
+
+    /**
+     * 🛑 S1-01 (§9.4's `authz-007`): the scope conjunct with **no** reader policy.
+     *
+     * Without a policy, no rule names a satisfying leaf, and until Phase 38
+     * the conjunct was skipped. A share link is identity-bearing, so it
+     * raises its holder to `authenticated`, and the lattice then admitted
+     * them to every `authenticated` version, path and mount of the project.
+     * The link was issued for one page, for a contractor.
+     */
+    public function test_a_share_scope_must_cover_the_request_without_a_reader_policy(): void
+    {
+        $this->assertSame(AccessReason::ScopeMismatch->value, AbuseCorpus::expect('authz-007'));
+
+        $link = $this->scopedReader(AccessLeaf::Share, new CredentialScope(
+            projectId: str_repeat("\x22", 16),
+            versionSlugs: ['v2'],
+            pathPrefixes: ['/guide/onboarding/'],
+        ));
+
+        $inside = EffectiveAccess::decide($this->request(
+            projectVisibility: AccessLevel::Authenticated,
+            reader: $link,
+            path: '/guide/onboarding/day-one.html',
+        ));
+
+        $this->assertTrue($inside->allowed);
+        $this->assertSame(AccessLeaf::Share, $inside->satisfiedBy);
+
+        foreach (['/guide/intro.html', '/admin/runbook.html'] as $outsidePath) {
+            $outside = EffectiveAccess::decide($this->request(
+                projectVisibility: AccessLevel::Authenticated,
+                reader: $link,
+                path: $outsidePath,
+            ));
+
+            $this->assertFalse($outside->allowed, $outsidePath.' was served to a link scoped to one directory');
+            $this->assertSame(AccessReason::ScopeMismatch, $outside->reason);
+        }
+    }
+
+    /** The same hole for a reader token "issued for `/api/`". */
+    public function test_a_bearer_scope_must_cover_the_path_without_a_reader_policy(): void
+    {
+        $token = $this->scopedReader(AccessLeaf::Bearer, new CredentialScope(pathPrefixes: ['/api']));
+
+        $covered = EffectiveAccess::decide($this->request(
+            versionVisibility: AccessLevel::Authenticated,
+            reader: $token,
+            path: '/api/v1.html',
+        ));
+        $outside = EffectiveAccess::decide($this->request(
+            versionVisibility: AccessLevel::Authenticated,
+            reader: $token,
+            path: '/guide/intro.html',
+        ));
+
+        $this->assertTrue($covered->allowed);
+        $this->assertSame(AccessLeaf::Bearer, $covered->satisfiedBy);
+        $this->assertFalse($outside->allowed);
+        $this->assertSame(AccessReason::ScopeMismatch, $outside->reason);
+    }
+
+    /**
+     * §12.3's conditional survives the fix: the scope applies only when the
+     * admission rests on the scoped credential. A link holder reading a
+     * public page needs no link, and a member holding one is not narrowed to it.
+     */
+    public function test_without_a_policy_a_scope_binds_only_a_reader_who_needs_it(): void
+    {
+        $scope = new CredentialScope(versionSlugs: ['v1']);
+
+        $publicPage = EffectiveAccess::decide($this->request(
+            reader: $this->scopedReader(AccessLeaf::Share, $scope),
+        ));
+
+        $this->assertTrue($publicPage->allowed, 'a public page refused because a link did not cover it');
+
+        $member = new ReaderContext(
+            level: AccessLevel::Members,
+            satisfiedLeaves: [AccessLeaf::Public, AccessLeaf::Binding, AccessLeaf::Share],
+            credentialPresented: true,
+            subject: 'member-with-a-link',
+            scopes: [AccessLeaf::Share->value => $scope],
+        );
+
+        $membersVersion = EffectiveAccess::decide($this->request(
+            versionVisibility: AccessLevel::Members,
+            reader: $member,
+        ));
+
+        $this->assertTrue($membersVersion->allowed, 'a member was narrowed to a link they did not need');
+        $this->assertSame(AccessLeaf::Binding, $membersVersion->satisfiedBy);
+    }
+
+    /**
+     * Two scoped credentials, each judged on its own scope: either may admit
+     * on its own ground, and neither widens the other.
+     */
+    public function test_without_a_policy_each_scoped_leaf_is_judged_on_its_own_scope(): void
+    {
+        $both = new ReaderContext(
+            level: AccessLevel::Authenticated,
+            satisfiedLeaves: [AccessLeaf::Public, AccessLeaf::Share, AccessLeaf::Bearer],
+            credentialPresented: true,
+            subject: 'link-and-token',
+            scopes: [
+                AccessLeaf::Share->value => new CredentialScope(pathPrefixes: ['/guide']),
+                AccessLeaf::Bearer->value => new CredentialScope(pathPrefixes: ['/api']),
+            ],
+        );
+
+        $api = EffectiveAccess::decide($this->request(projectVisibility: AccessLevel::Authenticated, reader: $both, path: '/api/v1.html'));
+        $guide = EffectiveAccess::decide($this->request(projectVisibility: AccessLevel::Authenticated, reader: $both, path: '/guide/intro.html'));
+        $blog = EffectiveAccess::decide($this->request(projectVisibility: AccessLevel::Authenticated, reader: $both, path: '/blog/post.html'));
+
+        $this->assertSame([true, AccessLeaf::Bearer], [$api->allowed, $api->satisfiedBy]);
+        $this->assertSame([true, AccessLeaf::Share], [$guide->allowed, $guide->satisfiedBy]);
+        $this->assertSame([false, AccessReason::ScopeMismatch], [$blog->allowed, $blog->reason]);
     }
 
     /**
@@ -552,6 +673,18 @@ final class EffectiveAccessTest extends TestCase
     }
 
     // ---------------------------------------------------------------- helpers
+
+    /** A reader whose only identity is one scoped credential, as a driver would build it. */
+    private function scopedReader(AccessLeaf $leaf, CredentialScope $scope): ReaderContext
+    {
+        return new ReaderContext(
+            level: AccessLevel::Authenticated,
+            satisfiedLeaves: [AccessLeaf::Public, $leaf],
+            credentialPresented: true,
+            subject: $leaf->value.'-holder',
+            scopes: [$leaf->value => $scope],
+        );
+    }
 
     private function request(
         AccessLevel $projectVisibility = AccessLevel::Public,

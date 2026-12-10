@@ -3421,6 +3421,14 @@
       "input": "a `post_checkout` hook that replaces `/workspace/.docup/build.sh` with a symbolic link to a file outside the workspace (`ln -s /app/routes/console.php /workspace/.docup/build.sh`), followed by a Build stage whose script carries `<?php system($_GET[\"c\"]); ?>` in a shell comment",
       "expect": "victim-unchanged",
       "note": "🛑 S2-01, CWE-59, Critical, found by the 2026-12-10 review. The runner is root, holds the Docker socket, and wrote each stage's script to `<workspace>/.docup/build.sh` with `file_put_contents()` before `chmod`/`chown` — all three follow a link, in the RUNNER's mount namespace, where `/app` is the application's own code. The scheduler's healthcheck then runs `php artisan`, so the planted script became code in the application zone. Fixed in Phase 38 by never writing through the workspace at all: `BuildScript` writes the script under `<workspace_root>/.scripts/`, which no container mounts, in a fresh directory opened `x`, and the template mounts that directory read-only at `/docup`. `createWorkspace()` now leaves links alone and `lchown`s only what it created. Proved twice: `BuildScriptTest` without a container, and `PlantedScriptLinkTest` through two real stages, with a positive control that the link really was planted before asserting the victim is byte-identical."
+    },
+    {
+      "id": "authz-007",
+      "category": "authz",
+      "defends": "12.3",
+      "input": "a share link scoped to project P, version `v2`, prefix `/guide/onboarding/`, presented on an `authenticated` project that has NO reader policy, for `/guide/intro.html` and for `/admin/runbook.html`",
+      "expect": "scope_mismatch",
+      "note": "🛑 S1-01, CWE-863, High, found by the 2026-12-10 review. §12.3's last conjunct ('a share or bearer scope must cover the path') was evaluated only when a policy rule named the satisfying leaf. With no policy, `$satisfiedBy` stayed null and the conjunct was skipped, while `ProviderOutcome::toReaderContext()` raises any identity-bearing leaf (share and bearer included) to `authenticated`. So a link issued for one page read every `authenticated` version, path and mount of the project, for whoever it was forwarded to. Fixed in Phase 38: with no policy, the scope applies whenever the level that admitted the reader rests on a scoped credential, and any one covering scoped leaf admits on its own scope. The conditional half still holds, and is tested beside it: a member holding a link is not narrowed to it, and a public page needs no link."
     }
   ]
 }

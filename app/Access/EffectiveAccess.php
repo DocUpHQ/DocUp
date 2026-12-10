@@ -315,6 +315,35 @@ final class EffectiveAccess
             }
         }
 
+        /*
+         * 🛑 6, again, for a project with NO reader policy (S1-01, CWE-863).
+         *
+         * Without a policy, no rule names a satisfying leaf, so `$satisfiedBy`
+         * is null and the block above never runs. But the lattice can still
+         * admit a reader on a scoped credential alone:
+         * {@see \App\Auth\Providers\ProviderOutcome::toReaderContext()}
+         * raises any identity-bearing leaf, `share` and `bearer` included, to
+         * `authenticated`. Until Phase 38, a share link issued for
+         * `v2/guide/onboarding/` on an `authenticated` project with no policy
+         * read every version, path and mount of it, and so did anyone it was
+         * forwarded to.
+         *
+         * §12.3's conditional, "if that was the satisfying leaf", still holds:
+         * the scope applies only when the level that admitted the reader
+         * **rests on** a scoped credential. A member holding a share link is
+         * not narrowed to it, and a link holder reading a public page needs no
+         * link at all.
+         */
+        $latticeLeaf = null;
+
+        if (! $request->policy->exists && self::restsOnScopedCredential($request->reader, $required)) {
+            $latticeLeaf = self::coveringScopedLeaf($request);
+
+            if ($latticeLeaf === null) {
+                return self::denied($request, AccessReason::ScopeMismatch, $required, $established, $rule, $shadow);
+            }
+        }
+
         return new AccessDecision(
             allowed: true,
             reason: AccessReason::Allowed,
@@ -334,7 +363,7 @@ final class EffectiveAccess
              * records what it started reporting the moment Phase 22 gave a
              * member a session.
              */
-            satisfiedBy: $satisfiedBy ?? ($request->policy->exists ? null : $request->reader->strongestLeaf()),
+            satisfiedBy: $satisfiedBy ?? ($request->policy->exists ? null : ($latticeLeaf ?? $request->reader->strongestLeaf())),
             /*
              * 🛑 §9.3.2's third input, and **two** conditions rather than one.
              *
@@ -364,6 +393,52 @@ final class EffectiveAccess
                 && (! $request->policy->exists || $publicCacheMode),
             shadowRule: $shadow,
         );
+    }
+
+    /**
+     * Whether a lattice-only admission needs a scoped credential (S1-01).
+     *
+     * Works out the level the reader would hold with every share link and
+     * bearer token taken away, then asks whether that level still meets the
+     * demand. Only a reader session can establish `members`, and a session
+     * is not scoped. An unscoped `{binding}` reaches `authenticated`. Without
+     * either, the reader is back to `public`, because a `{gate}` bears no
+     * identity (§8.12.17).
+     */
+    private static function restsOnScopedCredential(ReaderContext $reader, AccessLevel $required): bool
+    {
+        $unscoped = match (true) {
+            $reader->level->order() >= AccessLevel::Members->order() => $reader->level,
+            $reader->satisfies(AccessLeaf::Binding) => AccessLevel::Authenticated,
+            default => AccessLevel::Public,
+        };
+
+        return ! $required->permittedBy($unscoped);
+    }
+
+    /**
+     * The first scoped leaf whose own scope covers this request, or null.
+     *
+     * 🛑 Any one covering leaf is enough, and each leaf is judged on **its
+     * own** scope ({@see ReaderContext::scopeFor()}). A reader holding a link
+     * for `/guide/` and a token for `/api/` may read both, and neither one
+     * widens the other.
+     */
+    private static function coveringScopedLeaf(AccessRequest $request): ?AccessLeaf
+    {
+        foreach (AccessLeaf::strongestFirst() as $leaf) {
+            if (! $leaf->carriesScope() || ! $request->reader->satisfies($leaf)) {
+                continue;
+            }
+
+            $scope = $request->reader->scopeFor($leaf);
+
+            if ($scope !== null && $scope->covers($request->projectId, $request->versionSlug, $request->path)) {
+                return $leaf;
+            }
+        }
+
+        return null;
     }
 
     /**
