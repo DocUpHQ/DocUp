@@ -55,6 +55,13 @@ DOCUP_DOCS_APEX=docs.example.net
 DOCUP_PREVIEW_APEX=previews.example.net
 ```
 
+The file ships `APP_ENV=production` and `APP_DEBUG=false`, so an installation
+made from it is safe by default. Leave them that way on any host other people
+can reach. Debug mode is refused at boot on any origin that is not a
+`.localhost` name, because its error pages show the request's headers, the
+session cookie included. To develop on this machine, use `compose.dev.yaml`,
+which sets `APP_ENV=local` and `APP_DEBUG=true`.
+
 ### 2. Bring up the stack
 
 ```bash

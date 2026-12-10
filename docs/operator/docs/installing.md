@@ -10,6 +10,13 @@ docker compose up -d
 docker compose exec app php artisan migrate --force
 ```
 
+`.env.example` ships `APP_ENV=production` and `APP_DEBUG=false`. Keep both
+on any installation other machines can reach. With `APP_DEBUG=true`, the
+application refuses to serve requests unless every origin is a `.localhost`
+name, and `docup:doctor` fails on `Debug mode`. Debug error pages show the
+stack, the SQL and every request header, so they would hand a visitor's
+session cookie to whoever made the request fail.
+
 ## The one manual step
 
 !!! warning "The audit log is not append-only until you say so"

@@ -8,6 +8,9 @@ declare(strict_types=1);
 namespace Tests\Feature\Operations;
 
 use App\Console\Commands\DoctorCommand;
+use App\Providers\AppServiceProvider;
+use App\Support\Origins;
+use Illuminate\Foundation\Application;
 use Illuminate\Support\Facades\Artisan;
 use Tests\TestCase;
 
@@ -170,6 +173,105 @@ final class FirstRunCorpusTest extends TestCase
          */
         $this->assertStringContainsString('*.cdx.json)  type=cyclonedx', $workflow);
         $this->assertStringContainsString('*.spdx.json) type=spdx', $workflow);
+    }
+
+    /**
+     * 🛑 `firstrun-005` (Phase 38, S2-03): the README copies `.env.example` and
+     * edits only the hosts, so what that file ships is what a public
+     * installation runs with. It shipped `APP_ENV=local` and `APP_DEBUG=true`,
+     * and the doctor passed debug mode anywhere outside production.
+     */
+    public function test_firstrun_005_the_shipped_environment_is_not_a_debug_installation(): void
+    {
+        $case = $this->case('firstrun-005');
+        $this->assertStringContainsString('refuses to boot', $case['expect']);
+
+        $shipped = (string) file_get_contents(base_path('.env.example'));
+        $this->assertSame(1, preg_match('/^APP_ENV=production$/m', $shipped), '🛑 .env.example must ship production');
+        $this->assertSame(1, preg_match('/^APP_DEBUG=false$/m', $shipped), '🛑 .env.example must ship debug off');
+
+        // The boot refusal: debug mode on a host another machine can reach.
+        try {
+            Origins::assertDebugIsLocal(true, ['docs-admin.example.com', null]);
+            $this->fail('🛑 S2-03: debug mode was accepted on a public origin');
+        } catch (\RuntimeException $refused) {
+            $this->assertStringContainsString('docs-admin.example.com', $refused->getMessage());
+        }
+
+        // A .localhost installation may run it, and debug off is never refused.
+        Origins::assertDebugIsLocal(true, ['docup.localhost', 'docup-docs.localhost', 'localhost', null]);
+        Origins::assertDebugIsLocal(false, ['docs-admin.example.com']);
+
+        // Wired at boot for HTTP, with debug switched off before the throw, so
+        // the refusal is not itself rendered as the debug page.
+        $this->assertBootRefusesDebugOnAReachableOrigin();
+
+        // And the doctor fails the same state, outside production too.
+        config()->set('app.debug', true);
+        config()->set('docup.origins.app', 'docs-admin.example.com');
+
+        $check = $this->doctorCheck('Debug mode');
+        $this->assertNotNull($check);
+        $this->assertSame('fail', $check['status'], '🛑 S2-03: the doctor passed debug mode on a public origin');
+        $this->assertStringContainsString('docs-admin.example.com', $check['detail']);
+    }
+
+    /**
+     * 🛑 S2-03's other half: production mode must not break the README's trial.
+     *
+     * `.env.example` ships production, and production forces https on every
+     * generated URL. The README's trial is `http://docup.localhost:8080`, where
+     * that would send every link and asset to TLS on a plain-HTTP port. So a
+     * `.localhost` dashboard keeps the request's scheme and a public one is
+     * forced, both in production.
+     */
+    public function test_firstrun_005_a_localhost_trial_keeps_working_in_production_mode(): void
+    {
+        $harden = new \ReflectionMethod(AppServiceProvider::class, 'hardenFrameworkDefaults');
+        $this->app['env'] = 'production';
+
+        config()->set('docup.origins.app', 'docup.localhost');
+        $harden->invoke(new AppServiceProvider($this->app));
+        $this->assertStringStartsWith('http://', url('/login'), '🛑 the README trial would link to TLS on a plain-HTTP port');
+
+        config()->set('docup.origins.app', 'docs-admin.example.com');
+        $harden->invoke(new AppServiceProvider($this->app));
+        $this->assertStringStartsWith('https://', url('/login'), '🛑 a public dashboard must generate https URLs');
+    }
+
+    /**
+     * The provider's boot step, run as an HTTP worker would run it.
+     *
+     * Through reflection because the suite runs in a console, where the step
+     * deliberately does nothing, and the application caches that answer.
+     */
+    private function assertBootRefusesDebugOnAReachableOrigin(): void
+    {
+        config()->set('app.debug', true);
+        config()->set('docup.origins.app', 'docs-admin.example.com');
+
+        $console = new \ReflectionProperty(Application::class, 'isRunningInConsole');
+        $wasConsole = $console->getValue($this->app);
+        $step = new \ReflectionMethod(AppServiceProvider::class, 'refuseDebugOnAReachableOrigin');
+        $provider = new AppServiceProvider($this->app);
+
+        try {
+            // In a console it stands aside, so the doctor can still run.
+            $step->invoke($provider);
+            $this->assertTrue(config('app.debug'));
+
+            $console->setValue($this->app, false);
+
+            try {
+                $step->invoke($provider);
+                $this->fail('🛑 S2-03: an HTTP boot accepted debug mode on a public origin');
+            } catch (\RuntimeException $refused) {
+                $this->assertStringContainsString('docs-admin.example.com', $refused->getMessage());
+                $this->assertFalse(config('app.debug'), '🛑 the refusal would be rendered as the debug page');
+            }
+        } finally {
+            $console->setValue($this->app, $wasConsole);
+        }
     }
 
     /**

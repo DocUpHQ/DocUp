@@ -1034,41 +1034,62 @@ final class DoctorCommand extends Command
      * it back out of the response. `tests/Feature/Serving/HttpMethodTest.php`
      * records what the probe did.
      *
-     * 🛑 A failure rather than a warning, and only in production. §20.4's
-     * unsafe-mode registry would have been the natural home, but every entry
-     * there is a DocUp variable with a DocUp default: `APP_DEBUG` is
-     * Laravel's, is `true` in `.env.example` because that is correct for
-     * development, and is one of the two variables an operator edits by hand
-     * on first run. A registry entry would have made the development default
-     * a permanent warning, which is how a finding stops being read.
+     * 🛑 A failure rather than a warning. §20.4's unsafe-mode registry would
+     * have been the natural home, but every entry there is a DocUp variable
+     * with a DocUp default, and `APP_DEBUG` is Laravel's. Until Phase 38 this
+     * passed anything outside production and `.env.example` shipped debug on,
+     * so the documented install passed it with debug on (S2-03). It now fails
+     * in production, and anywhere an origin is not a `.localhost` name;
+     * {@see Origins::assertDebugIsLocal()} refuses the same state at boot.
      */
     private function checkDebugMode(): void
     {
         $ref = 'SPEC 20.4';
 
-        if (! app()->environment('production')) {
+        if (config('app.debug') !== true) {
+            $this->recordPass('Debug mode', 'APP_DEBUG is off', $ref);
+
+            return;
+        }
+
+        /*
+         * 🛑 Phase 38 (S2-03): judged by the origins, not only by APP_ENV. The
+         * shipped `.env.example` had `APP_ENV=local` and `APP_DEBUG=true`, the
+         * documented install copies it, and this check used to pass anything
+         * outside production, so a public installation built from the README
+         * passed it with debug on. Debug mode is for a `.localhost`
+         * installation, which only its own machine can reach; anywhere else it
+         * fails, whatever APP_ENV says.
+         */
+        $reachable = array_values(array_filter(
+            [
+                config('docup.origins.app'),
+                config('docup.origins.docs'),
+                config('docup.origins.preview'),
+                config('docup.origins.assets'),
+            ],
+            static fn (mixed $origin): bool => is_string($origin) && trim($origin) !== ''
+                && ! Origins::isLoopbackName($origin),
+        ));
+
+        if ($reachable === [] && ! app()->environment('production')) {
             $this->recordPass(
                 'Debug mode',
-                'not checked outside production (this installation is '.app()->environment().')',
+                'APP_DEBUG is on, and every origin is a .localhost name that only this machine can reach',
                 $ref,
             );
 
             return;
         }
 
-        if (config('app.debug') === true) {
-            $this->recordFail(
-                'Debug mode',
-                'APP_DEBUG is true in production. Every error page will carry the stack trace, the '
-                .'request and all of its headers - including the requester\'s Cookie, which is their '
-                .'session. Set APP_DEBUG=false and restart.',
-                $ref,
-            );
-
-            return;
-        }
-
-        $this->recordPass('Debug mode', 'APP_DEBUG is off', $ref);
+        $this->recordFail(
+            'Debug mode',
+            'APP_DEBUG is true on an installation others can reach ('
+            .($reachable === [] ? 'APP_ENV is production' : implode(', ', $reachable)).'). Every error page '
+            .'will carry the stack trace, the request and all of its headers - including the requester\'s '
+            .'Cookie, which is their session. Set APP_DEBUG=false and restart.',
+            $ref,
+        );
     }
 
     private function checkDatabase(): void

@@ -108,6 +108,57 @@ final class Origins
     }
 
     /**
+     * Whether a host is a loopback name (Phase 38, S2-03).
+     *
+     * RFC 6761 reserves `localhost` and every name under it for the loopback,
+     * so a page served there reaches only the machine it runs on. That is the
+     * one place debug mode's error pages may appear.
+     */
+    public static function isLoopbackName(string $host): bool
+    {
+        $host = self::normalise($host);
+
+        return $host === 'localhost' || str_ends_with($host, '.localhost');
+    }
+
+    /**
+     * 🛑 Refuse debug mode on any origin another machine can reach (Phase 38,
+     * S2-03).
+     *
+     * Laravel's debug exception page renders the stack, the SQL with its
+     * bindings and every inbound header, the requester's `Cookie` included, to
+     * whoever made the request fail. The shipped `.env.example` had it on, and
+     * the documented install copies that file and edits only the hosts, so a
+     * public installation inherited it. Refused at boot rather than reported,
+     * because the documentation origin answers anyone.
+     *
+     * @param  list<string|null>  $origins  the configured origins; an unset one
+     *                                      is skipped
+     *
+     * @throws \RuntimeException when debug is on and an origin is not a
+     *                           `.localhost` name
+     */
+    public static function assertDebugIsLocal(bool $debug, array $origins): void
+    {
+        if (! $debug) {
+            return;
+        }
+
+        foreach ($origins as $origin) {
+            if ($origin === null || trim($origin) === '' || self::isLoopbackName($origin)) {
+                continue;
+            }
+
+            throw new \RuntimeException(sprintf(
+                'APP_DEBUG is true and %s is not a .localhost name. Debug mode shows stack traces, '
+                .'SQL and request headers, including the session cookie, to anyone who can make a '
+                .'request fail. Set APP_DEBUG=false; debug mode is for a .localhost installation only.',
+                self::normalise($origin),
+            ));
+        }
+    }
+
+    /**
      * Assert the invariant, or throw.
      *
      * @throws \RuntimeException when the dashboard and documentation origins share

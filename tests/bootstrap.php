@@ -30,7 +30,7 @@ declare(strict_types=1);
 | the commit adding the trait would have looked entirely innocent.
 |
 | So the values that decide WHICH database and WHICH environment are pinned
-| here, before the autoloader, before Laravel, before anything can read them.
+| here (and, since Phase 38, debug mode), before the autoloader, before Laravel, before anything can read them.
 | `tests/Feature/DatabaseIsolationTest.php` then asserts the result, because a
 | comment cannot fail a build.
 |
@@ -87,10 +87,19 @@ $pinned = [
     'APP_ENV' => 'testing',
     'DB_CONNECTION' => 'mysql',
     'DB_DATABASE' => 'docup_test',
+    /*
+     * Phase 38 (S2-03). `.env.example` now ships `APP_DEBUG=false`, and CI
+     * copies it, while the development container exports `true`. Left
+     * inherited, the same suite would run with debug off in CI and on locally,
+     * and a test that reads an error body would pass on one and fail on the
+     * other. Pinned to what both used to agree on. A test that needs debug off
+     * sets it explicitly.
+     */
+    'APP_DEBUG' => 'true',
 ];
 
 foreach ($pinned as $name => $value) {
-    // All three, because Laravel's Env repository reads $_SERVER and $_ENV
+    // All of them, because Laravel's Env repository reads $_SERVER and $_ENV
     // while third-party code and PHP extensions read getenv(). Setting one
     // and not the others produces a disagreement that is very hard to see.
     $_ENV[$name] = $value;

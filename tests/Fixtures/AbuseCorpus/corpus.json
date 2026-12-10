@@ -3485,6 +3485,14 @@
       "input": "preview.<dashboard origin>, a subdomain of APP_URL's host, presented to a dashboard route outside the local environment",
       "expect": "404",
       "note": "S2-02 (review of 2026-12-10). TrustHosts was configured with the dashboard origin and Laravel's default subdomains: true, and Symfony compiles each entry as an unanchored pattern whose dots match any character, so every subdomain of APP_URL and look-alikes such as <origin>.evil.net were trusted. Being global, it also judged the documentation hosts, none of which was listed, so outside local every documentation request 404ed. Expected: the dashboard and API groups compare the host with the configured origin as a literal and refuse anything else with a 404; the documentation routes are outside both groups and resolve hosts through the routing snapshot."
+    },
+    {
+      "id": "firstrun-005",
+      "category": "firstrun",
+      "defends": "20.4",
+      "input": "`.env.example` copied verbatim as the README says, with only the three hosts edited to public names, and the stack started",
+      "expect": "`.env.example` ships APP_ENV=production and APP_DEBUG=false; with APP_DEBUG=true on a non-.localhost origin the application refuses to boot, and `docup:doctor` FAILS on `Debug mode` in any environment",
+      "note": "S2-03 (review of 2026-12-10). The shipped file had APP_ENV=local and APP_DEBUG=true, compose's safe defaults never applied because Compose interpolates from .env, docup:install never touched either, and the doctor passed debug mode outside production. Debug mode renders the stack, the SQL and every request header, the session cookie included, on the documentation origin as well as the dashboard."
     }
   ]
 }
