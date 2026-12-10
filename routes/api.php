@@ -86,8 +86,11 @@ Route::prefix('api/v3')
      * host check. The API answers on the dashboard origin only, and a request
      * on any other host is refused before maintenance mode or a token is
      * consulted.
+     *
+     * `docup.security_headers` outermost of all (Phase 38, D1-02 and S2-21),
+     * so every refusal above carries §8.14.16's headers too.
      */
-    ->middleware(['docup.dashboard_host', 'docup.maintenance', 'api.token', 'throttle:api'])
+    ->middleware(['docup.security_headers', 'docup.dashboard_host', 'docup.maintenance', 'api.token', 'throttle:api'])
     ->group(function (): void {
         /*
          * §8.19.2's documented rate limits, and the credential's own

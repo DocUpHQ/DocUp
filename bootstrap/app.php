@@ -9,6 +9,7 @@ use App\Api\RateLimits;
 use App\Http\Middleware\AssignRequestId;
 use App\Http\Middleware\AuthenticateApiToken;
 use App\Http\Middleware\DashboardMaintenance;
+use App\Http\Middleware\DashboardSecurityHeaders;
 use App\Http\Middleware\EnforceSessionLifetime;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\RequireDashboardHost;
@@ -143,11 +144,20 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->web(prepend: [
             TrustEdgeProxies::class,
             /*
+             * 🛑 §8.14.16's nonce CSP, anti-framing and HSTS (Phase 38, D1-02
+             * and S2-21). Outermost after the proxy resolution, so every
+             * dashboard response carries them, a refusal by the two below
+             * included, and after it because HSTS asks whether the request
+             * arrived over TLS, which only the edge knows.
+             */
+            DashboardSecurityHeaders::class,
+            /*
              * 🛑 §8.9.5's literal host check (Phase 38, S2-02), on the
-             * dashboard group and the API group and nowhere else. Second, so
-             * a request for the dashboard on any other host is refused before
-             * anything else here spends work on it, and after TrustEdgeProxies
-             * for the ordering argument above.
+             * dashboard group and the API group and nowhere else. Inside the
+             * headers, so its refusal carries them; ahead of everything else,
+             * so a request for the dashboard on any other host is refused
+             * before anything here spends work on it; and after
+             * TrustEdgeProxies for the ordering argument above.
              */
             RequireDashboardHost::class,
             /*
@@ -202,8 +212,10 @@ return Application::configure(basePath: dirname(__DIR__))
              * with the dashboard. Documentation reads do not pass through here.
              */
             'docup.maintenance' => DashboardMaintenance::class,
-            // §8.9.5 (Phase 38, S2-02): routes/api.php names it first.
+            // §8.9.5 (Phase 38, S2-02): routes/api.php names it second.
             'docup.dashboard_host' => RequireDashboardHost::class,
+            // §8.14.16 (Phase 38, D1-02, S2-21): routes/api.php names it first.
+            'docup.security_headers' => DashboardSecurityHeaders::class,
             'tenant' => ResolveOrganisation::class,
             'stepup' => RequireRecentAuthentication::class,
             // SPEC 8.21.2: bearer tokens. An alias for the same reason `tenant`

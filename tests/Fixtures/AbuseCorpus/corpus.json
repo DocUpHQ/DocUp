@@ -3493,6 +3493,14 @@
       "input": "`.env.example` copied verbatim as the README says, with only the three hosts edited to public names, and the stack started",
       "expect": "`.env.example` ships APP_ENV=production and APP_DEBUG=false; with APP_DEBUG=true on a non-.localhost origin the application refuses to boot, and `docup:doctor` FAILS on `Debug mode` in any environment",
       "note": "S2-03 (review of 2026-12-10). The shipped file had APP_ENV=local and APP_DEBUG=true, compose's safe defaults never applied because Compose interpolates from .env, docup:install never touched either, and the doctor passed debug mode outside production. Debug mode renders the stack, the SQL and every request header, the session cookie included, on the documentation origin as well as the dashboard."
+    },
+    {
+      "id": "header-006",
+      "category": "header",
+      "defends": "8.14.16",
+      "input": "the dashboard sign-in page loaded inside a frame on another site, or on a same-site documentation page",
+      "expect": "frame-ancestors 'none'",
+      "note": "D1-02 (review of 2026-12-10). No dashboard response carried a Content-Security-Policy or X-Frame-Options, so every admin action could be framed. SameSite=Lax withholds the session from a cross-site frame but not from a same-site one, and on a single-origin installation the documentation is the same site. Expected: every dashboard and API response carries a nonce-based CSP with frame-ancestors 'none' and X-Frame-Options: DENY, with a fresh nonce per response and no unsafe-inline."
     }
   ]
 }
