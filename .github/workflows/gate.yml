@@ -50,15 +50,17 @@ permissions:
 # this repository, expiring with the job, and already the token
 # `actions/checkout` used — so this grants nothing that was not already granted.
 #
-# 🛑 At workflow level because there are three `composer install` sites and a
-# per-step version is a list somebody forgets to extend — the same argument the
-# MFA middleware carries for being on the whole web group. The containerised
-# site needs it passed through explicitly; see that step.
+# 🛑 On the install steps only, not the workflow (Phase 39, CI-16). It was
+# workflow-wide until then, "because a per-step version is a list somebody
+# forgets to extend", and so every step of every job held the token: `npm ci`
+# with its lifecycle scripts, and the pull request's own test code. A test
+# keeps the list now instead: WorkflowSupplyChainTest fails if a step that
+# runs `composer install` on the runner lacks it, or if any other step, job
+# or workflow has it. The containerised site passes it through explicitly;
+# see that step.
 env:
-  COMPOSER_AUTH: '{"github-oauth":{"github.com":"${{ secrets.GITHUB_TOKEN }}"}}'
-
-  # 🛑 AND the parallelism, which is what actually fixes it. The token above was
-  # the first diagnosis and it was wrong: authentication raises the REQUEST
+  # 🛑 The parallelism, which is what actually fixes it. The token was the
+  # first diagnosis and it was wrong: authentication raises the REQUEST
   # quota, and the next run failed the same way with 87 dropped downloads in one
   # job — `curl error 56 Connection died` eighty-one times and `curl error 28`
   # six times. Many packages failing at once, not a sequence of refusals.
@@ -141,6 +143,8 @@ jobs:
         run: cp .env.example .env
 
       - name: Install dependencies
+        env:
+          COMPOSER_AUTH: '{"github-oauth":{"github.com":"${{ secrets.GITHUB_TOKEN }}"}}'
         run: composer install --no-interaction --prefer-dist --no-progress
 
       - name: Code style (Pint)
@@ -379,7 +383,10 @@ jobs:
       - name: Provide an environment file before anything boots the app
         run: cp .env.example .env
 
-      - run: composer install --no-interaction --prefer-dist --no-progress
+      - name: Install dependencies
+        env:
+          COMPOSER_AUTH: '{"github-oauth":{"github.com":"${{ secrets.GITHUB_TOKEN }}"}}'
+        run: composer install --no-interaction --prefer-dist --no-progress
 
       - name: Migrate and check column coverage
         env:
@@ -424,7 +431,10 @@ jobs:
       - name: Provide an environment file before anything boots the app
         run: cp .env.example .env
 
-      - run: composer install --no-interaction --prefer-dist --no-progress
+      - name: Install dependencies
+        env:
+          COMPOSER_AUTH: '{"github-oauth":{"github.com":"${{ secrets.GITHUB_TOKEN }}"}}'
+        run: composer install --no-interaction --prefer-dist --no-progress
 
       - name: Every targeted requirement maps to evidence
         run: |
@@ -513,7 +523,10 @@ jobs:
       - name: Provide an environment file before anything boots the app
         run: cp .env.example .env
 
-      - run: composer install --no-interaction --prefer-dist --no-progress
+      - name: Install dependencies
+        env:
+          COMPOSER_AUTH: '{"github-oauth":{"github.com":"${{ secrets.GITHUB_TOKEN }}"}}'
+        run: composer install --no-interaction --prefer-dist --no-progress
 
       - name: Run every test that defends a corpus case
         env:
@@ -717,13 +730,15 @@ jobs:
 
       # 🛑 `-e COMPOSER_AUTH` because this one runs INSIDE the container, and
       # `docker compose run` passes no host environment through on its own. The
-      # workflow-level variable would be silently absent here, which is the
-      # shape of fix that looks applied and is not — this job is where the
-      # zipball timeouts actually hit.
+      # step's variable would be silently absent there, which is the shape of
+      # fix that looks applied and is not — this job is where the zipball
+      # timeouts actually hit.
       #
       # A runtime environment variable, never a build argument: it must not
       # reach an image layer.
       - name: Install dependencies
+        env:
+          COMPOSER_AUTH: '{"github-oauth":{"github.com":"${{ secrets.GITHUB_TOKEN }}"}}'
         run: |
           docker compose -f '${{ matrix.compose }}' run --rm --no-deps \
             -e COMPOSER_AUTH -e COMPOSER_MAX_PARALLEL_HTTP app \
@@ -870,6 +885,8 @@ jobs:
         run: cp .env.example .env
 
       - name: Install dependencies
+        env:
+          COMPOSER_AUTH: '{"github-oauth":{"github.com":"${{ secrets.GITHUB_TOKEN }}"}}'
         run: composer install --no-interaction --prefer-dist --no-progress
 
       - name: Prepare the application
@@ -1145,6 +1162,8 @@ jobs:
         run: cp .env.example .env
 
       - name: Install dependencies
+        env:
+          COMPOSER_AUTH: '{"github-oauth":{"github.com":"${{ secrets.GITHUB_TOKEN }}"}}'
         run: composer install --no-interaction --prefer-dist --no-progress
 
       - name: Prepare the application
@@ -1947,7 +1966,10 @@ jobs:
       - name: Provide an environment file before anything boots the app
         run: cp .env.example .env
 
-      - run: composer install --no-interaction --prefer-dist --no-progress
+      - name: Install dependencies
+        env:
+          COMPOSER_AUTH: '{"github-oauth":{"github.com":"${{ secrets.GITHUB_TOKEN }}"}}'
+        run: composer install --no-interaction --prefer-dist --no-progress
 
       - name: A second schema for the restore to land in
         run: |

@@ -342,7 +342,8 @@ jobs:
     permissions:
       contents: read
       security-events: write
-      id-token: write
+      # No `id-token: write` (CI-16): Scorecard needs it only to publish to the
+      # OpenSSF API, and `publish_results` is false below.
       actions: read
 
     steps:

@@ -136,6 +136,47 @@ final class WorkflowSupplyChainTest extends TestCase
         $this->assertGreaterThan(5, $checked, 'the walk found almost no images, so it is reading the wrong files');
     }
 
+    /**
+     * 🛑 CI-16: Composer's token is in the environment of the steps that
+     * install, and nowhere else. Set workflow-wide, it reached every step of
+     * every gate job, `npm ci`'s lifecycle scripts and the pull request's own
+     * test code among them.
+     *
+     * The other direction keeps the reason it exists: on `gate.yml`, every
+     * `composer install` on the runner has it, because unauthenticated
+     * downloads from `api.github.com` failed four consecutive gate runs in
+     * Phase 26a. Keeping that list complete is this test's job.
+     */
+    public function test_the_composer_token_reaches_only_the_install_steps(): void
+    {
+        $carriers = 0;
+
+        foreach (self::parsed() as $name => $workflow) {
+            $this->assertArrayNotHasKey('COMPOSER_AUTH', $workflow['env'] ?? [], "{$name} gives Composer's token to every step");
+
+            foreach ($workflow['jobs'] as $job => $definition) {
+                $this->assertArrayNotHasKey('COMPOSER_AUTH', (array) ($definition['env'] ?? []), "{$name}: job `{$job}` gives Composer's token to every step");
+
+                foreach ((array) ($definition['steps'] ?? []) as $index => $step) {
+                    /** @var array{run?: string, env?: array<string, string>} $step */
+                    $run = $step['run'] ?? '';
+                    $carries = array_key_exists('COMPOSER_AUTH', $step['env'] ?? []);
+
+                    if ($carries) {
+                        $carriers++;
+                        $this->assertStringContainsString('composer install', $run, "{$name}: job `{$job}` step {$index} holds Composer's token and installs nothing");
+                    }
+
+                    if ($name === 'gate.yml' && str_starts_with(ltrim($run), 'composer install')) {
+                        $this->assertTrue($carries, "{$name}: job `{$job}` step {$index} installs without Composer's token, which is how Phase 26a's runs failed");
+                    }
+                }
+            }
+        }
+
+        $this->assertGreaterThan(5, $carriers, 'the walk found almost no install steps, so it is reading the wrong files');
+    }
+
     /** @return array<string, string> */
     private static function workflows(): array
     {
@@ -149,13 +190,13 @@ final class WorkflowSupplyChainTest extends TestCase
         return $sources;
     }
 
-    /** @return array<string, array{jobs: array<string, array<string, mixed>>}> */
+    /** @return array<string, array{jobs: array<string, array<string, mixed>>, env?: array<string, mixed>}> */
     private static function parsed(): array
     {
         $parsed = [];
 
         foreach (self::workflows() as $name => $source) {
-            /** @var array{jobs: array<string, array<string, mixed>>} $workflow */
+            /** @var array{jobs: array<string, array<string, mixed>>, env?: array<string, mixed>} $workflow */
             $workflow = Yaml::parse($source);
             $parsed[$name] = $workflow;
         }

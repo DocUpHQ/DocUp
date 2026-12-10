@@ -171,12 +171,20 @@ final class ScannerStackTest extends TestCase
         /** @var array{jobs: array{scorecard: array<string, mixed>}} $workflow */
         $workflow = Yaml::parseFile(self::WORKFLOW);
 
-        /** @var array{steps: list<array<string, mixed>>} $scorecard */
+        /** @var array{steps: list<array<string, mixed>>, permissions?: array<string, string>} $scorecard */
         $scorecard = $workflow['jobs']['scorecard'];
 
         $source = (string) file_get_contents(self::WORKFLOW);
 
         $this->assertStringContainsString('TREND, NOT A GATE', $source);
+
+        /*
+         * 🛑 No signing identity while nothing is published (Phase 39, CI-16).
+         * Scorecard needs `id-token: write` only to publish its result to the
+         * OpenSSF API, and `publish_results` is false, so the permission was a
+         * credential the job could mint and never used.
+         */
+        $this->assertArrayNotHasKey('id-token', $scorecard['permissions'] ?? [], 'Scorecard can mint an identity token it does not use');
 
         foreach ($scorecard['steps'] as $step) {
             /** @var array{with?: array<string, mixed>, run?: string} $step */
@@ -203,10 +211,9 @@ final class ScannerStackTest extends TestCase
      * A tag is a moving pointer that whoever controls the action repository
      * can move, so `@v5` on an action with write access to the security
      * events of this repository is a supply-chain dependency on somebody
-     * else's release discipline. This is asserted on the scanner workflow
-     * because that is the one §9.3.6's requirement is newly met in; `gate.yml`
-     * and `release.yml` are still on tags and that is recorded as owed rather
-     * than claimed fixed here.
+     * else's release discipline. Phase 37 asserted it here, on the scanner
+     * workflow only; since Phase 39 WorkflowSupplyChainTest asserts it for
+     * every workflow, and this stays as the scanner stack's own record.
      */
     public function test_every_action_in_the_scanner_stack_is_pinned_to_a_sha(): void
     {
