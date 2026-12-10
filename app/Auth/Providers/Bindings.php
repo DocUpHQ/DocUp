@@ -117,6 +117,20 @@ final readonly class Bindings
                     continue;
                 }
 
+                /*
+                 * 🛑 §8.12.4 on the read path too (Phase 38, L-08). A row the
+                 * write path refuses, such as an organisation-scope `ldap`
+                 * binding written before Phase 38 or by hand, is not used. It
+                 * would otherwise outrank the installation's own binding of the
+                 * type, which is the binding the requirement says is the only
+                 * one there may be. A type this installation does not register
+                 * is left to the code after this, as before: the rule is about
+                 * the three drivers it names.
+                 */
+                if (in_array($type, DriverRegistry::types(), true) && ! DriverRegistry::scopePermits($type, $scope)) {
+                    continue;
+                }
+
                 $existing = $best[$type] ?? null;
 
                 if ($existing === null || $weight > $existing['weight']) {

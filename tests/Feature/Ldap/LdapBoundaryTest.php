@@ -9,6 +9,7 @@ namespace Tests\Feature\Ldap;
 
 use App\Auth\Providers\BindingRefused;
 use App\Auth\Providers\BindingRejection;
+use App\Auth\Providers\DriverRegistry;
 use App\Auth\Providers\Drivers\LdapDriver;
 use App\Auth\Providers\Ldap\LdapConnection;
 use App\Auth\Providers\Ldap\LdapFilter;
@@ -299,11 +300,21 @@ final class LdapBoundaryTest extends TestCase
 
     // --------------------------------------------------- the driver's config
 
-    /** §8.12.4: installation scope only, which is one method and the whole rule. */
-    public function test_the_driver_refuses_project_scope(): void
+    /**
+     * §8.12.4: installation scope only, which is one method and the whole rule.
+     *
+     * 🛑 And "only" covers the organisation scope too (Phase 38, L-08): the
+     * registry used to refuse `ldap` at project scope alone, so an organisation
+     * administrator could point a directory at the operator's network.
+     */
+    public function test_the_driver_refuses_every_tenant_scope(): void
     {
         $this->assertFalse(LdapDriver::allowsProjectScope());
         $this->assertSame('ldap', LdapDriver::type());
+
+        $this->assertTrue(DriverRegistry::scopePermits('ldap', 'installation'));
+        $this->assertFalse(DriverRegistry::scopePermits('ldap', 'organisation'));
+        $this->assertFalse(DriverRegistry::scopePermits('ldap', 'project'));
     }
 
     /**

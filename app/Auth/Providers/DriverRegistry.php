@@ -204,7 +204,9 @@ final class DriverRegistry
      * 1. The **driver's own** capability. `ldap`, `mtls` and `header_trust` are
      *    installation-only because they "reach into the operator's internal
      *    network or depend on facts only the TLS terminator can establish". No
-     *    configuration lifts that — it is a property of the driver.
+     *    configuration lifts that — it is a property of the driver. Refused at
+     *    organisation scope as well as project scope: see
+     *    {@see self::scopePermits()}.
      * 2. The **installation's** restriction, which an operator sets and which
      *    §8.12.4 gives "a logged escape hatch". That is the unsafe flag
      *    `DOCUP_DANGEROUSLY_ALLOW_UNLISTED_AUTH_TYPES`, already in §8.22.11's
@@ -218,7 +220,7 @@ final class DriverRegistry
     {
         $driver = self::require($type);
 
-        if ($scopeType === 'project' && ! $driver::allowsProjectScope()) {
+        if (! self::scopePermits($type, $scopeType)) {
             throw BindingRefused::of(
                 BindingRejection::ScopeNotPermitted,
                 $type.' is installation-scope only (§8.12.4)',
@@ -233,6 +235,42 @@ final class DriverRegistry
         }
 
         return $driver;
+    }
+
+    /**
+     * 🛑 §8.12.4's scope rule for one type, as a predicate the read path
+     * shares with {@see self::permittedAt()}.
+     *
+     * > "`ldap`, `mtls` and `header_trust` MUST be **installation-scope
+     * > only**."
+     *
+     * Until Phase 38 the check here was `$scopeType === 'project'`, so an
+     * **organisation**-scope binding of all three passed (L-08). An
+     * organisation administrator is a tenant role, and the requirement exists
+     * to keep tenants from pointing a directory at the operator's internal
+     * network or from relying on facts only the TLS terminator can establish
+     * (§19 decision 18). Installation-only therefore means every scope but
+     * the installation's. The capability is still read from
+     * {@see AuthComponent::allowsProjectScope()}, whose name predates the
+     * organisation scope: false means installation-only.
+     *
+     * An unknown type or scope answers false. {@see self::permittedAt()}
+     * reports an unknown type as such before it gets here, and a scope this
+     * code has not been taught must not be the one that admits a driver.
+     */
+    public static function scopePermits(string $type, string $scopeType): bool
+    {
+        $class = self::DRIVERS[$type] ?? null;
+
+        if ($class === null) {
+            return false;
+        }
+
+        return match ($scopeType) {
+            'installation' => true,
+            'organisation', 'project' => $class::allowsProjectScope(),
+            default => false,
+        };
     }
 
     /**

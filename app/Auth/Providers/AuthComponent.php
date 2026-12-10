@@ -65,13 +65,20 @@ interface AuthComponent
     public static function leaf(): AccessLeaf;
 
     /**
-     * Whether this driver may be configured at project scope.
+     * Whether a tenant may configure this driver: at organisation or project
+     * scope. False means installation-scope only.
      *
      * 🛑 §8.12.4: "`ldap`, `mtls` and `header_trust` MUST be **installation-scope
      * only** — they reach into the operator's internal network or depend on
      * facts only the TLS terminator can establish, so project-scope
      * configuration would convert tenant self-service into an SSRF or
      * header-spoofing primitive."
+     *
+     * 🛑 The name predates the organisation scope, and Phase 38 found that the
+     * registry read it as "project scope only" (L-08): an organisation
+     * administrator, also a tenant, could configure all three.
+     * {@see DriverRegistry::scopePermits()} now applies it to every scope but
+     * the installation's.
      *
      * A capability on the driver rather than a list in the resolver, because
      * the reason is a property of the driver and belongs beside it.

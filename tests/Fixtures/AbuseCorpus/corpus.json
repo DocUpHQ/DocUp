@@ -3461,6 +3461,14 @@
       "input": "GET /_/x/{component} with no credentials for a component whose published mount carries min_access=restricted, inside a project and version declassified to public after publishing",
       "expect": "401",
       "note": "S1-11's ceiling half (Phase 38). The cross-reference namespace made no decision, so it located a restricted component (and handed over its objects.inv) for anyone. Expected: the refusal the component's own pages give, with no Location; a member is refused with deny:component_min_access; the _xref.json map omits every component the reader may not read."
+    },
+    {
+      "id": "provider-024",
+      "category": "provider",
+      "defends": "8.12.4",
+      "input": "an organisation administrator creating an ldap (or mtls, or header_trust) binding at organisation scope, pointing the directory at a host on the operator's internal network",
+      "expect": "binding.scope_not_permitted",
+      "note": "L-08 (review of 2026-12-10). DriverRegistry::permittedAt() refused the three installation-only drivers only at project scope, and two boundary tests pinned organisation scope as permitted. An organisation administrator is a tenant, so this was §19 decision 18's SSRF / header-spoofing primitive one scope up. Expected: refused for its scope at organisation and project scope alike; the read path ignores such a row written before the fix or by hand, so it cannot outrank the installation's binding of the type."
     }
   ]
 }
