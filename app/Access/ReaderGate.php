@@ -311,6 +311,15 @@ final readonly class ReaderGate
      *
      * @param  string  $projectId  raw 16 bytes
      * @param  string  $mountExposure  §10.5's lattice plus `inherit`
+     * @param  AccessLevel|null  $componentMinAccess  §8.7.7's ceiling, for a
+     *                                                caller about to serve one
+     *                                                component's own bytes.
+     *                                                Phase 38 added it for the
+     *                                                build-shipped generated
+     *                                                files (L-10), which are
+     *                                                the primary component's.
+     *                                                Null asks about the
+     *                                                version alone, as before.
      */
     public function anonymousMayRead(
         string $projectId,
@@ -322,6 +331,7 @@ final readonly class ReaderGate
         string $language = 'en',
         AccessSurface $surface = AccessSurface::Proxy,
         ?int $now = null,
+        ?AccessLevel $componentMinAccess = null,
     ): bool {
         return EffectiveAccess::decide(new AccessRequest(
             projectId: $projectId,
@@ -333,6 +343,7 @@ final readonly class ReaderGate
             versionSlug: $versionSlug,
             language: $language,
             surface: $surface,
+            componentMinAccess: $componentMinAccess,
             now: $now ?? time(),
         ))->allowed;
     }

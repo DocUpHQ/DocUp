@@ -3429,6 +3429,38 @@
       "input": "a share link scoped to project P, version `v2`, prefix `/guide/onboarding/`, presented on an `authenticated` project that has NO reader policy, for `/guide/intro.html` and for `/admin/runbook.html`",
       "expect": "scope_mismatch",
       "note": "🛑 S1-01, CWE-863, High, found by the 2026-12-10 review. §12.3's last conjunct ('a share or bearer scope must cover the path') was evaluated only when a policy rule named the satisfying leaf. With no policy, `$satisfiedBy` stayed null and the conjunct was skipped, while `ProviderOutcome::toReaderContext()` raises any identity-bearing leaf (share and bearer included) to `authenticated`. So a link issued for one page read every `authenticated` version, path and mount of the project, for whoever it was forwarded to. Fixed in Phase 38: with no policy, the scope applies whenever the level that admitted the reader rests on a scoped credential, and any one covering scoped leaf admits on its own scope. The conditional half still holds, and is tested beside it: a member holding a link is not narrowed to it, and a public page needs no link."
+    },
+    {
+      "id": "reader-009",
+      "category": "reader",
+      "defends": "8.12.14",
+      "input": "GET /_/x/{component}/objects.inv (and /_/x/{component}/_xref.json) with no credentials, on the default subdomain of a project whose visibility is members, for a published component that ships an inventory",
+      "expect": "404",
+      "note": "S1-11 (review of 2026-12-10). The cross-reference namespace checked only that the host was servable: the Sphinx inventory (every documented object and page title) and the whole map (every component with its mount path and build id) were served to anyone who knew a component key. Expected: the same refusal the version's pages give, with the same decision header and no handoff; an unknown component key answers the same, so keys cannot be enumerated."
+    },
+    {
+      "id": "reader-010",
+      "category": "reader",
+      "defends": "8.12.14",
+      "input": "GET /_/provenance/{build} with no credentials, on the default subdomain of a members project, for a published build of its version whose id was learned from /_/x/{component}/_xref.json",
+      "expect": "404",
+      "note": "S1-12 (review of 2026-12-10). Provenance checked only that the host mounted the build's project, so the id opened a private project's source repository, commit and builder. Expected: the decision of a page of the build's component, under that component's ceiling; an unknown build id answers the same; a build its version no longer publishes is decided under the strictest ceiling."
+    },
+    {
+      "id": "reader-011",
+      "category": "reader",
+      "defends": "8.12.21",
+      "input": "GET /sitemap.xml and /llms-full.txt with no credentials at the mount root of a members project whose default version's primary build carries those files in its file manifest",
+      "expect": "generated.store",
+      "note": "L-10 (review of 2026-12-10). The generated-file route runs before the document controller and handed off a build-shipped copy with no decision, so a private MkDocs project's sitemap listed every page URL and an llms plugin's llms-full.txt gave the full text. Expected: the build's copy is handed off only when an anonymous reader may read the default version under the primary component's ceiling; otherwise DocUp's own copy, filtered to the anonymous view. Found in Phase 38: the ingestor refuses top-level files, so the branch's key is unreachable through ingest and §8.11.6's build-shipped override is unimplemented; the case plants the manifest entry the branch reads."
+    },
+    {
+      "id": "composition-008",
+      "category": "composition",
+      "defends": "8.7.7",
+      "input": "GET /_/x/{component} with no credentials for a component whose published mount carries min_access=restricted, inside a project and version declassified to public after publishing",
+      "expect": "401",
+      "note": "S1-11's ceiling half (Phase 38). The cross-reference namespace made no decision, so it located a restricted component (and handed over its objects.inv) for anyone. Expected: the refusal the component's own pages give, with no Location; a member is refused with deny:component_min_access; the _xref.json map omits every component the reader may not read."
     }
   ]
 }

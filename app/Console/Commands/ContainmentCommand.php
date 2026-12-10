@@ -49,6 +49,7 @@ final class ContainmentCommand extends Command
         {--status= : The status the edge answered with no credentials}
         {--host= : The host that was probed, for the verdict}
         {--negative= : The status the edge answered WITH credentials, when the probe tested both halves}
+        {--derived=* : A derived surface probed with no credentials, as PATH=STATUS}
         {--json : Machine-readable output of the stored verdict}';
 
     protected $description = 'Plan and record §8.12.22’s private-asset containment self-test';
@@ -112,6 +113,11 @@ final class ContainmentCommand extends Command
         $this->line('host='.$plan['host']);
         $this->line('path='.$plan['path']);
 
+        // Phase 38: the same asset's derived surfaces, one line each.
+        foreach ($plan['probes'] as $probe) {
+            $this->line('probe='.$probe);
+        }
+
         return self::SUCCESS;
     }
 
@@ -141,6 +147,38 @@ final class ContainmentCommand extends Command
             : '🛑 a known-private asset served 200 with no credentials';
 
         /*
+         * 🛑 Phase 38's derived surfaces, under the same rule. The cross-
+         * reference map, the inventory and the provenance document of a
+         * private version answered 200 while its pages were refused (S1-11,
+         * S1-12), and a self-test that probed only the page passed through all
+         * of it. A 200 on any of them fails the verdict however the page
+         * answered, and so does a probe the edge did not answer: unreachable
+         * proves nothing, as for the page.
+         */
+        $derived = $this->derived();
+
+        if ($derived === null) {
+            $this->error('--derived takes PATH=STATUS with a numeric status');
+
+            return self::FAILURE;
+        }
+
+        foreach ($derived as [$path, $derivedStatus]) {
+            if ($derivedStatus === 200 || $derivedStatus === 0) {
+                $passed = false;
+                $summary = $derivedStatus === 200
+                    ? '🛑 a derived surface of a known-private asset served 200 with no credentials: '.$path
+                    : '🛑 the edge did not answer a derived surface: '.$path;
+
+                break;
+            }
+        }
+
+        if ($passed && $derived !== []) {
+            $summary .= '; '.count($derived).' derived surfaces refused';
+        }
+
+        /*
          * 🛑 The negative control, which is what Phase 22 adds to Phase 21's
          * half. A probe that only ever sees a refusal cannot tell containment
          * from a broken edge: an installation whose documentation host is
@@ -167,5 +205,39 @@ final class ContainmentCommand extends Command
         $this->line('summary='.$summary);
 
         return $passed ? self::SUCCESS : self::FAILURE;
+    }
+
+    /**
+     * The `--derived` results, as path and status pairs.
+     *
+     * Null when one is malformed. A verdict built from a result this command
+     * could not read would pass on nothing, so the caller refuses to record
+     * one.
+     *
+     * @return list<array{0: string, 1: int}>|null
+     */
+    private function derived(): ?array
+    {
+        /** @var array<int, string|null> $raw an array option, as the signature declares */
+        $raw = $this->option('derived');
+        $results = [];
+
+        foreach ($raw as $value) {
+            $separator = is_string($value) ? strrpos($value, '=') : false;
+
+            if (! is_string($value) || $separator === false || $separator === 0) {
+                return null;
+            }
+
+            $status = substr($value, $separator + 1);
+
+            if (! ctype_digit($status)) {
+                return null;
+            }
+
+            $results[] = [substr($value, 0, $separator), (int) $status];
+        }
+
+        return $results;
     }
 }

@@ -110,6 +110,29 @@ if [ "$STATUS" = "000" ]; then
     exit 1
 fi
 
+# ------------------------------- 🛑 the derived surfaces: no credentials either
+# Phase 38 (S1-11, S1-12). The cross-reference map, the inventory and the
+# provenance document of a private version answered 200 while its pages were
+# refused, so a probe of the page alone passed through all of it. The plan
+# names one path of each, already checked against the router's patterns, and
+# each must be refused exactly as the page is. The verdict is still the
+# application's: the statuses go to `--record` below.
+DERIVED_ARGS=""
+
+for PROBE in $(field probe); do
+    if [ -n "${DOCUP_CONTAINMENT_BASE:-}" ]; then
+        PROBE_URL="${DOCUP_CONTAINMENT_BASE}${PROBE}"
+    else
+        PROBE_URL="${SCHEME}://${HOST}${PROBE}"
+    fi
+
+    # shellcheck disable=SC2086
+    PROBE_STATUS="$(curl $CURL_OPTS $HOST_HEADER -w '%{http_code}' "$PROBE_URL" || printf '000')"
+
+    printf 'containment: derived %s answered %s\n' "$PROBE" "$PROBE_STATUS"
+    DERIVED_ARGS="${DERIVED_ARGS} --derived=${PROBE}=${PROBE_STATUS}"
+done
+
 # ------------------------------------------ the negative half: with a session
 NEGATIVE_ARG=""
 
@@ -130,7 +153,7 @@ fi
 # on a failure, so there is one place that decides and this script's exit
 # status is that decision.
 # shellcheck disable=SC2086
-if $ARTISAN docup:containment --record --status="$STATUS" --host="$HOST" $NEGATIVE_ARG; then
+if $ARTISAN docup:containment --record --status="$STATUS" --host="$HOST" $NEGATIVE_ARG $DERIVED_ARGS; then
     pass "SPEC 8.12.22: anonymous request for a known-private asset answered ${STATUS}"
     exit 0
 fi

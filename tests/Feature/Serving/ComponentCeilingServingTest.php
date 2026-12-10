@@ -38,6 +38,7 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Symfony\Component\HttpFoundation\Response;
 use Tests\Feature\Composition\MountPolicyTest;
+use Tests\Support\AbuseCorpus;
 use Tests\Support\ArchiveWriter;
 use Tests\TestCase;
 
@@ -411,6 +412,68 @@ final class ComponentCeilingServingTest extends TestCase
 
         // The control, for the reason the downloads control gives.
         $this->read(AddonsContract::PATH.'?path='.urlencode('/en/v1/'), $member)->assertOk();
+    }
+
+    /**
+     * 🛑 S1-11's ceiling half: `/_/x/{component}` applies §8.7.7 too.
+     *
+     * The cross-reference namespace made no decision at all before Phase 38,
+     * so it told anyone where a `restricted` component was mounted inside a
+     * declassified public version, and handed over its inventory if it had
+     * one. The member case is the discriminating one, for the reason the Tier
+     * B test gives: `deny:component_min_access` to a reader holding a
+     * credential can only have come from the ceiling.
+     */
+    public function test_the_cross_reference_namespace_applies_the_component_ceiling(): void
+    {
+        $this->composeThenDeclassify();
+
+        // The control: the public root component is still located.
+        $this->read('/_/x/'.$this->parts['handbook']->key)->assertStatus(302);
+
+        $anonymous = $this->read('/_/x/'.$this->parts['internal']->key);
+        $page = $this->read('/en/v1/internal/');
+
+        $this->assertSame(AbuseCorpus::expect('composition-008'), (string) $anonymous->getStatusCode());
+        $this->assertSame($page->getStatusCode(), $anonymous->getStatusCode());
+        $this->assertNull($anonymous->headers->get('Location'), 'a restricted component must not be located');
+
+        $member = $this->read('/_/x/'.$this->parts['internal']->key, $this->asMember());
+
+        $member->assertNotFound();
+        $member->assertHeader(ReaderGate::DECISION_HEADER, 'deny:component_min_access');
+    }
+
+    /**
+     * 🛑 And the map lists only what the reader may read, so a reader learns of
+     * no component whose root they could not open (§8.12.21's "authorised
+     * view"). The member sees the `members` component and still not the
+     * `restricted` one.
+     */
+    public function test_the_cross_reference_map_lists_only_what_the_reader_may_read(): void
+    {
+        $this->composeThenDeclassify();
+
+        $path = '/_/x/'.$this->parts['handbook']->key.'/_xref.json';
+
+        $anonymous = $this->read($path);
+        $anonymous->assertOk();
+
+        /** @var array{components: array<string, mixed>} $seen */
+        $seen = $anonymous->json();
+        $this->assertSame([$this->parts['handbook']->key], array_keys($seen['components']));
+
+        $member = $this->read($path, $this->asMember());
+        $member->assertOk();
+
+        /** @var array{components: array<string, mixed>} $seen */
+        $seen = $member->json();
+        $keys = array_keys($seen['components']);
+        sort($keys);
+        $expected = [$this->parts['handbook']->key, $this->parts['staff']->key];
+        sort($expected);
+
+        $this->assertSame($expected, $keys, 'a member is shown the members component and not the restricted one');
     }
 
     /**

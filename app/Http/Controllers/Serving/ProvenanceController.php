@@ -7,14 +7,26 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Serving;
 
+use App\Access\AccessDecision;
+use App\Access\AccessSurface;
+use App\Access\ReaderContext;
+use App\Access\ReaderGate;
 use App\Artifacts\ArtifactStore;
+use App\Auth\AccessLevel;
+use App\Auth\Providers\DegradedResponse;
+use App\Http\Middleware\RejectNonCanonicalPath;
 use App\Models\Build;
-use App\Models\ProjectVersion;
+use App\Models\Component;
+use App\Readers\ReaderResolver;
+use App\Serving\ManifestReader;
+use App\Serving\RoutingSnapshot;
+use App\Serving\RoutingSnapshotLoader;
+use App\Serving\SnapshotMount;
+use App\Serving\SnapshotVersion;
 use App\Support\Uuid;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\Response;
-use Illuminate\Support\Facades\DB;
+use Symfony\Component\HttpFoundation\Response;
 
 /**
  * `GET /_/provenance/{build}` (§8.5.24).
@@ -40,10 +52,25 @@ use Illuminate\Support\Facades\DB;
  * commit SHAs and an actor, and §9.3.2 forbids private content from entering
  * a shared cache. It is read by auditors and supply-chain tooling, not on a
  * hot path, so there is nothing to optimise away.
+ *
+ * 🛑 **And it is a document of its version, so it is read only by a reader who
+ * may read that version (S1-12, CWE-862).** Until Phase 38 the host check was
+ * the whole of the check: any published build of a private project, hidden
+ * and restricted versions included, gave anyone its source repository, commit
+ * and builder. Build identifiers are UUIDv7 and hard to guess, but
+ * `/_/x/{component}/_xref.json` listed them to anonymous callers (S1-11).
+ * §8.12.14 allows no path that bypasses a decision, so this one now takes the
+ * same decision as a page of the build's component.
  */
 final class ProvenanceController
 {
-    public function __construct(private readonly ArtifactStore $store) {}
+    public function __construct(
+        private readonly ArtifactStore $store,
+        private readonly RoutingSnapshotLoader $snapshots,
+        private readonly ManifestReader $manifests,
+        private readonly ReaderResolver $readers,
+        private readonly ReaderGate $gate,
+    ) {}
 
     /**
      * 🛑 The route is declared inside a `Route::domain('{docupHostLabel}.…')`
@@ -55,15 +82,18 @@ final class ProvenanceController
      * what binds `$build` to the right value.
      *
      * The label itself is never read: §8.9.4 forbids resolving a project from
-     * anything but the host and path, and `hostServes()` takes the whole host.
+     * anything but the host and path, and the routing snapshot is loaded for
+     * the whole host.
      */
-    public function show(Request $request, string $docupHostLabel, string $build): JsonResponse|Response
+    public function show(Request $request, string $docupHostLabel, string $build): Response
     {
-        $id = Uuid::tryToBytes($build);
+        $snapshot = $this->snapshots->load((string) $request->getHost());
 
-        if ($id === null) {
+        if (! $snapshot->servable || $snapshot->mounts === []) {
             return $this->notFound();
         }
+
+        $id = Uuid::tryToBytes($build);
 
         /*
          * Without global scopes, then checked against the host. The scope
@@ -71,21 +101,78 @@ final class ProvenanceController
          * and silently returning nothing would make every provenance request
          * a 404 for a reason nobody could find.
          */
-        $record = Build::withoutGlobalScopes()->whereKey($id)->first();
+        $record = $id === null ? null : Build::withoutGlobalScopes()->whereKey($id)->first();
 
-        if (! $record instanceof Build || $record->state !== 'published') {
-            return $this->notFound();
+        /*
+         * 🛑 The tenancy check: the build's own version, as this host's
+         * routing snapshot serves it. A project this host does not mount has
+         * no version here, so a build reachable from any host, which would
+         * make the endpoint a cross-tenant oracle for commit SHAs, finds
+         * nothing. The snapshot also leaves out a preview version on a
+         * documentation host (§8.20.1), so a preview's provenance stays on the
+         * preview host as its pages do.
+         */
+        $versionId = $record instanceof Build && $record->state === 'published'
+            ? $record->getRawOriginal('project_version_id')
+            : null;
+        $served = is_string($versionId) ? $this->servingMounts($snapshot, $versionId) : [];
+
+        $mount = $served[0][0] ?? $snapshot->mounts[0];
+
+        $reader = $this->readers->establish(
+            $request,
+            $snapshot->domainId,
+            $mount->project,
+            AccessSurface::Proxy,
+        );
+
+        // §8.12.19: a provider that cannot be checked refuses, with its name.
+        if ($reader->isDegraded()) {
+            return DegradedResponse::for((string) $reader->degradedBinding);
         }
 
-        $version = ProjectVersion::withoutGlobalScopes()
-            ->whereKey($record->getRawOriginal('project_version_id'))
-            ->first();
+        if (! $record instanceof Build || $served === []) {
+            /*
+             * 🛑 Nothing to describe, and the answer is the one a missing page
+             * gives. A reader who may read the host's default version is told
+             * 404. Anybody else gets that version's refusal, so a probe
+             * cannot tell a private project's builds from builds that do not
+             * exist.
+             */
+            $version = $mount->project->defaultVersion();
 
-        if (! $version instanceof ProjectVersion || ! $this->hostServes($request->getHost(), $version)) {
-            return $this->notFound();
+            if (! $version instanceof SnapshotVersion) {
+                return $this->notFound();
+            }
+
+            $decision = $this->decide($mount, $version, '', $reader->context);
+
+            return $decision->allowed ? $this->notFound() : $this->refused($decision);
         }
 
-        $document = $this->store->get($this->store->prefixFor($id).'/provenance.json');
+        /*
+         * 🛑 One decision for every mount of the project on this host, and all
+         * of them must allow. Provenance has no path on the host, so it
+         * cannot say which mount it is read through, and a mount's exposure
+         * narrows per mount (§10.5). Serving it to a reader that only the
+         * widest mount admits would make the narrower mount decorative. One
+         * project mounted twice on one host is rare, so this is one decision
+         * in practice.
+         */
+        foreach ($served as [$servingMount, $version]) {
+            $decision = $this->decide(
+                $servingMount,
+                $version,
+                $this->componentMountPath($version, $record),
+                $reader->context,
+            );
+
+            if (! $decision->allowed) {
+                return $this->refused($decision);
+            }
+        }
+
+        $document = $this->store->get($this->store->prefixFor((string) $id).'/provenance.json');
 
         if ($document === null) {
             return $this->notFound();
@@ -99,19 +186,99 @@ final class ProvenanceController
     }
 
     /**
-     * Does the requested host actually serve this version's project?
+     * Every mount on this host that serves the build's version, with the
+     * snapshot's copy of that version.
      *
-     * The whole tenancy check, in one query. A build reachable from any host
-     * would make the endpoint a cross-tenant oracle for commit SHAs.
+     * @param  string  $versionId  raw 16 bytes
+     * @return list<array{0: SnapshotMount, 1: SnapshotVersion}>
      */
-    private function hostServes(string $host, ProjectVersion $version): bool
+    private function servingMounts(RoutingSnapshot $snapshot, string $versionId): array
     {
-        return DB::table('domain_mounts')
-            ->join('domains', 'domains.id', '=', 'domain_mounts.domain_id')
-            ->where('domains.host', strtolower($host))
-            ->where('domains.state', 'active')
-            ->where('domain_mounts.project_id', $version->getRawOriginal('project_id'))
-            ->exists();
+        $served = [];
+
+        foreach ($snapshot->mounts as $mount) {
+            foreach ($mount->project->versions as $version) {
+                if ($version->id === $versionId) {
+                    $served[] = [$mount, $version];
+                }
+            }
+        }
+
+        return $served;
+    }
+
+    /**
+     * Where the build's component is mounted in its version today, or null.
+     *
+     * A provenance document describes one component's build, so it is
+     * decided at that component's root and under that component's §8.7.7
+     * ceiling, like a page of it. The component rather than the build is
+     * looked up, so an earlier build of a component that is still mounted
+     * gets the same answer as the current one.
+     *
+     * Null when the version has no published manifest or the component is no
+     * longer part of it. There is then no ceiling to read, and
+     * {@see self::decide()} fails closed.
+     */
+    private function componentMountPath(SnapshotVersion $version, Build $record): ?string
+    {
+        if ($version->publishedManifestId === null) {
+            return null;
+        }
+
+        $key = Component::withoutGlobalScopes()
+            ->whereKey($record->getRawOriginal('component_id'))
+            ->value('key');
+
+        if (! is_string($key)) {
+            return null;
+        }
+
+        return $this->manifests->crossReferences($version->publishedManifestId)[$key]['mount_path'] ?? null;
+    }
+
+    /**
+     * One decision through the one gate (§12.3).
+     *
+     * @param  string|null  $mountPath  the component's mount path, or null
+     *                                  for a component the published manifest
+     *                                  no longer carries, which is decided at
+     *                                  the version root under the strictest
+     *                                  ceiling there is
+     */
+    private function decide(
+        SnapshotMount $mount,
+        SnapshotVersion $version,
+        ?string $mountPath,
+        ReaderContext $reader,
+    ): AccessDecision {
+        return $this->gate->authorise(
+            mount: $mount,
+            version: $version,
+            language: $version->language,
+            path: $mountPath ?? '',
+            surface: AccessSurface::Proxy,
+            componentMinAccess: $mountPath === null || $version->publishedManifestId === null
+                ? AccessLevel::Restricted
+                : $this->manifests->ceilingFor($version->publishedManifestId, $mountPath),
+            reader: $reader,
+        );
+    }
+
+    /**
+     * The decision's own status and headers, as the document proxy answers.
+     *
+     * The body is empty, which is §8.12.24's rule for every refusal that is
+     * not a plain 404.
+     */
+    private function refused(AccessDecision $decision): Response
+    {
+        return response('', $decision->status, [
+            'Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff',
+            RejectNonCanonicalPath::RESOLVER_HEADER => 'access.'.$decision->reason->value,
+            ...ReaderGate::headers($decision),
+        ]);
     }
 
     private function notFound(): JsonResponse
