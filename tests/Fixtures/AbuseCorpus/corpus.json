@@ -3477,6 +3477,14 @@
       "input": "a member's valid reader session presented for a members-only project, on an installation with DOCUP_UNSAFE_SINGLE_ORIGIN=true",
       "expect": "single_origin",
       "note": "A-01 (review of 2026-12-10). The flag was read only by the banner, the doctor, the installer and one probe, so a single-origin installation went on serving private documentation behind reader credentials §8.1.4 says it cannot protect, while the banner said every project was public. Expected: every request is decided as the public's; the member is refused with the single-origin reason and the project's deny status, never a 401 challenge. What the public may read is still served."
+    },
+    {
+      "id": "host-007",
+      "category": "host",
+      "defends": "8.9.5",
+      "input": "preview.<dashboard origin>, a subdomain of APP_URL's host, presented to a dashboard route outside the local environment",
+      "expect": "404",
+      "note": "S2-02 (review of 2026-12-10). TrustHosts was configured with the dashboard origin and Laravel's default subdomains: true, and Symfony compiles each entry as an unanchored pattern whose dots match any character, so every subdomain of APP_URL and look-alikes such as <origin>.evil.net were trusted. Being global, it also judged the documentation hosts, none of which was listed, so outside local every documentation request 404ed. Expected: the dashboard and API groups compare the host with the configured origin as a literal and refuse anything else with a 404; the documentation routes are outside both groups and resolve hosts through the routing snapshot."
     }
   ]
 }

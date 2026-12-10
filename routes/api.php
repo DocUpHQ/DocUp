@@ -81,8 +81,13 @@ Route::prefix('api/v3')
      * maintenance mode exists to prevent. Ahead of `api.token` so a refused
      * request costs no token lookup, and so a 503 does not depend on a
      * credential table that may itself be mid-migration.
+     *
+     * 🛑 `docup.dashboard_host` before it (Phase 38, S2-02): §8.9.5's literal
+     * host check. The API answers on the dashboard origin only, and a request
+     * on any other host is refused before maintenance mode or a token is
+     * consulted.
      */
-    ->middleware(['docup.maintenance', 'api.token', 'throttle:api'])
+    ->middleware(['docup.dashboard_host', 'docup.maintenance', 'api.token', 'throttle:api'])
     ->group(function (): void {
         /*
          * §8.19.2's documented rate limits, and the credential's own

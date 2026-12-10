@@ -286,11 +286,11 @@ final class AppServiceProvider extends ServiceProvider
     /**
      * Close the framework defaults SPEC 9.3.8 names as landmines.
      *
-     * TrustHosts is handled in bootstrap/app.php, where the middleware is
-     * configured; what belongs here is everything expressible as a runtime
-     * default. Argon2id parameters are raised in config/hashing.php, because
-     * Laravel's default of m=1024 is roughly 19x below the OWASP floor of
-     * 19456 KiB (SPEC 8.12.16).
+     * The host allowlist is RequireDashboardHost, on the dashboard and API
+     * groups (Phase 38, S2-02), not Laravel's global TrustHosts; what belongs
+     * here is everything expressible as a runtime default. Argon2id parameters
+     * are raised in config/hashing.php, because Laravel's default of m=1024 is
+     * roughly 19x below the OWASP floor of 19456 KiB (SPEC 8.12.16).
      */
     private function hardenFrameworkDefaults(): void
     {
