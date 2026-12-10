@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Assurance;
 
+use Illuminate\Process\Factory;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Yaml\Yaml;
 
@@ -103,6 +104,45 @@ final class ReleaseWorkflowTest extends TestCase
         $this->assertStringContainsString('^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$', $build, 'the tag is not validated before use');
     }
 
+    /**
+     * 🛑 CI-09: the tag check refuses anything that is not exactly a release
+     * tag, run as the runner runs it. Its first version used `grep`, which
+     * matches line by line: `v1.2.3`, a newline and anything at all passed,
+     * and the rest was written into `$GITHUB_OUTPUT` as further outputs. A
+     * ref name cannot hold a newline; a dispatch input can.
+     */
+    public function test_the_tag_check_refuses_anything_but_a_release_tag(): void
+    {
+        $script = '';
+
+        /** @var list<array{id?: string, run?: string}> $steps */
+        $steps = self::jobs()['build']['steps'];
+
+        foreach ($steps as $step) {
+            if (($step['id'] ?? null) === 'version') {
+                $script = $step['run'] ?? '';
+            }
+        }
+
+        $this->assertNotSame('', $script, 'the build job has no version step');
+
+        foreach (['v0.0.1' => '0.0.1', 'v1.2.3-rc.1' => '1.2.3-rc.1'] as $tag => $version) {
+            [$exit, $outputs] = self::runVersionStep($script, $tag);
+
+            $this->assertSame(0, $exit, 'the tag check refused '.json_encode($tag));
+            $this->assertSame("tag={$tag}\nversion={$version}", trim($outputs));
+        }
+
+        $refused = ['main', 'v1.2', 'refs/heads/v1.2.3', 'v1.2.3;id', 'v1.2.3$(id)', "v1.2.3\nversion=0.0.0", "v1.2.3\r::warning::forged"];
+
+        foreach ($refused as $tag) {
+            [$exit, $outputs] = self::runVersionStep($script, $tag);
+
+            $this->assertSame(1, $exit, 'the tag check accepted '.json_encode($tag));
+            $this->assertSame('', $outputs, 'a refused tag still wrote outputs: '.json_encode($outputs));
+        }
+    }
+
     /** 🛑 CI-09: a dispatch checks out a tag, never an arbitrary ref such as a fork's pull request. */
     public function test_a_dispatch_checks_out_only_a_tag(): void
     {
@@ -187,6 +227,28 @@ final class ReleaseWorkflowTest extends TestCase
         $checkedAt = strpos($publish, '"$ARCHIVE_SHA256"');
         $this->assertNotFalse($checkedAt, 'the publishing job signs an archive it never compared');
         $this->assertLessThan((int) strpos($publish, 'cosign sign-blob'), $checkedAt, 'the archive is compared after it is signed');
+    }
+
+    /**
+     * Runs the version step with `$tag` as the requested ref.
+     *
+     * @return array{0: int, 1: string} the exit code, and what the step wrote to `$GITHUB_OUTPUT`
+     */
+    private static function runVersionStep(string $script, string $tag): array
+    {
+        $file = (string) tempnam(sys_get_temp_dir(), 'docup-output-');
+
+        try {
+            $result = (new Factory)
+                ->env(['REQUESTED' => $tag, 'GITHUB_OUTPUT' => $file])
+                ->run(['bash', '-c', $script]);
+
+            return [(int) $result->exitCode(), (string) file_get_contents($file)];
+        } finally {
+            if (is_file($file)) {
+                unlink($file);
+            }
+        }
     }
 
     /** One shell command with its continuation lines, from the text after its name. */

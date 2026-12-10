@@ -164,13 +164,20 @@ jobs:
       # A git ref name may contain `$`, `(`, `;` and backticks. The value is not
       # echoed on failure either, so it cannot become a workflow command
       # (CI-17).
+      #
+      # 🛑 Matched as ONE string, by bash, not by `grep`. grep matches line by
+      # line, so `v1.2.3`, a newline and anything at all passed the first
+      # version of this check, and the rest landed in `$GITHUB_OUTPUT` as
+      # further outputs. A ref name cannot hold a newline; a dispatch input
+      # can. ReleaseWorkflowTest runs this step against both.
       - name: Derive and validate the version
         id: version
         env:
           REQUESTED: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
         run: |
           set -euo pipefail
-          if ! printf '%s' "$REQUESTED" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'; then
+          release_tag='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'
+          if [[ ! "$REQUESTED" =~ $release_tag ]]; then
             echo "::error::the requested ref is not a release tag of the form vMAJOR.MINOR.PATCH; refusing to build"
             exit 1
           fi
