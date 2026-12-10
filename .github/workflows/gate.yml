@@ -302,8 +302,21 @@ jobs:
   # one control on the thresholds, because the failure mode is a phase under
   # time pressure lowering the bar instead of fixing the code, and that phase
   # is reviewing its own PR. CODEOWNERS cannot be a second control while there
-  # is one maintainer (SPEC 9.4, amended in Phase 39), and a PR that edits this
-  # job edits the check that runs on it (CI-14).
+  # is one maintainer (SPEC 9.4, amended in Phase 39).
+  #
+  # Floors must not fall and ceilings must not rise (Phase 39, CI-14). Until
+  # then it compared four numbers, and an ignored PHPStan error, a suppressed
+  # Psalm finding or a skipped test lowered the bar without moving any of
+  # them; config/docup.php now carries a ceiling on each, which
+  # GateCeilingsTest holds equal to what the tree contains. What this job
+  # cannot see, GateIntegrityTest holds on every run: that the gate's jobs and
+  # steps are all still here, and that none of them was made unable to fail.
+  #
+  # 🛑 The limit, plainly: on a pull request this job, and those tests, run as
+  # the pull request wrote them, so one PR can lower a gate and edit the
+  # check. What stops that PR is the ruleset on `main` requiring these checks
+  # by name and refusing a bypass (CI-01). A PR that edits this job or those
+  # tests is the one to read line by line.
   thresholds:
     name: gate thresholds did not decrease
     runs-on: ubuntu-latest
@@ -316,37 +329,69 @@ jobs:
           fetch-depth: 0
 
       - name: Compare thresholds against the base branch
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
-          base="${{ github.event.pull_request.base.sha }}"
+          : "${BASE:?the pull request has no base commit}"
 
-          extract() {
-            # phpstan level, and the numeric gate thresholds from config/docup.php
-            {
-              git show "$1:phpstan.neon"        2>/dev/null | sed -n 's/^ *level: *\([0-9]*\).*/phpstan_level=\1/p'
-              git show "$1:phpstan-strict.neon" 2>/dev/null | sed -n 's/^ *level: *\([0-9]*\).*/phpstan_strict_level=\1/p'
-              git show "$1:config/docup.php"    2>/dev/null | sed -n "s/.*'mutation_min_score' *=> *\([0-9]*\).*/mutation_min_score=\1/p"
-              git show "$1:config/docup.php"    2>/dev/null | sed -n "s/.*'corpus_min_cases' *=> *\([0-9]*\).*/corpus_min_cases=\1/p"
-            } | sort
+          # A file absent at one end reads as no numbers, so a removed file
+          # is a removed number below rather than an error that hides why.
+          show() {
+            if git cat-file -e "$1:$2" 2>/dev/null; then
+              git show "$1:$2"
+            fi
           }
 
-          extract "$base" > /tmp/before.txt
-          extract HEAD     > /tmp/after.txt
+          # Each gate number at one revision, as floor_<name>=<n> or
+          # ceiling_<name>=<n>. A value that is not a plain integer alone on
+          # its line is not read at all, so it shows up as removed.
+          numbers() {
+            {
+              show "$1" phpstan.neon        | sed -n 's/^ *level: *\([0-9][0-9]*\) *$/floor_phpstan_level=\1/p'
+              show "$1" phpstan-strict.neon | sed -n 's/^ *level: *\([0-9][0-9]*\) *$/floor_phpstan_strict_level=\1/p'
+              for key in mutation_min_score corpus_min_cases; do
+                show "$1" config/docup.php | sed -n "s/^ *'${key}' => \([0-9][0-9]*\),\$/floor_${key}=\1/p"
+              done
+              for key in phpstan_ignores psalm_suppressions test_skips; do
+                show "$1" config/docup.php | sed -n "s/^ *'${key}' => \([0-9][0-9]*\),\$/ceiling_${key}=\1/p"
+              done
+            } | LC_ALL=C sort
+          }
 
-          echo "--- base ---";  cat /tmp/before.txt
-          echo "--- head ---";  cat /tmp/after.txt
+          before="$(mktemp)"
+          after="$(mktemp)"
+          numbers "$BASE" > "$before"
+          numbers HEAD > "$after"
+
+          echo "--- base ---"; cat "$before"
+          echo "--- head ---"; cat "$after"
 
           failed=0
-          while IFS='=' read -r key before; do
-            after=$(sed -n "s/^${key}=//p" /tmp/after.txt | head -1)
-            if [ -z "$after" ]; then
-              echo "::error::gate threshold [$key] was REMOVED (was $before)"
+
+          # A number stated twice could be compared against either copy.
+          for side in "$before" "$after"; do
+            for key in $(cut -d= -f1 "$side" | uniq -d); do
+              echo "::error::gate number [$key] is stated more than once"
               failed=1
-            elif [ "$after" -lt "$before" ]; then
-              echo "::error::gate threshold [$key] DECREASED: $before -> $after (SPEC 9.4)"
+            done
+          done
+
+          # A number new at HEAD has nothing to compare against; it is held
+          # from the next pull request on.
+          while IFS='=' read -r key was; do
+            now="$(sed -n "s/^${key}=//p" "$after" | head -1)"
+            if [ -z "$now" ]; then
+              echo "::error::gate number [$key] was REMOVED, or is no longer a plain integer (was $was)"
+              failed=1
+            elif [[ $key == floor_* ]] && [ "$now" -lt "$was" ]; then
+              echo "::error::gate floor [$key] DECREASED: $was -> $now (SPEC 9.4)"
+              failed=1
+            elif [[ $key == ceiling_* ]] && [ "$now" -gt "$was" ]; then
+              echo "::error::gate ceiling [$key] INCREASED: $was -> $now (SPEC 9.4)"
               failed=1
             fi
-          done < /tmp/before.txt
+          done < "$before"
 
           exit "$failed"
 
@@ -1085,6 +1130,14 @@ jobs:
           # be load-bearing too, and a list that is complete cannot be
           # incomplete by omission. They are echoed below so a red log
           # shows the environment rather than inviting an inference.
+          #
+          # 🛑 And the list was incomplete by omission (Phase 39, CI-14).
+          # DOCUP_E2E and NO_COLOR are set on this step, not the job, and
+          # were not passed, so DOCUP_E2E stopped at `sudo` and the tests
+          # never saw it. The run before the fix skipped none of the 191,
+          # but a sandbox broken enough to skip them would have passed this
+          # job. GateIntegrityTest now holds that an E2E flag set on a step
+          # reaches each `sudo env` that runs the suite.
           php -r 'printf("%s: DB_HOST=%s DOCUP_CGROUP_ROOT=%s".PHP_EOL, $argv[1], getenv("DB_HOST") ?: "(unset)", getenv("DOCUP_CGROUP_ROOT") ?: "(unset)");' -- 'before sudo'
           sudo env "PATH=$PATH" "DB_HOST=${DB_HOST}" "DOCUP_CGROUP_ROOT=${DOCUP_CGROUP_ROOT}" \
             php -r 'printf("%s: DB_HOST=%s DOCUP_CGROUP_ROOT=%s".PHP_EOL, $argv[1], getenv("DB_HOST") ?: "(unset)", getenv("DOCUP_CGROUP_ROOT") ?: "(unset)");' -- ' after sudo'
@@ -1098,6 +1151,8 @@ jobs:
             "DOCUP_BUILD_ISOLATION=${DOCUP_BUILD_ISOLATION}" \
             "DOCUP_SANDBOX_EGRESS=${DOCUP_SANDBOX_EGRESS}" \
             "DOCUP_CGROUP_ROOT=${DOCUP_CGROUP_ROOT}" \
+            "DOCUP_E2E=${DOCUP_E2E}" \
+            "NO_COLOR=${NO_COLOR}" \
             ./vendor/bin/pest \
             tests/Feature/Builds \
             --colors=never 2>&1 | tee /tmp/sandbox.log

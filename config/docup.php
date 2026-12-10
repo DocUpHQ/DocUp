@@ -99,12 +99,20 @@ return [
     |---------------------------------------------------------------------------
     | Quality gates (SPEC 9.4)
     |---------------------------------------------------------------------------
-    | Three tiers. These thresholds are committed configuration, and
-    | `docup:gate --check-thresholds` fails when one DECREASES relative to git
-    | HEAD - so a phase under time pressure cannot quietly lower the bar instead
-    | of fixing the code. That check is the one control on them: CODEOWNERS
-    | names who should read a change here, but with one maintainer code-owner
-    | review cannot be required (SPEC 9.4, amended in Phase 39).
+    | Three tiers, and the ceilings under them. These thresholds are committed
+    | configuration, and the `thresholds` job in .github/workflows/gate.yml
+    | fails a pull request in which a floor DECREASES or a ceiling INCREASES
+    | relative to its base - so a phase under time pressure cannot quietly
+    | lower the bar instead of fixing the code. That job is the one control on
+    | them: CODEOWNERS names who should read a change here, but with one
+    | maintainer code-owner review cannot be required (SPEC 9.4, amended in
+    | Phase 39).
+    |
+    | 🛑 The job reads each number with `sed`, not PHP. Each stays a plain
+    | integer alone on its line and is named nowhere else in this file, not
+    | even in a comment, or `sed` and PHP could read different numbers
+    | (GateCeilingsTest). Until Phase 39 this comment named a
+    | `docup:gate --check-thresholds` command that never existed (CI-14).
     */
     'gates' => [
         'baseline' => [
@@ -139,6 +147,26 @@ return [
             'requires_asvs_matrix' => true,
             'requires_sbom' => true,
             'requires_signed_provenance' => true,
+        ],
+
+        /*
+         * 🛑 Ceilings on the ways round the floors (SPEC 9.4; Phase 39,
+         * CI-14). A PHPStan level means less with errors ignored under it,
+         * the taint run less with findings suppressed, and a green suite less
+         * with tests that skip. Each number here must EQUAL what the tree
+         * holds, and GateCeilingsTest says how each is counted and lists every
+         * site. Lower one in the commit that removes an ignore, a suppression
+         * or a skip. Raising one is lowering a gate: the `thresholds` job
+         * fails it, and the argument for it is a SPEC 9.4 amendment.
+         *
+         * Skips are counted as places in the source, not as tests a run
+         * skipped, because a run's count depends on which services the
+         * machine has and would flake.
+         */
+        'ceilings' => [
+            'phpstan_ignores' => 6,
+            'psalm_suppressions' => 74,
+            'test_skips' => 24,
         ],
     ],
 
