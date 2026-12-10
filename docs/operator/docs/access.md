@@ -59,8 +59,13 @@ The order does not change whether a request is allowed — all six must hold
 either way. What it decides is **which refusal is reported**, which is what you
 read when you are debugging.
 
-Two things are checked before all of it:
+Three things are checked before all of it:
 
+- In **single-origin mode** (`DOCUP_UNSAFE_SINGLE_ORIGIN`), every request is decided as
+  the public's: the reader, and any session, credential, share link or break-glass
+  window it carries, is set aside. What the public may read is served to everyone;
+  anything else is refused as `single_origin`, with the project's usual deny status.
+  A degraded binding still reports itself.
 - A **degraded identity binding** denies with `503`, naming the binding. It
   never falls back to another provider and never falls back to public. If your
   IdP is down, your private documentation is unavailable — which is the correct
@@ -398,7 +403,7 @@ exist.
 
 ### The whole vocabulary
 
-There are 15 codes, and this is all of them. If you read one that is not here, the
+There are 16 codes, and this is all of them. If you read one that is not here, the
 page is out of date and that is a bug — the list is asserted against the
 enumeration the application decides with, so it cannot drift silently.
 
@@ -419,6 +424,7 @@ enumeration the application decides with, so it cannot drift silently.
 | `authentication_required` | The resource's **existence is already public** and only its content needs a credential, so a challenge discloses nothing. The other `401` case. |
 | `binding_degraded` | The identity binding is degraded: `503`, naming the binding, never falling back to another provider and never to public. If your IdP is down, private documentation is unavailable. |
 | `search_generation_stale` | Search is disabled while its index generation lags your policy generation. Transient; it clears when the index catches up. |
+| `single_origin` | `DOCUP_UNSAFE_SINGLE_ORIGIN` is set, so the request was decided as the public's, and the public may not read this. A member is refused their own private project too: on a shared origin no reader credential can be trusted. Never a `401`, because signing in cannot help. Turn the flag off and give documentation its own domain, or make the content public. |
 
 Two inputs are not codes of their own, because they are part of the reader's
 identity rather than a separate check, and both are worth knowing about when a
