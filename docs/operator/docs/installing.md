@@ -10,16 +10,25 @@ docker compose up -d
 docker compose exec app php artisan migrate --force
 ```
 
+`.env.example` ships `APP_ENV=production` and `APP_DEBUG=false`. Keep both
+on any installation other machines can reach. With `APP_DEBUG=true`, the
+application refuses to serve requests unless every origin is a `.localhost`
+name, and `docup:doctor` fails on `Debug mode`. Debug error pages show the
+stack, the SQL and every request header, so they would hand a visitor's
+session cookie to whoever made the request fail.
+
 ## The one manual step
 
 !!! warning "The audit log is not append-only until you say so"
 
-    Run this once, as a database administrator, **after** the first
+    Run these once, as a database administrator, **after** the first
     migration:
 
     ```
     docker compose exec -T db sh -c 'mysql -u root -p"$MYSQL_ROOT_PASSWORD" docup' \
         < deploy/mysql/init/10-audit-append-only.sql
+    docker compose exec -T db sh -c 'mysql -u root -p"$MYSQL_ROOT_PASSWORD" --init-command="SET @docup_app_user = \"$MYSQL_USER\"" docup' \
+        < deploy/mysql/init/30-application-principal.sql
     ```
 
     🛑 The password is read from the **database container's own environment**,
@@ -30,7 +39,15 @@ docker compose exec app php artisan migrate --force
     error that looked like a broken database. Found in Phase 36 by following
     the README verbatim, which is what "verbatim" is for.
 
-    Safe to run twice: the script is idempotent.
+    Safe to run twice: both scripts are idempotent.
+
+    🛑 Then change the maintenance account's password, which the first script
+    creates with a development default. As root:
+    `ALTER USER 'docup_maintenance'@'%' IDENTIFIED BY '<new password>';`, and
+    export the same value as `DB_MAINTENANCE_PASSWORD` in the shell that runs
+    `docker compose up`. Compose gives it to the scheduler alone. Do not put it
+    in `.env`: every PHP container mounts the project directory, `.env`
+    included, until Phase 41 stops mounting the source.
 
 It cannot be done for you, and it cannot be done by the application. Both
 available mechanisms need privileges the application must never hold:
@@ -47,11 +64,31 @@ anything has migrated, so every statement naming `audit_events` or
 entrypoint wrapper is for — and `docup:doctor` fails until you have run the
 script yourself.
 
-Be honest with yourself about what it buys: it stops `UPDATE` and `DELETE`,
-which is how a log gets quietly rewritten. It does not stop `DROP TABLE`, and
-whoever can drop the trigger can remove the protection. It is strictly
-stronger than the application holding every privilege, and weaker than a grant
-MySQL cannot express.
+What the two buy together. The triggers stop `UPDATE` and `DELETE`, which is
+how a log gets quietly rewritten. The second script stops `ALTER TABLE … DROP
+PARTITION`, `TRUNCATE`, `DROP TABLE` and `DROP TRIGGER`, which is how a log is
+removed without a trigger ever firing, and how the triggers themselves would
+go. Before Phase 38 the application's account held all four. Every one of
+these statements now fails, as the application's account, with MySQL's own
+permission error (1142).
+
+It waits for the schema. The image applies `deploy/mysql/init/` to an empty
+schema on first initialisation, and `docup:install` then migrates as the
+application's account, so the revocation does nothing until the audit log
+exists. That is why it is part of this manual step rather than automatic.
+
+What it costs. The application's account can no longer change the schema, so
+it cannot migrate: `docup:upgrade --confirm` and `docup:restore --confirm`
+refuse in their pre-flight, before anything starts, and say to run as the
+database's owner ([upgrading](upgrading.md#run-it-as-the-databases-owner),
+[backup](backup.md)). Partition work and the audit log's 400-day retention
+run in the scheduler as `docup_maintenance`, the only account that may drop an
+audit partition or delete an anchor.
+
+What it does not buy. The maintenance and root passwords are still readable
+from inside the app container if you keep them in `.env`, because every PHP
+container mounts the project directory. Separating them in the image is
+Phase 41's work.
 
 ## `docup:doctor`
 

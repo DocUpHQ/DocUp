@@ -72,6 +72,10 @@ final class ComponentCeilingCorpusTest extends TestCase
             ComponentCeilingServingTest::class,
             'test_the_tier_b_subrequest_endpoint_applies_the_component_ceiling',
         ],
+        'composition-008' => [
+            ComponentCeilingServingTest::class,
+            'test_the_cross_reference_namespace_applies_the_component_ceiling',
+        ],
     ];
 
     /** 🛑 Every case's `expect` is something this product can actually answer. */

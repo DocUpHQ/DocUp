@@ -14,6 +14,7 @@ use App\Collections\CollectionAlias;
 use App\Models\DomainMount;
 use App\Models\Project;
 use App\Support\Invalidation;
+use App\Unsafe\UnsafeMode;
 use App\Versions\VersioningScheme;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
@@ -70,6 +71,17 @@ final class Projects
         VersioningScheme $versioningScheme = VersioningScheme::LangAndVersion,
     ): Project {
         $this->assertSlugUsable($slug);
+
+        /*
+         * 🛑 §8.1.5's "mechanically force every project public" (Phase 38,
+         * A-01), at creation. Forced rather than refused, unlike
+         * {@see self::setVisibility()}: the default here is `members`, so a
+         * refusal would refuse every project created without a visibility, and
+         * the audit row below records the level the project was created with.
+         */
+        if (UnsafeMode::SingleOrigin->isOn()) {
+            $visibility = AccessLevel::Public;
+        }
 
         return DB::transaction(function () use ($organisationId, $slug, $name, $description, $visibility, $actorId, $versioningScheme): Project {
             $project = new Project;
@@ -188,9 +200,24 @@ final class Projects
      * already the one asked for: an epoch bump invalidates every cached
      * decision for the project, so a no-op write would be a cache flush any
      * caller could trigger in a loop.
+     *
+     * @throws ProjectRefused under `DOCUP_UNSAFE_SINGLE_ORIGIN`, for any level
+     *                        but public (§8.1.5)
      */
     public function setVisibility(Project $project, AccessLevel $level, ?string $actorId = null): Project
     {
+        /*
+         * 🛑 §8.1.5 (Phase 38, A-01): while `DOCUP_UNSAFE_SINGLE_ORIGIN` is set
+         * no project may be made anything but public. The dashboard and the API
+         * both write through here, so this is the one place to refuse it.
+         */
+        if ($level !== AccessLevel::Public && UnsafeMode::SingleOrigin->isOn()) {
+            throw ProjectRefused::of(
+                ProjectRejection::PublicOnly,
+                'DOCUP_UNSAFE_SINGLE_ORIGIN forces every project public (§8.1.5)',
+            );
+        }
+
         $was = $project->visibility;
 
         if ($was === $level) {

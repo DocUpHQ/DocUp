@@ -125,9 +125,9 @@ final class ArchitectureTest extends TestCase
      * ({@see MaintenanceWindow}), so it lives in one class rather than wherever
      * a later phase happens to need a partition.
      *
-     * Removal is deliberately NOT governed here: `DROP PARTITION` is SPEC 20.3's
-     * retention mechanism, it takes no copy, and `RetentionSweep` is its proper
-     * home.
+     * Removal is governed by the test after this one, for a different reason:
+     * since Phase 38 who may drop a partition is a security boundary, not a
+     * performance one.
      */
     public function test_only_the_partition_manager_adds_partitions(): void
     {
@@ -159,6 +159,43 @@ final class ArchitectureTest extends TestCase
             $appenders,
             'ADD PARTITION cannot work against a layout whose last partition is MAXVALUE '
                 .'(MySQL ERROR 1493). Use Partitions::maintain().',
+        );
+    }
+
+    /**
+     * 🛑 SPEC 8.22.1 (Phase 38, D2-03): one issuer of `DROP PARTITION`, and it
+     * issues it as the maintenance principal.
+     *
+     * Dropping a partition of `audit_events` deletes history without a row
+     * trigger firing, so the application's own account no longer holds the
+     * privilege, and the statement runs on `MaintenancePrincipal`'s
+     * connection, whose password compose gives to the scheduler alone.
+     * `RetentionSweep` and `AuditRetention` both retire partitions through
+     * `Partitions::drop()`. A second issuer would either fail on a hardened
+     * installation or, worse, run on a connection nobody hardened.
+     *
+     * Matched on the statement, `ALTER TABLE … DROP PARTITION`, with
+     * comments stripped, because several messages name the operation in
+     * prose.
+     */
+    public function test_only_the_partition_manager_drops_partitions(): void
+    {
+        $droppers = [];
+
+        foreach ($this->sourceFiles() as $file) {
+            if (preg_match('/ALTER\s+TABLE\b.{0,120}?\bDROP\s+PARTITION/is', $this->code($file)) === 1) {
+                $droppers[] = str_replace(base_path().DIRECTORY_SEPARATOR, '', $file);
+            }
+        }
+
+        $manager = 'app'.DIRECTORY_SEPARATOR.'Operations'.DIRECTORY_SEPARATOR.'Partitions.php';
+
+        $this->assertSame([$manager], $droppers, 'SPEC 8.22.1: Partitions::drop() is the sole issuer of DROP PARTITION.');
+
+        $this->assertMatchesRegularExpression(
+            '/function drop\(.*?MaintenancePrincipal::connection\(\)/s',
+            $this->code(base_path($manager)),
+            'SPEC 8.22.1: Partitions::drop() runs as the maintenance principal.',
         );
     }
 

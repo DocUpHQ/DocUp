@@ -68,12 +68,12 @@ return [
          * the clamp is what stops a well-meant `DOCUP_AUDIT_RETENTION_DAYS=30`
          * from quietly invalidating that claim.
          *
-         * 🛑 The sweep is NOT ours to run. §8.22.1 holds the application's
-         * database user to INSERT and SELECT on `audit_events` and nothing
-         * else, so purging runs as the separate scheduled maintenance
-         * principal named in `docup.audit.maintenance_user`. The tables are
-         * listed so the report is complete; the purge job reports them as
-         * delegated rather than sweeping them.
+         * 🛑 The sweep is NOT ours to run. §8.22.1 keeps the application's
+         * database account from removing audit rows, so `AuditRetention`
+         * retires them from `partitions:maintain`, on the maintenance
+         * principal's connection (`database.connections.maintenance`). The
+         * tables are listed so the report is complete; the purge job reports
+         * them as delegated rather than sweeping them.
          */
         'audit_events' => [
             'days' => env('DOCUP_AUDIT_RETENTION_DAYS'),

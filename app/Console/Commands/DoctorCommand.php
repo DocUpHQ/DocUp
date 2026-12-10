@@ -31,6 +31,7 @@ use App\Models\RoleAssignment;
 use App\Operations\MaintenanceWindow;
 use App\Operations\PartitionedTable;
 use App\Operations\Partitions;
+use App\Operations\SchemaPrivileges;
 use App\Readers\Containment;
 use App\Readers\EpochFeed;
 use App\Retention\Retention;
@@ -88,6 +89,15 @@ final class DoctorCommand extends Command
 
     public function handle(): int
     {
+        /*
+         * Artisan constructs a command once per process and reuses the object,
+         * so a second `docup:doctor` in the same process would otherwise report
+         * the first run's findings as well as its own. Found in Phase 38, where a
+         * test ran doctor before and after hardening the database account and
+         * read the first run's failure back from the second.
+         */
+        $this->results = [];
+
         $this->checkApplicationKey();
         $this->checkOrigins();
         $this->checkDnsWildcard();
@@ -109,6 +119,7 @@ final class DoctorCommand extends Command
         $this->checkMetricsEndpoint();
         $this->checkMetricsStore();
         $this->checkAuditAppendOnly();
+        $this->checkAuditPrincipal();
         $this->checkAuditAnchorDigest();
         $this->checkBuildSandbox();
         $this->checkBuildImagePinning();
@@ -484,6 +495,64 @@ final class DoctorCommand extends Command
         }
 
         $this->recordPass('Audit log is append-only', 'UPDATE and DELETE refused on both tables', 'SPEC 8.22.1');
+    }
+
+    /**
+     * 🛑 §8.22.1, Phase 38 (D2-03): the application's database account cannot
+     * change a table's definition.
+     *
+     * The check above finds the triggers. This one finds out whether they
+     * mean anything: an account holding `TRIGGER` drops them, one holding
+     * `ALTER` drops a partition of the log, and one holding `DROP` truncates
+     * it. None of those fire a row trigger. The MySQL image grants the
+     * application's user ALL on its schema, so until
+     * `deploy/mysql/init/30-application-principal.sql` is applied this fails on
+     * every installation, which is the point.
+     *
+     * A FAILURE, for the reason the check above gives: a log the application
+     * can quietly rewrite, while it verifies, is worse than none.
+     *
+     * Read from the account's own grants rather than by trying a statement,
+     * because a probe that tries `ALTER` succeeds by changing the table.
+     */
+    private function checkAuditPrincipal(): void
+    {
+        $name = 'Application cannot alter the audit log';
+
+        try {
+            $account = SchemaPrivileges::account();
+            $held = SchemaPrivileges::held();
+            $roles = SchemaPrivileges::viaRoles();
+        } catch (\Throwable $thrown) {
+            $this->recordFail($name, 'could not read the account\'s grants: '.$thrown->getMessage(), 'SPEC 8.22.1');
+
+            return;
+        }
+
+        if ($held !== []) {
+            $this->recordFail(
+                $name,
+                $account.' holds '.implode(', ', $held).' on this schema, so it can remove the guards above. '
+                .'Apply deploy/mysql/init/30-application-principal.sql as a database administrator, '
+                .'after migrations; upgrades and restores then run as the database\'s owner',
+                'SPEC 8.22.1',
+            );
+
+            return;
+        }
+
+        if ($roles) {
+            $this->recordWarn(
+                $name,
+                $account.' takes privileges from a role, which this check cannot see through. '
+                .'Confirm the role grants none of: '.implode(', ', SchemaPrivileges::DEFINITION),
+                'SPEC 8.22.1',
+            );
+
+            return;
+        }
+
+        $this->recordPass($name, $account.' holds no privilege that changes a table\'s definition', 'SPEC 8.22.1');
     }
 
     /**
@@ -1034,41 +1103,62 @@ final class DoctorCommand extends Command
      * it back out of the response. `tests/Feature/Serving/HttpMethodTest.php`
      * records what the probe did.
      *
-     * 🛑 A failure rather than a warning, and only in production. §20.4's
-     * unsafe-mode registry would have been the natural home, but every entry
-     * there is a DocUp variable with a DocUp default: `APP_DEBUG` is
-     * Laravel's, is `true` in `.env.example` because that is correct for
-     * development, and is one of the two variables an operator edits by hand
-     * on first run. A registry entry would have made the development default
-     * a permanent warning, which is how a finding stops being read.
+     * 🛑 A failure rather than a warning. §20.4's unsafe-mode registry would
+     * have been the natural home, but every entry there is a DocUp variable
+     * with a DocUp default, and `APP_DEBUG` is Laravel's. Until Phase 38 this
+     * passed anything outside production and `.env.example` shipped debug on,
+     * so the documented install passed it with debug on (S2-03). It now fails
+     * in production, and anywhere an origin is not a `.localhost` name;
+     * {@see Origins::assertDebugIsLocal()} refuses the same state at boot.
      */
     private function checkDebugMode(): void
     {
         $ref = 'SPEC 20.4';
 
-        if (! app()->environment('production')) {
+        if (config('app.debug') !== true) {
+            $this->recordPass('Debug mode', 'APP_DEBUG is off', $ref);
+
+            return;
+        }
+
+        /*
+         * 🛑 Phase 38 (S2-03): judged by the origins, not only by APP_ENV. The
+         * shipped `.env.example` had `APP_ENV=local` and `APP_DEBUG=true`, the
+         * documented install copies it, and this check used to pass anything
+         * outside production, so a public installation built from the README
+         * passed it with debug on. Debug mode is for a `.localhost`
+         * installation, which only its own machine can reach; anywhere else it
+         * fails, whatever APP_ENV says.
+         */
+        $reachable = array_values(array_filter(
+            [
+                config('docup.origins.app'),
+                config('docup.origins.docs'),
+                config('docup.origins.preview'),
+                config('docup.origins.assets'),
+            ],
+            static fn (mixed $origin): bool => is_string($origin) && trim($origin) !== ''
+                && ! Origins::isLoopbackName($origin),
+        ));
+
+        if ($reachable === [] && ! app()->environment('production')) {
             $this->recordPass(
                 'Debug mode',
-                'not checked outside production (this installation is '.app()->environment().')',
+                'APP_DEBUG is on, and every origin is a .localhost name that only this machine can reach',
                 $ref,
             );
 
             return;
         }
 
-        if (config('app.debug') === true) {
-            $this->recordFail(
-                'Debug mode',
-                'APP_DEBUG is true in production. Every error page will carry the stack trace, the '
-                .'request and all of its headers - including the requester\'s Cookie, which is their '
-                .'session. Set APP_DEBUG=false and restart.',
-                $ref,
-            );
-
-            return;
-        }
-
-        $this->recordPass('Debug mode', 'APP_DEBUG is off', $ref);
+        $this->recordFail(
+            'Debug mode',
+            'APP_DEBUG is true on an installation others can reach ('
+            .($reachable === [] ? 'APP_ENV is production' : implode(', ', $reachable)).'). Every error page '
+            .'will carry the stack trace, the request and all of its headers - including the requester\'s '
+            .'Cookie, which is their session. Set APP_DEBUG=false and restart.',
+            $ref,
+        );
     }
 
     private function checkDatabase(): void

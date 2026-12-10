@@ -19,6 +19,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Schema;
+use Tests\Support\HardenedPrincipal;
 use Tests\TestCase;
 use Tests\Unit\Operations\SchemaChangeTest;
 
@@ -35,6 +36,7 @@ use Tests\Unit\Operations\SchemaChangeTest;
  */
 final class UpgradePlanTest extends TestCase
 {
+    use HardenedPrincipal;
     use RefreshDatabase;
 
     private ?string $directory = null;
@@ -68,6 +70,7 @@ final class UpgradePlanTest extends TestCase
         'upgrade_dry_run_probe',
         'upgrade_happy_probe',
         'upgrade_window_probe',
+        'upgrade_owner_probe',
     ];
 
     protected function tearDown(): void
@@ -81,6 +84,8 @@ final class UpgradePlanTest extends TestCase
         foreach (self::PROBE_TABLES as $table) {
             Schema::dropIfExists($table);
         }
+
+        $this->dropHardenedPrincipal();
 
         parent::tearDown();
     }
@@ -182,6 +187,65 @@ final class UpgradePlanTest extends TestCase
 
         $this->assertSame(0, Artisan::call('docup:upgrade'));
         $this->assertFalse(DB::getSchemaBuilder()->hasTable('upgrade_dry_run_probe'));
+    }
+
+    /**
+     * 🛑 Phase 38 (D2-03): the hardened application account is refused before
+     * maintenance mode, not by the first `ALTER`.
+     *
+     * Once `30-application-principal.sql` is applied the application's own
+     * account cannot change a table's definition, so it cannot migrate either.
+     * MySQL does not roll DDL back, so a run left to fail at its first
+     * statement would hold the window open over a schema nothing has verified.
+     */
+    public function test_the_hardened_application_account_is_refused_before_anything_starts(): void
+    {
+        $this->stage(<<<'PHP'
+        Schema::create('upgrade_owner_probe', function (Blueprint $table): void {
+            $table->uuidKey();
+        });
+        PHP);
+
+        config()->set('docup.release', '1.4.0');
+
+        $this->hardenedPrincipal();
+        DB::setDefaultConnection($this->hardenedConnection);
+
+        try {
+            $refusals = implode("\n", UpgradePlan::build($this->migrator())->refusals());
+            $exit = Artisan::call('docup:upgrade', ['--confirm' => true]);
+        } finally {
+            DB::setDefaultConnection('mysql');
+        }
+
+        $this->assertStringContainsString('lacks ALTER, CREATE, DROP, INDEX, REFERENCES', $refusals);
+        $this->assertStringContainsString('30-application-principal.sql', $refusals);
+        $this->assertStringContainsString('as the database\'s owner', $refusals);
+        $this->assertSame(1, $exit);
+        $this->assertFalse($this->app->make(MaintenanceMode::class)->active(), 'refused before the window opened');
+        $this->assertFalse(DB::getSchemaBuilder()->hasTable('upgrade_owner_probe'));
+    }
+
+    /**
+     * With nothing pending the same account is not refused. A dry run and an
+     * empty upgrade need no DDL, and refusing them would make the hardened
+     * installation unable to ask what an upgrade would do.
+     */
+    public function test_the_hardened_account_is_not_refused_when_nothing_is_pending(): void
+    {
+        config()->set('docup.release', '1.4.0');
+
+        $this->hardenedPrincipal();
+        DB::setDefaultConnection($this->hardenedConnection);
+
+        try {
+            $plan = UpgradePlan::build($this->migrator());
+        } finally {
+            DB::setDefaultConnection('mysql');
+        }
+
+        $this->assertSame([], $plan->missingPrivileges);
+        $this->assertSame([], $plan->refusals());
     }
 
     /**

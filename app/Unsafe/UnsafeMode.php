@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace App\Unsafe;
 
+use Illuminate\Container\Container;
+
 /**
  * §20.4's unsafe modes, as declarations rather than as five scattered
  * `config('docup.unsafe.*')` reads.
@@ -148,8 +150,9 @@ enum UnsafeMode: string
     {
         return match ($this) {
             self::SingleOrigin => 'This installation serves the dashboard and documentation from one '
-                .'registrable domain. Every project is forced public, private sharing is off, and '
-                .'tenant CSS, tenant JS and shared-origin mounts are disabled.',
+                .'registrable domain. Every project is forced public and nothing that is not public is '
+                .'served, private sharing is off, and tenant CSS, tenant JS and shared-origin mounts '
+                .'are disabled.',
             self::AcknowledgeUnsandboxed => 'Builds on this installation are permitted to run without '
                 .'a sandbox and with an unrestricted network. Code from every repository you connect '
                 .'shares this host kernel.',
@@ -207,6 +210,17 @@ enum UnsafeMode: string
     /** The raw configured value, uninterpreted. */
     public function configured(): mixed
     {
+        /*
+         * No configuration repository means no framework: a pure unit test of
+         * the access kernel, which builds an {@see \App\Access\AccessRequest}
+         * without booting the application, and the request reads this flag
+         * (Phase 38, A-01). Nothing is configured there, so every hatch reads
+         * closed, the direction an unreadable value already fails in.
+         */
+        if (! Container::getInstance()->bound('config')) {
+            return null;
+        }
+
         return config($this->configKey());
     }
 

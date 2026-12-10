@@ -24,6 +24,10 @@
 
 GRANT SELECT, INSERT, CREATE, ALTER, DROP ON `docup_test`.`audit_events` TO 'docup_maintenance'@'%';
 GRANT SELECT, DELETE ON `docup_test`.`audit_anchors` TO 'docup_maintenance'@'%';
+-- The horizon top-up (REORGANIZE PARTITION) and SPEC 20.3's DROP PARTITION on
+-- the decision log. The application lost ALTER and DROP in Phase 38
+-- (30-application-principal.sql), so this account does that work too.
+GRANT SELECT, INSERT, CREATE, ALTER, DROP ON `docup_test`.`access_decisions` TO 'docup_maintenance'@'%';
 
 DELIMITER $$
 
@@ -31,21 +35,21 @@ DROP TRIGGER IF EXISTS `docup_test`.`audit_events_no_update`$$
 CREATE TRIGGER `docup_test`.`audit_events_no_update` BEFORE UPDATE ON `docup_test`.`audit_events`
 FOR EACH ROW
 BEGIN
-    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'audit_events is append-only (SPEC 8.22.1)';
+    SIGNAL SQLSTATE '42000' SET MYSQL_ERRNO = 1142, MESSAGE_TEXT = 'UPDATE denied: audit_events is append-only (SPEC 8.22.1)';
 END$$
 
 DROP TRIGGER IF EXISTS `docup_test`.`audit_events_no_delete`$$
 CREATE TRIGGER `docup_test`.`audit_events_no_delete` BEFORE DELETE ON `docup_test`.`audit_events`
 FOR EACH ROW
 BEGIN
-    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'audit_events is append-only; purge by DROP PARTITION (SPEC 20.3)';
+    SIGNAL SQLSTATE '42000' SET MYSQL_ERRNO = 1142, MESSAGE_TEXT = 'DELETE denied: audit_events is append-only; purge by DROP PARTITION (SPEC 20.3)';
 END$$
 
 DROP TRIGGER IF EXISTS `docup_test`.`audit_anchors_no_update`$$
 CREATE TRIGGER `docup_test`.`audit_anchors_no_update` BEFORE UPDATE ON `docup_test`.`audit_anchors`
 FOR EACH ROW
 BEGIN
-    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'an anchor may never be re-signed (SPEC 8.22.1)';
+    SIGNAL SQLSTATE '42000' SET MYSQL_ERRNO = 1142, MESSAGE_TEXT = 'UPDATE denied: an anchor may never be re-signed (SPEC 8.22.1)';
 END$$
 
 DROP TRIGGER IF EXISTS `docup_test`.`audit_anchors_no_delete`$$
@@ -53,7 +57,7 @@ CREATE TRIGGER `docup_test`.`audit_anchors_no_delete` BEFORE DELETE ON `docup_te
 FOR EACH ROW
 BEGIN
     IF SUBSTRING_INDEX(SESSION_USER(), '@', 1) <> 'docup_maintenance' THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'only the maintenance principal may purge anchors (SPEC 8.22.1)';
+        SIGNAL SQLSTATE '42000' SET MYSQL_ERRNO = 1142, MESSAGE_TEXT = 'DELETE denied: only the maintenance principal may purge anchors (SPEC 8.22.1)';
     END IF;
 END$$
 

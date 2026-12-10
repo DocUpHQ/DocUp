@@ -55,6 +55,13 @@ DOCUP_DOCS_APEX=docs.example.net
 DOCUP_PREVIEW_APEX=previews.example.net
 ```
 
+The file ships `APP_ENV=production` and `APP_DEBUG=false`, so an installation
+made from it is safe by default. Leave them that way on any host other people
+can reach. Debug mode is refused at boot on any origin that is not a
+`.localhost` name, because its error pages show the request's headers, the
+session cookie included. To develop on this machine, use `compose.dev.yaml`,
+which sets `APP_ENV=local` and `APP_DEBUG=true`.
+
 ### 2. Bring up the stack
 
 ```bash
@@ -110,17 +117,28 @@ documentation serves perfectly, because the serving path encrypts nothing.
 
 ### 5. The one manual step
 
+Two scripts, as the database's administrator, once the installer has migrated:
+
 ```bash
 docker compose exec -T db sh -c 'mysql -u root -p"$MYSQL_ROOT_PASSWORD" docup' < deploy/mysql/init/10-audit-append-only.sql
+docker compose exec -T db sh -c 'mysql -u root -p"$MYSQL_ROOT_PASSWORD" --init-command="SET @docup_app_user = \"$MYSQL_USER\"" docup' < deploy/mysql/init/30-application-principal.sql
 ```
 
-This makes the audit log append-only, and the application genuinely cannot do
-it for itself: both available mechanisms need privileges the application must
-never hold. `docup:doctor` fails until you have run it.
+The first makes the audit log append-only and creates the maintenance account
+that partition work and the audit log's retention run as. The second takes
+every privilege that changes a table's definition away from the application's
+own database account, so that it cannot remove the first one's guards. The
+application genuinely cannot do either for itself: both need privileges it
+must never hold. `docup:doctor` fails until both have run.
 [The reasoning is here](docs/operator/docs/installing.md#the-one-manual-step).
 
-The password comes from the **database container's own environment**, so you do
-not need to know it and nothing of yours has to hold it. Safe to run twice.
+🛑 From then on the application's account cannot migrate, so upgrades and
+restores run as the database's owner:
+[upgrading](docs/operator/docs/upgrading.md#run-it-as-the-databases-owner).
+
+The password and the account name come from the **database container's own
+environment**, so you do not need to know them and nothing of yours has to
+hold them. Both scripts are safe to run twice.
 
 ### 6. Check it
 
@@ -128,12 +146,13 @@ not need to know it and nothing of yours has to hold it. Safe to run twice.
 docker compose exec app php artisan docup:doctor
 ```
 
-Thirty-nine checks (39). It is meant to be read, not merely to exit zero: it
+Forty checks (40). It is meant to be read, not merely to exit zero: it
 finds a missing DNS wildcard, weak Argon2 parameters, an exposed phpMyAdmin, a
 non-TLS database link, debug mode left on in production, a serving domain with
 no HSTS policy, an unsandboxed build runtime, a missing next-month partition, a
-cached private asset, an unbuilt dashboard and an ACME directory with no
-account behind it. A failure names the remedy rather than the symptom.
+cached private asset, an unbuilt dashboard, an ACME directory with no account
+behind it, and an application account that can still alter its own audit log.
+A failure names the remedy rather than the symptom.
 
 ### 7. Open it
 

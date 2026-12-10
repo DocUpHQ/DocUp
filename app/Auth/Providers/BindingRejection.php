@@ -88,4 +88,11 @@ enum BindingRejection: string
      * about in those terms must not acquire a credential class by default.
      */
     case BindingNotShareable = 'credential.binding_not_shareable';
+
+    /**
+     * 🛑 §8.1.5: under `DOCUP_UNSAFE_SINGLE_ORIGIN` private-document sharing is
+     * disabled, so no share link or reader token is issued (Phase 38, A-01).
+     * Nothing would honour one: every request is decided as the public's.
+     */
+    case SharingDisabled = 'credential.sharing_disabled';
 }

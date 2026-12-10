@@ -7,8 +7,10 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Audit\AuditRetention;
 use App\Logging\RedactSecrets;
 use App\Operations\MaintenanceMode;
+use App\Operations\MaintenancePrincipal;
 use App\Operations\PartitionedTable;
 use App\Operations\Partitions;
 use Illuminate\Console\Command;
@@ -45,7 +47,18 @@ use Illuminate\Support\Facades\Log;
  * 🛑 Not the audit log. Scheduled sweeps in this codebase do not audit (§8.22.5
  * wants identifiers and references, and a partition top-up has no subject), and
  * an alert written only into `audit_events` would be an alert about the table it
- * is written to.
+ * is written to. The one exception is {@see AuditRetention}'s checkpoint, which
+ * is not an alert: it is the record that lets `docup:audit:verify` tell a
+ * retired prefix from deleted history.
+ *
+ * ## 🛑 The maintenance principal's job (§8.22.1, Phase 38)
+ *
+ * Every statement here that changes a table runs as {@see MaintenancePrincipal},
+ * and compose gives that account's credentials to the scheduler alone. The job
+ * does both halves of partition management in order, extend and then trim:
+ * first the horizon, then §20.3's audit retention, which retires audit
+ * partitions and anchors past 400 days by default. Before Phase 38 the retention
+ * registry delegated that half here and nothing did it.
  */
 final class PartitionsCommand extends Command
 {
@@ -54,9 +67,9 @@ final class PartitionsCommand extends Command
         {--dry-run : Report what it would do and change nothing}
         {--json : Machine-readable output}';
 
-    protected $description = 'Keep the partition horizon ahead of now, and alert when it cannot (SPEC 10.9)';
+    protected $description = 'Keep the partition horizon ahead of now, retire the audit log past retention, and alert when either cannot (SPEC 10.9, 8.22.1, 20.3)';
 
-    public function handle(Partitions $partitions, MaintenanceMode $maintenance): int
+    public function handle(Partitions $partitions, MaintenanceMode $maintenance, AuditRetention $auditRetention): int
     {
         /*
          * 🛑 The maintenance window is read, not assumed.
@@ -79,10 +92,29 @@ final class PartitionsCommand extends Command
             $results[] = $partitions->maintain($table, $permitted, $dryRun);
         }
 
+        /*
+         * Trim after extending, never instead of it: a night on which the
+         * extension fails still runs retention, because the two touch opposite
+         * ends of the layout and an expired partition is no safer for being
+         * kept. A retention failure is an alert like any other, and nothing
+         * was dropped, because the checkpoint goes first.
+         */
+        try {
+            $retained = $auditRetention->run($dryRun);
+            $retentionAlert = null;
+        } catch (\Throwable $thrown) {
+            $retained = null;
+            $retentionAlert = 'audit retention did not run: '.$thrown->getMessage();
+        }
+
         $alerts = array_values(array_filter(
             $results,
             static fn (array $result): bool => $result['alert'] !== null,
         ));
+
+        if ($retentionAlert !== null) {
+            $alerts[] = ['table' => 'audit_events', 'alert' => $retentionAlert, 'note' => 'audit retention failed'];
+        }
 
         foreach ($alerts as $alert) {
             /*
@@ -104,6 +136,7 @@ final class PartitionsCommand extends Command
                 'maintenance_window_open' => $window,
                 'rebuild_permitted' => $permitted,
                 'tables' => $results,
+                'audit_retention' => $retained,
                 'alerts' => count($alerts),
             ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
 
@@ -116,6 +149,10 @@ final class PartitionsCommand extends Command
             if ($result['statement'] !== null && ($dryRun || $this->output->isVerbose())) {
                 $this->line('                     '.$result['statement']);
             }
+        }
+
+        if ($retained !== null) {
+            $this->line(sprintf('  %-18s %s', 'audit retention', $retained['note']));
         }
 
         foreach ($alerts as $alert) {

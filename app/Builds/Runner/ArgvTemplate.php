@@ -60,14 +60,24 @@ final readonly class ArgvTemplate
      * @param  string  $envFilePath  a file the runner wrote, mode 0600
      * @param  SandboxPlacement  $placement  the network namespace and runtime the
      *                                       runner resolved; never repository input
+     * @param  string|null  $scriptDirectory  the host directory {@see BuildScript::write()}
+     *                                        returned; required exactly when the
+     *                                        specification carries a script
      * @return list<string>
+     *
+     * @throws \InvalidArgumentException when a script stage has no script directory,
+     *                                   or a stage without a script is given one
      */
     public function render(
         RunSpecification $spec,
         string $imageReference,
         string $envFilePath,
         SandboxPlacement $placement,
+        ?string $scriptDirectory = null,
     ): array {
+        if (($spec->script === null) !== ($scriptDirectory === null)) {
+            throw new \InvalidArgumentException('a script directory is mounted exactly when the stage carries a script');
+        }
 
         $argv = [
             'docker', 'run',
@@ -210,6 +220,19 @@ final readonly class ArgvTemplate
         $argv[] = '--mount';
         $argv[] = 'type=bind,source='.Workspace::pathFor($spec->volume).',target=/workspace';
 
+        /*
+         * 🛑 §8.4.10's script, mounted **read-only** from a directory outside
+         * every workspace (S2-01). A separate mount rather than a file under
+         * `/workspace`: the workspace is writable by every stage, so anything
+         * the runner writes there can have been replaced by a link first.
+         * The target sits outside `/workspace` too, so the runtime never has
+         * to create a mount point inside a tree a build controls.
+         */
+        if ($scriptDirectory !== null) {
+            $argv[] = '--mount';
+            $argv[] = 'type=bind,source='.$scriptDirectory.',target='.RunSpecification::SCRIPT_DIRECTORY.',readonly';
+        }
+
         $argv[] = '--workdir';
         $argv[] = $spec->workdir;
 
@@ -234,7 +257,7 @@ final readonly class ArgvTemplate
          * 🛑 A stage carrying a §8.4.10 script takes neither path: its argv
          * is two fixed elements, both chosen here, with nothing of the
          * repository's in it. The commands are in a file the runner wrote
-         * (`DockerRunnerDriver::writeScript()`), which is the narrowest
+         * (`BuildScript::write()`), which is the narrowest
          * reading of §8.5.13's "fixed argv template" that still lets an
          * author run their own build.
          */

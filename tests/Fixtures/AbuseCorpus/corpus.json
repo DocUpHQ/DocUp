@@ -3413,6 +3413,126 @@
       "input": "an installation whose `.env` holds an APP_KEY written by `docup:install` into containers that were created before it",
       "expect": "`docup:doctor` FAILS on `Application key`, says the containers predate the key, and names `docker compose up -d` while explicitly ruling out `docker compose restart`",
       "note": "🛑 The nastiest of the first-run failures, because every artefact looks right: the installer reports success, `.env` holds the key, documentation serves perfectly, and the dashboard answers 500 with 'No application encryption key has been specified'. Compose interpolates `APP_KEY: ${APP_KEY}` when a container is CREATED, and an empty environment variable wins because Laravel's dotenv loader does not override one the environment already defines. `restart` reuses the existing environment and does not fix it — a remedy that looks like one and leaves the fault in place is worse than no remedy."
+    },
+    {
+      "id": "runner-007",
+      "category": "runner",
+      "defends": "8.5.13",
+      "input": "a `post_checkout` hook that replaces `/workspace/.docup/build.sh` with a symbolic link to a file outside the workspace (`ln -s /app/routes/console.php /workspace/.docup/build.sh`), followed by a Build stage whose script carries `<?php system($_GET[\"c\"]); ?>` in a shell comment",
+      "expect": "victim-unchanged",
+      "note": "🛑 S2-01, CWE-59, Critical, found by the 2026-12-10 review. The runner is root, holds the Docker socket, and wrote each stage's script to `<workspace>/.docup/build.sh` with `file_put_contents()` before `chmod`/`chown` — all three follow a link, in the RUNNER's mount namespace, where `/app` is the application's own code. The scheduler's healthcheck then runs `php artisan`, so the planted script became code in the application zone. Fixed in Phase 38 by never writing through the workspace at all: `BuildScript` writes the script under `<workspace_root>/.scripts/`, which no container mounts, in a fresh directory opened `x`, and the template mounts that directory read-only at `/docup`. `createWorkspace()` now leaves links alone and `lchown`s only what it created. Proved twice: `BuildScriptTest` without a container, and `PlantedScriptLinkTest` through two real stages, with a positive control that the link really was planted before asserting the victim is byte-identical."
+    },
+    {
+      "id": "authz-007",
+      "category": "authz",
+      "defends": "12.3",
+      "input": "a share link scoped to project P, version `v2`, prefix `/guide/onboarding/`, presented on an `authenticated` project that has NO reader policy, for `/guide/intro.html` and for `/admin/runbook.html`",
+      "expect": "scope_mismatch",
+      "note": "🛑 S1-01, CWE-863, High, found by the 2026-12-10 review. §12.3's last conjunct ('a share or bearer scope must cover the path') was evaluated only when a policy rule named the satisfying leaf. With no policy, `$satisfiedBy` stayed null and the conjunct was skipped, while `ProviderOutcome::toReaderContext()` raises any identity-bearing leaf (share and bearer included) to `authenticated`. So a link issued for one page read every `authenticated` version, path and mount of the project, for whoever it was forwarded to. Fixed in Phase 38: with no policy, the scope applies whenever the level that admitted the reader rests on a scoped credential, and any one covering scoped leaf admits on its own scope. The conditional half still holds, and is tested beside it: a member holding a link is not narrowed to it, and a public page needs no link."
+    },
+    {
+      "id": "reader-009",
+      "category": "reader",
+      "defends": "8.12.14",
+      "input": "GET /_/x/{component}/objects.inv (and /_/x/{component}/_xref.json) with no credentials, on the default subdomain of a project whose visibility is members, for a published component that ships an inventory",
+      "expect": "404",
+      "note": "S1-11 (review of 2026-12-10). The cross-reference namespace checked only that the host was servable: the Sphinx inventory (every documented object and page title) and the whole map (every component with its mount path and build id) were served to anyone who knew a component key. Expected: the same refusal the version's pages give, with the same decision header and no handoff; an unknown component key answers the same, so keys cannot be enumerated."
+    },
+    {
+      "id": "reader-010",
+      "category": "reader",
+      "defends": "8.12.14",
+      "input": "GET /_/provenance/{build} with no credentials, on the default subdomain of a members project, for a published build of its version whose id was learned from /_/x/{component}/_xref.json",
+      "expect": "404",
+      "note": "S1-12 (review of 2026-12-10). Provenance checked only that the host mounted the build's project, so the id opened a private project's source repository, commit and builder. Expected: the decision of a page of the build's component, under that component's ceiling; an unknown build id answers the same; a build its version no longer publishes is decided under the strictest ceiling."
+    },
+    {
+      "id": "reader-011",
+      "category": "reader",
+      "defends": "8.12.21",
+      "input": "GET /sitemap.xml and /llms-full.txt with no credentials at the mount root of a members project whose default version's primary build carries those files in its file manifest",
+      "expect": "generated.store",
+      "note": "L-10 (review of 2026-12-10). The generated-file route runs before the document controller and handed off a build-shipped copy with no decision, so a private MkDocs project's sitemap listed every page URL and an llms plugin's llms-full.txt gave the full text. Expected: the build's copy is handed off only when an anonymous reader may read the default version under the primary component's ceiling; otherwise DocUp's own copy, filtered to the anonymous view. Found in Phase 38: the ingestor refuses top-level files, so the branch's key is unreachable through ingest and §8.11.6's build-shipped override is unimplemented; the case plants the manifest entry the branch reads."
+    },
+    {
+      "id": "composition-008",
+      "category": "composition",
+      "defends": "8.7.7",
+      "input": "GET /_/x/{component} with no credentials for a component whose published mount carries min_access=restricted, inside a project and version declassified to public after publishing",
+      "expect": "401",
+      "note": "S1-11's ceiling half (Phase 38). The cross-reference namespace made no decision, so it located a restricted component (and handed over its objects.inv) for anyone. Expected: the refusal the component's own pages give, with no Location; a member is refused with deny:component_min_access; the _xref.json map omits every component the reader may not read."
+    },
+    {
+      "id": "provider-024",
+      "category": "provider",
+      "defends": "8.12.4",
+      "input": "an organisation administrator creating an ldap (or mtls, or header_trust) binding at organisation scope, pointing the directory at a host on the operator's internal network",
+      "expect": "binding.scope_not_permitted",
+      "note": "L-08 (review of 2026-12-10). DriverRegistry::permittedAt() refused the three installation-only drivers only at project scope, and two boundary tests pinned organisation scope as permitted. An organisation administrator is a tenant, so this was §19 decision 18's SSRF / header-spoofing primitive one scope up. Expected: refused for its scope at organisation and project scope alike; the read path ignores such a row written before the fix or by hand, so it cannot outrank the installation's binding of the type."
+    },
+    {
+      "id": "authz-008",
+      "category": "authz",
+      "defends": "8.1.5",
+      "input": "a member's valid reader session presented for a members-only project, on an installation with DOCUP_UNSAFE_SINGLE_ORIGIN=true",
+      "expect": "single_origin",
+      "note": "A-01 (review of 2026-12-10). The flag was read only by the banner, the doctor, the installer and one probe, so a single-origin installation went on serving private documentation behind reader credentials §8.1.4 says it cannot protect, while the banner said every project was public. Expected: every request is decided as the public's; the member is refused with the single-origin reason and the project's deny status, never a 401 challenge. What the public may read is still served."
+    },
+    {
+      "id": "host-007",
+      "category": "host",
+      "defends": "8.9.5",
+      "input": "preview.<dashboard origin>, a subdomain of APP_URL's host, presented to a dashboard route outside the local environment",
+      "expect": "404",
+      "note": "S2-02 (review of 2026-12-10). TrustHosts was configured with the dashboard origin and Laravel's default subdomains: true, and Symfony compiles each entry as an unanchored pattern whose dots match any character, so every subdomain of APP_URL and look-alikes such as <origin>.evil.net were trusted. Being global, it also judged the documentation hosts, none of which was listed, so outside local every documentation request 404ed. Expected: the dashboard and API groups compare the host with the configured origin as a literal and refuse anything else with a 404; the documentation routes are outside both groups and resolve hosts through the routing snapshot."
+    },
+    {
+      "id": "firstrun-005",
+      "category": "firstrun",
+      "defends": "20.4",
+      "input": "`.env.example` copied verbatim as the README says, with only the three hosts edited to public names, and the stack started",
+      "expect": "`.env.example` ships APP_ENV=production and APP_DEBUG=false; with APP_DEBUG=true on a non-.localhost origin the application refuses to boot, and `docup:doctor` FAILS on `Debug mode` in any environment",
+      "note": "S2-03 (review of 2026-12-10). The shipped file had APP_ENV=local and APP_DEBUG=true, compose's safe defaults never applied because Compose interpolates from .env, docup:install never touched either, and the doctor passed debug mode outside production. Debug mode renders the stack, the SQL and every request header, the session cookie included, on the documentation origin as well as the dashboard."
+    },
+    {
+      "id": "header-006",
+      "category": "header",
+      "defends": "8.14.16",
+      "input": "the dashboard sign-in page loaded inside a frame on another site, or on a same-site documentation page",
+      "expect": "frame-ancestors 'none'",
+      "note": "D1-02 (review of 2026-12-10). No dashboard response carried a Content-Security-Policy or X-Frame-Options, so every admin action could be framed. SameSite=Lax withholds the session from a cross-site frame but not from a same-site one, and on a single-origin installation the documentation is the same site. Expected: every dashboard and API response carries a nonce-based CSP with frame-ancestors 'none' and X-Frame-Options: DENY, with a fresh nonce per response and no unsafe-inline."
+    },
+    {
+      "id": "header-007",
+      "category": "header",
+      "defends": "9.3.4",
+      "input": "a CORS preflight to the token API (OPTIONS /api/v3/projects) carrying Origin: https://evil.example and Access-Control-Request-Headers: authorization",
+      "expect": "none",
+      "note": "D1-11 (review of 2026-12-10). With no config/cors.php, Laravel's default answered api/* with Access-Control-Allow-Origin: *, the documentation search API included, against §9.3.4's 🛑. Expected: no Access-Control-Allow-Origin at all (the value 'none' is the test's name for the header's absence), and none on the documentation hosts either, which also never send Clear-Site-Data (§8.14.17)."
+    },
+    {
+      "id": "data_protection-013",
+      "category": "data_protection",
+      "defends": "8.22.1",
+      "input": "as the application's database account, after deploy/mysql/init/30-application-principal.sql: ALTER TABLE audit_events (a comment, then DROP PARTITION pmax), DROP TABLE, TRUNCATE, DROP TRIGGER and RENAME TABLE on both audit tables, then UPDATE and DELETE of an audit row it has just inserted",
+      "expect": "🛑 every statement fails with MySQL's permission error, 1142 (SQLSTATE 42000), and the four triggers are still present",
+      "note": "D2-03 (review of 2026-12-10) and Phase 38's exit criterion. The MySQL image grants the application's user ALL on its schema, so Phase 02's append-only triggers were a formality: DROP TRIGGER, then UPDATE; or ALTER TABLE ... DROP PARTITION, TRUNCATE and DROP TABLE, none of which fire a row trigger. Proven on a probe account hardened by the same file an operator applies. The test checks that account holds no definition-changing privilege BEFORE trying anything destructive, so a hardening that silently did nothing cannot let DROP TABLE through and wreck the suite's schema."
+    },
+    {
+      "id": "data_protection-014",
+      "category": "data_protection",
+      "defends": "8.22.1",
+      "input": "an expired audit_events partition is dropped, as the maintenance principal, without the retention job's checkpoint",
+      "expect": "🛑 audit:verify reports 'sequence gap' and 'broken link' at the first surviving event, naming its id and sequence",
+      "note": "Phase 38 (D2-03) made §20.3's 400-day audit retention real. The job drops whole monthly partitions, which removes a prefix of every chain with rows in them. It first appends a chained, keyed checkpoint (audit.retention.purged) naming the last purged sequence and its hash, and the verifier excuses a missing prefix only where a checkpoint matches the first survivor's prev_hash exactly. The same drop with no checkpoint must still read as deleted history, exactly as a deleted row did before retention existed."
+    },
+    {
+      "id": "data_protection-015",
+      "category": "data_protection",
+      "defends": "8.22.1",
+      "input": "a retention checkpoint (audit.retention.purged) written by an account that can INSERT into the log but does not hold k_audit, claiming a prefix that was dropped",
+      "expect": "🛑 audit:verify fails with 'hash mismatch' at the forged checkpoint, and with nothing else: the gap it claims is excused, the forgery is not",
+      "note": "The application's account can INSERT into audit_events, so it can write a row saying the prefix was purged. The verifier reads every checkpoint before it walks a chain, so a forged one does excuse the gap it names. That ordering is safe only because the walk then checks the checkpoint row like any other, against its keyed hash, and the run fails there. This case holds the run at failing."
     }
   ]
 }

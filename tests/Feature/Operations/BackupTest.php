@@ -14,6 +14,8 @@ use App\Operations\KeyFingerprint;
 use App\Operations\Restore;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
+use Tests\Support\HardenedPrincipal;
 use Tests\TestCase;
 
 /**
@@ -36,6 +38,7 @@ use Tests\TestCase;
 final class BackupTest extends TestCase
 {
     use DatabaseTransactions;
+    use HardenedPrincipal;
 
     private string $temporary;
 
@@ -58,6 +61,7 @@ final class BackupTest extends TestCase
     protected function tearDown(): void
     {
         $this->removeTree($this->temporary);
+        $this->dropHardenedPrincipal();
 
         parent::tearDown();
     }
@@ -169,6 +173,34 @@ final class BackupTest extends TestCase
         $this->assertSame('ok', $byCheck['Manifest']);
         $this->assertSame('ok', $byCheck['APP_KEY']);
         $this->assertSame('ok', $byCheck['Artifacts']);
+    }
+
+    /**
+     * 🛑 Phase 38 (D2-03): a restore drops and recreates every table, so the
+     * hardened application account is refused in the pre-flight, before the
+     * first `DROP`, and told to restore as the database's owner.
+     */
+    public function test_the_hardened_application_account_is_refused_before_anything_is_dropped(): void
+    {
+        $this->backup($this->temporary.'/out');
+
+        $this->assertSame('ok', $this->finding(app(Restore::class)->preflight($this->temporary.'/out'), 'Database account')['status']);
+
+        $this->hardenedPrincipal();
+        DB::setDefaultConnection($this->hardenedConnection);
+
+        try {
+            $findings = app(Restore::class)->preflight($this->temporary.'/out');
+        } finally {
+            DB::setDefaultConnection('mysql');
+        }
+
+        $account = $this->finding($findings, 'Database account');
+
+        $this->assertTrue(Restore::blocked($findings));
+        $this->assertSame('fail', $account['status']);
+        $this->assertStringContainsString('lacks ALTER, CREATE, DROP, INDEX, REFERENCES', $account['detail']);
+        $this->assertStringContainsString('owner', $account['detail']);
     }
 
     /**

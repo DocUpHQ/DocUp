@@ -7,7 +7,9 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Serving;
 
+use App\Access\ReaderGate;
 use App\Http\Middleware\RejectNonCanonicalPath;
+use App\Seo\GeneratedArtifacts;
 use App\Seo\GeneratedStore;
 use App\Seo\RobotsTxt;
 use App\Serving\ArtifactHandoff;
@@ -15,6 +17,7 @@ use App\Serving\CachePolicy;
 use App\Serving\ManifestReader;
 use App\Serving\RoutingSnapshotLoader;
 use App\Serving\SnapshotMount;
+use App\Serving\SnapshotVersion;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -52,6 +55,7 @@ final class GeneratedFileController
         private readonly GeneratedStore $store,
         private readonly ArtifactHandoff $handoff,
         private readonly DocumentController $documents,
+        private readonly ReaderGate $gate,
     ) {}
 
     /**
@@ -156,40 +160,71 @@ final class GeneratedFileController
      * among them would be DocUp inventing a precedence nobody asked for.
      * The primary mount is the project's own root (§8.7.6 makes it the one
      * that owns `/`), so its copy is the project's answer.
+     *
+     * 🛑 **And only when an anonymous reader may read that component (L-10,
+     * §8.12.14, §8.12.21).** These routes come before the document controller,
+     * so nothing else decides for them. Until Phase 38 a private MkDocs
+     * project's `/sitemap.xml` listed every page URL to anyone, and an llms
+     * plugin's `/llms-full.txt` gave anyone the full text. The question is the
+     * one {@see GeneratedArtifacts} asks of DocUp's own copy, plus the
+     * component's §8.7.7 ceiling, because the shipped bytes are that
+     * component's. When the answer is no, the caller falls back to DocUp's
+     * copy, which is already filtered to the anonymous view. An authorised
+     * reader still reaches the build's own file through the document path,
+     * at `/{lang}/{version}/sitemap.xml`, where the reader is decided on.
+     * The answer is the same for every reader, so the response stays
+     * reader-independent and its cache directive stays honest.
+     *
+     * The default version is the servable one, as the empty-path redirect
+     * finds it: an inactive version's shipped file is no more served here
+     * than its pages are.
      */
     private function buildShippedKey(SnapshotMount $mount, string $file): ?string
     {
-        $version = $mount->project->defaultVersionId === null
-            ? null
-            : $this->defaultVersion($mount);
+        $version = $mount->project->defaultVersion();
 
-        if ($version === null) {
+        if (! $version instanceof SnapshotVersion || $version->publishedManifestId === null) {
             return null;
         }
 
-        foreach ($this->manifests->mounts($version) as $componentMount) {
+        foreach ($this->manifests->mounts($version->publishedManifestId) as $componentMount) {
             if ($componentMount['build_id'] === null || ! $componentMount['is_primary']) {
                 continue;
             }
 
-            if (isset($this->manifests->files($componentMount['build_id'])[$file])) {
-                return $this->manifests->storageKeyFor($componentMount['build_id'], $file);
+            if (! isset($this->manifests->files($componentMount['build_id'])[$file])) {
+                continue;
             }
+
+            if (! $this->anonymousMayRead($mount, $version, $componentMount['mount_path'])) {
+                return null;
+            }
+
+            return $this->manifests->storageKeyFor($componentMount['build_id'], $file);
         }
 
         return null;
     }
 
-    /** The published manifest id of the project's default version, or null. */
-    private function defaultVersion(SnapshotMount $mount): ?string
+    /**
+     * 🛑 The decision, through the one gate and never re-derived here.
+     *
+     * Unlogged, for the reason {@see ReaderGate::anonymousMayRead()} gives:
+     * the question is about the anonymous view, whoever is asking, and §20.3's
+     * log records decisions about the reader who asked.
+     */
+    private function anonymousMayRead(SnapshotMount $mount, SnapshotVersion $version, string $mountPath): bool
     {
-        foreach ($mount->project->versions as $version) {
-            if ($version->id === $mount->project->defaultVersionId) {
-                return $version->publishedManifestId;
-            }
-        }
-
-        return null;
+        return $this->gate->anonymousMayRead(
+            projectId: $mount->project->id,
+            projectVisibility: $mount->project->visibility,
+            versionVisibility: $version->visibility,
+            mountExposure: $mount->mountExposure,
+            versionSlug: $version->slug,
+            authzEpoch: $mount->project->authzEpoch,
+            language: $version->language,
+            componentMinAccess: $this->manifests->ceilingFor((string) $version->publishedManifestId, $mountPath),
+        );
     }
 
     /**

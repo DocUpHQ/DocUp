@@ -76,6 +76,49 @@ return [
             ]) : [],
         ],
 
+        /*
+        | 🛑 §8.22.1's maintenance principal (Phase 38, D2-03).
+        |
+        | The application's own user holds no privilege that can change a
+        | table's definition, so the partition work that needs one runs here:
+        | topping up the horizons, dropping expired `access_decisions`
+        | partitions, and the audit log's 400-day retention. The SQL that
+        | creates this account and scopes its grants to those tables is
+        | deploy/mysql/init/10-audit-append-only.sql.
+        |
+        | The same server and schema as `mysql`, and never `DB_URL`, which
+        | carries the application's credentials. The password has no default
+        | here: §8.22.1 keeps it out of the application container, so compose
+        | passes it to the scheduler only, and a process without it fails on
+        | first use rather than borrowing someone else's account.
+        |
+        | 🛑 The account name is fixed, not configurable. The anchor trigger in
+        | 10-audit-append-only.sql lets exactly `docup_maintenance` delete an
+        | anchor, by comparing SESSION_USER() with that literal, so a renamed
+        | account could manage partitions and never retire an anchor. The
+        | review found an override here that nothing read (D2-03);
+        | MaintenanceCredentialTest now holds this name, the account the SQL
+        | creates and the one its trigger admits together.
+        */
+        'maintenance' => [
+            'driver' => 'mysql',
+            'host' => env('DB_HOST', '127.0.0.1'),
+            'port' => env('DB_PORT', '3306'),
+            'database' => env('DB_DATABASE', 'laravel'),
+            'username' => 'docup_maintenance',
+            'password' => env('DB_MAINTENANCE_PASSWORD'),
+            'unix_socket' => env('DB_SOCKET', ''),
+            'charset' => env('DB_CHARSET', 'utf8mb4'),
+            'collation' => env('DB_COLLATION', 'utf8mb4_0900_ai_ci'),
+            'prefix' => '',
+            'prefix_indexes' => true,
+            'strict' => true,
+            'engine' => null,
+            'options' => extension_loaded('pdo_mysql') ? array_filter([
+                Mysql::ATTR_SSL_CA => env('MYSQL_ATTR_SSL_CA'),
+            ]) : [],
+        ],
+
         'mariadb' => [
             'driver' => 'mariadb',
             'url' => env('DB_URL'),

@@ -177,11 +177,25 @@ worth knowing about the output:
   retention period that no job enforces is exactly the kind of quietly-false
   claim one retention table exists to prevent.
 
-The audit log is the one class the application cannot purge. Its database user
-holds INSERT and SELECT on `audit_events` and nothing else, so retention there
-runs as a separate maintenance principal whose credentials are not in the
-application container. `docup:retention:report` names it as the owner so the
-class does not read as unenforced.
+The audit log is the one class the application cannot purge. Its database
+account can INSERT and SELECT the audit tables, and nothing more: UPDATE and
+DELETE meet triggers that raise MySQL's permission error, and once
+`30-application-principal.sql` is applied ([installing](installing.md)) it
+holds no privilege that changes a table's definition, so it cannot drop a
+partition or the triggers either. `docup:doctor` fails until both scripts have
+been applied. Retention there runs as a separate
+maintenance principal, `docup_maintenance`, in the scheduler, the only service
+given its password. `docup:partitions:maintain` retires audit partitions and
+anchors older than the window (400 days by default, never below 365), and
+`docup:retention:report` names it as the owner.
+
+🛑 Each purge is recorded in the log first. Dropping a partition removes the
+oldest part of every chain with rows in it, so before it drops anything the job
+appends a chained, keyed checkpoint to each affected chain, naming the last
+sequence it will remove and that event's hash. `docup:audit:verify` accepts a
+chain that starts after sequence 1 only where such a checkpoint matches exactly,
+and reports any other missing prefix as deleted history. A checkpoint written
+without the audit key fails its own hash check.
 
 ### The mandatory one
 

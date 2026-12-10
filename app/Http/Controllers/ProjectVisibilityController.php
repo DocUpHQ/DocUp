@@ -10,10 +10,12 @@ namespace App\Http\Controllers;
 use App\Auth\AccessLevel;
 use App\Auth\Capability;
 use App\Models\Project;
+use App\Projects\ProjectRefused;
 use App\Projects\Projects;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Changes a project's visibility — §8.2.10's kill switch.
@@ -70,11 +72,20 @@ final class ProjectVisibilityController
          * PHPStan knows it. A `?->` would imply this can be a system action,
          * which it cannot.
          */
-        $this->projects->setVisibility(
-            $project,
-            AccessLevel::from((string) $validated['visibility']),
-            $request->user()->id,
-        );
+        try {
+            $this->projects->setVisibility(
+                $project,
+                AccessLevel::from((string) $validated['visibility']),
+                $request->user()->id,
+            );
+        } catch (ProjectRefused $refused) {
+            /*
+             * §8.1.5's single-origin refusal (Phase 38, A-01), shown on the
+             * field. The person asking already knows the project; what they
+             * need is the reason the level they chose is unavailable.
+             */
+            throw ValidationException::withMessages(['visibility' => $refused->getMessage()]);
+        }
 
         return redirect()->route('organisations.projects.show', [
             'organisation' => $organisationSlug,

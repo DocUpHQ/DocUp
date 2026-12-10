@@ -31,4 +31,10 @@ createInertiaApp({
     },
 
     progress: { color: '#2563eb' },
+
+    // 🛑 §8.14.16 (Phase 38, D1-02): the dashboard CSP admits no inline style
+    // without the response's nonce, and Inertia injects a <style> for its
+    // progress bar and error dialog. The layout carries the nonce on a meta
+    // element; an absent one leaves Inertia as it was.
+    nonce: document.querySelector('meta[property="csp-nonce"]')?.nonce || undefined,
 })

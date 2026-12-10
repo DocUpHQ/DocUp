@@ -7,6 +7,13 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Serving;
 
+use App\Access\AccessDecision;
+use App\Access\AccessSurface;
+use App\Access\ReaderContext;
+use App\Access\ReaderGate;
+use App\Auth\Providers\DegradedResponse;
+use App\Http\Middleware\RejectNonCanonicalPath;
+use App\Readers\ReaderResolver;
 use App\Serving\ArtifactHandoff;
 use App\Serving\ManifestReader;
 use App\Serving\RoutingSnapshotLoader;
@@ -66,6 +73,8 @@ final class CrossReferenceController
         private readonly RoutingSnapshotLoader $snapshots,
         private readonly ManifestReader $manifests,
         private readonly ArtifactHandoff $handoff,
+        private readonly ReaderResolver $readers,
+        private readonly ReaderGate $gate,
     ) {}
 
     public function __invoke(
@@ -87,6 +96,32 @@ final class CrossReferenceController
             return $this->notFound();
         }
 
+        /*
+         * 🛑 **Every answer below is decided by `EffectiveAccess` first (S1-11,
+         * CWE-862).** Until Phase 38 this controller checked only that the host
+         * was servable, which says nothing about who may read. An anonymous
+         * visitor to a private project's host could download its Sphinx
+         * inventory, which lists every documented object and page title. The
+         * map listed every composed component with its mount path and build
+         * identifier, and a build identifier opened `/_/provenance/` (S1-12).
+         * §8.12.14 allows no path that bypasses a decision, and this one was
+         * never given one.
+         *
+         * The reader is established on the `proxy` surface: these are pages of
+         * the version, and a grant minted while reading it is the right
+         * credential here.
+         */
+        $reader = $this->readers->establish(
+            $request,
+            $snapshot->domainId,
+            $mount->project,
+            AccessSurface::Proxy,
+        );
+
+        if ($reader->isDegraded()) {
+            return DegradedResponse::for((string) $reader->degradedBinding);
+        }
+
         $map = $this->manifests->crossReferences($version->publishedManifestId);
         $entry = $map[strtolower($component)] ?? null;
 
@@ -98,43 +133,137 @@ final class CrossReferenceController
              * redirect to the version root, because §8.9.6's whole argument
              * is that a URL names one document, and sending every typo to
              * the home page is how a broken link becomes invisible.
+             *
+             * 🛑 But only to a reader who may read the version. Anybody else
+             * gets the refusal the version root gives, so a 404 cannot be told
+             * apart from a refusal and the component keys of a private project
+             * cannot be enumerated one guess at a time.
              */
-            return $this->notFound();
+            $decision = $this->decide($mount, $version, '', '', $reader->context);
+
+            return $decision->allowed ? $this->notFound() : $this->refused($decision);
         }
 
+        if ($path === '_xref.json') {
+            return $this->map($mount, $version, $map, $reader->context);
+        }
+
+        /*
+         * `objects.inv` and the 302 are both decided on the component's own
+         * path. The inventory describes that component's pages, and the redirect
+         * says where the component lives, which is itself information about a
+         * private project.
+         */
+        $decision = $this->decide($mount, $version, $entry['mount_path'], $path, $reader->context);
+
+        if (! $decision->allowed) {
+            return $this->refused($decision);
+        }
+
+        // `_xref.json` has returned above, so the direct path left is the inventory.
         if (in_array($path, self::DIRECT_PATHS, true)) {
-            return $this->direct($entry, $version, $path);
+            return $this->inventory($entry);
         }
 
         return $this->redirect($mount, $version, $entry['mount_path'], $path);
     }
 
     /**
+     * One decision for one component path, through the one gate.
+     *
+     * The path is version-relative with no leading slash, which is the
+     * resolver's `remainder` form, so a policy's `path_patterns` match here
+     * exactly as they match the page. The ceiling is the component's own
+     * (§8.7.7's fifth conjunct): a `restricted` component inside a public
+     * version keeps its inventory to itself.
+     */
+    private function decide(
+        SnapshotMount $mount,
+        SnapshotVersion $version,
+        string $mountPath,
+        string $path,
+        ReaderContext $reader,
+    ): AccessDecision {
+        $relative = implode('/', array_filter([$mountPath, $path], static fn (string $part): bool => $part !== ''));
+
+        return $this->gate->authorise(
+            mount: $mount,
+            version: $version,
+            language: $version->language,
+            path: $relative,
+            surface: AccessSurface::Proxy,
+            componentMinAccess: $this->manifests->ceilingFor((string) $version->publishedManifestId, $mountPath),
+            reader: $reader,
+        );
+    }
+
+    /**
+     * 🛑 The map, filtered to the components this reader may read (S1-11).
+     *
+     * §14.2 asks that derived surfaces be "generated from the authorised
+     * view", so a reader learns of no component whose root they could not
+     * open. One decision per component is the precedent the add-ons endpoint
+     * set for listing versions: the question is whether this reader may be
+     * told the component exists. When the answer is no for every component,
+     * the response is the same refusal a private page gives.
+     *
+     * @param  array<string, array{mount_path: string, build_id: string|null, objects_inv: bool}>  $map
+     */
+    private function map(SnapshotMount $mount, SnapshotVersion $version, array $map, ReaderContext $reader): Response
+    {
+        $visible = [];
+        $refusal = null;
+
+        foreach ($map as $key => $component) {
+            $decision = $this->decide($mount, $version, $component['mount_path'], '', $reader);
+
+            if ($decision->allowed) {
+                $visible[$key] = $component;
+            } else {
+                $refusal ??= $decision;
+            }
+        }
+
+        if ($visible === [] && $refusal !== null) {
+            return $this->refused($refusal);
+        }
+
+        return response()->json(
+            ['schema' => 'docup.xref-map/1', 'components' => $visible],
+            200,
+            ['Cache-Control' => self::NO_STORE, 'X-Content-Type-Options' => 'nosniff'],
+        );
+    }
+
+    /**
+     * A refusal shaped like the document proxy's: the decision's own status
+     * (§8.12.23 chooses between 401, 403 and 404, and this class never
+     * overrides it), its decision header and, where it may challenge, its
+     * `WWW-Authenticate`. A private project's `/_/x/` paths therefore answer
+     * exactly as its pages do.
+     */
+    private function refused(AccessDecision $decision): Response
+    {
+        return response('', $decision->status, [
+            'Cache-Control' => self::NO_STORE,
+            'X-Content-Type-Options' => 'nosniff',
+            RejectNonCanonicalPath::RESOLVER_HEADER => 'access.'.$decision->reason->value,
+            ...ReaderGate::headers($decision),
+        ]);
+    }
+
+    /**
      * 🛑 The direct half: no redirect, because intersphinx must not need one.
      *
-     * `_xref.json` is answered from the manifest, which is already in
-     * memory. `objects.inv` is a build artifact, so it goes through the
-     * same §8.9.8 handoff every document uses — the application names a
-     * path and never reads a byte.
+     * `objects.inv` is a build artifact, so it goes through the same §8.9.8
+     * handoff every document uses: the application names a path and never
+     * reads a byte. Only ever reached after the reader's decision. `_xref.json`
+     * is the other direct path, answered by {@see self::map()}.
      *
      * @param  array{mount_path: string, build_id: string|null, objects_inv: bool}  $entry
      */
-    private function direct(array $entry, SnapshotVersion $version, string $path): Response
+    private function inventory(array $entry): Response
     {
-        if ($path === '_xref.json') {
-            return response()->json(
-                [
-                    'schema' => 'docup.xref-map/1',
-                    'components' => $this->manifests->crossReferences((string) $version->publishedManifestId),
-                ],
-                200,
-                [
-                    'Cache-Control' => self::NO_STORE,
-                    'X-Content-Type-Options' => 'nosniff',
-                ],
-            );
-        }
-
         if (! $entry['objects_inv'] || $entry['build_id'] === null) {
             return $this->notFound();
         }

@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Access;
 
 use App\Access\AccessLeaf;
+use App\Access\AccessReason;
 use App\Access\PolicyRefused;
 use App\Access\Requirement;
 use App\Access\RequirementRejection;
@@ -260,10 +261,18 @@ final class SatisfiabilityTest extends TestCase
             JSON_THROW_ON_ERROR,
         );
 
-        $known = array_map(
-            static fn (RequirementRejection $case): string => $case->value,
-            RequirementRejection::cases(),
-        );
+        /*
+         * Write-time refusals, and since Phase 38 the read-time ones too.
+         * `authz-007` (S1-01) is the family's first case about a decision
+         * rather than a requirement: a scoped credential read outside its
+         * scope on a project with no policy. Its identifier is an
+         * {@see AccessReason}, and naming one the enum does not have fails
+         * here exactly as a misspelt refusal does.
+         */
+        $known = [
+            ...array_map(static fn (RequirementRejection $case): string => $case->value, RequirementRejection::cases()),
+            ...array_map(static fn (AccessReason $case): string => $case->value, AccessReason::cases()),
+        ];
 
         $unknown = [];
         $named = 0;

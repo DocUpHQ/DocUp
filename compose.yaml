@@ -140,9 +140,9 @@ services:
       # not why the log is hardened. See the script for the whole argument.
       #
       # On an existing installation neither runs, because the directory is only
-      # read when the data volume is empty. Apply the script by hand there, and
-      # on a fresh stack once it has migrated; `docup:doctor` fails until it
-      # has been.
+      # read when the data volume is empty. Apply the scripts by hand there,
+      # and on a fresh stack once it has migrated (README step 5);
+      # `docup:doctor` fails until they have been.
       - ./deploy/mysql/init:/opt/docup/mysql:ro
       - ./deploy/mysql/entrypoint:/docker-entrypoint-initdb.d:ro
     healthcheck:
@@ -307,6 +307,20 @@ services:
       DOCUP_APP_HOST: ${DOCUP_APP_HOST}
       DOCUP_DOCS_APEX: ${DOCUP_DOCS_APEX}
       DOCUP_AUDIT_KEY: ${DOCUP_AUDIT_KEY}
+      # 🛑 SPEC 8.22.1 (Phase 38, D2-03): the maintenance principal's password,
+      # here and in no other service. Partition DDL and the audit log's 400-day
+      # retention (SPEC 20.3) run in this process, as docup_maintenance, the
+      # only account allowed to drop an audit partition or delete an anchor.
+      # The app and worker never receive it; `MaintenanceCredentialTest`
+      # asserts that against this file.
+      #
+      # Honest about its limit: every PHP service mounts the project at /app,
+      # .env included, so a password written into .env is readable by the
+      # app container too. Keep DB_MAINTENANCE_PASSWORD out of .env, in the
+      # environment of the shell that runs `docker compose up`, until the
+      # image stops mounting the source (S2-04, Phase 41). The default is the
+      # development password from deploy/mysql/init/10-audit-append-only.sql.
+      DB_MAINTENANCE_PASSWORD: ${DB_MAINTENANCE_PASSWORD:-docup-maintenance}
 
   # --- the build runner (SPEC 8.5.13, SPEC 11.2 'runner' zone) ---
   #

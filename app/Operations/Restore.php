@@ -66,6 +66,7 @@ final class Restore
         }
 
         $findings[] = $this->targetFinding();
+        $findings[] = $this->accountFinding();
 
         return $findings;
     }
@@ -318,6 +319,38 @@ final class Restore
             'detail' => $schema.' already holds '.$tables.' tables, and every one named in the dump '
                 .'will be dropped and replaced. Tables NOT in the dump are left untouched, so a '
                 .'restore over a newer schema leaves the newer tables behind.',
+        ];
+    }
+
+    /**
+     * 🛑 Can the account this runs as recreate the tables a restore replaces?
+     *
+     * Once `deploy/mysql/init/30-application-principal.sql` is applied it
+     * cannot, by design (§8.22.1, Phase 38): the application's own account
+     * holds no privilege that changes a table's definition, so that it cannot
+     * remove the audit log's guards. A restore drops and recreates every
+     * table, so it runs as the database's owner. Said before the first `DROP`,
+     * because a restore that fails part way leaves neither the old schema nor
+     * the new one.
+     *
+     * @return array{status: string, check: string, detail: string}
+     */
+    private function accountFinding(): array
+    {
+        $missing = SchemaPrivileges::missingForMigrations();
+        $account = SchemaPrivileges::account();
+
+        if ($missing === []) {
+            return ['status' => 'ok', 'check' => 'Database account', 'detail' => $account.' can recreate the schema'];
+        }
+
+        return [
+            'status' => 'fail',
+            'check' => 'Database account',
+            'detail' => $account.' lacks '.implode(', ', $missing).', so it cannot recreate the tables a restore '
+                .'replaces. That is deliberate once 30-application-principal.sql is applied (SPEC 8.22.1). '
+                .'Restore as the database\'s owner (docs/operator/docs/backup.md), then apply '
+                .'10-audit-append-only.sql and 30-application-principal.sql again.',
         ];
     }
 

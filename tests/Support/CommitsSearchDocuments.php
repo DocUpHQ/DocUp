@@ -171,8 +171,9 @@ trait CommitsSearchDocuments
          *
          * `DELETE` is not an option: §8.22.1 makes the table append-only
          * with a trigger, and the trigger answers for itself —
-         * `SQLSTATE[45000] … 1644 audit_events is append-only; purge by
-         * DROP PARTITION (SPEC 20.3)`. The first version of this trait tried
+         * `SQLSTATE[42000] … 1142 DELETE denied: audit_events is append-only;
+         * purge by DROP PARTITION (SPEC 20.3)` since Phase 38, which made it
+         * raise MySQL's own permission error. The first version of this trait tried
          * it and every search test failed, **but only once the triggers
          * existed**, which is CI's state and was not this container's.
          *

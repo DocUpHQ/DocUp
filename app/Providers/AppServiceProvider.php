@@ -169,6 +169,7 @@ final class AppServiceProvider extends ServiceProvider
         Event::listen(MessageSending::class, AttachUnsubscribeHeader::class);
 
         $this->assertOriginSeparation();
+        $this->refuseDebugOnAReachableOrigin();
         $this->hardenFrameworkDefaults();
         $this->defineRateLimiters();
     }
@@ -284,17 +285,65 @@ final class AppServiceProvider extends ServiceProvider
     }
 
     /**
+     * 🛑 Debug mode on an origin another machine can reach refuses to boot
+     * (Phase 38, S2-03; {@see Origins::assertDebugIsLocal()} has the why).
+     *
+     * 🛑 **Debug is switched off before the refusal is thrown.** The exception
+     * is rendered by the same handler that renders every other error, and that
+     * handler reads `app.debug` when it renders: left on, the refusal itself
+     * would be the debug page, headers and cookies included, on every request.
+     *
+     * HTTP only. The exposure is the error page a request receives. A worker,
+     * the scheduler and an artisan command render to their own operator, and
+     * `docup:doctor` has to stay runnable to report this very finding.
+     *
+     * @throws \RuntimeException when debug is on and an origin is not `.localhost`
+     */
+    private function refuseDebugOnAReachableOrigin(): void
+    {
+        if ($this->app->runningInConsole()) {
+            return;
+        }
+
+        try {
+            Origins::assertDebugIsLocal(config('app.debug') === true, array_map(
+                static fn (mixed $origin): ?string => is_string($origin) ? $origin : null,
+                [
+                    config('docup.origins.app'),
+                    config('docup.origins.docs'),
+                    config('docup.origins.preview'),
+                    config('docup.origins.assets'),
+                ],
+            ));
+        } catch (\RuntimeException $refused) {
+            config()->set('app.debug', false);
+
+            throw $refused;
+        }
+    }
+
+    /**
      * Close the framework defaults SPEC 9.3.8 names as landmines.
      *
-     * TrustHosts is handled in bootstrap/app.php, where the middleware is
-     * configured; what belongs here is everything expressible as a runtime
-     * default. Argon2id parameters are raised in config/hashing.php, because
-     * Laravel's default of m=1024 is roughly 19x below the OWASP floor of
-     * 19456 KiB (SPEC 8.12.16).
+     * The host allowlist is RequireDashboardHost, on the dashboard and API
+     * groups (Phase 38, S2-02), not Laravel's global TrustHosts; what belongs
+     * here is everything expressible as a runtime default. Argon2id parameters
+     * are raised in config/hashing.php, because Laravel's default of m=1024 is
+     * roughly 19x below the OWASP floor of 19456 KiB (SPEC 8.12.16).
      */
     private function hardenFrameworkDefaults(): void
     {
-        if ($this->app->environment('production')) {
+        /*
+         * Not on a `.localhost` dashboard (Phase 38, S2-03). `.env.example` now
+         * ships production, and the README's trial serves plain HTTP on
+         * `http://docup.localhost:8080`: forcing the scheme there would point
+         * every generated link and asset at TLS on a port that does not speak
+         * it. A `.localhost` name reaches only its own machine (RFC 6761), and
+         * browsers treat it as a secure context, so the `__Host-` session
+         * cookie still holds.
+         */
+        if ($this->app->environment('production')
+            && ! Origins::isLoopbackName((string) config('docup.origins.app'))) {
             URL::forceScheme('https');
         }
     }

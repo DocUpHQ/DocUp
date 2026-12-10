@@ -9,8 +9,10 @@ use App\Api\RateLimits;
 use App\Http\Middleware\AssignRequestId;
 use App\Http\Middleware\AuthenticateApiToken;
 use App\Http\Middleware\DashboardMaintenance;
+use App\Http\Middleware\DashboardSecurityHeaders;
 use App\Http\Middleware\EnforceSessionLifetime;
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Http\Middleware\RequireDashboardHost;
 use App\Http\Middleware\RequireMfaEnrolment;
 use App\Http\Middleware\RequireRecentAuthentication;
 use App\Http\Middleware\RequireTokenCapability;
@@ -142,6 +144,23 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->web(prepend: [
             TrustEdgeProxies::class,
             /*
+             * 🛑 §8.14.16's nonce CSP, anti-framing and HSTS (Phase 38, D1-02
+             * and S2-21). Outermost after the proxy resolution, so every
+             * dashboard response carries them, a refusal by the two below
+             * included, and after it because HSTS asks whether the request
+             * arrived over TLS, which only the edge knows.
+             */
+            DashboardSecurityHeaders::class,
+            /*
+             * 🛑 §8.9.5's literal host check (Phase 38, S2-02), on the
+             * dashboard group and the API group and nowhere else. Inside the
+             * headers, so its refusal carries them; ahead of everything else,
+             * so a request for the dashboard on any other host is refused
+             * before anything here spends work on it; and after
+             * TrustEdgeProxies for the ordering argument above.
+             */
+            RequireDashboardHost::class,
+            /*
              * 🛑 §15.3's maintenance mode, on the DASHBOARD group and nowhere
              * else. That placement is the mechanism: routes/docs.php,
              * routes/edge.php and routes/branding.php are required outside this
@@ -193,6 +212,10 @@ return Application::configure(basePath: dirname(__DIR__))
              * with the dashboard. Documentation reads do not pass through here.
              */
             'docup.maintenance' => DashboardMaintenance::class,
+            // §8.9.5 (Phase 38, S2-02): routes/api.php names it second.
+            'docup.dashboard_host' => RequireDashboardHost::class,
+            // §8.14.16 (Phase 38, D1-02, S2-21): routes/api.php names it first.
+            'docup.security_headers' => DashboardSecurityHeaders::class,
             'tenant' => ResolveOrganisation::class,
             'stepup' => RequireRecentAuthentication::class,
             // SPEC 8.21.2: bearer tokens. An alias for the same reason `tenant`
@@ -241,12 +264,18 @@ return Application::configure(basePath: dirname(__DIR__))
          * 404 covers every out-of-reach case, per SPEC 8.2.2).
          */
 
-        // 🛑 SPEC 8.9.5 / 9.3.8: TrustHosts' default trusts subdomains of
-        // APP_URL, which would hand a documentation host standing it must not
-        // have. The allowlist is explicit and comes from the origin config.
-        $middleware->trustHosts(at: fn () => array_values(array_filter([
-            config('docup.origins.app'),
-        ])));
+        /*
+         * 🛑 SPEC 8.9.5 / 9.3.8: no `trustHosts()` here, deliberately (Phase
+         * 38, S2-02). It was here, with the dashboard origin and Laravel's
+         * default `subdomains: true`. Symfony compiles each entry as an
+         * unanchored pattern whose dots match any character, so look-alike
+         * hosts and every subdomain of APP_URL were trusted; and being global,
+         * it judged the documentation hosts too, none of which was listed, so
+         * outside `local` every documentation request 404ed. The dashboard and
+         * the API now compare the host as a literal in RequireDashboardHost,
+         * on their own groups; the documentation resolves its hosts through
+         * the routing snapshot, where an unknown host is SPEC 8.9.3's 404.
+         */
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(

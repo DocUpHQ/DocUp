@@ -85,10 +85,32 @@ touched:
 - is the dump the size and digest the manifest recorded?
 - is every artifact file present, at the length it had?
 - what is already in the target schema?
+- can the account it runs as recreate that schema?
 
 🛑 A wrong `APP_KEY` is the failure this exists for. It restores every row
 perfectly. The dashboard loads. Nothing is wrong until a build fails to clone
 weeks later, by which time the correct key may be gone.
+
+### 🛑 Restore as the database's owner
+
+A restore drops and recreates every table in the dump. Once
+`30-application-principal.sql` is applied, the application's own account
+cannot do that (SPEC 8.22.1), so the pre-flight fails on **Database account**
+and nothing is touched. Run the confirming restore as the owner, exactly as an
+upgrade is run ([Upgrading](upgrading.md#run-it-as-the-databases-owner)):
+
+```
+DB_USERNAME=root DB_PASSWORD="$(docker compose exec -T db printenv MYSQL_ROOT_PASSWORD)" \
+    docker compose exec -e DB_USERNAME -e DB_PASSWORD app \
+    php artisan docup:restore --source=/mnt/backups/2026-12-08 --confirm
+```
+
+Run as root, the restore also recreates the triggers, which the section below
+otherwise describes as missing. Then apply both hardening scripts again, as the
+[one manual step](installing.md#the-one-manual-step) does at install. A restore
+carries neither the maintenance account nor its grants, because MySQL keeps
+accounts outside the schema being dumped, and on a new server the application's
+account starts with ALL again.
 
 ### The append-only triggers
 

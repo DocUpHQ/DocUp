@@ -16,6 +16,7 @@ use App\Auth\Providers\BindingRefused;
 use App\Auth\Providers\BindingRejection;
 use App\Auth\Providers\Bindings;
 use App\Auth\Providers\BindingState;
+use App\Auth\Providers\DriverRegistry;
 use App\Auth\Providers\Drivers\IpAllowlistDriver;
 use App\Auth\Providers\Ldap\LdapRejection;
 use App\Auth\Providers\Mtls\MtlsRejection;
@@ -40,6 +41,7 @@ use Tests\Feature\Ldap\LdapDirectoryTest;
 use Tests\Feature\Ldap\LdapSignInTest;
 use Tests\Feature\Mtls\MtlsBoundaryTest;
 use Tests\Feature\TenancyScopeTest;
+use Tests\Support\AbuseCorpus;
 use Tests\TestCase;
 
 /**
@@ -120,6 +122,9 @@ final class ProviderCorpusTest extends TestCase
         'provider-021' => [LdapDirectoryTest::class, 'test_the_directory_groups_reach_the_identity'],
         'provider-022' => [TenancyScopeTest::class, 'test_a_deliberate_null_organisation_is_left_alone'],
         'provider-023' => [LdapSignInTest::class, 'test_the_post_keeps_csrf_and_the_saml_acs_does_not'],
+
+        // Phase 38 (L-08): "installation-scope only" leaves out the organisation scope too.
+        'provider-024' => [self::class, 'test_a_tenant_cannot_configure_a_driver_that_reaches_the_operators_network'],
     ];
 
     private OrganisationContext $context;
@@ -609,6 +614,93 @@ final class ProviderCorpusTest extends TestCase
         /* And the project's own binding is not duplicated by the join. */
         $this->assertCount(2, $resolved);
         unset($project);
+    }
+
+    /**
+     * 🛑 `provider-024`: §8.12.4's three installation-only drivers are refused
+     * at **organisation** scope, not only at project scope (Phase 38, L-08).
+     *
+     * > "`ldap`, `mtls` and `header_trust` MUST be **installation-scope
+     * > only** — they reach into the operator's internal network or depend on
+     * > facts only the TLS terminator can establish."
+     *
+     * The registry refused them only when the scope was `project`. An
+     * organisation administrator is a tenant role, so an organisation-scope
+     * `ldap` binding is the SSRF primitive §19 decision 18 names, one scope
+     * up. The refusal is the scope's, before any installation restriction is
+     * consulted, so it is the same whatever `docup.auth.permitted_types` says.
+     */
+    public function test_a_tenant_cannot_configure_a_driver_that_reaches_the_operators_network(): void
+    {
+        $bindings = app(Bindings::class);
+        $organisationId = (string) $this->project->organisation_id;
+
+        foreach (['ldap', 'mtls', 'header_trust'] as $type) {
+            foreach (['organisation' => $organisationId, 'project' => (string) $this->project->id] as $scope => $scopeId) {
+                try {
+                    $bindings->create(
+                        scopeType: $scope,
+                        scopeId: $scopeId,
+                        type: $type,
+                        name: 'a tenant '.$type,
+                        organisationId: $organisationId,
+                    );
+                    $this->fail('🛑 §8.12.4: a tenant configured '.$type.' at '.$scope.' scope');
+                } catch (BindingRefused $refused) {
+                    $this->assertSame(AbuseCorpus::expect('provider-024'), $refused->rejection->value);
+                }
+            }
+
+            // The control: the installation's own scope is the one that remains.
+            $this->assertTrue(DriverRegistry::scopePermits($type, 'installation'));
+        }
+
+        // And the rule is about those three: a tenant may still bind an allowlist.
+        $this->assertTrue(DriverRegistry::scopePermits('ip_allowlist', 'organisation'));
+    }
+
+    /**
+     * 🛑 The read path applies the same rule (L-08), so an organisation-scope
+     * `ldap` row that the write path now refuses, written before Phase 38 or by
+     * hand, is not used. Resolution is most-specific of type, so without this
+     * the tenant's directory would **outrank** the installation's.
+     */
+    public function test_an_organisation_scope_binding_of_an_installation_only_type_is_never_resolved(): void
+    {
+        $organisationId = (string) $this->project->organisation_id;
+
+        foreach ([
+            ['installation', null, null, 'the operator directory'],
+            ['organisation', $organisationId, $organisationId, 'a tenant directory'],
+        ] as [$scope, $scopeId, $owner, $name]) {
+            DB::table('auth_provider_bindings')->insert([
+                'id' => Uuid::v7(),
+                'organisation_id' => $owner,
+                'scope_type' => $scope,
+                'scope_id' => $scopeId,
+                'type' => 'ldap',
+                'name' => $name,
+                'config' => json_encode([
+                    'uri' => 'ldaps://directory.invalid:636',
+                    'base_dn' => 'dc=example,dc=test',
+                    'user_filter' => '(&(objectClass=inetOrgPerson)(uid={username}))',
+                    'subject_attribute' => 'uid',
+                ], JSON_THROW_ON_ERROR),
+                'state' => BindingState::Active->value,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+
+        Cache::flush();
+
+        $resolved = array_map(
+            static fn (BindingContext $context): string => $context->name,
+            app(Bindings::class)->contextsFor((string) $this->project->id, $organisationId, 0),
+        );
+
+        $this->assertNotContains('a tenant directory', $resolved, '🛑 §8.12.4: a tenant directory was resolved');
+        $this->assertContains('the operator directory', $resolved, 'the installation directory is the one in scope');
     }
 
     // ----------------------------------------------- parsing and matching

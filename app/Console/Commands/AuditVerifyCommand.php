@@ -9,6 +9,7 @@ namespace App\Console\Commands;
 
 use App\Audit\AnchorDigest;
 use App\Audit\Audit;
+use App\Audit\AuditRetention;
 use App\Audit\CanonicalJson;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -57,6 +58,26 @@ final class AuditVerifyCommand extends Command
     /** Anchors compared against the independent digest. */
     private int $digestChecked = 0;
 
+    /**
+     * Each chain's retention checkpoints, keyed by raw chain key.
+     *
+     * 🛑 Read before the walk and trusted only because the walk then checks
+     * them. A checkpoint row is an ordinary chained event, so one forged
+     * without `k_audit` fails its own hash check, and the run fails on that
+     * whatever it excused. See {@see AuditRetention} for why the checkpoint
+     * exists.
+     *
+     * @var array<string, list<array{through_sequence: int, through_hash: string|null, anchors_before: string|null}>>
+     */
+    private array $checkpoints = [];
+
+    /**
+     * Prefixes retention removed and a checkpoint explains.
+     *
+     * @var list<array{chain: string, through_sequence: int}>
+     */
+    private array $purged = [];
+
     public function handle(AnchorDigest $digest): int
     {
         if (! Audit::hasKey()) {
@@ -66,6 +87,7 @@ final class AuditVerifyCommand extends Command
         }
 
         $key = Audit::key();
+        $this->checkpoints = $this->retentionCheckpoints();
 
         foreach ($this->chains() as $chainKey) {
             $this->verifyChain($chainKey, $key);
@@ -155,7 +177,7 @@ final class AuditVerifyCommand extends Command
         }
 
         foreach ($entries as $reference => $entry) {
-            if (! array_key_exists($reference, $stored)) {
+            if (! array_key_exists($reference, $stored) && ! $this->anchorRetired($reference)) {
                 $this->recordFailure(
                     str_repeat(chr(0), 16),
                     null,
@@ -217,11 +239,34 @@ final class AuditVerifyCommand extends Command
             [$chainKey],
         );
 
+        $first = true;
+
         foreach ($rows as $row) {
             $this->eventsChecked++;
 
             /** @var object{id_text: string, id: string, occurred_at: string, organisation_id: string|null, chain_key: string, sequence: int|string, actor_id: string|null, actor_type: string, action: string, subject_type: string|null, subject_id: string|null, reason_code: string|null, rule_id: string|null, payload: string, prev_hash: string|null, hash: string} $row */
             $sequence = (int) $row->sequence;
+
+            /*
+             * 🛑 §20.3's retention removes a chain's oldest events, so a chain
+             * may legitimately start above 1. It is accepted only when a
+             * retained checkpoint names exactly the sequence and the hash
+             * this first survivor links back to (Phase 38, D2-03). Then the
+             * link is checked against the checkpoint instead of against a row
+             * that no longer exists. Any other missing prefix is reported as
+             * a gap, as it always was.
+             */
+            if ($first && $sequence > 1 && $row->prev_hash !== null
+                && $this->purgedThrough($chainKey, $sequence - 1, $row->prev_hash)) {
+                $this->purged[] = [
+                    'chain' => $chainKey === str_repeat("\x00", 16) ? 'installation' : bin2hex($chainKey),
+                    'through_sequence' => $sequence - 1,
+                ];
+                $expectedSequence = $sequence;
+                $previousHash = $row->prev_hash;
+            }
+
+            $first = false;
 
             if ($sequence !== $expectedSequence) {
                 $this->recordFailure(
@@ -351,6 +396,17 @@ final class AuditVerifyCommand extends Command
                 [$chainKey, $anchor->head_sequence],
             );
 
+            if ($atSequence === null && $this->retiredByRetention($chainKey, (int) $anchor->head_sequence, $anchor->head_hash)) {
+                /*
+                 * The anchor still stands and the event it names is gone. On a
+                 * quiet chain a recent anchor can name an old head, and §20.3's
+                 * retention may already have removed that head. A checkpoint
+                 * at or past that sequence says so, and the hash was compared
+                 * against it where the checkpoint recorded one.
+                 */
+                continue;
+            }
+
             if ($atSequence === null) {
                 $this->recordFailure(
                     $chainKey,
@@ -371,6 +427,111 @@ final class AuditVerifyCommand extends Command
                 );
             }
         }
+    }
+
+    /**
+     * Every retention checkpoint in the log, grouped by chain.
+     *
+     * @return array<string, list<array{through_sequence: int, through_hash: string|null, anchors_before: string|null}>>
+     *
+     * @throws \JsonException when a checkpoint's payload is not JSON
+     */
+    private function retentionCheckpoints(): array
+    {
+        /** @var list<object{chain_key: string, payload: string}> $rows */
+        $rows = DB::select(
+            'SELECT `chain_key`, `payload` FROM `audit_events` WHERE `action` = ? ORDER BY `sequence` ASC',
+            [AuditRetention::CHECKPOINT],
+        );
+
+        $checkpoints = [];
+
+        foreach ($rows as $row) {
+            $payload = json_decode($row->payload, true, 512, JSON_THROW_ON_ERROR);
+
+            // Checked field by field rather than trusted by annotation: a row
+            // with this action but another shape excuses nothing.
+            if (! is_array($payload) || ! is_int($payload['through_sequence'] ?? null)) {
+                continue;
+            }
+
+            $checkpoints[$row->chain_key][] = [
+                'through_sequence' => $payload['through_sequence'],
+                'through_hash' => is_string($payload['through_hash'] ?? null) ? $payload['through_hash'] : null,
+                'anchors_before' => is_string($payload['anchors_before'] ?? null) ? $payload['anchors_before'] : null,
+            ];
+        }
+
+        return $checkpoints;
+    }
+
+    /** Does a checkpoint name exactly this sequence and hash as purged? */
+    private function purgedThrough(string $chainKey, int $sequence, string $hash): bool
+    {
+        foreach ($this->checkpoints[$chainKey] ?? [] as $checkpoint) {
+            if ($checkpoint['through_sequence'] === $sequence
+                && $checkpoint['through_hash'] !== null
+                && hash_equals($checkpoint['through_hash'], bin2hex($hash))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Was this anchor's head removed by retention?
+     *
+     * Covered when a checkpoint's purge reaches the head. Where a checkpoint
+     * stopped exactly at the head, its recorded hash must also match, so an
+     * anchor cannot be excused for a head that was different when it was
+     * purged.
+     */
+    private function retiredByRetention(string $chainKey, int $headSequence, string $headHash): bool
+    {
+        $covered = false;
+
+        foreach ($this->checkpoints[$chainKey] ?? [] as $checkpoint) {
+            if ($checkpoint['through_sequence'] === $headSequence
+                && $checkpoint['through_hash'] !== null
+                && ! hash_equals($checkpoint['through_hash'], bin2hex($headHash))) {
+                return false;
+            }
+
+            if ($checkpoint['through_sequence'] >= $headSequence) {
+                $covered = true;
+            }
+        }
+
+        return $covered;
+    }
+
+    /**
+     * Was a digest entry's anchor retired by retention rather than deleted?
+     *
+     * 🛑 The digest is append-only and never forgets an anchor, while §20.3
+     * retires anchors with the events they anchor. An entry missing from the
+     * database is excused only when its own chain carries a checkpoint whose
+     * anchor cutoff is after the entry's day. Any other missing anchor is
+     * still the deletion Phase 35 built the digest to catch.
+     *
+     * @param  string  $reference  `chainhex:Y-m-d`, as {@see AnchorDigest} keys it
+     */
+    private function anchorRetired(string $reference): bool
+    {
+        [$chainHex, $day] = array_pad(explode(':', $reference, 2), 2, '');
+
+        if (preg_match('/^[0-9a-f]{32}$/', $chainHex) !== 1 || $day === '') {
+            return false;
+        }
+
+        foreach ($this->checkpoints[(string) hex2bin($chainHex)] ?? [] as $checkpoint) {
+            if ($checkpoint['anchors_before'] !== null && $day < $checkpoint['anchors_before']) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -409,6 +570,7 @@ final class AuditVerifyCommand extends Command
                 'anchors_checked' => $this->anchorsChecked,
                 'digest_checked' => $this->digestChecked,
                 'digest' => $digest->path(),
+                'purged_by_retention' => $this->purged,
                 'failures' => $this->failures,
             ], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR));
 
@@ -436,6 +598,14 @@ final class AuditVerifyCommand extends Command
              * An operator reading a green line is entitled to know which of
              * the two statements they just got.
              */
+            foreach ($this->purged as $purged) {
+                $this->line(sprintf(
+                    '  <fg=yellow>note</>  chain %s starts after sequence %d, removed by retention (§20.3) and recorded in a checkpoint.',
+                    $purged['chain'],
+                    $purged['through_sequence'],
+                ));
+            }
+
             if ($this->digestChecked > 0) {
                 $this->line(sprintf(
                     '  <fg=green>ok</>    %d anchor%s agree with the independent digest.',

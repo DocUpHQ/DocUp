@@ -35,8 +35,13 @@ Separating the origins is what makes "any repository may publish here" safe,
 so the boot assertion is deliberate rather than fussy.
 
 There is one escape hatch, `DOCUP_UNSAFE_SINGLE_ORIGIN`, and it forces every
-project public and disables private sharing and tenant CSS. It exists for a
-laptop, not for an installation.
+project public and disables private sharing, tenant CSS and shared-origin
+mounts. It exists for a laptop, not for an installation.
+
+With the flag set, every reader is treated as the public. A project is created
+public and cannot be made anything else. A project that was private before you
+set the flag is not published: its documentation is not served at all until you
+make it public or remove the flag.
 
 ## What a stranger sees at your apexes
 

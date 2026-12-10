@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Access;
 
 use App\Auth\AccessLevel;
+use App\Unsafe\UnsafeMode;
 
 /**
  * Everything {@see EffectiveAccess} is allowed to know.
@@ -34,6 +35,13 @@ use App\Auth\AccessLevel;
  */
 final class AccessRequest
 {
+    /**
+     * 🛑 §8.1.5: the installation serves the dashboard and documentation from
+     * one registrable domain, so no reader credential can be trusted and only
+     * what the public may read is served (Phase 38, A-01).
+     */
+    public readonly bool $publicOnly;
+
     /**
      * @param  string  $projectId  raw 16 bytes
      * @param  AccessLevel  $projectVisibility  §8.2.10's kill switch
@@ -83,6 +91,9 @@ final class AccessRequest
      * @param  bool  $bindingDegraded  🛑 §8.12.19: a degraded binding denies and
      *                                 never falls back to another provider or to
      *                                 public
+     * @param  bool|null  $publicOnly  🛑 §8.1.5's single-origin mode: decide as
+     *                                 the public, whatever the reader presented.
+     *                                 Null reads `DOCUP_UNSAFE_SINGLE_ORIGIN`
      */
     public function __construct(
         public readonly string $projectId,
@@ -102,7 +113,46 @@ final class AccessRequest
         public readonly int $searchGeneration = 0,
         public readonly bool $existencePublic = false,
         public readonly bool $bindingDegraded = false,
-    ) {}
+        ?bool $publicOnly = null,
+    ) {
+        /*
+         * 🛑 Resolved from the flag when the caller says nothing, rather than
+         * defaulted to false. Every construction site then answers §8.1.5
+         * without having to remember it, and a future one cannot forget it.
+         * The decision function itself stays pure: it reads this property and
+         * never the configuration.
+         */
+        $this->publicOnly = $publicOnly ?? UnsafeMode::SingleOrigin->isOn();
+    }
+
+    /**
+     * The same request made by the public: an anonymous reader, and no
+     * single-origin re-decision. {@see EffectiveAccess::decide()} decides a
+     * single-origin request through this.
+     */
+    public function asThePublic(): self
+    {
+        return new self(
+            projectId: $this->projectId,
+            projectVisibility: $this->projectVisibility,
+            versionVisibility: $this->versionVisibility,
+            mountExposure: $this->mountExposure,
+            policy: $this->policy,
+            reader: ReaderContext::anonymous(),
+            versionSlug: $this->versionSlug,
+            language: $this->language,
+            path: $this->path,
+            surface: $this->surface,
+            componentMinAccess: $this->componentMinAccess,
+            denyStatus: $this->denyStatus,
+            now: $this->now,
+            policyGeneration: $this->policyGeneration,
+            searchGeneration: $this->searchGeneration,
+            existencePublic: $this->existencePublic,
+            bindingDegraded: $this->bindingDegraded,
+            publicOnly: false,
+        );
+    }
 
     /**
      * §12.3's `inherit` resolution: "which means 'take the project's value' and

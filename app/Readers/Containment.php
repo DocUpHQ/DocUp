@@ -9,6 +9,7 @@ namespace App\Readers;
 
 use App\Auth\OrganisationContext;
 use App\Http\Controllers\Health\SelfTestController;
+use App\Serving\ManifestReader;
 use App\Serving\RoutingSnapshotLoader;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -58,7 +59,16 @@ final readonly class Containment
      */
     private const string VERDICT_PATH = 'containment-self-test.json';
 
-    public function __construct(private OrganisationContext $context) {}
+    /** A component key as the router accepts it (`routes/docs.php`). */
+    private const string COMPONENT_KEY = '/^[a-z0-9][a-z0-9._-]{0,99}$/';
+
+    /** A build identifier as `/_/provenance/{build}` accepts it. */
+    private const string BUILD_ID = '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/';
+
+    public function __construct(
+        private OrganisationContext $context,
+        private ManifestReader $manifests,
+    ) {}
 
     /**
      * A known-private asset to probe: its host and its path.
@@ -73,7 +83,9 @@ final readonly class Containment
      * fresh install, or one that serves only public documentation. That is
      * reported as `not_applicable` rather than as a pass.
      *
-     * @return array{host: string, path: string}|null
+     * `probes` are the same asset's derived surfaces, {@see self::derivedProbes()}.
+     *
+     * @return array{host: string, path: string, probes: list<string>}|null
      */
     public function plan(): ?array
     {
@@ -109,6 +121,7 @@ final readonly class Containment
                 'domains.verified_at',
                 'project_versions.slug as version_slug',
                 'project_versions.language',
+                'project_versions.published_manifest_id',
             ]));
 
         if ($row === null || ! is_string($row->host)) {
@@ -134,7 +147,78 @@ final readonly class Containment
         $language = is_string($row->language) && $row->language !== '' ? $row->language : 'en';
         $slug = is_string($row->version_slug) && $row->version_slug !== '' ? $row->version_slug : 'latest';
 
-        return ['host' => $row->host, 'path' => '/'.$language.'/'.$slug.'/'];
+        return [
+            'host' => $row->host,
+            'path' => '/'.$language.'/'.$slug.'/',
+            'probes' => is_string($row->published_manifest_id)
+                ? $this->derivedProbes($row->published_manifest_id)
+                : [],
+        ];
+    }
+
+    /**
+     * 🛑 The same private version's derived surfaces, each of which must also
+     * be refused with no credentials (Phase 38: S1-11, S1-12).
+     *
+     * Phase 38 found three paths under `/_/` that answered for a private
+     * project with no decision at all. The document path was refused, so the
+     * self-test passed, and the inventory, the cross-reference map and the
+     * provenance document were served beside it. A probe of the document alone
+     * cannot see that class of defect, so the plan now names one path of each:
+     *
+     * - `/_/x/{component}/_xref.json`, the cross-reference map (S1-11);
+     * - `/_/x/{component}/objects.inv`, when a component has an inventory;
+     * - `/_/provenance/{build}` for the primary mount's build (S1-12).
+     *
+     * 🛑 **The generated files at the mount root are not probed, on purpose.**
+     * `/sitemap.xml`, `/llms.txt` and `/llms-full.txt` answer a private project
+     * with a 200, because DocUp's own copy is filtered to the anonymous view and
+     * is correct to serve. "Fails on any 200" cannot be their test. The leak
+     * L-10 found was the build's own copy, served in place of DocUp's, and
+     * `GeneratedFileController` now asks the decision function before it
+     * hands one off; the serving tests prove that.
+     *
+     * Every value is checked against the router's own pattern before it is
+     * printed. The script word-splits the plan, and a value it did not expect
+     * must not become a second argument to `curl`.
+     *
+     * @param  string  $manifestId  raw 16 bytes
+     * @return list<string>
+     */
+    public function derivedProbes(string $manifestId): array
+    {
+        $map = $this->manifests->crossReferences($manifestId);
+        $probes = [];
+        $mapProbed = false;
+        $inventoryProbed = false;
+
+        foreach ($map as $key => $entry) {
+            if (preg_match(self::COMPONENT_KEY, $key) !== 1) {
+                continue;
+            }
+
+            if (! $mapProbed) {
+                $probes[] = '/_/x/'.$key.'/_xref.json';
+                $mapProbed = true;
+            }
+
+            if (! $inventoryProbed && $entry['objects_inv']) {
+                $probes[] = '/_/x/'.$key.'/objects.inv';
+                $inventoryProbed = true;
+            }
+        }
+
+        foreach ($this->manifests->mounts($manifestId) as $mount) {
+            $build = $mount['build_id'];
+
+            if ($mount['is_primary'] && is_string($build) && preg_match(self::BUILD_ID, strtolower($build)) === 1) {
+                $probes[] = '/_/provenance/'.strtolower($build);
+
+                break;
+            }
+        }
+
+        return $probes;
     }
 
     /**

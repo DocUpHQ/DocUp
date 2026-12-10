@@ -42,4 +42,12 @@ enum ProjectRejection: string
      * which is a 500 on a reader's URL, not a 404.
      */
     case StillMounted = 'project.still_mounted';
+
+    /**
+     * 🛑 §8.1.5: under `DOCUP_UNSAFE_SINGLE_ORIGIN` every project is public, so
+     * a write that would make one anything else is refused (Phase 38, A-01).
+     * Refused rather than corrected: an operator who asked for `members` and
+     * silently got `public` would believe the project private.
+     */
+    case PublicOnly = 'project.public_only';
 }

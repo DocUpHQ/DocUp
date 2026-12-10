@@ -129,16 +129,23 @@ final class HeaderTrustTest extends TestCase
         $this->assertSame('mtls', DriverRegistry::permittedAt('mtls', 'installation')::type());
     }
 
-    /** 🛑 §8.12.4: installation scope only — "header-spoofing primitive" by name. */
+    /**
+     * 🛑 §8.12.4: installation scope only — "header-spoofing primitive" by name.
+     *
+     * 🛑 Inverted in Phase 38 (L-08): this asserted that **organisation** scope
+     * was permitted. An organisation administrator is a tenant role, and a
+     * tenant who can configure header trust can assert any identity.
+     */
     public function test_it_is_installation_scope_only(): void
     {
         Config::set('docup.auth.permitted_types', ['header_trust']);
 
         $this->refusedAt('project', BindingRejection::ScopeNotPermitted);
+        $this->refusedAt('organisation', BindingRejection::ScopeNotPermitted);
 
         $this->assertSame(
             'header_trust',
-            DriverRegistry::permittedAt('header_trust', 'organisation')::type(),
+            DriverRegistry::permittedAt('header_trust', 'installation')::type(),
         );
     }
 
