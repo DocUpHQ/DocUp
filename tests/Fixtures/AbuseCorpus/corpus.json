@@ -3469,6 +3469,14 @@
       "input": "an organisation administrator creating an ldap (or mtls, or header_trust) binding at organisation scope, pointing the directory at a host on the operator's internal network",
       "expect": "binding.scope_not_permitted",
       "note": "L-08 (review of 2026-12-10). DriverRegistry::permittedAt() refused the three installation-only drivers only at project scope, and two boundary tests pinned organisation scope as permitted. An organisation administrator is a tenant, so this was §19 decision 18's SSRF / header-spoofing primitive one scope up. Expected: refused for its scope at organisation and project scope alike; the read path ignores such a row written before the fix or by hand, so it cannot outrank the installation's binding of the type."
+    },
+    {
+      "id": "authz-008",
+      "category": "authz",
+      "defends": "8.1.5",
+      "input": "a member's valid reader session presented for a members-only project, on an installation with DOCUP_UNSAFE_SINGLE_ORIGIN=true",
+      "expect": "single_origin",
+      "note": "A-01 (review of 2026-12-10). The flag was read only by the banner, the doctor, the installer and one probe, so a single-origin installation went on serving private documentation behind reader credentials §8.1.4 says it cannot protect, while the banner said every project was public. Expected: every request is decided as the public's; the member is refused with the single-origin reason and the project's deny status, never a 401 challenge. What the public may read is still served."
     }
   ]
 }

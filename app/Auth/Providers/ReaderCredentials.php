@@ -13,6 +13,7 @@ use App\Audit\Audit;
 use App\Models\Project;
 use App\Support\SecretToken;
 use App\Support\Uuid;
+use App\Unsafe\UnsafeMode;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 
@@ -100,6 +101,18 @@ final readonly class ReaderCredentials
         ?string $password = null,
         ?string $actorId = null,
     ): array {
+        /*
+         * 🛑 §8.1.5's "disable private-document sharing" (Phase 38, A-01).
+         * First, because under the flag there is no kind of reader credential
+         * this method could usefully issue.
+         */
+        if (UnsafeMode::SingleOrigin->isOn()) {
+            throw BindingRefused::of(
+                BindingRejection::SharingDisabled,
+                'DOCUP_UNSAFE_SINGLE_ORIGIN disables private-document sharing (§8.1.5)',
+            );
+        }
+
         /*
          * 🛑 §8.12.16's mandatory expiry, refused here as well as by the
          * database CHECK. Two defences for one rule because they fail

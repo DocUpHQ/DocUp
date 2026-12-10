@@ -66,6 +66,40 @@ final class EffectiveAccess
     public static function decide(AccessRequest $request): AccessDecision
     {
         /*
+         * 🛑 §8.1.5, before anything else: under `DOCUP_UNSAFE_SINGLE_ORIGIN`
+         * the installation MUST "mechanically force every project public".
+         *
+         * Until Phase 38 nothing read the flag here (A-01), so a single-origin
+         * installation went on serving private documentation behind reader
+         * credentials that §8.1.4 says it cannot protect, while the banner said
+         * every project was public. Now every request is decided as the public's
+         * own: the reader, and any credential, session, link or break-glass
+         * window it carries, is replaced by the anonymous reader. What the
+         * public may read is served to everyone. Anything else is refused with
+         * its own reason and the project's deny status, never a challenge.
+         *
+         * Refused rather than published. An installation that turns the flag on
+         * with private projects in it does not publish them; it stops serving
+         * them, and {@see \App\Projects\Projects::setVisibility()} refuses to
+         * make anything private again while the flag is set.
+         */
+        if ($request->publicOnly) {
+            $asThePublic = self::decide($request->asThePublic());
+
+            if ($asThePublic->allowed || $asThePublic->reason === AccessReason::BindingDegraded) {
+                return $asThePublic;
+            }
+
+            return self::denied(
+                $request,
+                AccessReason::SingleOrigin,
+                self::strongestDemand($request),
+                AccessLevel::Public,
+                status: $request->denyStatus,
+            );
+        }
+
+        /*
          * 🛑 §8.12.19, before anything else: "A degraded binding MUST **deny**
          * with a branded 503 naming the binding and linking to its health page
          * — never fall back to another provider, never to public."

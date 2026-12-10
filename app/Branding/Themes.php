@@ -11,6 +11,7 @@ use App\Models\DomainMount;
 use App\Models\ThemeAssignment;
 use App\Models\ThemeRevision;
 use App\Support\Uuid;
+use App\Unsafe\UnsafeMode;
 
 /**
  * 🛑 The one place §8.14.1's cascade is assembled from rows.
@@ -105,8 +106,18 @@ final readonly class Themes
             [CascadeLevel::Version, $target->versionId],
         ];
 
+        /*
+         * 🛑 §8.1.5's "disable tenant custom CSS" (Phase 38, A-01). A theme is
+         * CSS a tenant controls, compiled from tokens; under
+         * `DOCUP_UNSAFE_SINGLE_ORIGIN` only the installation's own rung is
+         * read, so no organisation, project, version or mount theme reaches
+         * any page, preview included. Tenant JavaScript needs no line here:
+         * §8.14.8 refuses it below installation scope in every mode.
+         */
+        $tenantRungs = ! UnsafeMode::SingleOrigin->isOn();
+
         foreach ($rungs as [$level, $scopeId]) {
-            if ($level !== CascadeLevel::Installation && $scopeId === null) {
+            if ($level !== CascadeLevel::Installation && ($scopeId === null || ! $tenantRungs)) {
                 continue;
             }
 
@@ -125,7 +136,7 @@ final readonly class Themes
          * order of this array does not matter and the code can read in the
          * order the rows are found.
          */
-        if ($target->mountId !== null) {
+        if ($target->mountId !== null && $tenantRungs) {
             $revision = $substituteAt === CascadeLevel::Mount
                 ? $substitute
                 : $this->forMount($target->mountId);

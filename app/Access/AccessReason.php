@@ -125,6 +125,18 @@ enum AccessReason: string
      */
     case BreakGlass = 'break_glass';
 
+    /**
+     * 🛑 §8.1.5's single-origin mode refused what the public may not read.
+     *
+     * With `DOCUP_UNSAFE_SINGLE_ORIGIN` set, documentation shares a registrable
+     * domain with the dashboard, so no reader credential can be trusted and
+     * every request is decided as the public's. This reason is given when that
+     * decision refuses. It names the mode rather than the column, so a member
+     * refused their own project can see why. Never a 401: signing in cannot
+     * help, so a challenge would only invite a credential that is ignored.
+     */
+    case SingleOrigin = 'single_origin';
+
     /** Whether this outcome is an allow. */
     public function isAllow(): bool
     {

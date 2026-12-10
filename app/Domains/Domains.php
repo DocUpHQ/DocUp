@@ -21,6 +21,7 @@ use App\Retention\RetentionClass;
 use App\Support\Invalidation;
 use App\Support\Uuid;
 use App\Tls\PermittedHosts;
+use App\Unsafe\UnsafeMode;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 
@@ -340,6 +341,21 @@ final readonly class Domains
             throw DomainRefused::of(
                 DomainRejection::PreviewApexNotMountable,
                 "{$domain->host} is a preview host; previews are mounted by the pull-request machinery",
+            );
+        }
+
+        /*
+         * 🛑 §8.1.5's "disable shared-origin domain mounts" (Phase 38, A-01).
+         * Checked before the row exists, so a refusal leaves nothing to roll
+         * back: a hostname that already carries a mount would become a shared
+         * origin with this one, and {@see SharedOrigin::reconcile()} only
+         * derives the flag after the write.
+         */
+        if (UnsafeMode::SingleOrigin->isOn()
+            && DomainMount::query()->where('domain_id', $domain->id)->exists()) {
+            throw DomainRefused::of(
+                DomainRejection::SharedOriginDisabled,
+                "{$domain->host} already carries a mount, and DOCUP_UNSAFE_SINGLE_ORIGIN disables shared-origin mounts (§8.1.5)",
             );
         }
 

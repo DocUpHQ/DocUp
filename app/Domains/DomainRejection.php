@@ -88,6 +88,13 @@ enum DomainRejection: string
     /** §8.10.20: a shared origin needs one exposure level across its mounts. */
     case SharedOriginExposureMismatch = 'domain.shared_origin_exposure_mismatch';
 
+    /**
+     * 🛑 §8.1.5: under `DOCUP_UNSAFE_SINGLE_ORIGIN` shared-origin domain mounts
+     * are disabled, so a second mount on one hostname is refused (Phase 38,
+     * A-01).
+     */
+    case SharedOriginDisabled = 'domain.shared_origin_disabled';
+
     /** §8.10.3: exactly one canonical mount per project. */
     case CanonicalMountExists = 'domain.canonical_mount_exists';
 
