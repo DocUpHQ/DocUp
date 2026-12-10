@@ -8,6 +8,8 @@ declare(strict_types=1);
 namespace Tests\Feature\DataProtection;
 
 use Tests\Feature\AuditAnchorDigestTest;
+use Tests\Feature\AuditPrincipalTest;
+use Tests\Feature\AuditRetentionTest;
 use Tests\Feature\Features\FeatureRegistryTest;
 use Tests\Feature\Retention\HardPurgeTest;
 use Tests\Feature\Retention\RetentionRegistryTest;
@@ -42,7 +44,8 @@ use Tests\TestCase;
 final class DataProtectionCorpusTest extends TestCase
 {
     /**
-     * Each Phase 35 corpus case and the test that proves it.
+     * Each corpus case in this family and the test that proves it: Phase 35's
+     * twelve, and the three Phase 38 appended.
      *
      * @var array<string, array{0: class-string, 1: string}>
      */
@@ -59,6 +62,12 @@ final class DataProtectionCorpusTest extends TestCase
         'data_protection-010' => [TelemetryTest::class, 'test_the_payload_contains_nothing_that_identifies_the_installation'],
         'data_protection-011' => [RetentionRegistryTest::class, 'test_only_the_recovery_window_is_not_operator_disableable'],
         'data_protection-012' => [HardPurgeTest::class, 'test_the_sweep_leaves_a_permanent_suppression_alone'],
+
+        // Appended by Phase 38 (D2-03): the audit log's grant model and its
+        // 400-day retention. §8.22.1, which this family already defends.
+        'data_protection-013' => [AuditPrincipalTest::class, 'test_the_application_principal_cannot_change_the_audit_log'],
+        'data_protection-014' => [AuditRetentionTest::class, 'test_a_prefix_dropped_without_a_checkpoint_fails_verification'],
+        'data_protection-015' => [AuditRetentionTest::class, 'test_a_checkpoint_forged_without_the_key_fails_verification'],
     ];
 
     /**

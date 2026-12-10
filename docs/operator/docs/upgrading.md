@@ -32,6 +32,7 @@ It **refuses**, and runs nothing, when:
 | The jump is a major one, or backwards | Majors have their own upgrade notes. Backwards is a restore, not an upgrade. |
 | An earlier upgrade never recorded an outcome | Something killed it part way, so the schema is in a state nothing has verified. Resolve that first. |
 | A migration removes a column the release is not allowed to remove | See [The expand/contract rule](#the-expandcontract-rule). |
+| The database account cannot change the schema | Deliberate once `30-application-principal.sql` is applied. See [Run it as the database's owner](#run-it-as-the-databases-owner). |
 
 It **warns**, and lets you decide, when:
 
@@ -155,6 +156,35 @@ migrations landed, and either fix forward or restore.
    this is why the backup in the first step of this page is not optional.
 4. When the installation is known good: `php artisan docup:maintenance off`.
 
+## Run it as the database's owner
+
+🛑 Once `deploy/mysql/init/30-application-principal.sql` is applied (the
+[one manual step](installing.md#the-one-manual-step)), the application's own
+database account holds no privilege that changes a table's definition. That is
+what stops it removing the audit log's guards (SPEC 8.22.1), and it also means
+it cannot run migrations. `docup:upgrade` knows this: with migrations pending,
+the dry run lists it as a refusal and `--confirm` refuses **before** opening
+the maintenance window, rather than failing at the first `ALTER` and leaving
+the window open over a half-migrated schema.
+
+So the confirming run uses the database's owner for that one command. On the
+supported compose profile that is `root`, and its password is read from the
+database container's own environment rather than typed:
+
+```
+DB_USERNAME=root DB_PASSWORD="$(docker compose exec -T db printenv MYSQL_ROOT_PASSWORD)" \
+    docker compose exec -e DB_USERNAME -e DB_PASSWORD app php artisan docup:upgrade --confirm
+```
+
+`-e NAME` with no value hands the variable over from your shell's environment,
+so the password is never on a command line. Nothing else changes: the
+migrations create tables the application's schema-wide grant already covers,
+the triggers survive an `ALTER`, and nothing needs re-applying afterwards.
+`docup:doctor` confirms it.
+
+A `docup:upgrade` without `--confirm`, and one with nothing pending, still run
+as the application's account, because neither changes the schema.
+
 ## What is not here
 
 `docup:upgrade` does not pull images, does not edit your compose file and does
@@ -165,7 +195,7 @@ doing so. The order for a container deployment is:
 2. pull the new image
 3. start it
 4. `docup:upgrade --confirm` **from the new image**, because the migrations ship
-   with the code
+   with the code, and [as the database's owner](#run-it-as-the-databases-owner)
 
 Running the migrations from the old image would run the old migration set, which
 is not an upgrade.

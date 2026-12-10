@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace App\Retention;
 
+use App\Operations\PartitionedTable;
+use App\Operations\Partitions;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -39,7 +41,10 @@ final class RetentionSweep
     /** Statements per table per run, so one night cannot run unbounded. */
     public const int MAX_BATCHES = 200;
 
-    public function __construct(private readonly Retention $retention) {}
+    public function __construct(
+        private readonly Retention $retention,
+        private readonly Partitions $partitions,
+    ) {}
 
     /**
      * Sweep every class this job owns.
@@ -227,28 +232,32 @@ final class RetentionSweep
 
         $cutoff = $at->copy()->subDays($days)->toDateString();
 
-        $doomed = [];
-
-        foreach ($this->partitions('access_decisions') as $partition => $upTo) {
-            /*
-             * `PARTITION_DESCRIPTION` for a RANGE COLUMNS partition on a DATE
-             * is the quoted exclusive upper bound, so a partition whose bound
-             * is at or before the cutoff holds nothing inside the window.
-             */
-            if ($upTo !== null && $upTo <= $cutoff) {
-                $doomed[] = $partition;
-            }
-        }
+        $doomed = $this->partitions->expired(PartitionedTable::AccessDecisions, $cutoff);
 
         if ($doomed !== [] && ! $dryRun) {
             /*
-             * One statement per partition rather than a single list, so a
-             * partition that cannot be dropped — a concurrent read, a
-             * privilege the installation did not grant — does not take the
-             * others down with it.
+             * 🛑 As the maintenance principal, not as this application
+             * (§8.22.1, Phase 38). The application's database user holds no
+             * ALTER or DROP any more, so this statement cannot run on its
+             * connection. That is the point: the same privilege would let it
+             * drop the audit log's triggers. `docup:purge` runs in the
+             * scheduler, which is the one container given the maintenance
+             * credentials.
+             *
+             * A refusal is reported as an incomplete class rather than thrown,
+             * so a purge run somewhere without those credentials still sweeps
+             * every other class, and says which one it could not.
              */
-            foreach ($doomed as $partition) {
-                DB::statement('ALTER TABLE `access_decisions` DROP PARTITION `'.$partition.'`');
+            try {
+                $this->partitions->drop(PartitionedTable::AccessDecisions, $doomed);
+            } catch (\Throwable $refused) {
+                return [
+                    'class' => RetentionClass::AccessDecisionDenials->value.' + '.RetentionClass::AccessDecisionAllows->value,
+                    'deleted' => 0,
+                    'incomplete' => true,
+                    'detail' => 'could not DROP PARTITION '.implode(', ', $doomed).' as the maintenance principal: '
+                        .$refused->getMessage(),
+                ];
             }
         }
 
@@ -260,41 +269,6 @@ final class RetentionSweep
                 ? 'no partition is wholly past '.$days.' days'
                 : 'DROP PARTITION '.implode(', ', $doomed).' (the longer of '.$denials.' and '.$allows.' days)',
         ];
-    }
-
-    /**
-     * A table's partitions and their exclusive upper bounds.
-     *
-     * @return array<string, string|null>
-     */
-    private function partitions(string $table): array
-    {
-        /** @var list<object{PARTITION_NAME: string|null, PARTITION_DESCRIPTION: string|null}> $rows */
-        $rows = DB::select(
-            'SELECT PARTITION_NAME, PARTITION_DESCRIPTION
-               FROM information_schema.PARTITIONS
-              WHERE TABLE_SCHEMA = DATABASE()
-                AND TABLE_NAME = ?
-                AND PARTITION_NAME IS NOT NULL
-              ORDER BY PARTITION_ORDINAL_POSITION',
-            [$table],
-        );
-
-        $partitions = [];
-
-        foreach ($rows as $row) {
-            $name = $row->PARTITION_NAME;
-
-            if ($name === null) {
-                continue;
-            }
-
-            $bound = $row->PARTITION_DESCRIPTION;
-
-            $partitions[$name] = is_string($bound) ? trim($bound, "'\" ") : null;
-        }
-
-        return $partitions;
     }
 
     /**

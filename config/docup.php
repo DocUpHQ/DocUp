@@ -131,7 +131,7 @@ return [
              * pass is precisely what that rule exists to catch. Raise this
              * only in the commit that adds the cases.
              */
-            'corpus_min_cases' => 397,
+            'corpus_min_cases' => 412,
         ],
         'release' => [
             'requires_asvs_matrix' => true,
@@ -615,12 +615,8 @@ return [
          */
         'anchor_digest' => env('DOCUP_AUDIT_ANCHOR_DIGEST'),
 
-        // 🛑 §8.22.1's separate maintenance principal: partition management and
-        // retention purging, with its credentials absent from the application
-        // container. Named here because the append-only triggers must let it
-        // purge while still refusing the application — see the migration that
-        // creates them for why this is a trigger rather than a GRANT.
-        'maintenance_user' => env('DOCUP_AUDIT_MAINTENANCE_USER', 'docup_maintenance'),
+        // §8.22.1's maintenance principal is `database.connections.maintenance`.
+        // Its account name is fixed there, not configured here: see that file.
     ],
 
 ];

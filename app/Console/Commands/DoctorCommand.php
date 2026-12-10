@@ -31,6 +31,7 @@ use App\Models\RoleAssignment;
 use App\Operations\MaintenanceWindow;
 use App\Operations\PartitionedTable;
 use App\Operations\Partitions;
+use App\Operations\SchemaPrivileges;
 use App\Readers\Containment;
 use App\Readers\EpochFeed;
 use App\Retention\Retention;
@@ -88,6 +89,15 @@ final class DoctorCommand extends Command
 
     public function handle(): int
     {
+        /*
+         * Artisan constructs a command once per process and reuses the object,
+         * so a second `docup:doctor` in the same process would otherwise report
+         * the first run's findings as well as its own. Found in Phase 38, where a
+         * test ran doctor before and after hardening the database account and
+         * read the first run's failure back from the second.
+         */
+        $this->results = [];
+
         $this->checkApplicationKey();
         $this->checkOrigins();
         $this->checkDnsWildcard();
@@ -109,6 +119,7 @@ final class DoctorCommand extends Command
         $this->checkMetricsEndpoint();
         $this->checkMetricsStore();
         $this->checkAuditAppendOnly();
+        $this->checkAuditPrincipal();
         $this->checkAuditAnchorDigest();
         $this->checkBuildSandbox();
         $this->checkBuildImagePinning();
@@ -484,6 +495,64 @@ final class DoctorCommand extends Command
         }
 
         $this->recordPass('Audit log is append-only', 'UPDATE and DELETE refused on both tables', 'SPEC 8.22.1');
+    }
+
+    /**
+     * 🛑 §8.22.1, Phase 38 (D2-03): the application's database account cannot
+     * change a table's definition.
+     *
+     * The check above finds the triggers. This one finds out whether they
+     * mean anything: an account holding `TRIGGER` drops them, one holding
+     * `ALTER` drops a partition of the log, and one holding `DROP` truncates
+     * it. None of those fire a row trigger. The MySQL image grants the
+     * application's user ALL on its schema, so until
+     * `deploy/mysql/init/30-application-principal.sql` is applied this fails on
+     * every installation, which is the point.
+     *
+     * A FAILURE, for the reason the check above gives: a log the application
+     * can quietly rewrite, while it verifies, is worse than none.
+     *
+     * Read from the account's own grants rather than by trying a statement,
+     * because a probe that tries `ALTER` succeeds by changing the table.
+     */
+    private function checkAuditPrincipal(): void
+    {
+        $name = 'Application cannot alter the audit log';
+
+        try {
+            $account = SchemaPrivileges::account();
+            $held = SchemaPrivileges::held();
+            $roles = SchemaPrivileges::viaRoles();
+        } catch (\Throwable $thrown) {
+            $this->recordFail($name, 'could not read the account\'s grants: '.$thrown->getMessage(), 'SPEC 8.22.1');
+
+            return;
+        }
+
+        if ($held !== []) {
+            $this->recordFail(
+                $name,
+                $account.' holds '.implode(', ', $held).' on this schema, so it can remove the guards above. '
+                .'Apply deploy/mysql/init/30-application-principal.sql as a database administrator, '
+                .'after migrations; upgrades and restores then run as the database\'s owner',
+                'SPEC 8.22.1',
+            );
+
+            return;
+        }
+
+        if ($roles) {
+            $this->recordWarn(
+                $name,
+                $account.' takes privileges from a role, which this check cannot see through. '
+                .'Confirm the role grants none of: '.implode(', ', SchemaPrivileges::DEFINITION),
+                'SPEC 8.22.1',
+            );
+
+            return;
+        }
+
+        $this->recordPass($name, $account.' holds no privilege that changes a table\'s definition', 'SPEC 8.22.1');
     }
 
     /**

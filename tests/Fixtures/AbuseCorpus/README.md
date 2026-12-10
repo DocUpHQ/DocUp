@@ -798,3 +798,39 @@ numbering gap where a case used to be, and generalises to all 30 families the
 
 The `corpus` CI job runs every test that defends a case, so a corpus failure
 is its own red X rather than one line in a 3,000-test run.
+
+### Phase 38 appended fifteen cases, every one a defect the 2026-12-10 review found in committed code
+
+Phase 38 ("Contain the exposures") is the first phase whose cases are not
+anticipated attacks. Each records something an independent review found
+**shipped**, so each is the kind of case the Phase 35 section calls the
+valuable one. The floor moved from 397 to 412.
+
+| Case | Finding | What it holds |
+|---|---|---|
+| `runner-007` | S2-01, Critical | A hook that swaps `.docup/build.sh` for a symbolic link out of the workspace is refused. The root runner no longer writes through it. |
+| `authz-007` | S1-01 | A share or bearer scope must cover the path even when no policy rule names the leaf that satisfied it (§12.3's last conjunct). |
+| `authz-008` | A-01 | `DOCUP_UNSAFE_SINGLE_ORIGIN=true` stops private documentation being served behind reader credentials, as its banner said it did. |
+| `reader-009`, `reader-010`, `reader-011` | S1-11, S1-12, L-10 | The cross-reference namespace, provenance and generated files (`sitemap.xml`, `llms-full.txt`) make the reader decision before handing anything over. |
+| `composition-008` | S1-11 | The cross-reference namespace honours a restricted component's ceiling. |
+| `provider-024` | L-08 | The three installation-only drivers are refused at organisation scope as well as project scope. |
+| `host-007` | S2-02 | A subdomain of the dashboard's host is not the dashboard. |
+| `firstrun-005` | S2-03 | A verbatim copy of `.env.example` is a production installation, not a debug one. |
+| `header-006`, `header-007` | D1-02, D1-11 | The dashboard cannot be framed, and no path grants a cross-origin read. |
+| `data_protection-013` | D2-03 | As the application's database account, `UPDATE`, `DELETE`, `ALTER`, `DROP`, `TRUNCATE` and `DROP TRIGGER` on the audit tables fail with MySQL's permission error. Phase 38's exit criterion. |
+| `data_protection-014`, `-015` | D2-03 | The 400-day audit retention: a prefix dropped without its chained checkpoint is still deleted history, and a checkpoint forged without `k_audit` excuses nothing. |
+
+🛑 **`data_protection-013` is proven on a second account, on purpose.** The
+suite's own account keeps `ALL` on the test schema, because the suite migrates
+and re-lays out partitions. So `tests/Support/HardenedPrincipal.php` builds a
+probe account the way the MySQL image builds the application's (`ALL` on the
+schema) and hardens it with the very file an operator applies,
+`deploy/mysql/init/30-application-principal.sql`. The test then checks the
+probe holds no definition-changing privilege **before** it tries a single
+destructive statement. Without that ordering, a hardening that silently did
+nothing would let `DROP TABLE audit_events` succeed, and the case would fail by
+destroying the table every later test needs.
+
+The three `data_protection` cases joined that family rather than opening a new
+one: they defend §8.22.1, which `DataProtectionCorpusTest` already permits, and
+its live-proof map now names them.

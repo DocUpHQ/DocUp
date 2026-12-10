@@ -72,8 +72,9 @@ final class Retention
      *
      * 🛑 §8.22.1's maintenance principal, whose credentials are absent from
      * the application container by design. A class it owns is reported as
-     * delegated rather than as unswept: nothing in PHP will ever delete those
-     * rows, and that is the requirement, not a gap.
+     * delegated rather than as unswept: this sweep never deletes those rows.
+     * `AuditRetention` retires them from `partitions:maintain`, on the
+     * maintenance principal's own connection (Phase 38).
      */
     public const string MAINTENANCE_PRINCIPAL = 'maintenance-principal';
 

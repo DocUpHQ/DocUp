@@ -51,25 +51,43 @@
 -- the scheduled maintenance job, NOT in the application container.
 --
 -- 🛑 Change this password. It is here so a fresh development stack works, and
--- it is the only credential in this file for that reason.
+-- it is the only credential in this file for that reason. As root:
+--
+--     ALTER USER 'docup_maintenance'@'%' IDENTIFIED BY '<new password>';
+--
+-- then give the same value to the scheduler as DB_MAINTENANCE_PASSWORD
+-- (compose.yaml says where it may and may not live). The scheduler runs
+-- partition work and the audit log's retention as this account (Phase 38).
 CREATE USER IF NOT EXISTS 'docup_maintenance'@'%' IDENTIFIED BY 'docup-maintenance';
 
 -- ALTER, CREATE and INSERT are what MySQL requires for ALTER TABLE … ADD
 -- PARTITION; DROP is for retention by DROP PARTITION.
 GRANT SELECT, INSERT, CREATE, ALTER, DROP ON `audit_events` TO 'docup_maintenance'@'%';
 GRANT SELECT, DELETE ON `audit_anchors` TO 'docup_maintenance'@'%';
+-- The horizon top-up (REORGANIZE PARTITION) and SPEC 20.3's DROP PARTITION on
+-- the decision log. The application lost ALTER and DROP in Phase 38
+-- (30-application-principal.sql), so this account does that work too.
+GRANT SELECT, INSERT, CREATE, ALTER, DROP ON `access_decisions` TO 'docup_maintenance'@'%';
 
 -- ---------------------------------------------------------------------------
 -- Append-only enforcement
 -- ---------------------------------------------------------------------------
--- Honest about what this does and does not cover: it stops UPDATE and DELETE,
--- which is how a log gets quietly rewritten. It does NOT stop DROP TABLE or
--- TRUNCATE, and whoever can drop the trigger can remove the protection. It is
--- strictly stronger than the application holding ALL PRIVILEGES, and weaker
--- than a grant that cannot be expressed.
+-- What this covers: UPDATE and DELETE, which is how a log gets quietly
+-- rewritten. On its own it does not stop DROP TABLE, TRUNCATE or ALTER, and
+-- whoever can drop a trigger can remove the protection.
+-- 30-application-principal.sql closes that half (Phase 38, D2-03). It takes
+-- CREATE, DROP, ALTER, INDEX and TRIGGER away from the application's user, so
+-- the application cannot remove these triggers or touch the tables' definitions.
+-- Apply the two together.
+--
+-- 🛑 The triggers raise MySQL's own permission error (1142, SQLSTATE 42000),
+-- because that is what the refusal is: the grant the privilege system cannot
+-- express (see the top of this file), enforced one row at a time. A
+-- statement that matches no row changes nothing and is not refused.
 --
 -- Retention is unaffected: SPEC 20.3 purges events by DROP PARTITION, which is
--- not a DELETE and never reaches a row trigger.
+-- not a DELETE and never reaches a row trigger. It runs as the maintenance
+-- principal below, the only account that may.
 
 DELIMITER $$
 
@@ -77,21 +95,21 @@ DROP TRIGGER IF EXISTS `audit_events_no_update`$$
 CREATE TRIGGER `audit_events_no_update` BEFORE UPDATE ON `audit_events`
 FOR EACH ROW
 BEGIN
-    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'audit_events is append-only (SPEC 8.22.1)';
+    SIGNAL SQLSTATE '42000' SET MYSQL_ERRNO = 1142, MESSAGE_TEXT = 'UPDATE denied: audit_events is append-only (SPEC 8.22.1)';
 END$$
 
 DROP TRIGGER IF EXISTS `audit_events_no_delete`$$
 CREATE TRIGGER `audit_events_no_delete` BEFORE DELETE ON `audit_events`
 FOR EACH ROW
 BEGIN
-    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'audit_events is append-only; purge by DROP PARTITION (SPEC 20.3)';
+    SIGNAL SQLSTATE '42000' SET MYSQL_ERRNO = 1142, MESSAGE_TEXT = 'DELETE denied: audit_events is append-only; purge by DROP PARTITION (SPEC 20.3)';
 END$$
 
 DROP TRIGGER IF EXISTS `audit_anchors_no_update`$$
 CREATE TRIGGER `audit_anchors_no_update` BEFORE UPDATE ON `audit_anchors`
 FOR EACH ROW
 BEGIN
-    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'an anchor may never be re-signed (SPEC 8.22.1)';
+    SIGNAL SQLSTATE '42000' SET MYSQL_ERRNO = 1142, MESSAGE_TEXT = 'UPDATE denied: an anchor may never be re-signed (SPEC 8.22.1)';
 END$$
 
 -- Anchors ARE purged by row under SPEC 20.3, so the maintenance principal is
@@ -102,7 +120,7 @@ CREATE TRIGGER `audit_anchors_no_delete` BEFORE DELETE ON `audit_anchors`
 FOR EACH ROW
 BEGIN
     IF SUBSTRING_INDEX(SESSION_USER(), '@', 1) <> 'docup_maintenance' THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'only the maintenance principal may purge anchors (SPEC 8.22.1)';
+        SIGNAL SQLSTATE '42000' SET MYSQL_ERRNO = 1142, MESSAGE_TEXT = 'DELETE denied: only the maintenance principal may purge anchors (SPEC 8.22.1)';
     END IF;
 END$$
 

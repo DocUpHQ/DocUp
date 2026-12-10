@@ -143,6 +143,10 @@
         <!-- A fixed, obviously-fake audit key: the chain tests need a known
              value so a recomputed hash is reproducible across runs. -->
         <env name="DOCUP_AUDIT_KEY" value="test-audit-key-not-a-secret"/>
+        <!-- The maintenance principal (SPEC 8.22.1) as deploy/mysql/init/
+             creates it for development and CI: partition DDL and the audit
+             log's retention run on its connection. A test value. -->
+        <env name="DB_MAINTENANCE_PASSWORD" value="docup-maintenance"/>
         <env name="MAIL_MAILER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>

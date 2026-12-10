@@ -68,6 +68,8 @@ final class UpgradePlan
      * @param  array<string, int>  $rowCounts  approximate row counts for the hot tables involved
      * @param  string|null  $outstanding  an upgrade that started and never finished
      * @param  array<string, string>  $unanalysed  migrations whose `up()` could not be pretended
+     * @param  list<string>  $missingPrivileges  what the migrations need and the database account lacks
+     * @param  string|null  $account  that account, named only when it lacks something
      */
     private function __construct(
         public readonly ?ReleaseLine $from,
@@ -78,6 +80,8 @@ final class UpgradePlan
         public readonly array $rowCounts,
         public readonly ?string $outstanding,
         public readonly array $unanalysed,
+        public readonly array $missingPrivileges = [],
+        public readonly ?string $account = null,
     ) {}
 
     public static function build(Migrator $migrator): self
@@ -88,6 +92,14 @@ final class UpgradePlan
         $pending = self::pending($migrator);
         $analysis = self::changes($migrator, $pending);
 
+        /*
+         * 🛑 Asked only when there is something to migrate. Nothing pending
+         * needs no DDL, and the application's own account, which §8.22.1
+         * keeps from changing any table's definition after Phase 38, can
+         * still run the dry run and an empty upgrade.
+         */
+        $missing = $pending === [] ? [] : SchemaPrivileges::missingForMigrations();
+
         return new self(
             from: self::recordedRelease(),
             to: $stamp === null ? null : ReleaseLine::tryParse($stamp),
@@ -97,6 +109,8 @@ final class UpgradePlan
             rowCounts: self::rowCounts($analysis['changes']),
             outstanding: self::outstanding(),
             unanalysed: $analysis['unanalysed'],
+            missingPrivileges: $missing,
+            account: $missing === [] ? null : SchemaPrivileges::account(),
         );
     }
 
@@ -135,6 +149,21 @@ final class UpgradePlan
 
         foreach ($this->unledgered() as $target => $reason) {
             $refusals[] = $reason;
+        }
+
+        /*
+         * 🛑 Refused here, before maintenance mode, rather than left to the
+         * first `ALTER` to fail. MySQL does not roll DDL back, so a run that
+         * dies part way leaves the window open over a schema nothing has
+         * verified, and this failure is certain before the run starts.
+         */
+        if ($this->missingPrivileges !== []) {
+            $refusals[] = 'the database account this runs as ('.$this->account.') lacks '
+                .implode(', ', $this->missingPrivileges).', which the pending migrations need. '
+                .'That is deliberate once deploy/mysql/init/30-application-principal.sql is applied: '
+                .'the application\'s own account cannot change a table\'s definition, so it cannot '
+                .'remove the audit log\'s guards (§8.22.1), and so it cannot migrate either. '
+                .'Run the upgrade as the database\'s owner (docs/operator/docs/upgrading.md).';
         }
 
         return $refusals;

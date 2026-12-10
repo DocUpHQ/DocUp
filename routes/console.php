@@ -122,6 +122,12 @@ Schedule::command('docup:audit:anchor')
 | horizon is covered — two information_schema queries and an exact emptiness
 | test — and the decision about whether a lock may be taken is read from
 | `MaintenanceWindow` inside the command, where one place owns it.
+|
+| 🛑 Since Phase 38 (D2-03) it is also §20.3's audit-log retention, after the
+| horizon in the same run: extend, then trim. Both halves run as §8.22.1's
+| maintenance principal, and this scheduler is the only service compose gives
+| that account's password to, so this entry is where the audit log is retired
+| and nowhere else can do it.
 */
 Schedule::command('docup:partitions:maintain')
     ->dailyAt('02:40')

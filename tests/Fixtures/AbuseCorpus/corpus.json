@@ -3509,6 +3509,30 @@
       "input": "a CORS preflight to the token API (OPTIONS /api/v3/projects) carrying Origin: https://evil.example and Access-Control-Request-Headers: authorization",
       "expect": "none",
       "note": "D1-11 (review of 2026-12-10). With no config/cors.php, Laravel's default answered api/* with Access-Control-Allow-Origin: *, the documentation search API included, against §9.3.4's 🛑. Expected: no Access-Control-Allow-Origin at all (the value 'none' is the test's name for the header's absence), and none on the documentation hosts either, which also never send Clear-Site-Data (§8.14.17)."
+    },
+    {
+      "id": "data_protection-013",
+      "category": "data_protection",
+      "defends": "8.22.1",
+      "input": "as the application's database account, after deploy/mysql/init/30-application-principal.sql: ALTER TABLE audit_events (a comment, then DROP PARTITION pmax), DROP TABLE, TRUNCATE, DROP TRIGGER and RENAME TABLE on both audit tables, then UPDATE and DELETE of an audit row it has just inserted",
+      "expect": "🛑 every statement fails with MySQL's permission error, 1142 (SQLSTATE 42000), and the four triggers are still present",
+      "note": "D2-03 (review of 2026-12-10) and Phase 38's exit criterion. The MySQL image grants the application's user ALL on its schema, so Phase 02's append-only triggers were a formality: DROP TRIGGER, then UPDATE; or ALTER TABLE ... DROP PARTITION, TRUNCATE and DROP TABLE, none of which fire a row trigger. Proven on a probe account hardened by the same file an operator applies. The test checks that account holds no definition-changing privilege BEFORE trying anything destructive, so a hardening that silently did nothing cannot let DROP TABLE through and wreck the suite's schema."
+    },
+    {
+      "id": "data_protection-014",
+      "category": "data_protection",
+      "defends": "8.22.1",
+      "input": "an expired audit_events partition is dropped, as the maintenance principal, without the retention job's checkpoint",
+      "expect": "🛑 audit:verify reports 'sequence gap' and 'broken link' at the first surviving event, naming its id and sequence",
+      "note": "Phase 38 (D2-03) made §20.3's 400-day audit retention real. The job drops whole monthly partitions, which removes a prefix of every chain with rows in them. It first appends a chained, keyed checkpoint (audit.retention.purged) naming the last purged sequence and its hash, and the verifier excuses a missing prefix only where a checkpoint matches the first survivor's prev_hash exactly. The same drop with no checkpoint must still read as deleted history, exactly as a deleted row did before retention existed."
+    },
+    {
+      "id": "data_protection-015",
+      "category": "data_protection",
+      "defends": "8.22.1",
+      "input": "a retention checkpoint (audit.retention.purged) written by an account that can INSERT into the log but does not hold k_audit, claiming a prefix that was dropped",
+      "expect": "🛑 audit:verify fails with 'hash mismatch' at the forged checkpoint, and with nothing else: the gap it claims is excused, the forgery is not",
+      "note": "The application's account can INSERT into audit_events, so it can write a row saying the prefix was purged. The verifier reads every checkpoint before it walks a chain, so a forged one does excuse the gap it names. That ordering is safe only because the walk then checks the checkpoint row like any other, against its keyed hash, and the run fails there. This case holds the run at failing."
     }
   ]
 }

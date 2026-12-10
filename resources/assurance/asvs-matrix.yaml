@@ -1234,10 +1234,16 @@ requirements:
       🛑 What this requirement is protecting against is a shared privileged
       account, and that part is met rather than compensated: there are four
       distinct database principals, not one. The application principal cannot
-      UPDATE or DELETE `audit_events`; the maintenance principal that can purge
-      a partition is not in the application container at all; the runner has no
-      database reachability whatsoever, enforced by nftables and self-tested at
-      boot; and the search engine holds a key scoped to its own indexes.
+      UPDATE, DELETE, ALTER or DROP the audit tables, and since Phase 38 holds
+      no privilege that changes any table's definition; the maintenance
+      principal that can purge a partition runs in the scheduler, the only
+      service compose gives its password to; the runner has no database
+      reachability whatsoever, enforced by nftables and self-tested at boot;
+      and the search engine holds a key scoped to its own indexes. One limit,
+      stated rather than hidden: every PHP container mounts the project
+      directory, `.env` included, so a credential kept in `.env` is readable
+      from the application container until Phase 41 stops mounting the source
+      (S2-04).
       §13.2.2's least-privilege property is therefore tested, not accepted.
 
       What is compensated is the credential *form*. A short-term token or a
@@ -1266,12 +1272,16 @@ requirements:
     disposition: test
     claim: >-
       🛑 Four database principals, not one. The application cannot alter the
-      audit log; the maintenance principal that can is not in the application
-      container; the runner can reach no database at all, and refuses to start
-      if it can.
+      audit log: UPDATE, DELETE, ALTER and DROP on both audit tables fail with
+      MySQL's permission error, and it holds no privilege that changes a
+      table's definition (Phase 38). The maintenance principal that can purge
+      the log runs in the scheduler, the only service given its password; the
+      runner can reach no database at all, and refuses to start if it can.
     tests:
       - tests/Feature/AuditAppendOnlyTest.php::test_the_application_cannot_update_an_audit_event
       - tests/Feature/AuditAppendOnlyTest.php::test_the_application_cannot_delete_an_audit_event
+      - tests/Feature/AuditPrincipalTest.php::test_the_application_principal_cannot_change_the_audit_log
+      - tests/Feature/Operations/MaintenanceCredentialTest.php::test_only_the_scheduler_receives_the_maintenance_password
       - tests/Feature/Builds/SandboxIsolationTest.php::test_the_runner_refuses_to_start_when_the_sandbox_can_reach_the_database
       - tests/Feature/Builds/CredentialIsolationTest.php::test_the_build_sandbox_cannot_see_the_fetch_credential
 

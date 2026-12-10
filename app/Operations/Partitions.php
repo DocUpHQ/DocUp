@@ -8,6 +8,8 @@ declare(strict_types=1);
 namespace App\Operations;
 
 use Carbon\CarbonImmutable;
+use Illuminate\Database\ConnectionInterface;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -55,6 +57,16 @@ use Illuminate\Support\Facades\DB;
  * `information_schema.PARTITIONS.TABLE_ROWS` is an InnoDB estimate and reports
  * zero for a partition that holds rows. The decision above is load-bearing, so
  * it is made with `SELECT … FROM t PARTITION (pmax)`, which is exact.
+ *
+ * ## 🛑 Every statement that changes a layout runs as the maintenance principal
+ *
+ * §8.22.1 holds the application's database user to INSERT and SELECT on
+ * `audit_events`, and Phase 38 took every definition-changing privilege away
+ * from it (D2-03). So `REORGANIZE` and `DROP PARTITION` go through
+ * {@see MaintenancePrincipal}, whose grants cover these two tables and
+ * nothing else. The reads that decide what to run stay on the default
+ * connection, because `doctor` surveys the layout from a container that has
+ * no maintenance credentials.
  *
  * @see PartitionedTable for the layouts, and for why the horizon lives there
  */
@@ -246,8 +258,9 @@ final class Partitions
         }
 
         try {
-            $this->bound();
-            DB::statement($statement);
+            $ddl = MaintenancePrincipal::connection();
+            $this->bound($ddl);
+            $ddl->statement($statement);
         } catch (\Throwable $thrown) {
             return $this->outcome($table, [], $statement, sprintf(
                 'could not extend %s: %s — %s',
@@ -383,11 +396,89 @@ final class Partitions
         return $rows !== [] && (int) $rows[0]->occupied === 1;
     }
 
-    /** Bound the metadata lock wait. {@see self::LOCK_WAIT_SECONDS} for why. */
-    private function bound(): void
+    /**
+     * Partitions wholly before a cutoff, oldest first, never the catch-all.
+     *
+     * `PARTITION_DESCRIPTION` for a RANGE COLUMNS partition is its quoted
+     * exclusive upper bound, so a partition whose bound is at or before the
+     * cutoff holds nothing at or after it. Retention drops whole partitions
+     * and never a partial one: a row inside the window is never removed to
+     * make a period tidy.
+     *
+     * @param  string  $cutoff  `Y-m-d`; everything before it is past retention
+     * @return list<string>
+     */
+    public function expired(PartitionedTable $table, string $cutoff): array
     {
-        DB::statement('SET SESSION lock_wait_timeout = '.self::LOCK_WAIT_SECONDS);
-        DB::statement('SET SESSION innodb_lock_wait_timeout = '.self::LOCK_WAIT_SECONDS);
+        $expired = [];
+
+        foreach ($this->existing($table) as $name => $description) {
+            if ($name === PartitionedTable::CATCH_ALL) {
+                continue;
+            }
+
+            $bound = trim($description, "'\" ");
+
+            /*
+             * Compared as dates, because a DATETIME column's description may
+             * carry a time ('2026-01-01 00:00:00') and a string comparison
+             * against a bare date would then treat midnight as later than the
+             * date itself.
+             */
+            if (preg_match('/^\d{4}-\d{2}-\d{2}/', $bound) === 1 && substr($bound, 0, 10) <= $cutoff) {
+                $expired[] = $name;
+            }
+        }
+
+        return $expired;
+    }
+
+    /**
+     * Drop partitions as the maintenance principal, one statement each.
+     *
+     * 🛑 One statement per partition, oldest first. A failure stops the run
+     * and is thrown, so the caller can report what was and was not dropped.
+     * A single multi-partition statement would succeed or fail as a whole,
+     * and then a partition another session holds open would block every
+     * other expired one.
+     *
+     * 🛑 The name is checked against the layout's own naming before it is
+     * interpolated. It comes from `information_schema`, not from a request,
+     * but this statement destroys data, and a partition renamed by hand is a
+     * reason to stop, not to guess.
+     *
+     * @param  list<string>  $partitions  as returned by {@see self::expired()}
+     *
+     * @throws \InvalidArgumentException when a name is not one this class creates
+     * @throws QueryException when MySQL refuses the drop
+     */
+    public function drop(PartitionedTable $table, array $partitions): void
+    {
+        if ($partitions === []) {
+            return;
+        }
+
+        $ddl = MaintenancePrincipal::connection();
+        $this->bound($ddl);
+
+        foreach ($partitions as $partition) {
+            if (preg_match('/^p\d{4}_\d{2}(_\d{2})?$/', $partition) !== 1) {
+                throw new \InvalidArgumentException(sprintf(
+                    'Refusing to drop partition "%s" of %s: not a name this layout creates',
+                    $partition,
+                    $table->table(),
+                ));
+            }
+
+            $ddl->statement(sprintf('ALTER TABLE `%s` DROP PARTITION `%s`', $table->table(), $partition));
+        }
+    }
+
+    /** Bound the metadata lock wait. {@see self::LOCK_WAIT_SECONDS} for why. */
+    private function bound(ConnectionInterface $connection): void
+    {
+        $connection->statement('SET SESSION lock_wait_timeout = '.self::LOCK_WAIT_SECONDS);
+        $connection->statement('SET SESSION innodb_lock_wait_timeout = '.self::LOCK_WAIT_SECONDS);
     }
 
     /**
