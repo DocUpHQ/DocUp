@@ -29,6 +29,8 @@ use Symfony\Component\Yaml\Yaml;
  *   job, because a skipped required check reads as a passing one;
  * - the gate runs on every pull request and every push to `main`, with no
  *   path filter, and holds read access only;
+ * - the baseline runs on the PHP floor and on the PHP the images ship
+ *   (CI-19);
  * - the `thresholds` job's own script fails a lowered floor and a raised
  *   ceiling, run here with a stand-in `git`.
  *
@@ -57,7 +59,7 @@ final class GateIntegrityTest extends TestCase
      * @var array<string, list<string>>
      */
     private const array CHECKS = [
-        'baseline' => ['baseline gate'],
+        'baseline' => ['baseline gate (8.4)', 'baseline gate (8.5)'],
         'thresholds' => ['gate thresholds did not decrease'],
         'data-classification' => ['every column is classified'],
         'asvs' => ['the ASVS matrix is complete and every citation resolves'],
@@ -431,6 +433,53 @@ final class GateIntegrityTest extends TestCase
         }
 
         $this->assertGreaterThan(0, $checked, 'no step runs the suite under `sudo`, so this test reads nothing');
+    }
+
+    /**
+     * 🛑 The baseline runs on the PHP DocUp promises and on the PHP it ships
+     * (CI-19): the floor from composer.json's `php` constraint (ADR 0007),
+     * and the version each image is built on. Raising the floor or moving an
+     * image to a new PHP changes the matrix in the same commit, or this
+     * fails. Every other job that sets PHP up on the runner uses the floor.
+     */
+    public function test_the_baseline_runs_on_the_floor_and_on_what_the_images_ship(): void
+    {
+        /** @var array{require: array{php: string}} $composer */
+        $composer = json_decode((string) file_get_contents(self::ROOT.'/composer.json'), true, 512, JSON_THROW_ON_ERROR);
+
+        $this->assertSame(1, preg_match('/^\^(\d+\.\d+)\.\d+$/', $composer['require']['php'], $constraint), 'composer.json\'s `php` constraint is no longer a caret on a patch release');
+
+        $floor = $constraint[1] ?? '';
+        $versions = [$floor];
+
+        foreach (['deploy/Dockerfile', 'deploy/Dockerfile.fpm'] as $dockerfile) {
+            // `FROM php:8.5-fpm`, `FROM dunglas/frankenphp:1-php8.5`, with or
+            // without a digest after the tag.
+            preg_match_all('/^FROM\s+(?:--platform=\S+\s+)?\S*?php:?(\d+\.\d+)/mi', (string) file_get_contents(self::ROOT.'/'.$dockerfile), $bases);
+
+            $this->assertNotSame([], $bases[1], "{$dockerfile} no longer builds on an image whose tag names its PHP");
+            $versions = [...$versions, ...$bases[1]];
+        }
+
+        $baseline = self::jobs()['baseline'];
+
+        /** @var array{matrix?: array{php?: list<string>}} $strategy */
+        $strategy = $baseline['strategy'] ?? [];
+
+        $this->assertSame(array_values(array_unique($versions)), $strategy['matrix']['php'] ?? null, 'the baseline does not run on the floor and on the PHP the images ship');
+
+        foreach (self::jobs() as $id => $job) {
+            foreach (self::steps($id) as $step) {
+                if (! str_starts_with((string) ($step['uses'] ?? ''), 'shivammathur/setup-php@')) {
+                    continue;
+                }
+
+                /** @var array{php-version?: string} $with */
+                $with = $step['with'] ?? [];
+
+                $this->assertSame($id === 'baseline' ? '${{ matrix.php }}' : $floor, $with['php-version'] ?? null, "job `{$id}` sets up a PHP the gate does not hold it to");
+            }
+        }
     }
 
     /**
