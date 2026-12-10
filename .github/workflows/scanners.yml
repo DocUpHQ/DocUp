@@ -43,7 +43,7 @@
 #                   It is why Psalm is here ALONGSIDE PHPStan rather than
 #                   instead of it: they are different questions.
 #
-#   Trivy           Dependencies, the two shipped images, infrastructure
+#   Trivy           Dependencies, every shipped image, infrastructure
 #                   configuration and committed secrets.
 #
 #   Scorecard       🛑 A TREND, NOT A GATE. SPEC 9.3.6 is explicit, and the
@@ -480,7 +480,7 @@ jobs:
           trivyignores: .trivyignore.yaml
 
   trivy-images:
-    name: Trivy (the two shipped images)
+    name: Trivy (every shipped image)
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -491,9 +491,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 🛑 BOTH images, because an installation on the nginx profile runs the
-        # FPM one - and a vulnerability present only there would be invisible
-        # to a stack that scanned the default image and called it done.
+        # 🛑 EVERY image an installation runs, not only the two that answer
+        # requests (Phase 39, CI-10). An installation on the nginx profile runs
+        # the FPM image, and every installation runs the runner, the egress
+        # proxy, the warden, the fetcher and the four build images. The build
+        # images execute a project's own build, and the fetcher holds its
+        # clone credential. A vulnerability in any of them was invisible to a
+        # stack that scanned the default image and called it done, which is
+        # what this one did until CI-10. Only the OpenLDAP fixture is left out:
+        # it exists for a test and no installation runs it.
+        # ImageSupplyChainTest holds this list to the Dockerfiles in deploy/,
+        # and to the release's own list.
         include:
           - dockerfile: deploy/Dockerfile
             tag: docup:scan-frankenphp
@@ -501,6 +509,33 @@ jobs:
           - dockerfile: deploy/Dockerfile.fpm
             tag: docup:scan-fpm
             name: fpm
+          # Built FROM the application image, by the name compose gives it,
+          # so the Build step builds that image first (`base`).
+          - dockerfile: deploy/Dockerfile.runner
+            base: deploy/Dockerfile
+            tag: docup:scan-runner
+            name: runner
+          - dockerfile: deploy/Dockerfile.proxy
+            tag: docup:scan-proxy
+            name: proxy
+          - dockerfile: deploy/Dockerfile.warden
+            tag: docup:scan-warden
+            name: warden
+          - dockerfile: deploy/Dockerfile.fetch
+            tag: docup:scan-fetch
+            name: fetch
+          - dockerfile: deploy/Dockerfile.mkdocs
+            tag: docup:scan-mkdocs
+            name: mkdocs
+          - dockerfile: deploy/Dockerfile.sphinx
+            tag: docup:scan-sphinx
+            name: sphinx
+          - dockerfile: deploy/Dockerfile.node
+            tag: docup:scan-node
+            name: node
+          - dockerfile: deploy/Dockerfile.mdbook
+            tag: docup:scan-mdbook
+            name: mdbook
 
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -511,11 +546,19 @@ jobs:
       # `release.yml` does since CI-09: an expanded value is shell code and an
       # environment variable is data. The values are this file's own today;
       # the rule is what keeps that from mattering if one stops being.
+      #
+      # A `base` is built first, as `docup-app:latest`: the name compose gives
+      # the application image, and the one Dockerfile.runner builds FROM.
       - name: Build
         env:
           DOCKERFILE: ${{ matrix.dockerfile }}
           IMAGE: ${{ matrix.tag }}
-        run: docker build -f "$DOCKERFILE" -t "$IMAGE" .
+          BASE: ${{ matrix.base }}
+        run: |
+          if [ -n "$BASE" ]; then
+            docker build -f "$BASE" -t docup-app:latest .
+          fi
+          docker build -f "$DOCKERFILE" -t "$IMAGE" .
 
       - name: Scan
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0

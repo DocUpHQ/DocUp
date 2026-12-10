@@ -42,9 +42,16 @@ updates:
       npm-minor-and-patch:
         update-types: [minor, patch]
 
-  # The Dockerfiles in `deploy/`. `Dockerfile.runner` builds FROM the local
-  # `docup-app` image, which no registry holds, so it is ignored by name
-  # rather than left to fail a lookup on every run.
+  # Every Dockerfile in `deploy/`. The fetcher takes any file whose name
+  # contains "dockerfile", whatever its suffix (dependabot-core,
+  # docker/lib/dependabot/docker/file_fetcher.rb, read 2026-12-10). Each base
+  # image is pinned as `tag@sha256:…` (CI-10), so a moved tag arrives as a new
+  # digest and a newer tag as a new tag, both in a diff somebody reads.
+  # Dependabot reads `FROM` lines and nothing else, which is why Composer is a
+  # stage of its own rather than a `COPY --from=composer:2`.
+  # `Dockerfile.runner` builds FROM the local `docup-app` image, which no
+  # registry holds, so it is ignored by name rather than left to fail a lookup
+  # on every run.
   - package-ecosystem: docker
     directory: /deploy
     schedule:
@@ -52,12 +59,30 @@ updates:
     ignore:
       - dependency-name: docup-app
 
-  # Which of the eight compose files it reads is not documented. Phase 39's
-  # exit criterion, a Dependabot pull request per ecosystem, is what shows it.
+  # All eight compose files. The fetcher takes every root file matching
+  # `(docker-)?compose(-\w+)?(\.[\w-]+)?\.ya?ml` (dependabot-core,
+  # docker/lib/dependabot/docker_compose/file_fetcher.rb, read 2026-12-10).
+  # Phase 39's exit criterion, a Dependabot pull request per ecosystem, is what
+  # shows the rest.
   - package-ecosystem: docker-compose
     directory: /
     schedule:
       interval: weekly
+    # Dependabot names an image without its registry, so `quay.io/keycloak/
+    # keycloak` is `keycloak/keycloak` here.
+    ignore:
+      # Built from `deploy/Dockerfile.openldap` and never pulled: no registry
+      # holds it. A proposal for this name could only be for a stranger's
+      # image published under it.
+      - dependency-name: docup/openldap-fixture
+      # Test fixtures held at the version their evidence was measured against.
+      # Each compose file says which version and why. Moving one means
+      # measuring again, not updating a dependency, and a digest-only pin would
+      # be refreshed from `latest`, which hides a new version inside a digest
+      # diff.
+      - dependency-name: keycloak/keycloak
+      - dependency-name: getmeili/meilisearch
+      - dependency-name: letsencrypt/pebble
 
   # The pins in `.github/workflows/` (CI-07). Dependabot keeps the SHA and
   # rewrites the version comment beside it, which is the form

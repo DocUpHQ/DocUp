@@ -26,7 +26,9 @@
 # database, a config that is rebuilt on every start, and passwords in a
 # committed LDIF that exist only in a working copy.
 
-FROM debian:13-slim
+# The tag names the line and the digest the bytes (Phase 39, CI-10; §9.3.6);
+# deploy/Dockerfile says why. Resolved on 2026-12-10.
+FROM debian:13-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 
 # Three packages, each load-bearing:
 #

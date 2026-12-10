@@ -9,6 +9,12 @@
 # and Caddy preserves the application's response headers through that handoff
 # natively where nginx replaces the whole set.
 
+# Composer gets a stage of its own, so that its image is named on a `FROM` line
+# (Phase 39, CI-10). Dependabot reads only `FROM` lines, so the
+# `COPY --from=composer:2` this replaces was pinned by nobody and updated by
+# nobody. Only the one binary is copied out of it, further down.
+FROM composer:2@sha256:faffbcaa22e8687143d4d26d474105f78a9ab13cd2835e3292b52d2768d75e50 AS composer
+
 # 🛑 PINNED TO THE 8.5 LINE, not `latest`. Phase 30, 2026-12-05.
 #
 # `latest` moved to PHP 8.6.0 on 2026-11-24 and took every image build with it:
@@ -19,10 +25,18 @@
 # the error named a C macro rather than a base image — which is why this comment
 # names it here, where the next person looks.
 #
-# The patch level still floats, so 8.5 security releases arrive without a commit.
 # A MINOR version is the thing that may not arrive by itself: it is a language
 # upgrade, it is what SPEC 11.1 pins, and it belongs in a diff somebody read.
-FROM dunglas/frankenphp:1-php8.5
+#
+# 🛑 Since Phase 39 the patch level does not arrive by itself either (CI-10,
+# §9.3.6). The digest fixes the bytes, and the tag says which line they came
+# from. Until then an 8.5 security release arrived without a commit, and so
+# would anything else pushed under the tag. Now a moved tag is a Dependabot
+# pull request, which the gate and the image scan see before anything ships it.
+# Resolved on 2026-12-10 with `docker buildx imagetools inspect`. That prints
+# the digest of the multi-platform index the tag names, not of one platform's
+# image.
+FROM dunglas/frankenphp:1-php8.5@sha256:5d79780df5aabf790f6812481b2515a209a5a9a16d6a9515b7e727f3a1dc30f7
 
 # PHP 8.4.1 is the floor (SPEC 11.1, ADR 0007): Dom\HTMLDocument is a
 # language-level requirement of the SPEC 8.16.3 section extractor and is absent
@@ -134,7 +148,7 @@ WORKDIR /app
 
 # Composer is used at build time for a release image and is intentionally not
 # left in the runtime image.
-COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer
+COPY --from=composer /usr/bin/composer /usr/local/bin/composer
 
 # The storage and cache directories must be writable; everything else is
 # read-only in production, which keeps a compromised request handler from

@@ -616,24 +616,26 @@ final class ScannerStackTest extends TestCase
     }
 
     /**
-     * Both shipped images are scanned, not just the default one.
+     * Both application images are scanned, not just the default one.
      *
      * 🛑 An installation on the nginx profile runs the FPM image, so a
      * vulnerability present only there would be invisible to a stack that
      * scanned one image and called it done — the same reasoning that made the
-     * `expose_php` fix touch both Dockerfiles.
+     * `expose_php` fix touch both Dockerfiles. Every other image an
+     * installation runs is scanned too since CI-10, and ImageSupplyChainTest
+     * holds the whole list to the Dockerfiles in `deploy/`.
      */
-    public function test_both_shipped_images_are_scanned(): void
+    public function test_both_application_images_are_scanned(): void
     {
         /** @var array{jobs: array{'trivy-images': array{strategy: array{matrix: array{include: list<array{dockerfile: string}>}}}}} $workflow */
         $workflow = Yaml::parseFile(self::WORKFLOW);
 
         $images = $workflow['jobs']['trivy-images']['strategy']['matrix']['include'];
+        $scanned = array_column($images, 'dockerfile');
 
-        $this->assertSame(
-            ['deploy/Dockerfile', 'deploy/Dockerfile.fpm'],
-            array_column($images, 'dockerfile'),
-        );
+        foreach (['deploy/Dockerfile', 'deploy/Dockerfile.fpm'] as $application) {
+            $this->assertContains($application, $scanned, "{$application} is not scanned");
+        }
 
         foreach ($images as $image) {
             $this->assertFileExists(__DIR__.'/../../../'.$image['dockerfile']);

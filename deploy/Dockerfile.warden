@@ -16,7 +16,9 @@
 # `docker ps`. Baking the binary in is what makes the failure impossible
 # rather than unlikely.
 
-FROM alpine:3.21
+# The tag names the line and the digest the bytes (Phase 39, CI-10; §9.3.6);
+# deploy/Dockerfile says why. Resolved on 2026-12-10.
+FROM alpine:3.21@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab
 
 RUN apk add --no-cache nftables
 

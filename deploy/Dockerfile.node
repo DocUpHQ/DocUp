@@ -17,7 +17,9 @@
 # a binary, it resolves nothing out of the site's tree, and its playbook names
 # content rather than code.
 
-FROM node:22-alpine
+# The tag names the line and the digest the bytes (Phase 39, CI-10; §9.3.6);
+# deploy/Dockerfile says why. Resolved on 2026-12-10.
+FROM node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498
 
 # Pinned exactly, for the SPEC 8.5.2 `env_digest` reason in Dockerfile.sphinx.
 ARG ANTORA_VERSION=3.1.10

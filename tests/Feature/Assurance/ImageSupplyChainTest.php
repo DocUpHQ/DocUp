@@ -1,0 +1,494 @@
+<?php
+
+// SPDX-FileCopyrightText: 2026 The DocUp contributors
+// SPDX-License-Identifier: Apache-2.0
+
+declare(strict_types=1);
+
+namespace Tests\Feature\Assurance;
+
+use Illuminate\Process\Factory;
+use PHPUnit\Framework\TestCase;
+use Symfony\Component\Yaml\Yaml;
+
+/**
+ * 🛑 Every image DocUp builds on or runs is the image that was reviewed, and
+ * every image an installation runs is scanned (§9.3.6, §8.5.14; §17 Phase 39,
+ * CI-10).
+ *
+ * Until Phase 39 every base image was a tag, so the bytes behind it changed
+ * whenever its publisher pushed. A security release could arrive unseen, and
+ * so could anything else pushed under that tag. Composer was copied from an
+ * image no `FROM` line named, so Dependabot could not see it. The runner
+ * trusted whatever signing key download.docker.com served. Two images of the
+ * ten an installation runs were scanned. The build images, which execute a
+ * project's own build, and the fetcher, which holds a clone credential, were
+ * not.
+ *
+ * Where it can, this runs the files' own shell against stand-ins for `gpg` and
+ * `docker`, so the assertions are about what a build would do.
+ */
+final class ImageSupplyChainTest extends TestCase
+{
+    private const string ROOT = __DIR__.'/../../..';
+
+    /** Dockerfiles that build a test fixture, which no installation runs. */
+    private const array FIXTURES = ['deploy/Dockerfile.openldap'];
+
+    /**
+     * The one base image that cannot carry a digest: the application image as
+     * compose names it on the machine that built it. Dockerfile.runner says
+     * why, at the line.
+     */
+    private const array UNPINNABLE = ['deploy/Dockerfile.runner' => 'docup-app:latest'];
+
+    /**
+     * The one compose image with no tag beside its digest: Pebble publishes
+     * only `latest`, and `latest` has moved on from it. compose.tls.yaml says
+     * so at the line.
+     */
+    private const array DIGEST_ONLY = ['ghcr.io/letsencrypt/pebble'];
+
+    /** The fingerprint Docker published for its Debian repository's key. */
+    private const string DOCKER_APT_KEY = '9DC858229FC7DD38854AE2D88D81803C0EBFCD88';
+
+    /** A name, a tag and a digest: the tag for the reader, the digest for the bytes. */
+    private const string PINNED = '#^[a-z0-9][a-z0-9._/-]*:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}@sha256:[0-9a-f]{64}$#';
+
+    private string $dir;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->dir = sys_get_temp_dir().'/docup-image-supply-'.bin2hex(random_bytes(6));
+        mkdir($this->dir);
+    }
+
+    protected function tearDown(): void
+    {
+        // Recursively: a key check that fails early leaves its GNUPGHOME behind.
+        (new Factory)->run(['rm', '-rf', $this->dir]);
+
+        parent::tearDown();
+    }
+
+    /**
+     * 🛑 Every `FROM` names an earlier stage, or a tag and a digest.
+     *
+     * The digest is what the build gets. The tag is how a reader, and
+     * Dependabot, know which line it came from, so a moved tag arrives as a
+     * pull request with a new digest rather than as a silent change in the
+     * next build. Each digest is the multi-platform index its tag resolved to
+     * on 2026-12-10, so pinning changed no build.
+     */
+    public function test_every_base_image_is_pinned_to_a_tag_and_a_digest(): void
+    {
+        $unpinned = [];
+
+        foreach (self::dockerfiles() as $dockerfile) {
+            $stages = [];
+
+            foreach (self::fromLines($dockerfile) as [$image, $stage]) {
+                if (! in_array($image, $stages, true) && preg_match(self::PINNED, $image) !== 1) {
+                    $unpinned[$dockerfile] = $image;
+                }
+
+                if ($stage !== null) {
+                    $stages[] = $stage;
+                }
+            }
+        }
+
+        $this->assertSame(self::UNPINNABLE, $unpinned, 'a base image is a tag alone, so its bytes change whenever its publisher pushes');
+    }
+
+    /**
+     * 🛑 Every `COPY --from` names a stage of the same file, never an image.
+     *
+     * Dependabot reads `FROM` lines and nothing else, so an image named only
+     * by `COPY --from=composer:2` was pinned by nobody and updated by nobody.
+     */
+    public function test_every_copy_from_names_a_stage_of_the_same_file(): void
+    {
+        foreach (self::dockerfiles() as $dockerfile) {
+            $stages = array_values(array_filter(array_column(self::fromLines($dockerfile), 1)));
+
+            preg_match_all('/^COPY\s+(?:--\S+\s+)*?--from=(\S+)/mi', self::read($dockerfile), $copies);
+
+            foreach ($copies[1] as $source) {
+                $this->assertContains($source, $stages, "{$dockerfile} copies from {$source}, which no FROM line names, so nothing pins or updates it");
+            }
+        }
+
+        $this->assertStringContainsString(' AS composer', self::read('deploy/Dockerfile'));
+        $this->assertStringContainsString(' AS composer', self::read('deploy/Dockerfile.fpm'));
+    }
+
+    /**
+     * 🛑 Every compose image is pinned to a tag and a digest, or is built here.
+     *
+     * The one image with a digest and no tag is the exception compose.tls.yaml
+     * explains, and an image compose builds needs no pin, because its pins are
+     * in the Dockerfile it is built from.
+     */
+    public function test_every_compose_image_is_pinned_to_a_tag_and_a_digest(): void
+    {
+        $unpinned = [];
+
+        foreach (self::composeImages() as $where => [$image, $built]) {
+            if ($built || preg_match(self::PINNED, $image) === 1) {
+                continue;
+            }
+
+            $unpinned[] = $where.': '.$image;
+        }
+
+        $this->assertSame(
+            ['compose.tls.yaml pebble: ghcr.io/letsencrypt/pebble@sha256:ddf230642b1a584f519f32e347de1b05a6e4c1f6c35c1863b33effeab5f78199'],
+            $unpinned,
+            'a compose image is a tag alone, so its bytes change whenever its publisher pushes',
+        );
+    }
+
+    /**
+     * 🛑 Dependabot reads every Dockerfile and every compose file, and is
+     * kept from proposing an image nobody should pull.
+     *
+     * A Dockerfile is found by name, in the directories listed, and a compose
+     * file by a pattern, at the root (dependabot-core's file fetchers, read
+     * 2026-12-10). An image compose builds is on no registry, so a proposal
+     * for its name could only be for a stranger's image. An ignore naming an
+     * image no compose file uses any more is stale, so it fails here too.
+     */
+    public function test_dependabot_reads_every_image_and_proposes_no_local_one(): void
+    {
+        /** @var array{updates: list<array{package-ecosystem: string, directory: string, ignore?: list<array{dependency-name: string}>}>} $config */
+        $config = Yaml::parseFile(self::ROOT.'/.github/dependabot.yml');
+
+        $watched = [];
+        $ignored = [];
+
+        foreach ($config['updates'] as $update) {
+            $watched[$update['package-ecosystem']][] = $update['directory'];
+            $ignored[$update['package-ecosystem']] = array_column($update['ignore'] ?? [], 'dependency-name');
+        }
+
+        foreach (self::dockerfiles() as $dockerfile) {
+            $this->assertStringContainsStringIgnoringCase('dockerfile', basename($dockerfile), "Dependabot finds a Dockerfile by name, and would not find {$dockerfile}");
+            $this->assertContains('/'.dirname($dockerfile), $watched['docker'] ?? [], "Dependabot does not read {$dockerfile}");
+        }
+
+        foreach (self::composeFiles() as $compose) {
+            $this->assertMatchesRegularExpression('/(docker-)?compose(-[\w]+)?(?>\.[\w-]+)?\.ya?ml/i', $compose);
+        }
+
+        $this->assertContains('/', $watched['docker-compose'] ?? [], 'Dependabot does not read the compose files');
+        $this->assertContains('docup-app', $ignored['docker'] ?? [], 'Dependabot looks up the local application image on Docker Hub');
+
+        $used = [];
+
+        foreach (self::composeImages() as [$image, $built]) {
+            $name = self::dependencyName($image);
+            $used[] = $name;
+
+            if ($built || in_array(preg_replace('/@.*$/', '', $image), self::DIGEST_ONLY, true)) {
+                $this->assertContains($name, $ignored['docker-compose'] ?? [], "Dependabot would propose {$name}, which nobody should pull or refresh from `latest`");
+            }
+        }
+
+        foreach ($ignored['docker-compose'] ?? [] as $name) {
+            $this->assertContains($name, $used, "Dependabot ignores {$name}, which no compose file uses");
+        }
+    }
+
+    /**
+     * 🛑 Every image an installation runs is scanned, every week and before
+     * every release, and the two lists are the same list.
+     */
+    public function test_every_shipped_image_is_scanned_weekly_and_at_release(): void
+    {
+        $shipped = array_values(array_diff(self::dockerfiles(), self::FIXTURES));
+
+        $this->assertContains('deploy/Dockerfile.runner', $shipped, 'the list of Dockerfiles is being read from the wrong place');
+
+        foreach ([['.github/workflows/scanners.yml', 'trivy-images'], ['.github/workflows/release.yml', 'images']] as [$workflow, $job]) {
+            $matrix = self::matrix($workflow, $job);
+
+            $this->assertEqualsCanonicalizing($shipped, array_column($matrix, 'dockerfile'), "{$workflow} `{$job}` does not scan every image an installation runs");
+
+            foreach ($matrix as $entry) {
+                $expected = $entry['dockerfile'] === 'deploy/Dockerfile.runner' ? 'deploy/Dockerfile' : null;
+
+                $this->assertSame($expected, $entry['base'] ?? null, "{$workflow} builds {$entry['dockerfile']} on the wrong base");
+            }
+        }
+    }
+
+    /**
+     * The runner's base is built first, under the name its `FROM` uses, and
+     * nothing else is built twice. Run against a stand-in `docker`.
+     */
+    public function test_the_runner_is_built_on_the_application_image_it_names(): void
+    {
+        foreach (['.github/workflows/scanners.yml' => 'trivy-images', '.github/workflows/release.yml' => 'images'] as $workflow => $job) {
+            $script = self::buildScript($workflow, $job);
+
+            $this->assertSame(
+                "build -f deploy/Dockerfile -t docup-app:latest .\nbuild -f deploy/Dockerfile.runner -t docup:runner .\n",
+                $this->runBuild($script, 'deploy/Dockerfile.runner', 'docup:runner', 'deploy/Dockerfile'),
+                "{$workflow} does not build the runner's base first",
+            );
+
+            $this->assertSame(
+                "build -f deploy/Dockerfile.proxy -t docup:proxy .\n",
+                $this->runBuild($script, 'deploy/Dockerfile.proxy', 'docup:proxy', ''),
+                "{$workflow} builds something besides the image it scans",
+            );
+        }
+    }
+
+    /**
+     * 🛑 The runner checks Docker's signing key before apt is told to trust
+     * it, and refuses any key file but one holding that key alone.
+     *
+     * apt trusts every key in a `signed-by` file. The check is run here as
+     * the image build runs it, by `sh`, against a stand-in `gpg` that prints
+     * what each key file would list.
+     */
+    public function test_the_runner_trusts_only_dockers_signing_key(): void
+    {
+        $run = self::runnerKeyInstruction();
+
+        $this->assertStringContainsString('ARG DOCKER_APT_KEY_FINGERPRINT='.self::DOCKER_APT_KEY."\n", self::read('deploy/Dockerfile.runner'));
+
+        [$check, $checked] = $this->keyCheck($run);
+
+        foreach (['chmod a+r /etc/apt/keyrings/docker.asc', 'signed-by=/etc/apt/keyrings/docker.asc', 'docker-ce-cli'] as $trust) {
+            $this->assertGreaterThan($checked, (int) strpos($run, $trust), "the runner reaches `{$trust}` before checking the key");
+        }
+
+        $docker = $this->key(self::DOCKER_APT_KEY, 'Docker Release (CE deb) <docker@docker.com>', 'D3306A018370199E527AE7317EA0A9C3F273FCD8');
+        // The stranger's fingerprints are plainly made up. Not a credential, but a
+        // random-looking hex run beside the word "key" is what gitleaks'
+        // generic rule reports, and a value nobody could mistake for a real
+        // fingerprint is the better test datum anyway.
+        $stranger = $this->key(str_repeat('1', 40), 'Somebody Else <someone@example.com>', str_repeat('2', 40));
+
+        [$exit, $output] = $this->runKeyCheck($check, $docker);
+        $this->assertSame(0, $exit, "Docker's own key was refused: ".$output);
+
+        [$exit, $output] = $this->runKeyCheck($check, $stranger);
+        $this->assertSame(1, $exit, "a key that is not Docker's was trusted");
+        $this->assertStringContainsString('served a key other than '.self::DOCKER_APT_KEY.': '.str_repeat('1', 40), $output);
+
+        [$exit] = $this->runKeyCheck($check, $docker.$stranger);
+        $this->assertSame(1, $exit, "a second key was trusted beside Docker's");
+
+        [$exit, $output] = $this->runKeyCheck($check, '');
+        $this->assertSame(1, $exit, 'an empty key file was trusted');
+        $this->assertStringContainsString('no key at all', $output);
+
+        [$exit] = $this->runKeyCheck($check, $docker, gpgFails: true);
+        $this->assertNotSame(0, $exit, 'a key file gpg could not read was trusted');
+    }
+
+    /**
+     * The key check inside the runner's RUN instruction, and where it ends.
+     *
+     * @return array{0: string, 1: int}
+     */
+    private function keyCheck(string $run): array
+    {
+        if (preg_match('/GNUPGHOME="\$\(mktemp -d\)".*?\bfi\b/', $run, $match, PREG_OFFSET_CAPTURE) !== 1) {
+            $this->fail("the runner trusts download.docker.com's key without checking it");
+        }
+
+        return [$match[0][0], $match[0][1] + strlen($match[0][0])];
+    }
+
+    /**
+     * Every Dockerfile in `deploy/`, as a path from the repository root.
+     *
+     * @return list<string>
+     */
+    private static function dockerfiles(): array
+    {
+        $files = array_map(
+            static fn (string $path): string => 'deploy/'.basename($path),
+            glob(self::ROOT.'/deploy/Dockerfile*') ?: [],
+        );
+
+        sort($files);
+
+        return $files;
+    }
+
+    /**
+     * Every compose file at the root.
+     *
+     * @return list<string>
+     */
+    private static function composeFiles(): array
+    {
+        return array_map('basename', glob(self::ROOT.'/compose*.yaml') ?: []);
+    }
+
+    /**
+     * Each `FROM` in a Dockerfile: the image it names, and the stage it starts.
+     *
+     * @return list<array{0: string, 1: ?string}>
+     */
+    private static function fromLines(string $dockerfile): array
+    {
+        preg_match_all('/^FROM\s+(?:--platform=\S+\s+)?(\S+)(?:\s+AS\s+(\S+))?\s*$/mi', self::read($dockerfile), $lines, PREG_SET_ORDER);
+
+        return array_map(
+            static fn (array $line): array => [$line[1], ($line[2] ?? '') === '' ? null : $line[2]],
+            $lines,
+        );
+    }
+
+    /**
+     * Every image a compose file names, and whether compose builds it.
+     *
+     * @return array<string, array{0: string, 1: bool}> keyed by "file service"
+     */
+    private static function composeImages(): array
+    {
+        $images = [];
+
+        foreach (self::composeFiles() as $compose) {
+            /** @var array{services?: array<string, array<string, mixed>|null>} $parsed */
+            $parsed = Yaml::parseFile(self::ROOT.'/'.$compose, Yaml::PARSE_CUSTOM_TAGS);
+
+            foreach ($parsed['services'] ?? [] as $service => $definition) {
+                if (is_string($definition['image'] ?? null)) {
+                    $images["{$compose} {$service}"] = [$definition['image'], isset($definition['build'])];
+                }
+            }
+        }
+
+        return $images;
+    }
+
+    /** The name Dependabot gives an image: no registry, no tag, no digest. */
+    private static function dependencyName(string $image): string
+    {
+        $name = (string) preg_replace('/:[^\/]*$/', '', (string) preg_replace('/@.*$/', '', $image));
+        $first = explode('/', $name, 2);
+
+        return count($first) === 2 && str_contains($first[0], '.') ? $first[1] : $name;
+    }
+
+    /**
+     * The include list of a workflow job's matrix.
+     *
+     * @return list<array<string, string>>
+     */
+    private static function matrix(string $workflow, string $job): array
+    {
+        /** @var array{jobs: array<string, array{strategy: array{matrix: array{include: list<array<string, string>>}}}>} $parsed */
+        $parsed = Yaml::parseFile(self::ROOT.'/'.$workflow);
+
+        return $parsed['jobs'][$job]['strategy']['matrix']['include'];
+    }
+
+    /** The script of a job's Build step. */
+    private static function buildScript(string $workflow, string $job): string
+    {
+        /** @var array{jobs: array<string, array{steps: list<array<string, mixed>>}>} $parsed */
+        $parsed = Yaml::parseFile(self::ROOT.'/'.$workflow);
+
+        foreach ($parsed['jobs'][$job]['steps'] as $step) {
+            if (($step['name'] ?? null) === 'Build') {
+                return (string) ($step['run'] ?? '');
+            }
+        }
+
+        return '';
+    }
+
+    /** The RUN instruction in Dockerfile.runner that installs Docker's key, as one line. */
+    private static function runnerKeyInstruction(): string
+    {
+        $joined = str_replace("\\\n", '', self::read('deploy/Dockerfile.runner'));
+
+        foreach (explode("\n", $joined) as $line) {
+            if (str_starts_with($line, 'RUN ') && str_contains($line, 'download.docker.com/linux/debian/gpg')) {
+                return $line;
+            }
+        }
+
+        return '';
+    }
+
+    private static function read(string $path): string
+    {
+        return (string) file_get_contents(self::ROOT.'/'.$path);
+    }
+
+    /**
+     * A public key as `gpg --with-colons --show-keys` lists it: a primary key,
+     * its user, and one subkey, each key followed by its fingerprint.
+     */
+    private function key(string $primary, string $user, string $subkey): string
+    {
+        return 'pub:-:4096:1:'.substr($primary, -16).":1487788586:::-:::scESC::::::23::0:\n"
+            ."fpr:::::::::{$primary}:\n"
+            ."uid:-::::1487792064::B5A08F01796E7F521861B449372D1FF271F2DD50::{$user}::::::::::0:\n"
+            .'sub:-:4096:1:'.substr($subkey, -16).":1487788586::::::s::::::23:\n"
+            ."fpr:::::::::{$subkey}:\n";
+    }
+
+    /**
+     * Runs the runner's key check, as the image build would, against a
+     * stand-in `gpg` that lists `$listing`.
+     *
+     * @return array{0: int, 1: string}
+     */
+    private function runKeyCheck(string $check, string $listing, bool $gpgFails = false): array
+    {
+        file_put_contents($this->dir.'/listing', $listing);
+
+        $gpg = $gpgFails
+            ? "#!/bin/sh\necho 'gpg: no valid OpenPGP data found.' >&2\nexit 2\n"
+            : "#!/bin/sh\ncat '{$this->dir}/listing'\n";
+
+        file_put_contents($this->dir.'/gpg', $gpg);
+        chmod($this->dir.'/gpg', 0o755);
+
+        $result = (new Factory)
+            ->path($this->dir)
+            ->env([
+                'DOCKER_APT_KEY_FINGERPRINT' => self::DOCKER_APT_KEY,
+                'PATH' => $this->dir.':'.(string) getenv('PATH'),
+                'TMPDIR' => $this->dir,
+            ])
+            ->run(['sh', '-c', $check]);
+
+        return [(int) $result->exitCode(), $result->output().$result->errorOutput()];
+    }
+
+    /** Runs a Build step against a stand-in `docker`, and returns each call. */
+    private function runBuild(string $script, string $dockerfile, string $image, string $base): string
+    {
+        file_put_contents($this->dir.'/calls', '');
+        file_put_contents($this->dir.'/docker', "#!/bin/sh\nprintf '%s\\n' \"\$*\" >> '{$this->dir}/calls'\n");
+        chmod($this->dir.'/docker', 0o755);
+
+        $result = (new Factory)
+            ->path($this->dir)
+            ->env([
+                'DOCKERFILE' => $dockerfile,
+                'IMAGE' => $image,
+                'BASE' => $base,
+                'PATH' => $this->dir.':'.(string) getenv('PATH'),
+            ])
+            ->run(['bash', '--noprofile', '--norc', '-e', '-c', $script]);
+
+        $this->assertSame(0, $result->exitCode(), $result->output().$result->errorOutput());
+
+        return (string) file_get_contents($this->dir.'/calls');
+    }
+}

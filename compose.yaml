@@ -105,7 +105,8 @@ services:
 
   # --- MySQL 8.4 LTS (SPEC 11.1; 8.0 reached EOL in April 2026) ---
   db:
-    image: mysql:8.4
+    # Tag for the reader and Dependabot, digest for the bytes (Phase 39, CI-10).
+    image: mysql:8.4@sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378
     restart: unless-stopped
     # 🛑 SPEC 11.2: the `data` zone, and nothing else. `internal: true` on
     # that network is what makes "MUST NEVER be routable from the build
@@ -174,7 +175,8 @@ services:
   # --- Valkey (SPEC 11.1: mandatory, and Valkey rather than Redis on the
   #     governance grounds recorded in that section) ---
   cache:
-    image: valkey/valkey:8-alpine
+    # Tag for the reader and Dependabot, digest for the bytes (Phase 39, CI-10).
+    image: valkey/valkey:8-alpine@sha256:bed06242130285d540e3ab29a3a4128b72a05aeef0753d89320d5c1bd9a3998f
     restart: unless-stopped
     networks: [data]
     command: ["valkey-server", "--save", "60", "1", "--appendonly", "no"]

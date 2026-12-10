@@ -38,6 +38,9 @@ services:
     # 18.17) would mean the measurement changed under the recorded answer.
     # Resolved 2026-10-26; `docker inspect --format '{{index .RepoDigests 0}}'`
     # after a pull is how to update it.
+    # The one compose image with no tag beside its digest (Phase 39, CI-10):
+    # `latest` no longer resolves to it, and Pebble publishes no other tag to
+    # name it by. Dependabot leaves this fixture alone (.github/dependabot.yml).
     image: ghcr.io/letsencrypt/pebble@sha256:ddf230642b1a584f519f32e347de1b05a6e4c1f6c35c1863b33effeab5f78199
 
     command: -config /docup/pebble-config.json

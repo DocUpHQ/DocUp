@@ -26,7 +26,13 @@
 # correct-looking 200 — and a configuration that fails to apply looks exactly
 # like one that works.
 
-FROM php:8.5-fpm
+# Composer, as a stage of its own for the reason deploy/Dockerfile gives: a
+# `FROM` line is the only place Dependabot reads an image (Phase 39, CI-10).
+FROM composer:2@sha256:faffbcaa22e8687143d4d26d474105f78a9ab13cd2835e3292b52d2768d75e50 AS composer
+
+# The 8.5 line, by digest, for the reasons deploy/Dockerfile gives for its own
+# base (Phase 30, then CI-10). Resolved on 2026-12-10.
+FROM php:8.5-fpm@sha256:d553ecd923f2c205b416b0823015d9dc1553ac6f45cc9eda534eccb5fa7fd1d9
 
 # 🛑 Extensions installed with the base image's OWN tooling rather than a
 # third-party installer script. The FrankenPHP image ships
@@ -153,7 +159,7 @@ RUN php -r 'exit(defined("PASSWORD_ARGON2ID") ? 0 : 1);' \
 
 WORKDIR /app
 
-COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer
+COPY --from=composer /usr/bin/composer /usr/local/bin/composer
 
 # The artifact root nginx serves (SPEC 8.9.8). The same path as the primary
 # image and the same path deploy/nginx.conf aliases, which a test asserts.

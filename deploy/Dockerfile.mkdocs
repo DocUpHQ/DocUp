@@ -19,7 +19,9 @@
 # Phase 09's declarative toolchain presets (SPEC 11.4's `DocToolAdapter`) are
 # what make the second one a data file rather than another Dockerfile.
 
-FROM python:3.13-alpine
+# The tag names the line and the digest the bytes (Phase 39, CI-10; §9.3.6);
+# deploy/Dockerfile says why. Resolved on 2026-12-10.
+FROM python:3.13-alpine@sha256:758d04216452bb905dc25d2c34792b88c111eb4306b754a4cabb655293fca8a5
 
 # Pinned exactly. A floating version would make `env_digest` (SPEC 8.5.2) lie:
 # the digest would be unchanged while the toolchain that produced the output

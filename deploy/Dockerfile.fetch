@@ -17,7 +17,9 @@
 # application image carries PHP, Composer and the whole framework, and none of
 # that has any business in the one container that sees a credential.
 
-FROM alpine:3.21
+# The tag names the line and the digest the bytes (Phase 39, CI-10; §9.3.6);
+# deploy/Dockerfile says why. Resolved on 2026-12-10.
+FROM alpine:3.21@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab
 
 # git for the clone; ca-certificates so TLS verification can succeed, which is
 # the only thing standing between a credentialed clone and whoever is on the

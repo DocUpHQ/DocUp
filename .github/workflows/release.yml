@@ -112,7 +112,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 🛑 BOTH images: an installation on the nginx profile runs the FPM one.
+        # 🛑 EVERY image an installation runs, the same list as scanners.yml
+        # and for the reasons it gives there (Phase 39, CI-10): the nginx
+        # profile runs the FPM image, and every installation runs the runner,
+        # the proxy, the warden, the fetcher and the build images.
+        # ImageSupplyChainTest holds the two lists to each other.
         include:
           - dockerfile: deploy/Dockerfile
             tag: docup:release-frankenphp
@@ -120,16 +124,48 @@ jobs:
           - dockerfile: deploy/Dockerfile.fpm
             tag: docup:release-fpm
             name: fpm
+          - dockerfile: deploy/Dockerfile.runner
+            base: deploy/Dockerfile
+            tag: docup:release-runner
+            name: runner
+          - dockerfile: deploy/Dockerfile.proxy
+            tag: docup:release-proxy
+            name: proxy
+          - dockerfile: deploy/Dockerfile.warden
+            tag: docup:release-warden
+            name: warden
+          - dockerfile: deploy/Dockerfile.fetch
+            tag: docup:release-fetch
+            name: fetch
+          - dockerfile: deploy/Dockerfile.mkdocs
+            tag: docup:release-mkdocs
+            name: mkdocs
+          - dockerfile: deploy/Dockerfile.sphinx
+            tag: docup:release-sphinx
+            name: sphinx
+          - dockerfile: deploy/Dockerfile.node
+            tag: docup:release-node
+            name: node
+          - dockerfile: deploy/Dockerfile.mdbook
+            tag: docup:release-mdbook
+            name: mdbook
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
 
+      # A `base` first, as `docup-app:latest`: the name compose gives the
+      # application image, and the one Dockerfile.runner builds FROM.
       - name: Build
         env:
           DOCKERFILE: ${{ matrix.dockerfile }}
           IMAGE: ${{ matrix.tag }}
-        run: docker build -f "$DOCKERFILE" -t "$IMAGE" .
+          BASE: ${{ matrix.base }}
+        run: |
+          if [ -n "$BASE" ]; then
+            docker build -f "$BASE" -t docup-app:latest .
+          fi
+          docker build -f "$DOCKERFILE" -t "$IMAGE" .
 
       # §9.4 (amended, Phase 37): a CRITICAL in shipped bytes blocks a tag.
       # Until Phase 39 this ran only in `scanners.yml`, beside a release that
