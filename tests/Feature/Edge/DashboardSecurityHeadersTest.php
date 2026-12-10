@@ -23,6 +23,55 @@ use Tests\TestCase;
  */
 final class DashboardSecurityHeadersTest extends TestCase
 {
+    private ?string $publicPath = null;
+
+    /**
+     * 🛑 A front-end build of this test's own, so the sign-in page renders the
+     * tags whose nonce the first test asserts.
+     *
+     * CI's corpus job builds no front end, and without
+     * `public/build/manifest.json` the layout's `@vite` throws, so the page
+     * is a 500 before any header is examined. Found by that job on PR #41;
+     * locally the developer's own build hid it. `withoutVite()` would hide
+     * it too, by removing the very tags under test. A two-entry manifest in
+     * a temporary public directory is the whole of what `@vite` reads.
+     */
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->publicPath = sys_get_temp_dir().DIRECTORY_SEPARATOR.'docup-vite-'.bin2hex(random_bytes(6));
+        mkdir($this->publicPath.DIRECTORY_SEPARATOR.'build', 0o755, true);
+
+        file_put_contents($this->publicPath.DIRECTORY_SEPARATOR.'build'.DIRECTORY_SEPARATOR.'manifest.json', json_encode([
+            'resources/css/app.css' => ['file' => 'assets/app.css', 'src' => 'resources/css/app.css', 'isEntry' => true],
+            'resources/js/app.js' => ['file' => 'assets/app.js', 'src' => 'resources/js/app.js', 'isEntry' => true],
+        ], JSON_THROW_ON_ERROR));
+
+        $this->app->usePublicPath($this->publicPath);
+    }
+
+    protected function tearDown(): void
+    {
+        if ($this->publicPath !== null) {
+            $manifest = $this->publicPath.DIRECTORY_SEPARATOR.'build'.DIRECTORY_SEPARATOR.'manifest.json';
+
+            if (is_file($manifest)) {
+                unlink($manifest);
+            }
+
+            if (is_dir($this->publicPath.DIRECTORY_SEPARATOR.'build')) {
+                rmdir($this->publicPath.DIRECTORY_SEPARATOR.'build');
+            }
+
+            if (is_dir($this->publicPath)) {
+                rmdir($this->publicPath);
+            }
+        }
+
+        parent::tearDown();
+    }
+
     /**
      * 🛑 `header-006`: the sign-in page, the one a clickjacker frames first,
      * refuses every frame, and its scripts run on a nonce alone.
@@ -45,9 +94,16 @@ final class DashboardSecurityHeadersTest extends TestCase
         $nonce = $matched[1] ?? '';
         $this->assertSame(1, preg_match("/style-src 'self' 'nonce-".preg_quote($nonce, '/')."'/", $policy));
 
-        // The nonce is the one Vite stamped on the page's own tags.
+        // The nonce is the one Vite stamped on the page's own tags, and those
+        // tags come from this test's build, not from whatever a developer
+        // last compiled.
         $content = (string) $response->getContent();
         $this->assertStringContainsString('nonce="'.$nonce.'"', $content);
+        $this->assertSame(
+            1,
+            preg_match('#<script[^>]*src="[^"]*/build/assets/app\.js"[^>]*nonce="'.preg_quote($nonce, '#').'"#', $content),
+            'the page loads the test build\'s script under the response\'s nonce',
+        );
 
         /*
          * And the layout hands it to Inertia, whose progress bar and error
