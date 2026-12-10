@@ -923,7 +923,16 @@ jobs:
           docker build -q -t docup/build-node:1   -f deploy/Dockerfile.node   .
           docker build -q -t docup/build-mdbook:1 -f deploy/Dockerfile.mdbook .
 
-          docker pull -q busybox:stable
+          # 🛑 busybox:stable, pinned by digest (Phase 39, CI-10). The
+          # runner's workspace export and its isolation self-test run
+          # `busybox:stable` by that name, so the pinned image is tagged with
+          # it: `docker run` uses a local tag and pulls nothing, and a moved
+          # upstream tag cannot change what this job tests. Refresh the
+          # digest by hand with `docker buildx imagetools inspect
+          # busybox:stable`; Dependabot does not read a `run:` script.
+          busybox='busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662'
+          docker pull -q "$busybox"
+          docker tag "$busybox" busybox:stable
 
       # 🛑 §8.5.14: "the default image — which carries a LaTeX distribution
       # for PDF output — MUST stay under a stated compressed-size ceiling,

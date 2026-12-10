@@ -181,6 +181,53 @@ final class SupplyChainPolicyTest extends TestCase
     }
 
     /**
+     * 🛑 Every image the gate pulls in a script is pinned by digest, as its
+     * services are (Phase 39, CI-10). `busybox:stable` was pulled by tag, and
+     * the sandbox suite runs it: a moved tag changed what the build sandbox's
+     * exit criteria were proven against.
+     *
+     * The runner names the image `busybox:stable`, so the pinned image must
+     * be tagged with that name, or `docker run` would pull the tag anyway.
+     */
+    public function test_every_image_the_gate_pulls_is_pinned_by_digest(): void
+    {
+        /** @var array{jobs: array<string, array{steps?: list<array{run?: string}>}>} $workflow */
+        $workflow = Yaml::parseFile(self::ROOT.'/.github/workflows/gate.yml');
+
+        $pulled = [];
+
+        foreach ($workflow['jobs'] as $job => $definition) {
+            foreach ($definition['steps'] ?? [] as $step) {
+                $script = $step['run'] ?? '';
+
+                preg_match_all('/\bdocker\s+pull\s+(?:-\S+\s+)*"?(\$\{?\w+\}?|[^\s"]+)/', $script, $pulls);
+
+                foreach ($pulls[1] as $reference) {
+                    $image = $reference;
+
+                    if (preg_match('/^\$\{?(\w+)\}?$/', $reference, $variable) === 1) {
+                        preg_match('/\b'.$variable[1].'=([\'"]?)(\S+?)\1(?:\s|$)/', $script, $assigned);
+                        $image = $assigned[2] ?? $reference;
+                    }
+
+                    $this->assertMatchesRegularExpression('/@sha256:[0-9a-f]{64}$/', $image, "job `{$job}` pulls `{$image}` by tag");
+                    $pulled[] = $image;
+
+                    if (str_starts_with($image, 'busybox@')) {
+                        $this->assertMatchesRegularExpression(
+                            '/\bdocker\s+tag\s+"?'.preg_quote($reference, '/').'"?\s+busybox:stable(\s|$)/',
+                            $script,
+                            'the pinned busybox is not tagged as the `busybox:stable` the runner runs',
+                        );
+                    }
+                }
+            }
+        }
+
+        $this->assertNotEmpty(array_filter($pulled, static fn (string $image): bool => str_starts_with($image, 'busybox@')), 'the sandbox job no longer pulls busybox, so this test reads nothing');
+    }
+
+    /**
      * Composer's `policy.cooldown.period`, in seconds: an integer, or a count
      * and a unit, as `CooldownPolicyConfig::parseDuration()` reads it.
      */
