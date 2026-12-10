@@ -73,10 +73,13 @@ final class SupplyChainPolicyTest extends TestCase
     }
 
     /**
-     * 🛑 Composer refuses a version flagged as malware or carrying an active
-     * advisory, at install and at update, and its audit fails on either. No
-     * ignore list exempts a package or an advisory: an exemption is a decision
-     * to record in this file with its reason, not a quiet edit beside it.
+     * 🛑 Composer refuses a version flagged as malware, at install and at
+     * update alike, and will not resolve an update to a version with an
+     * active advisory. Advisory blocking has no install scope in Composer:
+     * a locked version that gains an advisory still installs, and the audit
+     * step is what fails on it. The audit fails on either. No ignore list
+     * exempts a package or an advisory: an exemption is a decision to record
+     * in this file with its reason, not a quiet edit beside it.
      */
     public function test_composer_blocks_malware_and_advisories(): void
     {
@@ -160,10 +163,13 @@ final class SupplyChainPolicyTest extends TestCase
     }
 
     /**
-     * 🛑 Nothing switches the policy off for a run. Each of these is a
-     * documented override that the files above would not show: Composer's
-     * `COMPOSER_POLICY=0` and its per-policy variables, `--no-cooldown`,
-     * `COMPOSER_AUDIT_ABANDONED`, and npm's flag and environment forms.
+     * 🛑 Nothing switches the policy off for a run. Each of these is an
+     * override that the files above would not show: Composer's
+     * `COMPOSER_POLICY=0` and its per-policy variables, `--no-blocking` and
+     * the deprecated `--no-security-blocking` with their variables,
+     * `--no-cooldown`, `COMPOSER_AUDIT_ABANDONED`, and npm's flag and
+     * environment forms. The blocking opt-outs were read from Composer
+     * 2.10.3's own source.
      */
     public function test_no_workflow_or_script_overrides_the_policy(): void
     {
@@ -171,6 +177,8 @@ final class SupplyChainPolicyTest extends TestCase
             foreach ([
                 '/\bCOMPOSER_POLICY\w*/',
                 '/\bCOMPOSER_AUDIT_ABANDONED\b/',
+                '/\bCOMPOSER_(?:NO_(?:SECURITY_)?BLOCKING|SECURITY_BLOCKING_\w+)\b/',
+                '/--no-(?:security-)?blocking\b/',
                 '/--no-cooldown\b/',
                 '/--min-release-age\b/',
                 '/\bnpm_config_(min_release_age|before)\b/i',
