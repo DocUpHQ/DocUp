@@ -15,6 +15,13 @@
 # soon as an advisory is published, independently of this file, once the
 # repository's Dependabot security updates are on.
 #
+# 🛑 A week's cooldown on every entry (Phase 39, CI-12). A version is
+# proposed only once it has been public for seven days, so a compromised
+# release that is caught and withdrawn within the week never reaches a pull
+# request here. §9.3.6 gives Composer and npm a release cooldown of their own;
+# this applies the same idea to every ecosystem Dependabot watches. It holds
+# back version updates only: security updates ignore it.
+#
 # Not covered here, deliberately, and owned elsewhere:
 # - packages the builder images install inline (`pip install`, `npm install -g`
 #   in `deploy/Dockerfile.*`). No manifest names them, so Dependabot cannot see
@@ -30,6 +37,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # A week: see the head of this file.
+    cooldown:
+      default-days: 7
     groups:
       composer-minor-and-patch:
         update-types: [minor, patch]
@@ -38,6 +48,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # A week: see the head of this file.
+    cooldown:
+      default-days: 7
     groups:
       npm-minor-and-patch:
         update-types: [minor, patch]
@@ -56,6 +69,9 @@ updates:
     directory: /deploy
     schedule:
       interval: weekly
+    # A week: see the head of this file.
+    cooldown:
+      default-days: 7
     ignore:
       - dependency-name: docup-app
 
@@ -68,6 +84,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # A week: see the head of this file.
+    cooldown:
+      default-days: 7
     # Dependabot names an image without its registry, so `quay.io/keycloak/
     # keycloak` is `keycloak/keycloak` here.
     ignore:
@@ -91,6 +110,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # A week: see the head of this file.
+    cooldown:
+      default-days: 7
     groups:
       actions:
         patterns: ['*']

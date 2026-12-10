@@ -22,6 +22,12 @@ ARG MDBOOK_VERSION=0.4.43
 # rather than shipping to every tenant.
 ARG MDBOOK_SHA256=3058914071a6f22dbd1b8ea734a96d8e86489743ae0bc8d6bbd9e923f191b038
 
+# `pipefail`, so a failure anywhere in the checksum pipe fails the build and
+# not only one in its last command (Phase 39, CI-12). /bin/ash is the shell
+# this Alpine base already runs. A SHELL lasts to the end of its stage, so the
+# final stage below keeps the default.
+SHELL ["/bin/ash", "-eo", "pipefail", "-c"]
+
 # 🛑 `--retry` on a release-asset download, added in Phase 26a after
 # `curl -fsSL` exited 22 (an HTTP error) fetching this tarball in CI. A release
 # asset is not API-rate-limited the way a zipball is, so this is a transient

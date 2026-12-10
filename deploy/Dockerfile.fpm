@@ -112,12 +112,21 @@ RUN set -eux; \
 # 8.12.11's Ed25519 grant tokens and opcache is production throughput; both are
 # load-bearing, and both are exactly what goes missing silently when a base
 # image's bundled set changes.
+#
+# `pipefail` from here on, so a failure anywhere in a pipe fails the build and
+# not only one in its last command (Phase 39, CI-12). bash is in every Debian
+# image; this base is Debian. And `grep` reads the whole list rather than
+# stopping with `-q` at the first match: once `grep` has exited, `php` can be
+# killed by SIGPIPE writing the rest of its list, and under `pipefail` that
+# would report a module missing that is present.
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
 RUN set -eux; \
     for ext in pdo_mysql intl zip gd bcmath sodium pcntl redis ldap; do \
-        php -m | grep -qxF "$ext" \
+        php -m | grep -xF "$ext" >/dev/null \
             || (echo "missing from the nginx-accel image: $ext" && exit 1); \
     done; \
-    php -m | grep -qxF "Zend OPcache" \
+    php -m | grep -xF "Zend OPcache" >/dev/null \
         || (echo "opcache missing from the nginx-accel image" && exit 1); \
     echo "extension parity with deploy/Dockerfile: ok"
 

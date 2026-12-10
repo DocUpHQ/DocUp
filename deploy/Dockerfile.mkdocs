@@ -30,10 +30,14 @@ FROM python:3.13-alpine@sha256:758d04216452bb905dc25d2c34792b88c111eb4306b754a4c
 ARG MKDOCS_VERSION=1.6.1
 ARG MKDOCS_MATERIAL_VERSION=9.5.49
 
+# 🛑 The braces are load-bearing (Phase 39, CI-12). Only the cleanup may
+# fail: `find` can trip over a directory it has just deleted. Without them,
+# `A && B || true` forgave the install as well, and an image whose `pip
+# install` failed built cleanly, then failed every project that used it.
 RUN pip install --no-cache-dir \
         "mkdocs==${MKDOCS_VERSION}" \
         "mkdocs-material==${MKDOCS_MATERIAL_VERSION}" \
- && find /usr/local -name '__pycache__' -type d -exec rm -rf {} + 2>/dev/null || true
+ && { find /usr/local -name '__pycache__' -type d -exec rm -rf {} + 2>/dev/null || true; }
 
 # 🛑 bash, for SPEC 8.4.10's `set -euo pipefail`.
 #

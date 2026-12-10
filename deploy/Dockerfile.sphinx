@@ -27,12 +27,15 @@ ARG RTD_THEME_VERSION=3.0.2
 ARG FURO_VERSION=2024.8.6
 ARG MYST_VERSION=4.0.0
 
+# 🛑 The braces are load-bearing (Phase 39, CI-12), for the reason
+# deploy/Dockerfile.mkdocs gives: without them a failed `pip install` built an
+# image anyway.
 RUN pip install --no-cache-dir \
         "sphinx==${SPHINX_VERSION}" \
         "sphinx-rtd-theme==${RTD_THEME_VERSION}" \
         "furo==${FURO_VERSION}" \
         "myst-parser==${MYST_VERSION}" \
- && find /usr/local -name '__pycache__' -type d -exec rm -rf {} + 2>/dev/null || true
+ && { find /usr/local -name '__pycache__' -type d -exec rm -rf {} + 2>/dev/null || true; }
 
 # 🛑 SPEC 8.5.14's LaTeX distribution, and SPEC 17 Phase 12's size ceiling.
 #
@@ -70,7 +73,14 @@ RUN pip install --no-cache-dir \
 # one less interpreter a repository could target.
 ARG TEXLIVE_PACKAGES="texlive texmf-dist-latexextra texmf-dist-fontsrecommended"
 
-RUN apk add --no-cache ${TEXLIVE_PACKAGES} \
+# The list reaches `apk` through `xargs`, which splits it on whitespace as the
+# unquoted expansion this replaces did (Phase 39, CI-12), so the same three
+# packages are installed. The pipe is why the shell sets `pipefail` from here
+# on: without it, a failure on the left of a pipe is lost. /bin/ash is the
+# shell this Alpine base already runs.
+SHELL ["/bin/ash", "-eo", "pipefail", "-c"]
+
+RUN printf '%s\n' "$TEXLIVE_PACKAGES" | xargs apk add --no-cache \
  && rm -rf /var/cache/apk/* \
  && latexmk --version >/dev/null
 

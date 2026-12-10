@@ -308,6 +308,42 @@ final class ImageSupplyChainTest extends TestCase
     }
 
     /**
+     * 🛑 Under `pipefail`, no pipe ends in a reader that stops early.
+     *
+     * `grep -q` exits at its first match, and the command on the left of the
+     * pipe can then be killed by SIGPIPE while it writes the rest. Under
+     * `pipefail` that fails the step. A build would then fail at random on a
+     * check that had passed, which is what Dockerfile.fpm's extension check
+     * would have done once it gained `pipefail` (Phase 39, CI-12).
+     */
+    public function test_no_pipe_under_pipefail_ends_in_a_reader_that_stops_early(): void
+    {
+        $guarded = 0;
+
+        foreach (self::dockerfiles() as $dockerfile) {
+            $pipefail = false;
+
+            foreach (explode("\n", str_replace("\\\n", '', self::read($dockerfile))) as $line) {
+                if (preg_match('/^FROM\s/i', $line) === 1) {
+                    $pipefail = false;
+                } elseif (preg_match('/^SHELL\s/i', $line) === 1) {
+                    $pipefail = str_contains($line, 'pipefail');
+                } elseif ($pipefail && preg_match('/^RUN\s.*\|[^|]/i', $line) === 1) {
+                    $guarded++;
+
+                    $this->assertDoesNotMatchRegularExpression(
+                        '/[^|]\|\s*(grep\s+(-\w*q|--quiet|--silent)|head\b)/',
+                        $line,
+                        "{$dockerfile} pipes into a reader that stops early, under pipefail",
+                    );
+                }
+            }
+        }
+
+        $this->assertGreaterThan(0, $guarded, 'no RUN pipes anything under pipefail, so this checked nothing');
+    }
+
+    /**
      * Every Dockerfile in `deploy/`, as a path from the repository root.
      *
      * @return list<string>
