@@ -14,25 +14,27 @@
 
 name: gate
 
-# 🛑 Tags run the whole gate, not just the release workflow (§15.2, §17).
+# 🛑 A release runs the whole gate, and waits for it (§15.2, §17).
 #
 # Phase 36's exit criterion is that the restore drill "proves it on every
-# RELEASE". It did not. The drill lives in this file, which ran on `main` and
-# on pull requests; `release.yml` triggers on `v*` tags and contains no drill.
-# A tag can be pushed at any commit, and this branch alone has had three gate
-# runs cancelled by a later push — so a release could be cut from a commit
-# whose gate never finished, with nothing having restored its backup format.
+# RELEASE". Phase 37 added a `v*` trigger here so that a tag ran the gate, and
+# the 2026-12-10 review found that was not enough (CI-03): `release.yml` also
+# triggered on the tag, ran beside this workflow rather than after it, and
+# could publish a signed release in forty seconds while the drill was still
+# restoring.
 #
-# Adding the tag trigger here means the commit being released is the commit the
-# full gate ran against: the restore drill, the private-asset containment
-# self-test, the build-network isolation self-test, the suite, the scanners.
-# The release workflow then adds provenance on top rather than standing alone.
+# Since Phase 39 the release CALLS this workflow (`workflow_call`) and its
+# publishing job needs it, so the commit being released is the commit the full
+# gate passed on: the restore drill, the private-asset containment self-test,
+# the build-network isolation self-test, the suite. The `v*` trigger is gone
+# from here deliberately. A tag would otherwise run this twice in one
+# concurrency group, and the run cancelled could be the release's.
 on:
   push:
     branches: [main]
-    tags: ['v*']
   pull_request:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read

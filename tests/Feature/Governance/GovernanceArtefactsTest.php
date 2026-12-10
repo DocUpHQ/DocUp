@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Governance;
 
+use Symfony\Component\Yaml\Yaml;
 use Tests\Feature\Docs\RunbookTest;
 use Tests\TestCase;
 
@@ -174,21 +175,34 @@ final class GovernanceArtefactsTest extends TestCase
     public function test_a_release_tag_runs_the_restore_drill(): void
     {
         $gate = (string) file_get_contents(base_path('.github/workflows/gate.yml'));
-        $release = (string) file_get_contents(base_path('.github/workflows/release.yml'));
 
         // The drill is here, and it is the real commands rather than a mock.
         $this->assertStringContainsString('restore-drill:', $gate);
         $this->assertStringContainsString('docup:restore', $gate);
 
-        // The release workflow's trigger, whatever it is...
-        $this->assertMatchesRegularExpression("/tags: \['v\*'\]/", $release);
+        /** @var array{on: array<string, mixed>} $gateWorkflow */
+        $gateWorkflow = Yaml::parse($gate);
 
-        // ...is also a trigger for the gate that holds the drill.
-        $this->assertMatchesRegularExpression(
-            "/tags: \['v\*'\]/",
-            $gate,
-            'a release tag must run the gate, or the drill does not cover the released commit',
-        );
+        /** @var array{jobs: array<string, array<string, mixed>>} $release */
+        $release = Yaml::parseFile(base_path('.github/workflows/release.yml'));
+
+        /*
+         * 🛑 Since Phase 39 (CI-03) the release CALLS the gate and publishing
+         * needs it. Until then both workflows triggered on `v*` and ran side by
+         * side, which is what this test asserted, and the release published in
+         * forty seconds while the drill was still restoring. Agreeing on a
+         * trigger is not the same as waiting.
+         */
+        $this->assertArrayHasKey('workflow_call', $gateWorkflow['on'], 'the gate cannot be called by the release');
+        $this->assertSame('./.github/workflows/gate.yml', $release['jobs']['gate']['uses'] ?? null);
+        $this->assertContains('gate', (array) ($release['jobs']['publish']['needs'] ?? []), 'publishing does not wait for the drill');
+
+        // And the gate does not ALSO run on the tag by itself: two runs of one
+        // concurrency group cancel each other, and the cancelled one could be
+        // the release's.
+        /** @var array{push?: array{tags?: list<string>}} $on */
+        $on = $gateWorkflow['on'];
+        $this->assertArrayNotHasKey('tags', $on['push'] ?? [], 'the gate runs twice on a tag');
     }
 
     /**

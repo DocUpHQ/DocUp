@@ -41,6 +41,13 @@ final class WorkflowSupplyChainTest extends TestCase
             preg_match_all('/^\s*(?:-\s+)?uses:\s*(\S+)(.*)$/m', $source, $matches, PREG_SET_ORDER);
 
             foreach ($matches as [, $uses, $rest]) {
+                // A local workflow or action is this repository at the caller's
+                // own commit: pinned by construction, with no upstream to move
+                // it. `release.yml` calls `./.github/workflows/gate.yml` so.
+                if (str_starts_with($uses, './')) {
+                    continue;
+                }
+
                 $checked++;
 
                 $this->assertMatchesRegularExpression(

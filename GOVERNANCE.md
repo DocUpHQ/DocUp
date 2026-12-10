@@ -37,7 +37,7 @@ this is the same guarantee at the legal layer.
 | Patch cadence | as needed; a security patch does not wait for a cadence |
 | `main` | always releasable |
 | Tags | signed, and the release workflow verifies the signature it just made |
-| Release assets | two SBOMs (CycloneDX and SPDX), an in-toto attestation over each, and `VERIFYING.md` |
+| Release assets | the source archive, two SBOMs (CycloneDX and SPDX) each attested against it, a signature over all three, and `VERIFYING.md`; published only after the gate passes on the tagged commit |
 
 "Roughly every 8 weeks" is deliberately not a promise of a release every 8
 weeks. A project that ships on a calendar ships what is ready on the day; the
