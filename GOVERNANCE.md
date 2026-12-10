@@ -146,13 +146,19 @@ self-hosted product upgrade in weeks, not hours.
 
 ## Who decides
 
-[`.github/CODEOWNERS`](.github/CODEOWNERS) is the list, and it is deliberately
-narrow: the quality-gate thresholds, the architecture invariants, the identifier
-and origin layers, and this file. A change to any of those needs a maintainer
-to read it, because each has a failure mode that is silent — a lowered
-threshold, a weakened invariant, a changed identifier scheme.
+DocUp has one maintainer. [`.github/CODEOWNERS`](.github/CODEOWNERS) assigns
+every path to the maintainers, and lists separately the paths whose failure
+mode is silent — a lowered threshold, a weakened invariant, a changed
+identifier scheme: the quality-gate thresholds and the workflows, the
+architecture invariants and the abuse corpus, the identifier and origin layers,
+and the security policy.
 
-🛑 Two independent controls on the gates, not one. CODEOWNERS requires a
-maintainer, and the CI gate additionally **fails when a threshold decreases**.
-Either alone could be worked around by someone with commit access and a
-deadline.
+🛑 One control on the gates, not two. The CI gate **fails when a threshold
+decreases**. Code-owner review is not a second control while there is one
+maintainer: GitHub does not let an author approve their own pull request, so
+requiring it would block every merge, and no second person reviews the change.
+Nor is the threshold check independent of the change it checks, because a pull
+request that edits the workflow edits the check that runs on it. A failing
+check stops a merge only where a ruleset on `main` requires it. With a second
+maintainer, code-owner review could be required, and the gates would have two
+controls.

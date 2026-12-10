@@ -291,10 +291,12 @@ jobs:
       - name: Dependency audit
         run: composer audit --locked --abandoned=report
 
-  # 🛑 Exit criterion: a LOWERED gate threshold turns CI red. CODEOWNERS makes
-  # a human read the change; this makes the machine refuse it. Two independent
-  # controls, because the failure mode is a phase under time pressure lowering
-  # the bar instead of fixing the code, and that phase is reviewing its own PR.
+  # 🛑 Exit criterion: a LOWERED gate threshold turns CI red. This job is the
+  # one control on the thresholds, because the failure mode is a phase under
+  # time pressure lowering the bar instead of fixing the code, and that phase
+  # is reviewing its own PR. CODEOWNERS cannot be a second control while there
+  # is one maintainer (SPEC 9.4, amended in Phase 39), and a PR that edits this
+  # job edits the check that runs on it (CI-14).
   thresholds:
     name: gate thresholds did not decrease
     runs-on: ubuntu-latest

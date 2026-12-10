@@ -99,10 +99,12 @@ return [
     |---------------------------------------------------------------------------
     | Quality gates (SPEC 9.4)
     |---------------------------------------------------------------------------
-    | Three tiers. These thresholds are committed configuration protected by
-    | CODEOWNERS, and `docup:gate --check-thresholds` fails when one DECREASES
-    | relative to git HEAD - so a phase under time pressure cannot lower the bar
-    | instead of fixing the code.
+    | Three tiers. These thresholds are committed configuration, and
+    | `docup:gate --check-thresholds` fails when one DECREASES relative to git
+    | HEAD - so a phase under time pressure cannot quietly lower the bar instead
+    | of fixing the code. That check is the one control on them: CODEOWNERS
+    | names who should read a change here, but with one maintainer code-owner
+    | review cannot be required (SPEC 9.4, amended in Phase 39).
     */
     'gates' => [
         'baseline' => [

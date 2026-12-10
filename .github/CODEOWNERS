@@ -1,9 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
 #
-# SPEC 9.4: the quality-gate thresholds are committed configuration PROTECTED BY
-# CODEOWNERS, so a phase under time pressure cannot quietly lower the bar
-# instead of fixing the code. The CI check in gate.yml additionally fails when a
-# threshold decreases, so there are two independent controls.
+# Who should read a change, and the paths where that matters most.
+#
+# 🛑 SPEC 9.4, amended in Phase 39: this file routes review; it does not
+# enforce it. DocUp has one maintainer, and GitHub does not let an author
+# approve their own pull request, so code-owner review is not required. The one
+# control on the gate thresholds is the check in gate.yml that fails when one
+# decreases. With a second maintainer, the `main` ruleset can require
+# code-owner review, and this file becomes a control.
 
 *                           @DocUpHQ/maintainers
 

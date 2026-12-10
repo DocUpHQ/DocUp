@@ -44,7 +44,7 @@ final class GovernanceArtefactsTest extends TestCase
             'SECURITY.md' => 'the vulnerability-reporting route',
             'TRADEMARKS.md' => 'name, logo and forks',
             'GOVERNANCE.md' => 'the figures an evaluator asks for',
-            '.github/CODEOWNERS' => 'who must read a change to the gates',
+            '.github/CODEOWNERS' => 'who should read a change to the gates',
         ] as $file => $what) {
             $this->assertFileExists(base_path($file), "§15.6 requires {$what}");
         }
