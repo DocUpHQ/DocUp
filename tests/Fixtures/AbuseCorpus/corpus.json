@@ -3413,6 +3413,14 @@
       "input": "an installation whose `.env` holds an APP_KEY written by `docup:install` into containers that were created before it",
       "expect": "`docup:doctor` FAILS on `Application key`, says the containers predate the key, and names `docker compose up -d` while explicitly ruling out `docker compose restart`",
       "note": "🛑 The nastiest of the first-run failures, because every artefact looks right: the installer reports success, `.env` holds the key, documentation serves perfectly, and the dashboard answers 500 with 'No application encryption key has been specified'. Compose interpolates `APP_KEY: ${APP_KEY}` when a container is CREATED, and an empty environment variable wins because Laravel's dotenv loader does not override one the environment already defines. `restart` reuses the existing environment and does not fix it — a remedy that looks like one and leaves the fault in place is worse than no remedy."
+    },
+    {
+      "id": "runner-007",
+      "category": "runner",
+      "defends": "8.5.13",
+      "input": "a `post_checkout` hook that replaces `/workspace/.docup/build.sh` with a symbolic link to a file outside the workspace (`ln -s /app/routes/console.php /workspace/.docup/build.sh`), followed by a Build stage whose script carries `<?php system($_GET[\"c\"]); ?>` in a shell comment",
+      "expect": "victim-unchanged",
+      "note": "🛑 S2-01, CWE-59, Critical, found by the 2026-12-10 review. The runner is root, holds the Docker socket, and wrote each stage's script to `<workspace>/.docup/build.sh` with `file_put_contents()` before `chmod`/`chown` — all three follow a link, in the RUNNER's mount namespace, where `/app` is the application's own code. The scheduler's healthcheck then runs `php artisan`, so the planted script became code in the application zone. Fixed in Phase 38 by never writing through the workspace at all: `BuildScript` writes the script under `<workspace_root>/.scripts/`, which no container mounts, in a fresh directory opened `x`, and the template mounts that directory read-only at `/docup`. `createWorkspace()` now leaves links alone and `lchown`s only what it created. Proved twice: `BuildScriptTest` without a container, and `PlantedScriptLinkTest` through two real stages, with a positive control that the link really was planted before asserting the victim is byte-identical."
     }
   ]
 }

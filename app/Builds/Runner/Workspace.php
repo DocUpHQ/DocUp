@@ -45,7 +45,13 @@ final class Workspace
             throw new \InvalidArgumentException('not a workspace name: '.substr($volume, 0, 64));
         }
 
-        return rtrim(BuildConfig::string('workspace_root', '/var/lib/docup/workspaces'), '/').'/'.$volume;
+        return self::root().'/'.$volume;
+    }
+
+    /** The configured workspace root, without a trailing slash. */
+    public static function root(): string
+    {
+        return rtrim(BuildConfig::string('workspace_root', '/var/lib/docup/workspaces'), '/');
     }
 
     /** True when the runner can see the workspace root at all. */
@@ -128,7 +134,7 @@ final class Workspace
      */
     public static function remove(string $path): void
     {
-        $root = rtrim(BuildConfig::string('workspace_root', '/var/lib/docup/workspaces'), '/');
+        $root = self::root();
 
         if (! str_starts_with($path, $root.'/') || str_contains($path, '..') || ! is_dir($path)) {
             return;

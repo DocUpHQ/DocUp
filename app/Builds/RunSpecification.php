@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Builds;
 
 use App\Builds\Exceptions\RunSpecificationRefused;
+use App\Builds\Runner\BuildScript;
 use App\Builds\Sandbox\EgressMode;
 use App\Config\ShellSemantics;
 
@@ -138,14 +139,21 @@ final readonly class RunSpecification
     }
 
     /**
-     * Where the runner writes {@see $script} inside the container.
+     * Where {@see $script} is mounted inside the container: read-only, and
+     * outside the workspace.
      *
-     * Under the workspace because that is the one path that exists in both
-     * the runner's filesystem and the container's, at the same name (Phase
-     * 07's bind mount). A dot-directory so that a `cp -R` of the checkout
-     * does not sweep it into somebody's published site.
+     * 🛑 **Never under `/workspace` (S2-01, CWE-59).** It was
+     * `/workspace/.docup/build.sh` until Phase 38, which made the runner
+     * write a file a previous stage could have replaced with a symbolic link.
+     * The runner, as root in its own mount namespace, followed the link and
+     * wrote the script anywhere it named, the application's own code included.
+     * {@see BuildScript} now writes it where no container
+     * can write, and the template mounts that directory here read-only.
      */
-    public const SCRIPT_PATH = '/workspace/.docup/build.sh';
+    public const SCRIPT_DIRECTORY = '/docup';
+
+    /** The script itself, inside {@see SCRIPT_DIRECTORY}. */
+    public const SCRIPT_PATH = self::SCRIPT_DIRECTORY.'/build.sh';
 
     /** 🛑 A script is a program, not a payload. 1 MiB is already absurd for one. */
     public const MAX_SCRIPT_BYTES = 1048576;

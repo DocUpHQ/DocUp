@@ -93,10 +93,26 @@ final class DockerRunnerDriver implements RunnerDriver
          * is what makes `enforceDiskLimit()` continuous rather than a check
          * after the fact.
          */
+        $created = [];
+
         foreach ([$path, $path.'/source', $path.'/output'] as $directory) {
-            if (! is_dir($directory) && ! @mkdir($directory, 0o750, true) && ! is_dir($directory)) {
+            /*
+             * 🛑 A link is left exactly as it is (S2-01, CWE-59). This method
+             * runs before EVERY stage, so by the second call the workspace
+             * holds whatever the previous stage left, and `is_dir()` follows
+             * links. The runner never creates a link, so one here was put
+             * there by a build. Following it to `mkdir` or `chown` would be
+             * the runner acting, as root, on a path the build chose.
+             */
+            if (is_link($directory) || is_dir($directory)) {
+                continue;
+            }
+
+            if (! @mkdir($directory, 0o750, true) && ! is_dir($directory)) {
                 throw new \RuntimeException('could not create the build workspace at '.$directory);
             }
+
+            $created[] = $directory;
         }
 
         /*
@@ -111,57 +127,26 @@ final class DockerRunnerDriver implements RunnerDriver
          * Done in-process. The runner is root in its own container, so this
          * replaces the throwaway `busybox chown` container Phase 06 needed
          * — one less container start on the critical path of every build.
+         *
+         * 🛑 Only what this call just created, and with `lchown`, which
+         * never follows a link (S2-01). A directory that already existed
+         * has been in a build's hands, and ownership is never changed
+         * through a path untrusted code has touched.
          */
-        foreach ([$path, $path.'/source', $path.'/output'] as $directory) {
-            @chown($directory, 10001);
-            @chgrp($directory, 10001);
+        foreach ($created as $directory) {
+            @lchown($directory, 10001);
+            @lchgrp($directory, 10001);
         }
 
         return $volume;
     }
 
-    /**
-     * §8.4.10's script, into the workspace the container already mounts.
-     *
-     * 🛑 **Written here rather than passed as an argument**, which is the
-     * whole reason {@see RunSpecification::$script} is a field of its own:
-     * the container's argv becomes the completely fixed `[shell, path]` with
-     * no repository-supplied string in it, which is as close as §8.5.13's
-     * "fixed argv template" can be taken.
-     *
-     * 🛑 **Mode 0400, owned by the build's user.** Read-only to the thing
-     * that runs it, so a first command that rewrote the script under itself
-     * would fail rather than change what the rest of the build does — the
-     * log would then describe a script nobody ran. Not executable, because
-     * it is handed to an interpreter by path and `/workspace` is not
-     * guaranteed to be mounted `exec`.
-     */
-    private function writeScript(RunSpecification $spec): bool
-    {
-        $directory = Workspace::pathFor($spec->volume).'/.docup';
-
-        if (! is_dir($directory) && ! @mkdir($directory, 0o750, true) && ! is_dir($directory)) {
-            return false;
-        }
-
-        $path = $directory.'/build.sh';
-
-        if (@file_put_contents($path, $spec->script) === false) {
-            return false;
-        }
-
-        @chmod($path, 0o400);
-        @chown($directory, 10001);
-        @chgrp($directory, 10001);
-        @chown($path, 10001);
-        @chgrp($path, 10001);
-
-        return true;
-    }
-
     public function destroyWorkspace(string $volume): void
     {
         Workspace::remove(Workspace::pathFor($volume));
+
+        // The workspace's scripts live outside it (S2-01), so they go too.
+        Workspace::remove(BuildScript::volumeDirectory($volume));
     }
 
     public function sweep(): int
@@ -225,8 +210,23 @@ final class DockerRunnerDriver implements RunnerDriver
             return RunOutcome::rejected('the build sandbox could not be prepared: '.$refused->getMessage());
         }
 
-        if ($spec->script !== null && ! $this->writeScript($spec)) {
-            return RunOutcome::rejected('the build script could not be written into the workspace');
+        /*
+         * 🛑 §8.4.10's script, written OUTSIDE the workspace and mounted
+         * read-only (S2-01). {@see BuildScript} says why the workspace is the
+         * one place it must never go.
+         */
+        $scriptDirectory = null;
+
+        if ($spec->script !== null) {
+            try {
+                $scriptDirectory = BuildScript::write($spec);
+            } catch (\RuntimeException $refused) {
+                if ($wardenName !== null) {
+                    $this->warden->stop($wardenName);
+                }
+
+                return RunOutcome::rejected('the build script could not be written: '.$refused->getMessage());
+            }
         }
 
         $envFile = $this->writeEnvFile($spec, $this->proxyEnvironment($spec, $proxyAddress));
@@ -235,7 +235,7 @@ final class DockerRunnerDriver implements RunnerDriver
         // Removing it would be racing the other runner; refusing is correct.
         $this->cli->capture(['rm', '--force', $name]);
 
-        $argv = $this->template->render($spec, $image, $envFile, $placement);
+        $argv = $this->template->render($spec, $image, $envFile, $placement, $scriptDirectory);
 
         try {
             $result = $this->execute($argv, $spec, $credential, $name);
@@ -263,6 +263,11 @@ final class DockerRunnerDriver implements RunnerDriver
         $blocked = $wentWrong && $wardenName !== null ? $this->warden->blockedPackets($wardenName) : 0;
 
         $this->cli->capture(['rm', '--force', $name]);
+
+        // Only now: the container that mounted it is gone.
+        if ($scriptDirectory !== null) {
+            BuildScript::discard($scriptDirectory);
+        }
 
         if ($wardenName !== null) {
             $this->warden->stop($wardenName);
@@ -943,7 +948,12 @@ final class DockerRunnerDriver implements RunnerDriver
 
         $path = Workspace::pathFor($spec->volume).'/fetch-result.json';
 
-        if (! is_file($path) || filesize($path) > 65536) {
+        /*
+         * 🛑 A link is refused, not followed (S2-01, CWE-59). The fetch image
+         * writes a plain file; a link here would make the runner read, as
+         * root, a file a build chose and record it as the build's facts.
+         */
+        if (is_link($path) || ! is_file($path) || filesize($path) > 65536) {
             return [];
         }
 
