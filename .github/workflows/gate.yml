@@ -288,8 +288,15 @@ jobs:
           echo "::error title=Test failures::${encoded}"
           exit 1
 
+      # 🛑 §9.3.6 says `--abandoned=fail`, and until Phase 39 this said
+      # `report` (CI-13): an abandoned dependency, which nobody will patch
+      # when its next advisory lands, was printed and passed, while the
+      # scheduled audit in `audit.yml` already used `fail`. Composer 2.10 and
+      # later also fail this step on a version flagged as malware, and refuse
+      # to install one: `config.policy` in composer.json states both rather
+      # than leaving them to Composer's defaults (SupplyChainPolicyTest).
       - name: Dependency audit
-        run: composer audit --locked --abandoned=report
+        run: composer audit --locked --abandoned=fail
 
   # 🛑 Exit criterion: a LOWERED gate threshold turns CI red. This job is the
   # one control on the thresholds, because the failure mode is a phase under

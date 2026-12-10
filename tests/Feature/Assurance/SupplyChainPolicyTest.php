@@ -1,0 +1,259 @@
+<?php
+
+// SPDX-FileCopyrightText: 2026 The DocUp contributors
+// SPDX-License-Identifier: Apache-2.0
+
+declare(strict_types=1);
+
+namespace Tests\Feature\Assurance;
+
+use PHPUnit\Framework\TestCase;
+use Symfony\Component\Yaml\Yaml;
+
+/**
+ * 🛑 §9.3.6's package-manager items, as committed configuration (Phase 39,
+ * CI-13).
+ *
+ * §9.3.6 lists `composer audit --locked --abandoned=fail`, a release-age
+ * cooldown of 1440 minutes, and Composer's `config.policy` malware blocking
+ * and release cooldown. The 2026-12-10 review found none of them: the gate
+ * audited with `--abandoned=report`, nothing configured a cooldown, and
+ * `config.policy` was absent, so malware blocking was whatever the installed
+ * Composer defaulted to. Nor was any of it amended or carried as owed.
+ *
+ * What each item is, measured against the tools in use rather than assumed:
+ *
+ * - Composer 2.10 added `config.policy`: `malware` blocks a version flagged
+ *   as malware on install and update, and fails `composer audit` on one.
+ *   It is on by default; it is stated here so that a global config or a
+ *   future default cannot switch it off unseen.
+ * - Composer 2.11 added `policy.cooldown`: `update` and `require` withhold a
+ *   version published within the `period`. 2.10 has no cooldown and reads
+ *   the block as a custom policy with no sources, which matches nothing. CI
+ *   and the images take Composer 2.11, so the lock's content hash below
+ *   follows 2.11, which hashes `policy` into it.
+ * - npm 11.10.0 added `min-release-age`, in days, which is the npm
+ *   equivalent of the pnpm setting §9.3.6 names. DocUp uses npm.
+ *
+ * Neither cooldown applies to `composer install` or `npm ci`, which install a
+ * lock as written. They bind when a lock is written: by a person, or by
+ * Dependabot.
+ */
+final class SupplyChainPolicyTest extends TestCase
+{
+    private const string ROOT = __DIR__.'/../../..';
+
+    /** §9.3.6's figure for the cooldown: 1440 minutes. */
+    private const int COOLDOWN_SECONDS = 1440 * 60;
+
+    /**
+     * 🛑 The gate's audit fails on an abandoned package, as §9.3.6 says, and
+     * so does `composer gate`, which is the same gate run by hand.
+     */
+    public function test_the_gate_audit_fails_on_an_abandoned_package(): void
+    {
+        $audit = null;
+
+        foreach (self::gateSteps('baseline') as $step) {
+            if (($step['name'] ?? null) === 'Dependency audit') {
+                $audit = $step['run'] ?? null;
+            }
+        }
+
+        $this->assertSame('composer audit --locked --abandoned=fail', $audit, 'the gate does not audit as §9.3.6 says');
+
+        /** @var array{scripts: array{gate: list<string>}} $composer */
+        $composer = self::json('composer.json');
+
+        $this->assertContains('@php composer audit --locked --abandoned=fail', $composer['scripts']['gate']);
+
+        foreach (self::policedSources() as $name => $source) {
+            $this->assertDoesNotMatchRegularExpression('/--abandoned[= ](report|ignore)\b/', $source, "{$name} audits without failing on an abandoned package");
+        }
+    }
+
+    /**
+     * 🛑 Composer refuses a version flagged as malware or carrying an active
+     * advisory, at install and at update, and its audit fails on either. No
+     * ignore list exempts a package or an advisory: an exemption is a decision
+     * to record in this file with its reason, not a quiet edit beside it.
+     */
+    public function test_composer_blocks_malware_and_advisories(): void
+    {
+        $policy = self::policy();
+
+        $this->assertSame(['block' => true, 'audit' => 'fail'], $policy['advisories'] ?? null, 'advisory blocking is not stated');
+        $this->assertSame(['block' => true, 'block-scope' => 'all', 'audit' => 'fail'], $policy['malware'] ?? null, 'malware blocking is not stated for install and update alike');
+        $this->assertSame(['audit' => 'fail'], $policy['abandoned'] ?? null, 'an abandoned package does not fail the audit');
+    }
+
+    /**
+     * 🛑 §9.3.6's 1440 minutes, for Composer: `update` and `require` do not
+     * pick a version published less than a day ago.
+     */
+    public function test_composer_withholds_a_release_for_a_day(): void
+    {
+        $period = self::policy()['cooldown']['period'] ?? null;
+
+        $this->assertNotNull($period, 'composer.json sets no cooldown');
+        $this->assertGreaterThanOrEqual(self::COOLDOWN_SECONDS, self::seconds($period), 'the Composer cooldown is shorter than §9.3.6\'s 1440 minutes');
+    }
+
+    /**
+     * 🛑 The lock records the policy. Composer 2.11 hashes `config.policy`
+     * into the lock's content hash, so a lock written before a policy change
+     * makes every `composer install` print that the lock is out of date, and
+     * a warning on every run is one nobody reads when it is real.
+     *
+     * This is Composer's own algorithm (`Locker::getContentHash()` at 2.11.4).
+     * Composer 2.10 hashes without the policy, so a lock written by 2.10 fails
+     * here: refresh it with `composer update --lock` on 2.11 or later.
+     */
+    public function test_the_lock_records_the_policy(): void
+    {
+        /** @var array<string, mixed> $composer */
+        $composer = self::json('composer.json');
+
+        $relevant = array_intersect_key($composer, array_flip([
+            'name', 'version', 'require', 'require-dev', 'conflict', 'replace',
+            'provide', 'minimum-stability', 'prefer-stable', 'repositories', 'extra',
+        ]));
+
+        /** @var array{platform?: mixed, policy?: mixed} $config */
+        $config = $composer['config'] ?? [];
+        $hashed = array_filter(['platform' => $config['platform'] ?? null, 'policy' => $config['policy'] ?? null], static fn (mixed $value): bool => $value !== null);
+
+        if ($hashed !== []) {
+            $relevant['config'] = $hashed;
+        }
+
+        ksort($relevant);
+
+        /** @var array{content-hash: string} $lock */
+        $lock = self::json('composer.lock');
+
+        $this->assertSame(
+            md5((string) json_encode($relevant)),
+            $lock['content-hash'],
+            'composer.lock was not written from this composer.json by Composer 2.11 or later; run `composer update --lock`',
+        );
+    }
+
+    /**
+     * 🛑 §9.3.6's 1440 minutes, for npm: `min-release-age` counts days.
+     *
+     * `before` is refused because npm lets it win over `min-release-age` in
+     * the same file, and `min-release-age-exclude` because it lists packages
+     * the cooldown does not cover.
+     */
+    public function test_npm_withholds_a_release_for_a_day(): void
+    {
+        $settings = self::npmrc();
+
+        $this->assertArrayHasKey('min-release-age', $settings, '.npmrc sets no release-age cooldown');
+        $this->assertMatchesRegularExpression('/^\d+$/', $settings['min-release-age']);
+        $this->assertGreaterThanOrEqual(self::COOLDOWN_SECONDS / 86400, (int) $settings['min-release-age']);
+
+        foreach (array_keys($settings) as $key) {
+            $this->assertDoesNotMatchRegularExpression('/^(before|min-release-age-exclude)\b/', $key, ".npmrc sets `{$key}`, which undoes the cooldown");
+        }
+    }
+
+    /**
+     * 🛑 Nothing switches the policy off for a run. Each of these is a
+     * documented override that the files above would not show: Composer's
+     * `COMPOSER_POLICY=0` and its per-policy variables, `--no-cooldown`,
+     * `COMPOSER_AUDIT_ABANDONED`, and npm's flag and environment forms.
+     */
+    public function test_no_workflow_or_script_overrides_the_policy(): void
+    {
+        foreach (self::policedSources() as $name => $source) {
+            foreach ([
+                '/\bCOMPOSER_POLICY\w*/',
+                '/\bCOMPOSER_AUDIT_ABANDONED\b/',
+                '/--no-cooldown\b/',
+                '/--min-release-age\b/',
+                '/\bnpm_config_(min_release_age|before)\b/i',
+            ] as $override) {
+                $this->assertDoesNotMatchRegularExpression($override, $source, "{$name} overrides the package-manager policy");
+            }
+        }
+    }
+
+    /**
+     * Composer's `policy.cooldown.period`, in seconds: an integer, or a count
+     * and a unit, as `CooldownPolicyConfig::parseDuration()` reads it.
+     */
+    private static function seconds(mixed $period): int
+    {
+        if (is_int($period)) {
+            return $period;
+        }
+
+        $units = ['second' => 1, 'minute' => 60, 'hour' => 3600, 'day' => 86400, 'week' => 604800];
+
+        if (is_string($period) && preg_match('/^(\d+)\s*(second|minute|hour|day|week)s?$/D', $period, $match) === 1) {
+            return (int) $match[1] * $units[$match[2]];
+        }
+
+        self::fail('the cooldown period '.json_encode($period).' is not a duration Composer reads');
+    }
+
+    /** @return array<string, array<string, mixed>> */
+    private static function policy(): array
+    {
+        /** @var array{config?: array{policy?: array<string, array<string, mixed>>|bool}} $composer */
+        $composer = self::json('composer.json');
+
+        $policy = $composer['config']['policy'] ?? null;
+
+        self::assertIsArray($policy, 'composer.json has no `config.policy`, or switches it off');
+
+        return $policy;
+    }
+
+    /** @return array<string, string> the settings in `.npmrc`, without its comments */
+    private static function npmrc(): array
+    {
+        $settings = [];
+
+        foreach (file(self::ROOT.'/.npmrc', FILE_IGNORE_NEW_LINES) ?: [] as $line) {
+            $line = trim($line);
+
+            if ($line === '' || str_starts_with($line, '#') || str_starts_with($line, ';')) {
+                continue;
+            }
+
+            [$key, $value] = array_map(trim(...), explode('=', $line, 2) + [1 => '']);
+            $settings[$key] = $value;
+        }
+
+        return $settings;
+    }
+
+    /** @return array<string, string> every workflow, and composer.json for its scripts */
+    private static function policedSources(): array
+    {
+        $sources = ['composer.json' => (string) file_get_contents(self::ROOT.'/composer.json')];
+
+        foreach (glob(self::ROOT.'/.github/workflows/*.yml') ?: [] as $file) {
+            $sources[basename($file)] = (string) file_get_contents($file);
+        }
+
+        return $sources;
+    }
+
+    /** @return list<array{name?: string, run?: string}> */
+    private static function gateSteps(string $job): array
+    {
+        /** @var array{jobs: array<string, array{steps: list<array{name?: string, run?: string}>}>} $workflow */
+        $workflow = Yaml::parseFile(self::ROOT.'/.github/workflows/gate.yml');
+
+        return $workflow['jobs'][$job]['steps'];
+    }
+
+    private static function json(string $file): mixed
+    {
+        return json_decode((string) file_get_contents(self::ROOT.'/'.$file), true, 512, JSON_THROW_ON_ERROR);
+    }
+}
