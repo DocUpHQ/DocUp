@@ -26,7 +26,33 @@
 # docs/guide/configuration/filtering.md). Trivy calls it experimental, and the
 # version that reads it is pinned in the workflow.
 
-vulnerabilities: []
+vulnerabilities:
+  # Found by the stack's first run (Phase 39, run 48678841255); the rest of
+  # what it found is fixed, not accepted.
+  - id: CVE-2025-47273
+    purls:
+      - pkg:pypi/setuptools@70.3.0
+    statement: >-
+      Reported in the MkDocs and Sphinx images from pip's vendored-package
+      SBOM (pip/_vendor/bom.cdx.json). pip vendors setuptools 70.3.0 only
+      for pkg_resources and drops the rest (pip's pyproject.toml, its
+      vendoring drop list), so setuptools/package_index.py, where the
+      PackageIndex.download path traversal is, is not in either image.
+      pip 26.3, 26.3.1 and pip's main branch (read 2026-12-11) all vendor
+      70.3.0; a pip that vendors a fixed one ends this.
+    expired_at: 2027-03-10
+  - id: CVE-2023-32700
+    purls:
+      - pkg:apk/alpine/texlive@2026.0-r0
+      - pkg:apk/alpine/libsynctex@2026.0-r0
+    statement: >-
+      A false positive from Alpine's texlive version scheme, in the Sphinx
+      image. Alpine's secdb records the fix as 20230506.66984-r0 (TeX Live
+      2023, r66984); since 3.23 Alpine numbers texlive by TeX Live year
+      (2025.2, 2026.0), which sorts below 20230506, so 2026.0-r0, TeX Live
+      2026 and three years past the fix, reads as unfixed. A texlive
+      rebuild (r1) raises it again, to be checked again.
+    expired_at: 2027-03-10
 
 misconfigurations:
   # Found by the stack's first run (Phase 39, run 48678841255). Each lapses
