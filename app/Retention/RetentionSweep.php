@@ -56,6 +56,7 @@ final class RetentionSweep
         $at = $now instanceof Carbon ? $now->copy() : Carbon::now('UTC');
 
         return [
+            'security_events' => $this->securityEvents($dryRun, $at),
             'sessions' => $this->sessions($dryRun, $at),
             'build_steps' => $this->buildSteps($dryRun, $at),
             'domain_tombstones' => $this->domainTombstones($dryRun, $at),
@@ -66,14 +67,39 @@ final class RetentionSweep
     }
 
     /**
-     * 🛑 §20.3's `security_events` class: "The only place a raw IP exists."
+     * 🛑 §20.3's `security_events` class, on the table it is named for.
      *
-     * Seven days by default, a maximum of thirty — the tightest window in the
-     * table. The eventual `security_events` table does not exist yet; what
-     * exists and holds raw addresses today is Laravel's own `sessions`, whose
-     * `ip_address` and `user_agent` columns the §8.22.7 register already files
-     * under this very class. So the register and `config/retention.php` agree,
-     * and this is the sweep that makes the figure true.
+     * "The only place a raw IP exists", for seven days by default and thirty
+     * at most — the tightest window in the table, because the raw address is
+     * the most identifying thing DocUp stores about anyone it has not
+     * identified. Swept on `occurred_at` against the configured figure, so
+     * lowering the setting shortens the window for rows already written.
+     *
+     * @return array{class: string, deleted: int, incomplete: bool, detail: string}
+     */
+    private function securityEvents(bool $dryRun, Carbon $at): array
+    {
+        $days = $this->retention->days(RetentionClass::SecurityEvents);
+        $cutoff = $at->copy()->subDays($days);
+
+        return $this->delete(
+            class: RetentionClass::SecurityEvents,
+            table: 'security_events',
+            dryRun: $dryRun,
+            detail: 'security events and their raw addresses older than '.$days.' days',
+            apply: static fn (): Builder => DB::table('security_events')
+                ->where('occurred_at', '<', $cutoff),
+        );
+    }
+
+    /**
+     * 🛑 The same class on Laravel's own `sessions` table.
+     *
+     * `security_events` is the table §8.22.2 names, but it is not the only one
+     * holding raw addresses: `sessions` has `ip_address` and `user_agent`,
+     * which the §8.22.7 register files under this very class. So the register
+     * and `config/retention.php` agree, and this is the sweep that makes the
+     * figure true there too.
      *
      * `last_activity` is a Unix timestamp rather than a `DATETIME(3)`, because
      * the table is the framework's and §8.22.13's rule about `DATETIME(3)`

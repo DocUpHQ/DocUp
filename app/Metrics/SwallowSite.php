@@ -24,6 +24,9 @@ enum SwallowSite: string
     /** `App\Access\DecisionLog::record()`: §8.22.2's denial trail. */
     case AccessDecisionLog = 'access_decision_log';
 
+    /** `App\Audit\SecurityEvents::record()`: §8.22.2's raw-address record. */
+    case SecurityEventLog = 'security_event_log';
+
     /** `App\Previews\PreviewProgress::announce()`: the lookups before §8.20.5's announcement. */
     case PreviewProgress = 'preview_progress';
 

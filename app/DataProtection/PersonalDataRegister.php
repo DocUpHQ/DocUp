@@ -382,6 +382,31 @@ final class PersonalDataRegister
             'export' => [],
             'note' => 'An operator contact given to a certificate authority — installation-level, not a user’s.',
         ],
+
+        'security_events' => [
+            'subject' => DataSubject::Installation,
+            'via' => null,
+            'match' => 'none',
+            'columns' => [
+                /*
+                 * 🛑 An address with no person attached. A security event is
+                 * written for a request DocUp refused before anybody was
+                 * identified, so no user or reader erasure can name its rows,
+                 * and guessing a person from an address would be worse than
+                 * the record. §20.3's seven-day purge (thirty at most) is its
+                 * erasure latency, and the procedure for a sooner request
+                 * names the address directly.
+                 */
+                'ip_address' => [
+                    'action' => ErasureAction::OperatorAction,
+                    'why' => '🛑 Tied to no person a request can name: the event was refused before anyone was '
+                        .'identified. docup:purge removes it after the security_events retention (§20.3, seven '
+                        .'days by default); to erase sooner, delete the rows carrying that address.',
+                ],
+            ],
+            'export' => [],
+            'note' => 'The raw source address of a named security event (§8.22.2); the only place a raw IP is kept.',
+        ],
     ];
 
     /**
