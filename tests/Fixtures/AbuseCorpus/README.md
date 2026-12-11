@@ -75,7 +75,7 @@ number.
 | `path` | §8.9.6 byte-canonical path rejection, before any cache lookup | 04 |
 | `cache_deception` | §9.3.2, and the two real Read the Docs advisories (§3.3) | 04 |
 | `host` | §8.9.3 host resolution order, §8.10.7 confusable rejection | 04, 18 |
-| `domain` | §8.12.8 a domain mount's exposure override refused at write time, on the one write path every caller shares | 18, 40 |
+| `domain` | §8.12.8 a domain mount's exposure override refused at write time, on the one write path every caller shares; §8.10.20 one privacy level on a shared hostname, compared on what a reader with no credential gets, on every path that adds a mount, with a refused mount leaving nothing behind; §8.1.5's single-origin refusal on the same paths | 18, 40 |
 | `archive` | §8.8.2 the single `ArtifactIngestor`, §8.4.5 the output contract | 03 |
 | `redirect` | §8.11.3 cycle detection, §8.11.4 regex containment, §8.11.2 all six kinds being creatable — a derived target is not a literal edge | 20 |
 | `config` | §8.4.9 out-of-sandbox parsing under hard caps | 09 |

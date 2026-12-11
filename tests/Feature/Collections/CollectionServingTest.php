@@ -21,10 +21,13 @@ use App\Composition\Mounts;
 use App\Http\Controllers\Serving\DocumentController;
 use App\Models\Build;
 use App\Models\Collection;
+use App\Models\CollectionProject;
+use App\Models\Domain;
 use App\Models\DomainMount;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
+use App\Projects\Projects;
 use App\Serving\Resolver;
 use App\Serving\RoutingSnapshotLoader;
 use App\Serving\SnapshotMount;
@@ -38,6 +41,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Symfony\Component\HttpFoundation\Response;
+use Tests\Support\AbuseCorpus;
 use Tests\Support\ArchiveWriter;
 use Tests\TestCase;
 
@@ -592,13 +596,23 @@ final class CollectionServingTest extends TestCase
     /**
      * 🛑 "A private member of a public collection is absent from the
      * collection index, indistinguishably from not existing."
+     *
+     * 🛑 Reached by making a member private after it joined, which is the
+     * only way left to reach it. Since Phase 40, §8.10.20 refuses to attach a
+     * private project to a public collection at all, because the member would
+     * share the parent's browser origin (L-09). Narrowing a project's
+     * visibility is never refused on that account, since refusing it would
+     * keep public a project its operator is trying to close, so the state
+     * this criterion describes still arises and the index must still hide it.
      */
     public function test_a_private_member_is_absent_from_the_index(): void
     {
         [$api] = $this->twoMembers();
 
-        $private = $this->project('internal-'.bin2hex(random_bytes(3)), AccessLevel::Members);
+        $private = $this->project('internal-'.bin2hex(random_bytes(3)), AccessLevel::Public);
         $this->collections->attach($this->collection, $private, 'internal');
+
+        (new Projects)->setVisibility($private, AccessLevel::Members);
 
         $members = app(CollectionIndex::class)->publicMembersOf($this->collection);
         $aliases = array_column($members, 'alias');
@@ -624,12 +638,26 @@ final class CollectionServingTest extends TestCase
     /**
      * 🛑 §8.12.8's intersection, on the read side: a public project reached
      * through a narrowing mount is not a public page.
+     *
+     * The narrowing mount is written as a row, as one stored before Phase 40
+     * would be. Attaching it is refused now: on the public parent's hostname
+     * it would be a second privacy level (§8.10.20, L-09), which is asserted
+     * first. The read side has to hold for the rows already stored.
      */
     public function test_a_public_project_behind_a_narrowing_mount_is_absent_too(): void
     {
         $member = $this->project('api-'.bin2hex(random_bytes(3)), AccessLevel::Public);
 
-        $this->collections->attach($this->collection, $member, 'api', mountExposure: 'members');
+        try {
+            $this->collections->attach($this->collection, $member, 'api', mountExposure: 'members');
+            $this->fail('🛑 §8.10.20: a narrowing mount put a second privacy level on a public hostname');
+        } catch (CollectionRefused $refused) {
+            $this->assertSame(CollectionRejection::SharedOriginExposureMismatch, $refused->rejection);
+        }
+
+        $this->collections->attach($this->collection, $member, 'api');
+
+        DomainMount::query()->where('project_id', $member->id)->update(['mount_exposure' => 'members']);
 
         $this->assertSame(
             [''],
@@ -684,7 +712,59 @@ final class CollectionServingTest extends TestCase
         $this->assertSame(0, DomainMount::query()->where('project_id', $member->id)->count());
     }
 
+    // ----------------------------------------------- §8.10.20 on a collection
+
+    /**
+     * 🛑 L-09: a member at another privacy level is refused, and nothing it
+     * would have written survives.
+     *
+     * A member is a mount on its parent's hostname (§8.10.1). Until Phase 40
+     * attaching one checked nothing about the origin it joined, so a
+     * members-only project could share one with this public portal.
+     */
+    public function test_a_member_at_another_privacy_level_is_refused_and_leaves_nothing_behind(): void
+    {
+        $private = $this->project('internal-'.bin2hex(random_bytes(3)), AccessLevel::Members);
+
+        try {
+            $this->collections->attach($this->collection, $private, 'internal');
+            $this->fail('🛑 §8.10.20: a members-only project now shares the public portal\'s origin');
+        } catch (CollectionRefused $refused) {
+            $this->assertSame(AbuseCorpus::expect('domain-004'), $refused->identifier());
+        }
+
+        $this->assertSame(0, DomainMount::query()->where('project_id', $private->id)->count());
+        $this->assertSame(0, CollectionProject::query()->where('project_id', $private->id)->count());
+        $this->assertFalse($this->portalDomain()->shared_origin);
+    }
+
+    /**
+     * §8.10.20's flag follows a member on and off the parent's hostname.
+     *
+     * Before Phase 40 a member's mount never touched it, so a portal carrying
+     * members reported itself as an origin nobody shared.
+     */
+    public function test_the_shared_origin_flag_follows_a_member_on_and_off_the_parents_hostname(): void
+    {
+        $this->assertFalse($this->portalDomain()->shared_origin);
+
+        $member = $this->project('api-'.bin2hex(random_bytes(3)), AccessLevel::Public);
+        $membership = $this->collections->attach($this->collection, $member, 'api');
+
+        $this->assertTrue($this->portalDomain()->shared_origin);
+
+        $this->collections->detach($membership);
+
+        $this->assertFalse($this->portalDomain()->shared_origin);
+    }
+
     // ---------------------------------------------------------------- helpers
+
+    /** The parent's hostname, read fresh. */
+    private function portalDomain(): Domain
+    {
+        return Domain::query()->where('host', $this->host)->firstOrFail();
+    }
 
     /**
      * Two public members, attached at `/projects/api/` and `/projects/sdk/`.

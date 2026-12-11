@@ -3527,6 +3527,38 @@
       "note": "C-03 (review of 2026-12-10). The endpoint checked exposure against its own list (inherit, public, members, private) and Domains::mount() stored it unchecked with a 201. The read side's intersection kept P closed, so the 201 told an operator that P was public on this hostname when it was not; `private` reached the column's ENUM as a 500; `authenticated` and `restricted` were refused. authz-005 names this refusal, but only ReaderPolicies::assertOverrideNarrows() raised it and nothing called it. Expected: 422 `policy.exposure_widens` from Domains::mount(), the write path every caller shares, and no domain_mounts row."
     },
     {
+      "id": "domain-002",
+      "category": "domain",
+      "defends": "8.10.20",
+      "input": "Domains::mount() of a restricted project at /runbooks/ on a hostname already serving a public project at /, both mounts taking the default exposure `inherit`",
+      "expect": "domain.shared_origin_exposure_mismatch",
+      "note": "L-09 (review of 2026-12-10). SharedOrigin compared the stored mount_exposure strings, and two `inherit` mounts compared equal whatever their projects' visibility, so a public and a restricted project shared one browser origin: script in the public project's built documentation could fetch the restricted pages in a signed-in reader's browser (§14). The check also ran after the row was saved and outside any transaction, so a refused mount stayed in the table and was served. Expected: refused inside the mount's transaction, on the level each mount actually serves at, leaving no domain_mounts row, no audit entry and no routing bump."
+    },
+    {
+      "id": "domain-003",
+      "category": "domain",
+      "defends": "8.10.20",
+      "input": "Domains::mount() of public project B beside public project A on one hostname, where B has a reader policy with no rules (§8.12.19), so a reader with no credential is admitted to A and refused by B",
+      "expect": "domain.shared_origin_exposure_mismatch",
+      "note": "L-09 (review of 2026-12-10). Every column says public, so a comparison of configured values, or of the lattice alone, calls this one privacy level. What a reader gets differs, and B's pages are as exposed to A's script as a restricted project's would be. Expected: refused, because every version the hostname serves is put to §12.3's decision function through ReaderGate::anonymousMayRead() and the answers differ."
+    },
+    {
+      "id": "domain-004",
+      "category": "domain",
+      "defends": "8.10.20",
+      "input": "Collections::attach() of a members-only project to a collection whose parent is a public project on hostname H",
+      "expect": "collection.shared_origin_exposure_mismatch",
+      "note": "L-09 (review of 2026-12-10). A collection member is a domain_mounts row on its parent's hostname (§8.10.1), and Collections::mountMember() wrote it with no shared-origin check and without deriving the flag, so a collection was a second way onto a mixed origin. Expected: refused inside the attach's transaction, leaving no membership row and no mount, under the collection service's identifier so both importers record it as a finding."
+    },
+    {
+      "id": "domain-005",
+      "category": "domain",
+      "defends": "8.1.5",
+      "input": "Collections::attach() of a public project to a collection whose parent is the only mount on hostname H, with DOCUP_UNSAFE_SINGLE_ORIGIN set",
+      "expect": "collection.shared_origin_disabled",
+      "note": "Found while fixing L-09. Single-origin mode refused a second mount on a hostname in Domains::mount() only (Phase 38, A-01), and a collection member is a second mount on its parent's hostname that never reached that check. Expected: the refusal is made in SharedOrigin::admit(), which every path that adds a mount meets, and the attach leaves no membership row and no mount."
+    },
+    {
       "id": "firstrun-005",
       "category": "firstrun",
       "defends": "20.4",

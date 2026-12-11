@@ -85,13 +85,18 @@ enum DomainRejection: string
      */
     case SharedOriginCrossTenant = 'domain.shared_origin_cross_tenant';
 
-    /** §8.10.20: a shared origin needs one exposure level across its mounts. */
+    /**
+     * 🛑 §8.10.20: a shared origin needs "one privacy level across those
+     * mounts", compared on what a reader gets rather than on the configured
+     * exposure (Phase 40, L-09). The identifier predates the correction and
+     * is kept, because §8.1.11's contract already carries it.
+     */
     case SharedOriginExposureMismatch = 'domain.shared_origin_exposure_mismatch';
 
     /**
      * 🛑 §8.1.5: under `DOCUP_UNSAFE_SINGLE_ORIGIN` shared-origin domain mounts
      * are disabled, so a second mount on one hostname is refused (Phase 38,
-     * A-01).
+     * A-01), whether it is a domain mount or a collection member (Phase 40).
      */
     case SharedOriginDisabled = 'domain.shared_origin_disabled';
 

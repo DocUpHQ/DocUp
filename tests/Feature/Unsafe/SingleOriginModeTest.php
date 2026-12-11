@@ -23,6 +23,8 @@ use App\Branding\ResolvedTheme;
 use App\Branding\ThemeDelivery;
 use App\Branding\ThemeRevisions;
 use App\Branding\ThemeTarget;
+use App\Collections\CollectionRefused;
+use App\Collections\Collections;
 use App\Domains\DomainRefused;
 use App\Domains\DomainRejection;
 use App\Domains\Domains;
@@ -219,6 +221,43 @@ final class SingleOriginModeTest extends TestCase
         }
 
         $this->assertSame(1, DB::table('domain_mounts')->where('domain_id', $domain->id)->count());
+        $this->assertFalse((bool) $domain->refresh()->shared_origin);
+    }
+
+    /**
+     * 🛑 And a collection member, which is a second mount on its parent's
+     * hostname (§8.10.1).
+     *
+     * Phase 38 put the refusal in `Domains::mount()`, which attaching a member
+     * never calls, so a collection was a way round it. Found while fixing
+     * L-09, which moved the refusal to `SharedOrigin::admit()`, the check
+     * every path that adds a mount now meets.
+     */
+    public function test_a_collection_member_is_refused_a_shared_hostname(): void
+    {
+        $parent = $this->publicProject('portal');
+        $member = $this->publicProject('member');
+        $domain = $this->domainMounting($parent);
+
+        $collections = new Collections;
+        $collection = $collections->create(
+            organisationId: $this->organisation->id,
+            slug: 'suite-'.bin2hex(random_bytes(3)),
+            name: 'Suite',
+            parent: $parent,
+        );
+
+        $this->singleOrigin(true);
+
+        try {
+            $collections->attach($collection, $member, 'member');
+            $this->fail('🛑 §8.1.5: a collection member made a hostname a shared origin');
+        } catch (CollectionRefused $refused) {
+            $this->assertSame(AbuseCorpus::expect('domain-005'), $refused->identifier());
+        }
+
+        $this->assertSame(1, DB::table('domain_mounts')->where('domain_id', $domain->id)->count());
+        $this->assertSame(0, DB::table('collection_projects')->where('collection_id', $collection->id)->count());
         $this->assertFalse((bool) $domain->refresh()->shared_origin);
     }
 

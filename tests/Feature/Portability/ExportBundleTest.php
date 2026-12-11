@@ -586,6 +586,9 @@ final class ExportBundleTest extends TestCase
             organisationId: $this->organisation->id,
             slug: 'handbook-cli',
             name: 'Handbook CLI',
+            // Public like the parent: a member shares the parent's hostname,
+            // and §8.10.20 refuses a second privacy level on it (L-09).
+            visibility: AccessLevel::Public,
         );
 
         $collections = new Collections;

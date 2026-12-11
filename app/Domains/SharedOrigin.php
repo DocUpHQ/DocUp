@@ -7,8 +7,13 @@ declare(strict_types=1);
 
 namespace App\Domains;
 
+use App\Access\ReaderGate;
+use App\Auth\AccessLevel;
+use App\Collections\MountExposure;
 use App\Models\Domain;
 use App\Models\DomainMount;
+use App\Serving\RoutingSnapshotLoader;
+use App\Unsafe\UnsafeMode;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -28,39 +33,101 @@ use Illuminate\Support\Facades\DB;
  * That is tolerable inside one organisation, which is a trust boundary its
  * members already share, and it is not tolerable across two.
  *
- * 🛑 **Cross-organisation is refused outright**, and the exposure and
- * authentication constraints are enforced on top. The flag itself is derived
- * from the mount count and maintained here, because MySQL cannot generate a
- * column from another table's row count — so a test asserts the stored flag
- * equals the derivation rather than trusting every write path to call this.
+ * 🛑 **Enforced on every write that can give a hostname a second mount**,
+ * through {@see self::admit()} inside the transaction that wrote it: one
+ * organisation, one privacy level, and §8.1.5's single-origin refusal. There
+ * are two such writers and both call it: {@see Domains::mount()}, and
+ * `Collections::attach()`, whose member is a mount on its parent's hostname
+ * (§8.10.1). `PreviewHosts` writes the one mount a preview host carries, and
+ * {@see Domains::mount()} refuses any other mount there.
+ *
+ * 🛑 **Not yet enforced**, stated so nobody reads it in: one authentication
+ * profile, because nothing writes `domain_mounts.auth_profile_id`, so every
+ * mount carries the installation's default and there is no second profile to
+ * refuse; the operator acknowledgement, which {@see self::acknowledge()} can
+ * record and nothing yet asks for; and the tenant CSS and JavaScript ban,
+ * which {@see self::permitsTenantAssets()} answers and the theme pipeline
+ * does not yet ask.
+ *
+ * The flag itself is derived from the mount count and maintained here,
+ * because MySQL cannot generate a column from another table's row count.
  */
 final class SharedOrigin
 {
     /**
-     * Re-derive the flag and enforce §8.10.20's restrictions.
+     * 🛑 Take the hostname's row lock: the first statement of a transaction
+     * that adds a mount to it or removes one.
      *
-     * Called after every mount write. Idempotent, and cheap: one count and,
-     * only when the hostname is shared, one pass over its mounts.
+     * {@see self::admit()} compares every mount on the hostname, so two
+     * transactions that each add one would each compare a set lacking the
+     * other's. A public project and a restricted one mounted on one empty
+     * hostname in the same second would both pass. The lock makes the second
+     * wait until the first has committed.
+     *
+     * 🛑 Before the INSERT or DELETE, never after it. Inserting a mount takes
+     * a shared lock on this row for the foreign-key check, so two
+     * transactions that inserted first and asked for this lock second would
+     * each wait for the other's shared lock. A removal that deleted first
+     * would hold the deleted row that a concurrent admit() reads, and then
+     * wait for this lock, which that admit()'s transaction holds. Either is a
+     * deadlock, which MySQL ends by failing one transaction with an error
+     * rather than a refusal.
+     */
+    public static function lock(Domain $domain): void
+    {
+        DB::table('domains')->where('id', $domain->id)->lockForUpdate()->value('id');
+    }
+
+    /**
+     * 🛑 Admit a hostname whose mount set has just grown, or refuse it.
+     *
+     * Called inside the transaction that wrote the new mount, after the write
+     * and before its audit entry. A refusal therefore rolls the mount back
+     * with it. Until Phase 40 the check ran after the row was saved and
+     * outside any transaction, so a refused mount stayed in the table with no
+     * audit entry and no routing bump, and was served once the hostname's
+     * snapshot was next built (L-09).
      *
      * @throws DomainRefused
      */
-    public static function reconcile(Domain $domain): void
+    public static function admit(Domain $domain): void
     {
+        /*
+         * A locking read, so the set includes a mount another transaction
+         * committed while this one waited on {@see self::lock()}. A plain read
+         * would see the snapshot this transaction began with.
+         */
         /** @var list<DomainMount> $mounts */
         $mounts = array_values(
-            DomainMount::query()->where('domain_id', $domain->id)->get()->all(),
+            DomainMount::query()->where('domain_id', $domain->id)->sharedLock()->get()->all(),
         );
 
         $shared = count($mounts) > 1;
 
         if ($shared) {
+            self::assertSharedOriginsEnabled($domain);
             self::assertOneOrganisation($domain, $mounts);
-            self::assertOneExposure($domain, $mounts);
+            self::assertOnePrivacyLevel($domain, $mounts);
         }
 
-        if ($domain->shared_origin !== $shared) {
-            $domain->forceFill(['shared_origin' => $shared])->save();
-        }
+        self::record($domain, $shared);
+    }
+
+    /**
+     * Re-derive the flag after a hostname's mount set has shrunk, inside the
+     * transaction that shrank it and after {@see self::lock()}.
+     *
+     * 🛑 Never refuses. Removing a mount can only move a hostname towards one
+     * organisation and one privacy level. Refusing a removal because the
+     * mounts left behind already disagree would keep on the hostname the
+     * mount an operator is trying to take off it.
+     */
+    public static function reconcile(Domain $domain): void
+    {
+        // A locking read, for the reason admit() gives.
+        $count = DomainMount::query()->where('domain_id', $domain->id)->sharedLock()->count();
+
+        self::record($domain, $count > 1);
     }
 
     /**
@@ -101,19 +168,55 @@ final class SharedOrigin
     }
 
     /**
+     * The flag, written when the stored row disagrees with the derivation.
+     *
+     * Compared with the row, not with the caller's copy of it. A `Domain`
+     * loaded before another request changed the hostname's mounts holds the
+     * flag as it was then: a write skipped because that copy already agreed
+     * would leave the row wrong, and {@see HstsPolicy} refuses
+     * `includeSubDomains` on the row's word. Read under the lock the writer
+     * took, so the value is the latest committed one even in a transaction
+     * whose snapshot is older, such as an import's.
+     */
+    private static function record(Domain $domain, bool $shared): void
+    {
+        $stored = (bool) DB::table('domains')->where('id', $domain->id)->lockForUpdate()->value('shared_origin');
+
+        if ($stored !== $shared) {
+            $domain->newModelQuery()->whereKey($domain->id)->update(['shared_origin' => $shared]);
+        }
+
+        $domain->forceFill(['shared_origin' => $shared])->syncOriginalAttribute('shared_origin');
+    }
+
+    /**
+     * 🛑 §8.1.5's "disable shared-origin domain mounts" (Phase 38, A-01).
+     *
+     * Here rather than in {@see Domains::mount()}, where Phase 38 put it,
+     * because a collection member is a second mount on its parent's hostname
+     * too, and that path never reached the check.
+     *
+     * @throws DomainRefused
+     */
+    private static function assertSharedOriginsEnabled(Domain $domain): void
+    {
+        if (UnsafeMode::SingleOrigin->isOn()) {
+            throw DomainRefused::of(
+                DomainRejection::SharedOriginDisabled,
+                "{$domain->host} already carries a mount, and DOCUP_UNSAFE_SINGLE_ORIGIN disables shared-origin mounts (§8.1.5)",
+            );
+        }
+    }
+
+    /**
      * @param  list<DomainMount>  $mounts
      *
      * @throws DomainRefused
      */
     private static function assertOneOrganisation(Domain $domain, array $mounts): void
     {
-        $projectIds = array_values(array_unique(array_map(
-            static fn (DomainMount $mount): string => $mount->project_id,
-            $mounts,
-        )));
-
         $organisations = DB::table('projects')
-            ->whereIn('id', $projectIds)
+            ->whereIn('id', self::projectIdsOf($mounts))
             ->distinct()
             ->pluck('organisation_id');
 
@@ -126,30 +229,219 @@ final class SharedOrigin
     }
 
     /**
-     * §8.10.20's "one privacy level across those mounts".
+     * 🛑 §8.10.20's "one privacy level across those mounts", compared on what
+     * a reader without credentials actually gets (L-09).
      *
-     * Compared on `mount_exposure` rather than on the resolved level: the
-     * mounts are the thing an operator configured and the thing they can
-     * change, and resolving each against its project's visibility would
-     * refuse a configuration that is identical in every column somebody can
-     * see.
+     * Until Phase 40 this compared the stored `mount_exposure` strings, whose
+     * default is `inherit`. A public project and a restricted one, both
+     * mounted with the default, compared equal, and that pair is exactly what
+     * the rule exists to refuse: built documentation is attacker-controlled
+     * script (§14), so on one origin the public project's pages can fetch the
+     * restricted project's pages in a signed-in reader's browser and send
+     * them anywhere.
+     *
+     * Two answers per mount, each from code that already gives it, so that
+     * this class holds no copy of the access lattice:
+     *
+     * - the level the mount serves at: the project's visibility narrowed by
+     *   the mount's exposure, `inherit` resolved, by
+     *   {@see MountExposure::effective()}, the function the collection index
+     *   already asks the same question with; and
+     * - 🛑 whether a reader with no credential is admitted to each version the
+     *   mount can serve, asked of §12.3's one function through
+     *   {@see ReaderGate::anonymousMayRead()}. Only the kernel can answer
+     *   this, because the columns are two of its inputs and not its answer: a
+     *   reader policy turns anonymous readers away from a project whose
+     *   column says `public` (§8.12.19's zero-rule policy does), and a
+     *   version's own visibility is a separate conjunct.
+     *
+     * The hostname has one privacy level when every mount resolves to one
+     * level and every version on it gives that reader one answer. The levels
+     * are compared first because they cost one query, and the kernel is asked
+     * only about a hostname whose columns already agree.
      *
      * @param  list<DomainMount>  $mounts
      *
      * @throws DomainRefused
      */
-    private static function assertOneExposure(Domain $domain, array $mounts): void
+    private static function assertOnePrivacyLevel(Domain $domain, array $mounts): void
     {
-        $levels = array_values(array_unique(array_map(
-            static fn (DomainMount $mount): string => $mount->mount_exposure,
-            $mounts,
-        )));
+        $projects = self::projectsOf($mounts);
+
+        /** @var array<string, true> $levels */
+        $levels = [];
+
+        $paired = [];
+
+        foreach ($mounts as $mount) {
+            $project = $projects[$mount->project_id] ?? null;
+
+            if ($project === null) {
+                /*
+                 * A mount whose project row cannot be read has no level this
+                 * check can compare. Refused rather than skipped, because
+                 * skipping is the direction in which an unreadable row lets a
+                 * second privacy level onto the origin.
+                 */
+                throw DomainRefused::of(
+                    DomainRejection::SharedOriginExposureMismatch,
+                    $domain->host.' carries a mount whose project cannot be read',
+                );
+            }
+
+            /*
+             * `restricted` for a value the lattice does not know: the
+             * strongest level, the same fail-closed reading
+             * {@see ReaderGate::anonymousMayRead()} gives a stored string.
+             */
+            $visibility = AccessLevel::tryFrom($project['visibility']) ?? AccessLevel::Restricted;
+
+            $levels[MountExposure::effective($visibility, $mount->mount_exposure)->value] = true;
+
+            $paired[] = [$mount, $project];
+        }
 
         if (count($levels) > 1) {
             throw DomainRefused::of(
                 DomainRejection::SharedOriginExposureMismatch,
-                $domain->host.' mixes '.implode(' and ', $levels),
+                $domain->host.' mixes '.implode(' and ', array_keys($levels)),
             );
         }
+
+        $gate = app(ReaderGate::class);
+
+        /** @var array<string, true> $answers */
+        $answers = [];
+
+        foreach ($paired as [$mount, $project]) {
+            foreach (self::versionsServedBy($domain, $mount) as $version) {
+                $admitted = $gate->anonymousMayRead(
+                    projectId: $mount->project_id,
+                    projectVisibility: $project['visibility'],
+                    versionVisibility: $version->visibility,
+                    mountExposure: $mount->mount_exposure,
+                    versionSlug: $version->slug,
+                    authzEpoch: $project['authz_epoch'],
+                    language: $version->language,
+                );
+
+                $answers[$admitted ? 'admitted' : 'refused'] = true;
+
+                if (count($answers) > 1) {
+                    throw DomainRefused::of(
+                        DomainRejection::SharedOriginExposureMismatch,
+                        $domain->host.' would admit a reader with no credential to some of its documentation and not to the rest',
+                    );
+                }
+            }
+        }
+    }
+
+    /**
+     * Each mounted project's visibility and authorisation epoch.
+     *
+     * Read from the table, as {@see self::assertOneOrganisation()} reads the
+     * same rows: by the time this runs every mounted project is in one
+     * organisation. The epoch is what keys the reader-policy cache the kernel
+     * consults.
+     *
+     * @param  list<DomainMount>  $mounts
+     * @return array<string, array{visibility: string, authz_epoch: int}>
+     */
+    private static function projectsOf(array $mounts): array
+    {
+        /** @var list<object{id: string, visibility: string, authz_epoch: int|string}> $rows */
+        $rows = DB::table('projects')
+            ->whereIn('id', self::projectIdsOf($mounts))
+            ->get(['id', 'visibility', 'authz_epoch'])
+            ->all();
+
+        $projects = [];
+
+        foreach ($rows as $row) {
+            $projects[$row->id] = [
+                'visibility' => $row->visibility,
+                'authz_epoch' => (int) $row->authz_epoch,
+            ];
+        }
+
+        return $projects;
+    }
+
+    /**
+     * Every version this mount can put on the hostname.
+     *
+     * The mount's `version_scope` when it has one, and never a preview on a
+     * host that is not a preview host, which is the containment
+     * {@see RoutingSnapshotLoader} applies. Inactive and unpublished versions
+     * are included: either can be served later without a mount being
+     * written, and no check would run then.
+     *
+     * @return list<object{slug: string, language: string, visibility: string}>
+     */
+    private static function versionsServedBy(Domain $domain, DomainMount $mount): array
+    {
+        $query = DB::table('project_versions')
+            ->where('project_id', $mount->project_id)
+            ->whereNull('deleted_at');
+
+        if ($domain->kind !== 'preview') {
+            $query->where('kind', '!=', 'preview');
+        }
+
+        $scope = self::scopeOf($mount);
+
+        if ($scope !== null) {
+            $query->whereIn('slug', $scope);
+        }
+
+        /** @var list<object{slug: string, language: string, visibility: string}> $versions */
+        $versions = $query->get(['slug', 'language', 'visibility'])->all();
+
+        return $versions;
+    }
+
+    /**
+     * §10.5's `version_scope` as a list of slugs, or null for every version.
+     *
+     * A value that does not decode to a list of slugs is read as "every
+     * version": more versions compared is the direction that cannot let a
+     * second privacy level through.
+     *
+     * @return list<string>|null
+     */
+    private static function scopeOf(DomainMount $mount): ?array
+    {
+        if ($mount->version_scope === null || $mount->version_scope === '') {
+            return null;
+        }
+
+        $decoded = json_decode($mount->version_scope, true);
+
+        if (! is_array($decoded)) {
+            return null;
+        }
+
+        $slugs = [];
+
+        foreach ($decoded as $slug) {
+            if (is_string($slug)) {
+                $slugs[] = $slug;
+            }
+        }
+
+        return $slugs === [] ? null : $slugs;
+    }
+
+    /**
+     * @param  list<DomainMount>  $mounts
+     * @return list<string>
+     */
+    private static function projectIdsOf(array $mounts): array
+    {
+        return array_values(array_unique(array_map(
+            static fn (DomainMount $mount): string => $mount->project_id,
+            $mounts,
+        )));
     }
 }
