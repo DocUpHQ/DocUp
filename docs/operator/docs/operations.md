@@ -189,7 +189,7 @@ the life of the installation, and back it up accordingly.
 
 ## What gets logged, and where it goes
 
-Four stores, four different reasons, four different lifetimes. 🛑 They are
+Five stores, for five different reasons, with different lifetimes. 🛑 They are
 separate on purpose: the one you must be able to trust is the one the
 application cannot write over, and that is only true if it is not in the same
 place as the one that fills up.
@@ -199,6 +199,7 @@ place as the one that fills up.
 | **Application log** | one line of JSON per record, carrying the request identifier | `stdout`, via the `stack` → `single` channel | whoever reads container logs | 90 days (`DOCUP_LOG_RETENTION_DAYS`) |
 | **Audit log** | every administrative and security-relevant action, hash-linked | `audit_events`, append-only at the database | installation administrators | 400 days (`DOCUP_AUDIT_RETENTION_DAYS`), never below 365 |
 | **Decision log** | every reader denial and challenge individually; allows aggregated | `access_decisions` | installation administrators | 90 days (`DOCUP_ACCESS_DECISION_RETENTION_DAYS`) |
+| **Security event log** | a named attack with its raw source address: today, a redeemed OIDC sign-in presented again | `security_events` | whoever can query the database; no screen shows it | 7 days (`DOCUP_SECURITY_EVENT_RETENTION_DAYS`), at most 30 |
 | **Build log** | one project's build output, redacted at write time | `build_steps` | anybody who may read that project | 90 days (`DOCUP_BUILD_LOG_RETENTION_DAYS`) |
 
 `docup:retention:report` prints the period **in force** for all twenty
@@ -235,9 +236,9 @@ credentials, its own egress and its own failure modes, on a profile whose whole
 claim is that it has none of those.
 
 What that leaves you to do: configure a collector, or accept that the
-application log lives and dies with the host. Two of the four stores above are
-in the database and are therefore in your backup already; the application log
-is not, and `docup:backup` does not collect it.
+application log lives and dies with the host. Three of the five stores above
+are in the database and are therefore in your backup already; the application
+log is not, and `docup:backup` does not collect it.
 
 🛑 The one thing that cannot wait for an external system is handled inside the
 product: proof that the audit chain was not rewritten. The daily head is
