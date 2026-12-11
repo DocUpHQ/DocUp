@@ -36,9 +36,9 @@ use App\Auth\AccessLevel;
  * ## Three properties, each load-bearing
  *
  * **Pure.** No database, no cache, no clock, no request. `now` is a parameter.
- * That is what makes {@see DecisionTable} able to assert the *entire* matrix —
- * §17's exit criterion asks for 48 combinations "asserted at 100%", and a
- * function reaching for I/O could only be sampled.
+ * That is what makes {@see DecisionTable} able to assert the *entire* table:
+ * every combination of the inputs the conjunction reads, 307,200 of them, in
+ * about a second. A function reaching for I/O could only be sampled.
  *
  * **Blind to headers.** §8.12.23: "The denial outcome is decided by the
  * request's **authorisation state**, never by its `Accept` or `Sec-Fetch-*`

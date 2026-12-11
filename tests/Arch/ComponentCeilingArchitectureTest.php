@@ -58,7 +58,7 @@ final class ComponentCeilingArchitectureTest extends TestCase
     private const array MAY_SAY_NONE = [
         'app/Serving/ManifestReader.php' => 'no published manifest, or no mount matches the path: there is no component to consult',
         'app/Search/SearchScopes.php' => 'the stale-generation refusal, which the kernel makes before any of the five conjuncts',
-        'app/Access/DecisionTable.php' => 'the 48-case table measures the version axis; the component axis has its own tests',
+        'app/Access/DecisionTable.php' => 'no component is one value of the decision table\'s component axis, beside the four levels',
         'app/Portability/BundleExporter.php' => 'no published manifest or no primary mount, so the export writes no files',
     ];
 

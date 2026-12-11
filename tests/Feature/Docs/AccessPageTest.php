@@ -8,6 +8,10 @@ declare(strict_types=1);
 namespace Tests\Feature\Docs;
 
 use App\Access\AccessReason;
+use App\Access\AccessSurface;
+use App\Access\DecisionTable;
+use App\Access\EffectiveAccess;
+use App\Auth\AccessLevel;
 use App\Docs\DogfoodPlan;
 use Tests\TestCase;
 
@@ -134,6 +138,57 @@ final class AccessPageTest extends TestCase
             (string) file_get_contents(base_path('mkdocs.yml')),
         );
         $this->assertContains('docs/operator/docs/access.md', DogfoodPlan::sourcePages());
+    }
+
+    /**
+     * 🛑 The page says what a project with no reader policy gets, and the
+     * decision function does what it says (C-18, §8.12.6).
+     *
+     * §8.12.6's default deny belongs to a policy row, so a project without one
+     * is decided by the other five checks. That is deliberate: it is how a
+     * public project created before Phase 21 still serves. It was stated
+     * nowhere an operator reads, and an operator who believed the default deny
+     * applied from the start would think a project was protected that only
+     * its visibility decides. The sentence is asserted beside the behaviour,
+     * through the decision table's own requests, so neither can change alone.
+     */
+    public function test_the_page_says_a_project_without_a_policy_has_no_default_deny(): void
+    {
+        $page = $this->page();
+
+        $this->assertStringContainsString('A project with no policy is decided by the other five checks alone.', $page);
+        $this->assertStringContainsString('`policy_empty`', $page);
+
+        $public = null;
+
+        foreach (DecisionTable::phase21() as $case) {
+            if ($case['version'] === AccessLevel::Public->value
+                && $case['reader'] === 'anonymous'
+                && $case['listed'] === 'active'
+                && $case['surface'] === AccessSurface::Proxy) {
+                $public = $case;
+
+                break;
+            }
+        }
+
+        $this->assertNotNull($public, 'the decision table has no anonymous read of a public version');
+        $this->assertSame('none', $public['policy']);
+
+        $withoutPolicy = EffectiveAccess::decide(DecisionTable::requestFor($public));
+
+        $this->assertTrue($withoutPolicy->allowed, 'no policy row: the other five checks decide');
+        $this->assertNull($withoutPolicy->rule, 'and no rule was consulted');
+
+        $empty = EffectiveAccess::decide(DecisionTable::requestFor([...$public, 'policy' => 'empty']));
+
+        $this->assertFalse($empty->allowed);
+        $this->assertSame(AccessReason::PolicyEmpty, $empty->reason, 'a policy with no rules refuses until one is written');
+
+        $unmatched = EffectiveAccess::decide(DecisionTable::requestFor([...$public, 'policy' => 'unmatched']));
+
+        $this->assertFalse($unmatched->allowed);
+        $this->assertSame(AccessReason::PolicyDefaultDeny, $unmatched->reason, 'with a policy, the default deny is in force');
     }
 
     private function page(): string

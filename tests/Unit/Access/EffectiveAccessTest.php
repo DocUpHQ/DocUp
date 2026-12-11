@@ -35,9 +35,11 @@ use Tests\Support\AbuseCorpus;
  *   share/bearer scope covers (project, version, path)
  * ```
  *
- * The generated 48-case matrix in {@see DecisionTableTest} is the exit
- * criterion; these are the cases the matrix deliberately leaves out, because
- * each needs a policy, a scope or a component the matrix holds constant.
+ * The generated table in {@see DecisionTableTest} drives every combination of
+ * the conjunction's inputs. These are the cases it holds constant (the checks
+ * made before the conjunction, the status rules, and rule matching by time and
+ * path), and each requirement's own sentence as a test that can be found by
+ * its name.
  */
 final class EffectiveAccessTest extends TestCase
 {

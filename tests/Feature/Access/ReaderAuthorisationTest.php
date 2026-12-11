@@ -54,7 +54,7 @@ use Tests\TestCase;
  * > "🛑 A per-domain override that would widen access is rejected; one that
  * > narrows is accepted."
  *
- * The 48-case matrix in `tests/Unit/Access/DecisionTableTest` proves the
+ * The decision table in `tests/Unit/Access/DecisionTableTest` proves the
  * function; this proves the **wiring** — that a request through the HTTP kernel
  * reaches it, that the status it chose is the status sent, and that the cache
  * directives on a private 200 are private. A pure function correct in isolation

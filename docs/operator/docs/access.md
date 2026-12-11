@@ -80,6 +80,17 @@ Three things are checked before all of it:
 A policy is an **ordered, first-match-wins** list, capped at 50 rules per
 project, with a default effect of **deny**.
 
+🛑 **A project with no policy is decided by the other five checks alone.** The
+default deny belongs to a policy, so it is in force from the moment the project
+has one and not before. Until then check 2 has no rule to consult and is
+skipped. The project's and the version's visibility, the mount's exposure, the
+component's `min_access` and a credential's scope decide, as they did before
+reader policies existed. That is deliberate: a public project stays public
+without anybody writing an "allow everyone" rule, and a project created before
+policies existed serves exactly as it did. To put the default deny in force,
+create the policy. A policy with no rules then refuses as `policy_empty` until
+you write one.
+
 🛑 **First-match-wins means evaluation stops at the first rule whose selectors
 match.** If that rule is a deny, a later allow does not rescue the request.
 This is deliberate — it is what makes a deny rule something you can rely on —
@@ -351,66 +362,86 @@ outage.
 
 ## The decision table
 
-Every combination below is asserted by the test suite, and this table is
-generated from the same source the test drives — so it cannot drift from what
-the code does.
+The test suite drives every combination of the decision's inputs through the
+decision function and checks each answer against what the six checks above
+require. The tables below are generated from the same source the test reads,
+so they cannot drift from what the code does.
 
-The project is public in every row: `projects.visibility` dominates everything,
-so varying it would give half the table the same answer. "private" below means
-the version is at `members`.
+Some inputs are held constant, because none of them is one of the six checks.
+Single-origin mode, a degraded identity binding and a lagging search index are
+each decided before the checks begin. The project's deny status, and whether
+its existence is public, shape a refusal only after it has been made. Each has
+tests of its own. The time, the language and the path decide which policy rule
+matches, so the policy axis holds one policy for each outcome of matching
+instead.
 
 <!-- BEGIN GENERATED: decision-table -->
 
-| # | version | listed | reader | surface | result | status | publicly cacheable | reason |
-|---|---|---|---|---|---|---|---|---|
-| 1 | public | active | anonymous | `proxy` | **allow** | `200` | yes | `allowed` |
-| 2 | public | active | anonymous | `download` | **allow** | `200` | yes | `allowed` |
-| 3 | public | active | anonymous | `search` | **allow** | `200` | yes | `allowed` |
-| 4 | public | active | anonymous | `addons` | **allow** | `200` | yes | `allowed` |
-| 5 | public | active | non-member | `proxy` | **allow** | `200` | yes | `allowed` |
-| 6 | public | active | non-member | `download` | **allow** | `200` | yes | `allowed` |
-| 7 | public | active | non-member | `search` | **allow** | `200` | yes | `allowed` |
-| 8 | public | active | non-member | `addons` | **allow** | `200` | yes | `allowed` |
-| 9 | public | active | member | `proxy` | **allow** | `200` | yes | `allowed` |
-| 10 | public | active | member | `download` | **allow** | `200` | yes | `allowed` |
-| 11 | public | active | member | `search` | **allow** | `200` | yes | `allowed` |
-| 12 | public | active | member | `addons` | **allow** | `200` | yes | `allowed` |
-| 13 | public | hidden | anonymous | `proxy` | **allow** | `200` | yes | `allowed` |
-| 14 | public | hidden | anonymous | `download` | **allow** | `200` | yes | `allowed` |
-| 15 | public | hidden | anonymous | `search` | **allow** | `200` | yes | `allowed` |
-| 16 | public | hidden | anonymous | `addons` | **allow** | `200` | yes | `allowed` |
-| 17 | public | hidden | non-member | `proxy` | **allow** | `200` | yes | `allowed` |
-| 18 | public | hidden | non-member | `download` | **allow** | `200` | yes | `allowed` |
-| 19 | public | hidden | non-member | `search` | **allow** | `200` | yes | `allowed` |
-| 20 | public | hidden | non-member | `addons` | **allow** | `200` | yes | `allowed` |
-| 21 | public | hidden | member | `proxy` | **allow** | `200` | yes | `allowed` |
-| 22 | public | hidden | member | `download` | **allow** | `200` | yes | `allowed` |
-| 23 | public | hidden | member | `search` | **allow** | `200` | yes | `allowed` |
-| 24 | public | hidden | member | `addons` | **allow** | `200` | yes | `allowed` |
-| 25 | private | active | anonymous | `proxy` | **deny** | `404` | no | `version_visibility` |
-| 26 | private | active | anonymous | `download` | **deny** | `404` | no | `version_visibility` |
-| 27 | private | active | anonymous | `search` | **deny** | `404` | no | `version_visibility` |
-| 28 | private | active | anonymous | `addons` | **deny** | `404` | no | `version_visibility` |
-| 29 | private | active | non-member | `proxy` | **deny** | `404` | no | `version_visibility` |
-| 30 | private | active | non-member | `download` | **deny** | `404` | no | `version_visibility` |
-| 31 | private | active | non-member | `search` | **deny** | `404` | no | `version_visibility` |
-| 32 | private | active | non-member | `addons` | **deny** | `404` | no | `version_visibility` |
-| 33 | private | active | member | `proxy` | **allow** | `200` | no | `allowed` |
-| 34 | private | active | member | `download` | **allow** | `200` | no | `allowed` |
-| 35 | private | active | member | `search` | **allow** | `200` | no | `allowed` |
-| 36 | private | active | member | `addons` | **allow** | `200` | no | `allowed` |
-| 37 | private | hidden | anonymous | `proxy` | **deny** | `404` | no | `version_visibility` |
-| 38 | private | hidden | anonymous | `download` | **deny** | `404` | no | `version_visibility` |
-| 39 | private | hidden | anonymous | `search` | **deny** | `404` | no | `version_visibility` |
-| 40 | private | hidden | anonymous | `addons` | **deny** | `404` | no | `version_visibility` |
-| 41 | private | hidden | non-member | `proxy` | **deny** | `404` | no | `version_visibility` |
-| 42 | private | hidden | non-member | `download` | **deny** | `404` | no | `version_visibility` |
-| 43 | private | hidden | non-member | `search` | **deny** | `404` | no | `version_visibility` |
-| 44 | private | hidden | non-member | `addons` | **deny** | `404` | no | `version_visibility` |
-| 45 | private | hidden | member | `proxy` | **allow** | `200` | no | `allowed` |
-| 46 | private | hidden | member | `download` | **allow** | `200` | no | `allowed` |
-| 47 | private | hidden | member | `search` | **allow** | `200` | no | `allowed` |
-| 48 | private | hidden | member | `addons` | **allow** | `200` | no | `allowed` |
+The suite drives **307,200** cases through the decision function: every combination of these eight axes.
+
+| Axis | Values |
+|---|---|
+| project visibility | `public`, `authenticated`, `members`, `restricted` |
+| reader policy | no policy row; a policy row with no rules; no rule matches; the first match denies; the first match allows `{public}`; the first match allows any identity; an identity rule naming the version; a network-only rule allowing `{gate}` |
+| mount exposure | `inherit`, `public`, `authenticated`, `members`, `restricted` |
+| component ceiling | `none`, `public`, `authenticated`, `members`, `restricted` |
+| version visibility | `public`, `authenticated`, `members`, `restricted` |
+| listed | active, hidden |
+| reader | no credential; an IP allowlist match and nothing else; signed in, with no role here; signed in, with a role here; a share link whose scope covers the page; a share link whose scope does not cover the page; a reader token whose scope covers the page; a reader token whose scope does not cover the page; a member holding a share link that does not cover the page; a share link that does not cover the page and a reader token that does; an expired or revoked credential; a signed-in operator with an open break-glass window |
+| surface | `proxy`, `download`, `search`, `addons` |
+
+§17's Phase 21 exit criterion is the 48 cases below: a public project with no reader policy, no mount override and no component. "private" means the version is at `members`.
+
+| # | version | listed | reader | surface | result | status | publicly cacheable | rule | reason |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | public | active | anonymous | `proxy` | **allow** | `200` | yes | — | `allowed` |
+| 2 | public | active | anonymous | `download` | **allow** | `200` | yes | — | `allowed` |
+| 3 | public | active | anonymous | `search` | **allow** | `200` | yes | — | `allowed` |
+| 4 | public | active | anonymous | `addons` | **allow** | `200` | yes | — | `allowed` |
+| 9 | public | active | non-member | `proxy` | **allow** | `200` | yes | — | `allowed` |
+| 10 | public | active | non-member | `download` | **allow** | `200` | yes | — | `allowed` |
+| 11 | public | active | non-member | `search` | **allow** | `200` | yes | — | `allowed` |
+| 12 | public | active | non-member | `addons` | **allow** | `200` | yes | — | `allowed` |
+| 13 | public | active | member | `proxy` | **allow** | `200` | yes | — | `allowed` |
+| 14 | public | active | member | `download` | **allow** | `200` | yes | — | `allowed` |
+| 15 | public | active | member | `search` | **allow** | `200` | yes | — | `allowed` |
+| 16 | public | active | member | `addons` | **allow** | `200` | yes | — | `allowed` |
+| 49 | public | hidden | anonymous | `proxy` | **allow** | `200` | yes | — | `allowed` |
+| 50 | public | hidden | anonymous | `download` | **allow** | `200` | yes | — | `allowed` |
+| 51 | public | hidden | anonymous | `search` | **allow** | `200` | yes | — | `allowed` |
+| 52 | public | hidden | anonymous | `addons` | **allow** | `200` | yes | — | `allowed` |
+| 57 | public | hidden | non-member | `proxy` | **allow** | `200` | yes | — | `allowed` |
+| 58 | public | hidden | non-member | `download` | **allow** | `200` | yes | — | `allowed` |
+| 59 | public | hidden | non-member | `search` | **allow** | `200` | yes | — | `allowed` |
+| 60 | public | hidden | non-member | `addons` | **allow** | `200` | yes | — | `allowed` |
+| 61 | public | hidden | member | `proxy` | **allow** | `200` | yes | — | `allowed` |
+| 62 | public | hidden | member | `download` | **allow** | `200` | yes | — | `allowed` |
+| 63 | public | hidden | member | `search` | **allow** | `200` | yes | — | `allowed` |
+| 64 | public | hidden | member | `addons` | **allow** | `200` | yes | — | `allowed` |
+| 193 | private | active | anonymous | `proxy` | **deny** | `404` | no | — | `version_visibility` |
+| 194 | private | active | anonymous | `download` | **deny** | `404` | no | — | `version_visibility` |
+| 195 | private | active | anonymous | `search` | **deny** | `404` | no | — | `version_visibility` |
+| 196 | private | active | anonymous | `addons` | **deny** | `404` | no | — | `version_visibility` |
+| 201 | private | active | non-member | `proxy` | **deny** | `404` | no | — | `version_visibility` |
+| 202 | private | active | non-member | `download` | **deny** | `404` | no | — | `version_visibility` |
+| 203 | private | active | non-member | `search` | **deny** | `404` | no | — | `version_visibility` |
+| 204 | private | active | non-member | `addons` | **deny** | `404` | no | — | `version_visibility` |
+| 205 | private | active | member | `proxy` | **allow** | `200` | no | — | `allowed` |
+| 206 | private | active | member | `download` | **allow** | `200` | no | — | `allowed` |
+| 207 | private | active | member | `search` | **allow** | `200` | no | — | `allowed` |
+| 208 | private | active | member | `addons` | **allow** | `200` | no | — | `allowed` |
+| 241 | private | hidden | anonymous | `proxy` | **deny** | `404` | no | — | `version_visibility` |
+| 242 | private | hidden | anonymous | `download` | **deny** | `404` | no | — | `version_visibility` |
+| 243 | private | hidden | anonymous | `search` | **deny** | `404` | no | — | `version_visibility` |
+| 244 | private | hidden | anonymous | `addons` | **deny** | `404` | no | — | `version_visibility` |
+| 249 | private | hidden | non-member | `proxy` | **deny** | `404` | no | — | `version_visibility` |
+| 250 | private | hidden | non-member | `download` | **deny** | `404` | no | — | `version_visibility` |
+| 251 | private | hidden | non-member | `search` | **deny** | `404` | no | — | `version_visibility` |
+| 252 | private | hidden | non-member | `addons` | **deny** | `404` | no | — | `version_visibility` |
+| 253 | private | hidden | member | `proxy` | **allow** | `200` | no | — | `allowed` |
+| 254 | private | hidden | member | `download` | **allow** | `200` | no | — | `allowed` |
+| 255 | private | hidden | member | `search` | **allow** | `200` | no | — | `allowed` |
+| 256 | private | hidden | member | `addons` | **allow** | `200` | no | — | `allowed` |
 
 <!-- END GENERATED: decision-table -->
 
