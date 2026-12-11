@@ -13,6 +13,7 @@ use App\Auth\OrganisationContext;
 use App\Automation\AutomationEngine;
 use App\Builds\Jobs\RunBuild;
 use App\Builds\RepositoryFanout;
+use App\Builds\RunnerArtifact;
 use App\Composition\Components;
 use App\Composition\CompositionRefused;
 use App\Composition\CompositionRejection;
@@ -733,7 +734,10 @@ final class ManyRepositoriesOneProjectTest extends TestCase
 
         $archive = $writer->toTarGz($this->fixtures.'/t-'.bin2hex(random_bytes(4)).'.tar.gz');
 
-        $outcome = app(Publisher::class)->publishUpload($staging, $archive);
+        // The runner's door, as `BuildPipeline` publishes a component's own
+        // build: since RM-211 an upload may not write a component another
+        // project mounts, and this one is selected by the project under test.
+        $outcome = app(Publisher::class)->publishFrom(new RunnerArtifact($archive, $staging, null, []));
         $build = $outcome->build;
 
         $this->assertInstanceOf(Build::class, $build);

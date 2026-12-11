@@ -3593,6 +3593,14 @@
       "note": "B-01 (Phase 40). Components::setMinAccess() held that loosening could never declassify, audited the change and re-snapshotted every mount. A version made public after its mounts (§18.23) is protected inside a stricter mount by the ceiling alone, and the publish-time backstop refuses to republish it, until the ceiling is loosened: then the next automatic build passed the backstop and minted a manifest serving the restricted component to every anonymous reader, with nobody deciding. Expected: the loosening unpublishes every published version it would declassify, in the same transaction, so both paths answer 404 version.not_servable; the version is pinned (§8.8.5) and an automatic publication is refused until a person republishes or unpins; a version whose own visibility already covers the old ceiling stays published; version.unpublished and component.ceiling.loosened are audited."
     },
     {
+      "id": "composition-013",
+      "category": "composition",
+      "defends": "8.7.8",
+      "input": "a project admin whose team holds a mount grant for an organisation-owned component that another project already mounts as its primary: POST .../versions/{version}/mounts naming it, then POST .../versions/{version}/uploads with an archive",
+      "expect": "composition.upload_into_shared_component",
+      "note": "RM-211 (P40-F1, found in Phase 40 fixing B-03). Publisher::degenerateComponentFor() recorded an upload as a build of the version's primary component, and SelectorResolver offers a component's builds to every mount of it, so anybody who could upload to one consumer wrote what every other consumer, and the owner, published on its next selection. A grant lets a project mount a component, not write it. Expected: 422 before the ingest and no build of the component; the automatic path is refused the same way. The component's home project (canonical_project_id, recorded by the upload that creates it and backfilled on upgrade), its owning team, and anyone while no other project mounts it, still write it."
+    },
+    {
       "id": "provider-024",
       "category": "provider",
       "defends": "8.12.4",

@@ -36,6 +36,12 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property string $organisation_id
  * @property string $key
  * @property string|null $owner_team_id 🛑 §8.7.8; null means organisation-owned
+ * @property string|null $canonical_project_id §10.2's cross-reference fallback
+ *                                             target, and the project an
+ *                                             upload created the component
+ *                                             for: the one project that may
+ *                                             write it whoever else mounts it
+ *                                             (RM-211)
  * @property string $name
  * @property AccessLevel $min_access
  * @property string $default_base_url_mode §8.7.11; a mount may override it

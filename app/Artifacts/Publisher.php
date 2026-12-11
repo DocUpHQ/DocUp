@@ -33,6 +33,7 @@ use App\Models\MountResolution;
 use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Models\ProjectVersionManifest;
+use App\Models\TeamMember;
 use App\Models\VersionPointerEvent;
 use App\Seo\GeneratedArtifacts;
 use App\Support\Invalidation;
@@ -95,14 +96,39 @@ final class Publisher
      * @param  string|null  $actorId  raw 16 bytes, or null when the system did it
      *
      * @throws IngestRejected when the tree or the quota refuses it
-     * @throws CompositionRefused when the version cannot be composed, or the
-     *                            actor may not mount what it would compose
+     * @throws CompositionRefused when the version cannot be composed, the
+     *                            actor may not mount what it would compose,
+     *                            or the tree would be recorded against a
+     *                            component another project mounts and this
+     *                            one may not write (RM-211)
      */
     public function publishUpload(
         ProjectVersion $version,
         string $archivePath,
         ?string $actorId = null,
         ?string $buildId = null,
+    ): PublishOutcome {
+        return $this->publishTree($version, $archivePath, $actorId, $buildId, fromComponentSource: false);
+    }
+
+    /**
+     * {@see self::publishUpload()}'s body, shared with {@see self::publishFrom()}.
+     *
+     * @param  bool  $fromComponentSource  🛑 true only for the built-in
+     *                                     runner, whose tree is the
+     *                                     component's own source; see
+     *                                     {@see self::assertMayWrite()}
+     *                                     (RM-211)
+     *
+     * @throws IngestRejected
+     * @throws CompositionRefused
+     */
+    private function publishTree(
+        ProjectVersion $version,
+        string $archivePath,
+        ?string $actorId,
+        ?string $buildId,
+        bool $fromComponentSource,
     ): PublishOutcome {
         /*
          * The component is resolved here, not supplied by the caller. §17 gives
@@ -112,7 +138,7 @@ final class Publisher
          * §8.21.6 wants the runner to arrive as another caller of this method,
          * not as a second place that knows how components are arranged.
          */
-        $component = $this->degenerateComponentFor($version, $actorId);
+        $component = $this->degenerateComponentFor($version, $actorId, $fromComponentSource);
 
         /*
          * Read here, where the project is already proven to exist —
@@ -202,21 +228,36 @@ final class Publisher
      * bring-your-own-CI is a permanent capability rather than a deferred
      * feature."
      *
-     * This is that path, and the only thing the runner supplies that an
-     * upload does not is a richer §8.5.24 provenance document — not a
-     * different ingest, not a relaxed validation, not a shortcut past the
-     * output contract. Both go through `publishUpload` below, which is Phase
-     * 03's code unchanged.
+     * This is that path. The runner supplies two things an upload does not.
+     * The first is a richer §8.5.24 provenance document. The second, since
+     * RM-211, is the right to write a component other projects mount.
+     *
+     * 🛑 That second difference is a fact about the content, not a privilege
+     * of the path. The runner's tree is the component's own registered
+     * source, built at its repository's default branch
+     * (`BuildPipeline::refFor()`), so no consuming project chose any of it.
+     * It is not a different ingest, a relaxed validation or a shortcut past
+     * the output contract: both doors go through `publishTree()`. A
+     * bring-your-own-CI source is an upload by another name, so it is held
+     * to the upload's rule.
      *
      * @param  Build|null  $existing  the pipeline's build row, when there is one
+     *
+     * @throws IngestRejected when the tree or the quota refuses it
+     * @throws CompositionRefused when the version cannot be composed, or an
+     *                            upload would write a component another
+     *                            project mounts (RM-211)
      */
     public function publishFrom(PublishSource $source, ?Build $existing = null): PublishOutcome
     {
-        $outcome = $this->publishUpload(
+        $outcome = $this->publishTree(
             version: $source->version(),
             archivePath: $source->archivePath(),
             actorId: $source->actorId(),
             buildId: $existing instanceof Build ? $existing->id : null,
+            // 🛑 RM-211: the runner builds the component's own registered
+            // source; any other source is an upload by another name.
+            fromComponentSource: $source instanceof RunnerArtifact,
         );
 
         if ($outcome->build instanceof Build) {
@@ -512,12 +553,15 @@ final class Publisher
      * cannot retroactively expose what was mounted under the old ceiling.
      *
      * @param  string|null  $actorId  raw 16 bytes, or null when the system did it
+     * @param  bool  $fromComponentSource  true only for the built-in runner
      *
      * @throws CompositionRefused when the component the project's slug names
      *                            belongs to somebody else and §8.7.8 or §8.7.7
-     *                            refuses this actor its mount
+     *                            refuses this actor its mount, or the upload
+     *                            would write a component another project
+     *                            mounts (RM-211)
      */
-    private function degenerateComponentFor(ProjectVersion $version, ?string $actorId): Component
+    private function degenerateComponentFor(ProjectVersion $version, ?string $actorId, bool $fromComponentSource): Component
     {
         $project = $version->project;
 
@@ -552,6 +596,8 @@ final class Publisher
             $component = $mounted->component;
 
             if ($component instanceof Component) {
+                $this->assertMayWrite($component, $project, $actorId, $fromComponentSource);
+
                 return $component;
             }
         }
@@ -568,9 +614,21 @@ final class Publisher
                 // The component may demand no more protection than the project
                 // it was created for, or its own first mount would be refused.
                 'min_access' => $project->visibility->value,
+                /*
+                 * 🛑 RM-211: whose component this is. §10.2 makes the column
+                 * the cross-reference fallback target, and for a component
+                 * an upload creates that is the project it was created for;
+                 * {@see self::assertMayWrite()} reads it as the one project
+                 * that may write the component whoever else mounts it.
+                 */
+                'canonical_project_id' => $project->id,
             ])->save();
 
             $created = true;
+        }
+
+        if (! $created) {
+            $this->assertMayWrite($component, $project, $actorId, $fromComponentSource);
         }
 
         $mount = ComponentMount::query()
@@ -626,6 +684,93 @@ final class Publisher
         ])->save();
 
         return $component;
+    }
+
+    /**
+     * 🛑 §8.7.8, RM-211: an upload writes a build of this component, and every
+     * mount of a component selects from its builds — so writing it publishes
+     * into every project that mounts it.
+     *
+     * A grant lets a project mount a component, which is to read it. Before
+     * Phase 40 it let the project write it too: a project that mounted
+     * another's component, or an organisation-owned one shared with others,
+     * wrote with one upload what every other consumer, and the owner,
+     * published on its next selection. Writing is now allowed to the three
+     * parties who already decide what the component's consumers see:
+     *
+     * - its home project (`canonical_project_id`): an upload that creates a
+     *   component creates it for its own project, which goes on writing it
+     *   when others mount it — sharing it is what their grants are for;
+     * - anyone, while no other project mounts it, because the write then
+     *   reaches nobody else;
+     * - a member of its owning team, which is what §8.7.8's "a team does …
+     *   own" means.
+     *
+     * Asked before the ingest and before any mount is written, so a refusal
+     * leaves neither a build nor a mount behind.
+     *
+     * 🛑 **Not asked of the built-in runner.** Its tree is built from the
+     * component's own registered source (`component_sources`), which no
+     * consumer chooses the content of, so recording it against a component
+     * other projects mount is §8.7.9's "build once" and not RM-211's harm.
+     * An uploaded tree is whatever the uploader sent. This is the one
+     * capability the runner has that the §8.21.6 upload API does not, and
+     * it follows from where the bytes come from, not from who sent them.
+     *
+     * @param  bool  $fromComponentSource  true only for a `RunnerArtifact`
+     *
+     * @throws CompositionRefused
+     */
+    private function assertMayWrite(Component $component, Project $project, ?string $actorId, bool $fromComponentSource): void
+    {
+        if ($fromComponentSource) {
+            return;
+        }
+
+        if ($component->canonical_project_id === $project->id) {
+            return;
+        }
+
+        if (! $this->mountedOutside($component, $project)) {
+            return;
+        }
+
+        if (
+            $actorId !== null
+            && $component->owner_team_id !== null
+            && TeamMember::query()
+                ->where('team_id', $component->owner_team_id)
+                ->where('user_id', $actorId)
+                ->first() instanceof TeamMember
+        ) {
+            return;
+        }
+
+        throw CompositionRefused::of(
+            CompositionRejection::UploadIntoSharedComponent,
+            $component->key.' is mounted by another project and this one may not write it; '
+                .'publish it through its own project or its owning team',
+        );
+    }
+
+    /**
+     * Whether a version of any other project — a deleted one included — mounts
+     * this component.
+     *
+     * 🛑 Across every organisation, unlike {@see self::mountedByProject()}:
+     * the question is who would receive the build, and a tenant scope would
+     * answer it only for this tenant. Deleted versions count, because their
+     * mounts outlive them and a restored version would select the build.
+     */
+    private function mountedOutside(Component $component, Project $project): bool
+    {
+        return ComponentMount::withoutGlobalScopes()
+            ->where('component_id', $component->id)
+            ->whereNotIn(
+                'project_version_id',
+                ProjectVersion::withoutGlobalScopes()->select('id')->where('project_id', $project->id),
+            )
+            ->first() instanceof ComponentMount;
     }
 
     /**

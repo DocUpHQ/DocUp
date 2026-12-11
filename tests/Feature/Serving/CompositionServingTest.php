@@ -10,6 +10,7 @@ namespace Tests\Feature\Serving;
 use App\Artifacts\Publisher;
 use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
+use App\Builds\RunnerArtifact;
 use App\Composition\Components;
 use App\Composition\Mounts;
 use App\Http\Middleware\RejectNonCanonicalPath;
@@ -470,10 +471,15 @@ final class CompositionServingTest extends TestCase
             $writer->add($path, "<!doctype html><html><head></head><body>{$path}</body></html>\n");
         }
 
-        $outcome = app(Publisher::class)->publishUpload(
-            $staging,
+        // The runner's door, as `BuildPipeline` publishes a component's own
+        // build: since RM-211 an upload may not write a component another
+        // project mounts, and this one is selected by the project under test.
+        $outcome = app(Publisher::class)->publishFrom(new RunnerArtifact(
             $writer->toTarGz($this->fixtures.'/t-'.bin2hex(random_bytes(4)).'.tar.gz'),
-        );
+            $staging,
+            null,
+            [],
+        ));
 
         $build = $outcome->build;
         $this->assertInstanceOf(Build::class, $build);

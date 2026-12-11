@@ -13,10 +13,12 @@ use App\Auth\ApiTokens;
 use App\Auth\Capability;
 use App\Auth\OrganisationContext;
 use App\Auth\Role;
+use App\Builds\RunnerArtifact;
 use App\Composition\ComponentGrants;
 use App\Composition\Components;
 use App\Composition\CompositionRefused;
 use App\Composition\CompositionRejection;
+use App\Composition\Mounts;
 use App\Models\Build;
 use App\Models\Component;
 use App\Models\ComponentMount;
@@ -27,6 +29,7 @@ use App\Models\Team;
 use App\Models\TeamMember;
 use App\Models\User;
 use App\Support\Uuid;
+use Illuminate\Database\Migrations\Migration;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -277,6 +280,184 @@ final class OrganisationOwnedMountTest extends TestCase
         $this->assertSame(0, $this->mountsOn($this->version));
     }
 
+    /**
+     * 🛑 RM-211 (P40-F1): a mount grant lets a project read a component, not
+     * write it.
+     *
+     * An upload is recorded as a build of the version's primary component,
+     * and every mount of a component selects from its builds. So a project
+     * that mounted a component another project also mounts wrote, with one
+     * upload, what every other consumer published on its next selection.
+     * Refused before the ingest, and nothing is left behind: a build of the
+     * component would be the whole harm, mount or no mount.
+     */
+    public function test_an_upload_never_writes_a_component_another_project_mounts(): void
+    {
+        $component = $this->organisationOwned('handbook-'.bin2hex(random_bytes(3)));
+        $this->mountedByAnotherProject($component);
+        $this->grantToATeamOf($this->admin, $component);
+
+        $this->withToken($this->token)
+            ->postJson($this->url('mounts'), ['component' => Uuid::toText($component->id)])
+            ->assertCreated();
+
+        $this->withToken($this->token)
+            ->postJson($this->url('uploads'), ['archive' => $this->upload('grantee')])
+            ->assertStatus(422)
+            ->assertJsonPath('error', AbuseCorpus::expect('composition-013'));
+
+        $this->assertSame(0, $this->buildsOf($component), '🛑 a grantee\'s upload was recorded as a build of the shared component');
+    }
+
+    /**
+     * And an upload with no actor, which is how `ChromeReingest` republishes a
+     * version's own bytes under its project's chrome. It has no team, so it
+     * never writes a component another project mounts: that project would
+     * select a tree rendered with this one's chrome.
+     */
+    public function test_a_system_upload_never_writes_a_component_another_project_mounts(): void
+    {
+        $component = $this->organisationOwned('glossary-'.bin2hex(random_bytes(3)));
+        $this->mountedByAnotherProject($component);
+
+        $this->context->for($this->organisation->id);
+        app(Mounts::class)->attach($this->version, $component, '', isPrimary: true, actorId: null);
+
+        try {
+            app(Publisher::class)->publishUpload($this->version, $this->archive('automatic-shared'));
+            $this->fail('🛑 §8.7.8: an automatic publish wrote a component another project mounts');
+        } catch (CompositionRefused $refused) {
+            $this->assertSame(CompositionRejection::UploadIntoSharedComponent, $refused->rejection);
+        }
+
+        $this->context->forget();
+
+        $this->assertSame(0, $this->buildsOf($component));
+    }
+
+    /**
+     * The control for the exemption: the built-in runner builds the
+     * component's own registered source, so its tree is recorded against a
+     * component other projects mount. That is §8.7.9's "build once", and the
+     * reason the check is on uploads only.
+     */
+    public function test_the_runner_still_builds_a_component_other_projects_mount(): void
+    {
+        $component = $this->organisationOwned('monorepo-'.bin2hex(random_bytes(3)));
+        $this->mountedByAnotherProject($component);
+
+        $this->context->for($this->organisation->id);
+        app(Mounts::class)->attach($this->version, $component, '', isPrimary: true, actorId: null);
+        app(Publisher::class)->publishFrom(new RunnerArtifact($this->archive('runner'), $this->version, null, []));
+        $this->context->forget();
+
+        $this->assertSame(1, $this->buildsOf($component));
+    }
+
+    /**
+     * The component an upload created is its project's, and the project goes
+     * on writing it after others mount it: sharing it is what their grants
+     * are for, and the owner's next upload is what they subscribed to.
+     */
+    public function test_a_projects_own_component_is_still_written_after_another_project_mounts_it(): void
+    {
+        $this->withToken($this->token)
+            ->postJson($this->url('uploads'), ['archive' => $this->upload('first')])
+            ->assertCreated();
+
+        $this->context->for($this->organisation->id);
+        $own = Component::query()->where('key', $this->project->slug)->firstOrFail();
+        $this->assertSame($this->project->id, $own->canonical_project_id, 'the upload that created it records whose it is');
+        $this->context->forget();
+
+        $this->mountedByAnotherProject($own);
+
+        $this->withToken($this->token)
+            ->postJson($this->url('uploads'), ['archive' => $this->upload('second')])
+            ->assertCreated();
+
+        $this->assertSame(2, $this->buildsOf($own));
+    }
+
+    /** The owning team writes its component wherever it is mounted (§8.7.8). */
+    public function test_the_owning_team_writes_its_component_wherever_it_is_mounted(): void
+    {
+        $team = $this->teamOf($this->admin);
+
+        $this->context->for($this->organisation->id);
+        $component = (new Components)->register(
+            organisationId: $this->organisation->id,
+            key: 'owned-'.bin2hex(random_bytes(3)),
+            name: 'Owned',
+            minAccess: AccessLevel::Public,
+            ownerTeamId: $team->id,
+        );
+        $this->context->forget();
+
+        $this->mountedByAnotherProject($component);
+
+        $this->withToken($this->token)
+            ->postJson($this->url('mounts'), ['component' => Uuid::toText($component->id)])
+            ->assertCreated();
+
+        $this->withToken($this->token)
+            ->postJson($this->url('uploads'), ['archive' => $this->upload('owner')])
+            ->assertCreated();
+
+        $this->assertSame(1, $this->buildsOf($component));
+    }
+
+    /**
+     * 🛑 The upgrade gives every existing upload-made component its home, so a
+     * project already sharing its own component keeps publishing it — and
+     * gives a home to nothing the old code did not already call the
+     * project's: not a team's component, and not one merely named like it.
+     */
+    public function test_the_upgrade_records_the_home_of_each_existing_upload_made_component(): void
+    {
+        $this->withToken($this->token)
+            ->postJson($this->url('uploads'), ['archive' => $this->upload('before-the-upgrade')])
+            ->assertCreated();
+
+        $this->context->for($this->organisation->id);
+        $own = Component::query()->where('key', $this->project->slug)->firstOrFail();
+        $team = new Team;
+        $team->forceFill([
+            'id' => Uuid::v7(),
+            'organisation_id' => $this->organisation->id,
+            'name' => 'Owners',
+            'slug' => 'owners-'.bin2hex(random_bytes(3)),
+        ])->save();
+        $teamOwned = (new Components)->register(
+            organisationId: $this->organisation->id,
+            key: 'team-owned-'.bin2hex(random_bytes(3)),
+            name: 'Team owned',
+            ownerTeamId: $team->id,
+        );
+        $this->context->forget();
+
+        // As every row stood before the release that writes the column.
+        DB::table('components')->whereIn('id', [$own->id, $teamOwned->id])->update(['canonical_project_id' => null]);
+
+        $migration = require base_path('database/migrations/2026_12_11_170000_backfill_component_home_projects.php');
+
+        if (! $migration instanceof Migration || ! method_exists($migration, 'up')) {
+            $this->fail('the backfill migration is not a migration with an up()');
+        }
+
+        $migration->up();
+
+        $this->assertSame(
+            $this->project->id,
+            DB::table('components')->where('id', $own->id)->value('canonical_project_id'),
+            '🛑 an upload-made component was left without its home, and its project could no longer publish it once shared',
+        );
+        $this->assertNull(
+            DB::table('components')->where('id', $teamOwned->id)->value('canonical_project_id'),
+            'a team-owned component was given a home project',
+        );
+    }
+
     // ----------------------------------------------------------------- helpers
 
     private function organisationOwned(string $key): Component
@@ -321,6 +502,74 @@ final class OrganisationOwnedMountTest extends TestCase
         (new ComponentGrants)->grant($component, Uuid::toText($team->id));
 
         $this->context->forget();
+    }
+
+    /**
+     * A version of another project, with this component as its primary
+     * mount: the consumer that an upload into the component would reach.
+     * Mounted as the system, which needs no grant (§8.7.8's actor is a person).
+     */
+    private function mountedByAnotherProject(Component $component): void
+    {
+        $this->context->for($this->organisation->id);
+
+        $other = Project::query()->create([
+            'slug' => 'consumer-'.bin2hex(random_bytes(3)),
+            'name' => 'Consumer',
+            'visibility' => AccessLevel::Public->value,
+        ]);
+
+        $version = new ProjectVersion;
+        $version->forceFill([
+            'organisation_id' => $this->organisation->id,
+            'project_id' => $other->id,
+            'slug' => 'latest',
+            'kind' => 'channel',
+            'language' => 'en',
+            'visibility' => AccessLevel::Public->value,
+            'publish_mode' => ProjectVersion::defaultPublishModeFor('channel'),
+        ])->save();
+
+        app(Mounts::class)->attach($version, $component, '', isPrimary: true, actorId: null);
+
+        $this->context->forget();
+    }
+
+    /** A team holding the user, with no grant: membership alone. */
+    private function teamOf(User $user): Team
+    {
+        $this->context->for($this->organisation->id);
+
+        $team = new Team;
+        $team->forceFill([
+            'id' => Uuid::v7(),
+            'organisation_id' => $this->organisation->id,
+            'name' => 'Owners',
+            'slug' => 'owners-'.bin2hex(random_bytes(3)),
+        ])->save();
+
+        $member = new TeamMember;
+        $member->forceFill([
+            'id' => Uuid::v7(),
+            'organisation_id' => $this->organisation->id,
+            'team_id' => $team->id,
+            'user_id' => $user->id,
+        ])->save();
+
+        $this->context->forget();
+
+        return $team;
+    }
+
+    private function buildsOf(Component $component): int
+    {
+        $this->context->for($this->organisation->id);
+
+        $count = Build::query()->where('component_id', $component->id)->count();
+
+        $this->context->forget();
+
+        return $count;
     }
 
     private function versionCalled(string $slug): ProjectVersion

@@ -93,6 +93,10 @@ final class ComponentCeilingCorpusTest extends TestCase
             CeilingLooseningTest::class,
             'test_loosening_a_ceiling_unpublishes_the_version_it_would_declassify',
         ],
+        'composition-013' => [
+            OrganisationOwnedMountTest::class,
+            'test_an_upload_never_writes_a_component_another_project_mounts',
+        ],
     ];
 
     /** 🛑 Every case's `expect` is something this product can actually answer. */
@@ -124,6 +128,9 @@ final class ComponentCeilingCorpusTest extends TestCase
             /* §8.7.8's refusal, which is a write-time answer rather than a
              * reader's: the API's 422 carries it (Phase 40, B-03). */
             CompositionRejection::GrantMissing->value,
+            /* An upload into a component another project mounts, refused
+             * before the ingest (Phase 40, RM-211). */
+            CompositionRejection::UploadIntoSharedComponent->value,
         ];
 
         $unknown = [];

@@ -178,6 +178,14 @@ enum CompositionRejection: string
      */
     case GrantCapabilityUnknown = 'composition.grant_capability_unknown';
 
+    /**
+     * 🛑 An upload would write a component another project mounts, and the
+     * uploader may not write it (§8.7.8, RM-211). A grant lets a project
+     * mount a component, which is to read it; the build would reach every
+     * other project that selects from the component's builds.
+     */
+    case UploadIntoSharedComponent = 'composition.upload_into_shared_component';
+
     public function identifier(): string
     {
         return $this->value;
