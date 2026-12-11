@@ -158,6 +158,16 @@ enum DomainRejection: string
      */
     case PreviewVersionNotMountable = 'domain.preview_version_not_mountable';
 
+    /**
+     * Not a value `domain_mounts.mount_exposure` can hold (C-03).
+     *
+     * §10.5 names §12.3's four levels and `inherit`. The endpoint accepted
+     * `private`, which is neither, and the column's ENUM refused it as a 500.
+     * An exposure that is a lattice value but would widen the project is a
+     * different refusal, `policy.exposure_widens`, which §12.3 already names.
+     */
+    case ExposureUnknown = 'domain.exposure_unknown';
+
     public function identifier(): string
     {
         return $this->value;

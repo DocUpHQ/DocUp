@@ -7,9 +7,12 @@ declare(strict_types=1);
 
 namespace App\Domains;
 
+use App\Access\PolicyRefused;
+use App\Access\ReaderPolicies;
 use App\Audit\ActorType;
 use App\Audit\Audit;
 use App\Auth\OrganisationContext;
+use App\Collections\MountExposure;
 use App\Models\Domain;
 use App\Models\DomainClaim;
 use App\Models\DomainMount;
@@ -45,6 +48,7 @@ final readonly class Domains
     public function __construct(
         private DomainLedger $ledger = new DomainLedger,
         private ?OrganisationContext $context = null,
+        private ReaderPolicies $policies = new ReaderPolicies,
     ) {}
 
     /**
@@ -292,6 +296,8 @@ final readonly class Domains
     }
 
     /**
+     * Mount a project on a proven domain (§8.10.2, §8.10.3).
+     *
      * 🛑 §8.10.2: the first mount of a project is canonical, every later one
      * serves.
      *
@@ -301,17 +307,16 @@ final readonly class Domains
      * > canonical-plus-301 behaviour is rejected as the default because it
      * > makes mandatory requirement G6 decorative."
      *
-     * @throws DomainRefused
-     */
-    /**
-     * Mount a project on a proven domain (§8.10.2, §8.10.3).
-     *
+     * @param  string  $exposure  🛑 one of {@see MountExposure::VALUES}, and
+     *                            narrowing only (§8.12.8, §12.3)
      * @param  list<string>|null  $versionScope  §10.5's allowlist of version
      *                                           slugs; null exposes every
      *                                           version the project serves
      * @param  string|null  $actorId  raw 16 bytes, or null when the system did it
      *
      * @throws DomainRefused
+     * @throws PolicyRefused `policy.exposure_widens`, for an exposure that
+     *                       would widen the project's visibility
      */
     public function mount(
         Domain $domain,
@@ -343,6 +348,33 @@ final readonly class Domains
                 "{$domain->host} is a preview host; previews are mounted by the pull-request machinery",
             );
         }
+
+        /*
+         * 🛑 §8.12.8 and §12.3 at write time (C-03): a per-domain "exposure
+         * override MUST be permitted only where it narrows, enforced as an
+         * intersection and refused at write time otherwise."
+         *
+         * Here rather than in the endpoint, so that every caller that mounts a
+         * project meets the same refusal. Until Phase 40 nothing here refused
+         * it: the read side intersected, so a stored `public` never opened a
+         * `members` project, but an operator who saved it believed the project
+         * was public on this hostname, and the endpoint's own vocabulary
+         * turned `private` into a 500.
+         *
+         * The vocabulary first, because an unknown value is no narrowing
+         * question at all. Then the access namespace's own check, so the
+         * refusal is `policy.exposure_widens`, the identifier §8.1.11's
+         * contract and corpus `authz-005` already give it, rather than a third
+         * spelling of the same rule.
+         */
+        if (! MountExposure::isKnown($exposure)) {
+            throw DomainRefused::of(
+                DomainRejection::ExposureUnknown,
+                $exposure.' is not one of '.implode(', ', MountExposure::VALUES),
+            );
+        }
+
+        $this->policies->assertOverrideNarrows($exposure, $project->visibility);
 
         /*
          * 🛑 §8.1.5's "disable shared-origin domain mounts" (Phase 38, A-01).

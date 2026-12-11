@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api;
 
+use App\Access\PolicyRefused;
 use App\Api\Presenter;
 use App\Domains\DomainRefused;
 use App\Domains\Domains;
@@ -72,7 +73,10 @@ final class DomainMountController
      * Mount a project on the hostname.
      *
      * @throws DomainRefused 422, through the central renderer —
-     *                       including §8.20.2's preview scope
+     *                       including §8.20.2's preview scope and an
+     *                       exposure outside §10.5's vocabulary
+     * @throws PolicyRefused 422 `policy.exposure_widens`, for an exposure
+     *                       that would widen the project's (§8.12.8)
      */
     public function store(Request $request, string $domain): JsonResponse
     {
@@ -82,12 +86,21 @@ final class DomainMountController
             'project' => ['required', 'string'],
             'path_prefix' => ['sometimes', 'string', 'max:255'],
             /*
-             * §12.3's lattice plus `inherit`, and narrowing only — the floor a
-             * mount applies may be stricter than the project's, never looser.
-             * {@see \App\Models\DomainMount} carries the note; the enforcement
-             * is §12's one `EffectiveAccess`, not a check here.
+             * 🛑 Shape only (C-03). The vocabulary and the narrowing rule are
+             * {@see Domains::mount()}'s, which refuses an unknown value as
+             * `domain.exposure_unknown` and a widening one as
+             * `policy.exposure_widens`, so every caller that mounts a project
+             * meets the same two refusals. The list this rule used to carry
+             * was the endpoint's own and was wrong: it accepted `private`,
+             * which the column cannot store, and refused `authenticated` and
+             * `restricted`, which §10.5 names.
+             *
+             * 🛑 The field keeps the name `exposure`. It is REST API v3, one
+             * of §8.1.11's versioned public contracts, in the request and in
+             * the `domainMount` body alike, and renaming it to the column's
+             * `mount_exposure` would break every client that sends it.
              */
-            'exposure' => ['sometimes', 'in:inherit,public,members,private'],
+            'exposure' => ['sometimes', 'string', 'max:32'],
             'version_scope' => ['sometimes', 'nullable', 'array'],
             'version_scope.*' => ['string', 'max:64'],
         ]);

@@ -665,6 +665,25 @@ final class CollectionServingTest extends TestCase
         );
     }
 
+    /**
+     * C-03: a value outside §10.5's vocabulary is refused by name before
+     * anything is written. Read as `inherit`, it passed the narrowing check
+     * and reached the column's ENUM as a 500.
+     */
+    public function test_an_unknown_mount_exposure_is_refused_at_write_time(): void
+    {
+        $member = $this->project('api-'.bin2hex(random_bytes(3)), AccessLevel::Public);
+
+        try {
+            $this->collections->attach($this->collection, $member, 'api', mountExposure: 'private');
+            $this->fail('an exposure outside the vocabulary was accepted');
+        } catch (CollectionRefused $refused) {
+            $this->assertSame(CollectionRejection::ExposureUnknown, $refused->rejection);
+        }
+
+        $this->assertSame(0, DomainMount::query()->where('project_id', $member->id)->count());
+    }
+
     // ---------------------------------------------------------------- helpers
 
     /**

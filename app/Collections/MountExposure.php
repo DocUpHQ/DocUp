@@ -34,6 +34,24 @@ use App\Models\Project;
 final class MountExposure
 {
     /**
+     * §10.5's vocabulary for `domain_mounts.mount_exposure`: §12.3's lattice
+     * plus `inherit`, in the order the column's ENUM declares them.
+     *
+     * 🛑 One list for every writer (C-03). The domain-mount endpoint kept its
+     * own, which accepted `private` — no lattice value and no ENUM member, so
+     * MySQL's strict mode answered it with a 500 — and refused `authenticated`
+     * and `restricted`, which are both. A list per caller is how a vocabulary
+     * drifts from the column that has to store it.
+     */
+    public const VALUES = ['inherit', 'public', 'authenticated', 'members', 'restricted'];
+
+    /** Whether a value is one `domain_mounts.mount_exposure` can hold. */
+    public static function isKnown(string $mountExposure): bool
+    {
+        return in_array($mountExposure, self::VALUES, true);
+    }
+
+    /**
      * The effective exposure of a project served through a mount.
      *
      * The intersection, expressed on §12.3's ordered scale as the **maximum
@@ -67,10 +85,22 @@ final class MountExposure
      * time the widened row already exists, and every decision made before
      * somebody noticed it has already been served.
      *
-     * @throws CollectionRefused
+     * 🛑 A value outside {@see self::VALUES} is refused first, by name. Read
+     * as `inherit` it passed this check and reached the column's ENUM, which
+     * refused it as a 500 rather than as a mistake the caller could correct.
+     *
+     * @throws CollectionRefused `collection.exposure_unknown` or
+     *                           `collection.exposure_widens`
      */
     public static function assertNarrows(string $mountExposure, AccessLevel $projectVisibility): void
     {
+        if (! self::isKnown($mountExposure)) {
+            throw CollectionRefused::of(
+                CollectionRejection::ExposureUnknown,
+                $mountExposure.' is not one of '.implode(', ', self::VALUES),
+            );
+        }
+
         $mount = AccessLevel::tryFrom($mountExposure);
 
         if ($mount === null) {

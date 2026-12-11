@@ -3519,6 +3519,14 @@
       "note": "S2-02 (review of 2026-12-10). TrustHosts was configured with the dashboard origin and Laravel's default subdomains: true, and Symfony compiles each entry as an unanchored pattern whose dots match any character, so every subdomain of APP_URL and look-alikes such as <origin>.evil.net were trusted. Being global, it also judged the documentation hosts, none of which was listed, so outside local every documentation request 404ed. Expected: the dashboard and API groups compare the host with the configured origin as a literal and refuse anything else with a 404; the documentation routes are outside both groups and resolve hosts through the routing snapshot."
     },
     {
+      "id": "domain-001",
+      "category": "domain",
+      "defends": "8.12.8",
+      "input": "POST /api/v3/domains/{domain}/mounts {\"project\": P, \"exposure\": \"public\"}, where P's visibility is members",
+      "expect": "policy.exposure_widens",
+      "note": "C-03 (review of 2026-12-10). The endpoint checked exposure against its own list (inherit, public, members, private) and Domains::mount() stored it unchecked with a 201. The read side's intersection kept P closed, so the 201 told an operator that P was public on this hostname when it was not; `private` reached the column's ENUM as a 500; `authenticated` and `restricted` were refused. authz-005 names this refusal, but only ReaderPolicies::assertOverrideNarrows() raised it and nothing called it. Expected: 422 `policy.exposure_widens` from Domains::mount(), the write path every caller shares, and no domain_mounts row."
+    },
+    {
       "id": "firstrun-005",
       "category": "firstrun",
       "defends": "20.4",

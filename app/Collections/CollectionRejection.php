@@ -97,6 +97,14 @@ enum CollectionRejection: string
      */
     case ExposureWidens = 'collection.exposure_widens';
 
+    /**
+     * Not a value `domain_mounts.mount_exposure` can hold (C-03).
+     *
+     * §10.5 names §12.3's four levels and `inherit`. Anything else reached
+     * the column's ENUM, which refused it as a 500.
+     */
+    case ExposureUnknown = 'collection.exposure_unknown';
+
     /** Members of one collection must live in one organisation (§8.2.1). */
     case CrossTenant = 'collection.cross_tenant';
 
