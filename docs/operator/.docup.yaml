@@ -11,6 +11,7 @@ nav:
   - Redirects and crawlers: redirects.html
   - Who may read it: access.html
   - Signing in to the dashboard: authentication.html
+  - Roles and what they allow: roles.html
   - Private without an IdP: providers.html
   - Connecting an IdP: oidc.html
   - Sessions and their limits: sessions.html

@@ -1964,7 +1964,10 @@ final class ArchitectureTest extends TestCase
      *
      * `app/Access` is allowlisted **by path**, as the egress and artifact tests
      * allowlist `app/Providers`, so the exemption cannot be claimed by writing
-     * the right words in a file somewhere else.
+     * the right words in a file somewhere else. `app/Providers` was exempt
+     * here too until Phase 40 (C-19), though no provider decides access; an
+     * exemption nothing uses is one somebody eventually does. How many
+     * deciders the fence holds is the next test's question.
      */
     public function test_only_the_access_namespace_decides_reader_access(): void
     {
@@ -1985,7 +1988,7 @@ final class ArchitectureTest extends TestCase
         foreach ($this->sourceFiles() as $file) {
             $relative = str_replace(DIRECTORY_SEPARATOR, '/', str_replace(base_path().DIRECTORY_SEPARATOR, '', $file));
 
-            if (str_starts_with($relative, 'app/Access/') || str_starts_with($relative, 'app/Providers/')) {
+            if (str_starts_with($relative, 'app/Access/')) {
                 continue;
             }
 
@@ -2004,6 +2007,111 @@ final class ArchitectureTest extends TestCase
             'SPEC 12.3: EffectiveAccess is the sole call site for a reader access decision: '
                 .implode('; ', $offenders),
         );
+    }
+
+    /**
+     * 🛑 §12.3's "sole call site", counted rather than fenced (C-19).
+     *
+     * The test above fences the function inside `app/Access`, which says
+     * nothing about how many deciders live inside the fence. Phase 40's review
+     * found four, each assembling its own `AccessRequest`, and a fifth written
+     * there would have passed. So the call sites are listed by file and
+     * counted, each with the reason it exists, and a new one fails until it
+     * is added here, where it has to be argued for.
+     *
+     * Read from PHP's tokens, not from text: comments are skipped, any
+     * spelling of the class is caught (`EffectiveAccess`, an alias, a
+     * qualified or fully qualified name), and so is a reference that is not a
+     * call, such as `[EffectiveAccess::class, 'decide']` handed to something
+     * else, because that is a call site with an extra step.
+     */
+    public function test_the_decision_function_has_exactly_its_listed_call_sites(): void
+    {
+        $allowed = [
+            // The serving path: decide(), simulate() through decideFor(), and
+            // mayReadEach()'s per-path closure, which C-02 made the one
+            // decider for every derived surface.
+            'app/Access/ReaderGate.php' => 3,
+            // §8.21.4's batch question, "could an anonymous reader read this
+            // version", for the static exporter. No mount, no log row.
+            'app/Access/PublicReadability.php' => 1,
+        ];
+
+        $found = [];
+
+        foreach ($this->sourceFiles() as $file) {
+            $relative = str_replace(DIRECTORY_SEPARATOR, '/', str_replace(base_path().DIRECTORY_SEPARATOR, '', $file));
+
+            if ($relative === 'app/Access/EffectiveAccess.php') {
+                continue;
+            }
+
+            $references = $this->referencesTo('App\Access\EffectiveAccess', (string) file_get_contents($file));
+
+            if ($references > 0) {
+                $found[$relative] = $references;
+            }
+        }
+
+        ksort($found);
+        ksort($allowed);
+
+        $this->assertSame(
+            $allowed,
+            $found,
+            'SPEC 12.3: EffectiveAccess has a call site that is not listed, or a listed one is gone. '
+                .'Add it to $allowed with the reason it cannot go through ReaderGate.',
+        );
+    }
+
+    /**
+     * How many times this source names a class, in code: by its short name
+     * (in its own namespace or once imported), by an alias, or qualified.
+     *
+     * The import itself is not counted, and neither is a docblock or a
+     * comment. A short name counts only where it can mean this class: in the
+     * class's own namespace, or after a `use` of it.
+     *
+     * @param  class-string  $class
+     */
+    private function referencesTo(string $class, string $source): int
+    {
+        $short = substr($class, (int) strrpos($class, '\\') + 1);
+        $namespace = substr($class, 0, (int) strrpos($class, '\\'));
+
+        $tokens = array_values(array_filter(
+            \PhpToken::tokenize($source),
+            static fn (\PhpToken $token): bool => ! $token->is([T_WHITESPACE, T_COMMENT, T_DOC_COMMENT]),
+        ));
+
+        $names = [];
+        $count = 0;
+
+        foreach ($tokens as $i => $token) {
+            if ($token->is(T_NAMESPACE) && ($tokens[$i + 1] ?? null)?->text === $namespace) {
+                $names[$short] = true;
+            }
+
+            $previous = $tokens[$i - 1] ?? null;
+
+            if ($previous?->is(T_USE) && ltrim($token->text, '\\') === $class) {
+                $alias = ($tokens[$i + 1] ?? null)?->is(T_AS) ? ($tokens[$i + 2] ?? null)?->text : $short;
+
+                if (is_string($alias)) {
+                    $names[$alias] = true;
+                }
+
+                continue;
+            }
+
+            if ($token->is([T_NAME_QUALIFIED, T_NAME_FULLY_QUALIFIED]) && ltrim($token->text, '\\') === $class) {
+                $count++;
+            } elseif ($token->is(T_STRING) && isset($names[$token->text]) && ! $previous?->is([T_OBJECT_OPERATOR, T_NULLSAFE_OBJECT_OPERATOR, T_DOUBLE_COLON, T_FUNCTION, T_CONST])) {
+                $count++;
+            }
+        }
+
+        return $count;
     }
 
     /**

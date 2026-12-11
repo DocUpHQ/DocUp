@@ -3601,6 +3601,14 @@
       "note": "RM-211 (P40-F1, found in Phase 40 fixing B-03). Publisher::degenerateComponentFor() recorded an upload as a build of the version's primary component, and SelectorResolver offers a component's builds to every mount of it, so anybody who could upload to one consumer wrote what every other consumer, and the owner, published on its next selection. A grant lets a project mount a component, not write it. Expected: 422 before the ingest and no build of the component; the automatic path is refused the same way. The component's home project (canonical_project_id, recorded by the upload that creates it and backfilled on upgrade), its owning team, and anyone while no other project mounts it, still write it."
     },
     {
+      "id": "composition-014",
+      "category": "composition",
+      "defends": "12.3",
+      "input": "a project whose reader policy has a rule with path prefix /api: POST /api/v3/projects/{project}/versions/{version}/mounts {\"component\":..., \"mount_path\":\"api\", \"is_primary\":false} with no confirm_path_rules; then the same with confirm_path_rules naming the rule; then DELETE of that mount without and with the confirmation",
+      "expect": "composition.path_rules_need_reconfirmation",
+      "note": "C-19 (Phase 40). §12.3 makes path rules relative to a component mount and requires a mount prefix change to re-confirm the rules it re-scopes; ReaderPolicies deferred that to a dashboard that was never built, so attaching a component where a rule pointed, or detaching one a rule pointed into, silently changed what the rule protected. Expected: 422 with the identifier and the rule ids in the message, no mount written or removed; naming every dependent rule in confirm_path_rules lets the change through, and the audit row records them. A rule over the whole version, a disjoint prefix, and a rule for another version or language ask for nothing."
+    },
+    {
       "id": "provider-024",
       "category": "provider",
       "defends": "8.12.4",

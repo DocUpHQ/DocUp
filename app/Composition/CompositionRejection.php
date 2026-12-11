@@ -186,6 +186,15 @@ enum CompositionRejection: string
      */
     case UploadIntoSharedComponent = 'composition.upload_into_shared_component';
 
+    /**
+     * 🛑 §12.3: a mount change re-scopes reader policy path rules that the
+     * caller did not re-confirm (C-19). Path rules are relative to a mount,
+     * so attaching a component where a rule points, or detaching one a rule
+     * points into, changes what the rule protects without anybody touching
+     * the rule. The message lists the rule ids to re-confirm.
+     */
+    case PathRulesNeedReconfirmation = 'composition.path_rules_need_reconfirmation';
+
     public function identifier(): string
     {
         return $this->value;

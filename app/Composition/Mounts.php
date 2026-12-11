@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Composition;
 
+use App\Access\ReaderPolicies;
 use App\Audit\ActorType;
 use App\Audit\Audit;
 use App\Auth\AccessLevel;
@@ -38,7 +39,10 @@ use Illuminate\Support\Facades\DB;
  */
 final readonly class Mounts
 {
-    public function __construct(private MountPolicy $policy = new MountPolicy) {}
+    public function __construct(
+        private MountPolicy $policy = new MountPolicy,
+        private ReaderPolicies $policies = new ReaderPolicies,
+    ) {}
 
     /**
      * Mount a component on a project version.
@@ -60,6 +64,9 @@ final readonly class Mounts
      * @param  string|null  $selectorValue  the ref, pattern, range or build id
      * @param  MirrorFallback|null  $mirrorFallback  §8.7.5; required by `mirror_label`
      * @param  bool  $shadowingOverride  🛑 §8.7.15's explicit audited override
+     * @param  list<string>  $confirmedPathRules  UUID text: §12.3's
+     *                                            re-confirmation of the path
+     *                                            rules the mount re-scopes
      * @param  string|null  $actorId  raw 16 bytes, or null when the system did it
      *
      * @throws CompositionRefused
@@ -78,6 +85,7 @@ final readonly class Mounts
         ?string $selectorValue = null,
         ?MirrorFallback $mirrorFallback = null,
         bool $shadowingOverride = false,
+        array $confirmedPathRules = [],
     ): ComponentMount {
         $this->assertCanonicalPath($mountPath);
 
@@ -93,11 +101,14 @@ final readonly class Mounts
             $selectorValue,
             $mirrorFallback,
             $shadowingOverride,
+            $confirmedPathRules,
         ));
     }
 
     /**
      * {@see self::attach()}'s body, inside its transaction.
+     *
+     * @param  list<string>  $confirmedPathRules  UUID text
      *
      * @throws CompositionRefused
      * @throws ModelNotFoundException
@@ -114,6 +125,7 @@ final readonly class Mounts
         ?string $selectorValue,
         ?MirrorFallback $mirrorFallback,
         bool $shadowingOverride,
+        array $confirmedPathRules,
     ): ComponentMount {
         /*
          * 🛑 The row as it is NOW, not as the caller loaded it. The owner
@@ -128,6 +140,7 @@ final readonly class Mounts
         $this->assertGranted($component, $actorId);
         $this->assertWithinCeiling($component, $version, $project);
         $this->assertRoomForAnotherMount($version, $component, $mountPath, $isPrimary, $shadowingOverride);
+        $this->assertPathRulesConfirmed($version, $mountPath, 'mounting', $confirmedPathRules);
 
         $mount = new ComponentMount;
 
@@ -184,6 +197,8 @@ final readonly class Mounts
                 // change even though §20.4's registry is for installation-level
                 // flags and this one is per mount.
                 'shadowing_override' => $shadowingOverride,
+                // §12.3: who re-scoped which rules, on the record (C-19).
+                ...($confirmedPathRules === [] ? [] : ['confirmed_path_rules' => $confirmedPathRules]),
             ],
         );
 
@@ -406,12 +421,26 @@ final readonly class Mounts
      * cannot resolve.
      *
      * @param  string|null  $actorId  raw 16 bytes
+     * @param  list<string>  $confirmedPathRules  UUID text: §12.3's
+     *                                            re-confirmation of the path
+     *                                            rules the detachment
+     *                                            re-scopes
+     *
+     * @throws CompositionRefused
      */
-    public function detach(ComponentMount $mount, ?string $actorId = null): void
+    public function detach(ComponentMount $mount, ?string $actorId = null, array $confirmedPathRules = []): void
     {
         $organisationId = $mount->organisation_id;
         $mountId = $mount->id;
         $componentId = $mount->component_id;
+
+        $version = $mount->projectVersion;
+
+        // A mount on a deleted version re-scopes nothing: no rule reaches a
+        // version nobody can be served.
+        if ($version instanceof ProjectVersion) {
+            $this->assertPathRulesConfirmed($version, $mount->mount_path, 'detaching', $confirmedPathRules);
+        }
 
         DB::transaction(static function () use ($mount): void {
             $mount->delete();
@@ -424,8 +453,56 @@ final readonly class Mounts
             actorId: $actorId,
             subjectType: 'component_mount',
             subjectId: $mountId,
-            payload: ['component' => Uuid::toText($componentId)],
+            payload: [
+                'component' => Uuid::toText($componentId),
+                ...($confirmedPathRules === [] ? [] : ['confirmed_path_rules' => $confirmedPathRules]),
+            ],
         );
+    }
+
+    /**
+     * 🛑 §12.3: a mount change must re-confirm the path rules it re-scopes
+     * (C-19).
+     *
+     * > "Changing a mount prefix therefore invalidates dependent path rules
+     * > and MUST require re-confirmation — otherwise a prefix edit silently
+     * > re-scopes an access rule."
+     *
+     * DocUp has no "move a mount"; a mount moves by being detached and
+     * attached elsewhere, so both are asked. A `/api/` rule that kept a
+     * members-only reference private protects nothing once the reference is
+     * mounted at `reference/`, and starts protecting whatever is attached at
+     * `api/` next. Nobody touched the rule either time, so the caller must
+     * name it: every rule the change re-scopes, by id, or the change is
+     * refused with the ids it missed.
+     *
+     * The version root is skipped: the primary mount sits there, and no
+     * attach or detach moves it.
+     *
+     * @param  list<string>  $confirmed  UUID text
+     *
+     * @throws CompositionRefused
+     */
+    private function assertPathRulesConfirmed(ProjectVersion $version, string $mountPath, string $verb, array $confirmed): void
+    {
+        $project = $version->project;
+
+        if ($mountPath === '' || ! $project instanceof Project) {
+            return;
+        }
+
+        $missing = array_values(array_diff(
+            $this->policies->rulesDependingOnMount($project, $version, $mountPath),
+            array_map(static fn (string $id): string => strtolower($id), $confirmed),
+        ));
+
+        if ($missing !== []) {
+            throw CompositionRefused::of(
+                CompositionRejection::PathRulesNeedReconfirmation,
+                $verb.' at "'.$mountPath.'" re-scopes reader policy path rules; '
+                    .'name each in confirm_path_rules to re-confirm it: '.implode(', ', $missing),
+            );
+        }
     }
 
     /** The access level a published mount was validated against (§8.7.7). */

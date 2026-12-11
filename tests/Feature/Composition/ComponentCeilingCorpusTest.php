@@ -97,6 +97,10 @@ final class ComponentCeilingCorpusTest extends TestCase
             OrganisationOwnedMountTest::class,
             'test_an_upload_never_writes_a_component_another_project_mounts',
         ],
+        'composition-014' => [
+            PathRuleReconfirmationTest::class,
+            'test_the_api_refuses_an_unconfirmed_mount_change_and_accepts_a_confirmed_one',
+        ],
     ];
 
     /** 🛑 Every case's `expect` is something this product can actually answer. */
@@ -131,6 +135,9 @@ final class ComponentCeilingCorpusTest extends TestCase
             /* An upload into a component another project mounts, refused
              * before the ingest (Phase 40, RM-211). */
             CompositionRejection::UploadIntoSharedComponent->value,
+            /* §12.3's re-confirmation of the path rules a mount change
+             * re-scopes (Phase 40, C-19). */
+            CompositionRejection::PathRulesNeedReconfirmation->value,
         ];
 
         $unknown = [];

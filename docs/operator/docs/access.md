@@ -106,6 +106,16 @@ destroys the edge fast path or becomes an enumeration oracle. A pattern
 containing regex metacharacters is refused when you save it rather than
 silently stored as a literal that matches nothing.
 
+🛑 **Moving a mount asks about the rules that point at it.** A prefix is
+relative to where components are mounted, so attaching a component where a
+rule points, or detaching one a rule points into, changes what the rule
+protects without anybody editing the rule. Such a change is refused with
+`composition.path_rules_need_reconfirmation` and the ids of the rules it would
+re-scope, until the request names every one of them in `confirm_path_rules`.
+A rule over the whole version (`/`), and a rule for another version or
+language, are not affected and are not asked about. The audit log records
+which rules each change re-confirmed.
+
 ### What a path rule hides, and what it cannot
 
 A path rule protects pages, and DocUp names pages in more places than the page
