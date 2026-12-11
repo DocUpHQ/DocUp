@@ -16,6 +16,7 @@ use App\Egress\MeilisearchTransport;
 use App\Features\Features;
 use App\Http\Middleware\AuthenticateApiToken;
 use App\Listeners\StampAuthenticatedSession;
+use App\Listeners\StampSecondFactor;
 use App\Logging\RequestId;
 use App\Metrics\Stopwatch;
 use App\Models\ApiToken;
@@ -36,6 +37,8 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
+use Laravel\Fortify\Events\TwoFactorAuthenticationConfirmed;
+use Laravel\Fortify\Events\ValidTwoFactorAuthenticationCodeProvided;
 
 final class AppServiceProvider extends ServiceProvider
 {
@@ -159,6 +162,12 @@ final class AppServiceProvider extends ServiceProvider
     {
         // §8.13.3: regenerate and stamp on every authentication path.
         Event::listen(Login::class, StampAuthenticatedSession::class);
+
+        // §8.12.20: the session presented a second factor (C-17).
+        Event::listen(
+            [ValidTwoFactorAuthenticationCodeProvided::class, TwoFactorAuthenticationConfirmed::class],
+            StampSecondFactor::class,
+        );
 
         /*
          * §8.18.4's unsubscribe headers. Registered globally and gated inside

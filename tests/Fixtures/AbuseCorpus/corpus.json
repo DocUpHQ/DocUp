@@ -3552,6 +3552,22 @@
       "note": "A-01 (review of 2026-12-10). The flag was read only by the banner, the doctor, the installer and one probe, so a single-origin installation went on serving private documentation behind reader credentials §8.1.4 says it cannot protect, while the banner said every project was public. Expected: every request is decided as the public's; the member is refused with the single-origin reason and the project's deny status, never a 401 challenge. What the public may read is still served."
     },
     {
+      "id": "authz-009",
+      "category": "authz",
+      "defends": "8.12.20",
+      "input": "POST o/{organisation}/projects/{project}/break-glass from an installation owner enrolled in two-factor authentication whose session began with a password alone: one restored by a remember-me cookie, or signed in before the owner enrolled",
+      "expect": "break_glass.second_factor_not_proven",
+      "note": "C-17 (review of 2026-12-10). §8.12.20 puts break-glass \"behind MFA\", and the check was MfaEnforcement::isEnrolled(), a fact about the account: the person holding this session had never presented the second factor, and opened a window that overrides every reader policy in the installation. Expected: the session must carry the second-factor stamp that only a TOTP or recovery code at the challenge, or the code confirming enrolment, writes; without it the open is refused with this reason and audited."
+    },
+    {
+      "id": "authz-010",
+      "category": "authz",
+      "defends": "8.12.20",
+      "input": "DELETE o/{organisation}/break-glass/{grant} from an organisation administrator who is not the installation owner holding the window, naming that owner's open grant during an incident",
+      "expect": "break_glass.not_the_holder",
+      "note": "C-17, found in Phase 40. Closing takes no step-up because it only narrows access, and until Phase 40 it took nothing else: any signed-in member of the organisation who could name a grant could end an owner's window in the middle of the incident it was opened for. Expected: only the holder or another installation owner may close it; anyone else gets 403 with this reason, the window stays open, and the refusal is audited."
+    },
+    {
       "id": "host-007",
       "category": "host",
       "defends": "8.9.5",

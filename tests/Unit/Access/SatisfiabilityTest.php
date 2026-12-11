@@ -9,6 +9,7 @@ namespace Tests\Unit\Access;
 
 use App\Access\AccessLeaf;
 use App\Access\AccessReason;
+use App\Access\BreakGlassRejection;
 use App\Access\PolicyRefused;
 use App\Access\Requirement;
 use App\Access\RequirementRejection;
@@ -268,10 +269,15 @@ final class SatisfiabilityTest extends TestCase
          * scope on a project with no policy. Its identifier is an
          * {@see AccessReason}, and naming one the enum does not have fails
          * here exactly as a misspelt refusal does.
+         *
+         * And since Phase 40, §8.12.20's break-glass: `authz-009` and
+         * `authz-010` (C-17) are refusals of the override itself, so their
+         * identifiers are {@see BreakGlassRejection}'s.
          */
         $known = [
             ...array_map(static fn (RequirementRejection $case): string => $case->value, RequirementRejection::cases()),
             ...array_map(static fn (AccessReason $case): string => $case->value, AccessReason::cases()),
+            ...array_map(static fn (BreakGlassRejection $case): string => $case->value, BreakGlassRejection::cases()),
         ];
 
         $unknown = [];

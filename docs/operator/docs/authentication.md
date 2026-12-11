@@ -131,7 +131,7 @@ is not the same everywhere.
 | Password | Single factor | The policy above. Argon2id. Rate limited. |
 | Password + TOTP | Two factors | Enforceable per installation and per organisation; **required above `project_writer`** where enforcement is on. Each code is usable once. |
 | Passkeys | Two factors, phishing-resistant | Shipped disabled pending a library assessment. The rate limiter is registered anyway, so enabling it does not discover a missing limiter in production. |
-| Break-glass | Single factor plus step-up plus audit | An installation owner with MFA may open a time-boxed window. Every action inside it is audited as break-glass. |
+| Break-glass | Two factors in this session, plus step-up and audit | An installation owner whose current session used their second factor may open a time-boxed window. Every action inside it is audited as break-glass. |
 | API token | Bearer, single factor | Prefixed, SHA-256 hashed, scoped, mandatory expiry. **No token may hold installation-scope administrative capability**, validated at mint. Step-up does not apply — there is no session to re-authenticate. |
 
 ### Reader — for people who read documentation

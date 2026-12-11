@@ -278,12 +278,32 @@ one project. It is a named, audited override, not an elevation.
 Opening one requires all of:
 
 - installation ownership;
-- an enrolled second factor;
+- an enrolled second factor, **used in this session**: the code at sign-in
+  (a TOTP or a recovery code), or the code that confirmed enrolment;
 - a step-up confirmation within the last five minutes;
 - a reason of at least 40 characters and four words.
 
+An owner whose session never used the factor is refused with
+`break_glass.second_factor_not_proven`, even when the account is enrolled.
+That is the case for a session restored from a remember-me cookie, and for one
+that began before the owner enrolled. Sign out and sign in again with the
+second factor.
+
 It is limited to three per hour per person, and every installation owner is
-notified when one opens.
+notified when one opens. The three are counted under a lock on the owner, in
+the same transaction that opens the window, so two requests sent at once
+cannot open a fourth.
+
+Only the owner who opened a window, or another installation owner, may close
+it early. Anybody else is refused with `403` and
+`break_glass.not_the_holder`, and the attempt is audited. Closing needs no
+step-up, because it only ever narrows access. A window nobody closes expires
+at the end of its 15 minutes.
+
+There is no screen for break-glass in this release. It is opened with a `POST`
+to `/o/{organisation}/projects/{project}/break-glass` carrying a `reason`, and
+closed with a `DELETE` to `/o/{organisation}/break-glass/{grant}`, from a
+signed-in dashboard session. The screen is Phase 42's.
 
 🛑 Break-glass cannot override an outage. A degraded binding still returns its
 503 and a stale search index still short-circuits, because break-glass is
@@ -291,6 +311,14 @@ evaluated after both — it grants access to content, not a way around a provide
 that is not working. It is also never publicly cacheable, and the decision
 header reports `allow:break_glass` so it is distinguishable from an ordinary
 allow in your logs.
+
+🛑 Break-glass does override project visibility, the switch §8.2.10 gives an
+operator to close a whole project. That is deliberate. The override is
+evaluated before every condition of the access lattice, because the lattice is
+exactly what it exists to see past: an owner investigating an incident on a
+project somebody has closed needs to read what is in it. What it cannot see
+past is the two states above, where there is nothing to override, and the
+alert and the audit trail every window leaves.
 
 ## SCIM, and the latency to expect
 

@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Auth;
 
+use App\Listeners\StampSecondFactor;
 use App\Models\User;
 
 /**
@@ -37,6 +38,21 @@ final class SessionStamps
 
     /** Last interactive password confirmation. Drives §8.13.5 step-up. */
     public const CONFIRMED_AT = 'docup.password_confirmed_at';
+
+    /**
+     * When this session last proved a second factor: a TOTP or recovery code
+     * at Fortify's challenge, or the code that confirmed enrolment.
+     *
+     * 🛑 A fact about the SESSION, where `two_factor_confirmed_at` is a fact
+     * about the USER. The column says the account has a second factor; this
+     * says the person holding this session used it. §8.12.20 puts
+     * break-glass "behind MFA", and a session that began before its owner
+     * enrolled, or that a remember-me cookie restored, has never been behind
+     * it (C-17, Phase 40). Deliberately not in {@see self::fresh()}: a
+     * password sign-in is not a second factor, so only the two-factor
+     * events write it ({@see StampSecondFactor}).
+     */
+    public const SECOND_FACTOR_AT = 'docup.second_factor_at';
 
     /**
      * The user's `permission_epoch` when this session identifier was issued.

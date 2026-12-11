@@ -21,15 +21,24 @@ use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
 use App\Auth\Role;
 use App\Auth\SessionStamps;
+use App\Models\BreakGlassGrant;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\User;
 use App\Notifications\BreakGlassOpened;
 use App\Support\Uuid;
+use Illuminate\Auth\Events\Login;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Database\Events\TransactionBeginning;
+use Illuminate\Database\Events\TransactionCommitted;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Session;
+use Laravel\Fortify\Events\TwoFactorAuthenticationConfirmed;
+use PragmaRX\Google2FA\Google2FA;
+use Tests\Support\AbuseCorpus;
 use Tests\TestCase;
 
 /**
@@ -89,6 +98,241 @@ final class BreakGlassTest extends TestCase
         $this->context->forget();
 
         parent::tearDown();
+    }
+
+    // ----------------------------------------- C-17 (Phase 40): the design notes
+
+    /**
+     * 🛑 §8.12.20's "behind MFA" is asked of the SESSION (C-17, §9.4's
+     * `authz-009`).
+     *
+     * `two_factor_confirmed_at` says the account has a second factor. Until
+     * Phase 40 that was all break-glass asked, so a session that began before
+     * its owner enrolled, or one a remember-me cookie restored, opened a
+     * window on a password alone.
+     */
+    public function test_an_enrolled_owner_whose_session_never_used_the_factor_is_refused(): void
+    {
+        $this->assertSame(
+            BreakGlassRejection::SecondFactorNotProven->value,
+            AbuseCorpus::expect('authz-009'),
+        );
+
+        Session::forget(SessionStamps::SECOND_FACTOR_AT);
+
+        $this->refuses(
+            $this->owner,
+            BreakGlassRejection::SecondFactorNotProven,
+            'an enrolled owner opened a window from a session that never presented the factor',
+        );
+
+        /* The positive control: the same owner, once the session has used it. */
+        $this->proveSecondFactor();
+
+        $grant = app(BreakGlass::class)->open($this->owner, $this->project, $this->reason());
+
+        $this->assertNull($grant->closed_at);
+    }
+
+    /**
+     * 🛑 The stamp comes from the second factor and from nothing else.
+     *
+     * A real Fortify challenge, answered with a real TOTP code, stamps the
+     * session; so does the code that confirms enrolment. A password sign-in
+     * fires `Login` and must not, because that is exactly the session
+     * §8.12.20 refuses.
+     */
+    public function test_only_the_second_factor_stamps_the_session(): void
+    {
+        Session::forget(SessionStamps::SECOND_FACTOR_AT);
+
+        event(new Login('web', $this->owner, false));
+
+        $this->assertNull(
+            Session::get(SessionStamps::SECOND_FACTOR_AT),
+            '🛑 a password sign-in was recorded as a second factor',
+        );
+
+        event(new TwoFactorAuthenticationConfirmed($this->owner));
+
+        $this->assertIsInt(Session::get(SessionStamps::SECOND_FACTOR_AT), 'confirming enrolment proves the factor');
+
+        Session::forget(SessionStamps::SECOND_FACTOR_AT);
+        $this->context->forget();
+
+        $google = app(Google2FA::class);
+        $secret = $google->generateSecretKey();
+
+        $this->owner->forceFill([
+            'two_factor_secret' => encrypt($secret),
+            'two_factor_confirmed_at' => now(),
+        ])->save();
+
+        $response = $this
+            ->withSession(['login.id' => $this->owner->getKey(), 'login.remember' => false])
+            ->post('/two-factor-challenge', ['code' => $google->getCurrentOtp($secret)]);
+
+        $response->assertRedirect();
+        $this->assertAuthenticatedAs($this->owner);
+        $this->assertIsInt(
+            session(SessionStamps::SECOND_FACTOR_AT),
+            'a session that answered the challenge is not recorded as having used the factor',
+        );
+    }
+
+    /**
+     * 🛑 §8.12.20's "3/hour" is read under the actor's lock, inside the
+     * transaction that inserts the grant (C-17).
+     *
+     * Counted before that transaction, as it was until Phase 40, two
+     * concurrent opens by one owner each read two grants and each insert a
+     * third. A single PHP process cannot run two requests at once, so this
+     * asserts the order the database sees instead: the locking read of the
+     * owner's row, then the count, then the insert, with the lock's
+     * transaction never committed in between. Moving the count out of the
+     * transaction, or dropping the lock, fails it.
+     */
+    public function test_the_hourly_count_is_read_under_the_owners_lock_in_the_inserting_transaction(): void
+    {
+        $base = DB::transactionLevel();
+
+        /** @var list<array{0: string, 1: int, 2?: string}> $trail */
+        $trail = [];
+
+        Event::listen(TransactionBeginning::class, static function () use (&$trail): void {
+            $trail[] = ['begin', DB::transactionLevel()];
+        });
+        Event::listen(TransactionCommitted::class, static function () use (&$trail): void {
+            $trail[] = ['commit', DB::transactionLevel()];
+        });
+        DB::listen(static function (QueryExecuted $query) use (&$trail): void {
+            $trail[] = ['query', DB::transactionLevel(), strtolower($query->sql)];
+        });
+
+        app(BreakGlass::class)->open($this->owner, $this->project, $this->reason());
+
+        $find = static function (callable $matches) use (&$trail): ?int {
+            foreach ($trail as $at => $entry) {
+                if ($entry[0] === 'query' && $matches($entry[2] ?? '')) {
+                    return $at;
+                }
+            }
+
+            return null;
+        };
+
+        $lock = $find(static fn (string $sql): bool => str_contains($sql, 'from `users`') && str_contains($sql, 'for update'));
+        $count = $find(static fn (string $sql): bool => str_contains($sql, 'count(') && str_contains($sql, '`break_glass_grants`'));
+        $insert = $find(static fn (string $sql): bool => str_starts_with($sql, 'insert into `break_glass_grants`'));
+
+        $this->assertNotNull($lock, '🛑 the owner\'s row is not locked before the hourly count');
+        $this->assertNotNull($count, 'the hourly count was not read');
+        $this->assertNotNull($insert, 'no grant was inserted');
+        $this->assertTrue($lock < $count && $count < $insert, '🛑 the lock, the count and the insert are out of order');
+
+        $level = $trail[$lock][1];
+
+        $this->assertGreaterThan($base, $level, '🛑 the lock is taken outside any transaction, so it ends with its statement');
+        $this->assertSame($level, $trail[$count][1], '🛑 the count runs outside the locking transaction');
+        $this->assertSame($level, $trail[$insert][1], '🛑 the insert runs outside the locking transaction');
+
+        for ($at = $lock + 1; $at < $insert; $at++) {
+            $this->assertFalse(
+                $trail[$at][0] === 'commit' && $trail[$at][1] < $level,
+                '🛑 the locking transaction committed between the count and the insert',
+            );
+        }
+    }
+
+    /**
+     * 🛑 The route, not only the service (C-17).
+     *
+     * Until Phase 40 every break-glass test called {@see BreakGlass} directly,
+     * so nothing proved that the controller, the tenant middleware and
+     * `stepup:5` let a qualified owner through, or that a refusal reached the
+     * client as its reason rather than as a 500.
+     */
+    public function test_the_route_opens_a_window_and_reports_a_refusal_by_its_reason(): void
+    {
+        $this->context->forget();
+
+        /*
+         * `withSession()` adds to the session the test already holds rather
+         * than replacing it, so the stamp setUp() wrote is removed here: the
+         * refusal must come from its absence, not from a missing step-up.
+         */
+        Session::forget(SessionStamps::SECOND_FACTOR_AT);
+
+        $refused = $this->actingAs($this->owner)
+            ->withSession($this->signedInSession(secondFactor: false))
+            ->postJson($this->openUrl(), ['reason' => $this->reason()]);
+
+        $refused->assertStatus(422);
+        $refused->assertJsonPath('reason', BreakGlassRejection::SecondFactorNotProven->value);
+
+        $opened = $this->actingAs($this->owner)
+            ->withSession($this->signedInSession())
+            ->postJson($this->openUrl(), ['reason' => $this->reason()]);
+
+        $opened->assertCreated();
+        $opened->assertJsonPath('window_minutes', BreakGlass::WINDOW_MINUTES);
+
+        $this->assertSame(
+            1,
+            DB::table('break_glass_grants')->where('user_id', $this->owner->id)->whereNull('closed_at')->count(),
+        );
+    }
+
+    /**
+     * 🛑 Only the holder, or another installation owner, may close a window
+     * (C-17).
+     *
+     * Closing takes no step-up, because it narrows access. Until Phase 40 it
+     * took nothing else either, so any signed-in member of the organisation
+     * who could name a grant could end an owner's window mid-incident
+     * (§9.4's `authz-010`).
+     */
+    public function test_only_the_holder_or_an_installation_owner_may_close_a_window(): void
+    {
+        $this->assertSame(BreakGlassRejection::NotTheHolder->value, AbuseCorpus::expect('authz-010'));
+
+        $grant = app(BreakGlass::class)->open($this->owner, $this->project, $this->reason());
+        $member = $this->userWith(Role::OrgAdmin, mfa: true);
+
+        $this->context->forget();
+
+        $url = route('organisations.break-glass.destroy', [
+            'organisation' => $this->organisation->slug,
+            'grant' => $grant,
+        ]);
+
+        $refused = $this->actingAs($member)
+            ->withSession($this->signedInSession())
+            ->deleteJson($url);
+
+        $refused->assertForbidden();
+        $refused->assertJsonPath('reason', BreakGlassRejection::NotTheHolder->value);
+
+        $this->assertNull(
+            BreakGlassGrant::query()->withoutGlobalScopes()->findOrFail($grant->id)->closed_at,
+            '🛑 a member who is not the holder closed an owner\'s window',
+        );
+
+        $this->assertSame(
+            1,
+            DB::table('audit_events')
+                ->where('action', BreakGlassRejection::NotTheHolder->auditAction())
+                ->where('actor_id', $member->id)
+                ->count(),
+            'a refused close is audited like a refused open',
+        );
+
+        $this->actingAs($this->owner)
+            ->withSession($this->signedInSession())
+            ->deleteJson($url)
+            ->assertOk();
+
+        $this->assertNotNull(BreakGlassGrant::query()->withoutGlobalScopes()->findOrFail($grant->id)->closed_at);
     }
 
     // -------------------------------------------- §8.12.20's five preconditions
@@ -515,8 +759,42 @@ final class BreakGlassTest extends TestCase
         $owner = $this->userWith(Role::InstallationOwner, mfa: true);
 
         $this->stepUp();
+        $this->proveSecondFactor();
 
         return $owner;
+    }
+
+    /**
+     * The session presented the second factor, as Fortify's challenge or the
+     * enrolment confirmation leaves it (C-17).
+     */
+    private function proveSecondFactor(): void
+    {
+        Session::put(SessionStamps::SECOND_FACTOR_AT, time());
+    }
+
+    /**
+     * The stamps a signed-in dashboard session carries, for the route tests.
+     *
+     * @return array<string, int>
+     */
+    private function signedInSession(bool $secondFactor = true): array
+    {
+        $stamps = SessionStamps::fresh();
+
+        if ($secondFactor) {
+            $stamps[SessionStamps::SECOND_FACTOR_AT] = time();
+        }
+
+        return $stamps;
+    }
+
+    private function openUrl(): string
+    {
+        return route('organisations.projects.break-glass.store', [
+            'organisation' => $this->organisation->slug,
+            'project' => $this->project->slug,
+        ]);
     }
 
     private function userWith(Role $role, bool $mfa): User
