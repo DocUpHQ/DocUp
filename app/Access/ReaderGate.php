@@ -393,11 +393,16 @@ final readonly class ReaderGate
      * that decides it. §8.12.24 fixes the value: `Bearer realm="docup",
      * scope="docs:read"`.
      *
+     * 🛑 And the decision header appears only where it cannot tell an
+     * anonymous caller that something exists (S2-08):
+     * {@see AccessDecision::concealsExistence()} decides, for every surface
+     * that renders a decision through this method.
+     *
      * @return array<string, string>
      */
     public static function headers(AccessDecision $decision): array
     {
-        $headers = [self::DECISION_HEADER => $decision->header()];
+        $headers = $decision->concealsExistence() ? [] : [self::DECISION_HEADER => $decision->header()];
 
         if ($decision->mayChallenge()) {
             $headers['WWW-Authenticate'] = 'Bearer realm="docup", scope="docs:read"';

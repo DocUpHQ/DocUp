@@ -39,6 +39,7 @@ use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Symfony\Component\HttpFoundation\Response;
@@ -263,9 +264,17 @@ final class PolicySimulatorTest extends TestCase
      * An allow that agrees could come from two functions that both say yes. A
      * denial carries a reason code naming which of §12.3's conjuncts refused,
      * and two implementations agreeing on *that* is not a coincidence.
+     *
+     * 🛑 The live reason is read from the server log, not the response, since
+     * Phase 40 (S2-08). An anonymous 404 refusal of a private version is the
+     * concealed response an unknown slug gets and carries no decision header
+     * — that header was how the slug was enumerated — so the reason the live
+     * request refused with is the one the serving path logged.
      */
     public function test_the_simulator_agrees_with_a_live_anonymous_request(): void
     {
+        $log = Log::spy();
+
         $live = $this->read('/en/v1/', withSession: false);
 
         $answer = $this->simulate(SimulatedIdentity::anonymous(), '/en/v1/');
@@ -273,13 +282,40 @@ final class PolicySimulatorTest extends TestCase
         $this->assertNotNull($answer->decision);
         $this->assertFalse($answer->decision->allowed);
 
-        $this->assertSame(
-            $live->headers->get(ReaderGate::DECISION_HEADER),
-            $answer->decision->header(),
-            '🛑 §17: a refusal must agree too, reason code and all',
-        );
+        $live->assertHeaderMissing(ReaderGate::DECISION_HEADER);
+
+        $expected = 'access.'.$answer->decision->reason->value;
+
+        $log->shouldHaveReceived('debug')->withArgs(
+            static fn (string $message, array $context = []): bool => $message === 'docup.serving.concealed'
+                && ($context['reason'] ?? null) === $expected,
+        )->once();
 
         $this->assertSame($live->getStatusCode(), $answer->decision->status);
+    }
+
+    /**
+     * 🛑 S2-08's control: an implicit redirect into a private version is
+     * authorised, not withheld.
+     *
+     * The resolver's slash-form redirect used to be emitted before the gate,
+     * which confirmed a private slug to anybody who left the slash off. It is
+     * now decided first (§8.11.1) — so the member who may read `v1` is still
+     * redirected, and the anonymous reader gets the concealed 404 an unknown
+     * slug gets. This fixture is the one with a signed-in member, which is
+     * why the assertion lives here rather than in `ExistenceOracleTest`.
+     */
+    public function test_an_implicit_redirect_into_a_private_version_is_authorised_first(): void
+    {
+        $member = $this->read('/en/v1', withSession: true);
+
+        $member->assertStatus(302);
+        $member->assertHeader('Location', '/en/v1/');
+
+        $anonymous = $this->read('/en/v1', withSession: false);
+
+        $anonymous->assertNotFound();
+        $this->assertNull($anonymous->headers->get('Location'), '🛑 S2-08: the redirect named a private version');
     }
 
     /** And on a page both may read, so the agreement is not an artefact of one verdict. */

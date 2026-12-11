@@ -540,20 +540,34 @@ final class CollectionServingTest extends TestCase
     }
 
     /**
-     * 🛑 §8.6.13's other case: the project publishes nothing in that language.
+     * 🛑 A language the project publishes nothing in is an unknown slug, and
+     * answers exactly as one (S2-08).
+     *
+     * It used to carry a `translation.language_absent` banner listing the
+     * project's language roots — and the list was every servable version's,
+     * private ones included, given before any reader was authorised. A
+     * guessed `/de/` on a private project returned its name, its languages
+     * and its versions' URLs; on a public one, whether the banner appeared at
+     * all said whether a language existed only privately. §8.6.13's banner
+     * is for a page missing from a language that exists, which the test above
+     * holds; this case gets the concealed 404 an unknown version gets.
      */
-    public function test_a_language_the_project_does_not_publish_is_a_404_with_a_banner(): void
+    public function test_a_language_the_project_does_not_publish_answers_as_an_unknown_version(): void
     {
         $this->publishEverything();
 
-        $response = $this->getExactly("http://{$this->host}/de/v1/");
+        $language = $this->getExactly("http://{$this->host}/de/v1/");
+        $version = $this->getExactly("http://{$this->host}/en/no-such-version/");
 
-        $response->assertNotFound();
+        $language->assertNotFound();
+        $language->assertHeaderMissing(DocumentController::NOTICE_HEADER);
 
-        $notice = $response->headers->get(DocumentController::NOTICE_HEADER);
-        $this->assertIsString($notice);
-        $this->assertStringContainsString('translation.language_absent', $notice);
-        $this->assertStringContainsString('available=en,ja', $notice);
+        $this->assertSame($version->getStatusCode(), $language->getStatusCode());
+        $this->assertSame($version->baseResponse->getContent(), $language->baseResponse->getContent());
+
+        foreach (['Cache-Control', 'CDN-Cache-Control', 'Vary', 'X-DocUp-Resolver'] as $header) {
+            $this->assertSame($version->headers->get($header), $language->headers->get($header), $header);
+        }
     }
 
     /**

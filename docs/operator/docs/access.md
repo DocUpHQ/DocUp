@@ -447,7 +447,7 @@ The suite drives **307,200** cases through the decision function: every combinat
 
 ## Reading the decision from outside
 
-Every documentation response carries `X-DocUp-Decision`, naming the outcome, the
+Documentation responses carry `X-DocUp-Decision`, naming the outcome, the
 reason code, the rule position that decided it and the leaf that satisfied it:
 
 ```
@@ -460,6 +460,18 @@ The reason codes are a fixed vocabulary, one per conjunct of the decision. They
 name **which check refused** and never what exists — `project_visibility` is
 true of every path on a guarded project, including the thousands that do not
 exist.
+
+Whether the header is *sent* is another matter, so **an anonymous 404 carries no
+decision header at all.** An unknown hostname, an unknown version or language,
+and a refusal of a private project or version all get one identical 404 — same
+headers, same cache class (`private, no-store`), same body — with
+`X-DocUp-Resolver: notfound`. If the refusal said `deny:project_visibility`
+where an unknown hostname says nothing, the difference would tell anyone which
+hostnames and version slugs exist. To find out why such a request was refused,
+use the policy simulator, read the access-decision log, or raise the log level
+to `debug` and look for `docup.serving.concealed` under the response's
+`X-Request-Id`. A 401 challenge and a 403 still carry the header, and a refusal
+inside a public version still names its reason in `X-DocUp-Resolver`.
 
 ### The whole vocabulary
 

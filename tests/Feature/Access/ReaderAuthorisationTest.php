@@ -168,7 +168,13 @@ final class ReaderAuthorisationTest extends TestCase
         $response = $this->getExactly("http://{$this->host}/en/latest/");
 
         $response->assertNotFound();
-        $response->assertHeader(ReaderGate::DECISION_HEADER, 'deny:version_visibility');
+
+        /*
+         * 🛑 S2-08: and with no decision header. A private version's refusal
+         * is the response an unknown slug gets, so naming the conjunct would
+         * name the version; §20.3's log keeps the reason.
+         */
+        $response->assertHeaderMissing(ReaderGate::DECISION_HEADER);
 
         // 🛑 Private on **both** axes, which is the criterion's own word.
         $this->assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
@@ -244,7 +250,9 @@ final class ReaderAuthorisationTest extends TestCase
         $response = $this->getExactly("http://{$this->host}/en/latest/");
 
         $response->assertNotFound();
-        $response->assertHeader(ReaderGate::DECISION_HEADER, 'deny:project_visibility');
+
+        // 🛑 S2-08: nor a decision header, which an unknown host never carries.
+        $response->assertHeaderMissing(ReaderGate::DECISION_HEADER);
         $this->assertNull(
             $response->headers->get('WWW-Authenticate'),
             '🛑 §8.12.23: a challenge would tell a crawler there is something here',
@@ -591,7 +599,10 @@ final class ReaderAuthorisationTest extends TestCase
         $response = $this->getExactly("http://{$this->host}/_/downloads/en/latest/pdf");
 
         $response->assertNotFound();
-        $response->assertHeader(ReaderGate::DECISION_HEADER, 'deny:version_visibility');
+
+        // 🛑 S2-08: an anonymous 404 refusal carries no decision header on
+        // any surface that renders one through ReaderGate::headers().
+        $response->assertHeaderMissing(ReaderGate::DECISION_HEADER);
     }
 
     /**

@@ -3592,6 +3592,78 @@
       "note": "P40-F31: S1-01's bypass with a policy row present. The rule credits public, which carries no scope, and Phase 38's repair ran only without a policy, so the credential's level raise read every authenticated version of the project"
     },
     {
+      "id": "authz-012",
+      "category": "authz",
+      "defends": "8.2.7",
+      "input": "anonymous GETs of the same path (/en/latest/, a page under it, a reserved /_/ path, a one-segment path) on <unknown>.<docs-apex> and on a private project's <slug>.<docs-apex>",
+      "expect": "404",
+      "note": "S2-08 (review of 2026-12-10). The unknown host answered X-DocUp-Resolver: host.no_mounts:host.not_found with Cache-Control: public, max-age=15; the private host answered access.project_visibility, X-DocUp-Decision: deny:project_visibility and private, no-store, and a reserved path named path.reserved only on a host that exists. Customer names and codenames are hostnames, so every private project was enumerable with curl -I. Expected: one concealed 404 for both, identical in status, every header and value, cache class and body."
+    },
+    {
+      "id": "authz-013",
+      "category": "authz",
+      "defends": "8.11.1",
+      "input": "an anonymous GET / on a private project's host, against GET / on an unknown host",
+      "expect": "404",
+      "note": "S2-08 (review of 2026-12-10). The empty-path redirect of §8.9.7 was emitted straight from the route, before §12.3 was asked, so the private host answered 302 Location: /en/<default>/ — the project's existence and its default version's slug at once. Expected: the implicit redirect is authorised first (§8.11.1 puts it after the decision), and the refusal is the same concealed 404 the unknown host gets."
+    },
+    {
+      "id": "authz-014",
+      "category": "authz",
+      "defends": "8.12.23",
+      "input": "anonymous GETs of /en/<unknown-slug>/ and /en/<private-slug>/ (and a page under each) on a public project that has a members-only version",
+      "expect": "404",
+      "note": "S2-08 (review of 2026-12-10). The route was resolved before the gate and the unknown slug's 404 passed no mount to the refusal, so it took the public absence class while the private slug was refused with deny:version_visibility and private directives. The finding's example is an unreleased /en/v3-acquisition/. Expected: identical responses."
+    },
+    {
+      "id": "authz-015",
+      "category": "authz",
+      "defends": "8.12.23",
+      "input": "anonymous GETs of /en/<unknown-slug>/ and /en/<real-slug>/ on a private project's host",
+      "expect": "404",
+      "note": "S2-08 (review of 2026-12-10). Inside a private project every real slug is refused by project visibility and every unknown one fell through to the public absence, so the cache class alone listed the project's versions. Expected: identical responses."
+    },
+    {
+      "id": "authz-016",
+      "category": "authz",
+      "defends": "8.11.1",
+      "input": "anonymous GETs of /en/<private-slug> and /en/<unknown-slug>, both without the trailing slash, on a public project",
+      "expect": "404",
+      "note": "S2-08 (review of 2026-12-10). The slash-form redirect of §8.9.7 answered 302 Location: /en/<private-slug>/ before authorisation, confirming the slug; the unknown one was a 404. Expected: the redirect is authorised first and the refusal is the concealed 404."
+    },
+    {
+      "id": "authz-017",
+      "category": "authz",
+      "defends": "8.11.1",
+      "input": "an anonymous GET of a renamed private version's former slug, /en/<old-slug>/, against /en/<unknown-slug>/",
+      "expect": "404",
+      "note": "S2-08 (review of 2026-12-10). The renamed-slug redirect of §8.6.6 carried the current slug in Location, so a guessed old name disclosed the new one, before anyone was authorised. Expected: the identical concealed 404."
+    },
+    {
+      "id": "authz-018",
+      "category": "authz",
+      "defends": "8.12.23",
+      "input": "anonymous GETs of /<lang>/v1/ for a language the project does not publish, and for a language served only by a members-only version",
+      "expect": "404",
+      "note": "S2-08 (review of 2026-12-10). The unpublished language got the §8.6.13 banner, listing the project's language roots with private versions included, while the private language was refused. On a private project the banner disclosed the project, its languages and its versions' URLs. Expected: identical concealed 404s; the banner remains only for a page missing from a language the reader may read."
+    },
+    {
+      "id": "authz-019",
+      "category": "authz",
+      "defends": "8.11.1",
+      "input": "an anonymous GET /page/<file> on a private project's host, against the same path on an unknown host",
+      "expect": "404",
+      "note": "S2-08 (review of 2026-12-10). The version-agnostic page link of §8.6.10 redirected to the default version before authorisation, naming the project's default slug. Expected: authorised first, and the concealed 404."
+    },
+    {
+      "id": "authz-020",
+      "category": "authz",
+      "defends": "8.12.23",
+      "input": "anonymous GETs of /en/<unpublished-private-slug>/ and /en/<unknown-slug>/ on a public project",
+      "expect": "404",
+      "note": "S2-08 (review of 2026-12-10). Both were 404 and both publicly cacheable, and the resolver header told them apart: version.not_servable:version.not_published against version.no_match:version.not_found. Expected: identical responses, the reason in the server log only."
+    },
+    {
       "id": "host-007",
       "category": "host",
       "defends": "8.9.5",
