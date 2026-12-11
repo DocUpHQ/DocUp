@@ -25,12 +25,13 @@ final class PublishOutcome
     /**
      * @param  bool  $published  whether this flip won the compare-and-swap
      * @param  Build|null  $build  null when a rollback target's build row has gone
-     * @param  ProjectVersionManifest|null  $manifest  null in one case only, and it
-     *                                                 is the case Phase 14 added: §8.8.7's approval gate
+     * @param  ProjectVersionManifest|null  $manifest  null in two cases, and both
+     *                                                 mean no revision was minted: §8.8.7's approval gate
      *                                                 refused to publish a `manual` version whose
-     *                                                 composition had drifted, so no revision was minted.
-     *                                                 Nothing was written and nothing changed, which is
-     *                                                 exactly what "no manifest" should mean.
+     *                                                 composition had drifted (Phase 14), or §8.8.5's pin
+     *                                                 refused an automatic publish (Phase 40). Nothing was
+     *                                                 written and nothing changed, which is exactly what
+     *                                                 "no manifest" should mean.
      * @param  string|null  $previousManifestId  raw 16 bytes; what was being served
      * @param  bool  $awaitingApproval  §8.8.7: the composition changed and a
      *                                  human has to say yes. Distinct from losing the

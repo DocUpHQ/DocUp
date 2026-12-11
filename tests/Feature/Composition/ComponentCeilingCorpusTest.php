@@ -89,6 +89,10 @@ final class ComponentCeilingCorpusTest extends TestCase
             OrganisationOwnedMountTest::class,
             'test_the_api_refuses_an_organisation_owned_mount_without_a_grant',
         ],
+        'composition-012' => [
+            CeilingLooseningTest::class,
+            'test_loosening_a_ceiling_unpublishes_the_version_it_would_declassify',
+        ],
     ];
 
     /** 🛑 Every case's `expect` is something this product can actually answer. */

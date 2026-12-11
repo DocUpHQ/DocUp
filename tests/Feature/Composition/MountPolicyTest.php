@@ -13,6 +13,7 @@ use App\Composition\ComponentGrants;
 use App\Composition\Components;
 use App\Composition\CompositionRefused;
 use App\Composition\CompositionRejection;
+use App\Composition\MountPolicy;
 use App\Composition\Mounts;
 use App\Models\Component;
 use App\Models\ComponentGrant;
@@ -170,13 +171,14 @@ final class MountPolicyTest extends TestCase
     }
 
     /**
-     * 🛑 §8.7.7's loosening is a separate audited action, and tightening
-     * past a live mount is refused.
+     * 🛑 §8.7.7's change of ceiling is a separate audited action, and
+     * tightening past a live mount is refused.
      *
-     * Loosening can never declassify: every existing mount was validated
-     * against a stricter ceiling. Tightening is the dangerous direction,
-     * and it is refused rather than silently unpublishing somebody's
-     * documentation.
+     * Tightening breaks the mount rather than the version, so it is refused
+     * rather than silently unpublishing somebody's documentation. Loosening
+     * is the direction that can declassify (B-01) — see
+     * {@see self::test_declassification_is_measured_against_the_versions_effective_visibility()}
+     * and {@see CeilingLooseningTest}, which hold it to unpublishing.
      */
     public function test_tightening_a_ceiling_past_a_live_mount_is_refused(): void
     {
@@ -198,7 +200,12 @@ final class MountPolicyTest extends TestCase
         $this->assertSame(AccessLevel::Public, $component->refresh()->min_access);
     }
 
-    /** Loosening is permitted and re-snapshots every mount (§8.7.7). */
+    /**
+     * Loosening is permitted and re-snapshots every mount (§8.7.7).
+     *
+     * The version here already demands what the old ceiling did, so the
+     * loosening declassifies nothing and withdraws nothing.
+     */
     public function test_loosening_a_ceiling_updates_every_mount_snapshot(): void
     {
         $component = $this->makeComponent(AccessLevel::Members);
@@ -215,6 +222,80 @@ final class MountPolicyTest extends TestCase
             $mount->refresh()->min_access_snapshot,
             '🛑 §8.7.7 denormalises the ceiling into the manifest; a stale snapshot is a stale re-check',
         );
+        $this->assertSame(AccessLevel::Public, $component->min_access, 'the caller\'s model follows the row');
+    }
+
+    /**
+     * 🛑 §8.7.7's "unpublishes any version it would declassify", as a rule
+     * rather than one example of it.
+     *
+     * A loosening declassifies a mount exactly where the OLD ceiling was
+     * stricter than the version's effective visibility (the stricter of
+     * project and version, §12.3) and the new one is less strict than the
+     * old: that is where the ceiling was the only thing keeping readers out.
+     * Everywhere else the version's own visibility already asked at least as
+     * much, and withdrawing it would punish a version that loses nothing.
+     */
+    #[DataProvider('declassificationCases')]
+    public function test_declassification_is_measured_against_the_versions_effective_visibility(
+        AccessLevel $from,
+        AccessLevel $to,
+        AccessLevel $projectVisibility,
+        AccessLevel $versionVisibility,
+        bool $declassifies,
+    ): void {
+        $version = $this->version($projectVisibility, $versionVisibility);
+
+        $this->assertSame($declassifies, (new MountPolicy)->declassifies($from, $to, $version));
+    }
+
+    /** @return array<string, array{0: AccessLevel, 1: AccessLevel, 2: AccessLevel, 3: AccessLevel, 4: bool}> */
+    public static function declassificationCases(): array
+    {
+        return [
+            // B-01 itself: a version made public around a restricted mount.
+            'restricted to public in a public version' => [
+                AccessLevel::Restricted, AccessLevel::Public, AccessLevel::Public, AccessLevel::Public, true,
+            ],
+            // Partly: members gain what only restricted readers had.
+            'restricted to members in a public version' => [
+                AccessLevel::Restricted, AccessLevel::Members, AccessLevel::Public, AccessLevel::Public, true,
+            ],
+            'restricted to members in a members version' => [
+                AccessLevel::Restricted, AccessLevel::Members, AccessLevel::Members, AccessLevel::Members, true,
+            ],
+            'members to authenticated in a public version' => [
+                AccessLevel::Members, AccessLevel::Authenticated, AccessLevel::Public, AccessLevel::Public, true,
+            ],
+            // The version already asks for everything the old ceiling did.
+            'restricted to public in a restricted version' => [
+                AccessLevel::Restricted, AccessLevel::Public, AccessLevel::Restricted, AccessLevel::Restricted, false,
+            ],
+            'members to public in a members version' => [
+                AccessLevel::Members, AccessLevel::Public, AccessLevel::Members, AccessLevel::Members, false,
+            ],
+            'authenticated to public in an authenticated version' => [
+                AccessLevel::Authenticated, AccessLevel::Public, AccessLevel::Public, AccessLevel::Authenticated, false,
+            ],
+
+            /*
+             * 🛑 The project is a ceiling too. A public version of a members
+             * project is members-only, so loosening a members component
+             * inside it widens nothing — and an implementation reading the
+             * version alone would withdraw it.
+             */
+            'members to public in a public version of a members project' => [
+                AccessLevel::Members, AccessLevel::Public, AccessLevel::Members, AccessLevel::Public, false,
+            ],
+
+            // Not a loosening at all.
+            'public to public' => [
+                AccessLevel::Public, AccessLevel::Public, AccessLevel::Public, AccessLevel::Public, false,
+            ],
+            'members to restricted in a public version' => [
+                AccessLevel::Members, AccessLevel::Restricted, AccessLevel::Public, AccessLevel::Public, false,
+            ],
+        ];
     }
 
     /**

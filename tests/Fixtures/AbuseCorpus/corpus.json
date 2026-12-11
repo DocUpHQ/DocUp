@@ -3487,6 +3487,14 @@
       "note": "B-03 (Phase 40). MountPolicy::permitsActor() read a null owner as 'every project admin may already mount it', which is the reading §8.7.8 rules out by name: 'Mounting is not implicitly organisation-wide.' Every team-less component was mountable by anyone who could update a project, with only the ceiling between it and a public version; and an upload adopted any component whose key matched the project's slug, mounting it at the root and recording the upload as its build, with no grant and no ceiling asked. Expected: 422 with the identifier, no component_mounts row and no build; with a grant to a team the user is in, the same request succeeds. The grant and the ceiling are read under a lock on the component row, inside the transaction that writes the mount."
     },
     {
+      "id": "composition-012",
+      "category": "composition",
+      "defends": "8.7.7",
+      "input": "PUT /api/v3/components/{component}/min-access {\"min_access\":\"public\"} on a restricted component mounted in a published version whose project and version were made public after publishing; then the next automatic (webhook) publication of that version; then GET /en/{version}/ and GET /en/{version}/{mount}/ with no credentials",
+      "expect": "404",
+      "note": "B-01 (Phase 40). Components::setMinAccess() held that loosening could never declassify, audited the change and re-snapshotted every mount. A version made public after its mounts (§18.23) is protected inside a stricter mount by the ceiling alone, and the publish-time backstop refuses to republish it, until the ceiling is loosened: then the next automatic build passed the backstop and minted a manifest serving the restricted component to every anonymous reader, with nobody deciding. Expected: the loosening unpublishes every published version it would declassify, in the same transaction, so both paths answer 404 version.not_servable; the version is pinned (§8.8.5) and an automatic publication is refused until a person republishes or unpins; a version whose own visibility already covers the old ceiling stays published; version.unpublished and component.ceiling.loosened are audited."
+    },
+    {
       "id": "provider-024",
       "category": "provider",
       "defends": "8.12.4",

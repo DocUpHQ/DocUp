@@ -14,6 +14,7 @@ use App\Builds\BuildPlan;
 use App\Builds\Provenance;
 use App\Builds\PublishSource;
 use App\Builds\RunnerArtifact;
+use App\Composition\Components;
 use App\Composition\CompositionPlan;
 use App\Composition\CompositionPlanner;
 use App\Composition\CompositionRefused;
@@ -402,6 +403,102 @@ final class Publisher
     }
 
     /**
+     * Withdraw a published version from readers, and pin it there.
+     *
+     * 🛑 §8.7.7: loosening a ceiling "unpublishes any version it would
+     * declassify", and {@see Components::setMinAccess()} decides which. This
+     * is the withdrawal, built from the pointer machinery above rather than
+     * beside it:
+     *
+     *   - **`published` goes false under the version row's lock**, with
+     *     §10.8's `serving_epoch` folded into the same statement and the
+     *     routing epoch bumped after it, as {@see self::flip()} does. §8.6.2
+     *     keeps `published` an axis of its own, and the resolver answers a
+     *     version that is not published with a 404 on every path — which is
+     *     what "unpublished" has to mean to a reader.
+     *   - **The pointer stays where it is.** The published manifest is
+     *     immutable (§10.4) and is still the version's last good composition,
+     *     so a deliberate republish or a rollback can find it. Clearing it
+     *     would be §8.6.7's wipe, which discards the history this keeps.
+     *   - **The pin is §8.8.5's**, which "blocks automatic republication
+     *     until a human unpins". Without it the next webhook build would
+     *     publish the version again under the loosened ceiling, minutes
+     *     later and with nobody deciding — the very declassification the
+     *     withdrawal exists to stop. {@see self::flip()} enforces it.
+     *
+     * @param  string  $reasonCode  a stable code naming the cause, for the
+     *                              audit chain
+     * @param  string  $reason  kept as the pin's reason, for whoever unpins;
+     *                          free text, so it stays on the row and out of
+     *                          the chain (§8.22.5)
+     * @param  string|null  $actorId  raw 16 bytes, or null when the system did it
+     * @return bool whether this call withdrew the version; false when it was
+     *              not published
+     */
+    public function unpublish(
+        ProjectVersion $version,
+        string $reasonCode,
+        string $reason,
+        ?string $actorId = null,
+    ): bool {
+        return DB::transaction(function () use ($version, $reasonCode, $reason, $actorId): bool {
+            // §8.8.4's lock, so a publish of the same version is serialised
+            // against this rather than interleaved with it.
+            $locked = ProjectVersion::query()->whereKey($version->id)->lockForUpdate()->first();
+
+            if (! $locked instanceof ProjectVersion || ! $locked->published) {
+                return false;
+            }
+
+            ProjectVersion::query()->whereKey($locked->id)->update([
+                'published' => false,
+                'pinned' => true,
+                'pinned_reason' => $reason,
+                'pinned_at' => now(),
+                'pinned_by' => $actorId,
+                'updated_at' => now(),
+                // Through the registry, so Invalidation stays the one place
+                // that knows how an epoch advances (§10.8).
+                'serving_epoch' => Invalidation::servingEpochIncrement(),
+            ]);
+
+            Invalidation::bumpRouting(
+                projectId: $locked->project_id,
+                cause: 'version pointer change',
+                organisationId: $locked->organisation_id,
+                actorId: $actorId,
+            );
+
+            Audit::record(
+                action: 'version.unpublished',
+                actorType: $actorId === null ? ActorType::System : ActorType::User,
+                organisationId: $locked->organisation_id,
+                actorId: $actorId,
+                subjectType: 'project_version',
+                subjectId: $locked->id,
+                reasonCode: $reasonCode,
+                // 🛑 §8.22.5: identifiers only. The manifest is the one the
+                // pointer still names — what readers were served until now.
+                payload: [
+                    'manifest' => $locked->published_manifest_id === null
+                        ? null
+                        : Uuid::toText($locked->published_manifest_id),
+                ],
+            );
+
+            /*
+             * §8.11.6: the sitemap and `llms.txt` list only published
+             * versions, so a withdrawn one must leave them. Regenerated here,
+             * where the reads already see it withdrawn, and — as at the flip —
+             * a failure is reported and the withdrawal stands.
+             */
+            $this->regenerateSeoArtefacts($locked);
+
+            return true;
+        });
+    }
+
+    /**
      * The one component Phase 03 gives a project, created on first publish.
      *
      * §17: "P03 creates exactly one degenerate component per project with a
@@ -750,6 +847,37 @@ final class Publisher
 
             if ($locked === null) {
                 throw new \RuntimeException('The version disappeared while publishing.');
+            }
+
+            /*
+             * 🛑 §8.8.5's pin: "blocks automatic republication until a human
+             * unpins". Checked here, under the lock, because nothing else
+             * did — `ProjectVersion::blocksAutomaticPublish()` described the
+             * rule and had no caller, so the next webhook build republished
+             * the very thing a rollback had just withdrawn. It is also what
+             * holds §8.7.7's withdrawal ({@see self::unpublish()}) in place.
+             *
+             * Automatic means no actor: the pipeline acting on a webhook, a
+             * reuse, a chrome re-ingest. A person publishing deliberately is
+             * not blocked — the pin records a decision, it is not a lock — and
+             * a rollback, which supplies its target, is the human act the
+             * pin exists to protect. `pinned` alone rather than
+             * `blocksAutomaticPublish()`, because a `manual` version is
+             * §8.8.7's gate's business below, and that gate stops only a
+             * change in composition.
+             *
+             * Not a flip, so nothing is minted and nothing moves; the build
+             * settles as `success_unpublished`, as it does at the gate.
+             */
+            if (! $manifest instanceof ProjectVersionManifest && $actorId === null && $locked->pinned) {
+                $build?->forceFill(['state' => 'success_unpublished', 'finished_at' => now()])->save();
+
+                return new PublishOutcome(
+                    published: false,
+                    build: $build,
+                    manifest: null,
+                    previousManifestId: $expectedManifestId,
+                );
             }
 
             /*

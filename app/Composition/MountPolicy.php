@@ -30,7 +30,9 @@ use App\Models\TeamMember;
  *
  * Three call sites and one implementation, because three implementations of
  * a confidentiality rule is three chances to disagree, and the one that
- * disagrees in the permissive direction is a disclosure.
+ * disagrees in the permissive direction is a disclosure. Loosening a ceiling
+ * asks the same comparison once more, over every existing mount
+ * ({@see self::declassifies()}, from {@see Components::setMinAccess()}).
  */
 final readonly class MountPolicy
 {
@@ -76,6 +78,43 @@ final readonly class MountPolicy
         }
 
         return $versionLevel->stricter($project->visibility) ? $versionLevel : $project->visibility;
+    }
+
+    /**
+     * 🛑 §8.7.7: would changing a mount's ceiling from `$from` to `$to`
+     * widen who may read it inside this version?
+     *
+     * > "Loosening a ceiling MUST be a separate audited action that
+     * > re-validates every existing mount and unpublishes any version it
+     * > would declassify."
+     *
+     * A reader inside a mount needs the stricter of the version's effective
+     * visibility and the mount's ceiling — §12.3 asks both, and the ceiling
+     * is the one re-evaluated "after mount matching". So the ceiling decides
+     * anything only where it is stricter than the version, and that is
+     * exactly where loosening it declassifies.
+     *
+     * Phase 13 held that this could never happen, because every mount was
+     * validated against the ceiling when it was made (B-01). That is true
+     * only while the version's visibility stands still, and §18.23 records
+     * it not standing still: a version flipped to public after its mounts
+     * were made is protected inside each stricter mount by the ceiling
+     * ALONE, and loosening that ceiling is what lets the next publication
+     * serve the mount to everybody the version admits.
+     *
+     * Here, beside {@see self::permitsMount()}, because it is the same
+     * comparison asked from the other side, and two implementations of it
+     * would be two chances to disagree.
+     */
+    public function declassifies(
+        AccessLevel $from,
+        AccessLevel $to,
+        ProjectVersion $version,
+        ?Project $project = null,
+    ): bool {
+        $effective = $this->effectiveVisibility($version, $project);
+
+        return $this->stricterOf($from, $effective)->stricter($this->stricterOf($to, $effective));
     }
 
     /**
@@ -150,5 +189,11 @@ final readonly class MountPolicy
             ->whereIn('team_id', $teams)
             ->sharedLock()
             ->first() instanceof ComponentGrant;
+    }
+
+    /** The stricter of two levels on §12.3's lattice; either, when they are equal. */
+    private function stricterOf(AccessLevel $a, AccessLevel $b): AccessLevel
+    {
+        return $a->stricter($b) ? $a : $b;
     }
 }
