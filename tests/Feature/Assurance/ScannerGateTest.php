@@ -38,6 +38,9 @@ final class ScannerGateTest extends TestCase
 
     private const string TRIVY_BASELINE = self::ROOT.'/.trivyignore.yaml';
 
+    /** Why each flow the taint baseline accepts is accepted. */
+    private const string TAINT_TRIAGE = self::ROOT.'/resources/assurance/taint-triage.md';
+
     /** The repository the notify job is run against: any name will do. */
     private const string REPOSITORY = 'octo/docs';
 
@@ -262,6 +265,66 @@ final class ScannerGateTest extends TestCase
     }
 
     /**
+     * 🛑 Every flow the taint baseline accepts is triaged (§9.4, CI-05). The
+     * baseline records THAT a flow is accepted; the triage says WHY: a control
+     * a test enforces, or no attacker-controlled value at the sink. For each
+     * rule, the triage's compensated and not-a-finding counts sum to the
+     * baseline's entries for it, and every file the baseline names is named
+     * in the triage. So a regenerated baseline that accepts a new flow, or the
+     * same number in a new file, fails here until somebody writes down why.
+     * The ceiling in GateCeilingsTest stops the baseline growing unseen; this
+     * stops it changing unexplained.
+     */
+    public function test_the_triage_accounts_for_every_accepted_flow(): void
+    {
+        $document = new \DOMDocument;
+
+        $this->assertTrue($document->load(self::PSALM_BASELINE), 'psalm-baseline.xml is not valid XML');
+
+        $accepted = [];
+        $sources = [];
+
+        foreach ($document->getElementsByTagName('file') as $file) {
+            $sources[] = $file->getAttribute('src');
+
+            foreach ($file->childNodes as $issue) {
+                if ($issue instanceof \DOMElement) {
+                    $accepted[$issue->tagName] = ($accepted[$issue->tagName] ?? 0) + $issue->getElementsByTagName('code')->length;
+                }
+            }
+        }
+
+        $triage = (string) file_get_contents(self::TAINT_TRIAGE);
+        [$rows, $total] = self::triageSummary($triage);
+
+        $this->assertNotSame([], $rows, "the triage's Summary table has no rows, so the parse is reading the wrong table");
+
+        $sums = [0, 0, 0, 0];
+
+        foreach ($rows as $rule => $row) {
+            $this->assertSame($row[0], $row[1] + $row[2] + $row[3], "the triage's {$rule} findings are not its fixed, compensated and not-a-finding counts added up");
+
+            foreach ($row as $column => $count) {
+                $sums[$column] += $count;
+            }
+        }
+
+        $this->assertSame($sums, $total, "the triage's total row is not its rows added up");
+
+        $triaged = array_filter(array_map(static fn (array $row): int => $row[2] + $row[3], $rows));
+        ksort($accepted);
+        ksort($triaged);
+
+        $this->assertSame($accepted, $triaged, 'the triage does not account for exactly the flows psalm-baseline.xml accepts, rule by rule');
+
+        foreach (array_unique($sources) as $source) {
+            $class = preg_quote(basename($source, '.php'), '/');
+
+            $this->assertMatchesRegularExpression("/\\b{$class}(\\.php)?:\\d/", $triage, "the baseline accepts flows in {$source}, which the triage never names at a line");
+        }
+    }
+
+    /**
      * 🛑 Every Trivy scan that reports also gates, against the committed
      * baseline, after its upload, and on what it reports.
      */
@@ -439,6 +502,29 @@ final class ScannerGateTest extends TestCase
         foreach (['Scanner finding', 'Dependabot', 'Secret-scanning', 'triaged weekly', 'Weekly is a choice', 'psalm-baseline.xml', '.trivyignore.yaml', 'nosemgrep'] as $needed) {
             $this->assertStringContainsString($needed, $triage, "GOVERNANCE.md's Triage section no longer mentions {$needed}");
         }
+    }
+
+    /**
+     * The triage's Summary table: per rule, its findings, fixed, compensated
+     * and not-a-finding counts, and the total row.
+     *
+     * @return array{0: array<string, array{int, int, int, int}>, 1: array{int, int, int, int}|null}
+     */
+    private static function triageSummary(string $triage): array
+    {
+        $rows = [];
+
+        preg_match_all('/^\| `(Tainted\w+)` \| (\d+) \| (\d+) \| (\d+) \| (\d+) \|$/m', $triage, $matches, PREG_SET_ORDER);
+
+        foreach ($matches as $match) {
+            $rows[$match[1]] = [(int) $match[2], (int) $match[3], (int) $match[4], (int) $match[5]];
+        }
+
+        $total = preg_match('/^\| \*\*total\*\* \| \*\*(\d+)\*\* \| \*\*(\d+)\*\* \| \*\*(\d+)\*\* \| \*\*(\d+)\*\* \|$/m', $triage, $totals) === 1
+            ? [(int) $totals[1], (int) $totals[2], (int) $totals[3], (int) $totals[4]]
+            : null;
+
+        return [$rows, $total];
     }
 
     /**
