@@ -12,6 +12,7 @@ use App\Audit\Audit;
 use App\Auth\Scope;
 use App\Readers\Grants\Grant;
 use App\Readers\ReaderSessions;
+use App\Seo\RegenerateAfterAuthorisation;
 use Illuminate\Contracts\Database\Query\Expression;
 use Illuminate\Support\Facades\DB;
 
@@ -129,6 +130,16 @@ final class Invalidation
         }
 
         $affected = DB::table('projects')->where('id', $projectId)->update($columns);
+
+        if ($affected > 0) {
+            /*
+             * 🛑 §8.12.21, RM-243: the generated files are built from the
+             * authorised view, and this is the one place every change to it
+             * passes. Rebuilt after the commit; until then the serving path
+             * refuses the copy stamped with the old epoch.
+             */
+            RegenerateAfterAuthorisation::schedule($projectId);
+        }
 
         if ($affected === 0 || $organisationId === null) {
             // Same reasoning as bumpRouting(): a deleted project needs no bump,

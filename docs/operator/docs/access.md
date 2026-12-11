@@ -140,9 +140,11 @@ Two consequences to expect:
 
 - A search may return **fewer results than it asked for** when some of its
   matches were withheld. Asking for more does not reveal them.
-- `sitemap.xml` and the `llms` files are written when a version of the project
-  publishes. A rule you add is in force for every request at once, and reaches
-  these files at the project's next publish.
+- `sitemap.xml` and the `llms` files are rebuilt when a version publishes and
+  whenever who may read the project changes: a rule written, the project's or a
+  version's visibility changed. Until that rebuild finishes, the copy built
+  before the change is not served — those three files answer 404, and
+  `robots.txt` falls back to its default.
 
 ### Requirements
 

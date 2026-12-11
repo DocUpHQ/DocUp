@@ -67,6 +67,7 @@ final class CommandInventory
         'docup:runner' => 'The build worker. A long-running claim loop with no terminal state to report — its output is a log, and §8.5 puts the machine-readable build record in the database rather than on stdout.',
         'docup:readers:maintain' => 'Retires expired grant keys and prunes reader sessions on the scheduler’s behalf. What it did is in the audit log, which is where §8.22 requires it to be readable from.',
         'docup:reingest-chrome' => 'Re-ingests the reader chrome bundle after an upgrade. One side effect, reported as a count.',
+        'docup:generated-files' => 'Rebuilds §8.11.6’s four generated files for every domain mount (RM-243). Its answer is the files themselves, served at the four URLs they belong to, and a count of mounts written; there is nothing else to poll.',
         'docup:search-index' => 'Rebuilds the search index for a version. §8.16.9 makes the index generation the observable, and `docup:search-retention --json` is what reads it.',
         'docup:tls:account' => 'Registers or rotates the ACME account key. §8.10.14 keeps the key material out of every output, so there is nothing to serialise.',
         'docup:tls:certificate' => 'Requests or renews one certificate. `docup:tls:probe --json` is the read half, and it is the half §8.10.17 makes authoritative.',

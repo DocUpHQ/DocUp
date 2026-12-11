@@ -21,6 +21,7 @@ use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Models\ProjectVersionManifest;
+use App\Support\Invalidation;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -399,6 +400,16 @@ final class DogfoodServedTest extends TestCase
                 ->delete();
 
             DB::table('reader_policies')->where('project_id', $project->id)->delete();
+
+            /*
+             * 🛑 And move the epoch, as every real policy write does (§10.8).
+             * A raw delete moves nothing, and the policy is cached under the
+             * epoch it was read at — which, since RM-243's rebuild reads it the
+             * moment `publish()` gates the project, means the deleted rules
+             * would go on deciding. Without this line the test asserts a state
+             * no operator can reach.
+             */
+            Invalidation::bumpAuthz($project->id, 'rule', policyWrite: true);
         }
 
         return ['version' => $version, 'hosts' => $hosts, 'project' => $project];

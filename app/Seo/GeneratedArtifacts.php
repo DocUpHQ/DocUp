@@ -175,7 +175,18 @@ final readonly class GeneratedArtifacts
          * window where a reader gets a 404 for `robots.txt`, which a
          * crawler reads as "crawl everything".
          */
-        $mount->forceFill(['generated_revision' => $revision, 'generated_at' => Carbon::now()])->save();
+        /*
+         * 🛑 RM-243: stamped with the epoch of the model the files were built
+         * from, never re-read here. Every access input above came from that
+         * model or was read after it was loaded, and any change since moves
+         * the epoch, so a copy that raced a change carries an older stamp and
+         * is refused at serve time rather than served as current.
+         */
+        $mount->forceFill([
+            'generated_revision' => $revision,
+            'generated_at' => Carbon::now(),
+            'generated_authz_epoch' => (int) $project->authz_epoch,
+        ])->save();
 
         $this->store->sweep((string) $mount->id, $revision);
     }

@@ -209,6 +209,9 @@ final class RoutingSnapshotLoader
                 // snapshot because `robots.txt` is what a crawler asks for
                 // first and most.
                 'generated_revision',
+                // RM-243: the epoch that revision was built under, so a copy
+                // built from an older view of who may read is never served.
+                'generated_authz_epoch',
             ])
             ->where('domain_id', $domainId)
             ->orderBy('position')
@@ -478,6 +481,7 @@ final class RoutingSnapshotLoader
                     : (string) $row->versioning_scheme_override,
                 versionScope: self::decodeScope($row->version_scope),
                 generatedRevision: (int) $row->generated_revision,
+                generatedAuthzEpoch: (int) $row->generated_authz_epoch,
             );
         }
 

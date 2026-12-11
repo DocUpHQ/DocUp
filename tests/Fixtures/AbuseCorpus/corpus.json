@@ -3545,6 +3545,14 @@
       "note": "C-02 (review of 2026-12-10). The flyout links 'this page, in that version' wherever the page exists, and each version was decided only at its root, so a reader allowed the page in v1 was handed its URL in v2, and told it was there. Expected: v2's entry falls back to v2's root with page_exists false, exactly as for a page v2 does not have; a reader with a session is linked to /en/v2/internal/runbook/."
     },
     {
+      "id": "reader-018",
+      "category": "reader",
+      "defends": "8.12.21",
+      "input": "GET /sitemap.xml, /llms.txt and /llms-full.txt with no credentials, after a public project whose sitemap lists /en/v2/ is made members-only, with no publish since",
+      "expect": "/en/v2/",
+      "note": "RM-243 (P40-F33, found in Phase 40). The generated files were rebuilt only at publish, and the stored copy was served whatever the project's access had become, so a project withdrawn on purpose kept listing every page URL and title to anyone until somebody published it again. `expect` is the URL none of the three files may contain. Every change to who may read moves authz_epoch, which now schedules a rebuild after its commit; a copy stamped with any other epoch answers 404 (robots.txt: its default, with no Sitemap line), so a failed or late rebuild leaves the files absent, never stale."
+    },
+    {
       "id": "composition-008",
       "category": "composition",
       "defends": "8.7.7",

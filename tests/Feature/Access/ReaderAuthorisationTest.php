@@ -1052,14 +1052,15 @@ final class ReaderAuthorisationTest extends TestCase
         $this->context->forget();
 
         /*
-         * 🛑 The routing snapshot carries `generated_revision` (§8.11.6) and is
-         * cached on the **routing** epoch, which a regeneration does not bump.
-         * In production that is fine: the only caller is the pointer flip,
-         * which bumps the routing epoch for the version-pointer change in the
-         * same transaction. Calling `regenerate()` directly, as this test does
-         * and as a rebrand will in Phase 26, leaves the snapshot naming a
-         * revision the sweep has just deleted — recorded in the build log as
-         * owed by whichever phase adds the second caller.
+         * The direct `regenerate()` above stands in for RM-243's rebuild. In
+         * production a visibility change goes through
+         * `Projects::setVisibility()`, which moves `authz_epoch` and rebuilds
+         * these files after its commit; the `forceFill()` here moves no epoch,
+         * so nothing else would. The routing snapshot that names the new
+         * revision is read per request, so it is served at once. (This
+         * comment used to record a debt — a snapshot cached on the routing
+         * epoch, naming a swept revision after any second caller — which the
+         * per-request snapshot retired; RM-243 is that second caller.)
          */
         Cache::flush();
 

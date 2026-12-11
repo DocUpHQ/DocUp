@@ -33,6 +33,12 @@ final class SnapshotMount
      *                                  are what a crawler asks for first and
      *                                  most, and the snapshot is already
      *                                  loaded.
+     * @param  int  $generatedAuthzEpoch  the project's `authz_epoch` when that
+     *                                    revision was built. 🛑 §8.12.21,
+     *                                    RM-243: the files are built from the
+     *                                    authorised view, so a revision built
+     *                                    under any other epoch is not served:
+     *                                    `GeneratedFileController` refuses it.
      */
     public function __construct(
         public readonly string $id,
@@ -44,7 +50,21 @@ final class SnapshotMount
         public readonly ?string $versioningSchemeOverride = null,
         public readonly ?array $versionScope = null,
         public readonly int $generatedRevision = 0,
+        public readonly int $generatedAuthzEpoch = 0,
     ) {}
+
+    /**
+     * 🛑 Whether this mount's generated files still describe what an anonymous
+     * reader may read (§8.12.21, RM-243).
+     *
+     * Every change to who may read a project moves its `authz_epoch` (§10.8),
+     * and the files are stamped with the epoch they were built under. Equal
+     * means nothing that decides access has changed since they were written.
+     */
+    public function generatedFilesAreCurrent(): bool
+    {
+        return $this->generatedAuthzEpoch === $this->project->authzEpoch;
+    }
 
     /**
      * The scheme §7.3's version step applies here.
