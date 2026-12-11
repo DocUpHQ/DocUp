@@ -527,8 +527,18 @@ exactly the period you will later want to inspect.
 
 Two more describe the endpoint itself rather than the installation:
 `docup_metrics_collection_errors` and `docup_metrics_collection_duration_seconds`.
-A non-zero error count is why a gauge is missing from a scrape; a collection
-duration that is climbing means a query behind one has stopped being cheap.
+A non-zero error count is why a series is missing from a scrape — a gauge query
+that failed, or a counter Valkey would not return; a collection duration that is
+climbing means a query behind one has stopped being cheap.
+
+And one counts the failures DocUp is designed to survive:
+`docup_swallowed_errors_total{site="…"}`. Recording an access decision, storing
+the containment verdict and addressing a preview comment are each allowed to
+fail without failing the request around them — but each failure is counted here,
+by the `site` that caught it, and logged once a minute with the message
+`a fail-open path swallowed an error` (`error` for a defect, `warning` for an
+outage). Every site publishes a zero until its first failure, so the first one
+is visible to `increase()`.
 
 ### Percentiles are yours to compute
 
@@ -582,6 +592,9 @@ Worth alerting on, in rough order of how likely it is to matter:
 - `rate(docup_certificate_issuance_attempts_total{outcome="failed"}[1h]) > 0`.
   See [the certificate runbook](incidents.md#certificates-have-stopped-issuing)
   before the budget is spent.
+- `increase(docup_swallowed_errors_total[15m]) > 0`. A path that must not fail
+  the request did fail, and kept serving. `site="access_decision_log"` means
+  denials are not being recorded; the log line beside it says why.
 
 ### What it costs
 

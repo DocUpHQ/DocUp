@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace App\Access;
 
+use App\Metrics\SwallowedErrors;
+use App\Metrics\SwallowSite;
 use App\Support\Uuid;
 use Illuminate\Support\Facades\DB;
 
@@ -52,9 +54,12 @@ final class DecisionLog
      * already been made by {@see EffectiveAccess} and the reader is already
      * being answered; a failure here — a missing partition, a full disk, a
      * contended key — must degrade the audit trail and not the service. So
-     * every error is swallowed, and the thing that makes that safe rather than
-     * negligent is `pmax`: the partition layout cannot overflow, so the one
-     * predictable cause of failure is already handled in the schema.
+     * every error is caught, and two things make that safe rather than
+     * negligent. `pmax`: the partition layout cannot overflow, so the one
+     * predictable cause of failure is already handled in the schema. And the
+     * catch reports to {@see SwallowedErrors}, which counts it on `/metrics`
+     * and logs it: a trail that can stop being written with no signal is not
+     * evidence anyone can rely on (Q-18).
      *
      * @param  string|null  $organisationId  raw 16 bytes
      * @param  string|null  $projectId  raw 16 bytes
@@ -75,8 +80,10 @@ final class DecisionLog
     ): void {
         try {
             self::write($decision, $surface, $organisationId, $projectId, $versionId, $mountId, $subject, $authzEpoch, $now);
-        } catch (\Throwable) {
-            // See the method note: the trail degrades, the request does not.
+        } catch (\Throwable $failure) {
+            // See the method note: the trail degrades, the request does not,
+            // and the degradation is counted.
+            SwallowedErrors::report(SwallowSite::AccessDecisionLog, $failure);
         }
     }
 

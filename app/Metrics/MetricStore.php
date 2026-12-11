@@ -53,12 +53,15 @@ use Illuminate\Support\Facades\Cache;
  * A metrics write that throws must never fail the request that triggered it.
  * Valkey being down is an observability outage; a documentation page 500ing
  * because its latency could not be recorded would be an availability outage
- * caused by the instrument. `MetricsFailOpenTest` asserts it by pointing the
+ * caused by the instrument. `MetricRecordingTest` asserts it by pointing the
  * store at a store that throws.
  *
- * The cost of that choice is stated plainly: a scrape during a cache outage
- * reports stale totals and no error. {@see DoctorCommand}
- * is where an operator finds out, and the readiness probe already covers the
+ * Fail-open is not the same as silent, though, and until Phase 40 it was:
+ * a scrape during a cache outage reported stale totals and no error (Q-18).
+ * Every failure now goes to {@see SwallowedErrors} — a write leaves a
+ * throttled log line, and a read that fails during a scrape is counted into
+ * that scrape's `docup_metrics_collection_errors`, so a missing series has a
+ * stated cause. {@see DoctorCommand} and the readiness probe still cover the
  * cache being reachable at all.
  */
 final readonly class MetricStore
@@ -205,20 +208,74 @@ final readonly class MetricStore
             if (Cache::increment($key, $by) === false) {
                 Cache::forever($key, $by);
             }
-        } catch (\Throwable) {
+        } catch (\Throwable $failure) {
             /*
-             * Swallowed, not logged. A cache outage would produce one log line
-             * per observation — on the serving path, at request volume — which
-             * is a second outage wearing the costume of diagnostics.
+             * Not raised, and not logged once per observation: a cache outage
+             * would produce a line per observation — on the serving path, at
+             * request volume — which is a second outage wearing the costume of
+             * diagnostics. {@see SwallowedErrors} logs once a minute per host
+             * instead, and does not try to count this in the store that just
+             * refused it.
              */
+            SwallowedErrors::report(SwallowSite::MetricStoreWrite, $failure);
         }
     }
 
+    /**
+     * Count one error a fail-open path swallowed.
+     *
+     * Only {@see SwallowedErrors::report()} calls this; it is the persistent
+     * half of what that class records.
+     */
+    public function countSwallowed(SwallowSite $site): void
+    {
+        $this->add(self::swallowedKey($site), 1);
+    }
+
+    /**
+     * How many errors one site has swallowed, or null when the store could
+     * not say.
+     *
+     * 🛑 Null and not zero, because the two mean different things to
+     * Prometheus. A counter that reads as zero during an outage and as its
+     * real value afterwards is a reset followed by a jump, and `increase()`
+     * reads the jump as new errors — an alert firing for failures that
+     * happened weeks ago. An absent sample is a gap, which is the truth.
+     */
+    public function swallowed(SwallowSite $site): ?int
+    {
+        try {
+            return self::integer(Cache::get(self::swallowedKey($site)));
+        } catch (\Throwable $unreadable) {
+            SwallowedErrors::report(SwallowSite::MetricStoreRead, $unreadable);
+
+            return null;
+        }
+    }
+
+    /**
+     * Beside the SLI keys and under the same prefix, so the never-evict
+     * requirement in {@see self::PREFIX} covers it: a count that is evicted is
+     * a count that falls.
+     */
+    private static function swallowedKey(SwallowSite $site): string
+    {
+        return self::PREFIX.'swallowed:'.$site->value;
+    }
+
+    /**
+     * One key, or null when it is absent or could not be read.
+     *
+     * The failure is reported rather than dropped, so a scrape can say how
+     * many of its numbers it could not read ({@see Exposition}).
+     */
     private static function read(string $key): mixed
     {
         try {
             return Cache::get($key);
-        } catch (\Throwable) {
+        } catch (\Throwable $unreadable) {
+            SwallowedErrors::report(SwallowSite::MetricStoreRead, $unreadable);
+
             return null;
         }
     }

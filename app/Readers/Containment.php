@@ -9,6 +9,8 @@ namespace App\Readers;
 
 use App\Auth\OrganisationContext;
 use App\Http\Controllers\Health\SelfTestController;
+use App\Metrics\SwallowedErrors;
+use App\Metrics\SwallowSite;
 use App\Serving\ManifestReader;
 use App\Serving\RoutingSnapshotLoader;
 use Illuminate\Support\Facades\DB;
@@ -240,13 +242,15 @@ final readonly class Containment
 
         try {
             Storage::disk('local')->put(self::VERDICT_PATH, $payload);
-        } catch (\Throwable) {
+        } catch (\Throwable $failure) {
             /*
-             * 🛑 Swallowed, like §20.3's decision log. A containment probe that
+             * 🛑 Not raised, like §20.3's decision log. A containment probe that
              * could not write its verdict must not take the application down —
              * the health endpoint reports `never_run`, which is the honest
-             * answer and is already treated as a failure.
+             * answer and is already treated as a failure. Reported, like the
+             * decision log, so the cause is on record (Q-18).
              */
+            SwallowedErrors::report(SwallowSite::ContainmentVerdict, $failure);
         }
     }
 
