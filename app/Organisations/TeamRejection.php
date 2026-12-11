@@ -40,15 +40,20 @@ enum TeamRejection: string
     case AlreadyMember = 'team.already_member';
 
     /**
-     * 🛑 The team still owns components, and deleting it would widen who may
-     * mount them.
+     * 🛑 The team still owns components, and deleting it would change who may
+     * mount them with no audit event that says so.
      *
-     * `components.owner_team_id` is `ON DELETE SET NULL`, and a null owner
-     * means "organisation-owned, which every project admin may mount"
-     * (§8.7.8). So a team deletion is the one write that can turn a component
-     * nobody outside one team could mount into a component anybody can, with
-     * no audit event that says so — the row simply stops saying who owned it.
-     * Reassign ownership first.
+     * `components.owner_team_id` is `ON DELETE SET NULL`, so a team deletion
+     * silently turns a team-owned component into an organisation-owned one.
+     * Until Phase 40 that widened access: a null owner was read as "every
+     * project admin may mount" (B-03). Since then §8.7.8 is applied as
+     * written, "Mounting is not implicitly organisation-wide", so after the
+     * deletion nobody may make a new mount of the component until a grant
+     * names a team ({@see MountPolicy::permitsActor()}).
+     * Existing mounts stay, because the grant is asked only when a mount is
+     * made. The refusal still stands: the row would stop saying who owned
+     * the component, and an ownership change belongs in the audit chain, not
+     * in a cascade. Reassign ownership first.
      */
     case StillOwnsComponents = 'team.still_owns_components';
 

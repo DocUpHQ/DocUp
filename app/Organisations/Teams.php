@@ -134,7 +134,9 @@ final class Teams
      * {@see TeamRejection::StillOwnsComponents} for the consequence the
      * refusal exists to prevent — `ON DELETE SET NULL` on
      * `components.owner_team_id` turns a team-owned component into an
-     * organisation-owned one, which §8.7.8 says every project admin may mount.
+     * organisation-owned one, which no team may mount without a grant since
+     * Phase 40 (B-03), so ownership would change with nothing in the audit
+     * chain to say so.
      *
      * The team is soft-deleted (the model carries `SoftDeletes`), so the row
      * survives for the audit log's benefit. That is also why the refusal
