@@ -120,6 +120,34 @@ final class AccessPageTest extends TestCase
         $this->assertStringContainsString('including the thousands that do not', $page);
     }
 
+    /**
+     * 🛑 §8.12.9: "Path-scoped rules MUST be documented as **best-effort** […]
+     * For a hard boundary, split into another version or project."
+     *
+     * C-02 (Phase 40) found the caveat documented nowhere. The page now says
+     * which lists a path rule filters, what it cannot reach, and where the hard
+     * boundary is; each of the three is asserted, so the caveat cannot be
+     * edited down to a reassurance.
+     */
+    public function test_the_page_documents_that_path_rules_are_best_effort(): void
+    {
+        $page = $this->page();
+
+        $this->assertStringContainsString('**Path rules are best-effort', $page);
+
+        // What is filtered: the four derived surfaces §8.12.9 names.
+        foreach (['Search', '`sitemap.xml`', '`llms.txt`', 'flyout', 'navigation tree'] as $surface) {
+            $this->assertStringContainsString($surface, $page, 'the page does not say '.$surface.' is filtered');
+        }
+
+        // What is not: the built HTML itself.
+        $this->assertStringContainsString('into the pages themselves', $page);
+        $this->assertStringContainsString('cross-reference', $page);
+
+        // And the remedy §8.12.9 prescribes.
+        $this->assertStringContainsString('another version or another project', $page);
+    }
+
     /** Registered in all four places a page has to be declared. */
     public function test_the_page_is_registered_everywhere(): void
     {

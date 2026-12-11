@@ -9,6 +9,7 @@ namespace App\Search;
 
 use App\Auth\AccessLevel;
 use App\Serving\SnapshotMount;
+use App\Serving\SnapshotVersion;
 
 /**
  * One row of `search_mount_scopes`, as the server derived it.
@@ -76,6 +77,21 @@ final readonly class ScopeFact
          * same as it did before federation existed.
          */
         public string $mountPrefix = '',
+        /*
+         * 🛑 The mount, the version and §8.12.21's generation this fact was
+         * authorised under, so that every hit under it can be decided again
+         * at its own path, by the same gate (§8.12.9, C-02) — see
+         * {@see SearchScopes::readable()}.
+         *
+         * Carried rather than looked up for the reason `$mountPrefix` is: the
+         * loop that authorised the fact is the only place that holds them.
+         * Null only on a fact built outside that loop — the indexer's, which
+         * never reaches a reader — and a hit under a fact without them is
+         * never shown, because it cannot be decided.
+         */
+        public ?SnapshotMount $mount = null,
+        public ?SnapshotVersion $version = null,
+        public int $searchPolicyGeneration = 0,
     ) {}
 
     /**

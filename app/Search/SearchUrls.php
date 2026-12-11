@@ -65,7 +65,40 @@ final readonly class SearchUrls
     ) {}
 
     /**
-     * Turn engine hits into results, one per (hit, fact) pair.
+     * Expand engine hits into one candidate per (hit, fact) pair, each with
+     * the path its result would link to.
+     *
+     * 🛑 Not yet results. A candidate's page may be one a path rule withholds
+     * from this reader, which {@see SearchScopes::readable()} decides next;
+     * only then does {@see self::resultsFor()} build what the reader sees.
+     *
+     * Ordered by the engine's ordering, and a hit with more than one fact keeps
+     * its candidates adjacent — {@see self::resultsFor()} says why both
+     * matter. A hit whose build the manifest no longer places yields nothing,
+     * for the reason {@see self::hrefFor()} gives.
+     *
+     * @param  list<DocumentHit>  $hits
+     * @return list<SearchCandidate>
+     */
+    public function candidates(array $hits, AuthorisedScope $scope): array
+    {
+        $candidates = [];
+
+        foreach ($hits as $hit) {
+            foreach ($scope->factsFor($hit->buildId, $hit->buildGeneration) as $fact) {
+                $remainder = $this->remainderFor($hit, $fact);
+
+                if ($remainder !== null) {
+                    $candidates[] = new SearchCandidate($hit, $fact, $remainder);
+                }
+            }
+        }
+
+        return $candidates;
+    }
+
+    /**
+     * Turn the candidates a reader may be shown into results, in order.
      *
      * 🛑 Ordered by the engine's ordering, not re-sorted. The engines express
      * relevance differently — an unbounded IDF sum on MySQL, a ranking-rule
@@ -78,7 +111,9 @@ final readonly class SearchUrls
      * one reused section are adjacent, which is what a reader expects from
      * "this page exists in two places".
      *
-     * @param  list<DocumentHit>  $hits
+     * @param  list<SearchCandidate>  $candidates  🛑 only those
+     *                                             {@see SearchScopes::readable()}
+     *                                             kept
      * @param  int  $limit  applied **after** expansion, because a reused
      *                      build's two URLs are two results and a limit of ten
      *                      must mean ten results rather than ten documents
@@ -91,45 +126,44 @@ final readonly class SearchUrls
      *                              scan a 200-character window for
      * @return list<SearchResult>
      */
-    public function resultsFor(array $hits, AuthorisedScope $scope, int $limit, ParsedQuery $query): array
+    public function resultsFor(array $candidates, int $limit, ParsedQuery $query): array
     {
         $results = [];
 
-        foreach ($hits as $hit) {
-            foreach ($scope->factsFor($hit->buildId, $hit->buildGeneration) as $fact) {
-                $href = $this->hrefFor($hit, $fact);
+        foreach ($candidates as $candidate) {
+            $hit = $candidate->hit;
+            $fact = $candidate->fact;
+            $title = $hit->title !== '' ? $hit->title : $hit->pageTitle;
+            $excerpt = $this->highlighter->excerpt($hit->content, $query);
 
-                if ($href === null) {
-                    continue;
-                }
+            $results[] = new SearchResult(
+                title: $title,
+                /*
+                 * 🛑 From the candidate's own remainder — the path that was
+                 * decided — rather than computed a second time, so the page
+                 * the reader is sent to is the page they were judged for.
+                 */
+                href: $this->hrefAt($fact, $candidate->remainder, $hit->anchor),
+                projectSlug: $fact->projectSlug,
+                versionSlug: $fact->versionSlug,
+                language: $fact->language,
+                pageTitle: $hit->pageTitle,
+                headingPath: $hit->headingPath,
+                /*
+                 * 🛑 Derived from the segments rather than computed beside
+                 * them. Two independent calculations of "the excerpt" is
+                 * how the plain field and the marked one come to disagree
+                 * about what the excerpt says, and the one that is wrong is
+                 * whichever the reader is looking at.
+                 */
+                excerpt: SearchResult::textOf($excerpt),
+                excerptSegments: $excerpt,
+                titleSegments: $this->highlighter->title($title, $query),
+                score: $hit->score,
+            );
 
-                $title = $hit->title !== '' ? $hit->title : $hit->pageTitle;
-                $excerpt = $this->highlighter->excerpt($hit->content, $query);
-
-                $results[] = new SearchResult(
-                    title: $title,
-                    href: $href,
-                    projectSlug: $fact->projectSlug,
-                    versionSlug: $fact->versionSlug,
-                    language: $fact->language,
-                    pageTitle: $hit->pageTitle,
-                    headingPath: $hit->headingPath,
-                    /*
-                     * 🛑 Derived from the segments rather than computed beside
-                     * them. Two independent calculations of "the excerpt" is
-                     * how the plain field and the marked one come to disagree
-                     * about what the excerpt says, and the one that is wrong is
-                     * whichever the reader is looking at.
-                     */
-                    excerpt: SearchResult::textOf($excerpt),
-                    excerptSegments: $excerpt,
-                    titleSegments: $this->highlighter->title($title, $query),
-                    score: $hit->score,
-                );
-
-                if (count($results) >= $limit) {
-                    return $results;
-                }
+            if (count($results) >= $limit) {
+                return $results;
             }
         }
 
@@ -146,6 +180,23 @@ final readonly class SearchUrls
      */
     public function hrefFor(DocumentHit $hit, ScopeFact $fact): ?string
     {
+        $remainder = $this->remainderFor($hit, $fact);
+
+        return $remainder === null ? null : $this->hrefAt($fact, $remainder, $hit->anchor);
+    }
+
+    /**
+     * The version-relative path one hit's URL names under one mount context,
+     * or null when the manifest does not place the build.
+     *
+     * 🛑 This is the string serving hands the gate as the request's remainder
+     * when the reader follows the result, byte for byte — percent-encoded per
+     * segment, no leading slash, in the directory form — which is what lets
+     * {@see SearchScopes::readable()} decide the page the way serving will
+     * (§8.12.9, C-02).
+     */
+    public function remainderFor(DocumentHit $hit, ScopeFact $fact): ?string
+    {
         $mountPath = $this->mountPathFor($fact, $hit->buildId);
 
         if ($mountPath === null) {
@@ -153,34 +204,11 @@ final readonly class SearchUrls
         }
 
         /*
-         * §7.3's grammar: `/{prefix}/{language}/{version}/{path}`. Three layers
-         * of "mount" meet in this one line and they are not the same thing:
-         *
-         * 1. **The host's mount prefix** ({@see ScopeFact::$mountPrefix}) —
-         *    where the *project* sits on this domain. Empty for a project at
-         *    the root; `api` for one mounted under `/api/`.
-         * 2. **The language and version** — §7.3's grammar proper.
-         * 3. **The component mount path** (`$mountPath`, from the manifest) —
-         *    where a *component* sits inside the version, which is what a
-         *    composed version is: §8.7's components mounted under one version.
-         *
-         * 🛑 Phase 30 found this by asserting a federated result's URL. Layer 1
-         * was missing, so a `collection:` result pointed into the **resolved**
-         * project's URL space while naming the sibling in its `project` field —
-         * a link that 404s where the two projects differ in layout, and one
-         * that silently opens the wrong project's page where they do not. Every
-         * other field of the result was correct, which is why only the URL
-         * assertion caught it.
+         * The remainder's first layer is the component mount path, from the
+         * manifest: where a *component* sits inside the version, which is what
+         * a composed version is — §8.7's components mounted under one version.
          */
-        $prefix = trim($fact->mountPrefix, '/');
-        $segments = ($prefix === '' ? '' : $prefix.'/')
-            .trim($fact->language, '/').'/'.trim($fact->versionSlug, '/');
         $mountPath = trim($mountPath, '/');
-
-        if ($mountPath !== '') {
-            $segments .= '/'.$mountPath;
-        }
-
         $path = ltrim($hit->path, '/');
 
         /*
@@ -198,26 +226,64 @@ final readonly class SearchUrls
             $path = '';
         }
 
-        $href = '/'.$segments.'/'.$path;
+        return self::encoded(($mountPath === '' ? '' : $mountPath.'/').$path);
+    }
 
-        /*
-         * 🛑 Percent-encode each segment, and the anchor, without touching the
-         * separators. A heading id can legitimately hold a character that must
-         * be encoded in a URL — a CJK heading's own id, an em dash, a space in
-         * a hand-written `id` — and emitting it raw produces a link browsers
-         * normalise inconsistently. `rawurlencode` per segment is the form that
-         * survives both.
-         */
-        $href = implode('/', array_map(
-            static fn (string $segment): string => rawurlencode($segment),
-            explode('/', $href),
-        ));
+    /**
+     * The result URL for a remainder under one mount context.
+     *
+     * §7.3's grammar: `/{prefix}/{language}/{version}/{path}`. Three layers of
+     * "mount" meet in this URL and they are not the same thing:
+     *
+     * 1. **The host's mount prefix** ({@see ScopeFact::$mountPrefix}) — where
+     *    the *project* sits on this domain. Empty for a project at the root;
+     *    `api` for one mounted under `/api/`.
+     * 2. **The language and version** — §7.3's grammar proper.
+     * 3. **The component mount path**, from the manifest, which
+     *    {@see self::remainderFor()} has already put at the head of the
+     *    remainder.
+     *
+     * 🛑 Phase 30 found this by asserting a federated result's URL. Layer 1 was
+     * missing, so a `collection:` result pointed into the **resolved**
+     * project's URL space while naming the sibling in its `project` field — a
+     * link that 404s where the two projects differ in layout, and one that
+     * silently opens the wrong project's page where they do not. Every other
+     * field of the result was correct, which is why only the URL assertion
+     * caught it.
+     *
+     * @param  string  $remainder  from {@see self::remainderFor()}, already
+     *                             encoded
+     */
+    private function hrefAt(ScopeFact $fact, string $remainder, ?string $anchor): string
+    {
+        $prefix = trim($fact->mountPrefix, '/');
+        $root = ($prefix === '' ? '' : $prefix.'/')
+            .trim($fact->language, '/').'/'.trim($fact->versionSlug, '/');
 
-        if ($hit->anchor !== null && $hit->anchor !== '') {
-            $href .= '#'.rawurlencode($hit->anchor);
+        $href = '/'.self::encoded($root).'/'.$remainder;
+
+        if ($anchor !== null && $anchor !== '') {
+            $href .= '#'.rawurlencode($anchor);
         }
 
         return $href;
+    }
+
+    /**
+     * 🛑 Percent-encode each segment, and only the segments.
+     *
+     * A heading id can legitimately hold a character that must be encoded in a
+     * URL — a CJK heading's own id, an em dash, a space in a hand-written `id`
+     * — and emitting it raw produces a link browsers normalise inconsistently.
+     * `rawurlencode` per segment, separators untouched, is the form that
+     * survives both; the anchor gets the same treatment whole.
+     */
+    private static function encoded(string $path): string
+    {
+        return implode('/', array_map(
+            static fn (string $segment): string => rawurlencode($segment),
+            explode('/', $path),
+        ));
     }
 
     /**

@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Addons;
 
+use App\Access\ReaderContext;
 use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Serving\HostKind;
@@ -50,6 +51,12 @@ final readonly class AddonsContext
      * @param  TranslationNotice|null  $notice  §8.6.13's, when the path was a 404
      *                                          in a language the project publishes
      * @param  string  $origin  scheme and host of the request, for absolute URLs
+     * @param  ReaderContext  $reader  🛑 who the request established, for the
+     *                                 parts of the payload decided page by page
+     *                                 rather than once per request — the
+     *                                 navigation tree (§8.12.9, C-02). Required:
+     *                                 a payload assembled without it would have
+     *                                 no reader to decide those pages for
      */
     public function __construct(
         public Project $project,
@@ -61,6 +68,7 @@ final readonly class AddonsContext
         public array $pageExists,
         public ?TranslationNotice $notice,
         public string $origin,
+        public ReaderContext $reader,
     ) {}
 
     /** The row behind the served version, or null. */

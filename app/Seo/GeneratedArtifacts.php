@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Seo;
 
+use App\Access\ComponentCeiling;
 use App\Access\ReaderGate;
 use App\Auth\OrganisationContext;
 use App\Models\DomainMount;
@@ -109,7 +110,7 @@ final readonly class GeneratedArtifacts
                 alternates: $this->alternatesFor($origin, $prefix, $versions, $version),
             );
 
-            $links = $this->navigationLinks($version, $origin.$root);
+            $links = $this->navigationLinks($project, $mount, $version, $origin.$root);
 
             if ($links !== []) {
                 $sections[] = [
@@ -224,26 +225,70 @@ final readonly class GeneratedArtifacts
      * would be a second source of truth for what the documentation
      * contains, and the one that disagrees after a composition change.
      *
+     * 🛑 **Each link is then decided at its own path** (§8.12.9, C-02). The
+     * version was decided at its root by {@see self::publishedVersions()},
+     * and a rule written with `path_patterns` never matches the root — so
+     * until Phase 40 the sitemap and both `llms` files listed, to every
+     * crawler, each page a `/internal` rule refused them, by title and URL.
+     * Now a link is listed only when the anonymous reader these files are
+     * written for may read the page it lands on, under the ceiling of the
+     * component that answers it; {@see ReaderGate::anonymousMayReadEach()}
+     * resolves the link the way a crawler will before it decides.
+     *
      * @return list<array{title: string, url: string, description?: string}>
      */
-    private function navigationLinks(ProjectVersion $version, string $root): array
+    private function navigationLinks(Project $project, DomainMount $mount, ProjectVersion $version, string $root): array
     {
         if ($version->published_manifest_id === null) {
             return [];
         }
 
+        $manifestId = (string) $version->published_manifest_id;
+
+        /** @var list<array{title: string, href: string}> $found */
+        $found = [];
+
+        $this->walk($this->manifests->navigation($manifestId), $found);
+
+        if ($found === []) {
+            return [];
+        }
+
+        $readable = $this->gate->anonymousMayReadEach(
+            projectId: (string) $project->id,
+            projectVisibility: $project->visibility->value,
+            versionVisibility: $version->visibility->value,
+            mountExposure: (string) $mount->mount_exposure,
+            versionSlug: (string) $version->slug,
+            authzEpoch: (int) $project->authz_epoch,
+            paths: array_column($found, 'href'),
+            /*
+             * 🛑 Per link, from the published manifest: one entry may sit in
+             * the version's own build and the next in a `restricted`
+             * component mounted beside it (§8.7.7).
+             */
+            componentCeiling: fn (string $path): ComponentCeiling => $this->manifests->ceilingForPath($manifestId, $path),
+            language: (string) $version->language,
+        );
+
         $links = [];
 
-        $this->walk($this->manifests->navigation((string) $version->published_manifest_id), $root, $links);
+        foreach ($found as $link) {
+            if ($readable[$link['href']] ?? false) {
+                $links[] = ['title' => $link['title'], 'url' => $root.ltrim($link['href'], '/')];
+            }
+        }
 
         return $links;
     }
 
     /**
+     * Every titled link in the tree, in order, as the manifest spells it.
+     *
      * @param  array<array-key, mixed>  $nodes
-     * @param  list<array{title: string, url: string, description?: string}>  $links
+     * @param  list<array{title: string, href: string}>  $links
      */
-    private function walk(array $nodes, string $root, array &$links): void
+    private function walk(array $nodes, array &$links): void
     {
         foreach ($nodes as $node) {
             if (! is_array($node)) {
@@ -254,13 +299,13 @@ final readonly class GeneratedArtifacts
             $href = $node['href'] ?? ($node['url'] ?? null);
 
             if (is_string($title) && is_string($href) && $href !== '') {
-                $links[] = ['title' => $title, 'url' => $root.ltrim($href, '/')];
+                $links[] = ['title' => $title, 'href' => $href];
             }
 
             $children = $node['children'] ?? ($node['items'] ?? null);
 
             if (is_array($children)) {
-                $this->walk($children, $root, $links);
+                $this->walk($children, $links);
             }
         }
     }

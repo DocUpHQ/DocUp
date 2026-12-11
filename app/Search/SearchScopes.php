@@ -12,6 +12,7 @@ use App\Access\ComponentCeiling;
 use App\Access\ReaderContext;
 use App\Access\ReaderGate;
 use App\Auth\OrganisationContext;
+use App\Serving\ManifestReader;
 use App\Serving\SnapshotMount;
 use App\Serving\SnapshotVersion;
 use App\Support\Uuid;
@@ -43,6 +44,11 @@ use Illuminate\Support\Facades\DB;
  * function that is allowed to answer. The cached `scope` column on the row is
  * **not** consulted for the decision — it exists so the SQL is narrow (§8.16.6's
  * measured 80 ms) and {@see ScopeLevel} says so at length.
+ *
+ * 🛑 That loop decides versions, and a rule written with `path_patterns`
+ * (§8.12.6) names pages. So every hit is decided a second time, at the path its
+ * result names, by {@see self::readable()} before it becomes a result — §8.12.9's
+ * "search […] filtered", which until Phase 40 (C-02) it was not.
  *
  * ## 🛑 Why the gate is checked before the loop and not inside it
  *
@@ -89,6 +95,7 @@ final readonly class SearchScopes
     public function __construct(
         private ReaderGate $gate,
         private OrganisationContext $context,
+        private ManifestReader $manifests,
     ) {}
 
     /**
@@ -282,13 +289,18 @@ final readonly class SearchScopes
                 version: $version,
                 language: $version->language,
                 /*
-                 * The version root, exactly as `AddonsController` does for the
-                 * flyout and for the reason it states: the question is whether
-                 * this reader may be told this version's content exists, and
-                 * §8.12.9 makes path-scoped rules best-effort for a derived
-                 * surface. A per-hit path check would be a second decision per
-                 * result and would still be asking about a path the reader has
-                 * not requested.
+                 * 🛑 The version root, and only half the decision. This call
+                 * asks whether the reader may search this version at all, so a
+                 * version they may not read is never put to the engine. It
+                 * cannot decide a page: a rule written with `path_patterns`
+                 * never matches the root, which is how every page such a rule
+                 * protected reached search until Phase 40 (C-02). The other
+                 * half is {@see self::readable()}, which decides each hit at
+                 * the path its result names before the reader sees it.
+                 *
+                 * The cost of asking at the root is on the safe side: a version
+                 * whose root this reader is refused is not searched even where
+                 * a rule would admit them to some of its pages.
                  */
                 path: '',
                 surface: AccessSurface::Search,
@@ -332,10 +344,127 @@ final readonly class SearchScopes
                  * field except the one a reader clicks.
                  */
                 mountPrefix: $mount->pathPrefix,
+                mount: $mount,
+                version: $version,
+                searchPolicyGeneration: $generations->searchPolicyGeneration,
             );
         }
 
         return false;
+    }
+
+    /**
+     * 🛑 §8.12.9: the candidates this reader may be shown, each decided at the
+     * path its result will name.
+     *
+     * > "Path-scoped rules MUST be documented as **best-effort**: search,
+     * > sitemap, `llms.txt`, flyout and manifests are filtered […]"
+     *
+     * {@see self::forMounts()} decides which versions a reader may search, and
+     * a path rule names pages, not versions — so until Phase 40 (C-02) a
+     * search answered every page of an admitted version, and a reader without
+     * the grant found the pages a `/internal` rule protected by title,
+     * excerpt and URL. Here every candidate is put to the gate at its own
+     * remainder, with the ceiling of the component that answers it, exactly as
+     * the request for its URL will be.
+     *
+     * ## Why after the engine and not inside it
+     *
+     * Post-filtering, rather than pushing each rule's prefixes into the query,
+     * because a path rule is not a filter either engine can express faithfully.
+     * The decision is §12.3's whole lattice — first match wins, a rule may
+     * admit or refuse, a credential's scope narrows — and Meilisearch's filter
+     * grammar has no prefix operator to write even the simplest one with. An
+     * exclusion list in the query would be a second implementation of rule
+     * matching in two dialects, outside `App\Access`, which is the thing §12.3
+     * forbids. The engines keep receiving the {@see AuthorisedScope} they
+     * always did, and §8.16's contract suite runs unchanged against both.
+     *
+     * The price is that a page of withheld hits leaves fewer results than the
+     * limit, which {@see SearchQuery} answers with one wider fetch.
+     *
+     * 🛑 Unlogged, as every derived surface's decisions are
+     * ({@see ReaderGate::mayReadEach()} says why). A candidate whose fact was
+     * not authorised by this class carries no mount or version and is never
+     * returned: it cannot be decided, so it is not shown.
+     *
+     * @param  list<SearchCandidate>  $candidates  in the engine's order
+     * @param  ReaderContext|null  $reader  null is anonymous
+     * @return list<SearchCandidate> the readable ones, order preserved
+     */
+    public function readable(array $candidates, ?ReaderContext $reader = null): array
+    {
+        /** @var array<string, non-empty-list<SearchCandidate>> $groups */
+        $groups = [];
+
+        foreach ($candidates as $candidate) {
+            $key = self::batchOf($candidate->fact);
+
+            if ($key !== null) {
+                $groups[$key][] = $candidate;
+            }
+        }
+
+        /** @var array<string, array<string, bool>> $answers */
+        $answers = [];
+
+        foreach ($groups as $key => $group) {
+            $fact = $group[0]->fact;
+            $mount = $fact->mount;
+            $version = $fact->version;
+
+            if (! $mount instanceof SnapshotMount || ! $version instanceof SnapshotVersion) {
+                continue;
+            }
+
+            $manifestId = $version->publishedManifestId;
+
+            $answers[$key] = $this->gate->mayReadEach(
+                mount: $mount,
+                version: $version,
+                /*
+                 * The language the result's URL carries, which is the one
+                 * serving will resolve and decide with.
+                 */
+                language: $fact->language,
+                paths: array_map(static fn (SearchCandidate $candidate): string => $candidate->remainder, $group),
+                surface: AccessSurface::Search,
+                /*
+                 * 🛑 §8.7.7's ceiling per path, from the published manifest
+                 * serving reads: one result may come from a restricted
+                 * component and the next from the version's own build.
+                 */
+                componentCeiling: fn (string $path): ComponentCeiling => $this->manifests->ceilingForPath($manifestId, $path),
+                reader: $reader,
+                searchGeneration: $fact->searchPolicyGeneration,
+            );
+        }
+
+        $readable = [];
+
+        foreach ($candidates as $candidate) {
+            $key = self::batchOf($candidate->fact);
+
+            if ($key !== null && ($answers[$key][$candidate->remainder] ?? false)) {
+                $readable[] = $candidate;
+            }
+        }
+
+        return $readable;
+    }
+
+    /**
+     * The batch a candidate is decided in: everything the gate takes except
+     * the path. Null for a fact this class did not authorise, which carries
+     * nothing to decide it with.
+     */
+    private static function batchOf(ScopeFact $fact): ?string
+    {
+        if (! $fact->mount instanceof SnapshotMount || ! $fact->version instanceof SnapshotVersion) {
+            return null;
+        }
+
+        return implode("\0", [$fact->mount->id, $fact->version->id, $fact->language, (string) $fact->searchPolicyGeneration]);
     }
 
     /**

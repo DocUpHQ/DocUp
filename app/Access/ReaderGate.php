@@ -374,6 +374,361 @@ final readonly class ReaderGate
     }
 
     /**
+     * 🛑 §8.12.9's derived surfaces, decided link by link: may this reader be
+     * shown each of these pages of one version?
+     *
+     * > "Path-scoped rules MUST be documented as **best-effort**: search,
+     * > sitemap, `llms.txt`, flyout and manifests are filtered, but
+     * > cross-references, anchors and titles inside one built HTML tree can
+     * > still disclose."
+     *
+     * "Filtered" means what serving means. Until Phase 40 (C-02) every derived
+     * surface asked about a version once, at its root, and a rule written with
+     * `path_patterns` never matches the root — so search, the sitemap,
+     * `llms.txt` and the addons navigation listed every page a path rule
+     * protected, by title and by URL. Each link is now decided at its own path,
+     * with the ceiling of the component that answers it, through the same
+     * assembly {@see self::authorise()} uses.
+     *
+     * 🛑 **Nothing is logged**, for the reason {@see self::anonymousMayRead()}
+     * gives: §20.3's log is a record of reader requests, and a search answer
+     * or an addons payload that asked about a hundred links would bury the
+     * denials the log exists to preserve under a hundred synthetic rows per
+     * page view. The request that carried the surface is logged by its own
+     * `authorise()` call.
+     *
+     * ## 🛑 A link is decided where a client will land, not as it is spelled
+     *
+     * A link is not a request. A browser removes dot segments before it asks,
+     * so `guide/%2e%2e/internal/runbook/` is a request for
+     * `internal/runbook/`; it drops tabs and newlines and reads a backslash as
+     * a slash; and the same page can be spelled encoded or not. Deciding the
+     * spelling would hand anybody who can write a navigation entry a way past
+     * a `/internal` rule. So each link is resolved the way a client resolves
+     * it, and decided in every spelling a client might send: it is readable
+     * only when every one of them is. A link that leaves the version, or names
+     * an origin, cannot be judged from this version's policy and is refused.
+     *
+     * ## Memoised by what can change the answer, for this call only
+     *
+     * The path reaches {@see EffectiveAccess} in exactly two places: rule
+     * matching and a credential's scope, both of them {@see PathPrefix::covers()}
+     * over literal prefixes. Two paths covered by the same prefixes, under the
+     * same component ceiling, therefore get the same answer, and a sitemap of
+     * two thousand links makes as many decisions as it has distinct
+     * (prefixes, ceiling) pairs. The memo is a local array: it lives for one
+     * call, for one reader, one version and one clock, and nothing outlives
+     * it — so it is not a cached verdict in §8.12.14's sense.
+     *
+     * ## 🛑 The ceiling is asked per path, and it is required
+     *
+     * `$componentCeiling` answers §8.7.7's ceiling of the component that
+     * answers a path — in practice `ManifestReader::ceilingForPath()` over the
+     * version's published manifest — and it is asked once per spelling. It
+     * has no default for B-02's reason: a surface that forgot it would list a
+     * restricted component's pages to everybody its version admits.
+     *
+     * @param  string  $language  as the link's URL will carry it
+     * @param  list<string>  $paths  links relative to the version root, as the
+     *                               surface will show them: encoded or not,
+     *                               with or without a query or a fragment
+     * @param  \Closure(string): ComponentCeiling  $componentCeiling  see above
+     * @param  ReaderContext|null  $reader  null means anonymous
+     * @param  int|null  $now  unix seconds; null reads the clock
+     * @param  int  $searchGeneration  §8.12.21's, for the search surface
+     * @return array<string, bool> keyed by each link exactly as given. 🛑 Look
+     *                             a link up rather than iterating the keys: PHP
+     *                             turns a key such as `2024` into an integer.
+     *
+     * @throws \TypeError when `$componentCeiling` answers anything but a
+     *                    {@see ComponentCeiling}
+     */
+    public function mayReadEach(
+        SnapshotMount $mount,
+        SnapshotVersion $version,
+        string $language,
+        array $paths,
+        AccessSurface $surface,
+        \Closure $componentCeiling,
+        ?ReaderContext $reader = null,
+        ?int $now = null,
+        int $searchGeneration = 0,
+    ): array {
+        $project = $mount->project;
+        $reader ??= ReaderContext::anonymous();
+        $now ??= time();
+
+        return self::eachLink(
+            $paths,
+            $componentCeiling,
+            self::prefixesThatDecide($this->policies->forProject($project->id, $project->authzEpoch), $reader),
+            /*
+             * 🛑 {@see self::decideFor()}, the assembly the live request and
+             * the simulator share, so a link is judged exactly as the request
+             * for it will be.
+             */
+            fn (string $path, ComponentCeiling $ceiling): bool => $this->decideFor(
+                $mount,
+                $version,
+                $language,
+                $path,
+                $surface,
+                $ceiling,
+                $reader,
+                $now,
+                $searchGeneration,
+            )->allowed,
+        );
+    }
+
+    /**
+     * 🛑 {@see self::mayReadEach()} for the generated files, which are written
+     * for an anonymous reader from stored rows (§8.11.6).
+     *
+     * The same question {@see self::anonymousMayRead()} asks of a version,
+     * asked of each link of it. It takes stored strings for the same reason
+     * that method does: the caller holds Eloquent rows, and this namespace must
+     * not depend on them.
+     *
+     * @param  string  $projectId  raw 16 bytes
+     * @param  string  $mountExposure  §10.5's lattice plus `inherit`
+     * @param  list<string>  $paths  links relative to the version root, as
+     *                               {@see self::mayReadEach()} takes them
+     * @param  \Closure(string): ComponentCeiling  $componentCeiling  as for
+     *                                                                {@see self::mayReadEach()}
+     * @return array<string, bool> keyed by each link exactly as given
+     *
+     * @throws \TypeError when `$componentCeiling` answers anything but a
+     *                    {@see ComponentCeiling}
+     */
+    public function anonymousMayReadEach(
+        string $projectId,
+        string $projectVisibility,
+        string $versionVisibility,
+        string $mountExposure,
+        string $versionSlug,
+        int $authzEpoch,
+        array $paths,
+        \Closure $componentCeiling,
+        string $language = 'en',
+        AccessSurface $surface = AccessSurface::Proxy,
+        ?int $now = null,
+    ): array {
+        $policy = $this->policies->forProject($projectId, $authzEpoch);
+        $reader = ReaderContext::anonymous();
+        $now ??= time();
+
+        return self::eachLink(
+            $paths,
+            $componentCeiling,
+            self::prefixesThatDecide($policy, $reader),
+            /*
+             * The request {@see self::anonymousMayRead()} builds, with the path
+             * added — the one input that method has no use for.
+             */
+            static fn (string $path, ComponentCeiling $ceiling): bool => EffectiveAccess::decide(new AccessRequest(
+                projectId: $projectId,
+                projectVisibility: self::level($projectVisibility),
+                versionVisibility: self::level($versionVisibility),
+                mountExposure: $mountExposure,
+                policy: $policy,
+                reader: $reader,
+                versionSlug: $versionSlug,
+                componentCeiling: $ceiling,
+                language: $language,
+                path: $path,
+                surface: $surface,
+                now: $now,
+            ))->allowed,
+        );
+    }
+
+    /**
+     * The shared walk of the two batch entry points: resolve, memoise, decide.
+     *
+     * @param  list<string>  $links
+     * @param  \Closure(string): ComponentCeiling  $componentCeiling
+     * @param  list<string>  $prefixes  every prefix whose coverage can change
+     *                                  an answer
+     * @param  \Closure(string, ComponentCeiling): bool  $decide
+     * @return array<string, bool>
+     */
+    private static function eachLink(array $links, \Closure $componentCeiling, array $prefixes, \Closure $decide): array
+    {
+        $answers = [];
+        $memo = [];
+
+        foreach ($links as $link) {
+            if (isset($answers[$link])) {
+                continue;
+            }
+
+            $spellings = self::spellingsOf($link);
+            $readable = $spellings !== null;
+
+            foreach ($spellings ?? [] as $path) {
+                $ceiling = self::ceilingAt($componentCeiling, $path);
+                $key = self::signature($path, $prefixes, $ceiling);
+
+                $memo[$key] ??= $decide($path, $ceiling);
+
+                if (! $memo[$key]) {
+                    $readable = false;
+
+                    break;
+                }
+            }
+
+            $answers[$link] = $readable;
+        }
+
+        return $answers;
+    }
+
+    /**
+     * Every spelling under which a client may request the page a link names,
+     * or null when the link cannot be judged from this version at all.
+     *
+     * 🛑 Null is a refusal, and every doubtful case is one. The resolution
+     * follows the URL standard's parser for an http(s) URL, which is what a
+     * browser and a crawler run: tabs and newlines removed, a backslash read
+     * as a slash, `.` and `..` segments — `%2e` spelled either case counts as
+     * a dot — removed against the segments before them. A link that climbs
+     * above the version root lands in another version or another project, and
+     * one with a scheme or a `//` authority lands on another origin; neither is
+     * a page of this version, so neither can be judged by its policy.
+     *
+     * Then three spellings, because a path rule is a literal prefix compared
+     * with the bytes a request arrives with: the link as resolved, the link
+     * percent-decoded, and the decoded link percent-encoded segment by segment.
+     * A rule written `/café` and a link spelled `caf%C3%A9/` must still meet.
+     * A decoded spelling that grows a control character or a backslash is
+     * refused rather than guessed at.
+     *
+     * @return list<string>|null
+     */
+    private static function spellingsOf(string $link): ?array
+    {
+        $path = str_replace(["\t", "\n", "\r"], '', $link);
+        $path = str_replace('\\', '/', substr($path, 0, strcspn($path, '?#')));
+
+        if (str_starts_with($path, '//') || preg_match('#^[A-Za-z][A-Za-z0-9+.\-]*:#', $path) === 1) {
+            return null;
+        }
+
+        $segments = [];
+        $raw = explode('/', ltrim($path, '/'));
+        $last = count($raw) - 1;
+
+        foreach ($raw as $index => $segment) {
+            $dots = strtolower($segment);
+
+            if (in_array($dots, ['..', '.%2e', '%2e.', '%2e%2e'], true)) {
+                if ($segments === []) {
+                    return null;
+                }
+
+                array_pop($segments);
+            } elseif ($dots !== '.' && $dots !== '%2e') {
+                $segments[] = $segment;
+
+                continue;
+            }
+
+            // A dot segment at the end names the directory it resolves to.
+            if ($index === $last) {
+                $segments[] = '';
+            }
+        }
+
+        /*
+         * An empty segment before the last, or a `%2F` inside one, is a path
+         * §8.9.6 answers 400 before anything else runs. The link can never be
+         * served, so it is not worth listing — and refusing it here means the
+         * decoded spelling below has exactly the segments the link has.
+         */
+        if (in_array('', array_slice($segments, 0, -1), true) || stripos(implode('/', $segments), '%2f') !== false) {
+            return null;
+        }
+
+        $resolved = implode('/', $segments);
+        $decoded = rawurldecode($resolved);
+
+        if (preg_match('/[\x00-\x1F\x7F\\\\]/', $decoded) === 1) {
+            return null;
+        }
+
+        $parts = explode('/', $decoded);
+
+        if (in_array('.', $parts, true) || in_array('..', $parts, true)) {
+            return null;
+        }
+
+        $encoded = implode('/', array_map(rawurlencode(...), $parts));
+
+        return array_values(array_unique([$resolved, $decoded, $encoded]));
+    }
+
+    /**
+     * Every prefix whose coverage of a path can change a decision for this
+     * reader: each rule's, shadow rules included, and each of the reader's
+     * credential scopes'.
+     *
+     * @return list<string>
+     */
+    private static function prefixesThatDecide(ReaderPolicy $policy, ReaderContext $reader): array
+    {
+        $prefixes = [];
+
+        foreach ($policy->rules as $rule) {
+            foreach ($rule->pathPrefixes as $prefix) {
+                $prefixes[] = $prefix;
+            }
+        }
+
+        foreach ([$reader->scope, ...array_values($reader->scopes)] as $scope) {
+            foreach ($scope === null ? [] : $scope->pathPrefixes as $prefix) {
+                $prefixes[] = $prefix;
+            }
+        }
+
+        return array_values(array_unique($prefixes));
+    }
+
+    /**
+     * What a path's answer depends on: which prefixes cover it, and under
+     * which ceiling. Two paths with the same signature are the same decision.
+     *
+     * @param  list<string>  $prefixes
+     */
+    private static function signature(string $path, array $prefixes, ComponentCeiling $ceiling): string
+    {
+        $covered = '';
+
+        foreach ($prefixes as $prefix) {
+            $covered .= PathPrefix::covers($prefix, $path) ? '1' : '0';
+        }
+
+        $level = $ceiling->level();
+
+        return ($level === null ? '-' : $level->value).':'.$covered;
+    }
+
+    /**
+     * One path's ceiling, held to its type.
+     *
+     * 🛑 The declared return type is the check: a closure that answers null
+     * or a level is a {@see \TypeError} here, not a decision made on four of
+     * §12.3's five conjuncts.
+     *
+     * @param  \Closure(string): ComponentCeiling  $componentCeiling
+     */
+    private static function ceilingAt(\Closure $componentCeiling, string $path): ComponentCeiling
+    {
+        return $componentCeiling($path);
+    }
+
+    /**
      * A lattice value from a stored string, failing closed.
      *
      * `restricted` for an unrecognised value, which is the strongest level and

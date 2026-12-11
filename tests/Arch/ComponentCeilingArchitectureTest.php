@@ -62,8 +62,25 @@ final class ComponentCeilingArchitectureTest extends TestCase
         'app/Portability/BundleExporter.php' => 'no published manifest or no primary mount, so the export writes no files',
     ];
 
+    /**
+     * 🛑 The batch entry points §8.12.9's derived surfaces decide their links
+     * through (C-02, Phase 40).
+     *
+     * A sitemap, a search answer or a navigation tree lists pages from more
+     * than one component, so it cannot pass one ceiling: it passes the
+     * question, a closure from a path to that path's ceiling, and the gate asks
+     * it of every link. The closure is as required as the ceiling it answers,
+     * for B-02's reason.
+     *
+     * @var list<array{0: class-string, 1: string}>
+     */
+    private const array BATCH_ENTRY_POINTS = [
+        [ReaderGate::class, 'mayReadEach'],
+        [ReaderGate::class, 'anonymousMayReadEach'],
+    ];
+
     /** The calls into the kernel that must state the ceiling where a reader can see it. */
-    private const string KERNEL_CALL = '/(?:gate|readability)->(?:authorise|simulate|anonymousMayRead)\(/';
+    private const string KERNEL_CALL = '/(?:gate|readability)->(?:authorise|simulate|anonymousMayRead|mayReadEach|anonymousMayReadEach)\(/';
 
     public function test_every_entry_point_requires_a_component_ceiling(): void
     {
@@ -86,6 +103,30 @@ final class ComponentCeilingArchitectureTest extends TestCase
             $this->assertSame(ComponentCeiling::class, $type->getName(), $where.' takes the ceiling as another type');
             $this->assertFalse($type->allowsNull(), '🛑 '.$where.' accepts a null ceiling again');
             $this->assertFalse($parameter->isOptional(), '🛑 '.$where.' lets a caller omit the ceiling again');
+        }
+    }
+
+    public function test_every_batch_entry_point_requires_a_ceiling_for_each_path(): void
+    {
+        foreach (self::BATCH_ENTRY_POINTS as [$class, $method]) {
+            $parameter = null;
+
+            foreach ((new \ReflectionMethod($class, $method))->getParameters() as $candidate) {
+                if ($candidate->getName() === 'componentCeiling') {
+                    $parameter = $candidate;
+                }
+            }
+
+            $where = $class.'::'.$method.'()';
+
+            $this->assertNotNull($parameter, $where.' takes no componentCeiling');
+
+            $type = $parameter->getType();
+
+            $this->assertInstanceOf(\ReflectionNamedType::class, $type, $where);
+            $this->assertSame(\Closure::class, $type->getName(), $where.' takes the ceiling as something other than a question per path');
+            $this->assertFalse($type->allowsNull(), '🛑 '.$where.' accepts a null ceiling');
+            $this->assertFalse($parameter->isOptional(), '🛑 '.$where.' lets a caller omit the ceiling');
         }
     }
 

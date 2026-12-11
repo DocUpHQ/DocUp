@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Search;
 
 use App\Access\ReaderContext;
+use App\Access\ReaderPolicies;
 use App\Auth\OrganisationContext;
 use App\Search\DocumentHit;
 use App\Search\EngineCapability;
@@ -23,6 +24,7 @@ use App\Support\Uuid;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Tests\Support\AbuseCorpus;
 use Tests\Support\CommitsSearchDocuments;
 use Tests\Support\SearchFixture;
 use Tests\TestCase;
@@ -237,6 +239,65 @@ final class EngineContractTest extends TestCase
     }
 
     /**
+     * 🛑 §8.12.9: "search […] filtered" — a page a path rule refuses this
+     * reader is not one of their results, on every driver (C-02, Phase 40).
+     *
+     * Search decided each version once, at its root, and a rule written with
+     * `path_patterns` never matches the root: a reader the proxy refused
+     * `/internal/runbook/` was handed its title, excerpt and URL here. In the
+     * contract suite because the filter runs after the engine answers, so it
+     * has to hold whatever order and whatever page of hits the engine returns.
+     */
+    public function test_a_path_rule_withholds_its_pages_on_every_driver(): void
+    {
+        /*
+         * The policy before the index: a policy write moves §8.12.21's
+         * generation, and an index built before it is refused whole — which
+         * would be a test of that gate rather than of the path rule.
+         */
+        $this->guardInternal();
+
+        $this->index([
+            'html/guide/index.html' => $this->page('Guide', 'g', 'The guide mentions upsilonterm.'),
+            'html/internal/runbook/index.html' => $this->page('Upsilonterm', 'u', 'The runbook mentions upsilonterm.'),
+            'html/internal-notes/index.html' => $this->page('Notes', 'n', 'The notes mention upsilonterm.'),
+        ]);
+
+        $protected = '/en/v1/internal/runbook/#u';
+        $anonymous = $this->hrefs($this->search('upsilonterm'));
+
+        $this->assertSame(
+            AbuseCorpus::expect('search-024'),
+            in_array($protected, $anonymous, true) ? 'present' : 'absent',
+            '🛑 search-024: a page the path rule refuses this reader is not a result',
+        );
+
+        // The control: the version is still searched, and a prefix covers whole segments.
+        $this->assertContains('/en/v1/guide/#g', $anonymous);
+        $this->assertContains('/en/v1/internal-notes/#n', $anonymous, '`/internal` does not cover `/internal-notes`');
+
+        /*
+         * 🛑 A page of one. The protected page is the title match, so it is the
+         * engine's first answer; the reader still gets a result, and it is not
+         * that one — the withheld hit is refilled from the matches behind it.
+         */
+        $one = $this->hrefs(app(SearchQuery::class)->forMount('upsilonterm', $this->fixture->mount('/'), limit: 1));
+
+        $this->assertCount(1, $one, 'a withheld first hit leaves the reader a result, not an empty page');
+        $this->assertNotSame($protected, $one[0]);
+
+        // And the rule is the reason: a reader who satisfies it finds the page, title match first.
+        $member = $this->hrefs(app(SearchQuery::class)->forMount(
+            'upsilonterm',
+            $this->fixture->mount('/'),
+            ReaderContext::member('contract-reader'),
+        ));
+
+        $this->assertCount(3, $member);
+        $this->assertSame($protected, $member[0], 'a member finds the protected page');
+    }
+
+    /**
      * 🛑 §8.16.3's boost, as an **ordering**.
      *
      * A term in a section's own heading outranks the same term in a body. Both
@@ -423,6 +484,33 @@ final class EngineContractTest extends TestCase
     private function search(string $query): SearchOutcome
     {
         return app(SearchQuery::class)->forMount($query, $this->fixture->mount('/'));
+    }
+
+    /**
+     * C-02's policy, as `ReaderAuthorisationTest` writes it: `/internal` needs
+     * an identity, and everything else is public.
+     */
+    private function guardInternal(): void
+    {
+        /** @var ReaderPolicies $policies */
+        $policies = app(ReaderPolicies::class);
+        $policies->createFor($this->fixture->project);
+
+        $policies->addRule(
+            $this->fixture->project,
+            label: 'the internal runbooks',
+            allow: true,
+            requirement: ['leaf' => 'binding', 'driver' => 'oidc'],
+            pathPatterns: ['/internal'],
+        );
+
+        $policies->addRule(
+            $this->fixture->project,
+            label: 'everything else is public',
+            allow: true,
+            requirement: ['leaf' => 'public'],
+            publicCacheMode: true,
+        );
     }
 
     /** @return list<string> */

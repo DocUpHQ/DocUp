@@ -106,6 +106,44 @@ destroys the edge fast path or becomes an enumeration oracle. A pattern
 containing regex metacharacters is refused when you save it rather than
 silently stored as a literal that matches nothing.
 
+### What a path rule hides, and what it cannot
+
+A path rule protects pages, and DocUp names pages in more places than the page
+itself. Each of these places decides **link by link**, at the path the link
+lands on, with the same rules, the same reader and the same component ceiling
+as a request for that page:
+
+- **Search.** A result for a page the reader may not open is left out — its
+  title, its excerpt and its URL.
+- **`sitemap.xml`, `llms.txt` and `llms-full.txt`.** They are written for an
+  anonymous visitor, so a page an anonymous visitor may not open is not listed.
+- **The addons payload.** The navigation tree loses every page the reader may
+  not open, and a section left empty goes with it. The flyout links "this page,
+  in that version" only where the reader may open it there; otherwise it links
+  that version's root, as it does for a page the version does not have.
+
+A link is judged where a browser lands, not as it is spelled:
+`guide/%2e%2e/internal/` is judged as `internal/`, and a link that leaves the
+version is not listed at all.
+
+🛑 **Path rules are best-effort, and this is where the effort stops.** DocUp
+filters the lists it builds. It never rewrites your documentation, so whatever
+your generator wrote **into the pages themselves** is served to anybody who may
+read the page it is in: a cross-reference from a public page to
+`/internal/runbook/`, an anchor, a title in a rendered sidebar or a "next page"
+link, or the build's own client-side search index (`searchindex.js`,
+`search_index.json`). If the existence or the title of a page is itself the
+secret, a path rule is the wrong tool. **For a hard boundary, put those pages in
+another version or another project.**
+
+Two consequences to expect:
+
+- A search may return **fewer results than it asked for** when some of its
+  matches were withheld. Asking for more does not reveal them.
+- `sitemap.xml` and the `llms` files are written when a version of the project
+  publishes. A rule you add is in force for every request at once, and reaches
+  these files at the project's next publish.
+
 ### Requirements
 
 Each rule carries a two-level boolean tree over five leaf kinds:

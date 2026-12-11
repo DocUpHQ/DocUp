@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Serving;
 
 use App\Access\AccessSurface;
+use App\Access\ComponentCeiling;
 use App\Access\ReaderContext;
 use App\Access\ReaderGate;
 use App\Addons\AddonsContext;
@@ -191,16 +192,14 @@ final readonly class AddonsController
              * so the branded-404 payload of a project with nothing published
              * is unaffected.
              *
-             * 🛑 **Not applied to the two calls below**, and that is a
-             * decision rather than an omission: {@see self::authorisedVersions()}
-             * and {@see self::mayDescribeProject()} ask "may this reader be
-             * told this version exists" at the version root, which is a
-             * different question from "may this reader read this page". §8.12.9
-             * already makes path-scoped rules best-effort on derived surfaces.
-             * Applying the primary mount's ceiling to the flyout's version list
-             * is a change to what the flyout shows and wants its own tests;
-             * it is recorded as a follow-up in the build log rather than done
-             * here on the way past.
+             * 🛑 **This decides the page being read, and only that page.**
+             * {@see self::authorisedVersions()} and
+             * {@see self::mayDescribeProject()} ask "may this reader be told
+             * this version exists", at the version root and with the root's
+             * ceiling. The pages the payload *names* — this page in the other
+             * versions, and every entry of the navigation tree — are decided
+             * one by one at their own paths, by {@see self::readablePages()}
+             * and `AddonsPayload::navigation()` (§8.12.9, C-02).
              */
             $decision = $this->gate->authorise(
                 mount: $mount,
@@ -226,7 +225,14 @@ final readonly class AddonsController
 
         $rows = $this->authorisedVersions($mount, $reader->context);
         $remainder = $version instanceof SnapshotVersion ? $route->remainder : '';
-        $pageExists = $this->pageExistence($rows, $remainder);
+        $pageExists = $this->readablePages(
+            $mount,
+            $version,
+            $rows,
+            $remainder,
+            $this->pageExistence($rows, $remainder),
+            $reader->context,
+        );
 
         $context = new AddonsContext(
             project: $project,
@@ -238,6 +244,7 @@ final readonly class AddonsController
             pageExists: $pageExists,
             notice: $this->noticeFor($mount, $route, $version, $remainder, $pageExists),
             origin: $request->getSchemeAndHttpHost(),
+            reader: $reader->context,
         );
 
         /*
@@ -362,10 +369,9 @@ final readonly class AddonsController
                 language: $version->language,
                 /*
                  * The version root rather than the page being read. The question
-                 * is "may this reader be told this version exists", and §8.12.9
-                 * already states that path-scoped rules are best-effort for
-                 * derived surfaces — asking about a path that may not exist in
-                 * that version would be answering a different question.
+                 * is "may this reader be told this version exists"; whether they
+                 * may be sent to this page in it is a second question, asked by
+                 * readablePages() at the page's own path (§8.12.9, C-02).
                  */
                 path: '',
                 surface: AccessSurface::Addons,
@@ -412,6 +418,71 @@ final readonly class AddonsController
          * `html/guide/index.html` — see PageExistence::manifestPathFor().
          */
         return $this->pages->across(array_values($rows), PageExistence::manifestPathFor($remainder));
+    }
+
+    /**
+     * 🛑 §8.12.9: a version's copy of this page is offered only to a reader
+     * who may read it there (C-02).
+     *
+     * The flyout, and the banner that points at the default version, link
+     * "this page, in that version" wherever {@see self::pageExistence()}
+     * found it. Each version in the list was decided at its root, and a rule
+     * scoped to a version and a path — `/internal` in `v2` only — never
+     * matches a root. So a reader allowed this page in `v1` was handed its URL
+     * in `v2`, which told them the page is there and closed to them. Each
+     * other version's copy is now decided at the remainder, the way the
+     * request for its URL will be, and a copy this reader may not read is
+     * reported absent: the link falls back to that version's root, exactly as
+     * it does for a page the version does not have.
+     *
+     * The version being read is left as it is. Its request was allowed a
+     * moment ago, and a second answer about it could only disagree with the
+     * first — and turn the page into a missing one for §8.6.13's notice.
+     *
+     * @param  array<string, ProjectVersion>  $rows
+     * @param  array<string, bool>  $pageExists  {@see self::pageExistence()}'s answer
+     * @return array<string, bool> the same answer, with refused copies false
+     */
+    private function readablePages(
+        SnapshotMount $mount,
+        ?SnapshotVersion $current,
+        array $rows,
+        string $remainder,
+        array $pageExists,
+        ReaderContext $reader,
+    ): array {
+        if ($remainder === '') {
+            // Version roots, which authorisedVersions() has already decided.
+            return $pageExists;
+        }
+
+        foreach ($rows as $key => $row) {
+            if (! ($pageExists[$key] ?? false) || $current?->id === $row->id) {
+                continue;
+            }
+
+            $version = $this->snapshotVersionFor($mount, $row);
+
+            if (! $version instanceof SnapshotVersion) {
+                $pageExists[$key] = false;
+
+                continue;
+            }
+
+            $manifestId = $version->publishedManifestId;
+
+            $pageExists[$key] = $this->gate->mayReadEach(
+                mount: $mount,
+                version: $version,
+                language: $version->language,
+                paths: [$remainder],
+                surface: AccessSurface::Addons,
+                componentCeiling: fn (string $path): ComponentCeiling => $this->manifests->ceilingForPath($manifestId, $path),
+                reader: $reader,
+            )[$remainder] ?? false;
+        }
+
+        return $pageExists;
     }
 
     /**

@@ -7,6 +7,9 @@ declare(strict_types=1);
 
 namespace App\Addons;
 
+use App\Access\AccessSurface;
+use App\Access\ComponentCeiling;
+use App\Access\ReaderGate;
 use App\Analytics\AnalyticsContract;
 use App\Analytics\AnalyticsGate;
 use App\Artifacts\ChromeInjector;
@@ -25,6 +28,7 @@ use App\Search\SearchState;
 use App\Serving\CanonicalLocations;
 use App\Serving\ManifestReader;
 use App\Serving\OfflineFormat;
+use App\Serving\SnapshotVersion;
 use App\Serving\VersionUrl;
 use App\Support\Uuid;
 
@@ -53,6 +57,19 @@ use App\Support\Uuid;
  */
 final readonly class AddonsPayload
 {
+    /**
+     * The keys a navigation node may carry a link under.
+     *
+     * `href` is what §8.7.6's spliced tree carries; `url` is what a
+     * hand-written or imported tree may use instead, and what
+     * `GeneratedArtifacts` already reads. 🛑 Both are decided: a key left out
+     * here is a link a consumer may follow that nothing has judged.
+     */
+    private const array LINK_KEYS = ['href', 'url'];
+
+    /** The keys a navigation node may carry its children under, for the same reason. */
+    private const array CHILD_KEYS = ['children', 'items'];
+
     public function __construct(
         private Flyout $flyout,
         private Notifications $notifications,
@@ -60,6 +77,7 @@ final readonly class AddonsPayload
         private ManifestReader $manifests,
         private CanonicalLocations $canonical,
         private PublishedBuild $published,
+        private ReaderGate $gate,
     ) {}
 
     /**
@@ -171,8 +189,11 @@ final readonly class AddonsPayload
              * generator that ships no nav fragment, which is most of them: the
              * chrome's navigation is §8.14.3's structured links, and this is the
              * documentation's own tree for a consumer that wants to render it.
+             *
+             * 🛑 With every page this reader may not read taken out
+             * (§8.12.9, C-02) — see {@see self::navigation()}.
              */
-            'navigation' => $manifestId === null ? [] : $this->manifests->navigation($manifestId),
+            'navigation' => $this->navigation($context),
 
             // §8.15.2's "cross-reference map" — §8.7.17.
             'cross_references' => $this->crossReferences->for($context),
@@ -399,6 +420,162 @@ final readonly class AddonsPayload
             $context->version,
             $context->route->remainder,
         );
+    }
+
+    /**
+     * 🛑 §8.12.9: the navigation tree, holding only pages this reader may read.
+     *
+     * > "Path-scoped rules MUST be documented as **best-effort**: search,
+     * > sitemap, `llms.txt`, flyout and manifests are filtered […]"
+     *
+     * The request was authorised for the page being read, and the tree names
+     * every page of the version. Until Phase 40 (C-02) it went out whole, so a
+     * reader allowed one page was handed the title and URL of each page a
+     * `/internal` rule refused them. Now every link in it is decided at its own
+     * path, for this reader, with the ceiling of the component that answers it
+     * — one batch through {@see ReaderGate::mayReadEach()}, which resolves each
+     * link the way the client will before it decides.
+     *
+     * What a refusal removes is the page, not the tree: a node whose link is
+     * refused goes, label and all, and its readable children take its place;
+     * a section left with nothing under it goes too, because its label is all
+     * that would remain of what it held.
+     *
+     * @return list<array<array-key, mixed>>
+     */
+    private function navigation(AddonsContext $context): array
+    {
+        $version = $context->version;
+        $manifestId = $version?->publishedManifestId;
+
+        if (! $version instanceof SnapshotVersion || $manifestId === null) {
+            return [];
+        }
+
+        $nodes = $this->manifests->navigation($manifestId);
+        $links = self::linksIn($nodes);
+
+        $readable = $links === [] ? [] : $this->gate->mayReadEach(
+            mount: $context->mount,
+            version: $version,
+            /*
+             * The language of the URL being read, which is the language every
+             * relative link in the tree resolves under.
+             */
+            language: $context->route->language,
+            paths: $links,
+            surface: AccessSurface::Addons,
+            componentCeiling: fn (string $path): ComponentCeiling => $this->manifests->ceilingForPath($manifestId, $path),
+            reader: $context->reader,
+        );
+
+        return self::prune($nodes, $readable);
+    }
+
+    /**
+     * Every link in a navigation tree, at any depth.
+     *
+     * @param  array<array-key, mixed>  $nodes
+     * @return list<string>
+     */
+    private static function linksIn(array $nodes): array
+    {
+        $links = [];
+
+        foreach ($nodes as $node) {
+            if (! is_array($node)) {
+                continue;
+            }
+
+            foreach (self::LINK_KEYS as $key) {
+                $link = $node[$key] ?? null;
+
+                if (is_string($link)) {
+                    $links[] = $link;
+                }
+            }
+
+            foreach (self::CHILD_KEYS as $key) {
+                $children = $node[$key] ?? null;
+
+                if (is_array($children)) {
+                    array_push($links, ...self::linksIn($children));
+                }
+            }
+        }
+
+        return array_values(array_unique($links));
+    }
+
+    /**
+     * The tree with every refused page taken out.
+     *
+     * 🛑 A node is kept only when **every** link it carries was decided
+     * readable. A link that is not a string was never decided, so it counts
+     * as refused rather than passed through for a consumer to coerce into a
+     * URL; and a node that is not an array is not a node.
+     *
+     * @param  array<array-key, mixed>  $nodes
+     * @param  array<string, bool>  $readable  {@see ReaderGate::mayReadEach()}'s
+     *                                         answer, keyed by link
+     * @return list<array<array-key, mixed>>
+     */
+    private static function prune(array $nodes, array $readable): array
+    {
+        $kept = [];
+
+        foreach ($nodes as $node) {
+            if (! is_array($node)) {
+                continue;
+            }
+
+            $linked = false;
+            $allowed = true;
+
+            foreach (self::LINK_KEYS as $key) {
+                if (! array_key_exists($key, $node)) {
+                    continue;
+                }
+
+                $linked = true;
+                $link = $node[$key];
+
+                if (! is_string($link) || ! ($readable[$link] ?? false)) {
+                    $allowed = false;
+                }
+            }
+
+            $children = [];
+            $parent = false;
+
+            foreach (self::CHILD_KEYS as $key) {
+                if (! array_key_exists($key, $node)) {
+                    continue;
+                }
+
+                $parent = true;
+                $under = $node[$key];
+                $pruned = is_array($under) ? self::prune($under, $readable) : [];
+                $node[$key] = $pruned;
+                array_push($children, ...$pruned);
+            }
+
+            if (! $allowed) {
+                // The page goes; whatever under it this reader may read stays.
+                array_push($kept, ...$children);
+
+                continue;
+            }
+
+            if (! $linked && $parent && $children === []) {
+                // A section emptied by the rule: its label would be all that is left.
+                continue;
+            }
+
+            $kept[] = $node;
+        }
+
+        return $kept;
     }
 
     /**

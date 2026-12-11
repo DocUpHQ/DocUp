@@ -2624,6 +2624,15 @@
       "note": "§8.16.3's stripping, as an abuse case rather than a correctness one: a page crafted so that every term on the site appears in its navigation would match every query and outrank the page the reader wanted. Material's own `search.html` is exactly this, which is why Read the Docs ships it in the default ignore list."
     },
     {
+      "id": "search-024",
+      "category": "search",
+      "subject": "search_scope",
+      "defends": "8.12.9",
+      "input": "an anonymous reader searching a public version for a term in the title of /internal/runbook/, a page a path rule (`/internal`, requiring an identity) protects",
+      "expect": "absent",
+      "note": "C-02 (review of 2026-12-10). Search decided each version once, at its root, and a rule written with path_patterns never matches the root, so a reader the proxy refused the page was handed its title, excerpt and URL by search. Expected: no result for the protected page at any limit (the title match the engine ranks first is withheld and the page is refilled from the matches behind it); /internal-notes/ is still found, because a prefix covers whole segments; a member, who satisfies the rule, finds the page first. Driven on both engines by EngineContractTest."
+    },
+    {
       "id": "preview-001",
       "category": "preview",
       "defends": "8.20.1",
@@ -3502,6 +3511,38 @@
       "input": "POST /_/auth/logout from a browser holding a share link's __Host-docup_share cookie, on a shared machine whose next user then opens the documentation",
       "expect": "__Host-docup_share",
       "note": "C-09 (review of 2026-12-10). The logout expired the four cookies a sign-in sets and not the share link's, so a sign-out left a live credential in the browser, readable by the next person at the keyboard until the link's own expiry. Expected: the logout response expires every documentation-origin row of §12.4, and the expectation names the one it used to leave behind. A reader who still holds the link opens it again at the cost of the use the next page would have counted anyway."
+    },
+    {
+      "id": "reader-014",
+      "category": "reader",
+      "defends": "8.12.9",
+      "input": "GET /sitemap.xml with no credentials, for a public project whose /internal pages a path rule protects and whose navigation names internal/runbook/, a section holding internal/on-call/, and guide/%2e%2e/internal/keys/",
+      "expect": "/internal/",
+      "note": "C-02 (review of 2026-12-10). The sitemap decided each version at its root and then listed every navigation link of it, so a crawler was handed the URL of every page a path rule refused it. `expect` is the path prefix no listed URL may reach. A link is decided where a browser lands, so the dot-segment spelling is judged as internal/keys/ and withheld with the rest; internal-notes/ is still listed, because a prefix covers whole segments; a rule placed ahead that admits the public to /internal lists the pages again."
+    },
+    {
+      "id": "reader-015",
+      "category": "reader",
+      "defends": "8.12.9",
+      "input": "GET /llms.txt and /llms-full.txt with no credentials, for the project of reader-014",
+      "expect": "/internal/",
+      "note": "C-02 (review of 2026-12-10). The llms files give a language model the navigation tree by title and URL, and they carried every page a path rule refused an anonymous reader. `expect` is the path prefix no listed URL may reach. Expected: neither the title nor the URL of a protected page, in either file; the pages beside them are still listed, and a rule admitting the public lists the protected ones again."
+    },
+    {
+      "id": "reader-016",
+      "category": "reader",
+      "defends": "8.12.9",
+      "input": "GET /_/addons?path=/en/v2/guide/ with no credentials, for a public project whose /internal pages in v2 a path rule protects, where v2's navigation tree names internal/runbook/, a section holding only internal/on-call/, and guide/%2e%2e/internal/keys/",
+      "expect": "/internal/",
+      "note": "C-02 (review of 2026-12-10). The addons payload was authorised for the page being read and then carried the version's whole navigation tree, so a reader allowed one page was given the title and URL of every page a path rule refused them. `expect` is the path prefix no link left in the tree may reach. Expected: each refused page is taken out, a section left empty goes with it, and the dot-segment link is judged as internal/keys/; the guide and internal-notes stay; a reader with a session gets the whole tree."
+    },
+    {
+      "id": "reader-017",
+      "category": "reader",
+      "defends": "8.12.9",
+      "input": "GET /_/addons?path=/en/v1/internal/runbook/ with no credentials, for a public project whose path rule protects /internal in v2 only, where the page exists in both versions",
+      "expect": "/en/v2/",
+      "note": "C-02 (review of 2026-12-10). The flyout links 'this page, in that version' wherever the page exists, and each version was decided only at its root, so a reader allowed the page in v1 was handed its URL in v2, and told it was there. Expected: v2's entry falls back to v2's root with page_exists false, exactly as for a page v2 does not have; a reader with a session is linked to /en/v2/internal/runbook/."
     },
     {
       "id": "composition-008",
