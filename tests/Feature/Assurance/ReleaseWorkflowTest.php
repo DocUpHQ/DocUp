@@ -39,11 +39,14 @@ final class ReleaseWorkflowTest extends TestCase
         // `security-events: write`, and here only `publish` may write.
         /** @var array{include: list<array{dockerfile: string}>} $matrix */
         $matrix = $jobs['images']['strategy']['matrix'];
-        $this->assertEqualsCanonicalizing(
-            ['deploy/Dockerfile', 'deploy/Dockerfile.fpm'],
-            array_column($matrix['include'], 'dockerfile'),
-            'the release does not scan both shipped images',
-        );
+        $scanned = array_column($matrix['include'], 'dockerfile');
+
+        // Both application images at least. Every other image an installation
+        // runs is scanned too since CI-10, and ImageSupplyChainTest holds the
+        // whole list to the Dockerfiles in deploy/.
+        foreach (['deploy/Dockerfile', 'deploy/Dockerfile.fpm'] as $application) {
+            $this->assertContains($application, $scanned, 'the release does not scan both application images');
+        }
 
         /** @var list<array{uses?: string, with?: array<string, string>}> $steps */
         $steps = $jobs['images']['steps'];
