@@ -423,11 +423,17 @@ final class PermissionEpochTest extends TestCase
 
         $url = "/o/{$this->organisation->slug}/projects/docs";
 
+        // The facade, not the `session()` helper. The helper returns the
+        // SessionManager, and Larastan works out a manager's forwarded
+        // methods by building its driver: an encrypted session store, which
+        // needs APP_KEY. CI runs static analysis before it generates a key,
+        // so the helper made that job stop with an internal error. The
+        // facade declares `token()`, so nothing is built to analyse it.
         $this->get($url)->assertOk();
-        $issued = session()->token();
+        $issued = Session::token();
 
         $this->get($url)->assertOk();
-        $this->assertSame($issued, session()->token(), 'no privilege change, no new identifier');
+        $this->assertSame($issued, Session::token(), 'no privilege change, no new identifier');
 
         $this->grantTo($this->holder, Role::ProjectAdmin, Scope::Project, $this->docs->id);
 
@@ -437,7 +443,7 @@ final class PermissionEpochTest extends TestCase
 
         $this->get($url)->assertOk();
 
-        $this->assertNotSame($issued, session()->token(), '🛑 §8.13.3: regenerated on privilege change');
+        $this->assertNotSame($issued, Session::token(), '🛑 §8.13.3: regenerated on privilege change');
         $this->assertSame(
             SessionStamps::permissionEpochOf($this->holder),
             session(SessionStamps::PERMISSION_EPOCH),
