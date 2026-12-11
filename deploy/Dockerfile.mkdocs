@@ -27,16 +27,47 @@ FROM python:3.13-alpine@sha256:758d04216452bb905dc25d2c34792b88c111eb4306b754a4c
 # the digest would be unchanged while the toolchain that produced the output
 # had moved, and the short-circuit would refuse to rebuild documentation that
 # would now build differently.
+#
+# mkdocs-material 9.8.2, from 9.5.49 (Phase 39, CI-10; §9.3.6). 9.8.0 raised
+# its own dependency floors past their advisories, pymdown-extensions to
+# 11.0.1 among them, and 9.7.7 fixed a DOM XSS in search suggestions
+# (CVE-2026-73295) that 9.5.49 shipped in every Material site this image built.
+#
+# 🛑 pymdown-extensions is pinned too, to 11.0.2, because material accepts
+# anything from 11.0.1 up and pip would take the newest. 11.0.1 fixes
+# CVE-2026-67422, a ReDoS in BetterEm, Caret, Tilde and MagicLink; 11.0's one
+# break restricts B64's relative paths to its `base_path`, the fix for
+# CVE-2026-61632. 12.0 and 13.0 change what existing repositories get:
+# BetterEm is rewritten, the deprecated `uslugify` and `gfm` slugifiers are
+# removed, and Arithmatex changes its default mode. Taking those is a decision
+# about every MkDocs project on an installation, not a security fix.
 ARG MKDOCS_VERSION=1.6.1
-ARG MKDOCS_MATERIAL_VERSION=9.5.49
+ARG MKDOCS_MATERIAL_VERSION=9.8.2
+ARG PYMDOWN_EXTENSIONS_VERSION=11.0.2
+
+# 🛑 pip itself, from the base image's 26.2.2 (Phase 39, CI-10). pip vendors
+# its dependencies and lists them in `pip/_vendor/bom.cdx.json`, and the image
+# scan reads that list: 26.2.2 vendors msgpack 1.1.2 (CVE-2026-114613,
+# GHSA-6v7p-g79w-8964) and urllib3 2.7.0 (CVE-2026-97687, CVE-2026-97689);
+# 26.3 vendors msgpack 1.2.4 and urllib3 2.8.0. Not 26.3.1, published the day
+# before this change: every ecosystem here waits a week (CI-12). pip stays in
+# the image because §8.4.2's `python.install` runs it.
+#
+# Its vendored setuptools is still 70.3.0, in 26.3.1 and on pip's main branch
+# alike (read 2026-12-11). pip keeps only `pkg_resources` from it, so the
+# `package_index` module that CVE-2025-47273 is in is not in this image.
+ARG PIP_VERSION=26.3
 
 # 🛑 The braces are load-bearing (Phase 39, CI-12). Only the cleanup may
 # fail: `find` can trip over a directory it has just deleted. Without them,
 # `A && B || true` forgave the install as well, and an image whose `pip
 # install` failed built cleanly, then failed every project that used it.
-RUN pip install --no-cache-dir \
+# pip replaces itself first, so the reviewed pip installs the toolchain.
+RUN pip install --no-cache-dir "pip==${PIP_VERSION}" \
+ && pip install --no-cache-dir \
         "mkdocs==${MKDOCS_VERSION}" \
         "mkdocs-material==${MKDOCS_MATERIAL_VERSION}" \
+        "pymdown-extensions==${PYMDOWN_EXTENSIONS_VERSION}" \
  && { find /usr/local -name '__pycache__' -type d -exec rm -rf {} + 2>/dev/null || true; }
 
 # 🛑 bash, for SPEC 8.4.10's `set -euo pipefail`.

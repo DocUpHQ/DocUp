@@ -27,10 +27,16 @@ ARG RTD_THEME_VERSION=3.0.2
 ARG FURO_VERSION=2024.8.6
 ARG MYST_VERSION=4.0.0
 
+# pip itself, to 26.3, for the reason deploy/Dockerfile.mkdocs gives: the base
+# image's 26.2.2 vendors msgpack and urllib3 releases with advisories, and the
+# image scan reads pip's own list of what it vendors (Phase 39, CI-10).
+ARG PIP_VERSION=26.3
+
 # 🛑 The braces are load-bearing (Phase 39, CI-12), for the reason
 # deploy/Dockerfile.mkdocs gives: without them a failed `pip install` built an
-# image anyway.
-RUN pip install --no-cache-dir \
+# image anyway. pip replaces itself first, as it does there.
+RUN pip install --no-cache-dir "pip==${PIP_VERSION}" \
+ && pip install --no-cache-dir \
         "sphinx==${SPHINX_VERSION}" \
         "sphinx-rtd-theme==${RTD_THEME_VERSION}" \
         "furo==${FURO_VERSION}" \
