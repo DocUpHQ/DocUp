@@ -548,6 +548,7 @@ final class ReaderAuthorisationTest extends TestCase
             combinedEpoch: Grant::combinedEpoch(
                 (int) $project->authz_epoch,
                 (int) $project->identity_epoch,
+                (int) $project->permission_epoch,
             ),
         );
         $cookies = [ReaderCookies::SESSION => (string) $session['handle']];
