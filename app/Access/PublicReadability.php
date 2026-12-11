@@ -97,7 +97,27 @@ final readonly class PublicReadability
         ComponentCeiling $componentCeiling,
         string $path = '/',
     ): AccessDecision {
-        return EffectiveAccess::decide(new AccessRequest(
+        return EffectiveAccess::decide($this->requestFor($project, $version, $componentCeiling, $path));
+    }
+
+    /**
+     * The request {@see self::decide()} asks, assembled and not yet decided.
+     *
+     * Public so that the one input no decision shows can be checked: the
+     * policy generation the request names. The kernel reads it only on a
+     * surface that requires the current search generation, and no caller of
+     * this class asks about one, so a wrong value here decides nothing today
+     * and everything on the first surface that reads it (RM-212).
+     *
+     * @param  string  $path  relative to the version root
+     */
+    public function requestFor(
+        Project $project,
+        ProjectVersion $version,
+        ComponentCeiling $componentCeiling,
+        string $path = '/',
+    ): AccessRequest {
+        return new AccessRequest(
             projectId: (string) $project->id,
             /*
              * The models already cast these to the enum, so taking the value
@@ -117,7 +137,13 @@ final readonly class PublicReadability
             // The clock is read here and never inside the pure function, which
             // is what keeps its decision table exact.
             now: time(),
-            policyGeneration: (int) $project->authz_epoch,
-        ));
+            /*
+             * 🛑 The policy's own counter, as the serving path passes it
+             * (RM-212). The authorisation epoch moves on every change to who
+             * may read and the generation only on a policy or rule write
+             * (§10.8), so the two differ after any visibility change.
+             */
+            policyGeneration: (int) $project->policy_generation,
+        );
     }
 }
