@@ -35,7 +35,9 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Symfony\Component\HttpFoundation\Response;
+use Tests\Support\AbuseCorpus;
 use Tests\Support\ArchiveWriter;
+use Tests\Support\CookieTable;
 use Tests\TestCase;
 
 /**
@@ -481,6 +483,62 @@ final class ReaderProviderTest extends TestCase
 
         $this->assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
         $this->assertSame('no-referrer', $response->headers->get('Referrer-Policy'));
+    }
+
+    /**
+     * 🛑 `reader-013` (C-09): signing out leaves no share link behind.
+     *
+     * The logout expired the four cookies a sign-in sets and not the one a
+     * share link sets, so a reader who opened a link on a shared machine and
+     * then signed out left everything the link covers readable by the next
+     * person at the keyboard, until the link's own expiry.
+     *
+     * And on the way, §12.4 holds on the share path too: the conversion and
+     * the logout set no cookie the table does not list.
+     */
+    public function test_signing_out_drops_the_share_cookie(): void
+    {
+        $binding = $this->activeBinding('shared_link', 'the kiosk link', shareable: true);
+        $this->ruleFor($binding, versionSlugs: ['v1', 'v2'], leaf: 'share');
+
+        $link = $this->issueLink($binding, expiresIn: 3600);
+
+        $conversion = $this->fetch("https://{$this->host}/en/v1/?".ConvertShareLink::PARAMETER.'='.$link);
+        $this->read('v1', share: $link)->assertOk();
+
+        $logout = TestResponse::fromBaseResponse($this->app->handle(Request::create(
+            "https://{$this->host}/_/auth/logout",
+            'POST',
+            [],
+            [ReaderCookies::SHARE => $link],
+            [],
+            ['REMOTE_ADDR' => '127.0.0.1'],
+        )));
+
+        $this->assertSame(302, $logout->getStatusCode());
+
+        $expired = [];
+
+        foreach (['the conversion' => $conversion, 'the logout' => $logout] as $step => $response) {
+            foreach ($response->baseResponse->headers->getCookies() as $cookie) {
+                $this->assertContains(
+                    $cookie->getName(),
+                    CookieTable::DOCUMENTATION_ORIGIN,
+                    "🛑 §12.4: {$step} set {$cookie->getName()}, which the table does not list",
+                );
+
+                if ($response === $logout && $cookie->isCleared()) {
+                    $expired[] = $cookie->getName();
+                }
+            }
+        }
+
+        $this->assertSame(ReaderCookies::SHARE, AbuseCorpus::expect('reader-013'));
+        $this->assertContains(
+            AbuseCorpus::expect('reader-013'),
+            $expired,
+            '🛑 a sign-out must not leave a share link in the browser',
+        );
     }
 
     // ----------------------------------------------- §8.12.19's degraded 503

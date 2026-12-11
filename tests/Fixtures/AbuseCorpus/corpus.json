@@ -3480,6 +3480,14 @@
       "note": "C-04 (RM-79, Phase 40). The grant carries the members level a role confers so that Tier A reads nothing, and its epoch summed authz_epoch and identity_epoch only, neither of which a role change moves, so the grant was honoured until it expired, up to ten minutes. Expected: revoking the role bumps the project's permission_epoch, the grant's third term, so the next request refuses the grant, re-derives the level from the session as authenticated, and the members version answers the default 404."
     },
     {
+      "id": "reader-013",
+      "category": "reader",
+      "defends": "12.4",
+      "input": "POST /_/auth/logout from a browser holding a share link's __Host-docup_share cookie, on a shared machine whose next user then opens the documentation",
+      "expect": "__Host-docup_share",
+      "note": "C-09 (review of 2026-12-10). The logout expired the four cookies a sign-in sets and not the share link's, so a sign-out left a live credential in the browser, readable by the next person at the keyboard until the link's own expiry. Expected: the logout response expires every documentation-origin row of §12.4, and the expectation names the one it used to leave behind. A reader who still holds the link opens it again at the cost of the use the next page would have counted anyway."
+    },
+    {
       "id": "composition-008",
       "category": "composition",
       "defends": "8.7.7",

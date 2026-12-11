@@ -35,6 +35,7 @@ use Illuminate\Testing\TestResponse;
 use Symfony\Component\HttpFoundation\Response;
 use Tests\Support\AbuseCorpus;
 use Tests\Support\ArchiveWriter;
+use Tests\Support\CookieTable;
 use Tests\TestCase;
 
 /**
@@ -244,11 +245,86 @@ final class ReaderSessionTest extends TestCase
             $this->assertNull($cookie->getDomain(), '🛑 __Host- forbids a Domain attribute');
             $this->assertSame('/', $cookie->getPath(), '🛑 __Host- requires Path=/');
             $this->assertTrue($cookie->isSecure(), '🛑 __Host- requires Secure');
+            $this->assertTrue($cookie->isHttpOnly(), '🛑 §12.4: HttpOnly, so the documentation it guards cannot read it');
             $this->assertSame('lax', $cookie->getSameSite());
         }
 
         $this->assertContains(ReaderCookies::SESSION, $names);
         $this->assertContains(ReaderCookies::CACHE_KEY, $names);
+    }
+
+    /**
+     * 🛑 A documentation origin sets §12.4's cookies and no others.
+     *
+     * Every response a reader's browser receives from the origin across one
+     * session — the handoff's start and callback, a read that mints a grant, a
+     * read with no credential and the logout — with every `Set-Cookie` on each
+     * checked against the table as {@see CookieTable} writes it out. A cookie
+     * added anywhere on this path without a row fails here, including the
+     * framework's own session and `XSRF-TOKEN` cookies, which a documentation
+     * route would start setting the day it joined the `web` group.
+     */
+    public function test_the_reader_origin_sets_no_cookie_section_12_4_does_not_list(): void
+    {
+        $this->actingAs($this->member);
+
+        $start = $this->getExactly("https://{$this->alphaOne}/_/auth/start?return=/en/latest/");
+
+        /*
+         * The middle step is answered by the dashboard, a different origin
+         * with a row of its own, so it is followed and not checked.
+         */
+        $handoff = $this->getExactly((string) $start->headers->get('Location'));
+
+        $callback = TestResponse::fromBaseResponse($this->app->handle(self::requestFor(
+            (string) $handoff->headers->get('Location'),
+            'GET',
+            [ReaderCookies::STATE => self::cookiesOf($start)[ReaderCookies::STATE] ?? ''],
+        )));
+
+        $held = self::cookiesOf($callback);
+        $read = $this->read($this->alphaOne, $held);
+        $held = array_merge($held, self::cookiesOf($read));
+
+        /* Not vacuous: the session and its grant were set along the way. */
+        $this->assertArrayHasKey(ReaderCookies::SESSION, $held);
+        $this->assertArrayHasKey(ReaderCookies::GRANT, $held, 'the read minted a grant');
+
+        $anonymous = $this->read($this->alphaOne);
+        $logout = $this->postExactly("https://{$this->alphaOne}/_/auth/logout", $held);
+
+        $responses = [
+            'the handoff start' => $start,
+            'the callback' => $callback,
+            'a read' => $read,
+            'a read with no credential' => $anonymous,
+            'the logout' => $logout,
+        ];
+
+        foreach ($responses as $step => $response) {
+            foreach ($response->baseResponse->headers->getCookies() as $cookie) {
+                $this->assertContains(
+                    $cookie->getName(),
+                    CookieTable::DOCUMENTATION_ORIGIN,
+                    "🛑 §12.4: {$step} set {$cookie->getName()}, which the table does not list",
+                );
+            }
+        }
+
+        /*
+         * 🛑 And the logout expires every row, the share cookie included
+         * (C-09). A sign-out that leaves one behind leaves a credential in a
+         * browser its reader has just walked away from.
+         */
+        $expired = [];
+
+        foreach ($logout->baseResponse->headers->getCookies() as $cookie) {
+            if ($cookie->isCleared()) {
+                $expired[] = $cookie->getName();
+            }
+        }
+
+        $this->assertEqualsCanonicalizing(CookieTable::DOCUMENTATION_ORIGIN, $expired);
     }
 
     /**

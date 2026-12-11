@@ -28,6 +28,7 @@ use App\Source\SourceRejection;
 use App\Versions\VersioningScheme;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Support\Facades\Schema;
+use Tests\Support\CookieTable;
 use Tests\Support\WebhookSurface;
 use Tests\TestCase;
 
@@ -2799,7 +2800,12 @@ final class ArchitectureTest extends TestCase
      */
     public function test_only_one_class_names_section_12_4_s_cookies(): void
     {
-        $names = ['__Host-docup_rsess', '__Host-docup_grant', '__Host-docup_ck', '__Host-docup_state'];
+        /*
+         * Every row, the dashboard's and the share link's included: the
+         * dashboard's name was the one written a second time, in
+         * `config/session.php`, and it drifted (C-08).
+         */
+        $names = [CookieTable::DASHBOARD, ...CookieTable::DOCUMENTATION_ORIGIN];
         $offenders = [];
 
         foreach ($this->sourceFiles() as $file) {
@@ -2822,6 +2828,61 @@ final class ArchitectureTest extends TestCase
             [],
             $offenders,
             '🛑 SPEC 12.4: App\Readers\ReaderCookies is the one table: '.implode('; ', $offenders),
+        );
+    }
+
+    /**
+     * 🛑 SPEC 12.4 is the list of cookies DocUp sets, so one class makes them.
+     *
+     * The test above keeps the table's names in one class; this keeps the
+     * cookies there too. A cookie made anywhere else carries either a name the
+     * table does not list or one of its names with attributes nobody checked,
+     * and both are invisible until a browser drops it or an auditor finds it.
+     * `ReaderSessionTest` watches the wire on the paths it drives; this watches
+     * the source, so a cookie on a path no test drives is caught as well.
+     *
+     * The patterns are the ways PHP, Symfony and Laravel make a cookie or put
+     * one on a response. The dashboard's own session and CSRF cookies are made
+     * by the framework's middleware, outside this tree, and configured in
+     * `config/session.php`.
+     */
+    public function test_only_the_cookie_table_makes_a_cookie(): void
+    {
+        $patterns = [
+            '/\bnew\s+\\\\?(?:\w+\\\\)*Cookie\s*\(/' => 'constructs a Cookie',
+            /* Symfony's `Cookie::create()` and Laravel's `Cookie` facade; a constant such as `SAMESITE_LAX` is not a call. */
+            '/\b(?:\w+\\\\)*Cookie::[a-z]\w*\s*\(/' => 'calls a static Cookie method',
+            /* The global helper, and not `$request->cookie()`, which reads one. */
+            '/(?<![\w$>:\\\\])(?<!function )\\\\?cookie\s*\(/' => 'calls the cookie() helper',
+            '/->withCookie\(\s*[\'"]/' => 'builds a cookie from a string in withCookie()',
+            '/\bCookieJar\b/' => 'reaches the cookie jar',
+            /* PHP's own, which bypass the response object, and not `->setCookie()`, which attaches one. */
+            '/(?<![\w$>:\\\\])\\\\?set(?:raw)?cookie\s*\(/i' => 'calls setcookie()',
+            '/[\'"]set-cookie\b/i' => 'writes a Set-Cookie header by hand',
+        ];
+
+        $offenders = [];
+
+        foreach ($this->sourceFiles() as $file) {
+            $relative = str_replace(DIRECTORY_SEPARATOR, '/', str_replace(base_path().DIRECTORY_SEPARATOR, '', $file));
+
+            if ($relative === 'app/Readers/ReaderCookies.php') {
+                continue;
+            }
+
+            $source = $this->code($file);
+
+            foreach ($patterns as $pattern => $what) {
+                if (preg_match($pattern, $source) === 1) {
+                    $offenders[] = $relative.' '.$what;
+                }
+            }
+        }
+
+        $this->assertSame(
+            [],
+            $offenders,
+            '🛑 SPEC 12.4: only App\Readers\ReaderCookies makes a cookie: '.implode('; ', $offenders),
         );
     }
 
