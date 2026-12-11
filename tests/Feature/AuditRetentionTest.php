@@ -48,6 +48,9 @@ final class AuditRetentionTest extends TestCase
 
     private ?string $digestPath = null;
 
+    /** Whether a test laid `access_decisions` out for NOW, so tearDown restores it. */
+    private bool $decisionsLaidOut = false;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -68,6 +71,11 @@ final class AuditRetentionTest extends TestCase
             'ALTER TABLE `audit_events` PARTITION BY RANGE COLUMNS(`occurred_at`) (%s)',
             $partitions->initialPartitions(PartitionedTable::AuditEvents),
         ));
+
+        if ($this->decisionsLaidOut) {
+            $this->layOutDecisions(null);
+            $this->decisionsLaidOut = false;
+        }
 
         if ($this->digestPath !== null && is_file($this->digestPath)) {
             unlink($this->digestPath);
@@ -284,6 +292,18 @@ final class AuditRetentionTest extends TestCase
 
         $this->travelTo(CarbonImmutable::parse(self::NOW, 'UTC'));
 
+        /*
+         * The job surveys every partitioned table at the clock it runs under,
+         * and here that clock is NOW. Migrations lay `access_decisions` out a
+         * day at a time from the real date, so once the real date passed NOW
+         * the travelled day sat below that table's coverage, and the job
+         * rightly reported a gap: the gate failed on every run from
+         * 2026-12-11. Laid out from NOW, the table is what a real night at
+         * NOW finds, whatever the date the suite runs on.
+         */
+        $this->decisionsLaidOut = true;
+        $this->layOutDecisions(CarbonImmutable::parse(self::NOW, 'UTC'));
+
         $exit = Artisan::call('docup:partitions:maintain', ['--json' => true]);
 
         /** @var array{audit_retention: array{partitions: list<string>}|null, alerts: int} $report */
@@ -321,6 +341,19 @@ final class AuditRetentionTest extends TestCase
         }
 
         return $count;
+    }
+
+    /** Lay `access_decisions` out from a moment, or from the real date when null, as a migration would. */
+    private function layOutDecisions(?CarbonImmutable $from): void
+    {
+        $table = PartitionedTable::AccessDecisions;
+
+        DB::statement(sprintf(
+            'ALTER TABLE `%s` PARTITION BY RANGE COLUMNS(`%s`) (%s)',
+            $table->table(),
+            $table->column(),
+            $this->app->make(Partitions::class)->initialPartitions($table, $from),
+        ));
     }
 
     private function retention(): AuditRetention
