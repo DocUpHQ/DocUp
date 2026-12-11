@@ -446,6 +446,14 @@ and surface, because a reader opening a page with sixty assets authorises sixty
 times and sixty rows per page view is the shape that makes an access log
 unaffordable and then switched off.
 
+Each denial and challenge row names the reason, the rule, the policy generation
+it was evaluated under and the identity provider binding the reader came
+through. It also keeps the `X-Request-Id` the reader was shown, so a reader who
+quotes it can be matched to the decision. The client is recorded as a browser
+family (`chrome`, `script`, `crawler` and so on) and as its address keyed with
+the day's salt, never as the address itself. The query is in the operations
+guide, under "Following one request through three processes".
+
 ## Then check that you were right
 
 Everything on this page is what DocUp decides. Whether it decides what you

@@ -628,7 +628,7 @@ identifier is still there.
 
 ### Following one request through three processes
 
-`request_id` is 32 hex characters, minted per request, and it appears in four
+`request_id` is 32 hex characters, minted per request, and it appears in five
 places for the same unit of work:
 
 | Where | How you see it |
@@ -637,6 +637,7 @@ places for the same unit of work:
 | Application logs | `extra.request_id` on every record |
 | The build request row | `build_requests.request_id` |
 | The build log | a `request <id>` line, second line of every build |
+| A reader's refusal | `access_decisions.request_id`, on every denial and challenge |
 
 So a reader who quotes the header from a failing page gives you something you
 can grep, and a build that went wrong can be traced back to the webhook
@@ -653,6 +654,25 @@ The column is not indexed, deliberately: you search your aggregator by
 identifier, where it is on every line, and this query is the rare case — one
 table scan when something has already gone wrong, against a write on every
 build request for ever.
+
+A reader who was refused can quote the identifier too, and it finds the
+decision that refused them — the rule, the policy generation it was evaluated
+under and the identity provider binding they came through:
+
+```sql
+-- why was this reader refused? Name the day: the table is partitioned by it.
+SELECT outcome, reason_code, HEX(rule_id), policy_generation, HEX(binding_id), user_agent_family
+FROM   access_decisions
+WHERE  decided_on = '2026-12-08'
+AND    request_id = '56a7ecb3b68ab52b2179d23f5aee68f4';
+```
+
+Only denials and challenges carry an identifier. An allow is one row per
+session, version, hour and surface, counted rather than repeated, so it stands
+for many requests and names none of them. The row keeps the client's address
+only as `ip_hash`, keyed with the day's analytics salt: one source's refusals
+match each other for that day, and once the salt is destroyed overnight no
+address matches them again.
 
 🛑 **Most documentation responses deliberately carry no header.** A public page
 is publicly cacheable, and a shared cache stores headers with the body — one

@@ -21,6 +21,26 @@ use Illuminate\Support\Facades\DB;
  * | denials, challenges | 90 days | one row each |
  * | aggregated allows | 90 days | "One row per session, version and hour" |
  *
+ * ## 🛑 What a denial carries (§8.22.2, §8.22.1, §8.22.3)
+ *
+ * | Field | Column | Allows too? |
+ * |---|---|---|
+ * | stable reason code | `reason_code` | yes |
+ * | rule id | `rule_id` | yes |
+ * | policy generation | `policy_generation` | yes |
+ * | binding id | `binding_id` | yes, when a binding admitted the reader |
+ * | `HMAC(daily_salt, ip)` | `ip_hash` | no |
+ * | user-agent family | `user_agent_family` | no |
+ * | decision identifier | `request_id` | no |
+ *
+ * The last three are facts about **one request**, and an aggregated allow row
+ * stands for many — every anonymous reader of a public version in an hour
+ * shares one. Writing the first request's address or identifier onto it would
+ * describe one reader and file it under all of them, so an allow row carries
+ * none. A denial row is one request, and carries all three: the
+ * `X-Request-Id` a reader quotes from a refusal is the row's `request_id`
+ * (D2-08).
+ *
  * 🛑 **The asymmetry is the feature.** A denial is evidence and each one
  * matters — §8.12.22's containment self-test, §8.12.25's simulator and any
  * incident review all read individual denials. An allow is volume: a reader
@@ -66,6 +86,16 @@ final class DecisionLog
      * @param  string|null  $versionId  raw 16 bytes
      * @param  string|null  $mountId  raw 16 bytes
      * @param  int  $now  unix seconds, so the caller's clock is the only clock
+     * @param  int|null  $policyGeneration  §8.22.2: the project's
+     *                                      `policy_generation` the decision was
+     *                                      made under — the snapshot's, never
+     *                                      re-read, because the row must name
+     *                                      the policy that decided
+     * @param  list<string>  $readerBindings  UUID text: the bindings the
+     *                                        reader's context satisfied
+     *                                        (`ReaderContext::$satisfiedBindings`),
+     *                                        from which {@see self::bindingId()}
+     *                                        picks §8.22.2's binding id
      */
     public static function record(
         AccessDecision $decision,
@@ -77,9 +107,23 @@ final class DecisionLog
         ?string $subject,
         int $authzEpoch,
         int $now,
+        ?int $policyGeneration = null,
+        array $readerBindings = [],
     ): void {
         try {
-            self::write($decision, $surface, $organisationId, $projectId, $versionId, $mountId, $subject, $authzEpoch, $now);
+            self::write(
+                $decision,
+                $surface,
+                $organisationId,
+                $projectId,
+                $versionId,
+                $mountId,
+                $subject,
+                $authzEpoch,
+                $now,
+                $policyGeneration,
+                $readerBindings,
+            );
         } catch (\Throwable $failure) {
             // See the method note: the trail degrades, the request does not,
             // and the degradation is counted.
@@ -107,6 +151,51 @@ final class DecisionLog
         $key = config('app.key');
 
         return hash_hmac('sha256', $subject, is_string($key) ? $key : '', binary: true);
+    }
+
+    /**
+     * 🛑 §8.22.2's binding id: the provider binding the reader came through,
+     * as this decision counted it.
+     *
+     * In order:
+     *
+     * 1. A binding the matched rule names **and** the reader holds. On an
+     *    allow that is the binding that admitted the reader — §8.12.25's
+     *    "satisfied by binding X". On a denial it is a binding the rule counted
+     *    and found insufficient, as when a rule asks for a binding and a
+     *    network.
+     * 2. Otherwise the first binding the reader holds at all: the identity the
+     *    reader arrived with, which the rule did not accept. This is the case
+     *    behind "I signed in and was still refused", which a row naming only
+     *    the rule cannot answer.
+     * 3. Otherwise null. An anonymous reader came through no binding, and a
+     *    binding the rule merely names is a fact about the policy, which
+     *    `rule_id` and `policy_generation` already identify.
+     *
+     * An allow that a share link or a bearer token satisfied names no binding
+     * even when the reader also holds one: the binding did not admit them, and
+     * `satisfied_by` says what did.
+     *
+     * @param  list<string>  $readerBindings  UUID text
+     * @return string|null raw 16 bytes
+     */
+    public static function bindingId(AccessDecision $decision, array $readerBindings): ?string
+    {
+        if ($readerBindings === []) {
+            return null;
+        }
+
+        if ($decision->allowed && $decision->satisfiedBy !== AccessLeaf::Binding) {
+            return null;
+        }
+
+        foreach ($decision->rule?->requirement->bindingIds() ?? [] as $named) {
+            if (in_array($named, $readerBindings, true)) {
+                return Uuid::tryToBytes($named);
+            }
+        }
+
+        return Uuid::tryToBytes($readerBindings[0]);
     }
 
     /**
@@ -150,6 +239,7 @@ final class DecisionLog
      * @param  string|null  $projectId  raw 16 bytes
      * @param  string|null  $versionId  raw 16 bytes
      * @param  string|null  $mountId  raw 16 bytes
+     * @param  list<string>  $readerBindings  UUID text
      */
     private static function write(
         AccessDecision $decision,
@@ -161,9 +251,14 @@ final class DecisionLog
         ?string $subject,
         int $authzEpoch,
         int $now,
+        ?int $policyGeneration,
+        array $readerBindings,
     ): void {
         $subjectHash = self::subjectHash($subject);
         $aggregateKey = self::aggregateKey($decision, $surface, $subjectHash, $versionId, $now);
+
+        // One request's facts for one request's row; see the class note.
+        $transport = $aggregateKey === null ? DecisionTransport::current($now) : new DecisionTransport;
 
         $row = [
             'id' => Uuid::v7(),
@@ -185,6 +280,11 @@ final class DecisionLog
             'aggregate_key' => $aggregateKey,
             'occurrences' => 1,
             'authz_epoch' => $authzEpoch,
+            'binding_id' => self::bindingId($decision, $readerBindings),
+            'policy_generation' => $policyGeneration,
+            'ip_hash' => $transport->ipHash,
+            'user_agent_family' => $transport->userAgentFamily?->value,
+            'request_id' => $transport->requestId,
         ];
 
         if ($aggregateKey === null) {
@@ -202,6 +302,11 @@ final class DecisionLog
          * `occurrences + 1` computed in SQL rather than in PHP, for the reason
          * `Invalidation` gives about epochs: a value computed in the
          * application cannot survive a concurrent writer.
+         *
+         * 🛑 Everything else is the bucket's first decision, and stays so:
+         * `binding_id` and `policy_generation` with `rule_id` and the levels.
+         * Updating the generation alone would pair a rule with a policy it was
+         * never evaluated under, which is worse than reporting the first.
          */
         DB::statement(
             'INSERT INTO `access_decisions` ('.implode(', ', array_map(

@@ -15,6 +15,7 @@ use App\Access\ReaderContext;
 use App\Access\ReaderGate;
 use App\Access\ReaderPolicies;
 use App\Access\RequirementRejection;
+use App\Analytics\DailySalt;
 use App\Artifacts\Publisher;
 use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
@@ -961,6 +962,51 @@ final class ReaderAuthorisationTest extends TestCase
             $subject,
             (string) $row->subject_hash,
             '🛑 a reader subject reached the decision log',
+        );
+    }
+
+    /**
+     * 🛑 §8.22.3 over the real serving path: "so a support question maps to a
+     * log row" (D2-08).
+     *
+     * A refused reader can quote one thing — the `X-Request-Id` on the
+     * refusal — and it must find the denial's row. The row then carries
+     * §8.22.1's keyed address and the client's family, and never the address
+     * itself.
+     */
+    public function test_a_quoted_refusal_finds_its_decision_row(): void
+    {
+        $this->version->forceFill(['visibility' => 'members'])->save();
+        Cache::flush();
+
+        // The memo outlives a rolled-back salt; see DailySalt::flushMemo().
+        DailySalt::flushMemo();
+
+        $response = $this->getExactly("http://{$this->host}/en/latest/", ['User-Agent' => 'curl/8.5.0']);
+
+        $response->assertNotFound();
+
+        $quoted = $response->headers->get('X-Request-Id');
+
+        $this->assertIsString($quoted, '§8.22.3: a refusal carries an identifier the reader can quote');
+
+        $row = DB::table('access_decisions')
+            ->where('project_id', $this->project->id)
+            ->where('request_id', $quoted)
+            ->first();
+
+        $this->assertNotNull($row, '§8.22.3: the quoted identifier finds the denial');
+        $this->assertSame('deny', $row->outcome);
+        $this->assertSame('version_visibility', $row->reason_code);
+        $this->assertSame('script', $row->user_agent_family);
+
+        $salt = app(DailySalt::class)->for();
+
+        $this->assertNotNull($salt);
+        $this->assertSame(
+            hash_hmac('sha256', (string) inet_pton('127.0.0.1'), $salt, true),
+            $row->ip_hash,
+            '🛑 §8.22.1: the keyed address of the client, never the address',
         );
     }
 

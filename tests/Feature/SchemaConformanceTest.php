@@ -215,9 +215,13 @@ final class SchemaConformanceTest extends TestCase
          *
          * `security_events.request_id` is the same value for the same reason
          * (Phase 40, C-10): it joins a named attack's raw address to the log
-         * lines of the request that made it, and is pasted, not computed.
+         * lines of the request that made it, and is pasted, not computed. So
+         * is `access_decisions.request_id` (D2-08): §8.22.3's "a support
+         * question maps to a log row" is a reader quoting the `X-Request-Id`
+         * of a refusal, and an operator pasting it into a `WHERE`.
          */
         $correlationIdentifiers = [
+            'access_decisions.request_id',
             'build_requests.request_id',
             'security_events.request_id',
         ];

@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Tests\Support;
 
+use App\Analytics\DailySalt;
 use App\Auth\OrganisationContext;
 use Illuminate\Support\Facades\DB;
 
@@ -132,6 +133,20 @@ trait CommitsSearchDocuments
 
         $this->searchFixtures = [];
         $this->searchOrganisations = [];
+
+        /*
+         * 🛑 And the day's analytics salt, which these tests can mint without
+         * touching analytics: since Phase 40 a refusal keys
+         * `access_decisions.ip_hash` with §8.17.3's daily salt (§8.22.1,
+         * D2-08), and a search test's refused scopes are refusals. Committed,
+         * the row would outlive the test, and `RetentionTest` seeds today's
+         * salt with a plain insert that the unique `day` would then refuse —
+         * in another directory, for a reason not in its own file. Nothing else
+         * commits a salt; every other suite rolls back. The memo goes with
+         * the row, for the reason `DailySalt::flushMemo()` gives.
+         */
+        DB::table('analytics_salts')->delete();
+        DailySalt::flushMemo();
 
         if ($organisations === []) {
             return;
