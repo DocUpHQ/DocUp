@@ -162,10 +162,17 @@ return [
          * Skips are counted as places in the source, not as tests a run
          * skipped, because a run's count depends on which services the
          * machine has and would flake.
+         *
+         * The taint baseline is the fourth way round (CI-05): each occurrence
+         * in psalm-baseline.xml is a flow the taint run accepts without
+         * reporting it, so the file is held like the suppressions. A new flow
+         * is fixed, not baselined, and one triaged as acceptable lands with a
+         * SPEC 9.4 amendment, like any other raised ceiling.
          */
         'ceilings' => [
             'phpstan_ignores' => 6,
             'psalm_suppressions' => 74,
+            'psalm_taint_baseline' => 61,
             'test_skips' => 24,
         ],
     ],

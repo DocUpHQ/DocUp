@@ -26,6 +26,9 @@ use PHPUnit\Framework\TestCase;
  * - `psalm_suppressions`: issue handlers at `suppress` or `info`, and the
  *   `psalm-suppress` and `psalm-taint-escape` tags that open a docblock line
  *   in Psalm's project files, which is where Psalm reads them;
+ * - `psalm_taint_baseline`: each occurrence `psalm-baseline.xml` accepts,
+   one `<code>` element apiece, because CI runs the taint analysis against
+   that file and an accepted flow is reported to nobody;
  * - `test_skips`: calls to `markTestSkipped()`, `markTestIncomplete()`,
  *   Pest's `skip()` family and `todo()`, and PHPUnit's `Requires*`
  *   attributes.
@@ -142,6 +145,29 @@ final class GateCeilingsTest extends TestCase
     }
 
     /**
+     * The taint flows `psalm-baseline.xml` accepts, against
+     * `psalm_taint_baseline`. ScannerGateTest holds what the file may contain
+     * and that CI reads it; this holds its size.
+     */
+    public function test_the_taint_baseline_equals_its_ceiling(): void
+    {
+        $baseline = new \DOMDocument;
+        $this->assertTrue($baseline->load(self::ROOT.'/psalm-baseline.xml'), 'psalm-baseline.xml is not valid XML');
+
+        $sites = [];
+
+        foreach ($baseline->getElementsByTagName('file') as $file) {
+            foreach ($file->getElementsByTagName('code') as $code) {
+                $issue = $code->parentNode;
+                $this->assertInstanceOf(\DOMElement::class, $issue);
+                $sites[] = "psalm-baseline.xml {$file->getAttribute('src')} {$issue->tagName}";
+            }
+        }
+
+        $this->assertCeiling('psalm_taint_baseline', $sites, 'accepted taint flows');
+    }
+
+    /**
      * 🛑 The `thresholds` job reads these numbers with `sed`; PHP is not
      * consulted. So each is named once in config/docup.php, as the key of a
      * plain integer alone on its line, which is the one form `sed` and PHP
@@ -151,7 +177,7 @@ final class GateCeilingsTest extends TestCase
      */
     public function test_the_thresholds_job_reads_what_the_gates_run_with(): void
     {
-        foreach (['phpstan_level', 'phpstan_level_strict_paths', 'mutation_min_score', 'corpus_min_cases', 'phpstan_ignores', 'psalm_suppressions', 'test_skips'] as $key) {
+        foreach (['phpstan_level', 'phpstan_level_strict_paths', 'mutation_min_score', 'corpus_min_cases', 'phpstan_ignores', 'psalm_suppressions', 'psalm_taint_baseline', 'test_skips'] as $key) {
             $this->assertGreaterThanOrEqual(0, self::committed($key));
         }
 
@@ -192,8 +218,9 @@ final class GateCeilingsTest extends TestCase
 
     /**
      * 🛑 Psalm's taint analysis still covers the application: `app/` is a
-     * project directory, nothing first-party is ignored, no baseline accepts
-     * findings, and no taint issue is configured away. Its ordinary issue
+     * project directory, nothing first-party is ignored, psalm.xml names no
+     * baseline (CI passes `psalm-baseline.xml`, whose size is the
+     * `psalm_taint_baseline` ceiling), and no taint issue is configured away. Its ordinary issue
      * set is suppressed by design (psalm.xml says why); a `Tainted*` handler
      * is the one that would matter.
      */

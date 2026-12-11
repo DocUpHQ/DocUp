@@ -542,6 +542,7 @@ final class GateIntegrityTest extends TestCase
             'floor_corpus_min_cases' => self::committed('corpus_min_cases'),
             'ceiling_phpstan_ignores' => self::committed('phpstan_ignores'),
             'ceiling_psalm_suppressions' => self::committed('psalm_suppressions'),
+            'ceiling_psalm_taint_baseline' => self::committed('psalm_taint_baseline'),
             'ceiling_test_skips' => self::committed('test_skips'),
         ];
         ksort($expected);

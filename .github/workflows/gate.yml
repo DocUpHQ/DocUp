@@ -372,7 +372,7 @@ jobs:
               for key in mutation_min_score corpus_min_cases; do
                 show "$1" config/docup.php | sed -n "s/^ *'${key}' => \([0-9][0-9]*\),\$/floor_${key}=\1/p"
               done
-              for key in phpstan_ignores psalm_suppressions test_skips; do
+              for key in phpstan_ignores psalm_suppressions psalm_taint_baseline test_skips; do
                 show "$1" config/docup.php | sed -n "s/^ *'${key}' => \([0-9][0-9]*\),\$/ceiling_${key}=\1/p"
               done
             } | LC_ALL=C sort

@@ -41,16 +41,6 @@ final class ScannerGateTest extends TestCase
     /** The repository the notify job is run against: any name will do. */
     private const string REPOSITORY = 'octo/docs';
 
-    /**
-     * 🛑 The taint baseline's size on 2026-12-10, which is also its ceiling.
-     *
-     * The baseline may shrink. It may not grow unless this number changes in
-     * the same diff. `--set-baseline` is one command that accepts every new
-     * flow at once, and its XML diff is one nobody reads. This number makes
-     * that diff fail until somebody says why the baseline grew.
-     */
-    private const int TAINT_FLOWS_ACCEPTED = 61;
-
     /** The longest a Trivy acceptance may run before it is decided again. */
     private const int LONGEST_ACCEPTANCE_DAYS = 90;
 
@@ -238,10 +228,13 @@ final class ScannerGateTest extends TestCase
      *
      * Psalm runs `--taint-analysis` and nothing else (ScannerStackTest), so
      * any other issue type in the baseline was put there by hand. An entry
-     * whose file is gone accepts nothing, so delete it. And the count is the
-     * ratchet described at TAINT_FLOWS_ACCEPTED.
+     * whose file is gone accepts nothing, so delete it. Its size is a gate
+     * ceiling, `psalm_taint_baseline` in config/docup.php, which
+     * GateCeilingsTest holds and the `thresholds` job refuses to raise:
+     * `--set-baseline` accepts every new flow at once, in an XML diff nobody
+     * reads, so that diff fails until somebody says why the baseline grew.
      */
-    public function test_the_taint_baseline_holds_only_taint_flows_and_does_not_grow(): void
+    public function test_the_taint_baseline_holds_only_taint_flows(): void
     {
         $document = new \DOMDocument;
 
@@ -266,12 +259,6 @@ final class ScannerGateTest extends TestCase
         }
 
         $this->assertGreaterThan(0, $flows, 'the baseline accepts nothing, so the walk is reading the wrong file');
-        $this->assertLessThanOrEqual(
-            self::TAINT_FLOWS_ACCEPTED,
-            $flows,
-            'the taint baseline grew. A new flow is fixed, or triaged in '
-            .'resources/assurance/taint-triage.md and accepted with TAINT_FLOWS_ACCEPTED raised in the same diff',
-        );
     }
 
     /**
