@@ -3463,6 +3463,22 @@
       "note": "S1-11's ceiling half (Phase 38). The cross-reference namespace made no decision, so it located a restricted component (and handed over its objects.inv) for anyone. Expected: the refusal the component's own pages give, with no Location; a member is refused with deny:component_min_access; the _xref.json map omits every component the reader may not read."
     },
     {
+      "id": "composition-009",
+      "category": "composition",
+      "defends": "8.12.25",
+      "input": "The policy simulator asked about GET /en/v1/internal/ as a member — a path inside a min_access=restricted component of a version declassified to public after publishing",
+      "expect": "component_min_access",
+      "note": "B-02 (Phase 40). The simulator passed the kernel no ceiling, so it answered allow for a page every real request was refused, and an operator checking a policy was told the opposite of what readers got. Expected: the reason serving reports, and the same decision header a live request receives."
+    },
+    {
+      "id": "composition-010",
+      "category": "composition",
+      "defends": "8.16.6",
+      "input": "Search as an anonymous reader in a version whose min_access=restricted component had its live component_mounts row loosened to public after publishing, so the published manifest still carries restricted",
+      "expect": "absent_from_search_scope",
+      "note": "B-02 (Phase 40). The indexer read the live row, so search offered the component to the public while serving, which reads the manifest, refused every page of it. The index now takes the manifest's ceiling, and a scope row stored without one is read as restricted."
+    },
+    {
       "id": "provider-024",
       "category": "provider",
       "defends": "8.12.4",

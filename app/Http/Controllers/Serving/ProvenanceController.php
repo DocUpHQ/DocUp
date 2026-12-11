@@ -9,6 +9,7 @@ namespace App\Http\Controllers\Serving;
 
 use App\Access\AccessDecision;
 use App\Access\AccessSurface;
+use App\Access\ComponentCeiling;
 use App\Access\ReaderContext;
 use App\Access\ReaderGate;
 use App\Artifacts\ArtifactStore;
@@ -258,9 +259,9 @@ final class ProvenanceController
             language: $version->language,
             path: $mountPath ?? '',
             surface: AccessSurface::Proxy,
-            componentMinAccess: $mountPath === null || $version->publishedManifestId === null
+            componentCeiling: ComponentCeiling::of($mountPath === null || $version->publishedManifestId === null
                 ? AccessLevel::Restricted
-                : $this->manifests->ceilingFor($version->publishedManifestId, $mountPath),
+                : $this->manifests->ceilingFor($version->publishedManifestId, $mountPath)),
             reader: $reader,
         );
     }

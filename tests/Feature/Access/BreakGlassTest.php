@@ -13,6 +13,7 @@ use App\Access\AccessSurface;
 use App\Access\BreakGlass;
 use App\Access\BreakGlassRefused;
 use App\Access\BreakGlassRejection;
+use App\Access\ComponentCeiling;
 use App\Access\EffectiveAccess;
 use App\Access\ReaderContext;
 use App\Access\ReaderPolicy;
@@ -586,6 +587,7 @@ final class BreakGlassTest extends TestCase
             policy: ReaderPolicy::absent(),
             reader: $reader,
             versionSlug: 'latest',
+            componentCeiling: ComponentCeiling::none(),
             path: 'index.html',
             surface: $surface,
             policyGeneration: $policyGeneration,

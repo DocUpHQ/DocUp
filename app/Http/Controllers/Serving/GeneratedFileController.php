@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Serving;
 
+use App\Access\ComponentCeiling;
 use App\Access\ReaderGate;
 use App\Http\Middleware\RejectNonCanonicalPath;
 use App\Seo\GeneratedArtifacts;
@@ -223,7 +224,7 @@ final class GeneratedFileController
             versionSlug: $version->slug,
             authzEpoch: $mount->project->authzEpoch,
             language: $version->language,
-            componentMinAccess: $this->manifests->ceilingFor((string) $version->publishedManifestId, $mountPath),
+            componentCeiling: ComponentCeiling::of($this->manifests->ceilingFor((string) $version->publishedManifestId, $mountPath)),
         );
     }
 

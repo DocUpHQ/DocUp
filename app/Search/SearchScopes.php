@@ -8,9 +8,9 @@ declare(strict_types=1);
 namespace App\Search;
 
 use App\Access\AccessSurface;
+use App\Access\ComponentCeiling;
 use App\Access\ReaderContext;
 use App\Access\ReaderGate;
-use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
 use App\Serving\SnapshotMount;
 use App\Serving\SnapshotVersion;
@@ -221,6 +221,12 @@ final readonly class SearchScopes
                     language: $anchor->language,
                     path: '',
                     surface: AccessSurface::Search,
+                    /*
+                     * No component: this call exists to refuse with
+                     * `SearchGenerationStale`, which the kernel decides before
+                     * any of §12.3's conjuncts, so no ceiling could change it.
+                     */
+                    componentCeiling: ComponentCeiling::none(),
                     reader: $reader,
                     searchGeneration: $generations->searchPolicyGeneration,
                 );
@@ -286,7 +292,7 @@ final readonly class SearchScopes
                  */
                 path: '',
                 surface: AccessSurface::Search,
-                componentMinAccess: $row['min_access'],
+                componentCeiling: $row['min_access'],
                 reader: $reader,
                 searchGeneration: $generations->searchPolicyGeneration,
             );
@@ -315,7 +321,7 @@ final readonly class SearchScopes
                 buildGeneration: $row['build_generation'],
                 language: $row['language'],
                 scope: ScopeLevel::fromStored($row['scope']),
-                minAccess: $row['min_access'],
+                minAccess: $row['min_access']->level(),
                 channel: $row['channel'],
                 /*
                  * 🛑 §8.16.10's federation. The prefix comes from the mount
@@ -347,11 +353,11 @@ final readonly class SearchScopes
      *                       {@see self::MAX_SCOPE_ROWS} — one budget across every
      *                       mount reached, so a collection search cannot spend
      *                       the cap once per member
-     * @return list<array{project_slug: string, version_id: string, version_slug: string, build_id: string, build_generation: int, language: string, scope: string, min_access: AccessLevel|null, channel: string}>
+     * @return list<array{project_slug: string, version_id: string, version_slug: string, build_id: string, build_generation: int, language: string, scope: string, min_access: ComponentCeiling, channel: string}>
      */
     private function rowsFor(string $projectId, int $generation, int $budget): array
     {
-        /** @var list<array{project_slug: string, version_id: string, version_slug: string, build_id: string, build_generation: int, language: string, scope: string, min_access: AccessLevel|null, channel: string}> */
+        /** @var list<array{project_slug: string, version_id: string, version_slug: string, build_id: string, build_generation: int, language: string, scope: string, min_access: ComponentCeiling, channel: string}> */
         return $this->context->acrossAllOrganisations(function () use ($projectId, $generation, $budget): array {
             $rows = DB::table('search_mount_scopes as s')
                 ->join('projects as p', 'p.id', '=', 's.project_id')
@@ -388,7 +394,18 @@ final readonly class SearchScopes
                     'build_generation' => (int) $row->build_generation,
                     'language' => is_string($row->language) ? $row->language : 'en',
                     'scope' => is_string($row->scope) ? $row->scope : '',
-                    'min_access' => is_string($row->min_access) ? ScopeLevel::fromStored($row->min_access) : null,
+                    /*
+                     * 🛑 Never null (B-02, Phase 40). A stored null used to
+                     * reach the kernel as "no ceiling", and the one thing it
+                     * could mean was a scope written before the indexer read
+                     * the ceiling from the published manifest. Unknown is
+                     * read as `restricted`, as {@see ScopeLevel::fromStored()}
+                     * reads every lattice string; the next indexing pass
+                     * writes the manifest's value.
+                     */
+                    'min_access' => ComponentCeiling::of(
+                        ScopeLevel::fromStored(is_string($row->min_access) ? $row->min_access : null),
+                    ),
                     'channel' => is_string($row->channel) ? $row->channel : 'default',
                 ];
             }

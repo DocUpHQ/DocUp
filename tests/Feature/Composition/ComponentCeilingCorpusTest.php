@@ -76,6 +76,14 @@ final class ComponentCeilingCorpusTest extends TestCase
             ComponentCeilingServingTest::class,
             'test_the_cross_reference_namespace_applies_the_component_ceiling',
         ],
+        'composition-009' => [
+            ComponentCeilingServingTest::class,
+            'test_the_policy_simulator_applies_the_component_ceiling',
+        ],
+        'composition-010' => [
+            ComponentCeilingServingTest::class,
+            'test_the_index_takes_the_ceiling_from_the_published_manifest',
+        ],
     ];
 
     /** 🛑 Every case's `expect` is something this product can actually answer. */
@@ -95,6 +103,12 @@ final class ComponentCeilingCorpusTest extends TestCase
              * is built around. So the corpus names the observable.
              */
             'no_analytics_header',
+            /*
+             * Search refuses by leaving a version out of the reader's scope
+             * rather than with a status, so the corpus names that observable
+             * too (B-02, Phase 40).
+             */
+            'absent_from_search_scope',
             /* And the reason the gate reports when the ceiling is the conjunct
              * that refused, in case a later case asserts on it directly. */
             AccessReason::ComponentMinAccess->value,

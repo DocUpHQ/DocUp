@@ -137,6 +137,11 @@ final class DecisionTable
             policy: ReaderPolicy::absent(),
             reader: self::readerFor($case['reader']),
             versionSlug: 'v2',
+            /*
+             * No component: like the policy axis, the component axis has its
+             * own tests, and the 48 cases measure the version axis alone.
+             */
+            componentCeiling: ComponentCeiling::none(),
             surface: $case['surface'],
             now: 1_760_000_000,
         );

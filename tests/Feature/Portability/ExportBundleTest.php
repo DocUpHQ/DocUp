@@ -664,8 +664,10 @@ final class ExportBundleTest extends TestCase
             'revision' => 1,
             'mounts_json' => (string) json_encode([
                 // 🛑 `is_primary` explicitly: §8.7.19 treats an absent flag as
-                // NOT primary, so a fixture omitting it exports nothing.
-                'mounts' => [['mount_path' => '', 'build_id' => $build->uuid, 'is_primary' => true]],
+                // NOT primary, so a fixture omitting it exports nothing. And
+                // `min_access`, as `Publisher` writes it: an absent ceiling
+                // reads as `restricted`, and the export asks it (B-02).
+                'mounts' => [['mount_path' => '', 'build_id' => $build->uuid, 'is_primary' => true, 'min_access' => 'public']],
             ]),
             'created_at' => now(),
         ]);

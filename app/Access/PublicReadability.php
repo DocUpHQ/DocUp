@@ -57,12 +57,27 @@ final readonly class PublicReadability
      * value", and resolving it out here would be a caller deciding one of
      * §12.3's conjuncts. There is no mount in a static bundle anyway.
      *
+     * @param  ComponentCeiling  $componentCeiling  🛑 §8.7.7's ceiling of the
+     *                                              component whose files the
+     *                                              caller would export. Required
+     *                                              (B-02, Phase 40): an export
+     *                                              is every page at once, so a
+     *                                              `restricted` primary
+     *                                              component on a public
+     *                                              project would otherwise be
+     *                                              written into the public
+     *                                              bundle that serving refuses
+     *                                              page by page.
      * @param  string  $path  relative to the version root; the default asks
      *                        about the version as a whole
      */
-    public function anonymousMayRead(Project $project, ProjectVersion $version, string $path = '/'): bool
-    {
-        return $this->decide($project, $version, $path)->allowed;
+    public function anonymousMayRead(
+        Project $project,
+        ProjectVersion $version,
+        ComponentCeiling $componentCeiling,
+        string $path = '/',
+    ): bool {
+        return $this->decide($project, $version, $componentCeiling, $path)->allowed;
     }
 
     /**
@@ -72,9 +87,16 @@ final readonly class PublicReadability
      * is members-only" and "skipped: a policy rule requires a group" are
      * different things for an operator reading an export manifest, and
      * {@see AccessDecision::$reason} already names them.
+     *
+     * @param  ComponentCeiling  $componentCeiling  as for {@see self::anonymousMayRead()}
+     * @param  string  $path  relative to the version root
      */
-    public function decide(Project $project, ProjectVersion $version, string $path = '/'): AccessDecision
-    {
+    public function decide(
+        Project $project,
+        ProjectVersion $version,
+        ComponentCeiling $componentCeiling,
+        string $path = '/',
+    ): AccessDecision {
         return EffectiveAccess::decide(new AccessRequest(
             projectId: (string) $project->id,
             /*
@@ -89,6 +111,7 @@ final readonly class PublicReadability
             policy: $this->policies->forProject((string) $project->id, (int) $project->authz_epoch),
             reader: ReaderContext::anonymous(),
             versionSlug: $version->slug,
+            componentCeiling: $componentCeiling,
             language: $version->language,
             path: $path,
             // The clock is read here and never inside the pure function, which

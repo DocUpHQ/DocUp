@@ -9,6 +9,7 @@ namespace Tests\Feature\Unsafe;
 
 use App\Access\AccessReason;
 use App\Access\AccessRequest;
+use App\Access\ComponentCeiling;
 use App\Access\EffectiveAccess;
 use App\Access\ReaderContext;
 use App\Access\ReaderPolicy;
@@ -239,6 +240,7 @@ final class SingleOriginModeTest extends TestCase
             policy: ReaderPolicy::absent(),
             reader: $reader,
             versionSlug: 'latest',
+            componentCeiling: ComponentCeiling::none(),
             path: '/guide/index.html',
         );
     }

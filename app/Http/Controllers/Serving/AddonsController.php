@@ -208,7 +208,7 @@ final readonly class AddonsController
                 language: $route->language,
                 path: $route->remainder,
                 surface: AccessSurface::Addons,
-                componentMinAccess: $this->manifests->ceilingForPath(
+                componentCeiling: $this->manifests->ceilingForPath(
                     $version->publishedManifestId,
                     $route->remainder,
                 ),
@@ -369,6 +369,13 @@ final readonly class AddonsController
                  */
                 path: '',
                 surface: AccessSurface::Addons,
+                /*
+                 * 🛑 The version root's component, because the root is the
+                 * path being asked about (B-02, Phase 40). Until then this
+                 * call passed no ceiling, so a version whose primary component
+                 * is `restricted` was listed to readers it refuses page by page.
+                 */
+                componentCeiling: $this->manifests->ceilingForPath($version->publishedManifestId, ''),
                 reader: $reader,
             );
 
@@ -508,6 +515,8 @@ final readonly class AddonsController
             language: $default->language,
             path: '',
             surface: AccessSurface::Addons,
+            // The version root's component, for the reason given above.
+            componentCeiling: $this->manifests->ceilingForPath($default->publishedManifestId, ''),
             reader: $reader,
         )->allowed;
     }

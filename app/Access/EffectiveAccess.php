@@ -319,8 +319,7 @@ final class EffectiveAccess
          * path until the mount has matched, so this value arrives later than
          * the rest and the ordering in §12.3 reflects a real sequence.
          */
-        if ($request->componentMinAccess !== null
-            && ! $request->componentMinAccess->permittedBy($established)) {
+        if (! $request->componentCeiling->permits($established)) {
             return self::denied($request, AccessReason::ComponentMinAccess, $required, $established, $rule, $shadow);
         }
 
@@ -491,7 +490,7 @@ final class EffectiveAccess
         foreach ([
             $request->versionVisibility,
             $request->resolvedMountExposure(),
-            $request->componentMinAccess,
+            $request->componentCeiling->level(),
         ] as $level) {
             if ($level !== null && $level->narrows($strongest)) {
                 $strongest = $level;

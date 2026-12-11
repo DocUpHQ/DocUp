@@ -11,6 +11,7 @@ use App\Access\AccessLeaf;
 use App\Access\AccessReason;
 use App\Access\AccessRequest;
 use App\Access\AccessSurface;
+use App\Access\ComponentCeiling;
 use App\Access\CredentialScope;
 use App\Access\EffectiveAccess;
 use App\Access\PolicyRule;
@@ -710,9 +711,11 @@ final class EffectiveAccessTest extends TestCase
             policy: $policy ?? ReaderPolicy::absent(),
             reader: $reader ?? ReaderContext::anonymous(),
             versionSlug: 'v2',
+            componentCeiling: $componentMinAccess === null
+                ? ComponentCeiling::none()
+                : ComponentCeiling::of($componentMinAccess),
             path: $path,
             surface: $surface,
-            componentMinAccess: $componentMinAccess,
             denyStatus: $denyStatus,
             now: $now,
             policyGeneration: $policyGeneration,

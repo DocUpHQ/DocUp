@@ -9,6 +9,7 @@ namespace Tests\Feature\Access;
 
 use App\Access\AccessLeaf;
 use App\Access\AccessSurface;
+use App\Access\ComponentCeiling;
 use App\Access\PolicyRefused;
 use App\Access\ReaderContext;
 use App\Access\ReaderGate;
@@ -269,7 +270,7 @@ final class ReaderAuthorisationTest extends TestCase
 
         $this->assertNotNull($version);
 
-        $anonymous = $gate->authorise($mount->mount, $version, 'en', '/', AccessSurface::Proxy);
+        $anonymous = $gate->authorise($mount->mount, $version, 'en', '/', AccessSurface::Proxy, ComponentCeiling::none());
 
         $this->assertFalse($anonymous->allowed);
 
@@ -279,6 +280,7 @@ final class ReaderAuthorisationTest extends TestCase
             'en',
             '/',
             AccessSurface::Proxy,
+            ComponentCeiling::none(),
             reader: ReaderContext::member('member-subject'),
         );
 
@@ -390,14 +392,14 @@ final class ReaderAuthorisationTest extends TestCase
          * assertion below.
          */
         $allowed = $gate->authorise(
-            $mount->mount, $version, 'en', '/', AccessSurface::Proxy, reader: $insideTheOffice,
+            $mount->mount, $version, 'en', '/', AccessSurface::Proxy, ComponentCeiling::none(), reader: $insideTheOffice,
         );
 
         $this->assertTrue($allowed->allowed, 'the rule denies a reader who satisfies all of it');
         $this->assertSame(200, $allowed->status);
 
         $refused = $gate->authorise(
-            $mount->mount, $version, 'en', '/', AccessSurface::Proxy, reader: $elsewhere,
+            $mount->mount, $version, 'en', '/', AccessSurface::Proxy, ComponentCeiling::none(), reader: $elsewhere,
         );
 
         $this->assertFalse(
@@ -786,6 +788,7 @@ final class ReaderAuthorisationTest extends TestCase
             'en',
             '/',
             AccessSurface::Proxy,
+            ComponentCeiling::none(),
             reader: ReaderContext::member($subject),
         );
 

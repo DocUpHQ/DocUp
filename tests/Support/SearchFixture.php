@@ -339,6 +339,13 @@ final class SearchFixture
                     'mount_path' => $mountPath,
                     'build_id' => $buildIdText,
                     'is_primary' => true,
+                    /*
+                     * 🛑 The ceiling, as `Publisher` writes it. The indexer
+                     * reads it from here since Phase 40 (B-02), and a manifest
+                     * without one fails closed to `restricted`, as serving
+                     * always read it.
+                     */
+                    'min_access' => $minAccess ?? 'public',
                 ]],
                 'shadow_redirects' => [],
             ]),
@@ -376,6 +383,8 @@ final class SearchFixture
                 'mount_path' => $mount['path'],
                 'build_id' => $mount['build'],
                 'is_primary' => $index === 0,
+                // The ceiling, as `Publisher` writes it; see mountExistingBuild().
+                'min_access' => $mount['min_access'] ?? 'public',
             ];
 
             DB::table('component_mounts')->insert([

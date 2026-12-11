@@ -347,6 +347,16 @@ final readonly class GeneratedArtifacts
                 mountExposure: (string) $mount->mount_exposure,
                 versionSlug: (string) $version->slug,
                 authzEpoch: (int) $project->authz_epoch,
+                /*
+                 * The version root's component (B-02, Phase 40): these files
+                 * advertise the version from its root, and a `restricted`
+                 * primary component refuses that root to the reader they are
+                 * written for.
+                 */
+                componentCeiling: $this->manifests->ceilingForPath(
+                    is_string($version->published_manifest_id) ? $version->published_manifest_id : null,
+                    '',
+                ),
                 language: (string) $version->language,
             );
 

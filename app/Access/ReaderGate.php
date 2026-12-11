@@ -68,14 +68,21 @@ final readonly class ReaderGate
      * Authorise one reader request against a resolved mount and version.
      *
      * @param  string  $path  normalised, relative to the version root
-     * @param  AccessLevel|null  $componentMinAccess  🛑 §8.7.7's ceiling from
-     *                                                the published manifest,
-     *                                                supplied **only** once the
-     *                                                mount has matched — which
-     *                                                is what "re-evaluated on
-     *                                                every request after mount
-     *                                                matching" means. Null
-     *                                                before the match.
+     * @param  ComponentCeiling  $componentCeiling  🛑 §8.7.7's ceiling from
+     *                                              the published manifest,
+     *                                              supplied **only** once the
+     *                                              mount has matched — which
+     *                                              is what "re-evaluated on
+     *                                              every request after mount
+     *                                              matching" means — or
+     *                                              {@see ComponentCeiling::none()}
+     *                                              when no component answers
+     *                                              the path. Required, with no
+     *                                              default (B-02, Phase 40): a
+     *                                              caller that forgets it is a
+     *                                              Larastan error and then a
+     *                                              PHP one, never a decision
+     *                                              made on four conjuncts.
      * @param  ReaderContext|null  $reader  🛑 null means anonymous, and in Phase
      *                                      21 it is always null: no reader
      *                                      identity exists until Phase 22
@@ -94,8 +101,8 @@ final readonly class ReaderGate
         SnapshotVersion $version,
         string $language,
         string $path,
-        AccessSurface $surface = AccessSurface::Proxy,
-        ?AccessLevel $componentMinAccess = null,
+        AccessSurface $surface,
+        ComponentCeiling $componentCeiling,
         ?ReaderContext $reader = null,
         ?int $now = null,
         int $searchGeneration = 0,
@@ -124,7 +131,7 @@ final readonly class ReaderGate
             $language,
             $path,
             $surface,
-            $componentMinAccess,
+            $componentCeiling,
             $reader,
             $now,
             $searchGeneration,
@@ -185,6 +192,15 @@ final readonly class ReaderGate
      *                        **mount-relative** space §12.3 writes
      *                        `path_patterns` against — the resolver's
      *                        `remainder`, exactly as the serving path passes it
+     * @param  ComponentCeiling  $componentCeiling  §8.7.7's ceiling for the
+     *                                              component that answers
+     *                                              `$path`, as for
+     *                                              {@see self::authorise()}.
+     *                                              Required for the same
+     *                                              reason: until Phase 40 the
+     *                                              simulator passed none, and
+     *                                              told an operator "allowed"
+     *                                              for a page serving refused.
      * @param  int|null  $now  unix seconds; null reads the clock. An operator
      *                         asking "will this rule still allow it next week"
      *                         passes a future value, which is the whole reason
@@ -196,8 +212,8 @@ final readonly class ReaderGate
         SnapshotVersion $version,
         string $language,
         string $path,
-        AccessSurface $surface = AccessSurface::Proxy,
-        ?AccessLevel $componentMinAccess = null,
+        AccessSurface $surface,
+        ComponentCeiling $componentCeiling,
         ?ReaderContext $reader = null,
         ?int $now = null,
         int $searchGeneration = 0,
@@ -208,7 +224,7 @@ final readonly class ReaderGate
             $language,
             $path,
             $surface,
-            $componentMinAccess,
+            $componentCeiling,
             $reader ?? ReaderContext::anonymous(),
             $now ?? time(),
             $searchGeneration,
@@ -230,7 +246,7 @@ final readonly class ReaderGate
         string $language,
         string $path,
         AccessSurface $surface,
-        ?AccessLevel $componentMinAccess,
+        ComponentCeiling $componentCeiling,
         ReaderContext $reader,
         int $now,
         int $searchGeneration,
@@ -252,10 +268,10 @@ final readonly class ReaderGate
             policy: $this->policies->forProject($project->id, $project->authzEpoch),
             reader: $reader,
             versionSlug: $version->slug,
+            componentCeiling: $componentCeiling,
             language: $language,
             path: $path,
             surface: $surface,
-            componentMinAccess: $componentMinAccess,
             denyStatus: $project->denyStatus,
             now: $now,
             policyGeneration: $project->policyGeneration,
@@ -311,15 +327,17 @@ final readonly class ReaderGate
      *
      * @param  string  $projectId  raw 16 bytes
      * @param  string  $mountExposure  §10.5's lattice plus `inherit`
-     * @param  AccessLevel|null  $componentMinAccess  §8.7.7's ceiling, for a
-     *                                                caller about to serve one
-     *                                                component's own bytes.
-     *                                                Phase 38 added it for the
-     *                                                build-shipped generated
-     *                                                files (L-10), which are
-     *                                                the primary component's.
-     *                                                Null asks about the
-     *                                                version alone, as before.
+     * @param  ComponentCeiling  $componentCeiling  §8.7.7's ceiling of the
+     *                                              component whose bytes the
+     *                                              caller is about to serve or
+     *                                              advertise. Phase 38 added it
+     *                                              for the build-shipped
+     *                                              generated files (L-10), and
+     *                                              Phase 40 made it required
+     *                                              (B-02): a caller asking about
+     *                                              the version alone says so
+     *                                              with
+     *                                              {@see ComponentCeiling::none()}.
      */
     public function anonymousMayRead(
         string $projectId,
@@ -328,10 +346,10 @@ final readonly class ReaderGate
         string $mountExposure,
         string $versionSlug,
         int $authzEpoch,
+        ComponentCeiling $componentCeiling,
         string $language = 'en',
         AccessSurface $surface = AccessSurface::Proxy,
         ?int $now = null,
-        ?AccessLevel $componentMinAccess = null,
     ): bool {
         return EffectiveAccess::decide(new AccessRequest(
             projectId: $projectId,
@@ -341,9 +359,9 @@ final readonly class ReaderGate
             policy: $this->policies->forProject($projectId, $authzEpoch),
             reader: ReaderContext::anonymous(),
             versionSlug: $versionSlug,
+            componentCeiling: $componentCeiling,
             language: $language,
             surface: $surface,
-            componentMinAccess: $componentMinAccess,
             now: $now ?? time(),
         ))->allowed;
     }

@@ -266,7 +266,7 @@ final class DocumentController
             language: $route->language,
             path: $route->remainder,
             surface: AccessSurface::Proxy,
-            componentMinAccess: $this->manifests->ceilingForPath(
+            componentCeiling: $this->manifests->ceilingForPath(
                 $version->publishedManifestId,
                 $route->remainder,
             ),

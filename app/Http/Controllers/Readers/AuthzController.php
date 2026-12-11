@@ -175,7 +175,7 @@ final readonly class AuthzController
              * component owns the path, which here can only be a path the
              * resolver has already accounted for.
              */
-            componentMinAccess: $this->manifests->ceilingForPath(
+            componentCeiling: $this->manifests->ceilingForPath(
                 $route->version->publishedManifestId,
                 $route->remainder,
             ),
