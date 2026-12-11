@@ -12,7 +12,9 @@ time pressure (§9.4).
 2. **Every case names the requirement it defends.** A case with no `defends` field cannot
    be reviewed, because nobody can tell what a pass means.
 3. **Every case states its expected outcome precisely** — a status code, a stable error
-   identifier, or `reject`. "Should fail" is not an expected outcome.
+   identifier, or `reject`. "Should fail" is not an expected outcome. Where the rule is
+   about what a response names, the outcome is the URL the response must not contain,
+   written as a path starting with `/` (the `reader` family, `authz-026` and `authz-027`).
 4. 🛑 **Security-critical phases must append at least one case** (§9.4). The phases are
    named there: resolver/edge, runner, sandbox, composition, domains, authorisation,
    reader sessions, identity providers, search.

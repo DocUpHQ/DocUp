@@ -297,6 +297,18 @@ final class SatisfiabilityTest extends TestCase
                 continue;
             }
 
+            /*
+             * `authz-026` and `authz-027` (RM-242) expect a URL: the one the
+             * response may not contain. Their rule is about what a response
+             * names, so that is the precise outcome, as it is for the
+             * `reader` family's cases. Their own tests assert the absence;
+             * nothing here could. No refusal identifier starts with `/`, so
+             * this lets no misspelt identifier through.
+             */
+            if (str_starts_with($expect, '/')) {
+                continue;
+            }
+
             if (! in_array($expect, $known, true)) {
                 $unknown[] = $case['id'].' expects '.$expect;
             }
