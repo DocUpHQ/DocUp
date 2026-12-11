@@ -63,7 +63,13 @@ COPY --from=fetch /usr/local/bin/mdbook /usr/local/bin/mdbook
 # the zip of the html tree this build already produced. The same package and
 # the same preset command in all four images, so the one format that does
 # not depend on the generator cannot quietly work for Sphinx alone.
-RUN apk add --no-cache bash zip \
+#
+# `apk upgrade` first, for the reason deploy/Dockerfile.fetch gives: no newer
+# 3.21 image is coming, so busybox's fix for CVE-2026-140044 reaches this one
+# only from the 3.21 repository (Phase 39, CI-10; §9.3.6). Here and not in the
+# `fetch` stage, because this stage is the image that ships.
+RUN apk upgrade --no-cache \
+ && apk add --no-cache bash zip \
  && bash -c 'set -euo pipefail'
 
 # 🛑 Never root, and never writable (SPEC 8.5.8).

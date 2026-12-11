@@ -21,11 +21,22 @@
 # deploy/Dockerfile says why. Resolved on 2026-12-10.
 FROM alpine:3.21@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab
 
+# 🛑 `apk upgrade` first (Phase 39, CI-10; §9.3.6). The pinned base is Alpine
+# 3.21.10 as built on 2026-11-05, and no later 3.21 image is coming: the line
+# left Alpine's support on 2026-11-01. A fix that still reaches 3.21
+# arrives in its repository and nowhere else. busybox 1.37.0-r15, for
+# CVE-2026-140044, is one, and the image scan fails without it. So the base's
+# own packages are brought up to the repository here, as `apk add` already
+# does for the packages it installs. That takes the image as far as 3.21 goes
+# and no further: a fix the repository never receives cannot be installed
+# here, and a scan of an unsupported line cannot report it either.
+#
 # git for the clone; ca-certificates so TLS verification can succeed, which is
 # the only thing standing between a credentialed clone and whoever is on the
 # path. openssh-client for the SPEC 8.3.3 deploy-key kind, which authenticates
 # over ssh rather than https.
-RUN apk add --no-cache git ca-certificates openssh-client \
+RUN apk upgrade --no-cache \
+ && apk add --no-cache git ca-certificates openssh-client \
  && rm -rf /var/cache/apk/*
 
 COPY deploy/fetch-entrypoint.sh /usr/local/bin/docup-fetch
