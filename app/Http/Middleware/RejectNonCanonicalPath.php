@@ -12,18 +12,27 @@ use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * 🛑 §8.9.6 — the first thing on the documentation origin, and nothing may
- * precede it.
+ * 🛑 §8.9.6 — the first route middleware on the documentation origin, and no
+ * route middleware may precede it.
  *
  * §8.9.6: "Any request path not **byte-identical to its own canonical
  * normalisation** MUST be rejected with 400, **before any cache lookup or
  * resolution**. This is the web-cache-deception defence and **its position in
  * the pipeline is the whole of its value**."
  *
- * So this middleware is first in the documentation group, and the test that
- * matters asserts the ordering rather than the status code: a 400 returned after
- * a cache lookup satisfies the code and none of the requirement, because the
- * poisoned entry is already stored.
+ * So this middleware heads every middleware list in `routes/docs.php`, the bare
+ * apexes' included, and the tests that matter assert the ordering rather than
+ * the status code: a 400 returned after a cache lookup satisfies the code and
+ * none of the requirement, because the poisoned entry is already stored.
+ * `ContainmentArchitectureTest` pins each list in order, and
+ * `CanonicalPathOrderingTest` counts the cache reads and the queries a hostile
+ * path causes, which must be none.
+ *
+ * Only the global stack runs before it, because it runs before the router has
+ * matched a route at all; the header of `routes/docs.php` lists it and says why
+ * none of it is a cache lookup or a resolution. Until Phase 40 (S2-17) this
+ * docblock said "first" while both document groups put three middleware ahead
+ * of it, one of which reads the cache on a search.
  *
  * 🛑 It reads the **raw** path, not Laravel's. `$request->path()` has already
  * been through the framework's own tidying, and §8.9.6's check is on the bytes
@@ -36,6 +45,14 @@ final class RejectNonCanonicalPath
     /** The header naming which rule answered, for an operator reading a log. */
     public const RESOLVER_HEADER = 'X-DocUp-Resolver';
 
+    /**
+     * Refuse a non-canonical path with a bare 400, or pass the request on.
+     *
+     * Throws nothing of its own: the refusal is a response, so that it costs
+     * no exception handler and no view.
+     *
+     * @param  \Closure(Request): Response  $next
+     */
     public function handle(Request $request, \Closure $next): Response
     {
         $raw = self::rawPath($request);

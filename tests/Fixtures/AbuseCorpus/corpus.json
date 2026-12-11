@@ -68,6 +68,14 @@
       "note": "traversal through the reserved cross-reference namespace"
     },
     {
+      "id": "path-009",
+      "category": "path",
+      "defends": "8.9.6",
+      "input": "/robots%2Etxt",
+      "expect": "400",
+      "note": "an over-encoded spelling of an exact route on the bare documentation apex; the router matches the decoded path, so before Phase 40 it was served as /robots.txt without the canonical check"
+    },
+    {
       "id": "cache_deception-001",
       "category": "cache_deception",
       "defends": "9.3.2",

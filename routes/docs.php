@@ -50,9 +50,30 @@ use Illuminate\Support\Facades\Route;
 | and a cookie on this origin would be one the documentation's own JavaScript
 | could read.
 |
-| 🛑 RejectNonCanonicalPath is FIRST and nothing may precede it. SPEC 8.9.6: the
+| 🛑 RejectNonCanonicalPath is FIRST in every group in this file, the two bare
+| apexes' included, and no route middleware may precede it. SPEC 8.9.6: the
 | rejection happens "before any cache lookup or resolution", and "its position in
 | the pipeline is the whole of its value".
+|
+| The real order, stated in full because this note once claimed more than the
+| groups did. Before the router has matched a route, the global stack runs, and
+| no group can reorder it: DocUp's AssignRequestId, then Laravel's
+| ValidatePathEncoding, InvokeDeferredCallbacks, TrustProxies, HandleCors,
+| PreventRequestsDuringMaintenance, ValidatePostSize, TrimStrings and
+| ConvertEmptyStringsToNull. None of them resolves anything or reads a cache
+| keyed on the request. AssignRequestId is ahead on purpose, so the 400 carries
+| the identifier an operator searches the log for; the maintenance check reads a
+| cache only when APP_MAINTENANCE_DRIVER is `cache`, and then one fixed key that
+| no path can choose. Then the group's own list, with this middleware at its head.
+|
+| 🛑 Until Phase 40 (S2-17) it was fourth in the two document groups, behind
+| PenaltyBoxLimiter, which reads the cache before its handler on a search, and
+| absent from the bare apexes on the argument that their paths are exact. The
+| router's match is not exact: it compares the path DECODED and with a trailing
+| slash trimmed, so `/robots%2Etxt` was served as `/robots.txt` (corpus
+| `path-009`). tests/Arch/ContainmentArchitectureTest.php pins every group's list
+| in order, and tests/Feature/Serving/CanonicalPathOrderingTest.php counts the
+| cache reads and queries a hostile path causes, which must be none.
 |
 | 🛑 **Scoped by domain, to the documentation and preview apexes only.** Not a
 | fallback route, and not an unconstrained catch-all. A catch-all would answer on
@@ -106,9 +127,12 @@ $apexes = array_values(array_filter([
 | `X-Forwarded-Host` and a global registration would hand the dashboard's host
 | resolution the same header this origin must refuse.
 |
-| It is FIRST in each array, which is not cosmetic: `ConvertShareLink` and
-| §8.16.10's limiter both read the address, and a middleware ordered before the
-| proxy resolution reads the edge's.
+| It comes straight after RejectNonCanonicalPath in each array, ahead of
+| everything that reads the address, which is not cosmetic: `ConvertShareLink`
+| and §8.16.10's limiter both read the address, and a middleware ordered before
+| the proxy resolution reads the edge's. RejectNonCanonicalPath may precede it
+| because it reads the raw request line and nothing else, and its 400 is the
+| same whoever sent it.
 */
 $readerRoutes = static function (string $suffix, bool $labelled): void {
     $label = '[a-z0-9]([a-z0-9-]*[a-z0-9])?';
@@ -222,7 +246,14 @@ foreach ($apexes as $index => $apex) {
      * reading a route parameter here would be a second source of truth.
      */
     Route::domain('{docupHostLabel}.'.$apex)
-        ->middleware([TrustEdgeProxies::class, RecordServingMetrics::class, PenaltyBoxLimiter::class, RejectNonCanonicalPath::class, ConvertShareLink::class])
+        // 🛑 SPEC 8.9.6: RejectNonCanonicalPath first. See the note at the top.
+        ->middleware([
+            RejectNonCanonicalPath::class,
+            TrustEdgeProxies::class,
+            RecordServingMetrics::class,
+            PenaltyBoxLimiter::class,
+            ConvertShareLink::class,
+        ])
         ->group(function () use ($index, $readerRoutes): void {
             /*
              * §8.12.10's handoff, §8.12.13's Tier B endpoint and the logout.
@@ -403,16 +434,23 @@ $docsApex = config('docup.origins.docs');
 if (is_string($docsApex) && $docsApex !== '') {
     Route::domain($docsApex)
         /*
-         * 🛑 `TrustEdgeProxies` and nothing else. Not `ConvertShareLink`,
-         * which is §8.12.11's reader-grant machinery and has no project to
-         * attach a grant to here; not `RejectNonCanonicalPath`, because these
-         * three paths are exact and there is no grammar to canonicalise; not
-         * `PenaltyBoxLimiter`, because §8.12.21's penalty box is keyed on a
-         * project and this page belongs to none. The proxy trust IS needed —
-         * without it the request's scheme and client address come from the
-         * socket rather than the edge.
+         * 🛑 `RejectNonCanonicalPath` first, as in every group in this file
+         * (Phase 40, S2-17). It was left out here on the argument that these
+         * three paths are exact and there is no grammar to canonicalise. The
+         * paths are exact; the router's match is not. It compares the path
+         * decoded and with a trailing slash trimmed, so `/robots%2Etxt`,
+         * `/sitemap.xml/` and `//` were all served, and SPEC 8.9.6 is about
+         * the bytes that arrived rather than the route they matched.
+         *
+         * Then `TrustEdgeProxies` and nothing that needs a project. Not
+         * `ConvertShareLink`, which is §8.12.11's reader-grant machinery and
+         * has no project to attach a grant to here; not `PenaltyBoxLimiter`,
+         * because §8.12.21's penalty box is keyed on a project and this page
+         * belongs to none. The proxy trust IS needed — without it the
+         * request's scheme and client address come from the socket rather than
+         * the edge.
          */
-        ->middleware([TrustEdgeProxies::class, RecordServingMetrics::class])
+        ->middleware([RejectNonCanonicalPath::class, TrustEdgeProxies::class, RecordServingMetrics::class])
         ->group(function (): void {
             Route::get('/', IndexController::class)->name('installation.index');
 
@@ -438,7 +476,8 @@ $previewApex = config('docup.origins.preview');
 
 if (is_string($previewApex) && $previewApex !== '' && $previewApex !== $docsApex) {
     Route::domain($previewApex)
-        ->middleware([TrustEdgeProxies::class])
+        // 🛑 SPEC 8.9.6 first, for the reason the documentation apex gives.
+        ->middleware([RejectNonCanonicalPath::class, TrustEdgeProxies::class])
         ->group(function (): void {
             Route::get('/robots.txt', DisallowCrawlingController::class)
                 ->name('installation.preview.robots');
@@ -519,7 +558,14 @@ $multiLabel = $label.'(?:\.'.$label.')+';
  */
 Route::domain('{docupCustomHost}')
     ->where(['docupCustomHost' => $exclusions.$multiLabel])
-    ->middleware([TrustEdgeProxies::class, RecordServingMetrics::class, PenaltyBoxLimiter::class, RejectNonCanonicalPath::class, ConvertShareLink::class])
+    // 🛑 SPEC 8.9.6: the same list as the apex groups, RejectNonCanonicalPath first.
+    ->middleware([
+        RejectNonCanonicalPath::class,
+        TrustEdgeProxies::class,
+        RecordServingMetrics::class,
+        PenaltyBoxLimiter::class,
+        ConvertShareLink::class,
+    ])
     ->group(function () use ($readerRoutes): void {
         /* §8.12.10's handoff on a custom domain — the case it exists for. */
         $readerRoutes('.custom', labelled: false);
