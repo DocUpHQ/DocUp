@@ -314,6 +314,66 @@ final class EffectiveAccessTest extends TestCase
         }
     }
 
+    /**
+     * 🛑 P40-F31 (§9.4's `authz-011`): S1-01's hole under a policy whose rule
+     * is satisfied by `{public}`.
+     *
+     * "Allow `{public}`" for every version is how an operator says "let the
+     * lattice decide". The rule credits `public`, which carries no scope, so
+     * the scope conjunct never ran; and Phase 38's repair ran only without a
+     * policy. A link issued for one page, or a token scoped to one version,
+     * still raised its holder to `authenticated` and read every
+     * `authenticated` version of the project.
+     */
+    public function test_a_rule_satisfied_by_public_lends_no_scoped_credential_its_level(): void
+    {
+        $this->assertSame(AccessReason::ScopeMismatch->value, AbuseCorpus::expect('authz-011'));
+
+        $everybody = ReaderPolicy::of([
+            new PolicyRule(
+                id: null,
+                position: 1,
+                label: 'let the lattice decide',
+                allow: true,
+                requirement: Requirement::parse(['leaf' => 'public']),
+            ),
+        ]);
+
+        foreach ([AccessLeaf::Share, AccessLeaf::Bearer] as $leaf) {
+            $holder = $this->scopedReader($leaf, new CredentialScope(versionSlugs: ['v2'], pathPrefixes: ['/guide/onboarding/']));
+
+            $inside = EffectiveAccess::decide($this->request(
+                versionVisibility: AccessLevel::Authenticated,
+                policy: $everybody,
+                reader: $holder,
+                path: '/guide/onboarding/day-one.html',
+            ));
+
+            $this->assertTrue($inside->allowed, $leaf->value.' inside its scope');
+            $this->assertSame($leaf, $inside->satisfiedBy, 'the credential that admitted them is the one recorded');
+
+            $outside = EffectiveAccess::decide($this->request(
+                versionVisibility: AccessLevel::Authenticated,
+                policy: $everybody,
+                reader: $holder,
+                path: '/admin/runbook.html',
+            ));
+
+            $this->assertFalse($outside->allowed, $leaf->value.' outside its scope read an authenticated version');
+            $this->assertSame(AccessReason::ScopeMismatch, $outside->reason);
+        }
+
+        // §12.3's conditional still holds: a public page needs no link at all.
+        $public = EffectiveAccess::decide($this->request(
+            policy: $everybody,
+            reader: $this->scopedReader(AccessLeaf::Share, new CredentialScope(pathPrefixes: ['/guide/onboarding/'])),
+            path: '/admin/runbook.html',
+        ));
+
+        $this->assertTrue($public->allowed);
+        $this->assertSame(AccessLeaf::Public, $public->satisfiedBy);
+    }
+
     /** The same hole for a reader token "issued for `/api/`". */
     public function test_a_bearer_scope_must_cover_the_path_without_a_reader_policy(): void
     {

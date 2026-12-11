@@ -3584,6 +3584,14 @@
       "note": "C-17, found in Phase 40. Closing takes no step-up because it only narrows access, and until Phase 40 it took nothing else: any signed-in member of the organisation who could name a grant could end an owner's window in the middle of the incident it was opened for. Expected: only the holder or another installation owner may close it; anyone else gets 403 with this reason, the window stays open, and the refusal is audited."
     },
     {
+      "id": "authz-011",
+      "category": "authz",
+      "defends": "12.3",
+      "input": "a reader holding only a share link, or only a reader token, whose scope does not cover the page, reading an authenticated version under a policy whose first matching rule allows {public}",
+      "expect": "scope_mismatch",
+      "note": "P40-F31: S1-01's bypass with a policy row present. The rule credits public, which carries no scope, and Phase 38's repair ran only without a policy, so the credential's level raise read every authenticated version of the project"
+    },
+    {
       "id": "host-007",
       "category": "host",
       "defends": "8.9.5",

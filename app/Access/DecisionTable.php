@@ -660,42 +660,47 @@ final class DecisionTable
 
         /*
          * Conjunct 6: "share/bearer scope covers (project, version, path) if
-         * that was the satisfying leaf". Under a policy the rule's leaf is the
-         * satisfying one, and only a share link or a bearer token has a scope.
+         * that was the satisfying leaf". Only a share link or a bearer token
+         * has a scope, and a scoped leaf is the satisfying one in two ways.
+         *
+         * Under a policy, the leaf the rule credits. With no policy row no
+         * rule names a leaf, so the one credited is the strongest the reader
+         * holds (Phase 22).
          */
-        $satisfiedBy = $ruleLeaf;
+        $satisfiedBy = $rules['row'] ? $ruleLeaf : self::strongestHeld(AccessLeaf::strongestFirst(), $holds['leaves']);
 
-        if ($rules['row']) {
-            if ($ruleLeaf !== null && $ruleLeaf->carriesScope() && ! ($holds['covers'][$ruleLeaf->value] ?? false)) {
+        if ($ruleLeaf !== null && $ruleLeaf->carriesScope()) {
+            if (! ($holds['covers'][$ruleLeaf->value] ?? false)) {
                 $refusals[] = AccessReason::ScopeMismatch;
             }
-        } else {
+        } elseif (($ruleLeaf !== null || ! $rules['row'])
+            && ! ($ruleLeaf !== null && $rules['names'])
+            && ! $required->permittedBy($holds['unscoped'])) {
             /*
-             * 🛑 With no policy row no rule names a leaf, so the one credited
-             * is the strongest the reader holds (Phase 22), unless the lattice
-             * admitted them only because a share link or a bearer token raised
-             * their level. Then a scoped leaf is what admitted them, and one
-             * whose own scope covers the request must exist (S1-01).
+             * 🛑 And wherever nothing scoped was credited — no policy row, or a
+             * rule satisfied by `{public}` or `{gate}` — but the lattice
+             * admitted the reader only because a share link or a bearer token
+             * raised their level. Then that credential is what admitted them,
+             * and one whose own scope covers the request must exist: S1-01
+             * without a policy, P40-F31 with one. Not where a rule naming the
+             * resource established the level: that is the rule's, not the
+             * reader's.
              */
-            $satisfiedBy = self::strongestHeld(AccessLeaf::strongestFirst(), $holds['leaves']);
+            $covering = null;
 
-            if (! $required->permittedBy($holds['unscoped'])) {
-                $covering = null;
+            foreach (AccessLeaf::strongestFirst() as $leaf) {
+                if ($holds['covers'][$leaf->value] ?? false) {
+                    $covering = $leaf;
 
-                foreach (AccessLeaf::strongestFirst() as $leaf) {
-                    if ($holds['covers'][$leaf->value] ?? false) {
-                        $covering = $leaf;
-
-                        break;
-                    }
+                    break;
                 }
-
-                if ($covering === null) {
-                    $refusals[] = AccessReason::ScopeMismatch;
-                }
-
-                $satisfiedBy = $covering;
             }
+
+            if ($covering === null) {
+                $refusals[] = AccessReason::ScopeMismatch;
+            }
+
+            $satisfiedBy = $covering;
         }
 
         if ($refusals === []) {
