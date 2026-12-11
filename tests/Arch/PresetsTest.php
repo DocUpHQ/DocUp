@@ -5,6 +5,7 @@
 
 declare(strict_types=1);
 use Illuminate\Console\Command;
+use Pest\Arch\Repositories\ObjectsRepository;
 
 /*
 | SPEC 9.4 baseline gate: the four named architecture presets.
@@ -14,6 +15,32 @@ use Illuminate\Console\Command;
 | comparison. The bespoke suite catches DocUp's own invariants, which no preset
 | could know about. Both are required; neither substitutes for the other.
 */
+
+/*
+| 🛑 Release what the presets parsed once this file's tests have run.
+|
+| The presets read every file under app/ and database/, and pest-plugin-arch
+| keeps each file's whole syntax tree in a process-wide singleton for as long as
+| the process lives. `php artisan test` runs the whole suite in one process, so
+| without this every later test runs on top of trees that no later test reads.
+|
+| Measured at the Phase 40 gate: 590 MB is in use when this file's tests end,
+| and dropping the singleton takes it back to 71 MB, so the trees are about
+| 520 MB. Before this release existed, the full suite died at phpunit.xml's
+| 768M in the file after this one. phpunit.xml records why that limit is not raised,
+| and why the Arch suite runs first.
+|
+| The property is the plugin's own, so an upgrade can rename it. If one does,
+| ReflectionProperty throws, and this file and SuiteOrderTest fail by name;
+| the memory does not quietly come back.
+*/
+afterAll(function (): void {
+    (new ReflectionProperty(ObjectsRepository::class, 'instance'))->setValue(null, null);
+
+    // The trees hold a few dozen reference cycles; collect them now rather
+    // than whenever the collector's adaptive threshold next comes round.
+    gc_collect_cycles();
+});
 
 arch()->preset()->php();
 
