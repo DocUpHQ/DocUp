@@ -808,6 +808,13 @@ final class ArchitectureTest extends TestCase
      */
     public function test_only_the_invalidation_registry_bumps_an_epoch(): void
     {
+        /*
+         * §10.8's eight, spelled out rather than read from `Epoch::cases()`
+         * for the reason the class note gives: this file reads the tree and
+         * must not depend on the code it guards loading.
+         * `InvalidationEpochTest` asserts the enum carries the same eight, so
+         * the two lists cannot drift apart unnoticed.
+         */
         $epochColumns = [
             'routing_epoch',
             'authz_epoch',
@@ -816,6 +823,7 @@ final class ArchitectureTest extends TestCase
             'serving_epoch',
             'search_generation',
             'policy_generation',
+            'search_policy_generation',
         ];
 
         $offenders = [];
@@ -847,6 +855,47 @@ final class ArchitectureTest extends TestCase
             [],
             $offenders,
             'only App\Support\Invalidation may bump an epoch (SPEC 10.8): '.implode('; ', $offenders),
+        );
+    }
+
+    /**
+     * 🛑 SPEC 8.12.21 and 10.8: `search_policy_generation` is written by the
+     * registry alone (Phase 40, RM-50).
+     *
+     * It is never incremented, so the test above cannot see it: a reindex
+     * **sets** it, to the `policy_generation` the indexer read before it
+     * began. The failure this guards is a second writer setting it to the
+     * current `policy_generation`, which reads as the obvious value and is the
+     * disclosing one: an index built under the old policy would claim the new
+     * one, and SPEC 8.12.21's gate would open over results the new policy
+     * forbids. A cast declaration (`=> 'integer'`) is a type, not a write.
+     */
+    public function test_only_the_invalidation_registry_records_the_policy_an_index_was_built_under(): void
+    {
+        $offenders = [];
+
+        foreach ($this->sourceFiles() as $file) {
+            $relative = str_replace(DIRECTORY_SEPARATOR, '/', str_replace(base_path().DIRECTORY_SEPARATOR, '', $file));
+
+            if ($relative === 'app/Support/Invalidation.php' || str_starts_with($relative, 'database/migrations/')) {
+                continue;
+            }
+
+            // An array key or a property or a SQL `SET`, followed by an
+            // assignment; not a comparison, and not a cast declaration.
+            if (preg_match(
+                '/search_policy_generation[`\'"]?\s*(?:=>(?!\s*[\'"](?:int|integer)[\'"])|=(?![=>]))/',
+                $this->code($file),
+            ) === 1) {
+                $offenders[] = $relative;
+            }
+        }
+
+        $this->assertSame(
+            [],
+            $offenders,
+            'only App\Support\Invalidation::advanceSearchGeneration() may write search_policy_generation (SPEC 8.12.21): '
+                .implode('; ', $offenders),
         );
     }
 
