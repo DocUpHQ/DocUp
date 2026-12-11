@@ -1534,6 +1534,14 @@
       "note": "RelayState is an index into verified state, never a carrier - the stored row holds the request id"
     },
     {
+      "id": "saml-036",
+      "category": "saml",
+      "defends": "8.12.18",
+      "builder": "wrong_recipient",
+      "expect": "saml.subject_confirmation_invalid",
+      "note": "both signatures genuine and Destination is DocUp's ACS, but the bearer SubjectConfirmationData Recipient names another ACS (SAML Profiles 4.1.4.3); accepted before Phase 40 because nothing read Recipient"
+    },
+    {
       "id": "policy-001",
       "category": "policy",
       "defends": "8.12.25",
