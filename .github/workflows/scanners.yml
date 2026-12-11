@@ -394,6 +394,10 @@ jobs:
           STATUS: ${{ steps.psalm.outputs.status }}
         run: |
           set -euo pipefail
+          # `$report`, `$run` and `$result` are PHP's, so the single quotes
+          # that keep them from the shell are the point; ShellCheck cannot
+          # tell PHP from a forgotten double quote (SC2016, Phase 39, CI-12).
+          # shellcheck disable=SC2016
           unaccepted="$(php -r '
             $report = json_decode((string) file_get_contents($argv[1]), true, 512, JSON_THROW_ON_ERROR);
             $count = 0;

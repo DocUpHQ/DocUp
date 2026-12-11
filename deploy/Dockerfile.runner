@@ -38,7 +38,14 @@ FROM docup-app:latest AS base
 # on each host, and access to the socket is root on the host whatever the user.
 # The application image this builds FROM runs as root too: deploy/Dockerfile
 # sets no USER.
-USER root
+#
+# Both findings are real, and both belong to RM-29 (S2-04, Phase 41), which
+# gives the runner an image of its own and a non-root user. Until then
+# workflow-lint.yml accepts DL3007 and DL3002 for this file alone, and the
+# acceptance lapses on 2027-03-10 (SPEC §19, decision 48). Root is written
+# as 0:0, because hadolint's DL3066 asks for a number an orchestrator can
+# read without the image's /etc/passwd; DL3002 still reports it as root.
+USER 0:0
 
 # The client only. `docker-cli` is the CLI without the daemon, which is the
 # whole point: this container talks to the host's daemon over the socket and

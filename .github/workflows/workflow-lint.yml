@@ -130,6 +130,16 @@ jobs:
       #                   Byte reproducibility is not claimed (§4.2).
       #   DL3059          consecutive RUN lines: layer count is a size and
       #                   cache trade-off, not a defect.
+      # 🛑 And one exception, for one file, until a date (SPEC §19, decision
+      # 48): deploy/Dockerfile.runner builds FROM `docup-app:latest` (DL3007)
+      # and runs as root to drive the host's Docker socket (DL3002). Both
+      # findings are real. RM-29 (S2-04, Phase 41) owns the fix: an image of
+      # the runner's own, with a non-root user. That file is linted in a run
+      # of its own, so the two rules are switched off nowhere else. On
+      # 2027-03-10 the exception lapses and the file is linted with the rest,
+      # whether or not Phase 41 has landed: keeping it is then a change
+      # somebody has to write, no more than 90 days ahead, and WorkflowLintTest
+      # refuses a later date.
       - name: Lint every Dockerfile
         run: |
           set -euo pipefail
@@ -140,6 +150,14 @@ jobs:
             echo "::error::no Dockerfile found, and a lint of nothing passes"
             exit 1
           fi
+          excepted=deploy/Dockerfile.runner
+          if [ "$(date -u +%Y%m%d)" -ge 20270310 ]; then
+            excepted=
+          fi
+          lint=()
+          for file in "${files[@]}"; do
+            [ "$file" = "$excepted" ] || lint+=("$file")
+          done
           token="$(openssl rand -hex 16)"
           echo "::stop-commands::${token}"
           status=0
@@ -148,8 +166,20 @@ jobs:
             ghcr.io/hadolint/hadolint:v2.16.1@sha256:e34c5043282e5d76212d5aff8e0cf002fb9348d6ccf19bd487b4a4675a16ff6d \
             hadolint --no-color --disable-ignore-pragma \
               --ignore DL3008 --ignore DL3018 --ignore DL3059 \
-              "${files[@]/#//repo/}" \
+              "${lint[@]/#//repo/}" \
             || status=$?
+          # A missing file fails this run too, so the exception goes when the
+          # file does.
+          if [ -n "$excepted" ]; then
+            docker run --rm --network none \
+              -v "$PWD:/repo:ro" \
+              ghcr.io/hadolint/hadolint:v2.16.1@sha256:e34c5043282e5d76212d5aff8e0cf002fb9348d6ccf19bd487b4a4675a16ff6d \
+              hadolint --no-color --disable-ignore-pragma \
+                --ignore DL3008 --ignore DL3018 --ignore DL3059 \
+                --ignore DL3002 --ignore DL3007 \
+                "/repo/${excepted}" \
+              || status=$?
+          fi
           echo "::${token}::"
           exit "$status"
 

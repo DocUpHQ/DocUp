@@ -126,31 +126,53 @@ final class WorkflowLintTest extends TestCase
     /**
      * 🛑 hadolint lints every tracked Dockerfile, found rather than listed, at
      * its default threshold, obeys no `# hadolint ignore=` comment, and
-     * switches off only the three rules SPEC §19 accepts.
+     * switches off only the three rules SPEC §19 accepts (decision 47), plus
+     * one exception: two named rules, for one file, until a date no more than
+     * 90 days ahead (decision 48).
      */
     public function test_hadolint_lints_every_dockerfile_and_obeys_no_pragma(): void
     {
         $script = self::script(self::job('hadolint'));
-        $command = self::dockerCommand($script);
+        $commands = self::dockerCommands($script);
 
         $this->assertStringContainsString("git ls-files -z -- '*Dockerfile' '*Dockerfile.*' '*.dockerfile'", $script, 'a Dockerfile not in the list is never linted');
         $this->assertStringContainsString('if [ "${#files[@]}" -eq 0 ]; then', $script, 'a lint of no files passes');
-        $this->assertStringContainsString('"${files[@]/#//repo/}"', $command, 'the Dockerfiles found are not the ones linted');
-        $this->assertStringContainsString('--disable-ignore-pragma', $command);
+        $this->assertCount(2, $commands, 'hadolint runs other than the main lint and the one exception');
+        [$main, $exception] = $commands;
 
-        // 🛑 SPEC §19 (Phase 39): three rules are accepted, and only these.
-        // Accepting a fourth is a change to the gate, so it fails here until
-        // the decision and this list change with it.
-        preg_match_all('/--ignore[\s=]+(\S+)/', $command, $ignored);
-        $accepted = $ignored[1];
-        sort($accepted);
-        $this->assertSame(['DL3008', 'DL3018', 'DL3059'], $accepted, 'hadolint: the rules switched off are not the three SPEC §19 accepts');
+        // Every file found is linted by the main run, except the one the
+        // exception names, and that one only while the exception is live.
+        $this->assertStringContainsString('"${lint[@]/#//repo/}"', $main, 'the Dockerfiles found are not the ones linted');
+        $this->assertStringContainsString('for file in "${files[@]}"; do'."\n".'[ "$file" = "$excepted" ] || lint+=("$file")', self::unindented($script), 'the main lint drops a file other than the excepted one');
+        $this->assertStringContainsString('if [ -n "$excepted" ]; then', $script, 'the excepted file is not linted at all');
+        $this->assertStringContainsString('"/repo/${excepted}"', $exception, 'the exception lints a file other than the one it names');
+
+        // 🛑 SPEC §19 (Phase 39): three rules are accepted everywhere, and
+        // only these. Accepting a fourth is a change to the gate, so it fails
+        // here until the decision and this list change with it.
+        $this->assertSame(['DL3008', 'DL3018', 'DL3059'], self::ignored($main), 'hadolint: the rules switched off are not the three SPEC §19 accepts');
+
+        // 🛑 Decision 48: the runner, DL3007 and DL3002, and nothing else.
+        $this->assertSame(1, preg_match('/^\s*excepted=(\S+)$/m', $script, $file), 'the exception names no file');
+        $this->assertSame('deploy/Dockerfile.runner', $file[1] ?? null, 'the exception names a file decision 48 does not');
+        $this->assertSame(['DL3002', 'DL3007', 'DL3008', 'DL3018', 'DL3059'], self::ignored($exception), 'hadolint: the exception switches off more than DL3007 and DL3002');
+
+        // The date it lapses: at most 90 days ahead, like an acceptance in
+        // .trivyignore.yaml, so keeping it means writing a new date.
+        $this->assertSame(1, preg_match('/if \[ "\$\(date -u \+%Y%m%d\)" -ge (\d{8}) \]; then\n\s*excepted=\n\s*fi/', $script, $until), 'the exception has no date on which it lapses');
+        $lapses = \DateTimeImmutable::createFromFormat('!Ymd', $until[1] ?? '', new \DateTimeZone('UTC'));
+        $this->assertNotFalse($lapses);
+        $this->assertLessThanOrEqual(90, (new \DateTimeImmutable('today', new \DateTimeZone('UTC')))->diff($lapses)->days, 'the exception lapses more than 90 days from now');
 
         // `--style RULE` demotes a rule below the `info` threshold, which
         // passes it as surely as `--ignore`, and hadolint reads its whole
         // configuration from HADOLINT_* variables too.
-        foreach (['--no-fail', '--failure-threshold', ' -t ', '--config', ' -c ', '-w ', '--style', 'HADOLINT_'] as $flag) {
-            $this->assertStringNotContainsString($flag, $command, "hadolint: `{$flag}` lets a finding pass, or reads a configuration from the pull request");
+        foreach ($commands as $command) {
+            $this->assertStringContainsString('--disable-ignore-pragma', $command);
+
+            foreach (['--no-fail', '--failure-threshold', ' -t ', '--config', ' -c ', '-w ', '--style', 'HADOLINT_'] as $flag) {
+                $this->assertStringNotContainsString($flag, $command, "hadolint: `{$flag}` lets a finding pass, or reads a configuration from the pull request");
+            }
         }
     }
 
@@ -240,6 +262,38 @@ final class WorkflowLintTest extends TestCase
     }
 
     /** The `docker run` command line in a script, up to where its status is taken. */
+    /**
+     * Every `docker run … || status=$?` in a script, in order.
+     *
+     * @return list<string>
+     */
+    private static function dockerCommands(string $script): array
+    {
+        preg_match_all('/docker run.*?\|\| status=\$\?/s', $script, $matches);
+
+        return $matches[0];
+    }
+
+    /**
+     * The rules a hadolint command switches off, sorted.
+     *
+     * @return list<string>
+     */
+    private static function ignored(string $command): array
+    {
+        preg_match_all('/--ignore[\s=]+(\S+)/', $command, $ignored);
+        $rules = $ignored[1];
+        sort($rules);
+
+        return $rules;
+    }
+
+    /** A script with each line's indentation removed, to match lines whatever their nesting. */
+    private static function unindented(string $script): string
+    {
+        return (string) preg_replace('/^[ \t]+/m', '', $script);
+    }
+
     private static function dockerCommand(string $script): string
     {
         $start = strpos($script, 'docker run');
