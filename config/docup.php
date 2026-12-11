@@ -131,7 +131,7 @@ return [
              * pass is precisely what that rule exists to catch. Raise this
              * only in the commit that adds the cases.
              */
-            'corpus_min_cases' => 421,
+            'corpus_min_cases' => 422,
         ],
         'release' => [
             'requires_asvs_matrix' => true,

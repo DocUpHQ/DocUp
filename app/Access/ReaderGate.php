@@ -149,6 +149,13 @@ final readonly class ReaderGate
             subject: $reader->subject,
             authzEpoch: $project->authzEpoch,
             now: $now,
+            /*
+             * §8.22.2's "binding id" and "policy generation" (D2-08): which
+             * rule set decided, and through which of the reader's bindings.
+             * Required by DecisionLog, so a caller cannot leave them out.
+             */
+            policyGeneration: $project->policyGeneration,
+            readerBindings: $reader->satisfiedBindings,
         );
 
         return $decision;

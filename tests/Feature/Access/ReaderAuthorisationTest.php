@@ -1000,6 +1000,13 @@ final class ReaderAuthorisationTest extends TestCase
         $this->assertSame('version_visibility', $row->reason_code);
         $this->assertSame('script', $row->user_agent_family);
 
+        /* §8.22.2: the policy generation the refusal was made under, from the snapshot. */
+        $this->assertNotNull($row->policy_generation, '§8.22.2: the row does not name the policy generation');
+        $this->assertSame(
+            (int) DB::table('projects')->where('id', $this->project->id)->value('policy_generation'),
+            (int) $row->policy_generation,
+        );
+
         $salt = app(DailySalt::class)->for();
 
         $this->assertNotNull($salt);

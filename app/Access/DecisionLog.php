@@ -107,8 +107,8 @@ final class DecisionLog
         ?string $subject,
         int $authzEpoch,
         int $now,
-        ?int $policyGeneration = null,
-        array $readerBindings = [],
+        ?int $policyGeneration,
+        array $readerBindings,
     ): void {
         try {
             self::write(

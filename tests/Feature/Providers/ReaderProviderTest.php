@@ -179,7 +179,40 @@ final class ReaderProviderTest extends TestCase
         $admitted->assertOk();
 
         /* 🛑 And nothing wider: v2 is outside the rule. */
-        $this->assertNotFound($this->read('v2', password: 'correct horse'));
+        $outside = $this->read('v2', password: 'correct horse');
+        $this->assertNotFound($outside);
+
+        /*
+         * 🛑 §8.22.2's row names what decided (D2-08, Phase 40): the binding
+         * the reader presented and the policy generation the refusal was made
+         * under. Before Phase 40 neither was stored, so in the log this
+         * refusal of a reader holding a credential read exactly like an
+         * anonymous one.
+         *
+         * Found by its version, not by the `X-Request-Id` the reader can
+         * quote: `RequestId` is a scoped instance, which Laravel resets
+         * between requests only under Octane or a queue worker, and every
+         * request of this test is handled by one application, so all four
+         * responses carry the same identifier. In production each request
+         * boots its own application. The quoted identifier is proven where
+         * a test makes one request:
+         * ReaderAuthorisationTest::test_a_quoted_refusal_finds_its_decision_row().
+         */
+        $row = DB::table('access_decisions')
+            ->where('version_id', DB::table('project_versions')
+                ->where('project_id', $this->project->id)
+                ->where('slug', 'v2')
+                ->value('id'))
+            ->where('outcome', 'deny')
+            ->first();
+
+        $this->assertNotNull($row, 'the refusal left no decision row');
+        $this->assertSame($binding, $row->binding_id, '§8.22.2: the row does not name the binding the reader presented');
+        $this->assertNotNull($row->policy_generation, '§8.22.2: the row does not name the policy generation');
+        $this->assertSame(
+            (int) DB::table('projects')->where('id', $this->project->id)->value('policy_generation'),
+            (int) $row->policy_generation,
+        );
 
         /*
          * 🛑 A wrong password is §8.12.23's case (a) — "a credential was

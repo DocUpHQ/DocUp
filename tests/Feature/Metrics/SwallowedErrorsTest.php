@@ -87,6 +87,8 @@ final class SwallowedErrorsTest extends TestCase
             subject: null,
             authzEpoch: 0,
             now: time(),
+            policyGeneration: null,
+            readerBindings: [],
         );
 
         $this->assertSame(
