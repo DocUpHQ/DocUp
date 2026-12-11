@@ -150,20 +150,31 @@ final class SupplyChainPolicyTest extends TestCase
      * `min-release-age` counts days. Seven, so that the lock Dependabot writes
      * and the proposal it makes after its own seven-day cooldown agree.
      *
+     * Beside every npm lock, because npm reads a project's `.npmrc` from the
+     * package root and from nowhere above it: the root's file does not reach
+     * the node image's lock in deploy/node (CI-10).
+     *
      * `before` is refused because npm lets it win over `min-release-age` in
      * the same file, and `min-release-age-exclude` because it lists packages
      * the cooldown does not cover.
      */
     public function test_npm_withholds_a_release_for_a_week(): void
     {
-        $settings = self::npmrc();
+        $roots = self::npmRoots();
 
-        $this->assertArrayHasKey('min-release-age', $settings, '.npmrc sets no release-age cooldown');
-        $this->assertMatchesRegularExpression('/^\d+$/', $settings['min-release-age']);
-        $this->assertGreaterThanOrEqual(self::NPM_RELEASE_AGE_DAYS, (int) $settings['min-release-age'], '.npmrc withholds a release for less than a week');
+        $this->assertContains('', $roots, "the application's own lock was not found, so this reads the wrong place");
 
-        foreach (array_keys($settings) as $key) {
-            $this->assertDoesNotMatchRegularExpression('/^(before|min-release-age-exclude)\b/', $key, ".npmrc sets `{$key}`, which undoes the cooldown");
+        foreach ($roots as $root) {
+            $npmrc = ltrim($root.'/.npmrc', '/');
+            $settings = self::npmrc($npmrc);
+
+            $this->assertArrayHasKey('min-release-age', $settings, "{$npmrc} sets no release-age cooldown");
+            $this->assertMatchesRegularExpression('/^\d+$/', $settings['min-release-age']);
+            $this->assertGreaterThanOrEqual(self::NPM_RELEASE_AGE_DAYS, (int) $settings['min-release-age'], "{$npmrc} withholds a release for less than a week");
+
+            foreach (array_keys($settings) as $key) {
+                $this->assertDoesNotMatchRegularExpression('/^(before|min-release-age-exclude)\b/', $key, "{$npmrc} sets `{$key}`, which undoes the cooldown");
+            }
         }
     }
 
@@ -272,12 +283,28 @@ final class SupplyChainPolicyTest extends TestCase
         return $policy;
     }
 
-    /** @return array<string, string> the settings in `.npmrc`, without its comments */
-    private static function npmrc(): array
+    /**
+     * Every directory holding an npm lock, from the repository root: the
+     * application's, at the root itself, and each build image's, in deploy/.
+     *
+     * @return list<string>
+     */
+    private static function npmRoots(): array
+    {
+        $locks = [...(glob(self::ROOT.'/package-lock.json') ?: []), ...(glob(self::ROOT.'/deploy/*/package-lock.json') ?: [])];
+
+        return array_map(
+            static fn (string $lock): string => ltrim(substr(dirname($lock), strlen(self::ROOT)), '/'),
+            $locks,
+        );
+    }
+
+    /** @return array<string, string> the settings in an `.npmrc`, without its comments */
+    private static function npmrc(string $file): array
     {
         $settings = [];
 
-        foreach (file(self::ROOT.'/.npmrc', FILE_IGNORE_NEW_LINES) ?: [] as $line) {
+        foreach (file(self::ROOT.'/'.$file, FILE_IGNORE_NEW_LINES) ?: [] as $line) {
             $line = trim($line);
 
             if ($line === '' || str_starts_with($line, '#') || str_starts_with($line, ';')) {

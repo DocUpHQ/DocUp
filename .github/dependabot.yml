@@ -55,6 +55,22 @@ updates:
       npm-minor-and-patch:
         update-types: [minor, patch]
 
+  # Antora, as deploy/Dockerfile.node installs it: a manifest and lock of its
+  # own, so the node image's tree has a pull request like the application's
+  # (CI-10). npm itself is installed inline in that image and stays with the
+  # image scan, as the head of this file says. One group, so the CLI and the
+  # site generator move together, as Antora releases them.
+  - package-ecosystem: npm
+    directory: /deploy/node
+    schedule:
+      interval: weekly
+    # A week: see the head of this file.
+    cooldown:
+      default-days: 7
+    groups:
+      antora:
+        patterns: ['@antora/*']
+
   # Every Dockerfile in `deploy/`. The fetcher takes any file whose name
   # contains "dockerfile", whatever its suffix (dependabot-core,
   # docker/lib/dependabot/docker/file_fetcher.rb, read 2026-12-10). Each base

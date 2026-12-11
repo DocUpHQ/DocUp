@@ -226,6 +226,78 @@ final class ImageSupplyChainTest extends TestCase
     }
 
     /**
+     * 🛑 The node image installs Antora from a lock the repository commits,
+     * as written, and replaces the npm Node 22 bundles with an exact release.
+     *
+     * `npm install -g` pinned Antora's two packages and resolved everything
+     * beneath them inside Antora 3.1's ranges, so the first image scan found
+     * HIGH advisories in packages nothing in the repository named, and the
+     * npm that shipped with the base image carried a CRITICAL. `npm ci`
+     * installs the lock, and refuses one that disagrees with the manifest's
+     * dependencies or its overrides. `--ignore-scripts` keeps an install
+     * script from running as root in the image build, and costs nothing while
+     * no locked package has one. When one does, this fails, so whether it may
+     * run is decided in that pull request rather than skipped unseen.
+     */
+    public function test_the_node_image_installs_antora_from_its_lock(): void
+    {
+        $dockerfile = str_replace("\\\n", '', self::read('deploy/Dockerfile.node'));
+
+        $this->assertMatchesRegularExpression('#^RUN\s+npm\s+install\s+-g\s(?:(?!&&)[^\n])*?(?<=\s)npm@\d+\.\d+\.\d+(?=\s|$)#m', $dockerfile, 'the node image keeps the npm Node 22 bundles, or takes whichever npm is newest');
+        $this->assertMatchesRegularExpression('#^COPY\s+deploy/node/package\.json\s+deploy/node/package-lock\.json\s+\S+/\s*$#m', $dockerfile, "the node image does not take Antora's manifest and lock");
+        $this->assertMatchesRegularExpression('#^RUN\s+npm\s+ci\s(?:(?!&&)[^\n])*--ignore-scripts\b#m', $dockerfile, 'the node image does not install the lock as written, or runs install scripts as root');
+        $this->assertDoesNotMatchRegularExpression('#\bnpm\s+(?:install|i|add)\b[^\n]*@antora/#', $dockerfile, 'Antora is installed from outside its lock');
+
+        /** @var array{dependencies: array<string, string>} $manifest */
+        $manifest = self::json('deploy/node/package.json');
+
+        /** @var array{packages: array<string, array{resolved?: string, integrity?: string, hasInstallScript?: bool, dependencies?: array<string, string>}>} $lock */
+        $lock = self::json('deploy/node/package-lock.json');
+
+        $this->assertNotEmpty($manifest['dependencies'], 'the manifest names no Antora');
+
+        foreach ($manifest['dependencies'] as $name => $version) {
+            $this->assertMatchesRegularExpression('/^\d+\.\d+\.\d+$/', $version, "{$name} is a range, so env_digest (§8.5.2) would not name what built the output");
+        }
+
+        $wanted = $manifest['dependencies'];
+        $locked = $lock['packages']['']['dependencies'] ?? [];
+        ksort($wanted);
+        ksort($locked);
+
+        $this->assertSame($wanted, $locked, 'the lock was not written from this manifest; run `npm install --package-lock-only` in deploy/node');
+
+        foreach ($lock['packages'] as $path => $package) {
+            if ($path === '') {
+                continue;
+            }
+
+            $this->assertStringStartsWith('https://registry.npmjs.org/', $package['resolved'] ?? '', "{$path} comes from somewhere other than the npm registry");
+            $this->assertStringStartsWith('sha512-', $package['integrity'] ?? '', "{$path} has no integrity for npm to check");
+            $this->assertFalse($package['hasInstallScript'] ?? false, "{$path} has an install script, which --ignore-scripts skips: decide whether it may run as root in the image build");
+        }
+    }
+
+    /**
+     * 🛑 Dependabot reads the node image's lock, a week behind like every
+     * other ecosystem, so an Antora release or a fix beneath it arrives as a
+     * pull request.
+     */
+    public function test_dependabot_reads_the_node_images_lock(): void
+    {
+        /** @var array{updates: list<array{package-ecosystem: string, directory: string, cooldown?: array{default-days?: int}}>} $config */
+        $config = Yaml::parseFile(self::ROOT.'/.github/dependabot.yml');
+
+        $watching = array_values(array_filter(
+            $config['updates'],
+            static fn (array $update): bool => $update['package-ecosystem'] === 'npm' && $update['directory'] === '/deploy/node',
+        ));
+
+        $this->assertCount(1, $watching, "Dependabot does not read the node image's lock");
+        $this->assertGreaterThanOrEqual(7, $watching[0]['cooldown']['default-days'] ?? 0, 'Dependabot proposes an Antora release younger than a week');
+    }
+
+    /**
      * The runner's base is built first, under the name its `FROM` uses, and
      * nothing else is built twice. Run against a stand-in `docker`.
      */
@@ -465,6 +537,11 @@ final class ImageSupplyChainTest extends TestCase
     private static function read(string $path): string
     {
         return (string) file_get_contents(self::ROOT.'/'.$path);
+    }
+
+    private static function json(string $path): mixed
+    {
+        return json_decode(self::read($path), true, 512, JSON_THROW_ON_ERROR);
     }
 
     /**
