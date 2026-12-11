@@ -171,6 +171,53 @@ final class DecisionLogTest extends TestCase
     }
 
     /**
+     * 🛑 RM-213 (§8.12.20, §20.3): a read admitted by break-glass names the
+     * window that admitted it, on a row of its own.
+     *
+     * Three activations an hour are permitted, so "an override was used" and
+     * "this one" are different answers, and only the second joins a read to
+     * the grant's holder and stated reason. Not aggregated: a bucket keeps
+     * its first decision's facts, so an override folded into an ordinary
+     * hour would lose its window. And a reader who held a window but was
+     * refused was not admitted by it, so that row names none.
+     */
+    public function test_an_override_names_the_window_that_admitted_it(): void
+    {
+        $this->asRequestFrom('198.51.100.40', self::FIREFOX);
+
+        $grant = Uuid::v7();
+        $now = time();
+        $override = new AccessDecision(
+            allowed: true,
+            reason: AccessReason::BreakGlass,
+            status: 200,
+            required: AccessLevel::Restricted,
+            established: AccessLevel::Restricted,
+        );
+
+        $this->record($override, now: $now, breakGlassGrantId: $grant);
+        $this->record($override, now: $now, breakGlassGrantId: $grant);
+        $this->record($this->denial(), now: $now, breakGlassGrantId: $grant);
+
+        // UUIDv7 ids, so ordering by id is ordering by insertion.
+        $rows = DB::table('access_decisions')->where('project_id', $this->projectId)->orderBy('id')->get()->all();
+
+        $this->assertCount(3, $rows, '🛑 an override was aggregated into a bucket that keeps another decision\'s facts');
+
+        [$first, $second, $refusal] = $rows;
+
+        foreach ([$first, $second] as $row) {
+            $this->assertSame('allow', $row->outcome);
+            $this->assertSame('break_glass', $row->reason_code);
+            $this->assertSame($grant, $row->break_glass_grant_id, '🛑 §8.12.20: the read does not name the window that admitted it');
+            $this->assertNotNull($row->request_id, 'a row of its own carries its own request');
+        }
+
+        $this->assertSame('deny', $refusal->outcome);
+        $this->assertNull($refusal->break_glass_grant_id, 'a refused reader was not admitted by the window they held');
+    }
+
+    /**
      * 🛑 Within a day one source hashes alike, so its refusals can be counted;
      * the address itself is never stored; and once the day's salt is
      * destroyed, the same address no longer matches anything written under
@@ -233,6 +280,7 @@ final class DecisionLogTest extends TestCase
         ?int $policyGeneration = null,
         array $readerBindings = [],
         ?int $now = null,
+        ?string $breakGlassGrantId = null,
     ): void {
         DecisionLog::record(
             decision: $decision,
@@ -246,6 +294,7 @@ final class DecisionLogTest extends TestCase
             now: $now ?? time(),
             policyGeneration: $policyGeneration,
             readerBindings: $readerBindings,
+            breakGlassGrantId: $breakGlassGrantId,
         );
     }
 

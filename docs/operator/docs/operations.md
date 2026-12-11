@@ -198,7 +198,7 @@ place as the one that fills up.
 |---|---|---|---|---|
 | **Application log** | one line of JSON per record, carrying the request identifier | `stdout`, via the `stack` → `single` channel | whoever reads container logs | 90 days (`DOCUP_LOG_RETENTION_DAYS`) |
 | **Audit log** | every administrative and security-relevant action, hash-linked | `audit_events`, append-only at the database | installation administrators | 400 days (`DOCUP_AUDIT_RETENTION_DAYS`), never below 365 |
-| **Decision log** | every reader denial and challenge individually; allows aggregated | `access_decisions` | installation administrators | 90 days (`DOCUP_ACCESS_DECISION_RETENTION_DAYS`) |
+| **Decision log** | every reader denial, challenge and break-glass read individually, a break-glass read naming the window that admitted it; other allows aggregated | `access_decisions` | installation administrators | 90 days (`DOCUP_ACCESS_DECISION_RETENTION_DAYS`) |
 | **Security event log** | a named attack with its raw source address: today, a redeemed OIDC sign-in presented again | `security_events` | whoever can query the database; no screen shows it | 7 days (`DOCUP_SECURITY_EVENT_RETENTION_DAYS`), at most 30 |
 | **Build log** | one project's build output, redacted at write time | `build_steps` | anybody who may read that project | 90 days (`DOCUP_BUILD_LOG_RETENTION_DAYS`) |
 
@@ -639,6 +639,7 @@ places for the same unit of work:
 | The build request row | `build_requests.request_id` |
 | The build log | a `request <id>` line, second line of every build |
 | A reader's refusal | `access_decisions.request_id`, on every denial and challenge |
+| A break-glass read | `access_decisions.request_id`, and `break_glass_grant_id` naming the window that admitted it |
 
 So a reader who quotes the header from a failing page gives you something you
 can grep, and a build that went wrong can be traced back to the webhook

@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Access;
 
 use App\Access\AccessLeaf;
+use App\Access\AccessReason;
 use App\Access\AccessSurface;
 use App\Access\ComponentCeiling;
 use App\Access\PolicyRefused;
@@ -930,6 +931,55 @@ final class ReaderAuthorisationTest extends TestCase
         $this->assertNotNull($aggregated);
         $this->assertSame(3, (int) $aggregated->occurrences);
         $this->assertNotNull($aggregated->aggregate_key);
+    }
+
+    /**
+     * 🛑 RM-213 (§8.12.20): the gate hands the decision log the window the
+     * reader held, so a read an override admitted names it.
+     *
+     * `DecisionLogTest` proves the row is written right when it is given the
+     * id; this proves the serving path gives it. Without both, the column
+     * could exist and stay empty.
+     */
+    public function test_a_read_admitted_by_break_glass_names_its_window_in_the_log(): void
+    {
+        /** @var ReaderGate $gate */
+        $gate = app(ReaderGate::class);
+
+        $snapshot = app(RoutingSnapshotLoader::class)->load($this->host);
+        $mount = $snapshot->matchFor('/');
+
+        $this->assertNotNull($mount);
+
+        $version = $mount->mount->project->version('en', 'latest');
+
+        $this->assertNotNull($version);
+
+        $grant = Uuid::v7();
+
+        $decision = $gate->authorise(
+            $mount->mount,
+            $version,
+            'en',
+            '/',
+            AccessSurface::Proxy,
+            ComponentCeiling::none(),
+            reader: new ReaderContext(subject: 'owner-'.bin2hex(random_bytes(4)), breakGlassId: $grant),
+        );
+
+        $this->assertSame(AccessReason::BreakGlass, $decision->reason);
+
+        $row = DB::table('access_decisions')
+            ->where('project_id', $this->project->id)
+            ->where('reason_code', AccessReason::BreakGlass->value)
+            ->first(['break_glass_grant_id']);
+
+        $this->assertNotNull($row);
+        $this->assertSame(
+            $grant,
+            $row->break_glass_grant_id,
+            '🛑 §8.12.20: the serving path dropped the window that admitted the read',
+        );
     }
 
     /**

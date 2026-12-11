@@ -156,6 +156,7 @@ final readonly class ReaderGate
              */
             policyGeneration: $project->policyGeneration,
             readerBindings: $reader->satisfiedBindings,
+            breakGlassGrantId: $reader->breakGlassId,
         );
 
         return $decision;

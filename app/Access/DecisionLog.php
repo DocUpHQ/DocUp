@@ -19,6 +19,7 @@ use Illuminate\Support\Facades\DB;
  * | Rows | Retention | Rule |
  * |---|---|---|
  * | denials, challenges | 90 days | one row each |
+ * | break-glass allows | 90 days | one row each (RM-213) |
  * | aggregated allows | 90 days | "One row per session, version and hour" |
  *
  * ## 🛑 What a denial carries (§8.22.2, §8.22.1, §8.22.3)
@@ -29,9 +30,10 @@ use Illuminate\Support\Facades\DB;
  * | rule id | `rule_id` | yes |
  * | policy generation | `policy_generation` | yes |
  * | binding id | `binding_id` | yes, when a binding admitted the reader |
- * | `HMAC(daily_salt, ip)` | `ip_hash` | no |
- * | user-agent family | `user_agent_family` | no |
- * | decision identifier | `request_id` | no |
+ * | break-glass window | `break_glass_grant_id` | an override only (§8.12.20) |
+ * | `HMAC(daily_salt, ip)` | `ip_hash` | an override only |
+ * | user-agent family | `user_agent_family` | an override only |
+ * | decision identifier | `request_id` | an override only |
  *
  * The last three are facts about **one request**, and an aggregated allow row
  * stands for many — every anonymous reader of a public version in an hour
@@ -48,11 +50,17 @@ use Illuminate\Support\Facades\DB;
  * page view is the shape that makes an access log unaffordable, then switched
  * off, then absent when it is needed.
  *
+ * One allow is evidence too: a read admitted by break-glass (§8.12.20). It is
+ * written like a denial, one row with its request's facts and the window that
+ * admitted it, because an aggregated row keeps its first decision's facts and
+ * would lose the window (RM-213). Overrides are rare by construction, three
+ * activations an hour, so this costs nothing the asymmetry was protecting.
+ *
  * The aggregation is done by a **nullable unique key** rather than by a branch:
- * `aggregate_key` is a digest for an allow and NULL for a denial, MySQL permits
- * any number of NULLs in a unique index, and the upsert increments. So there is
- * no code path that writes an allow and escapes the aggregation, and no second
- * table to keep in step.
+ * `aggregate_key` is a digest for an ordinary allow and NULL for a denial or an
+ * override, MySQL permits any number of NULLs in a unique index, and the
+ * upsert increments. So which rows aggregate is decided in one place,
+ * `aggregateKey()`, and there is no second table to keep in step.
  *
  * ## 🛑 A proposed amendment to §20.3, recorded rather than taken silently
  *
@@ -96,6 +104,12 @@ final class DecisionLog
      *                                        (`ReaderContext::$satisfiedBindings`),
      *                                        from which {@see self::bindingId()}
      *                                        picks §8.22.2's binding id
+     * @param  string|null  $breakGlassGrantId  raw 16 bytes: the §8.12.20
+     *                                          window the reader held
+     *                                          (`ReaderContext::$breakGlassId`),
+     *                                          recorded on a read it admitted
+     *                                          (RM-213). Required, like the two
+     *                                          above, so no caller drops it.
      */
     public static function record(
         AccessDecision $decision,
@@ -109,6 +123,7 @@ final class DecisionLog
         int $now,
         ?int $policyGeneration,
         array $readerBindings,
+        ?string $breakGlassGrantId,
     ): void {
         try {
             self::write(
@@ -123,6 +138,7 @@ final class DecisionLog
                 $now,
                 $policyGeneration,
                 $readerBindings,
+                $breakGlassGrantId,
             );
         } catch (\Throwable $failure) {
             // See the method note: the trail degrades, the request does not,
@@ -199,7 +215,8 @@ final class DecisionLog
     }
 
     /**
-     * The hour bucket an allow aggregates into, or null for a denial.
+     * The hour bucket an ordinary allow aggregates into, or null for a denial
+     * or an override, each of which is a row of its own.
      *
      * 16 bytes so it fits the column's `BINARY(16)`, taken from the front of a
      * SHA-256 over the four dimensions. Truncation is safe here: this is a
@@ -222,6 +239,17 @@ final class DecisionLog
             return null;
         }
 
+        if ($decision->reason->isOverride()) {
+            /*
+             * 🛑 And an override is a row of its own (RM-213). An aggregated
+             * row keeps its first decision's facts, so a break-glass read
+             * folded into an ordinary hour would lose the window that
+             * admitted it — and §8.12.20's whole account of an override is
+             * which window, held by whom, read what.
+             */
+            return null;
+        }
+
         return substr(hash(
             'sha256',
             implode('|', [
@@ -240,6 +268,7 @@ final class DecisionLog
      * @param  string|null  $versionId  raw 16 bytes
      * @param  string|null  $mountId  raw 16 bytes
      * @param  list<string>  $readerBindings  UUID text
+     * @param  string|null  $breakGlassGrantId  raw 16 bytes
      */
     private static function write(
         AccessDecision $decision,
@@ -253,6 +282,7 @@ final class DecisionLog
         int $now,
         ?int $policyGeneration,
         array $readerBindings,
+        ?string $breakGlassGrantId,
     ): void {
         $subjectHash = self::subjectHash($subject);
         $aggregateKey = self::aggregateKey($decision, $surface, $subjectHash, $versionId, $now);
@@ -285,6 +315,9 @@ final class DecisionLog
             'ip_hash' => $transport->ipHash,
             'user_agent_family' => $transport->userAgentFamily?->value,
             'request_id' => $transport->requestId,
+            // Only where the window admitted the read: a refused reader who
+            // held one was not admitted by it.
+            'break_glass_grant_id' => $decision->reason->isOverride() ? $breakGlassGrantId : null,
         ];
 
         if ($aggregateKey === null) {

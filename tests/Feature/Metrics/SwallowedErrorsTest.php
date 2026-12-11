@@ -88,6 +88,7 @@ final class SwallowedErrorsTest extends TestCase
             authzEpoch: 0,
             now: time(),
             policyGeneration: null,
+            breakGlassGrantId: null,
             readerBindings: [],
         );
 
