@@ -1298,7 +1298,8 @@
       "defends": "8.12.18",
       "input": "the same state presented twice to the callback, concurrently",
       "expect": "oidc.state_expired",
-      "note": "🛑 Single-use as one atomic conditional write: the guard is in the UPDATE own WHERE, so two concurrent callbacks cannot both proceed. A SELECT then an UPDATE has the race whose outcome is whether one authorisation code mints two sessions. The second caller cannot tell \"already consumed\" from \"expired\" from \"out of attempts\", which is correct - all three mean the state is spent."
+      "note": "🛑 Single-use as one atomic conditional write: the guard is in the UPDATE own WHERE, so two concurrent callbacks cannot both proceed. A SELECT then an UPDATE has the race whose outcome is whether one authorisation code mints two sessions. The second caller cannot tell \"already consumed\" from \"expired\" from \"out of attempts\", which is correct - all three mean the state is spent.",
+      "superseded_by": "oidc-016"
     },
     {
       "id": "oidc-009",
@@ -1355,6 +1356,14 @@
       "input": "a provider authorization_endpoint carrying its own response_type=token query parameter",
       "expect": "code",
       "note": "🛑 RFC 6749 3.1 permits a query on the authorization endpoint and some providers use one, so it is merged rather than clobbered - but DocUp parameters are merged OVER the provider, so an endpoint query cannot select the implicit flow or shadow redirect_uri. The harmless case (kc_idp_hint) survives; the dangerous one does not."
+    },
+    {
+      "id": "oidc-016",
+      "category": "oidc",
+      "defends": "8.12.18",
+      "input": "an authorisation response that already completed a login, presented to the callback a second time with the same state and code",
+      "expect": "oidc.nonce_replayed",
+      "note": "🛑 Supersedes oidc-008's expectation (C-14). The replay is still refused as the same 404, but it is audited as itself: oidc.nonce_replayed.refused in the organisation's chain, naming the binding, and a security_events row carrying the source address and linked to that event (§8.22.2). At 2ef6c9b it was filed as oidc.state_expired, indistinguishable from a reader who took too long, with no address kept anywhere. Telling them apart reads consumed_at with a locking read after the latch refuses, so the race oidc-008 describes still has exactly one winner and the loser is recorded as a replay."
     },
     {
       "id": "saml-015",

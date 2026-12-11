@@ -154,6 +154,10 @@ final class OidcExchangeTest extends TestCase
      * so two concurrent callbacks presenting the same `state` cannot both
      * proceed. A `SELECT` then an `UPDATE` has the race whose outcome is
      * whether one authorisation code mints two sessions.
+     *
+     * The second presentation is refused as a replay, not as an expiry, and
+     * carries the exchange it replayed: corpus case `oidc-008` asked for
+     * `oidc.state_expired` here and is superseded by `oidc-016` (C-14).
      */
     public function test_a_state_is_consumable_exactly_once(): void
     {
@@ -171,10 +175,12 @@ final class OidcExchangeTest extends TestCase
             $this->fail('a state was consumed twice');
         } catch (OidcRefused $refused) {
             $this->assertSame(
-                OidcRejection::StateExpired,
+                OidcRejection::NonceReplayed,
                 $refused->rejection,
-                '🛑 §8.12.18: the nonce is single-use, by the exchange\'s latch',
+                '🛑 §8.12.18: the nonce is single-use, and a second use is a replay',
             );
+            $this->assertSame((string) $this->organisation->id, $refused->organisationId);
+            $this->assertSame($this->bindingId, $refused->bindingId);
         }
     }
 

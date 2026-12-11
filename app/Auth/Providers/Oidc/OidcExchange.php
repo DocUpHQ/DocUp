@@ -168,8 +168,9 @@ final readonly class OidcExchange
          * 🛑 One UPDATE, and every condition that makes the row usable is in
          * its WHERE. The affected-row count is the answer: 1 means this caller
          * won the latch, 0 means the row was already consumed, had expired, or
-         * had run out of attempts — and the caller cannot tell which, which is
-         * correct, because all three are "this state is spent".
+         * had run out of attempts. All three are "this state is spent", and
+         * the caller is refused the same way for each; {@see self::spent()}
+         * then tells the audit chain which one it was.
          */
         $claimed = DB::table('oidc_authorisation_requests')
             ->where('id', $row['id'])
@@ -183,15 +184,59 @@ final readonly class OidcExchange
             ]);
 
         if ($claimed !== 1) {
-            throw OidcRefused::of(
-                OidcRejection::StateExpired,
-                'the authorisation request is already consumed, expired or out of attempts',
-            );
+            throw $this->spent($row['id'], $row['organisation_id'], $row['binding_id']);
         }
 
         unset($row['expires_at']);
 
         return $row;
+    }
+
+    /**
+     * 🛑 Why a row that exists would not latch: redeemed already, or not.
+     *
+     * The latch's affected-row count cannot say which of its conditions
+     * failed, and until Phase 40 that was taken as a reason not to ask (C-14).
+     * A replayed response was filed as an expiry, so the distinct event §17
+     * requires for "a reused `nonce`" could not be told from a reader who took
+     * too long. The row can say, so it is asked — after the latch has refused,
+     * never before it, so the answer cannot change whether anything is
+     * consumed.
+     *
+     * 🛑 A locking read, and it has to be. Inside a transaction a plain SELECT
+     * reads the snapshot the transaction began with, so a concurrent winner's
+     * `consumed_at` would be invisible and the loser of the race corpus case
+     * `oidc-008` describes would be filed as an expiry again. `LOCK IN SHARE
+     * MODE` reads the latest committed row.
+     *
+     * The reader is told nothing new: every refusal here is the same 404
+     * (§8.12.23). Only the audit chain and `security_events` learn the
+     * difference.
+     *
+     * @param  string  $id  raw 16 bytes
+     * @param  string  $organisationId  raw 16 bytes
+     * @param  string  $bindingId  raw 16 bytes
+     */
+    private function spent(string $id, string $organisationId, string $bindingId): OidcRefused
+    {
+        $consumedAt = DB::table('oidc_authorisation_requests')
+            ->where('id', $id)
+            ->sharedLock()
+            ->value('consumed_at');
+
+        if ($consumedAt !== null) {
+            return OidcRefused::ofExchange(
+                OidcRejection::NonceReplayed,
+                $organisationId,
+                $bindingId,
+                'the authorisation response was already redeemed; its nonce is spent',
+            );
+        }
+
+        return OidcRefused::of(
+            OidcRejection::StateExpired,
+            'the authorisation request expired or ran out of attempts',
+        );
     }
 
     /**

@@ -51,12 +51,19 @@ enum OidcRejection: string
     case PkceMissing = 'oidc.pkce_missing';
 
     /**
-     * 🛑 A `nonce` presented twice.
+     * 🛑 A `nonce` presented twice: a redeemed authorisation response, presented
+     * to the callback again.
      *
      * §8.12.18: "single-use `nonce`". The second presentation is either a
-     * replayed id_token or a reader double-clicking; the row's `consumed_at`
-     * latch cannot tell, and refusing both is correct because an id_token is
-     * not idempotent — it mints a session.
+     * replayed response or a reader double-clicking; nothing can tell the two
+     * apart, and refusing both is correct because an id_token is not
+     * idempotent — it mints a session.
+     *
+     * Raised by `OidcExchange::consume()` when the latch refuses a row whose
+     * `consumed_at` is already set. Until Phase 40 that shared
+     * {@see self::StateExpired}, so a replay was filed as a reader who took too
+     * long (C-14). It is its own event now, and `OidcAudit` records its source
+     * address in `security_events` (§8.22.2).
      */
     case NonceReplayed = 'oidc.nonce_replayed';
 
@@ -119,7 +126,10 @@ enum OidcRejection: string
     /** The `state` parameter resolves to no in-flight authorisation request. */
     case StateUnknown = 'oidc.state_unknown';
 
-    /** The in-flight request has already been consumed, or has expired. */
+    /**
+     * The in-flight request expired, or ran out of attempts, without being
+     * redeemed. A redeemed one presented again is {@see self::NonceReplayed}.
+     */
     case StateExpired = 'oidc.state_expired';
 
     /**
