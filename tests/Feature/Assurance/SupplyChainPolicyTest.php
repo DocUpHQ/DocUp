@@ -46,6 +46,9 @@ final class SupplyChainPolicyTest extends TestCase
     /** §9.3.6's figure for the cooldown: 1440 minutes. */
     private const int COOLDOWN_SECONDS = 1440 * 60;
 
+    /** npm's window, in days: Dependabot's cooldown, so a proposal and its lock agree. */
+    private const int NPM_RELEASE_AGE_DAYS = 7;
+
     /**
      * 🛑 The gate's audit fails on an abandoned package, as §9.3.6 says, and
      * so does `composer gate`, which is the same gate run by hand.
@@ -143,19 +146,21 @@ final class SupplyChainPolicyTest extends TestCase
     }
 
     /**
-     * 🛑 §9.3.6's 1440 minutes, for npm: `min-release-age` counts days.
+     * 🛑 §9.3.6 (amended, Phase 39): seven days for npm, where
+     * `min-release-age` counts days. Seven, so that the lock Dependabot writes
+     * and the proposal it makes after its own seven-day cooldown agree.
      *
      * `before` is refused because npm lets it win over `min-release-age` in
      * the same file, and `min-release-age-exclude` because it lists packages
      * the cooldown does not cover.
      */
-    public function test_npm_withholds_a_release_for_a_day(): void
+    public function test_npm_withholds_a_release_for_a_week(): void
     {
         $settings = self::npmrc();
 
         $this->assertArrayHasKey('min-release-age', $settings, '.npmrc sets no release-age cooldown');
         $this->assertMatchesRegularExpression('/^\d+$/', $settings['min-release-age']);
-        $this->assertGreaterThanOrEqual(self::COOLDOWN_SECONDS / 86400, (int) $settings['min-release-age']);
+        $this->assertGreaterThanOrEqual(self::NPM_RELEASE_AGE_DAYS, (int) $settings['min-release-age'], '.npmrc withholds a release for less than a week');
 
         foreach (array_keys($settings) as $key) {
             $this->assertDoesNotMatchRegularExpression('/^(before|min-release-age-exclude)\b/', $key, ".npmrc sets `{$key}`, which undoes the cooldown");
