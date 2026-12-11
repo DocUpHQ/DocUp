@@ -18,9 +18,17 @@ use App\Access\RequirementRejection;
 use App\Artifacts\Publisher;
 use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
+use App\Auth\Providers\Bindings;
+use App\Auth\Providers\BindingState;
+use App\Auth\Role;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
+use App\Models\User;
+use App\Readers\Grants\Grant;
+use App\Readers\ReaderCookies;
+use App\Readers\ReaderResolver;
+use App\Readers\ReaderSessions;
 use App\Seo\GeneratedArtifacts;
 use App\Serving\RoutingSnapshotLoader;
 use App\Support\Epoch;
@@ -312,7 +320,8 @@ final class ReaderAuthorisationTest extends TestCase
      * allowlist is `IpAllowlistDriver`'s half and is tested where that driver
      * is -- including `provider-013` in the abuse corpus, which fixes how a
      * `::ffff:` spelling is treated. The two halves meet in the serving path,
-     * which no test drives with a real client address.
+     * and {@see self::test_a_real_request_from_outside_the_allowlist_404s_with_a_live_session()}
+     * drives that with a real client address (C-16, Phase 40).
      */
     public function test_a_reader_outside_the_ip_allowlist_is_refused_with_a_valid_session(): void
     {
@@ -421,6 +430,154 @@ final class ReaderAuthorisationTest extends TestCase
          */
         $this->assertFalse($refused->rulePubliclyCacheable);
         $this->assertFalse($allowed->rulePubliclyCacheable);
+    }
+
+    /**
+     * 🛑 The same exit criterion over HTTP, where its two halves actually meet
+     * (C-16, Phase 40).
+     *
+     * The test above proves the DECISION when the `{gate}` leaf is unsatisfied.
+     * It cannot prove that a real request from outside the range leaves the
+     * leaf unsatisfied. That depends on {@see ReaderResolver}
+     * reading `$request->ip()`, on the active `ip_allowlist` binding being
+     * attempted with that address, and on the leaf union reaching the gate,
+     * and a bug in any of the three admits the whole internet. So this one
+     * presents a session this installation minted, through the HTTP kernel,
+     * from two addresses, and changes nothing else.
+     *
+     * 🛑 The positive control comes first. Without it a policy that denies
+     * everybody would pass the refusal, which is how the decision-level test's
+     * first draft "passed" on visibility alone.
+     *
+     * 🛑 And an `X-Forwarded-For` naming an office address must not help. No
+     * hop is trusted in the test environment, so §8.9.4's rule (no trusted
+     * request header, anywhere) means the header is noise. If it were honoured
+     * here, anybody could claim to be in the office.
+     */
+    public function test_a_real_request_from_outside_the_allowlist_404s_with_a_live_session(): void
+    {
+        $office = '198.51.100.0/24';
+        $inside = '198.51.100.7';
+        $outside = '203.0.113.9';
+
+        $this->version->forceFill(['visibility' => 'members'])->save();
+
+        $this->context->for($this->organisation->id);
+
+        $operator = User::query()->create([
+            'name' => 'Operator',
+            'email' => 'op-'.bin2hex(random_bytes(5)).'@example.test',
+            'password' => 'x',
+        ]);
+
+        /*
+         * The allowlist as an operator configures it: a project-scoped
+         * binding taken through §8.12.19's lifecycle to `active`. A gate
+         * binding stuck in `draft` would never be attempted, and a test that
+         * wrote the row by hand would skip the probe that refuses an empty
+         * range list.
+         */
+        $bindings = app(Bindings::class);
+        $binding = $bindings->create(
+            scopeType: 'project',
+            scopeId: $this->project->id,
+            type: 'ip_allowlist',
+            name: 'the office',
+            config: ['ranges' => [$office]],
+            organisationId: $this->organisation->id,
+        );
+
+        $this->context->spanAllOrganisations();
+        $bindings->transition($binding, BindingState::Verifying);
+        $bindings->probe($binding);
+        $bindings->recordTestLogin($binding, $operator->id);
+        $bindings->transition($binding, BindingState::Active);
+        $this->context->for($this->organisation->id);
+
+        /** @var ReaderPolicies $policies */
+        $policies = app(ReaderPolicies::class);
+        $policies->createFor($this->project);
+
+        /* `{binding} AND {gate}`, as in the decision-level test above. */
+        $policies->addRule(
+            $this->project,
+            label: 'signed in, from the office',
+            allow: true,
+            requirement: [
+                'all' => [
+                    ['leaf' => 'binding'],
+                    ['leaf' => 'gate', 'driver' => 'ip_allowlist'],
+                ],
+            ],
+        );
+
+        $member = User::query()->create([
+            'name' => 'Member',
+            'email' => 'm-'.bin2hex(random_bytes(5)).'@example.test',
+            'password' => 'x',
+        ]);
+
+        DB::table('role_assignments')->insert([
+            'id' => Uuid::v7(),
+            'organisation_id' => $this->organisation->id,
+            'subject_type' => 'user',
+            'subject_id' => $member->id,
+            'scope_type' => 'organisation',
+            'scope_id' => $this->organisation->id,
+            'role' => Role::OrgMember->value,
+            'source' => 'manual',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        /*
+         * 🛑 Minted AFTER the policy and the binding, because both writes
+         * bump the epochs a session is stamped with. A session minted first
+         * would be stale and refused, and the refusal would have nothing to
+         * do with where the reader is.
+         */
+        $project = Project::query()->findOrFail($this->project->id);
+        $domainId = DB::table('domains')->where('host', $this->host)->value('id');
+        $this->assertIsString($domainId);
+
+        $session = app(ReaderSessions::class)->establish(
+            project: $project,
+            domainId: $domainId,
+            subject: $member,
+            combinedEpoch: Grant::combinedEpoch(
+                (int) $project->authz_epoch,
+                (int) $project->identity_epoch,
+            ),
+        );
+        $cookies = [ReaderCookies::SESSION => (string) $session['handle']];
+
+        $this->context->forget();
+        Cache::flush();
+
+        $this->fromAddress($inside, $cookies)->assertOk();
+
+        $refused = $this->fromAddress($outside, $cookies);
+
+        $this->assertSame(
+            404,
+            $refused->getStatusCode(),
+            '🛑 a reader with a live session was admitted from outside the allowlist, or refused with a status that confirms the resource exists (§8.12.23)',
+        );
+
+        /* §9.3.2: a decision that turns on the client's address is never shared. */
+        $this->assertStringContainsString('no-store', (string) $refused->headers->get('Cache-Control'));
+        $this->assertStringContainsString('no-store', (string) $refused->headers->get('CDN-Cache-Control'));
+        $this->assertNull($refused->headers->get('Cache-Tag'));
+        $this->assertNull(
+            $refused->headers->get('WWW-Authenticate'),
+            'an allowlist miss must not challenge for a credential the reader already holds',
+        );
+
+        $this->assertSame(
+            404,
+            $this->fromAddress($outside, $cookies, ['X-Forwarded-For' => $inside])->getStatusCode(),
+            '🛑 §8.9.4: an X-Forwarded-For from an untrusted hop admitted a reader into the allowlist',
+        );
     }
 
     /** 🛑 The download surface takes the same decision (§8.12.21). */
@@ -860,6 +1017,35 @@ final class ReaderAuthorisationTest extends TestCase
     private function getExactly(string $url, array $headers = []): TestResponse
     {
         $request = Request::create($url, 'GET');
+
+        foreach ($headers as $name => $value) {
+            $request->headers->set($name, $value);
+        }
+
+        return TestResponse::fromBaseResponse($this->app->handle($request));
+    }
+
+    /**
+     * One documentation request from a given client address.
+     *
+     * 🛑 `REMOTE_ADDR`, the socket's peer, because that is what
+     * `$request->ip()` returns when no hop is trusted, and `$request->ip()` is
+     * all the allowlist reads.
+     *
+     * @param  array<string, string>  $cookies
+     * @param  array<string, string>  $headers
+     * @return TestResponse<Response>
+     */
+    private function fromAddress(string $address, array $cookies, array $headers = []): TestResponse
+    {
+        $request = Request::create(
+            "https://{$this->host}/en/latest/",
+            'GET',
+            [],
+            $cookies,
+            [],
+            ['REMOTE_ADDR' => $address],
+        );
 
         foreach ($headers as $name => $value) {
             $request->headers->set($name, $value);
