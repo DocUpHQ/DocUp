@@ -28,6 +28,52 @@
 
 vulnerabilities: []
 
-misconfigurations: []
+misconfigurations:
+  # Found by the stack's first run (Phase 39, run 48678841255). Each lapses
+  # with hadolint's exception for the runner (workflow-lint.yml, SPEC §19
+  # decision 48), so the two are decided again together.
+  - id: DS-0002
+    paths:
+      - deploy/Dockerfile
+      - deploy/Dockerfile.fpm
+    statement: >-
+      The application images run PHP as root: FrankenPHP serves as root,
+      and so does php-fpm's master. RM-29 (S2-04, Phase 41) moves every
+      PHP process to an unprivileged user; until then this is a known,
+      tracked finding, not an accepted design.
+    expired_at: 2027-03-10
+  - id: DS-0002
+    paths:
+      - deploy/Dockerfile.runner
+    statement: >-
+      The runner drives the host's Docker socket, which is root on the host
+      whatever the container's user. RM-29 (S2-04, Phase 41) gives it an
+      image of its own with a non-root user.
+    expired_at: 2027-03-10
+  - id: DS-0001
+    paths:
+      - deploy/Dockerfile.runner
+    statement: >-
+      `docup-app:latest` is compose's local name for the application image,
+      on no registry, built from a base pinned by digest. RM-29 (S2-04,
+      Phase 41) replaces it with an image of the runner's own.
+    expired_at: 2027-03-10
+  - id: DS-0002
+    paths:
+      - deploy/Dockerfile.warden
+    statement: >-
+      The warden loads the sandbox's nftables rules, which needs
+      CAP_NET_ADMIN; the runner grants it to this container alone, with no
+      other capability and only the internal sandbox network (§8.5.9). A
+      non-root warden needs nft to carry that capability as a file
+      capability, which has not been tried; RM-208 tracks it.
+    expired_at: 2027-03-10
+  - id: DS-0002
+    paths:
+      - deploy/Dockerfile.openldap
+    statement: >-
+      A test fixture for Phase 26b's LDAP exit criterion. No installation
+      builds or runs it, and the image scans leave it out for that reason.
+    expired_at: 2027-03-10
 
 secrets: []
