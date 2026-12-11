@@ -24,6 +24,10 @@ use Symfony\Component\HttpFoundation\Cookie;
  * > `Domain` attribute, which would defeat this table's own rule and §14.1/2's
  * > containment argument. No cookie is ever set on a parent domain."
  *
+ * "These five" is the specification's count. The class holds six, because
+ * §8.12.16's share link needs a sixth row; {@see self::SHARE} has the
+ * amendment that adds it, and the rule above applies to it unchanged.
+ *
  * 🛑 **One factory, because the failure mode is silence.** A `__Host-` cookie
  * with a `Domain` attribute or a path other than `/` is not rejected loudly —
  * the browser simply does not store it, the next request arrives with no

@@ -223,6 +223,11 @@ of one project's documentation leaves another project's signed in. The session
 row is revoked server-side, so the credential in the reader's browser stops
 working on its next request, not when it expires.
 
+Signing out also expires every cookie that origin sets, the share link's
+included. A reader who opened a share link and then signed out on a shared
+machine leaves nothing behind for the next person at the keyboard; if they still
+hold the link, opening it again sets the cookie again.
+
 ## Grants, and why the edge can verify but never mint
 
 Once a reader has a session, every request carries a short-lived **grant**: an
