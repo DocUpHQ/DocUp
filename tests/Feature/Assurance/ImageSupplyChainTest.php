@@ -260,9 +260,12 @@ final class ImageSupplyChainTest extends TestCase
     {
         $run = self::runnerKeyInstruction();
 
-        $this->assertStringContainsString('ARG DOCKER_APT_KEY_FINGERPRINT='.self::DOCKER_APT_KEY."\n", self::read('deploy/Dockerfile.runner'));
+        // In the check itself, never a build argument, which `--build-arg`
+        // overrides: the key apt trusts must not be one flag away.
+        $this->assertDoesNotMatchRegularExpression('/^\s*(ARG|ENV)\s[^\n]*'.self::DOCKER_APT_KEY.'/mi', self::read('deploy/Dockerfile.runner'), 'the fingerprint apt trusts can be overridden at build time');
 
         [$check, $checked] = $this->keyCheck($run);
+        $this->assertStringContainsString('fingerprint='.self::DOCKER_APT_KEY.' ', $check, "the check does not compare against Docker's fingerprint");
 
         foreach (['chmod a+r /etc/apt/keyrings/docker.asc', 'signed-by=/etc/apt/keyrings/docker.asc', 'docker-ce-cli'] as $trust) {
             $this->assertGreaterThan($checked, (int) strpos($run, $trust), "the runner reaches `{$trust}` before checking the key");
@@ -497,7 +500,6 @@ final class ImageSupplyChainTest extends TestCase
         $result = (new Factory)
             ->path($this->dir)
             ->env([
-                'DOCKER_APT_KEY_FINGERPRINT' => self::DOCKER_APT_KEY,
                 'PATH' => $this->dir.':'.(string) getenv('PATH'),
                 'TMPDIR' => $this->dir,
             ])
