@@ -540,6 +540,82 @@ final class CollectionServingTest extends TestCase
     }
 
     /**
+     * 🛑 RM-242: a public page never names a private translation.
+     *
+     * The alternates were built from every servable sibling and never read
+     * visibility, so with `ja/v1` members-only every public English page told
+     * every reader, and every cache, where the Japanese edition was. A
+     * publicly cacheable response names only what an anonymous reader may
+     * open — here nothing but itself, which is no alternates at all.
+     */
+    public function test_hreflang_never_names_a_private_translation(): void
+    {
+        $this->publishEverything();
+
+        $this->japanese->forceFill(['visibility' => AccessLevel::Members])->save();
+        Cache::flush();
+
+        $response = $this->getExactly("http://{$this->host}/en/v1/");
+
+        $response->assertOk();
+        $this->assertStringContainsString(
+            'public',
+            (string) $response->headers->get('Cache-Control'),
+            'the case under test is the shared response, which reaches everybody',
+        );
+
+        $link = (string) $response->headers->get('Link');
+
+        $this->assertStringNotContainsString(
+            AbuseCorpus::expect('authz-026'),
+            $link,
+            '🛑 a public page named a members-only translation',
+        );
+        $this->assertStringNotContainsString('hreflang', $link, 'one readable language is no alternates');
+        $this->assertStringContainsString('rel="canonical"', $link);
+    }
+
+    /**
+     * 🛑 RM-242: the untranslated banner offers only a translation its reader
+     * may open, and so does the payload's notice.
+     *
+     * With `en/v1` members-only, a reader of the public Japanese edition who
+     * asked for a page only English has was offered the English copy by URL
+     * — the private edition, and the page, named to anybody. With nothing
+     * readable to offer, the 404 is the plain one. The payload is asked too,
+     * because its notice and the document's are one event.
+     */
+    public function test_the_untranslated_banner_never_offers_a_private_translation(): void
+    {
+        $this->publishEverything();
+
+        $this->english->forceFill(['visibility' => AccessLevel::Members])->save();
+        Cache::flush();
+
+        $private = AbuseCorpus::expect('authz-027');
+
+        $response = $this->getExactly("http://{$this->host}/ja/v1/only-english.html");
+
+        $response->assertNotFound();
+        $this->assertStringNotContainsString($private, (string) $response->getContent(), '🛑 the banner offered a members-only page');
+        $this->assertStringNotContainsString(
+            'translation.page_untranslated',
+            (string) $response->headers->get(DocumentController::NOTICE_HEADER),
+        );
+
+        $payload = $this->getExactly("http://{$this->host}/_/addons?path=".rawurlencode('/ja/v1/only-english.html'));
+
+        $payload->assertOk();
+
+        // Re-encoded unescaped: the response escapes `/`, and a search for a
+        // path in it would pass whatever it held.
+        $flat = (string) json_encode($payload->json(), JSON_UNESCAPED_SLASHES);
+
+        $this->assertStringNotContainsString($private, $flat, '🛑 the payload offered a members-only page');
+        $this->assertStringNotContainsString('page_untranslated', $flat);
+    }
+
+    /**
      * 🛑 A language the project publishes nothing in is an unknown slug, and
      * answers exactly as one (S2-08).
      *

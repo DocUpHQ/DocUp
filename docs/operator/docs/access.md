@@ -213,6 +213,10 @@ A per-project `deny_status` of `403` is available — for **authenticated
 principals only**. An anonymous reader always gets 404, whatever you configure,
 because a 403 to an anonymous request confirms the resource exists.
 
+The reader chrome's payload endpoint, `/_/addons`, answers the same way as a
+page. A private project's host, a private version's slug and a private
+language look exactly like ones that do not exist.
+
 A `401` challenge happens in exactly two cases:
 
 1. A credential was presented and rejected — expired, revoked, or out of scope.

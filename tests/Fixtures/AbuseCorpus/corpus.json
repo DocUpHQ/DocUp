@@ -3713,6 +3713,62 @@
       "note": "S2-08 (review of 2026-12-10). Both were 404 and both publicly cacheable, and the resolver header told them apart: version.not_servable:version.not_published against version.no_match:version.not_found. Expected: identical responses, the reason in the server log only."
     },
     {
+      "id": "authz-021",
+      "category": "authz",
+      "defends": "8.12.23",
+      "input": "anonymous GETs of /_/addons?path=<p> on an unknown host and on a members-only project's host, for /, /en/latest/, /en/latest/guide.html and /en/v99/",
+      "expect": "404",
+      "note": "RM-240 (P40-F30, found in Phase 40 integrating S2-08). The payload endpoint refused the private host with X-DocUp-Notice: addons.denied and the unknown one with addons.not_found, so the notice alone enumerated private project hosts. Expected: identical responses, status, every header and body, as the document path gives since S2-08."
+    },
+    {
+      "id": "authz-022",
+      "category": "authz",
+      "defends": "8.12.23",
+      "input": "anonymous GETs of /_/addons?path=/en/<slug>/ on a public project, for an unknown slug, a members-only version's slug and an unpublished members-only version's slug",
+      "expect": "200",
+      "note": "RM-240 (P40-F30, found in Phase 40 integrating S2-08). An unknown slug resolves to nothing, so a reader who may see the project gets the project's payload; the private slug resolved, was refused and answered 404 addons.denied. 404 against 200 listed a public project's unreleased versions. Expected: the same payload byte for byte, with no decision header."
+    },
+    {
+      "id": "authz-023",
+      "category": "authz",
+      "defends": "8.12.23",
+      "input": "anonymous GETs of /_/addons?path=/ and /en/latest/, and of the documents themselves, on a members-only project whose deny_status is 403, against an unknown host",
+      "expect": "404",
+      "note": "RM-240 (P40-F30, found in Phase 40 integrating S2-08). Both addons refusals took the project's deny_status whoever asked, so a project set to 403 answered an anonymous caller 403, which confirms the name exists. §8.12.23 gives 403 to an authenticated principal only. Expected: the unknown host's 404 on both doors."
+    },
+    {
+      "id": "authz-024",
+      "category": "authz",
+      "defends": "8.12.23",
+      "input": "anonymous GETs of /_/addons?path=/ and /en/latest/, and of the documents themselves, on a members-only project with no published version, against an unknown host",
+      "expect": "404",
+      "note": "RM-240 (P40-F30, found in Phase 40 integrating S2-08). With no default version there was nothing to authorise against, and the payload was served to anybody: a 200 where an unknown host gets a 404. Expected: the unknown host's 404; a public project with nothing published still gets the branded-404 payload."
+    },
+    {
+      "id": "authz-025",
+      "category": "authz",
+      "defends": "8.6.13",
+      "input": "anonymous GETs of /_/addons?path=/de/v1/ (a language the project does not publish) and /_/addons?path=/fr/v1/ (a language only a members-only version serves) on a public project",
+      "expect": "200",
+      "note": "RM-240 (P40-F30, found in Phase 40 integrating S2-08). The payload answered the unpublished language with translation.language_absent, listing every servable version's language, private ones included, while the private language was refused. S2-08 took that banner off the document path. Expected: the same project payload for both, naming neither language."
+    },
+    {
+      "id": "authz-026",
+      "category": "authz",
+      "defends": "8.2.2",
+      "input": "anonymous GET of a public /en/v1/ page whose translation group holds a members-only /ja/v1/ copy of the same page",
+      "expect": "/ja/v1/",
+      "note": "RM-242 (P40-F32, found in Phase 40 integrating S2-08). The hreflang alternates were built from every servable sibling and never read visibility, so every public English page told every reader and every cache, in its Link header, that the private Japanese edition exists and where each page is. `expect` is the URL the response may not contain. A publicly cacheable response names only what an anonymous reader may open."
+    },
+    {
+      "id": "authz-027",
+      "category": "authz",
+      "defends": "8.6.13",
+      "input": "anonymous GETs of /ja/v1/only-english.html and of /_/addons?path=/ja/v1/only-english.html, where the page exists only in a members-only /en/v1/",
+      "expect": "/en/v1/only-english.html",
+      "note": "RM-242 (P40-F32, found in Phase 40 integrating S2-08). The §8.6.13 untranslated banner, and the addons payload's page_untranslated notice, offered the private English copy's URL to a reader of the public Japanese edition. `expect` is the URL neither response may contain. The banner offers only translations its reader may open; with none, the 404 is the plain one."
+    },
+    {
       "id": "host-007",
       "category": "host",
       "defends": "8.9.5",

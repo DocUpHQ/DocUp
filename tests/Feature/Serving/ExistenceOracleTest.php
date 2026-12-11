@@ -66,6 +66,9 @@ final class ExistenceOracleTest extends TestCase
     /** A host under the documentation apex that nothing is mounted on. */
     private string $unknownHost;
 
+    /** The members-only project's key, raw 16 bytes, for the `deny_status` case. */
+    private string $privateProjectId;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -108,6 +111,7 @@ final class ExistenceOracleTest extends TestCase
 
         $this->publicHost = $this->mount($public);
         $this->privateHost = $this->mount($private);
+        $this->privateProjectId = $private->id;
         $this->unknownHost = 'nobody-'.$suffix.'.'.$this->docsApex();
 
         $this->context->forget();
@@ -331,6 +335,164 @@ final class ExistenceOracleTest extends TestCase
         )->once();
     }
 
+    // ------------------------------------------- the addons endpoint (RM-240)
+
+    /**
+     * 🛑 RM-240: `/_/addons` names the same hosts, and answers alike too.
+     *
+     * The payload endpoint refused a private project's host `addons.denied`
+     * and an unknown one `addons.not_found`, so its notice header alone
+     * enumerated private projects. It is held to
+     * {@see self::assertIndistinguishable()}, the document path's comparison.
+     */
+    public function test_the_addons_endpoint_answers_an_unknown_host_and_a_private_one_alike(): void
+    {
+        foreach (['/', '/en/latest/', '/en/latest/guide.html', '/en/v99/'] as $path) {
+            $this->assertIndistinguishable(
+                $this->addons($this->unknownHost, $path),
+                $this->addons($this->privateHost, $path),
+                AbuseCorpus::expect('authz-021'),
+                "the addons host oracle at [{$path}]",
+            );
+        }
+    }
+
+    /**
+     * 🛑 And a private version's slug gets the payload an unknown slug gets.
+     *
+     * An unknown slug resolved to nothing, so a reader who may see the
+     * project was given its payload; a private slug resolved, was refused and
+     * answered 404 `addons.denied`. 404 against 200 listed a public project's
+     * unreleased versions. An unpublished one never resolved, and is asked so
+     * that it cannot start answering differently.
+     */
+    public function test_the_addons_endpoint_gives_a_private_version_the_unknown_slugs_payload(): void
+    {
+        foreach ([
+            '/en/v99/' => '/en/v3-hidden/',
+            '/en/v99/guide.html' => '/en/v3-hidden/guide.html',
+            '/en/v98/' => '/en/v4-draft/',
+        ] as $absent => $denied) {
+            $this->assertIndistinguishable(
+                $this->addons($this->publicHost, $absent),
+                $this->addons($this->publicHost, $denied),
+                AbuseCorpus::expect('authz-022'),
+                "the addons version oracle at [{$denied}]",
+            );
+        }
+    }
+
+    /**
+     * 🛑 A language only a private version serves is a language the project
+     * does not have, and the payload announces neither.
+     *
+     * The payload answered an unpublished language with
+     * `translation.language_absent`, listing every servable version's
+     * language — `fr` included, which only members may read — while the
+     * private language itself was refused. S2-08 took that banner off the
+     * document path; RM-240 takes it off the payload.
+     */
+    public function test_the_addons_endpoint_gives_a_private_language_the_unknown_languages_payload(): void
+    {
+        $absent = $this->addons($this->publicHost, '/de/v1/');
+
+        $this->assertIndistinguishable(
+            $absent,
+            $this->addons($this->publicHost, '/fr/v1/'),
+            AbuseCorpus::expect('authz-025'),
+            'the addons language oracle',
+        );
+
+        // Re-encoded unescaped: the response escapes `/`, and a search for a
+        // path in it would pass whatever it held.
+        $body = (string) json_encode($absent->json(), JSON_UNESCAPED_SLASHES);
+
+        $this->assertStringNotContainsString('language_absent', $body, 'the payload announced a missing language');
+        $this->assertStringNotContainsString('/fr/', $body, '🛑 the payload named the members-only language');
+    }
+
+    /**
+     * 🛑 `deny_status = 403` is for a reader who has signed in (§8.12.23).
+     *
+     * Both addons refusals read `deny_status` off the project whoever asked,
+     * so a project set to 403 answered an anonymous caller 403 — the name
+     * exists. The document path is held to the same answer here, because its
+     * 404 comes from the decision and nothing else asserted that it does.
+     */
+    public function test_a_project_set_to_403_answers_an_anonymous_caller_as_an_unknown_host(): void
+    {
+        DB::table('projects')->where('id', $this->privateProjectId)->update(['deny_status' => '403']);
+        Cache::flush();
+
+        foreach (['/', '/en/latest/'] as $path) {
+            $this->assertIndistinguishable(
+                $this->addons($this->unknownHost, $path),
+                $this->addons($this->privateHost, $path),
+                AbuseCorpus::expect('authz-023'),
+                "the addons deny-status oracle at [{$path}]",
+            );
+
+            $this->assertIndistinguishable(
+                $this->read($this->unknownHost, $path),
+                $this->read($this->privateHost, $path),
+                '404',
+                "the document deny-status oracle at [{$path}]",
+            );
+        }
+    }
+
+    /**
+     * 🛑 A private project with nothing published is a name too.
+     *
+     * With no default version there was nothing to decide against, and the
+     * payload was served to anybody: a 200 where an unknown host gets a 404,
+     * whatever the body said. The document path conceals the same host
+     * (`version.no_default`), and is held to it here.
+     */
+    public function test_a_private_project_with_nothing_published_answers_as_an_unknown_host(): void
+    {
+        $this->context->for($this->organisation->id);
+        $host = $this->mount($this->project('empty-'.bin2hex(random_bytes(3)), AccessLevel::Members));
+        $this->context->forget();
+        Cache::flush();
+
+        foreach (['/', '/en/latest/'] as $path) {
+            $this->assertIndistinguishable(
+                $this->addons($this->unknownHost, $path),
+                $this->addons($host, $path),
+                AbuseCorpus::expect('authz-024'),
+                "the addons empty-project oracle at [{$path}]",
+            );
+
+            $this->assertIndistinguishable(
+                $this->read($this->unknownHost, $path),
+                $this->read($host, $path),
+                '404',
+                "the document empty-project oracle at [{$path}]",
+            );
+        }
+    }
+
+    /**
+     * The fix conceals; it does not refuse what is public. A public version
+     * still gets its payload with the decision it was given, and a public
+     * project with nothing published still gets the branded-404 payload.
+     */
+    public function test_a_public_version_still_gets_its_addons_payload(): void
+    {
+        $payload = $this->addons($this->publicHost, '/en/latest/');
+
+        $payload->assertOk();
+        $this->assertNotNull($payload->headers->get(ReaderGate::DECISION_HEADER), 'an allowed payload names its decision');
+
+        $this->context->for($this->organisation->id);
+        $host = $this->mount($this->project('bare-'.bin2hex(random_bytes(3)), AccessLevel::Public));
+        $this->context->forget();
+        Cache::flush();
+
+        $this->addons($host, '/')->assertOk();
+    }
+
     // --------------------------------------------------------------- helpers
 
     /**
@@ -428,6 +590,16 @@ final class ExistenceOracleTest extends TestCase
         return TestResponse::fromBaseResponse(
             $this->app->handle(Request::create('http://'.$host.$path, 'GET')),
         );
+    }
+
+    /**
+     * An anonymous request for the payload of a document path (§8.15.2).
+     *
+     * @return TestResponse<Response>
+     */
+    private function addons(string $host, string $path): TestResponse
+    {
+        return $this->read($host, '/_/addons?path='.rawurlencode($path));
     }
 
     private function project(string $slug, AccessLevel $visibility): Project

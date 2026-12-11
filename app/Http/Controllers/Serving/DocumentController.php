@@ -9,6 +9,8 @@ namespace App\Http\Controllers\Serving;
 
 use App\Access\AccessDecision;
 use App\Access\AccessSurface;
+use App\Access\ComponentCeiling;
+use App\Access\ReaderContext;
 use App\Access\ReaderGate;
 use App\Analytics\AnalyticsRecorder;
 use App\Analytics\AnalyticsTarget;
@@ -31,6 +33,7 @@ use App\Serving\Hreflang;
 use App\Serving\ManifestReader;
 use App\Serving\Negotiation;
 use App\Serving\NotFoundChain;
+use App\Serving\PublicExistence;
 use App\Serving\RejectionReason;
 use App\Serving\Resolver;
 use App\Serving\RouteKind;
@@ -408,7 +411,7 @@ final class DocumentController
              * is still a 404 and the only thing that changes is that the
              * reader is told where the page does live.
              */
-            $notice = $this->untranslatedNotice($mount, $version, $route->remainder);
+            $notice = $this->untranslatedNotice($mount, $version, $route->remainder, $reader->context);
 
             if ($notice !== null) {
                 return $this->refuseUntranslated($notice, 'file.no_match');
@@ -579,7 +582,18 @@ final class DocumentController
          */
         $links = array_filter([
             $this->canonicalLink($mount, $version, $route->remainder, $file->key),
-            Hreflang::header($this->alternatesFor($mount, $version, $route->remainder, $file->key)),
+            /*
+             * 🛑 RM-242: the alternates are named to whoever this response
+             * reaches. A publicly cacheable page reaches everybody, so it may
+             * name only what an anonymous reader may open.
+             */
+            Hreflang::header($this->alternatesFor(
+                $mount,
+                $version,
+                $route->remainder,
+                $file->key,
+                $directives->public ? null : $reader->context,
+            )),
         ], is_string(...));
 
         if ($links !== []) {
@@ -658,6 +672,8 @@ final class DocumentController
      * page. Only past all three does this read a sibling's file manifest —
      * one cached read per language, on an HTML response.
      *
+     * @param  ReaderContext|null  $audience  who the response reaches: null
+     *                                        for a publicly cacheable one
      * @return list<array{hreflang: string, href: string}>
      */
     private function alternatesFor(
@@ -665,6 +681,7 @@ final class DocumentController
         SnapshotVersion $version,
         string $within,
         string $resolvedKey,
+        ?ReaderContext $audience,
     ): array {
         if ($mount->versioningScheme() !== 'lang_and_version' || $version->translationGroupId === null) {
             return [];
@@ -683,7 +700,13 @@ final class DocumentController
         }
 
         return Hreflang::alternates(
-            $this->translations->pagesFor($mount->project, $version, $within, $location),
+            $this->translations->pagesFor(
+                $mount->project,
+                $version,
+                $within,
+                $location,
+                $this->siblingsReadableBy($mount, $audience),
+            ),
             $location->origin,
             $mount->project->defaultVersion()?->language,
         );
@@ -697,11 +720,17 @@ final class DocumentController
      * caller then answers with the ordinary cheap 404. The banner is for the
      * case where a fallback would have been *tempting*, which is exactly the
      * case §8.6.13 forbids.
+     *
+     * 🛑 It offers only the translations this reader may open (RM-242). The
+     * response is `private, no-store` ({@see self::refuseUntranslated()}), so
+     * the reader is the audience; a translation they may not open is one
+     * they are not told exists, and with none left the 404 is the plain one.
      */
     private function untranslatedNotice(
         SnapshotMount $mount,
         SnapshotVersion $version,
         string $within,
+        ReaderContext $reader,
     ): ?TranslationNotice {
         if ($mount->versioningScheme() !== 'lang_and_version' || $version->translationGroupId === null) {
             return null;
@@ -715,7 +744,13 @@ final class DocumentController
 
         $elsewhere = [];
 
-        foreach ($this->translations->pagesFor($mount->project, $version, $within, $location) as $page) {
+        foreach ($this->translations->pagesFor(
+            $mount->project,
+            $version,
+            $within,
+            $location,
+            $this->siblingsReadableBy($mount, $reader),
+        ) as $page) {
             if ($page['language'] === $version->language) {
                 /*
                  * The page exists in the language being served, yet the file
@@ -732,6 +767,36 @@ final class DocumentController
         return $elsewhere === []
             ? null
             : new TranslationNotice(TranslationNotice::PAGE_UNTRANSLATED, $version->language, $elsewhere);
+    }
+
+    /**
+     * 🛑 Which of a page's translations a response may name (RM-242, §8.2.2).
+     *
+     * Each is decided as the request for its URL will be: by the gate, at the
+     * same path, with that version's component ceiling. A null audience is
+     * the anonymous reader, which is the only honest question for a publicly
+     * cacheable response — the same bytes reach every reader and every cache,
+     * so a sibling only a member may open is one the public was just told
+     * exists. A preview is never named to that audience either, for the
+     * reason {@see PublicExistence} gives.
+     *
+     * @return \Closure(SnapshotVersion, string): bool
+     */
+    private function siblingsReadableBy(SnapshotMount $mount, ?ReaderContext $audience): \Closure
+    {
+        return fn (SnapshotVersion $sibling, string $within): bool => ($audience !== null || ! $sibling->isPreview())
+            && ($this->gate->mayReadEach(
+                mount: $mount,
+                version: $sibling,
+                language: $sibling->language,
+                paths: [$within],
+                surface: AccessSurface::Proxy,
+                componentCeiling: fn (string $path): ComponentCeiling => $this->manifests->ceilingForPath(
+                    $sibling->publishedManifestId,
+                    $path,
+                ),
+                reader: $audience,
+            )[$within] ?? false);
     }
 
     /**
@@ -905,7 +970,7 @@ final class DocumentController
             return $this->conceal($request, $route->matchedRule.':redirect.target_unresolved');
         }
 
-        if (self::existenceIsPublic($mount, $version)) {
+        if (PublicExistence::of($mount, $version)) {
             return $this->redirect($to, $route->matchedRule);
         }
 
@@ -931,25 +996,6 @@ final class DocumentController
         }
 
         return $this->redirect($to, $route->matchedRule);
-    }
-
-    /**
-     * 🛑 §8.12.23's "the resource's existence is already public", as the
-     * serving path asks it.
-     *
-     * The same two columns {@see ReaderGate} gives the kernel for case (b) —
-     * project and version both public — plus §8.20.1's preview, which is
-     * never publicly cached and whose paths are a pull request's contents:
-     * a cached "no such page" on a preview tells anyone watching what the
-     * change has not added yet.
-     */
-    private static function existenceIsPublic(?SnapshotMount $mount, ?SnapshotVersion $version): bool
-    {
-        return $mount !== null
-            && $version !== null
-            && $mount->project->visibility === 'public'
-            && $version->visibility === 'public'
-            && ! $version->isPreview();
     }
 
     /**
@@ -1089,7 +1135,7 @@ final class DocumentController
             }
         }
 
-        if ($reason->status() === 404 && ! self::existenceIsPublic($mount, $version)) {
+        if ($reason->status() === 404 && ! PublicExistence::of($mount, $version)) {
             return $this->conceal($request, $rule.':'.$reason->value);
         }
 
@@ -1164,7 +1210,7 @@ final class DocumentController
         SnapshotMount $mount,
         SnapshotVersion $version,
     ): Response {
-        if ($decision->status === 404 && ! self::existenceIsPublic($mount, $version)) {
+        if ($decision->status === 404 && ! PublicExistence::of($mount, $version)) {
             return $this->conceal($request, 'access.'.$decision->reason->value);
         }
 
