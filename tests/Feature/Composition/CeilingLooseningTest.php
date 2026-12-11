@@ -22,11 +22,13 @@ use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Models\User;
+use App\Serving\NotFoundChain;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Symfony\Component\HttpFoundation\Response;
@@ -158,9 +160,13 @@ final class CeilingLooseningTest extends TestCase
      * reader takes.
      *
      * Both the version root and the formerly protected mount answer 404, and
-     * the decision header says why: the version is not published. A 404 for
-     * any other reason — a missing file, a ceiling refusal — would not be the
+     * the reason is that the version is not published. A 404 for any other
+     * reason — a missing file, a ceiling refusal — would not be the
      * withdrawal this asserts.
+     *
+     * Since S2-08 an unpublished version answers with the concealed 404,
+     * which says nothing about its cause, so the reason is asserted where
+     * `DocumentController::conceal()` puts it: the server log.
      */
     public function test_loosening_a_ceiling_unpublishes_the_version_it_would_declassify(): void
     {
@@ -183,6 +189,10 @@ final class CeilingLooseningTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.min_access', AccessLevel::Public->value);
 
+        // Once, before the loop: a second `Log::spy()` on a facade that is
+        // already a spy returns null rather than a fresh spy.
+        $log = Log::spy();
+
         foreach (['/en/v1/', '/en/v1/internal/'] as $path) {
             $response = $this->read($path);
 
@@ -191,10 +201,12 @@ final class CeilingLooseningTest extends TestCase
                 (string) $response->getStatusCode(),
                 '🛑 §8.7.7: a loosening that declassifies a version must unpublish it ('.$path.')',
             );
-            $response->assertHeader(
-                RejectNonCanonicalPath::RESOLVER_HEADER,
-                'version.not_servable:version.not_published',
-            );
+            $response->assertHeader(RejectNonCanonicalPath::RESOLVER_HEADER, NotFoundChain::HEADER_RULE);
+            $log->shouldHaveReceived('debug')->withArgs(
+                static fn (string $message, array $context = []): bool => $message === 'docup.serving.concealed'
+                    && ($context['path'] ?? null) === $path
+                    && ($context['reason'] ?? null) === 'version.not_servable:version.not_published',
+            )->once();
         }
 
         $this->context->for($this->organisation->id);
