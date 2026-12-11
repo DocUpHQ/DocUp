@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Composition;
 
 use App\Access\AccessReason;
+use App\Composition\CompositionRejection;
 use Tests\Feature\Access\PolicyCorpusTest;
 use Tests\Feature\Serving\ComponentCeilingServingTest;
 use Tests\TestCase;
@@ -84,6 +85,10 @@ final class ComponentCeilingCorpusTest extends TestCase
             ComponentCeilingServingTest::class,
             'test_the_index_takes_the_ceiling_from_the_published_manifest',
         ],
+        'composition-011' => [
+            OrganisationOwnedMountTest::class,
+            'test_the_api_refuses_an_organisation_owned_mount_without_a_grant',
+        ],
     ];
 
     /** 🛑 Every case's `expect` is something this product can actually answer. */
@@ -112,6 +117,9 @@ final class ComponentCeilingCorpusTest extends TestCase
             /* And the reason the gate reports when the ceiling is the conjunct
              * that refused, in case a later case asserts on it directly. */
             AccessReason::ComponentMinAccess->value,
+            /* §8.7.8's refusal, which is a write-time answer rather than a
+             * reader's: the API's 422 carries it (Phase 40, B-03). */
+            CompositionRejection::GrantMissing->value,
         ];
 
         $unknown = [];

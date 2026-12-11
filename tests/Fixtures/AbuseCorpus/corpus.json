@@ -3479,6 +3479,14 @@
       "note": "B-02 (Phase 40). The indexer read the live row, so search offered the component to the public while serving, which reads the manifest, refused every page of it. The index now takes the manifest's ceiling, and a scope row stored without one is read as restricted."
     },
     {
+      "id": "composition-011",
+      "category": "composition",
+      "defends": "8.7.8",
+      "input": "POST /api/v3/projects/{project}/versions/{version}/mounts naming an organisation-owned component (owner_team_id null), with a project admin's token whose user is in no team holding a component_grants row for it; and an upload to a version of a project whose slug equals that component's key",
+      "expect": "composition.grant_missing",
+      "note": "B-03 (Phase 40). MountPolicy::permitsActor() read a null owner as 'every project admin may already mount it', which is the reading §8.7.8 rules out by name: 'Mounting is not implicitly organisation-wide.' Every team-less component was mountable by anyone who could update a project, with only the ceiling between it and a public version; and an upload adopted any component whose key matched the project's slug, mounting it at the root and recording the upload as its build, with no grant and no ceiling asked. Expected: 422 with the identifier, no component_mounts row and no build; with a grant to a team the user is in, the same request succeeds. The grant and the ceiling are read under a lock on the component row, inside the transaction that writes the mount."
+    },
+    {
       "id": "provider-024",
       "category": "provider",
       "defends": "8.12.4",

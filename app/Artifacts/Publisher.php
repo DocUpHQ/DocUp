@@ -16,6 +16,8 @@ use App\Builds\PublishSource;
 use App\Builds\RunnerArtifact;
 use App\Composition\CompositionPlan;
 use App\Composition\CompositionPlanner;
+use App\Composition\CompositionRefused;
+use App\Composition\CompositionRejection;
 use App\Composition\DriftGate;
 use App\Composition\Mounts;
 use App\Composition\Navigation\NavNode;
@@ -92,6 +94,8 @@ final class Publisher
      * @param  string|null  $actorId  raw 16 bytes, or null when the system did it
      *
      * @throws IngestRejected when the tree or the quota refuses it
+     * @throws CompositionRefused when the version cannot be composed, or the
+     *                            actor may not mount what it would compose
      */
     public function publishUpload(
         ProjectVersion $version,
@@ -107,7 +111,7 @@ final class Publisher
          * §8.21.6 wants the runner to arrive as another caller of this method,
          * not as a second place that knows how components are arranged.
          */
-        $component = $this->degenerateComponentFor($version);
+        $component = $this->degenerateComponentFor($version, $actorId);
 
         /*
          * Read here, where the project is already proven to exist —
@@ -409,8 +413,14 @@ final class Publisher
      * 🛑 `min_access` is snapshotted onto the mount (§8.7.7) and re-checked
      * after mount match at serve time, so a later widening of the component
      * cannot retroactively expose what was mounted under the old ceiling.
+     *
+     * @param  string|null  $actorId  raw 16 bytes, or null when the system did it
+     *
+     * @throws CompositionRefused when the component the project's slug names
+     *                            belongs to somebody else and §8.7.8 or §8.7.7
+     *                            refuses this actor its mount
      */
-    private function degenerateComponentFor(ProjectVersion $version): Component
+    private function degenerateComponentFor(ProjectVersion $version, ?string $actorId): Component
     {
         $project = $version->project;
 
@@ -450,6 +460,7 @@ final class Publisher
         }
 
         $component = Component::query()->where('key', $project->slug)->first();
+        $created = false;
 
         if (! $component instanceof Component) {
             $component = new Component;
@@ -461,6 +472,8 @@ final class Publisher
                 // it was created for, or its own first mount would be refused.
                 'min_access' => $project->visibility->value,
             ])->save();
+
+            $created = true;
         }
 
         $mount = ComponentMount::query()
@@ -468,19 +481,79 @@ final class Publisher
             ->where('component_id', $component->id)
             ->first();
 
-        if (! $mount instanceof ComponentMount) {
-            $mount = new ComponentMount;
-            $mount->forceFill([
-                'organisation_id' => $project->organisation_id,
-                'project_version_id' => $version->id,
-                'component_id' => $component->id,
-                'mount_path' => '',
-                'is_primary' => true,
-                'min_access_snapshot' => $component->min_access->value,
-            ])->save();
+        if ($mount instanceof ComponentMount) {
+            return $component;
         }
 
+        /*
+         * 🛑 §8.7.8 (B-03): a component this project has never mounted is not
+         * its degenerate component, whatever its key says.
+         *
+         * The lookup above is by key, and a project's slug is chosen by
+         * whoever creates the project — so a project named after somebody
+         * else's component used to have that component adopted, mounted at
+         * its root and published, with no grant asked and no ceiling
+         * checked, by nothing more than an upload. Adoption is now the
+         * degenerate case only when it is genuinely this project's own: just
+         * created above, or already mounted on one of its versions. Anything
+         * else is an ordinary mount and goes through {@see Mounts::attach()},
+         * where §8.7.8's grant and §8.7.7's ceiling decide it.
+         *
+         * An automatic publish has no actor to hold a grant, and composing a
+         * project with a component it has never mounted is a decision rather
+         * than a consequence, so the system is refused here rather than
+         * waved through as the system is everywhere else.
+         */
+        if (! $created && ! $this->mountedByProject($component, $project)) {
+            if ($actorId === null) {
+                throw CompositionRefused::of(
+                    CompositionRejection::GrantMissing,
+                    'an automatic publish does not adopt '.$component->key
+                        .', which this project has never mounted; mount it explicitly',
+                );
+            }
+
+            $this->mounts->attach($version, $component, '', isPrimary: true, actorId: $actorId);
+
+            return $component;
+        }
+
+        $mount = new ComponentMount;
+        $mount->forceFill([
+            'organisation_id' => $project->organisation_id,
+            'project_version_id' => $version->id,
+            'component_id' => $component->id,
+            'mount_path' => '',
+            'is_primary' => true,
+            'min_access_snapshot' => $component->min_access->value,
+        ])->save();
+
         return $component;
+    }
+
+    /**
+     * Whether any version of this project — a deleted one included — mounts
+     * this component.
+     *
+     * 🛑 That is what makes a component a project's own degenerate one in
+     * {@see self::degenerateComponentFor()}: this path created it for the
+     * project's first version, and every later version adopts it. Deleted
+     * versions count because their mounts outlive them, and a project whose
+     * every version had been deleted would otherwise find its own component
+     * suddenly needing a grant to come back.
+     *
+     * A sub-select rather than a join, so the tenancy scope's
+     * `organisation_id` stays unambiguous on both tables.
+     */
+    private function mountedByProject(Component $component, Project $project): bool
+    {
+        return ComponentMount::query()
+            ->where('component_id', $component->id)
+            ->whereIn(
+                'project_version_id',
+                ProjectVersion::withTrashed()->select('id')->where('project_id', $project->id),
+            )
+            ->first() instanceof ComponentMount;
     }
 
     /**

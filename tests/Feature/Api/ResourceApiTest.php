@@ -185,6 +185,27 @@ final class ResourceApiTest extends TestCase
 
         $this->assertIsArray($version);
 
+        /*
+         * §8.7.8: "Mounting is not implicitly organisation-wide", and a
+         * component no team owns is no exception (Phase 40, B-03). So the
+         * script makes a team, joins it and grants the team the component
+         * before it mounts it.
+         */
+        $team = $this->withToken($token)
+            ->postJson('/api/v3/teams', ['name' => 'Writers', 'slug' => 'writers'])
+            ->assertCreated()
+            ->json('data');
+
+        $this->assertIsArray($team);
+
+        $this->withToken($token)
+            ->postJson("/api/v3/teams/{$team['id']}/members", ['user_id' => Uuid::toText($this->operator->id)])
+            ->assertCreated();
+
+        $this->withToken($token)
+            ->postJson("/api/v3/components/{$component['id']}/grants", ['team_id' => $team['id']])
+            ->assertCreated();
+
         $mount = $this->withToken($token)
             ->postJson("/api/v3/projects/{$project['id']}/versions/{$version['id']}/mounts", [
                 'component' => $component['id'],
@@ -566,6 +587,7 @@ final class ResourceApiTest extends TestCase
                 Capability::OrganisationUpdate,
                 Capability::OrganisationRepositoryManage,
                 Capability::OrganisationComponentManage,
+                Capability::OrganisationTeamManage,
                 Capability::OrganisationDomainManage,
                 Capability::ProjectView,
                 Capability::ProjectCreate,

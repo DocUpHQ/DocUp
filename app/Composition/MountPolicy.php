@@ -83,37 +83,55 @@ final readonly class MountPolicy
      * explicit `component_grants` row. Mounting is not implicitly
      * organisation-wide."
      *
-     * Three ways to be permitted, and the first is the one that makes the
-     * rule usable rather than theatrical:
+     * Two ways to be permitted, and nothing else:
      *
-     *   1. The component is **organisation-owned** (`owner_team_id` null).
-     *      Nobody's team owns it, so nobody needs a grant from them. Every
-     *      component created before grants existed is in this state, and a
-     *      reading in which those became unmountable would have been a
-     *      migration that broke every installation.
-     *   2. The actor is in the **owning team**. Owning is the permission.
-     *   3. An explicit `component_grants` row names a team the actor is in.
+     *   1. The actor is in the **owning team**. Owning is the permission.
+     *   2. An explicit `component_grants` row names a team the actor is in.
      *
-     * 🛑 A null actor is the SYSTEM, and the system is permitted. The build
-     * pipeline and the §8.6.8 automation rules mount nothing today, but
-     * when one does it is acting on an operator's earlier decision, and
-     * refusing it would mean an automation rule that silently never fires —
-     * which §8.6.8's own validation exists to prevent elsewhere.
+     * 🛑 **An organisation-owned component (`owner_team_id` null) is owned by
+     * no team, so every team needs a grant for it.** Phase 13 read null the
+     * other way — nobody's team owns it, so nobody needs a grant — and that
+     * made every team-less component mountable by any project admin in the
+     * organisation: "implicitly organisation-wide", the one reading §8.7.8
+     * rules out by name (B-03). The ceiling was then all that stood between
+     * such a component and a public project. Existing mounts are untouched,
+     * because the grant is asked when a mount is made and at no other time;
+     * what changes is that the next mount needs a grant, which
+     * {@see ComponentGrants::grant()} accepts for a team-less component for
+     * exactly this reason.
+     *
+     * 🛑 A null actor is the SYSTEM, and the system is permitted. The caller
+     * that relies on it is `docup:dogfood`, which an operator runs on the
+     * host to mount the manual's own components — not a project admin
+     * reaching for somebody else's, which is the population §8.7.8 is about.
+     * The publisher's degenerate path is deliberately NOT such a caller: it
+     * refuses the system any component the project has never mounted rather
+     * than asking here (`Publisher::degenerateComponentFor()`).
+     *
+     * 🛑 **Locking reads.** {@see Mounts::attach()} asks this inside the
+     * transaction that writes the mount, and these reads hold the membership
+     * and grant rows they find until it commits — so a grant revoked, or an
+     * actor removed from the team, cannot land between this answer and the
+     * insert it permits. A locking read also sees the latest committed rows
+     * rather than the transaction's snapshot, which is the half that makes a
+     * revocation that committed first visible here at all. Outside a
+     * transaction the locks end with the statement and cost nothing.
      *
      * @param  string|null  $actorId  raw 16 bytes, or null for the system
      */
     public function permitsActor(Component $component, ?string $actorId): bool
     {
-        if ($actorId === null || $component->owner_team_id === null) {
+        if ($actorId === null) {
             return true;
         }
 
         $teams = TeamMember::query()
             ->where('user_id', $actorId)
+            ->sharedLock()
             ->pluck('team_id')
             ->all();
 
-        if (in_array($component->owner_team_id, $teams, true)) {
+        if ($component->owner_team_id !== null && in_array($component->owner_team_id, $teams, true)) {
             return true;
         }
 
@@ -121,10 +139,16 @@ final readonly class MountPolicy
             return false;
         }
 
+        /*
+         * `first()` rather than `exists()`: the framework wraps an `exists()`
+         * in `select exists(…)`, which would put the locking clause inside a
+         * subquery, and a lock that might not be taken is not one to rely on.
+         */
         return ComponentGrant::query()
             ->where('component_id', $component->id)
             ->where('capability', 'mount')
             ->whereIn('team_id', $teams)
-            ->exists();
+            ->sharedLock()
+            ->first() instanceof ComponentGrant;
     }
 }

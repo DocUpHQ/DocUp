@@ -15,6 +15,7 @@ use App\Models\ComponentMount;
 use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Support\Uuid;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 
@@ -42,6 +43,18 @@ final readonly class Mounts
     /**
      * Mount a component on a project version.
      *
+     * 🛑 **Every check and the write are one transaction (B-03).** §8.7.8's
+     * grant and §8.7.7's ceiling are read inside the transaction that
+     * inserts the row, with the component row locked first and re-read
+     * under the lock — so a grant revoked, or a ceiling changed, cannot land
+     * between the answer and the insert it permits. Phase 13 asked both
+     * questions before any transaction existed, which made each of them a
+     * check-then-act race against the write it guarded. The locked row is
+     * the one {@see Components::setMinAccess()} writes, so a mount and a
+     * ceiling change on one component are serialised on it rather than
+     * interleaved, and the snapshot written here is the ceiling the other
+     * left behind.
+     *
      * @param  string  $mountPath  '' for the primary mount at the version root
      * @param  SelectorKind  $selector  §8.7.5; the mount's version selector
      * @param  string|null  $selectorValue  the ref, pattern, range or build id
@@ -50,6 +63,8 @@ final readonly class Mounts
      * @param  string|null  $actorId  raw 16 bytes, or null when the system did it
      *
      * @throws CompositionRefused
+     * @throws ModelNotFoundException when the component was deleted while the
+     *                                mount was being made
      */
     public function attach(
         ProjectVersion $version,
@@ -64,9 +79,52 @@ final readonly class Mounts
         ?MirrorFallback $mirrorFallback = null,
         bool $shadowingOverride = false,
     ): ComponentMount {
+        $this->assertCanonicalPath($mountPath);
+
+        return DB::transaction(fn (): ComponentMount => $this->attachLocked(
+            $version,
+            $component,
+            $mountPath,
+            $isPrimary,
+            $isRequired,
+            $baseUrlMode,
+            $actorId,
+            $selector,
+            $selectorValue,
+            $mirrorFallback,
+            $shadowingOverride,
+        ));
+    }
+
+    /**
+     * {@see self::attach()}'s body, inside its transaction.
+     *
+     * @throws CompositionRefused
+     * @throws ModelNotFoundException
+     */
+    private function attachLocked(
+        ProjectVersion $version,
+        Component $given,
+        string $mountPath,
+        bool $isPrimary,
+        bool $isRequired,
+        ?string $baseUrlMode,
+        ?string $actorId,
+        SelectorKind $selector,
+        ?string $selectorValue,
+        ?MirrorFallback $mirrorFallback,
+        bool $shadowingOverride,
+    ): ComponentMount {
+        /*
+         * 🛑 The row as it is NOW, not as the caller loaded it. The owner
+         * decides §8.7.8 and the ceiling decides §8.7.7 and the snapshot, so
+         * deciding either from a model read before the lock would put the
+         * race straight back.
+         */
+        $component = Component::query()->whereKey($given->id)->lockForUpdate()->firstOrFail();
+
         $project = $version->project;
 
-        $this->assertCanonicalPath($mountPath);
         $this->assertGranted($component, $actorId);
         $this->assertWithinCeiling($component, $version, $project);
         $this->assertRoomForAnotherMount($version, $component, $mountPath, $isPrimary, $shadowingOverride);
