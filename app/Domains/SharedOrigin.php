@@ -12,6 +12,7 @@ use App\Auth\AccessLevel;
 use App\Collections\MountExposure;
 use App\Models\Domain;
 use App\Models\DomainMount;
+use App\Serving\ManifestReader;
 use App\Serving\RoutingSnapshotLoader;
 use App\Unsafe\UnsafeMode;
 use Illuminate\Support\Facades\DB;
@@ -309,6 +310,7 @@ final class SharedOrigin
         }
 
         $gate = app(ReaderGate::class);
+        $manifests = app(ManifestReader::class);
 
         /** @var array<string, true> $answers */
         $answers = [];
@@ -322,6 +324,18 @@ final class SharedOrigin
                     mountExposure: $mount->mount_exposure,
                     versionSlug: $version->slug,
                     authzEpoch: $project['authz_epoch'],
+                    /*
+                     * 🛑 The version root's ceiling, as the flyout and the
+                     * sitemap ask it (B-02): a reader refused at the root by
+                     * a restricted primary component is refused, whatever the
+                     * version's own visibility says, and comparing without it
+                     * would call that version public. `none()` for a version
+                     * that has never published, because nothing answers there.
+                     */
+                    componentCeiling: $manifests->ceilingForPath(
+                        is_string($version->published_manifest_id) ? $version->published_manifest_id : null,
+                        '',
+                    ),
                     language: $version->language,
                 );
 
@@ -377,7 +391,7 @@ final class SharedOrigin
      * are included: either can be served later without a mount being
      * written, and no check would run then.
      *
-     * @return list<object{slug: string, language: string, visibility: string}>
+     * @return list<object{slug: string, language: string, visibility: string, published_manifest_id: string|null}>
      */
     private static function versionsServedBy(Domain $domain, DomainMount $mount): array
     {
@@ -395,8 +409,8 @@ final class SharedOrigin
             $query->whereIn('slug', $scope);
         }
 
-        /** @var list<object{slug: string, language: string, visibility: string}> $versions */
-        $versions = $query->get(['slug', 'language', 'visibility'])->all();
+        /** @var list<object{slug: string, language: string, visibility: string, published_manifest_id: string|null}> $versions */
+        $versions = $query->get(['slug', 'language', 'visibility', 'published_manifest_id'])->all();
 
         return $versions;
     }
