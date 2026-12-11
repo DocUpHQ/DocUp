@@ -25,6 +25,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Symfony\Component\HttpFoundation\Response;
+use Tests\Support\AbuseCorpus;
 use Tests\Support\ArchiveWriter;
 use Tests\TestCase;
 
@@ -482,6 +483,37 @@ final class ReaderEndpointTest extends TestCase
     {
         $this->assertSame(1, $this->record(status: '404', negative: '404'));
         $this->assertSame(0, $this->record(status: '404', negative: '200'));
+    }
+
+    /**
+     * 🛑 A probe the application never answered proves nothing (C-06, §9.4's
+     * `cache_deception-005`).
+     *
+     * The start-up service can probe before the edge answers. curl reports no
+     * response as `000`, and an edge with nothing behind it answers 502 or 504.
+     * None of them reached the application's decision, so none of them is a
+     * refusal. Until Phase 40 all three were recorded as a pass, and with no
+     * derived surface in the plan a stack whose edge was down showed a green
+     * containment verdict.
+     */
+    public function test_a_probe_the_application_never_answered_proves_nothing(): void
+    {
+        $this->assertSame('failed-never-passed', AbuseCorpus::expect('cache_deception-005'));
+
+        $containment = app(Containment::class);
+
+        foreach (['000', '0', '502', '504'] as $status) {
+            $this->assertSame(1, $this->record(status: $status), "status {$status} exited as a pass");
+            $this->assertSame('failed', $containment->state(), "status {$status} was recorded as a pass");
+        }
+
+        /*
+         * 503 IS an answer: §8.12.19's degraded binding refuses with it on
+         * purpose, so it stays a refusal. The rule above is about the gateway
+         * statuses, not about every 5xx.
+         */
+        $this->assertSame(0, $this->record(status: '503'));
+        $this->assertSame('passed', $containment->state());
     }
 
     // ---------------------------------------------------------------- fixtures

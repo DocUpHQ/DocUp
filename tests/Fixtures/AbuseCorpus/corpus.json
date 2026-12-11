@@ -108,6 +108,14 @@
       "note": "the boot-time and CI containment self-test; fails the build on any 200"
     },
     {
+      "id": "cache_deception-005",
+      "category": "cache_deception",
+      "defends": "8.12.22",
+      "input": "the containment self-test run while the edge does not answer: no response (curl's own 000), or a 502 or 504 from an edge with nothing behind it",
+      "expect": "failed-never-passed",
+      "note": "before Phase 40 curl's 000 plus the script's fallback made 000000, which skipped the unreachable branch and was recorded as status 0, and the command passed 0, 502 and 504 as refusals; with no derived surface in the plan, a down edge produced a green containment verdict"
+    },
+    {
       "id": "host-001",
       "category": "host",
       "defends": "8.9.3",

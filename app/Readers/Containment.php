@@ -36,10 +36,13 @@ use Illuminate\Support\Facades\Storage;
  *
  * So the division is: this class answers **what to probe** and stores **what
  * happened**, and `deploy/containment-self-test.sh` does the fetching with
- * `curl`. The script is what §8.12.22 means by the system shipping the check;
- * it runs at start-up and in CI against both edge drivers, and
- * {@see SelfTestController} reports its verdict at
- * §8.1.10's `/_/health/self-test`.
+ * `curl`. The script is what §8.12.22 means by the system shipping the check,
+ * and both halves of that sentence run it: compose.yaml's one-shot
+ * `containment` service on every start of the stack, through the app
+ * container's own edge, and CI against both edge drivers. Until Phase 40
+ * (C-06) this paragraph said "at start-up" while nothing in the deployment ran
+ * it there. {@see SelfTestController} reports the verdict at §8.1.10's
+ * `/_/health/self-test`, and `docup:doctor` fails on a missing or failed one.
  *
  * ## 🛑 Why a missing verdict is not a pass
  *

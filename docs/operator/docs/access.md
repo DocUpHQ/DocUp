@@ -324,10 +324,23 @@ with no credentials and fails on any 200:
 deploy/containment-self-test.sh
 ```
 
-Run it at start-up and in your pipeline. `/_/health/self-test` reports the
-verdict as `private_asset_containment`, and `docup:doctor` **fails** when an
-installation that publishes private documentation has never run it — a control
-nobody has exercised is indistinguishable from one that fails.
+The stack runs it on every start: `compose.yaml`'s one-shot `containment`
+service waits for the edge (up to `DOCUP_CONTAINMENT_WAIT` seconds, 180 by
+default), probes it once and exits. A failure is loud three ways: the
+container exits non-zero (`docker compose ps -a containment`, and
+`docker compose logs containment` for the probe's lines), `/_/health/self-test`
+reports the verdict as `private_asset_containment` with a 503, and
+`docup:doctor` fails. `docker compose up containment` runs it again. Run the
+script in your pipeline too, against your real edge. `docup:doctor` also
+**fails** when an installation that publishes private documentation has never
+run it — a control nobody has exercised is indistinguishable from one that
+fails.
+
+🛑 An edge that does not answer is a failure, not a pass. No response at all,
+or a `502` or `504` from an edge with nothing behind it yet, never reached the
+application's decision, so it proves nothing about containment and is recorded
+as failed. A `503` is different: it is the refusal a degraded reader binding
+sends on purpose.
 
 🛑 It has two halves and the second is the one that matters. A refusal alone
 proves nothing: an installation whose documentation host is misconfigured
