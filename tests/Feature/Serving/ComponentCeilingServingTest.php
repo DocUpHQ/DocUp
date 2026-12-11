@@ -770,11 +770,17 @@ final class ComponentCeilingServingTest extends TestCase
         $this->assertContains(AccessLevel::Restricted->value, $stored, 'the manifest\'s ceiling was not indexed');
 
         $parts = $this->searchableParts(ReaderContext::anonymous());
-        $this->assertSame(['handbook'], $parts);
+
+        /*
+         * The corpus case before the exact list: asserted after it, the
+         * `in_array` could only ever be false, and Larastan says so. Here it is
+         * the case's own check, and the list below is the control.
+         */
         $this->assertSame(
             AbuseCorpus::expect('composition-010'),
             in_array('internal', $parts, true) ? 'present_in_search_scope' : 'absent_from_search_scope',
         );
+        $this->assertSame(['handbook'], $parts);
     }
 
     /**

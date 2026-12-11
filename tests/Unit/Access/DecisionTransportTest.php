@@ -106,13 +106,17 @@ final class DecisionTransportTest extends TestCase
         $this->assertSame(UserAgentFamily::Script, $facts->userAgentFamily);
         $this->assertSame($requestId, $facts->requestId);
 
-        foreach ([$facts->ipHash, $facts->userAgentFamily?->value, $facts->requestId] as $fact) {
+        foreach ([$facts->ipHash, $facts->userAgentFamily->value, $facts->requestId] as $fact) {
             $this->assertStringNotContainsString('198.51.100.23', (string) $fact);
             $this->assertStringNotContainsString((string) inet_pton('198.51.100.23'), (string) $fact);
         }
     }
 
-    /** Thirty-two bytes, plainly not a secret: the function is under test, not the salt. */
+    /**
+     * Thirty-two bytes, plainly not a secret: the function is under test, not the salt.
+     *
+     * @param  int<0, 255>  $byte
+     */
     private static function salt(int $byte): string
     {
         return str_repeat(chr($byte), 32);

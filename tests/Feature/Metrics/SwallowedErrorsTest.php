@@ -67,7 +67,7 @@ final class SwallowedErrorsTest extends TestCase
      */
     public function test_a_decision_the_trail_could_not_write_is_counted(): void
     {
-        Log::spy();
+        $log = Log::spy();
 
         $before = SwallowedErrors::count(SwallowSite::AccessDecisionLog);
 
@@ -105,27 +105,27 @@ final class SwallowedErrorsTest extends TestCase
             'the count is published where an alert can read it',
         );
 
-        Log::shouldHaveReceived('log')->once()->withArgs(
+        $log->shouldHaveReceived('log')->withArgs(
             static fn (string $level, string $message, array $context): bool => $level === 'warning'
                 && $message === SwallowedErrors::MESSAGE
                 && ($context['site'] ?? null) === 'access_decision_log',
-        );
+        )->once();
     }
 
     /** A defect is logged as an error, with the message that locates it. */
     public function test_a_defect_is_logged_as_an_error(): void
     {
-        Log::spy();
+        $log = Log::spy();
 
         SwallowedErrors::report(
             SwallowSite::PreviewProgress,
             new \TypeError('Argument #1 ($request) must be of type BuildRequest, null given'),
         );
 
-        Log::shouldHaveReceived('log')->once()->withArgs(
+        $log->shouldHaveReceived('log')->withArgs(
             static fn (string $level, string $message, array $context): bool => $level === 'error'
                 && str_contains((string) ($context['message'] ?? ''), 'must be of type BuildRequest'),
-        );
+        )->once();
     }
 
     /**
@@ -138,7 +138,7 @@ final class SwallowedErrorsTest extends TestCase
      */
     public function test_a_database_error_is_logged_without_its_bindings(): void
     {
-        Log::spy();
+        $log = Log::spy();
 
         $address = '198.51.100.23';
 
@@ -152,11 +152,11 @@ final class SwallowedErrorsTest extends TestCase
             ),
         );
 
-        Log::shouldHaveReceived('log')->once()->withArgs(
+        $log->shouldHaveReceived('log')->withArgs(
             static fn (string $level, string $message, array $context): bool => $level === 'warning'
                 && ! str_contains((string) json_encode($context), $address)
                 && ! array_key_exists('message', $context),
-        );
+        )->once();
     }
 
     /**
@@ -167,7 +167,7 @@ final class SwallowedErrorsTest extends TestCase
      */
     public function test_a_flood_logs_once_and_counts_every_failure(): void
     {
-        Log::spy();
+        $log = Log::spy();
 
         $before = SwallowedErrors::count(SwallowSite::ContainmentVerdict);
 
@@ -178,7 +178,7 @@ final class SwallowedErrorsTest extends TestCase
         $this->assertSame($before + 25, SwallowedErrors::count(SwallowSite::ContainmentVerdict));
         $this->assertSame(25, app(MetricStore::class)->swallowed(SwallowSite::ContainmentVerdict));
 
-        Log::shouldHaveReceived('log')->once();
+        $log->shouldHaveReceived('log')->once();
     }
 
     /**

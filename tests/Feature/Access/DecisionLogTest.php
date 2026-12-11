@@ -305,12 +305,11 @@ final class DecisionLogTest extends TestCase
     /** @return list<string> every row's `ip_hash` */
     private function hashes(): array
     {
-        return DB::table('access_decisions')
+        return array_values(DB::table('access_decisions')
             ->where('project_id', $this->projectId)
             ->pluck('ip_hash')
             ->map(static fn (mixed $hash): string => (string) $hash)
-            ->values()
-            ->all();
+            ->all());
     }
 
     /** §8.22.1's formula for an address under today's salt. */
