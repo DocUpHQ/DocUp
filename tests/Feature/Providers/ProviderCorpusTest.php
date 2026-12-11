@@ -10,6 +10,7 @@ namespace Tests\Feature\Providers;
 use App\Access\PolicyRefused;
 use App\Access\ReaderPolicies;
 use App\Access\RequirementRejection;
+use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
 use App\Auth\Providers\BindingContext;
 use App\Auth\Providers\BindingRefused;
@@ -37,6 +38,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Tests\Feature\HeaderTrust\HeaderTrustTest;
+use Tests\Feature\Ldap\DirectoryGroupsTest;
 use Tests\Feature\Ldap\LdapDirectoryTest;
 use Tests\Feature\Ldap\LdapSignInTest;
 use Tests\Feature\Mtls\MtlsBoundaryTest;
@@ -125,6 +127,9 @@ final class ProviderCorpusTest extends TestCase
 
         // Phase 38 (L-08): "installation-scope only" leaves out the organisation scope too.
         'provider-024' => [self::class, 'test_a_tenant_cannot_configure_a_driver_that_reaches_the_operators_network'],
+
+        // Phase 40 (C-15): a directory group stops counting when nothing confirms it, signed in again or not.
+        'provider-025' => [DirectoryGroupsTest::class, 'test_a_group_the_directory_has_stopped_confirming_no_longer_reaches_members'],
     ];
 
     private OrganisationContext $context;
@@ -214,6 +219,12 @@ final class ProviderCorpusTest extends TestCase
              */
             array_map(static fn (LdapRejection $c): string => $c->value, LdapRejection::cases()),
             array_map(static fn (MtlsRejection $c): string => $c->value, MtlsRejection::cases()),
+            /*
+             * Phase 40 (C-15): §12.3's rungs, for a case whose outcome is the
+             * level a reader is left at rather than a refusal. Declared from
+             * the enum for the reason above: a renamed rung fails here.
+             */
+            array_map(static fn (AccessLevel $c): string => $c->value, AccessLevel::cases()),
             [
                 'exactly one 200',
                 'throttled before any argon2 verification',

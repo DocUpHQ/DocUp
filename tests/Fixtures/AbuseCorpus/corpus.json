@@ -3536,6 +3536,14 @@
       "note": "L-08 (review of 2026-12-10). DriverRegistry::permittedAt() refused the three installation-only drivers only at project scope, and two boundary tests pinned organisation scope as permitted. An organisation administrator is a tenant, so this was §19 decision 18's SSRF / header-spoofing primitive one scope up. Expected: refused for its scope at organisation and project scope alike; the read path ignores such a row written before the fix or by hand, so it cannot outrank the installation's binding of the type."
     },
     {
+      "id": "provider-025",
+      "category": "provider",
+      "defends": "8.13.7",
+      "input": "an LDAP reader removed from a mapped directory group, still holding a live documentation session and never signing in again",
+      "expect": "authenticated",
+      "note": "C-15 (review of 2026-12-10). reader_groups was written only by a sign-in, so a live session kept §12.3's members rung for as long as it lived — up to 24 hours — and Phase 26b's exit-criterion test signed the reader in again before it looked. Expected: once no directory has confirmed the group for DirectoryGroups::LAPSE_AFTER_SECONDS the session's level is `authenticated`, whatever reader_groups still says, so the bound holds when the directory cannot be asked; while it answers, the session step re-reads it every RECHECK_AFTER_SECONDS and reconciles the removal itself, proved against a real directory in LdapDirectoryTest."
+    },
+    {
       "id": "authz-008",
       "category": "authz",
       "defends": "8.1.5",

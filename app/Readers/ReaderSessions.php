@@ -12,6 +12,7 @@ use App\Audit\ActorType;
 use App\Audit\Audit;
 use App\Auth\OrganisationContext;
 use App\Auth\Providers\Federation\ReaderProvisioning;
+use App\Auth\Providers\Ldap\DirectoryGroups;
 use App\Auth\RoleAssignments;
 use App\Auth\RoleResolver;
 use App\Models\DocsSession;
@@ -276,7 +277,7 @@ final readonly class ReaderSessions
      * right trade: §8.12.14's own argument is that the fast path and the slow
      * path should be the same path.
      *
-     * @return array{binding_id?: string, reader_groups?: string}
+     * @return array{binding_id?: string, reader_groups?: string, directory_checked_at?: string}
      */
     private function identityFor(SessionRecord $session): array
     {
@@ -296,7 +297,7 @@ final readonly class ReaderSessions
         $row = $this->context->acrossAllOrganisations(
             static fn (): ?object => DB::table('reader_identities')
                 ->where('id', $key)
-                ->first(['binding_id', 'reader_groups']),
+                ->first(['binding_id', 'reader_groups', 'directory_checked_at']),
         );
 
         $identity = [];
@@ -309,9 +310,37 @@ final readonly class ReaderSessions
             if (is_string($row->reader_groups)) {
                 $identity['reader_groups'] = $row->reader_groups;
             }
+
+            if (is_string($row->directory_checked_at)) {
+                $identity['directory_checked_at'] = $row->directory_checked_at;
+            }
         }
 
         return $identity;
+    }
+
+    /**
+     * 🛑 C-15: whether the identity's groups are still vouched for by a
+     * directory DocUp can ask again.
+     *
+     * The rule and its bound belong to {@see DirectoryGroups}; this only reads
+     * the one column it needs from the row {@see self::identityFor()} already
+     * fetched. A timestamp that will not parse is treated as the oldest there
+     * is, so a malformed value lapses the groups rather than keeping them.
+     *
+     * @param  array{binding_id?: string, reader_groups?: string, directory_checked_at?: string}  $identity
+     */
+    private static function groupsStillConfirmed(array $identity): bool
+    {
+        $stored = $identity['directory_checked_at'] ?? null;
+
+        if ($stored === null) {
+            return DirectoryGroups::stillConfirmed(null, time());
+        }
+
+        $checkedAt = strtotime($stored);
+
+        return DirectoryGroups::stillConfirmed($checkedAt === false ? 0 : $checkedAt, time());
     }
 
     /**
@@ -337,7 +366,7 @@ final readonly class ReaderSessions
      * `restricted` still requires a rule naming the resource explicitly — so
      * this admits a mapped reader to `members` content and no further.
      *
-     * @param  array{binding_id?: string, reader_groups?: string}  $identity
+     * @param  array{binding_id?: string, reader_groups?: string, directory_checked_at?: string}  $identity
      */
     private static function hasGroups(array $identity): bool
     {
@@ -380,8 +409,15 @@ final readonly class ReaderSessions
              * identity holding a role assignment at all — but the **group**
              * half is exactly for this population, and it is what §8.13.7's
              * reconciliation exists to feed. See {@see self::hasGroups()}.
+             *
+             * 🛑 **And only while a directory still vouches for them (C-15).**
+             * Groups an LDAP directory confirmed too long ago no longer reach
+             * `members`, whatever the column says; see
+             * {@see self::groupsStillConfirmed()}.
              */
-            return self::hasGroups($this->identityFor($session))
+            $identity = $this->identityFor($session);
+
+            return self::hasGroups($identity) && self::groupsStillConfirmed($identity)
                 ? ReaderContext::member($session->id)
                 : ReaderContext::authenticated($session->id);
         }

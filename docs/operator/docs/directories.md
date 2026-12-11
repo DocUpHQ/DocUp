@@ -124,10 +124,29 @@ A mapping that names the bare `cn` will never match. There is deliberately no
 suffix matching: a configuration mistake you can see beats one DocUp guesses
 around.
 
-Groups are reconciled on **every** sign-in, added *and* removed. A reader
-removed from a group in your directory loses the access that group gave them at
-their next decision, not at their next sign-in, because the removal moves the
-identity epoch.
+Groups are reconciled on **every** sign-in, added *and* removed — and between
+sign-ins too, because DocUp can ask your directory again without the reader. A
+sign-in through a binding that maps groups records which entry it read and when.
+Once those groups are one grant lifetime old, the reader's next request that
+needs a new grant has the service account read that entry again and reconcile
+what it finds. So a reader removed from a group in your directory loses the
+access it gave them within two grant lifetimes, **without signing in again**:
+the removal moves the identity epoch, and every grant they already hold is
+refused on its next request.
+
+An entry deleted from your directory, or one that now carries another reader's
+subject, removes the reader from every group in the same way.
+
+🛑 If DocUp cannot read your directory — it is down, or the service account's
+password changed — nothing is confirmed. Groups that nothing has confirmed for
+two grant lifetimes stop counting, and a grant already issued carries them for
+at most one more. The reader keeps what a reader in no group may see until the
+directory answers or they sign in again: DocUp refuses rather than trusting a
+group it can no longer check. So the service account needs to read the
+`subject_attribute` and `groups_attribute` of reader entries for as long as
+readers stay signed in, not only when they sign in. A directory that cannot be
+read is audited as the usual `ldap.*` refusal against the binding, not once for
+every reader it affects.
 
 ### 🛑 A reader identity belongs to the binding, not the project
 
@@ -136,6 +155,12 @@ has none either. One person behind your directory is **one** reader identity
 across every project the binding governs, keyed on the binding and a digest of
 their subject. Their email is never used for linking or lookup, and never
 stored.
+
+For a binding that maps groups, DocUp also keeps the reader's entry DN so that it
+can read their groups again. The DN is sealed with `APP_KEY`, so a copy of the
+database without the key does not reveal who reads what. It is never used to
+find an identity, and it is erased with the reader, after which their groups
+lapse as described above until they next sign in.
 
 ## `mtls`
 

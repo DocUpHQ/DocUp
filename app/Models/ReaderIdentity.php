@@ -9,6 +9,8 @@ namespace App\Models;
 
 use App\Access\DecisionLog;
 use App\Auth\Providers\Federation\ReaderProvisioning;
+use App\Auth\Providers\Ldap\DirectoryGroups;
+use App\Auth\Providers\Ldap\LdapAuthenticator;
 use App\Auth\RoleResolver;
 use App\Auth\Tenancy;
 use App\Auth\TenancyPosture;
@@ -74,6 +76,15 @@ use Illuminate\Support\Carbon;
  *                                      {@see ReaderProvisioning}
  *                                      compares the encoded form to decide
  *                                      whether anything changed
+ * @property string|null $sealed_directory_dn 🛑 C-15: the reader's LDAP
+ *                                            entry, sealed with `APP_KEY` and
+ *                                            opened only by
+ *                                            {@see LdapAuthenticator} to read
+ *                                            their groups again between sign-ins
+ * @property Carbon|null $directory_checked_at 🛑 C-15: when a directory last
+ *                                             confirmed `reader_groups`; null
+ *                                             for groups a provider asserted at
+ *                                             sign-in. See {@see DirectoryGroups}
  * @property Carbon|null $last_seen_at
  * @property Carbon|null $deprovisioned_at
  */
@@ -94,12 +105,13 @@ final class ReaderIdentity extends Model
     protected $guarded = ['*'];
 
     /** @var list<string> */
-    protected $hidden = ['subject_hash'];
+    protected $hidden = ['subject_hash', 'sealed_directory_dn'];
 
     /** @return array<string, string> */
     protected function casts(): array
     {
         return [
+            'directory_checked_at' => 'datetime:Y-m-d H:i:s.v',
             'last_seen_at' => 'datetime:Y-m-d H:i:s.v',
             'deprovisioned_at' => 'datetime:Y-m-d H:i:s.v',
             'created_at' => 'datetime:Y-m-d H:i:s.v',
