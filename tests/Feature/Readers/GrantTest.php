@@ -148,6 +148,7 @@ final class GrantTest extends TestCase
             versionSlug: 'latest',
             authzEpoch: 4,
             identityEpoch: 3,
+            permissionEpoch: 0,
         );
 
         $grant = $this->verifier->grantFor($token, $this->domainA, currentEpoch: 7);
@@ -215,18 +216,47 @@ final class GrantTest extends TestCase
     /**
      * 🛑 {@see Grant::combinedEpoch()}'s monotonicity argument, as a test.
      *
-     * The sum is a valid single ordering **only** because neither input can
-     * decrease. The pairs that collide on a sum are unreachable from one
+     * The sum is a valid single ordering **only** because no input can
+     * decrease. The triples that collide on a sum are unreachable from one
      * another, which is what makes "below the current epoch" mean "minted
-     * before either epoch moved".
+     * before any epoch moved".
+     *
+     * Three inputs since Phase 40 (RM-79): `permission_epoch` moves on a
+     * dashboard role change, and a sum that left it out would let a grant for
+     * a role somebody no longer holds pass the comparison.
      */
-    public function test_the_combined_epoch_is_monotonic_in_both_inputs(): void
+    public function test_the_combined_epoch_is_monotonic_in_every_input(): void
     {
-        $base = Grant::combinedEpoch(4, 3);
+        $base = Grant::combinedEpoch(4, 3, 2);
 
-        $this->assertGreaterThan($base, Grant::combinedEpoch(5, 3), 'authz moving raises the sum');
-        $this->assertGreaterThan($base, Grant::combinedEpoch(4, 4), 'identity moving raises the sum');
-        $this->assertSame($base, Grant::combinedEpoch(4, 3), 'neither moving leaves it alone');
+        $this->assertGreaterThan($base, Grant::combinedEpoch(5, 3, 2), 'authz moving raises the sum');
+        $this->assertGreaterThan($base, Grant::combinedEpoch(4, 4, 2), 'identity moving raises the sum');
+        $this->assertGreaterThan($base, Grant::combinedEpoch(4, 3, 3), 'permission moving raises the sum');
+        $this->assertSame($base, Grant::combinedEpoch(4, 3, 2), 'none moving leaves it alone');
+    }
+
+    /**
+     * 🛑 A grant minted before a role change is refused after it (Phase 40,
+     * RM-79).
+     *
+     * The verifier's comparison driven by the third term alone: minted at
+     * permission epoch 0, the project's counter has since moved to 1, and
+     * nothing else changed.
+     */
+    public function test_a_grant_minted_before_a_role_change_is_refused(): void
+    {
+        $token = $this->mint(authzEpoch: 4, identityEpoch: 3, permissionEpoch: 0);
+
+        $this->assertNotNull($this->verifier->grantFor(
+            $token,
+            $this->domainA,
+            currentEpoch: Grant::combinedEpoch(4, 3, 0),
+        ));
+
+        $this->assertNull(
+            $this->verifier->grantFor($token, $this->domainA, currentEpoch: Grant::combinedEpoch(4, 3, 1)),
+            '🛑 §8.13.3: the role behind the grant changed, so the grant must not outlive the change',
+        );
     }
 
     /**
@@ -300,6 +330,7 @@ final class GrantTest extends TestCase
             versionSlug: 'latest',
             authzEpoch: 4,
             identityEpoch: 3,
+            permissionEpoch: 0,
         );
     }
 
@@ -634,6 +665,7 @@ final class GrantTest extends TestCase
     private function mint(
         int $authzEpoch = 4,
         int $identityEpoch = 3,
+        int $permissionEpoch = 0,
         AccessSurface $surface = AccessSurface::Proxy,
         ?int $ttlSeconds = null,
         ?int $now = null,
@@ -654,6 +686,7 @@ final class GrantTest extends TestCase
             versionSlug: 'latest',
             authzEpoch: $authzEpoch,
             identityEpoch: $identityEpoch,
+            permissionEpoch: $permissionEpoch,
             surface: $surface,
             ttlSeconds: $ttlSeconds,
             now: $now,

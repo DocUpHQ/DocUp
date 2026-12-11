@@ -3464,6 +3464,14 @@
       "note": "L-10 (review of 2026-12-10). The generated-file route runs before the document controller and handed off a build-shipped copy with no decision, so a private MkDocs project's sitemap listed every page URL and an llms plugin's llms-full.txt gave the full text. Expected: the build's copy is handed off only when an anonymous reader may read the default version under the primary component's ceiling; otherwise DocUp's own copy, filtered to the anonymous view. Found in Phase 38: the ingestor refuses top-level files, so the branch's key is unreachable through ingest and §8.11.6's build-shipped override is unimplemented; the case plants the manifest entry the branch reads."
     },
     {
+      "id": "reader-012",
+      "category": "reader",
+      "defends": "8.13.3",
+      "input": "GET /en/latest/ on a custom domain of a project whose version is members-only, presenting the grant and session cookies a dashboard user was issued while they held a project role there, on the first request after that role was revoked in the dashboard; the grant is unexpired and the session is not revoked",
+      "expect": "404",
+      "note": "C-04 (RM-79, Phase 40). The grant carries the members level a role confers so that Tier A reads nothing, and its epoch summed authz_epoch and identity_epoch only, neither of which a role change moves, so the grant was honoured until it expired, up to ten minutes. Expected: revoking the role bumps the project's permission_epoch, the grant's third term, so the next request refuses the grant, re-derives the level from the session as authenticated, and the members version answers the default 404."
+    },
+    {
       "id": "composition-008",
       "category": "composition",
       "defends": "8.7.7",

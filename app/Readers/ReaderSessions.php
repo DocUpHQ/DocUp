@@ -12,6 +12,7 @@ use App\Audit\ActorType;
 use App\Audit\Audit;
 use App\Auth\OrganisationContext;
 use App\Auth\Providers\Federation\ReaderProvisioning;
+use App\Auth\RoleAssignments;
 use App\Auth\RoleResolver;
 use App\Models\DocsSession;
 use App\Models\Project;
@@ -46,15 +47,19 @@ use Illuminate\Support\Facades\DB;
  * mint — {@see self::contextFor()} — and deliberately **not** stored on the
  * session row. A stored level would be a copy of `role_assignments` with no
  * epoch behind it, so somebody removed from a project would keep reading until
- * their session expired rather than until their grant did. Re-deriving makes
- * the staleness exactly one grant TTL, which is §8.12.11's ≤10 minutes.
+ * their session expired rather than until their grant did. Re-deriving bounds
+ * the staleness at one grant TTL, which is §8.12.11's ≤10 minutes, and the
+ * epoch below bounds it at one request for every change somebody makes.
  *
- * 🛑 §10.8 assigns role-assignment changes to `permission_epoch`, which is not
- * yet implemented, so a role change is **not** bounded at one request the way a
- * policy edit or a session revoke is. That is recorded here rather than papered
- * over by bumping `identity_epoch` instead: §10.8's registry exists so that
- * each epoch's trigger list is true, and widening one to cover another's job is
- * how the registry stops being evidence.
+ * 🛑 §10.8 assigns role-assignment changes to `permission_epoch`, and since
+ * Phase 40 (RM-79) a role change is bounded at one request like a policy edit
+ * or a session revoke: {@see RoleAssignments} bumps the counter of every
+ * project the role reaches, the counter is a term of the grant's combined
+ * epoch, and the refused grant sends the next request here, where the role is
+ * re-derived. Phase 22 recorded the gap rather than bump
+ * `identity_epoch` for it, because §10.8's registry exists so that each
+ * epoch's trigger list is true, and widening one to cover another's job is how
+ * the registry stops being evidence.
  */
 final readonly class ReaderSessions
 {

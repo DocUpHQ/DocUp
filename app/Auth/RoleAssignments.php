@@ -1,0 +1,214 @@
+<?php
+
+// SPDX-FileCopyrightText: 2026 The DocUp contributors
+// SPDX-License-Identifier: Apache-2.0
+
+declare(strict_types=1);
+
+namespace App\Auth;
+
+use App\Audit\ActorType;
+use App\Audit\Audit;
+use App\Models\Project;
+use App\Models\RoleAssignment;
+use App\Models\User;
+use App\Support\Invalidation;
+use App\Support\Uuid;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * 🛑 The one writer of `role_assignments` (§8.13.1, §8.13.3, §10.8).
+ *
+ * A role assignment is a privilege, and §8.13.3 says what has to follow a
+ * change to one: "identifier regenerated on authentication and on privilege
+ * change, with a permission epoch compared on every request". §10.8 names the
+ * epoch and gives it one trigger, "role assignment change". So every write
+ * here bumps `permission_epoch` in the same transaction as the row, through
+ * {@see Invalidation::bumpPermission()}:
+ *
+ * - the person's counter, which their dashboard sessions are stamped with,
+ *   so the next dashboard request regenerates the session identifier;
+ * - the counter of every project the assignment's scope reaches, which is a
+ *   term of the reader grant's combined epoch, so a reader whose `members`
+ *   level came from the role is re-decided on their next request instead of
+ *   when the grant expires.
+ *
+ * 🛑 **Why a class rather than a rule.** Phase 40 (RM-79) found two writers,
+ * `InstallationOwners` and `Invitations`, each with its own `new
+ * RoleAssignment`, and nothing that revoked one. A bump added to each would
+ * have been correct until the third writer arrived without it. So the writers
+ * delegate here, and an architecture test refuses a write to the table
+ * anywhere else. The next writer, whether a dashboard screen, the CLI or
+ * §8.13.7's directory reconciliation, gets the bump by calling this class.
+ *
+ * Granting is audited by the caller, because the caller knows why: an
+ * invitation, the installer. Revoking is audited here, because nothing calls
+ * this class to revoke that knows more about the revocation than this class
+ * does.
+ */
+final class RoleAssignments
+{
+    /** §10.8's trigger, as `epoch.bumped` records it. */
+    public const string CAUSE = 'role assignment change';
+
+    /** §8.2.9's flag, which changes which assignments apply. */
+    public const string INHERITANCE_CAUSE = 'role inheritance change';
+
+    /**
+     * Grant one role to one person at one scope.
+     *
+     * Not idempotent: §10.1's unique key refuses a second identical grant, and
+     * the refusal is the caller's to interpret. `InstallationOwners` checks
+     * first because the installer re-runs; an invitation accepted twice is
+     * refused before it gets here.
+     *
+     * @param  string|null  $scopeId  raw 16 bytes; null exactly when `$scope`
+     *                                is the installation
+     * @param  string|null  $organisationId  raw 16 bytes; ignored for the
+     *                                       installation scope, whose grants
+     *                                       carry no organisation (§10.1)
+     * @param  string  $source  §10.1's provenance: `manual`, `invite`,
+     *                          `idp_mapping` or `scim`. 🛑 It decides what
+     *                          §8.13.7's reconciliation may later remove, so it
+     *                          is the caller's statement, never a default
+     * @param  string|null  $actorId  raw 16 bytes, or null when the system did it
+     *
+     * @throws \InvalidArgumentException when the scope and its identifier do not
+     *                                   pair, the rule §10.1's CHECK constraint
+     *                                   enforces, refused here before the write
+     */
+    public function grant(
+        User $user,
+        Role $role,
+        Scope $scope,
+        ?string $scopeId,
+        ?string $organisationId,
+        string $source,
+        ?string $actorId = null,
+    ): RoleAssignment {
+        if ($scope->requiresSubjectId() !== ($scopeId !== null)) {
+            throw new \InvalidArgumentException('A '.$scope->value.'-scope grant '
+                .($scope->requiresSubjectId() ? 'needs' : 'takes no').' scope identifier.');
+        }
+
+        return DB::transaction(function () use ($user, $role, $scope, $scopeId, $organisationId, $source, $actorId): RoleAssignment {
+            $assignment = new RoleAssignment;
+
+            $assignment->forceFill([
+                'id' => Uuid::v7(),
+                'organisation_id' => $scope === Scope::Installation ? null : $organisationId,
+                'subject_type' => 'user',
+                'subject_id' => $user->id,
+                'scope_type' => $scope->value,
+                'scope_id' => $scopeId,
+                'role' => $role->value,
+                'source' => $source,
+            ])->save();
+
+            $this->bump($assignment, $actorId);
+
+            return $assignment;
+        });
+    }
+
+    /**
+     * Revoke one role assignment.
+     *
+     * 🛑 The case Phase 40's exit criterion is about: "A dashboard role revoked
+     * mid-session denies on the reader's next request, not at grant expiry."
+     *
+     * 🛑 The delete and the bump commit together. A reader's request reads the
+     * epoch (from the routing snapshot) before it reads the role, so the leak
+     * would be a request that sees the **new** epoch and the **old** role: it
+     * would mint a `members` grant that the current epoch accepts, for the
+     * grant's whole lifetime. Two commits with the bump first would allow
+     * exactly that. One commit cannot: a request that sees the new epoch sees
+     * the role gone, and one that sees the old epoch can only mint a grant the
+     * next request refuses.
+     *
+     * @param  string|null  $actorId  raw 16 bytes, or null when the system did it
+     */
+    public function revoke(RoleAssignment $assignment, ?string $actorId = null): void
+    {
+        DB::transaction(function () use ($assignment, $actorId): void {
+            $assignment->delete();
+
+            $this->bump($assignment, $actorId);
+
+            Audit::record(
+                action: 'role.revoked',
+                actorType: $actorId === null ? ActorType::System : ActorType::User,
+                organisationId: $assignment->organisation_id,
+                actorId: $actorId,
+                subjectType: 'role_assignment',
+                subjectId: $assignment->id,
+                // §8.22.5: fixed vocabulary only. The person is the row's
+                // subject, which the audit chain already names by id.
+                payload: [
+                    'role' => $assignment->role->value,
+                    'scope' => $assignment->scope_type->value,
+                    'source' => $assignment->source,
+                ],
+            );
+        });
+    }
+
+    /**
+     * §8.2.9's inheritance flag changed on a project, so a different set of
+     * assignments applies to it.
+     *
+     * 🛑 No row of `role_assignments` changes, and every organisation-scope
+     * holder gains or loses their roles on this project. That is a privilege
+     * change for each of them and a level change for their readers, so it
+     * bumps the same counters a grant or a revoke would: the holders', and
+     * this project's.
+     *
+     * Called by {@see Project::setOrganisationRoleInheritance()} inside the
+     * transaction that flips the flag.
+     *
+     * @param  string|null  $actorId  raw 16 bytes, or null when the system did it
+     */
+    public function inheritanceChanged(Project $project, ?string $actorId = null): void
+    {
+        $holders = [];
+
+        foreach (DB::table('role_assignments')
+            ->where('subject_type', 'user')
+            ->where('scope_type', Scope::Organisation->value)
+            ->where('scope_id', $project->organisation_id)
+            ->distinct()
+            ->pluck('subject_id') as $subject) {
+            if (is_string($subject)) {
+                $holders[] = $subject;
+            }
+        }
+
+        Invalidation::bumpPermission(
+            cause: self::INHERITANCE_CAUSE,
+            userIds: $holders,
+            reach: Scope::Project,
+            scopeId: $project->id,
+            organisationId: $project->organisation_id,
+            actorId: $actorId,
+        );
+    }
+
+    /** The bump every write here makes, reached from the assignment's own scope. */
+    private function bump(RoleAssignment $assignment, ?string $actorId): void
+    {
+        Invalidation::bumpPermission(
+            cause: self::CAUSE,
+            /*
+             * Only a `user` subject holds a dashboard session. §10.1's enum
+             * also admits `group` and `api_token`; neither has a session to
+             * regenerate, and §12.1 resolves neither onto a reader today, so
+             * the project bump is what they would need if one ever does.
+             */
+            userIds: $assignment->subject_type === 'user' ? [$assignment->subject_id] : [],
+            reach: $assignment->scope_type,
+            scopeId: $assignment->scope_id,
+            organisationId: $assignment->organisation_id,
+            actorId: $actorId,
+        );
+    }
+}

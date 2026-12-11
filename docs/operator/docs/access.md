@@ -285,19 +285,30 @@ epoch on every request.
 ## When a change takes effect
 
 Editing a policy, a rule or a visibility bumps the project's `authz_epoch`;
-revoking a session or deprovisioning a reader bumps its `identity_epoch`. The
-grant carries the **sum** of the two, so either one moving refuses every
-outstanding grant for that project on its **next request**. Nothing is purged
-and there is nothing to fail.
+revoking a session or deprovisioning a reader bumps its `identity_epoch`;
+granting or revoking somebody's **dashboard role** bumps its `permission_epoch`.
+The grant carries the **sum** of the three, so any one moving refuses every
+outstanding grant for that project on its **next request**, and the reader's
+level is decided again from their session. Nothing is purged and there is
+nothing to fail.
 
-A policy write also bumps `policy_generation`, which is what disables search
-until the index catches up.
+A role change reaches as far as the role does: a project role bumps that
+project, an organisation role every project in the organisation, an
+installation role every project you host. Switching a project's inheritance of
+organisation roles bumps that project. The person whose role changed is also
+issued a new dashboard session identifier on their next request, and so is
+anybody added to a team or removed from one.
 
-🛑 One gap, stated rather than buried: a change to somebody's **dashboard role**
-is bounded by the grant's remaining lifetime — at most ten minutes — rather than
-by one request. `permission_epoch` is the counter that will close it and no phase
-has implemented it yet. If you need somebody out *now*, revoke their reader
-sessions, which is immediate.
+A policy write also bumps `policy_generation`. A reindex records the policy
+generation it started under as `search_policy_generation`, and search stays
+disabled while that lags `policy_generation`, so a policy written during a
+reindex leaves search off until the next one finishes.
+
+🛑 One gap, stated rather than buried: a role granted **with an expiry** that
+then lapses is bounded by the grant's remaining lifetime — at most ten minutes —
+rather than by one request, because nothing happens at the moment of expiry to
+move an epoch. If you need somebody out *now*, revoke their reader sessions,
+which is immediate.
 
 ## Proving containment
 

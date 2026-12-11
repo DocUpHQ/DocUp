@@ -10,6 +10,7 @@ namespace App\Models;
 use App\Audit\ActorType;
 use App\Audit\Audit;
 use App\Auth\AccessLevel;
+use App\Auth\RoleAssignments;
 use App\Auth\Tenancy;
 use App\Auth\TenancyPosture;
 use App\Concerns\BelongsToOrganisation;
@@ -262,6 +263,11 @@ final class Project extends Model
                 // Identifiers and booleans only (§8.22.5).
                 payload: ['from' => $was, 'to' => $inherits],
             );
+
+            // 🛑 Every organisation role holder gains or loses their roles
+            // here, so §10.8's permission epoch moves in the same transaction
+            // (Phase 40, RM-79). See RoleAssignments::inheritanceChanged().
+            app(RoleAssignments::class)->inheritanceChanged($this, $actorId);
         });
     }
 

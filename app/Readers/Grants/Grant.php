@@ -67,9 +67,11 @@ final readonly class Grant
      *                              A: "one signature verification, zero
      *                              database round-trips". It is re-derived from
      *                              `role_assignments` on every mint, never
-     *                              stored on the session row, so the staleness
-     *                              of a role change is exactly this grant's
-     *                              remaining TTL and nothing longer.
+     *                              stored on the session row, and a role
+     *                              change bumps `permission_epoch`, which is
+     *                              in `$combinedEpoch` — so the grant is
+     *                              refused on the next request rather than
+     *                              honoured for its remaining TTL.
      * @param  AccessLeaf|null  $satisfiedBy  the leaf kind that admitted the
      *                                        reader, for §12.3's scope conjunct
      * @param  string|null  $pathPrefix  the narrowest prefix the satisfying
@@ -184,35 +186,42 @@ final readonly class Grant
      * scalar**, and the arithmetic is the argument.
      *
      * §8.12.13's Tier C condition is that the edge "refuse any grant **below**
-     * the current epoch", which needs an ordering — so two separate claims
-     * would make the edge compare two numbers and decide what "below" means
-     * for a pair. The sum works, exactly, because both inputs are monotonic
-     * non-decreasing counters on the same row:
+     * the current epoch", which needs an ordering — so separate claims would
+     * make the edge compare several numbers and decide what "below" means for
+     * a tuple. The sum works, exactly, because every input is a monotonic
+     * non-decreasing counter on the same row:
      *
-     * - neither can decrease, so the sum cannot decrease;
+     * - none can decrease, so the sum cannot decrease;
      * - a grant's sum is less than the current sum **if and only if** at least
-     *   one of the two has moved since it was minted;
-     * - and the pairs that collide on a sum — (5, 3) and (3, 5) — are not
-     *   reachable from one another, because reaching the second from the first
-     *   would require `identity_epoch` to go down.
+     *   one of them has moved since it was minted;
+     * - and the tuples that collide on a sum — (5, 3, 0) and (3, 5, 0) — are
+     *   not reachable from one another, because reaching the second from the
+     *   first would require a counter to go down.
      *
-     * So "below the current combined epoch" is equivalent to "minted before
-     * either epoch moved", which is the property §8.12.15 needs and the only
-     * one it needs. The edge does not need to know *which* moved; the
-     * application's audit trail already records that
-     * ({@see Invalidation}).
+     * So "below the current combined epoch" is equivalent to "minted before any
+     * epoch moved", which is the property §8.12.15 needs and the only one it
+     * needs. The edge does not need to know *which* moved; the application's
+     * audit trail already records that ({@see Invalidation}).
+     *
+     * 🛑 **Three terms since Phase 40 (RM-79).** `permission_epoch` is the
+     * third, because a dashboard role is what puts a reader at `members`
+     * (§12.3) and the grant carries that level. Without it, a revoked role
+     * kept reading until the grant expired. It is a required parameter so
+     * that no caller can compute a two-term sum: a lower current epoch at the
+     * edge would honour exactly the grants the third term exists to refuse.
      *
      * 🛑 This is a **clarification of §8.12.11 proposed in Phase 22**, recorded
      * because the requirement says "combined" without saying how: the obvious
-     * reading — two claims — cannot satisfy §8.12.13's single ordering, and the
-     * sum can only be justified by the monotonicity argument above. If either
-     * counter ever becomes resettable, this breaks silently, which is why
-     * `authz_epoch` and `identity_epoch` are both `UNSIGNED BIGINT` with no
-     * code path that writes anything but `column + 1`.
+     * reading — separate claims — cannot satisfy §8.12.13's single ordering,
+     * and the sum can only be justified by the monotonicity argument above. If
+     * any counter ever becomes resettable, this breaks silently, which is why
+     * all three are `UNSIGNED BIGINT` with no code path that writes anything
+     * but `column + 1` — the architecture test on {@see Invalidation} is what
+     * holds that.
      */
-    public static function combinedEpoch(int $authzEpoch, int $identityEpoch): int
+    public static function combinedEpoch(int $authzEpoch, int $identityEpoch, int $permissionEpoch): int
     {
-        return $authzEpoch + $identityEpoch;
+        return $authzEpoch + $identityEpoch + $permissionEpoch;
     }
 
     /** Whether this grant is still inside its own lifetime. */

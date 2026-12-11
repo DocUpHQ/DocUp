@@ -184,6 +184,7 @@ final readonly class ReaderResolver
             versionSlug: $versionSlug,
             authzEpoch: $project->authzEpoch,
             identityEpoch: $project->identityEpoch,
+            permissionEpoch: $project->permissionEpoch,
             surface: $surface,
             now: $now,
         );

@@ -340,7 +340,7 @@ final class ReaderEndpointTest extends TestCase
     {
         DB::table('projects')
             ->where('id', $this->project->id)
-            ->update(['authz_epoch' => 4, 'identity_epoch' => 3]);
+            ->update(['authz_epoch' => 4, 'identity_epoch' => 3, 'permission_epoch' => 2]);
 
         $response = $this->getFrom("https://{$this->host}/.well-known/docup-epochs", '127.0.0.1');
 
@@ -351,7 +351,13 @@ final class ReaderEndpointTest extends TestCase
 
         $this->assertSame('ep', $body['claim'], 'the claim name matches the grant`s');
         $this->assertSame(EpochFeed::INTERVAL_SECONDS, $body['interval']);
-        $this->assertSame(7, $body['projects'][Uuid::toText($this->project->id)] ?? null);
+
+        /*
+         * 🛑 All three terms (Phase 40, RM-79). A feed that left out
+         * `permission_epoch` would publish 7 here while grants carry 9, so at
+         * Tier C a revoked role's grant would never fall below the feed.
+         */
+        $this->assertSame(9, $body['projects'][Uuid::toText($this->project->id)] ?? null);
 
         /*
          * 🛑 `no-store`, not the "short-cached" §20.2 permits for the JWKS. The

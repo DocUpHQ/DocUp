@@ -11,8 +11,8 @@ use App\Audit\ActorType;
 use App\Audit\Audit;
 use App\Models\RoleAssignment;
 use App\Models\User;
-use App\Support\Uuid;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Who owns this installation — asked and answered in one place.
@@ -43,6 +43,10 @@ use Illuminate\Database\Eloquent\Builder;
  */
 final class InstallationOwners
 {
+    public function __construct(
+        private readonly RoleAssignments $assignments = new RoleAssignments,
+    ) {}
+
     /** Does anybody own this installation? */
     public function exist(): bool
     {
@@ -64,6 +68,11 @@ final class InstallationOwners
      * two rows that §8.13.7's reconciliation and every revocation path then
      * have to agree about.
      *
+     * 🛑 Written through {@see RoleAssignments}, the table's one writer, so the
+     * grant bumps `permission_epoch` like any other (Phase 40, RM-79). An
+     * installation role reaches every project, so every project's grants are
+     * re-decided on their next request.
+     *
      * @param  string  $via  What created the grant, for the audit payload.
      */
     public function grant(User $user, string $via): RoleAssignment
@@ -74,36 +83,35 @@ final class InstallationOwners
             return $existing;
         }
 
-        $assignment = new RoleAssignment;
+        return DB::transaction(function () use ($user, $via): RoleAssignment {
+            $assignment = $this->assignments->grant(
+                user: $user,
+                role: Role::InstallationOwner,
+                scope: Scope::Installation,
+                /* §10.1: an installation-scope grant names no row and no organisation. */
+                scopeId: null,
+                organisationId: null,
+                /*
+                 * 🛑 `manual`, and the value matters. §8.13.7's directory
+                 * reconciliation strips only the rows it owns, so a grant
+                 * marked `scim` or `oidc` would be removed the first time a
+                 * sync ran and found no matching group — taking the
+                 * installation's only owner with it.
+                 */
+                source: 'manual',
+            );
 
-        $assignment->forceFill([
-            'id' => Uuid::v7(),
-            /* §10.1: an installation-scope grant carries no organisation. */
-            'organisation_id' => null,
-            'subject_type' => 'user',
-            'subject_id' => $user->id,
-            'scope_type' => Scope::Installation->value,
-            'scope_id' => null,
-            'role' => Role::InstallationOwner->value,
-            /*
-             * 🛑 `manual`, and the value matters. §8.13.7's directory
-             * reconciliation strips only the rows it owns, so a grant marked
-             * `scim` or `oidc` would be removed the first time a sync ran and
-             * found no matching group — taking the installation's only owner
-             * with it.
-             */
-            'source' => 'manual',
-        ])->save();
+            // §8.22.4: the grant and its record in one transaction.
+            Audit::record(
+                action: 'installation.owner.granted',
+                actorType: ActorType::System,
+                subjectType: 'role_assignment',
+                subjectId: $assignment->id,
+                payload: ['role' => Role::InstallationOwner->value, 'via' => $via],
+            );
 
-        Audit::record(
-            action: 'installation.owner.granted',
-            actorType: ActorType::System,
-            subjectType: 'role_assignment',
-            subjectId: $assignment->id,
-            payload: ['role' => Role::InstallationOwner->value, 'via' => $via],
-        );
-
-        return $assignment;
+            return $assignment;
+        });
     }
 
     /** @return Builder<RoleAssignment> */

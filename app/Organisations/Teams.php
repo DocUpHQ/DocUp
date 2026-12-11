@@ -17,6 +17,7 @@ use App\Models\ComponentGrant;
 use App\Models\Team;
 use App\Models\TeamMember;
 use App\Models\User;
+use App\Support\Invalidation;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 
@@ -37,9 +38,18 @@ use Illuminate\Support\Facades\DB;
  * user with no role in the organisation, and why {@see self::delete()} refuses
  * a team that still owns components — the deletion would otherwise widen that
  * permission to the whole organisation with nothing recording it.
+ *
+ * 🛑 **And so a membership change is a privilege change.** §8.13.3 regenerates
+ * the dashboard session identifier "on privilege change", so every write to
+ * `team_members` here bumps the member's `permission_epoch` in the same
+ * transaction (Phase 40, RM-79). Only the people's counters move, never a
+ * project's: §12.3 reads no team, so no reader's level depends on one.
  */
 final class Teams
 {
+    /** §10.8's trigger for this class's bumps, as `epoch.bumped` records it. */
+    public const string MEMBERSHIP_CAUSE = 'team membership change';
+
     public function __construct(private readonly RoleResolver $roles) {}
 
     /**
@@ -165,7 +175,26 @@ final class Teams
         }
 
         DB::transaction(function () use ($team, $actorId): void {
+            /*
+             * Read before the delete: every member loses the team's
+             * permissions, so every member's session is regenerated.
+             */
+            $members = [];
+
+            foreach (TeamMember::query()->where('team_id', $team->id)->pluck('user_id') as $userId) {
+                if (is_string($userId)) {
+                    $members[] = $userId;
+                }
+            }
+
             TeamMember::query()->where('team_id', $team->id)->delete();
+
+            Invalidation::bumpPermission(
+                cause: self::MEMBERSHIP_CAUSE,
+                userIds: $members,
+                organisationId: $team->organisation_id,
+                actorId: $actorId,
+            );
 
             $team->delete();
 
@@ -212,6 +241,13 @@ final class Teams
                 throw TeamRefused::of(TeamRejection::AlreadyMember);
             }
 
+            Invalidation::bumpPermission(
+                cause: self::MEMBERSHIP_CAUSE,
+                userIds: [$user->id],
+                organisationId: $team->organisation_id,
+                actorId: $actorId,
+            );
+
             Audit::record(
                 action: 'team.member_added',
                 actorType: $actorId === null ? ActorType::System : ActorType::User,
@@ -241,6 +277,13 @@ final class Teams
     {
         DB::transaction(function () use ($member, $actorId): void {
             $member->delete();
+
+            Invalidation::bumpPermission(
+                cause: self::MEMBERSHIP_CAUSE,
+                userIds: [$member->user_id],
+                organisationId: $member->organisation_id,
+                actorId: $actorId,
+            );
 
             Audit::record(
                 action: 'team.member_removed',

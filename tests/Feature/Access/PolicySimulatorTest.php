@@ -1086,7 +1086,7 @@ final class PolicySimulatorTest extends TestCase
             project: $project,
             domainId: $domainId,
             subject: $reader,
-            combinedEpoch: Grant::combinedEpoch((int) $project->authz_epoch, (int) $project->identity_epoch),
+            combinedEpoch: Grant::combinedEpoch((int) $project->authz_epoch, (int) $project->identity_epoch, (int) $project->permission_epoch),
         );
 
         return (string) $established['handle'];

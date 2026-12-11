@@ -851,6 +851,104 @@ final class ArchitectureTest extends TestCase
     }
 
     /**
+     * 🛑 SPEC 8.13.3 and 10.8: a role or a team membership changes in one
+     * class each, and that class bumps `permission_epoch` (Phase 40, RM-79).
+     *
+     * SPEC 8.13.3 regenerates the dashboard session "on privilege change, with
+     * a permission epoch compared on every request", and a reader's `members`
+     * level is a role. A write that skips the bump leaves both stale: the
+     * session keeps its identifier across the change, and a reader keeps a
+     * grant for a role they no longer hold until it expires. Phase 40 found two
+     * writers of `role_assignments`, neither of which bumped anything, so the
+     * rule is about who may write, not about remembering.
+     *
+     * Crude by design, like the rest of this file: a model constructed or
+     * created, a query on the model or on the table that ends in a write, raw
+     * SQL naming the table, or a write method on a variable the file types as
+     * the model. A writer that dodges all of these is going out of its way, and
+     * the review that sees that is the next line of defence.
+     */
+    public function test_only_the_membership_services_write_roles_and_team_membership(): void
+    {
+        /** The table, its model, and its one writer. */
+        $tables = [
+            'role_assignments' => ['RoleAssignment', 'app/Auth/RoleAssignments.php'],
+            'team_members' => ['TeamMember', 'app/Organisations/Teams.php'],
+        ];
+
+        $writes = 'save|saveQuietly|saveOrFail|push|touch|update|updateQuietly|updateOrFail|delete|deleteQuietly'
+            .'|deleteOrFail|forceDelete|forceDeleteQuietly|restore|increment|decrement';
+
+        $offenders = [];
+
+        foreach ($this->sourceFiles() as $file) {
+            $relative = str_replace(DIRECTORY_SEPARATOR, '/', str_replace(base_path().DIRECTORY_SEPARATOR, '', $file));
+
+            if (str_starts_with($relative, 'database/migrations/')) {
+                continue;
+            }
+
+            $source = $this->code($file);
+
+            foreach ($tables as $table => [$model, $writer]) {
+                if ($relative === $writer) {
+                    continue;
+                }
+
+                $class = preg_quote($model, '/');
+                $name = preg_quote($table, '/');
+
+                $patterns = [
+                    'constructs '.$model => '/\bnew\s+\\\\?(?:App\\\\Models\\\\)?'.$class.'\b/',
+                    'creates through '.$model => '/\b'.$class.'::\s*(?:create\w*|forceCreate\w*|firstOrCreate|updateOrCreate'
+                        .'|insert\w*|upsert|destroy|truncate)\s*\(/',
+                    'writes through a '.$model.' query' => '/\b'.$class.'::\s*(?:query|where\w*|on|whereKey|withTrashed)\s*\([^;]*?->\s*'
+                        .'(?:update\w*|upsert|insert\w*|delete|forceDelete|increment\w*|decrement\w*|truncate)\s*\(/s',
+                    'writes '.$table.' through the query builder' => '/DB::table\(\s*[\'"]'.$name.'[\'"]\s*\)[^;]*?->\s*'
+                        .'(?:update\w*|upsert|insert\w*|delete|increment\w*|decrement\w*|truncate)\s*\(/s',
+                    'writes '.$table.' in SQL' => '/\b(?:INSERT\s+(?:IGNORE\s+)?INTO|REPLACE\s+INTO|UPDATE|DELETE\s+FROM)\s+`?'.$name.'\b/i',
+                ];
+
+                if ($table === 'team_members') {
+                    // Team::members() is the pivot relation onto this table.
+                    $patterns['writes '.$table.' through Team::members()'] = '/->\s*members\(\s*\)\s*->\s*'
+                        .'(?:attach|detach|sync\w*|toggle|updateExistingPivot|create\w*|save\w*)\s*\(/';
+                }
+
+                foreach ($patterns as $what => $pattern) {
+                    if (preg_match($pattern, $source) === 1) {
+                        $offenders[] = $relative.' '.$what;
+                    }
+                }
+
+                /*
+                 * A write on an instance: find the variables this file binds to
+                 * the model, by type declaration, by assignment from it, or by
+                 * an instanceof narrowing, then look for a write method on any.
+                 */
+                preg_match_all(
+                    '/\b'.$class.'\s+\$(\w+)|\$(\w+)\s*=\s*'.$class.'::|\$(\w+)\s+instanceof\s+\\\\?(?:App\\\\Models\\\\)?'.$class.'\b/',
+                    $source,
+                    $bound,
+                );
+
+                foreach (array_unique(array_filter(array_merge($bound[1], $bound[2], $bound[3]))) as $variable) {
+                    if (preg_match('/\$'.preg_quote($variable, '/').'\s*->\s*(?:'.$writes.')\s*\(/', $source) === 1) {
+                        $offenders[] = $relative.' writes a '.$model.' held in $'.$variable;
+                    }
+                }
+            }
+        }
+
+        $this->assertSame(
+            [],
+            $offenders,
+            'a role or a team membership changed outside its writer, so permission_epoch did not move (SPEC 8.13.3, 10.8): '
+                .implode('; ', $offenders),
+        );
+    }
+
+    /**
      * 🛑 An archive reader is constructed by `ArchiveReaderFactory` and by
      * nothing else, because the factory is where the path is checked.
      *
