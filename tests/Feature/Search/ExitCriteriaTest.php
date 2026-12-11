@@ -128,9 +128,27 @@ final class ExitCriteriaTest extends TestCase
         $this->fixture->channels(default: $composed, stable: $composed, latest: $composed);
 
         gc_collect_cycles();
+        gc_mem_caches();
         memory_reset_peak_usage();
 
+        /*
+         * 🛑 CORRECTED, Phase 40: the budget is measured as the indexer's own
+         * growth from here, not as the process's peak. The comment above
+         * always meant "the indexer's peak and not the fixture's", but a peak
+         * reset only restarts the count from the CURRENT level, so the figure
+         * included everything this process already held. In the full suite
+         * that is every earlier test's residue: after the architecture
+         * presets the indexer "peaked" at 583 MiB, and at 339 MiB with the
+         * allocator's caches returned, while needing far less. Process
+         * isolation would be the cleaner measure, and Pest cannot run it.
+         * The 256 MiB budget is unchanged, and the process figure is still
+         * printed on failure.
+         */
+        $baseline = memory_get_usage();
+
         $outcome = app(Indexer::class)->indexProject($this->fixture->project);
+
+        $indexerPeak = memory_get_peak_usage() - $baseline;
 
         $this->assertSame(1, $outcome->versions, '§8.16.9: one version is all three channels');
         $this->assertSame(3, $outcome->mounts, 'three mounts, one per source');
@@ -138,11 +156,12 @@ final class ExitCriteriaTest extends TestCase
 
         $this->assertLessThanOrEqual(
             $budget,
-            $outcome->peakBytes,
+            $indexerPeak,
             sprintf(
-                '§9.2: the indexer peaked at %.1f MiB over 5,000 pages, above the declared %.0f MiB',
-                $outcome->peakBytes / 1048576,
+                '§9.2: the indexer grew by %.1f MiB over 5,000 pages, above the declared %.0f MiB (the process peaked at %.1f MiB)',
+                $indexerPeak / 1048576,
                 $budget / 1048576,
+                $outcome->peakBytes / 1048576,
             ),
         );
 

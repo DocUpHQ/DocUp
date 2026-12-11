@@ -40,6 +40,13 @@ afterAll(function (): void {
     // The trees hold a few dozen reference cycles; collect them now rather
     // than whenever the collector's adaptive threshold next comes round.
     gc_collect_cycles();
+
+    // 🛑 And hand the freed chunks back. PHP's allocator keeps freed memory
+    // cached for reuse, and `memory_get_peak_usage(true)` counts that cache.
+    // Without this, the Search exit criterion that runs much later measured
+    // the presets' 650 MB high-water mark as its own indexer's peak (583 MiB
+    // against a 256 MiB budget), and the suite died two tests after it.
+    gc_mem_caches();
 });
 
 arch()->preset()->php();
