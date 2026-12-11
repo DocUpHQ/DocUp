@@ -26,6 +26,7 @@ use App\Search\Engines\MysqlFulltextEngine;
 use App\Search\SearchDriver;
 use App\Search\SearchEngine;
 use App\Search\SearchTransport;
+use App\Session\SessionManager;
 use App\Support\Origins;
 use App\Unsafe\UnsafeMode;
 use Illuminate\Auth\Events\Login;
@@ -44,6 +45,16 @@ final class AppServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
+        /*
+         * 🛑 The session manager that keeps binary strings through JSON
+         * session serialization (Phase 42). Without it the signed-in person's
+         * raw 16-byte key came back corrupted on the request after sign-in,
+         * and nobody could use the dashboard. {@see \App\Session\BinarySafeJson} has the
+         * whole story. Rebinding `session` reaches every consumer, because
+         * the framework aliases `Illuminate\Session\SessionManager` to it.
+         */
+        $this->app->singleton('session', static fn (Application $app): SessionManager => new SessionManager($app));
+
         /*
          * 🛑 One instance per container, and NOT a static (§8.2.1, §12.1).
          *
