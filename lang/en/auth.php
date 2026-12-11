@@ -19,7 +19,7 @@ return [
         'email' => 'Email address',
         'password' => 'Password',
         'submit' => 'Sign in',
-        'phase_notice' => 'Authentication arrives in Phase 02.',
+        'forgot' => 'Forgot your password?',
         'locale_label' => 'Locale',
     ],
 

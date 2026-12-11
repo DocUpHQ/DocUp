@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\Dashboard\OrganisationController as ApiOrganisation
 use App\Http\Controllers\Api\Dashboard\ProjectController as ApiProjectController;
 use App\Http\Controllers\Api\Dashboard\ProjectVersionController as ApiProjectVersionController;
 use App\Http\Controllers\BreakGlassController;
+use App\Http\Controllers\DashboardHomeController;
 use App\Http\Controllers\Health\LiveController;
 use App\Http\Controllers\Health\ReadyController;
 use App\Http\Controllers\Health\SelfTestController;
@@ -127,12 +128,20 @@ Route::get('metrics', MetricsController::class)
 | permissive direction.
 */
 Route::get('/', function (Request $request) {
+    // 🛑 To the landing page, never to `login`: the guest guard on `login`
+    // sends a signed-in person back here, and that was RM-24's cycle.
     if ($request->user() !== null) {
-        return redirect()->route('login');
+        return redirect()->route('dashboard');
     }
 
     return app(InstallationIndexController::class)($request);
 })->name('home');
+
+/*
+| RM-24 (O-03): where a signed-in person lands, and Fortify's `home`. The
+| organisations they can open, each linking to its projects.
+*/
+Route::get('dashboard', DashboardHomeController::class)->middleware('auth')->name('dashboard');
 
 /*
 | 🛑 The dashboard host's `robots.txt`: `Disallow: /`.

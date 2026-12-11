@@ -3,6 +3,7 @@
 
 import { createApp, h } from 'vue'
 import { createInertiaApp } from '@inertiajs/vue3'
+import UnsafeBanners from './Layouts/UnsafeBanners.vue'
 
 // SPEC 11.1: Inertia 3, Vue 3.5, Tailwind 4, Vite 8.
 //
@@ -20,6 +21,11 @@ createInertiaApp({
         if (!page) {
             throw new Error(`Inertia page not found: ${name}`)
         }
+
+        // 🛑 RM-58: the unsafe-mode banners are the default layout of every
+        // page, so no page can be added without them. A page that declares
+        // its own layout must render them itself.
+        page.default.layout ??= UnsafeBanners
 
         return page
     },

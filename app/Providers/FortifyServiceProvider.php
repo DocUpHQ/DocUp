@@ -93,6 +93,8 @@ final class FortifyServiceProvider extends ServiceProvider
             'locale' => app()->getLocale(),
             // §9.5.2: every user-visible string comes from a message file.
             't' => __('auth.login'),
+            // Fortify's own notices, such as "your password has been reset".
+            'status' => session('status'),
         ]));
 
         // §8.13.5 step-up lands here.

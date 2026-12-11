@@ -13,7 +13,7 @@ return [
         'email' => 'Adresse e-mail',
         'password' => 'Mot de passe',
         'submit' => 'Se connecter',
-        'phase_notice' => 'L’authentification arrivera à la phase 02.',
+        'forgot' => 'Mot de passe oublié ?',
         'locale_label' => 'Langue',
     ],
 

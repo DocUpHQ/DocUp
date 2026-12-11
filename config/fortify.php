@@ -78,10 +78,11 @@ return [
     |
     */
 
-    // There is no /home in DocUp. After authentication a person belongs to
-    // one or more organisations, and which one is a decision the dashboard
-    // makes; until that surface exists, the login page is the honest landing.
-    'home' => '/login',
+    // 🛑 RM-24 (O-03). The landing page lists the organisations a person can
+    // open. This was `/login` until Phase 42, and with `/` sending a signed-in
+    // person to `login` and the guest guard sending them back to `/`, every
+    // successful sign-in ended in a redirect cycle.
+    'home' => '/dashboard',
 
     /*
     |--------------------------------------------------------------------------

@@ -1,0 +1,31 @@
+<!--
+  SPDX-FileCopyrightText: 2026 The DocUp contributors
+  SPDX-License-Identifier: Apache-2.0
+
+  🛑 RM-58 (D2-05): every active unsafe mode shows its banner on every
+  dashboard page. `HandleInertiaRequests` shared the banners from Phase 22
+  onwards and no page rendered them, so an operator running with, say, the
+  sandbox acknowledged away saw nothing. This is the default layout of every
+  page (resources/js/app.js), so a new page cannot forget it.
+
+  The text is the server's, unchanged: `UnsafeMode::banner()` names the
+  variable that turned the mode on and how to turn it off.
+-->
+<script setup>
+import { usePage } from '@inertiajs/vue3'
+import { computed } from 'vue'
+
+const page = usePage()
+const banners = computed(() => page.props.unsafeBanners ?? [])
+</script>
+
+<template>
+    <div>
+        <div v-if="banners.length > 0" role="alert" data-unsafe-banners class="bg-red-700 text-white">
+            <p v-for="banner in banners" :key="banner" class="mx-auto max-w-5xl px-4 py-2 text-sm font-semibold">
+                {{ banner }}
+            </p>
+        </div>
+        <slot />
+    </div>
+</template>

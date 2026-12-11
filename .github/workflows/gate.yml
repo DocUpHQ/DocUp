@@ -643,12 +643,16 @@ jobs:
           - driver: caddy-intercept
             compose: compose.yaml
             base: http://localhost:8080
+            # The dashboard as a browser reaches it. Chrome resolves every
+            # `.localhost` name to loopback, so no hosts file is needed.
+            dashboard: http://docup.localhost:8080
             # FrankenPHP IS the edge, so there is no separate service to start,
             # and `runner` is Phase 06's build sandbox with no part in this.
             services: db cache app
           - driver: nginx-accel
             compose: compose.nginx.yaml
             base: http://localhost:8090
+            dashboard: http://docup.localhost:8090
             services: db cache app edge
 
     steps:
@@ -770,6 +774,37 @@ jobs:
           DOCUP_CONTAINMENT_BASE='${{ matrix.base }}' \
           ARTISAN='docker compose -f ${{ matrix.compose }} exec -T app php artisan' \
             sh deploy/containment-self-test.sh
+
+      # 🛑 Phase 42's first exit criterion (RM-21, RM-24): a real browser signs
+      # in through the RENDERED login page and lands on a page that answers
+      # 200, with no redirect cycle. SignInJourneyTest follows the redirects
+      # over HTTP; only a browser runs the Vue form and shows that it posts
+      # and renders the installation branding. Here, through each edge driver,
+      # because each serves the dashboard and its assets its own way.
+      #
+      # The runner's own Google Chrome is the browser, so nothing is downloaded
+      # for it. `DOCUP_E2E=1` turns the tests' skip into a failure.
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Sign in through the rendered login page in a real browser (RM-21, RM-24)
+        env:
+          DOCUP_E2E: '1'
+          DOCUP_BROWSER_BASE: ${{ matrix.dashboard }}
+          DOCUP_BROWSER_SEED: docker compose -f ${{ matrix.compose }} exec -T app php tests/Browser/seed-sign-in.php
+          # RM-58: one unsafe mode on, so "every active mode shows its banner
+          # on every dashboard page" is checked against a mode that is active.
+          # Raw-HTML branding is inert here; nothing in this job brands a page.
+          DOCUP_EXPECT_UNSAFE_BANNER: '1'
+        run: |
+          set -euo pipefail
+          printf 'DOCUP_ALLOW_RAW_HTML_BRANDING=true\n' >> .env
+          npm ci
+          npm run build
+          npm run test:browser
 
       - name: Logs, on failure
         if: failure()

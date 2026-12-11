@@ -104,7 +104,7 @@ async function send(url, method, body) {
 }
 
 function done() {
-  router.visit('/', { replace: true })
+  router.visit('/dashboard', { replace: true })
 }
 </script>
 
