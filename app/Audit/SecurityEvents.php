@@ -89,8 +89,14 @@ final class SecurityEvents
      *
      * Validated, because `REMOTE_ADDR` behind a unix socket or a misconfigured
      * proxy chain can be something that is not an address, and a column that
-     * holds "an address or nothing" is one an investigator can query. Null in
-     * a console command or a queued job, which have no client.
+     * holds "an address or nothing" is one an investigator can query.
+     *
+     * 🛑 Only meaningful while handling the request that carried the attack,
+     * which is where every event is recorded today. A console command or a
+     * queued job has no client, but the framework binds a synthetic request
+     * there whose address is `127.0.0.1` (`SetRequestForConsole`), so an event
+     * recorded from one would blame the loopback interface. A caller outside a
+     * request needs this writer to take the address as an argument first.
      */
     private static function address(): ?string
     {
