@@ -10,7 +10,7 @@ namespace App\Console\Commands;
 use App\Auth\OrganisationContext;
 use App\Auth\RoleGrants;
 use App\Auth\SeparationOfDuty;
-use App\Concerns\ResolvesCliSubjects;
+use App\Console\Concerns\ResolvesCliSubjects;
 use App\Models\Organisation;
 use Illuminate\Console\Command;
 

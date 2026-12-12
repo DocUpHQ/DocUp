@@ -8,7 +8,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Projects;
 
 use App\Access\ReaderPolicies;
-use App\Concerns\AuthorisesAccessConfiguration;
+use App\Http\Controllers\Projects\Concerns\AuthorisesAccessConfiguration;
 use App\Models\Project;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;

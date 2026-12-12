@@ -10,7 +10,7 @@ namespace App\Console\Commands;
 use App\Auth\Capability;
 use App\Auth\Deletions;
 use App\Auth\OrganisationContext;
-use App\Concerns\ResolvesCliSubjects;
+use App\Console\Concerns\ResolvesCliSubjects;
 use App\Models\Project;
 use App\Models\User;
 use Illuminate\Console\Command;

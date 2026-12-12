@@ -11,7 +11,7 @@ use App\Auth\ApiTokens;
 use App\Auth\Capability;
 use App\Auth\Exceptions\TokenRejected;
 use App\Auth\OrganisationContext;
-use App\Concerns\ResolvesCliSubjects;
+use App\Console\Concerns\ResolvesCliSubjects;
 use App\Support\Uuid;
 use Illuminate\Console\Command;
 use Illuminate\Support\Carbon;

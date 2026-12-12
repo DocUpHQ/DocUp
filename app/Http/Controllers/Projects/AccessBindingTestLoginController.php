@@ -12,7 +12,7 @@ use App\Auth\Providers\Bindings;
 use App\Auth\Providers\CredentialTestLogin;
 use App\Auth\Providers\Oidc\OidcRefused;
 use App\Auth\Providers\Oidc\OidcTestLogin;
-use App\Concerns\AuthorisesAccessConfiguration;
+use App\Http\Controllers\Projects\Concerns\AuthorisesAccessConfiguration;
 use App\Http\Controllers\Readers\OidcCallbackController;
 use App\Models\Project;
 use Illuminate\Http\Request;

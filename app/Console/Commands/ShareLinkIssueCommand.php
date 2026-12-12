@@ -10,7 +10,7 @@ namespace App\Console\Commands;
 use App\Auth\OrganisationContext;
 use App\Auth\Providers\BindingRefused;
 use App\Auth\Providers\ReaderCredentials;
-use App\Concerns\ResolvesCliSubjects;
+use App\Console\Concerns\ResolvesCliSubjects;
 use App\Domains\DefaultSubdomain;
 use App\Support\Uuid;
 use Carbon\CarbonImmutable;

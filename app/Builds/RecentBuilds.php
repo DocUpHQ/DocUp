@@ -43,10 +43,12 @@ final class RecentBuilds
 
         foreach ($builds as $build) {
             $progress = BuildProgress::of($build);
+            // A joined column, so the model has no cast for it: typed here rather than trusted.
+            $versionSlug = $build->getAttribute('version_slug');
 
             $rows[] = [
                 'id' => bin2hex($build->id),
-                'version' => (string) $build->getAttribute('version_slug'),
+                'version' => is_string($versionSlug) ? $versionSlug : '',
                 'state' => (string) $build->state,
                 'queued_at' => $build->queued_at?->toJSON(),
                 'started_at' => $build->started_at?->toJSON(),

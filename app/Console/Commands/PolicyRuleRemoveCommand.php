@@ -9,7 +9,7 @@ namespace App\Console\Commands;
 
 use App\Access\ReaderPolicies;
 use App\Auth\OrganisationContext;
-use App\Concerns\ResolvesCliSubjects;
+use App\Console\Concerns\ResolvesCliSubjects;
 use App\Support\Uuid;
 use Illuminate\Console\Command;
 

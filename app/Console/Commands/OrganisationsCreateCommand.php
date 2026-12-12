@@ -11,7 +11,7 @@ use App\Auth\Capability;
 use App\Auth\OrganisationContext;
 use App\Auth\Role;
 use App\Auth\RoleGrants;
-use App\Concerns\ResolvesCliSubjects;
+use App\Console\Concerns\ResolvesCliSubjects;
 use App\Models\User;
 use App\Organisations\OrganisationRefused;
 use App\Organisations\Organisations;

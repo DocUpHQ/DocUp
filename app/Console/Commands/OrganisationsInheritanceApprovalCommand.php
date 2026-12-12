@@ -10,7 +10,7 @@ namespace App\Console\Commands;
 use App\Auth\Exceptions\InheritanceChangeRefused;
 use App\Auth\OrganisationContext;
 use App\Auth\RoleInheritance;
-use App\Concerns\ResolvesCliSubjects;
+use App\Console\Concerns\ResolvesCliSubjects;
 use App\Models\Organisation;
 use App\Models\User;
 use Illuminate\Console\Command;

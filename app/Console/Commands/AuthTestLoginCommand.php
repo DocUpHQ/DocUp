@@ -13,7 +13,7 @@ use App\Auth\Providers\Bindings;
 use App\Auth\Providers\CredentialTestLogin;
 use App\Auth\Providers\Oidc\OidcRefused;
 use App\Auth\Providers\Oidc\OidcTestLogin;
-use App\Concerns\ResolvesCliSubjects;
+use App\Console\Concerns\ResolvesCliSubjects;
 use App\Support\Uuid;
 use Illuminate\Console\Command;
 
