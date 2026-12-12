@@ -1103,8 +1103,6 @@ jobs:
           docker ps -a --filter label=docup.owner=build-runner || true
 
   # ---------------------------------------------------------------------------
-  # 🛑 SPEC 17 Phase 24's exit criterion, against a REAL Keycloak.
-  # ---------------------------------------------------------------------------
   # 🛑 SPEC 9.4's mutation score, which this repository has owed since Phase 04.
   #
   # > "**Security-critical phases:** additionally a mutation score ≥75% on
@@ -1429,6 +1427,7 @@ jobs:
         run: docker compose -f compose.yaml -f compose.ldap.yaml logs --tail 200
 
   # ---------------------------------------------------------------------------
+  # 🛑 SPEC 17 Phase 24's exit criterion, against a REAL Keycloak.
   #
   # > "Two projects on one installation authenticate readers against two
   # > different Keycloak realms in one browser session."
@@ -1603,20 +1602,6 @@ jobs:
           docker compose -f compose.yaml -f compose.oidc.yaml logs --tail 120 app
           docker compose -f compose.yaml -f compose.oidc.yaml logs --tail 60 keycloak
 
-  # 🛑 Phase 19's TLS automation, against a REAL certificate authority and the
-  # stack's own proxy.
-  #
-  # Two of the phase's exit criteria are claims about things nothing but a
-  # running system can answer: "an internal ACME directory issues for an
-  # air-gapped name", and SPEC 18.17's "the edge consults a database-backed
-  # certificate manager at handshake and falls back to on-demand ACME on a
-  # negative answer, rather than failing the handshake". A stub would assert
-  # what we believe RFC 8555 and Caddy do; Pebble and Caddy assert what they
-  # do — and they disagreed with the obvious implementation twice, over a
-  # missing User-Agent and over 404 versus 204.
-  #
-  # DOCUP_E2E=1 (set in compose.tls.yaml) turns every skip in tests/Feature/Tls
-  # into a failure, so this job cannot go green having exercised nothing.
   # ---------------------------------------------------------------------------
   # 🛑 SPEC 17's Phase 29 exit criterion 4, against a REAL engine.
   #
@@ -1752,6 +1737,21 @@ jobs:
         if: failure()
         run: docker compose -f compose.yaml -f compose.meilisearch.yaml logs --tail 200
 
+  # ---------------------------------------------------------------------------
+  # 🛑 Phase 19's TLS automation, against a REAL certificate authority and the
+  # stack's own proxy.
+  #
+  # Two of the phase's exit criteria are claims about things nothing but a
+  # running system can answer: "an internal ACME directory issues for an
+  # air-gapped name", and SPEC 18.17's "the edge consults a database-backed
+  # certificate manager at handshake and falls back to on-demand ACME on a
+  # negative answer, rather than failing the handshake". A stub would assert
+  # what we believe RFC 8555 and Caddy do; Pebble and Caddy assert what they
+  # do — and they disagreed with the obvious implementation twice, over a
+  # missing User-Agent and over 404 versus 204.
+  #
+  # DOCUP_E2E=1 (set in compose.tls.yaml) turns every skip in tests/Feature/Tls
+  # into a failure, so this job cannot go green having exercised nothing.
   tls:
     name: TLS automation and certificate sources
     runs-on: ubuntu-latest
