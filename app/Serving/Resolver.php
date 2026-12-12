@@ -592,7 +592,7 @@ final class Resolver
     /**
      * Whether anything in the manifest lives under this key as a directory.
      *
-     * 🛑 Answered from the manifest, never from storage. §8.4.18 requires the
+     * 🛑 Answered from the manifest, never from storage. §8.7.18 requires the
      * 404 chain to work "**without a storage existence probe per request**",
      * and a `HEAD` to an object store per 404 is both the latency and the bill
      * this design exists to avoid.

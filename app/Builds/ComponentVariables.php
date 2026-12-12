@@ -16,7 +16,7 @@ use App\Support\Uuid;
 use Illuminate\Support\Facades\DB;
 
 /**
- * §8.7.25's component-scoped build environment variables, as a write path.
+ * §8.5.25's component-scoped build environment variables, as a write path.
  *
  * > "🛑 The system MUST support **component-scoped build environment
  * > variables** […] They are scoped to the **component**, not the project, so
@@ -28,7 +28,7 @@ use Illuminate\Support\Facades\DB;
  * no `reveal`, no `show`, no "verify what I typed" helper, because the one
  * caller that needs the plaintext is {@see ComponentEnvironment} on the build
  * path and every other reader is a way for a secret to reach a response body.
- * §8.7.25 says "never returned by any API or UI" and the only reliable
+ * §8.5.25 says "never returned by any API or UI" and the only reliable
  * implementation of never is an absent method.
  *
  * 🛑 **The AAD binds the row id, the organisation, the component and the
@@ -212,7 +212,7 @@ final class ComponentVariables
     }
 
     /**
-     * 🛑 §8.7.25's caps, read in one place.
+     * 🛑 §8.5.25's caps, read in one place.
      *
      * The endpoint publishes these numbers and `assertWithinBudget()`
      * enforces them. Reading the same configuration key in both places is
@@ -235,7 +235,7 @@ final class ComponentVariables
     }
 
     /**
-     * 🛑 §8.7.25's two caps, and the count.
+     * 🛑 §8.5.25's two caps, and the count.
      *
      * The budget is computed over the component's **other** variables plus
      * this one, so replacing a large value with a small one is never refused

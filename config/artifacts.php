@@ -65,10 +65,10 @@ return [
         'compression_ratio' => (float) env('DOCUP_ARTIFACT_MAX_COMPRESSION_RATIO', 100.0),
 
         /*
-         * 🛑 SPEC 8.21.6's ceiling on the UPLOAD itself, which is a different
+         * 🛑 SPEC 8.19.6's ceiling on the UPLOAD itself, which is a different
          * number from `total_bytes` above: that one bounds the uncompressed
          * tree (SPEC 8.8.2's 5 GB), this one bounds the archive that arrives.
-         * SPEC 8.21.6 states the upload API's defaults as "1 GB, 50,000 files,
+         * SPEC 8.19.6 states the upload API's defaults as "1 GB, 50,000 files,
          * 100:1", and 1 GB is the archive.
          *
          * It is also the number PHP's own upload_max_filesize must meet. They

@@ -50,7 +50,7 @@ interface RunnerDriver
     /**
      * Export a directory from a workspace as an uncompressed tar.
      *
-     * 🛑 This is what makes §8.21.6 true: "The built-in runner MUST be
+     * 🛑 This is what makes §8.19.6 true: "The built-in runner MUST be
      * implemented as the **first consumer** of this path, not a privileged
      * special case." The runner hands the worker a tarball, and the worker
      * publishes it through exactly the code an operator's CI reaches by

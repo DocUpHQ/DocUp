@@ -27,6 +27,7 @@ use App\Serving\CanonicalPath;
 use App\Source\SourceRejection;
 use App\Versions\VersioningScheme;
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Tests\Support\CookieTable;
 use Tests\Support\WebhookSurface;
@@ -287,25 +288,31 @@ final class ArchitectureTest extends TestCase
         $offenders = [];
 
         foreach ($this->migrations() as $file) {
-            $source = $this->code($file);
-
-            // Laravel spells an auto-incrementing column id(), increments(),
-            // bigIncrements() and friends. uuidKey() is ours and is not one.
-            if (! preg_match('/\$table->(id|increments|bigIncrements|smallIncrements|mediumIncrements|tinyIncrements)\s*\(/', $source)) {
-                continue;
-            }
-
-            $isAllowed = false;
-
-            foreach ($allowed as $table) {
-                if (str_contains($source, "'{$table}'")) {
-                    $isAllowed = true;
-                    break;
+            /*
+             * 🛑 Per table, not per file (Phase 46, RM-147 D1-16). This used to
+             * pass any file whose text named an allowlisted table anywhere, so
+             * a migration creating `jobs` and one more table with `id()`
+             * passed. Each `Schema::create()` or `Schema::table()` call is now
+             * read up to the next one, and the table it names is what the
+             * allowlist judges; a name that is not a literal is judged as
+             * `?`, which no allowlist entry matches.
+             */
+            foreach (preg_split('/(?=Schema::(?:create|table)\()/', $this->code($file)) ?: [] as $segment) {
+                if (! str_starts_with($segment, 'Schema::')) {
+                    continue;
                 }
-            }
 
-            if (! $isAllowed) {
-                $offenders[] = basename($file);
+                // Laravel spells an auto-incrementing column id(), increments(),
+                // bigIncrements() and friends. uuidKey() is ours and is not one.
+                if (! preg_match('/\$table->(id|increments|bigIncrements|smallIncrements|mediumIncrements|tinyIncrements)\s*\(/', $segment)) {
+                    continue;
+                }
+
+                $table = preg_match("/^Schema::(?:create|table)\\(\\s*'([A-Za-z0-9_]+)'/", $segment, $named) === 1 ? $named[1] : '?';
+
+                if (! in_array($table, $allowed, true)) {
+                    $offenders[] = basename($file).': '.$table;
+                }
             }
         }
 
@@ -314,6 +321,100 @@ final class ArchitectureTest extends TestCase
             $offenders,
             'auto-incrementing keys outside the allowlist (SPEC 9.1.3). Use $table->uuidKey(). Offenders: '
             .implode(', ', $offenders),
+        );
+    }
+
+    /**
+     * 🛑 SPEC 9.1.3 against the schema MySQL built, not the migrations' text
+     * (Phase 46, RM-147 D1-16).
+     *
+     * The scan above reads what the migrations say. This reads the columns
+     * themselves, so it also sees the one table no migration file creates:
+     * Laravel's own `migrations` ledger. The framework's three tables keep
+     * the keys the framework reads; DocUp's data model has exactly one.
+     */
+    public function test_the_live_schema_auto_increments_only_the_allowlisted_tables(): void
+    {
+        $tables = [];
+
+        foreach (DB::select("SELECT DISTINCT TABLE_NAME AS t FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND EXTRA LIKE '%auto_increment%' ORDER BY t") as $row) {
+            $tables[] = (string) (get_object_vars($row)['t'] ?? '');
+        }
+
+        $this->assertSame(['failed_jobs', 'jobs', 'migrations', 'search_documents'], $tables);
+    }
+
+    /**
+     * 🛑 SPEC 8.22.13 as a ratchet (Phase 46, RM-150 D2-18): "All timestamps
+     * MUST be stored UTC as `DATETIME(3)`, never `TIMESTAMP`."
+     *
+     * 243 columns follow the rule. These 42 do not, because ten migrations
+     * used Laravel's `timestamps()` and `timestamp()` rather than the
+     * `datetime(..., 3)` every other migration uses. Two of the ten are the
+     * framework's own (`failed_jobs`, `password_reset_tokens`). Nothing
+     * checked the rule before this test, which is how they accumulated.
+     * Converting them is a migration of its own, and SPEC 8.22.13's
+     * amendment records that it is owed. Until then this list may only
+     * shrink: a new `TIMESTAMP` column fails here, and so does a converted
+     * one left on the list, so the list cannot go stale.
+     */
+    public function test_no_timestamp_column_beyond_the_owed_list(): void
+    {
+        $owed = [
+            'analytics_salts.created_at',
+            'broken_links.created_at',
+            'broken_links.updated_at',
+            'data_class_annotations.created_at',
+            'data_class_annotations.updated_at',
+            'erasure_requests.created_at',
+            'erasure_requests.updated_at',
+            'failed_jobs.failed_at',
+            'feature_flag_overrides.created_at',
+            'feature_flag_overrides.updated_at',
+            'notification_digest_items.created_at',
+            'notification_digest_items.sent_at',
+            'notification_digest_items.updated_at',
+            'notification_subscriptions.created_at',
+            'notification_subscriptions.updated_at',
+            'notification_suppressions.created_at',
+            'notification_suppressions.expires_at',
+            'notification_suppressions.updated_at',
+            'page_feedback.created_at',
+            'page_feedback.updated_at',
+            'page_views.created_at',
+            'page_views.updated_at',
+            'password_reset_tokens.created_at',
+            'schema_releases.created_at',
+            'schema_releases.finished_at',
+            'schema_releases.started_at',
+            'schema_releases.updated_at',
+            'search_queries.created_at',
+            'search_queries.updated_at',
+            'theme_assets.created_at',
+            'theme_assets.updated_at',
+            'theme_assignments.created_at',
+            'theme_assignments.updated_at',
+            'theme_revisions.created_at',
+            'theme_revisions.published_at',
+            'theme_revisions.updated_at',
+            'token_definitions.created_at',
+            'token_definitions.updated_at',
+            'users.created_at',
+            'users.email_verified_at',
+            'users.two_factor_confirmed_at',
+            'users.updated_at',
+        ];
+        $columns = [];
+
+        foreach (DB::select("SELECT TABLE_NAME AS t, COLUMN_NAME AS c FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND DATA_TYPE = 'timestamp' ORDER BY t, c") as $row) {
+            $vars = get_object_vars($row);
+            $columns[] = (string) ($vars['t'] ?? '').'.'.(string) ($vars['c'] ?? '');
+        }
+
+        $this->assertSame(
+            $owed,
+            $columns,
+            'SPEC 8.22.13: use $table->datetime(\'...\', 3), never timestamp(). A converted column leaves this list.',
         );
     }
 
@@ -511,7 +612,7 @@ final class ArchitectureTest extends TestCase
      * 🛑 **Writes, not references.** The first version forbade naming the store
      * at all outside the namespace, and Phase 04 showed that to be wrong rather
      * than merely strict: the serving path legitimately READS `manifest.json`
-     * through the store, which is the thing §8.4.18 requires it to do instead of
+     * through the store, which is the thing §8.7.18 requires it to do instead of
      * probing storage per request. §8.8.2's rule is about ingest — "no caller
      * bypasses it" — and a read bypasses nothing. So the assertion is on the
      * mutating calls, which is where the requirement actually lives.
@@ -4585,7 +4686,7 @@ final class ArchitectureTest extends TestCase
             'CertificateIssuanceFailing' => '§8.11 issuance; `TlsCertificateCommand` records the failure in the ledger and has no hook here yet',
             'MemberInvited' => '§8.3.6 invitations send their own transactional mail with a join token; folding it in needs the Subject audience wired through the invite flow',
             'PasswordReset' => "Fortify's own notification, which carries a reset token; §8.18.3 makes it mail-only and it has no catalogue producer",
-            'MfaEnrolled' => '§8.13.9 enrolment; the audit row exists and the notification does not',
+            'MfaEnrolled' => '§8.13.4 enrolment; the audit row exists and the notification does not',
             'IdpBindingCreated' => '§8.13.2 bindings; the audit row exists and the notification does not',
             'AuditExportReady' => '§8.22.9 export is synchronous today, so "ready" is the command returning',
             'ErasureCompleted' => '§8.22.9 erasure is synchronous today, for the same reason',

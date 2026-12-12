@@ -48,6 +48,13 @@ final class RoutingSnapshot
         public readonly bool $servable,
         public readonly array $mounts,
         public readonly ?string $domainId = null,
+        /*
+         * §8.10.19's `Strict-Transport-Security` value for this host, or
+         * null when its domain has HSTS off (Phase 46, RM-205 P38-F2). Read
+         * with the row the host matched, so the header names the policy of
+         * the domain that served the response and no other.
+         */
+        public readonly ?string $transportSecurity = null,
     ) {}
 
     /**

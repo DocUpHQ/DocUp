@@ -118,17 +118,28 @@ final class HstsPolicy
      */
     public static function header(Domain $domain): ?string
     {
-        if ($domain->hsts_max_age === null) {
+        return self::headerFor($domain->hsts_max_age, $domain->hsts_include_subdomains, $domain->hsts_preload);
+    }
+
+    /**
+     * The same value from the stored columns, for the routing snapshot,
+     * which reads the row rather than the model (Phase 46, RM-205 P38-F2).
+     * One renderer, so what `doctor` reports and what a reader receives
+     * cannot drift apart.
+     */
+    public static function headerFor(?int $maxAge, bool $includeSubdomains, bool $preload): ?string
+    {
+        if ($maxAge === null) {
             return null;
         }
 
-        $value = 'max-age='.$domain->hsts_max_age;
+        $value = 'max-age='.$maxAge;
 
-        if ($domain->hsts_include_subdomains) {
+        if ($includeSubdomains) {
             $value .= '; includeSubDomains';
         }
 
-        if ($domain->hsts_preload) {
+        if ($preload) {
             $value .= '; preload';
         }
 

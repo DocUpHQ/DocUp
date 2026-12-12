@@ -142,7 +142,7 @@ return [
 
     /*
      *--------------------------------------------------------------------
-     * SPEC 8.7.25: component-scoped build environment variables
+     * SPEC 8.5.25: component-scoped build environment variables
      *--------------------------------------------------------------------
      *
      * > "Per-variable and per-component size caps MUST be configurable with

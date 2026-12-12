@@ -425,7 +425,7 @@ services:
       # file bind-mounts it, and the runner is no exception. What it does NOT
       # mount is the artifact volume: the runner never touches a published
       # byte, it hands the worker a tarball and the worker ingests it
-      # (SPEC 8.21.6).
+      # (SPEC 8.19.6).
       - .:/app
 
       # 🛑 **`.env` is masked, and this is the difference between a claim and

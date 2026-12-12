@@ -86,7 +86,7 @@ RUN install-php-extensions \
 # over by reporting line coverage as though it were branch coverage.
 RUN echo "pcov.enabled=0" > /usr/local/etc/php/conf.d/20-pcov.ini
 
-# 🛑 SPEC 8.21.6: the direct artifact upload API accepts a 1 GB archive.
+# 🛑 SPEC 8.19.6: the direct artifact upload API accepts a 1 GB archive.
 #
 # The image shipped PHP's defaults — upload_max_filesize=2M,
 # post_max_size=8M — so the API rejected anything over 2 MB while

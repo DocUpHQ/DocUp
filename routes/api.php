@@ -78,7 +78,7 @@ use Illuminate\Support\Facades\Route;
 | path it expects. Starting at v1 would have been a tidier-looking decision that
 | made every migrated pipeline rewrite its URLs.
 |
-| Phase 03 serves only the direct artifact upload of SPEC 8.21.6 and the SPEC
+| Phase 03 serves only the direct artifact upload of SPEC 8.19.6 and the SPEC
 | 8.8.5 pointer controls. The rest of SPEC 8.21.1's floor arrives with the
 | features it describes - SPEC 4.3 forbids an endpoint for a thing that does not
 | exist yet.
@@ -125,7 +125,7 @@ Route::prefix('api/v3')
 
         Route::prefix('projects/{project}/versions/{version}')->group(function (): void {
             /*
-             * SPEC 8.21.6's direct artifact upload. POST rather than PUT: each
+             * SPEC 8.19.6's direct artifact upload. POST rather than PUT: each
              * upload creates a new build, so the call is not idempotent and
              * must not advertise itself as such - a CI system retrying a PUT on
              * a timeout would silently produce two builds either way, but with
@@ -725,7 +725,7 @@ Route::prefix('api/v3')
             ->name('api.v3.versions.manifests.show');
 
         /*
-         * §8.7.25's build environment variables, under the component they are
+         * §8.5.25's build environment variables, under the component they are
          * scoped to.
          *
          * 🛑 Writes take `organisation.component.manage` and reads take
@@ -969,7 +969,7 @@ Route::prefix('api/v3')
 |
 | No `api.token`: the signature IS the credential, and a bearer token the
 | provider does not have would make the endpoint unreachable. The throttle
-| is §9.4.5's "webhook ingestion per integration" limiter.
+| is §9.3.5's "webhook ingestion per integration" limiter.
 */
 Route::post('_/webhook/{integration}', WebhookController::class)
     ->middleware('throttle:webhooks')

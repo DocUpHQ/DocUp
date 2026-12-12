@@ -166,6 +166,22 @@ final class SearchCheck implements DoctorCheck
                 ),
                 'SPEC 8.16.11',
             );
+        } else {
+            /*
+             * Reported either way (Phase 46: the README is true of the code). Absent below the
+             * threshold, the number of checks `doctor` prints depended on how
+             * fragmented this database's index happened to be: a fresh CI
+             * database printed one fewer than a long-lived one, against a
+             * README that states the count and a test that asserts it.
+             */
+            $report->pass(
+                'Search index reclaimable space',
+                sprintf(
+                    '%.0f%% of search_documents is reclaimable, under the 20%% at which a rebuild is worth its lock.',
+                    $footprint['free_ratio'] * 100,
+                ),
+                'SPEC 8.16.11',
+            );
         }
     }
 }

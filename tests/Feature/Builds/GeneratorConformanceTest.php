@@ -32,7 +32,7 @@ use Tests\TestCase;
  *
  * Everything below the configuration file is real: the shipped preset, the
  * shipped image, the §8.4.10 script the runner writes into the workspace,
- * the §8.5.8 hardening, and the tar the §8.21.6 publish path would ingest.
+ * the §8.5.8 hardening, and the tar the §8.19.6 publish path would ingest.
  *
  * 🛑 **The clone is the one thing left out, and deliberately.** The fetcher
  * refuses `file://`, `http://` and `git://` (§8.3.4), which is correct and
@@ -784,7 +784,7 @@ final class GeneratorConformanceTest extends TestCase
             );
 
             /*
-             * The §8.21.6 hand-off, which `RunnerCommand` does after a
+             * The §8.19.6 hand-off, which `RunnerCommand` does after a
              * successful stage with an `exportPath`. Done here rather than
              * inside `run()` because the driver's job ends at the container:
              * what it exports and where is the runner loop's decision, and

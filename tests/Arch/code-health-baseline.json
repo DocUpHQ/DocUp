@@ -7,7 +7,7 @@
         "App\\Branding\\TokenRegistry::core": 326,
         "App\\Builds\\BuildPipeline::run": 162,
         "App\\Console\\Commands\\AsvsCommand::publish": 103,
-        "App\\Http\\Controllers\\Serving\\DocumentController::__invoke": 159,
+        "App\\Http\\Controllers\\Serving\\DocumentController::serve": 157,
         "App\\Serving\\RoutingSnapshotLoader::mountsFor": 143
     },
     "classes": {},
@@ -460,7 +460,7 @@
         "app/Readers/ReaderHandoff.php": 1,
         "app/Readers/ReaderHandoffState.php": 1,
         "app/Readers/ReaderResolver.php": 1,
-        "app/Readers/ReaderSessions.php": 2,
+        "app/Readers/ReaderSessions.php": 1,
         "app/Redirects/RedirectMatch.php": 1,
         "app/Redirects/RedirectRefused.php": 2,
         "app/Redirects/RedirectRejection.php": 1,

@@ -45,7 +45,7 @@ use App\Support\Uuid;
  * at.
  *
  * 🛑 **And it needs no repository.** That is the point of re-ingesting rather
- * than rebuilding: §8.21.6's direct uploads have no source to rebuild from, a
+ * than rebuilding: §8.19.6's direct uploads have no source to rebuild from, a
  * repository may have moved or been deleted, and a rebuild would pick up
  * upstream changes nobody asked for — so "re-apply the current injector to the
  * bytes we have" is both cheaper and the only thing that is correct for every

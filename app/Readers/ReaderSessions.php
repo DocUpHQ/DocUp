@@ -217,22 +217,6 @@ final readonly class ReaderSessions
     }
 
     /**
-     * 🛑 §12.3's "reader's established context", re-derived on every mint.
-     *
-     * A dashboard user holding any role that bears on this project is a
-     * `members` reader; one holding none is `authenticated`. That is §12.3's
-     * own definition — "an identity mapping to a role assignment or group on
-     * this organisation" — and it is why a project's own members can read its
-     * private documentation with no provider configured at all, which is §17's
-     * Phase 21 note that "readers are members or anonymous only".
-     *
-     * 🛑 A reader identity never reaches {@see RoleResolver}. §8.12.1: "a reader
-     * identity MUST NEVER hold a role assignment", and the way that is kept
-     * true is that this method does not ask. The resolver would raise if it
-     * were asked ({@see RoleResolver::rolesFor()} is typed on `User`), which is
-     * the backstop; not asking is the design.
-     */
-    /**
      * 🛑 Which binding vouched for this session's reader, or null.
      *
      * Null for a dashboard member's session, because no binding vouched for
@@ -391,6 +375,22 @@ final readonly class ReaderSessions
         return false;
     }
 
+    /**
+     * 🛑 §12.3's "reader's established context", re-derived on every mint.
+     *
+     * A dashboard user holding any role that bears on this project is a
+     * `members` reader; one holding none is `authenticated`. That is §12.3's
+     * own definition — "an identity mapping to a role assignment or group on
+     * this organisation" — and it is why a project's own members can read its
+     * private documentation with no provider configured at all, which is §17's
+     * Phase 21 note that "readers are members or anonymous only".
+     *
+     * 🛑 A reader identity never reaches {@see RoleResolver}. §8.12.1: "a reader
+     * identity MUST NEVER hold a role assignment", and the way that is kept
+     * true is that this method does not ask. The resolver would raise if it
+     * were asked ({@see RoleResolver::rolesFor()} is typed on `User`), which is
+     * the backstop; not asking is the design.
+     */
     public function contextFor(SessionRecord $session, ?Project $project = null): ReaderContext
     {
         if ($session->userId === null) {

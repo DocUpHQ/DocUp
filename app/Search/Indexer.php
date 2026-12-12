@@ -506,7 +506,7 @@ final class Indexer
      * Read from `builds.search_config`, which the pipeline records at build
      * time from the repository's own `.docup.yaml` — the same place and the
      * same way `nav_json` is recorded. Reading the repository here instead
-     * would be wrong twice over: §8.21.6's direct uploads have no repository,
+     * would be wrong twice over: §8.19.6's direct uploads have no repository,
      * and a repository's `main` may have moved on since the build.
      */
     private function rankingFor(string $buildId): SearchRanking

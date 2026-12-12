@@ -38,7 +38,7 @@ use Tests\TestCase;
  *
  * Everything here is real: a real public repository at `github.com`, a real
  * credential-free fetch container, a real MkDocs build container with no
- * network, a real tar handed to the §8.21.6 publish path, and the resulting
+ * network, a real tar handed to the §8.19.6 publish path, and the resulting
  * document resolved through Phase 04's serving edge.
  *
  * 🛑 **The repository is `mkdocs/mkdocs` at a sub-path**, and the choice is

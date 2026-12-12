@@ -192,12 +192,12 @@ final class Build extends Model
     }
 
     /**
-     * Record a terminal failure with its §8.19.15 class and stable identifier.
+     * Record a terminal failure with its §8.5.15 class and stable identifier.
      *
      * 🛑 The class is derived from the identifier rather than passed alongside
      * it, so the two cannot disagree. A row reading `failure_class = 'rejected'`
      * beside `failure_identifier = 'contract.quota_exceeded'` would be a lie
-     * that every alert built on these columns inherits — and §8.19.15 makes
+     * that every alert built on these columns inherits — and §8.5.15 makes
      * them a stable contract precisely because operators build alerts on them.
      *
      * No `$detail` parameter: there is nowhere to put one. The offending entry

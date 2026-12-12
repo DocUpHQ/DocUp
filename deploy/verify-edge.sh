@@ -109,7 +109,7 @@ req() {
 # 🛑 Through the real API, not by calling the Publisher. Laravel's
 # `UploadedFile(..., test: true)` bypasses PHP's upload machinery, so the whole
 # Phase 03 suite exercised the ingestor without ever sending a multipart body —
-# which is how `upload_max_filesize=2M` survived in the image while SPEC 8.21.6
+# which is how `upload_max_filesize=2M` survived in the image while SPEC 8.19.6
 # documented 1 GB. This is the step that found it.
 #
 # The archive lives wherever the seeding PHP wrote it, which for a containerised

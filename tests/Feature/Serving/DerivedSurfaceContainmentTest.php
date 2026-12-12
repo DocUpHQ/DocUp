@@ -9,7 +9,6 @@ namespace Tests\Feature\Serving;
 
 use App\Access\ReaderGate;
 use App\Artifacts\ArtifactStore;
-use App\Artifacts\FileManifest;
 use App\Artifacts\Publisher;
 use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
@@ -24,7 +23,6 @@ use App\Readers\Containment;
 use App\Readers\Grants\Grant;
 use App\Readers\ReaderCookies;
 use App\Readers\ReaderSessions;
-use App\Serving\ManifestReader;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
@@ -32,6 +30,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\HttpFoundation\Response;
 use Tests\Support\AbuseCorpus;
 use Tests\Support\ArchiveWriter;
@@ -345,19 +344,15 @@ final class DerivedSurfaceContainmentTest extends TestCase
      * 🛑 L-10: a private project's own `sitemap.xml` and `llms-full.txt` are
      * not handed off at the mount root.
      *
-     * The manifest entries are **planted**, and that is deliberate. The branch
-     * probes the file manifest for `sitemap.xml` at its top level, and the
-     * ingestor refuses a top-level file that is not under one of §8.4.5's
-     * format directories, so a real build cannot reach it today. Phase 38
-     * recorded that §8.11.6's "a build-shipped file MUST always win" is
-     * therefore unimplemented. The branch is still the one the review traced,
-     * and the day its lookup is corrected it serves whatever the build shipped
-     * — so the gate in front of it is tested on the key it actually reads.
+     * Shipped in a real build, under `html/` where a generator writes them.
+     * Until Phase 46 (RM-204 P38-F1) these entries were planted at the top
+     * level, because that was the key the branch read and no real build can
+     * contain one; the branch now reads `html/{file}`, so the gate in front of
+     * it is tested on files a build actually ships.
      */
     public function test_a_private_projects_shipped_files_are_not_served_at_the_mount_root(): void
     {
-        $build = $this->publish();
-        $this->plantShippedFiles($build, ['sitemap.xml', 'llms-full.txt']);
+        $this->publish(['sitemap.xml', 'llms-full.txt']);
 
         foreach (['sitemap.xml', 'llms-full.txt'] as $file) {
             $response = $this->read('/'.$file);
@@ -386,13 +381,59 @@ final class DerivedSurfaceContainmentTest extends TestCase
         $this->project->forceFill(['visibility' => AccessLevel::Public->value])->save();
         $this->version->forceFill(['visibility' => AccessLevel::Public->value])->save();
 
-        $build = $this->publish();
-        $this->plantShippedFiles($build, ['sitemap.xml']);
+        $build = $this->publish(['sitemap.xml']);
 
-        $this->assertSame(
-            'generated.build_shipped',
-            $this->read('/sitemap.xml')->headers->get(RejectNonCanonicalPath::RESOLVER_HEADER),
+        $response = $this->read('/sitemap.xml');
+
+        $this->assertSame('generated.build_shipped', $response->headers->get(RejectNonCanonicalPath::RESOLVER_HEADER));
+        $this->assertStringEndsWith(
+            '/'.Uuid::toText((string) $build->getRawOriginal('id')).'/html/sitemap.xml',
+            (string) $response->headers->get('X-Accel-Redirect'),
+            '§8.11.6: the build\'s own file, handed off from its HTML tree',
         );
+    }
+
+    /**
+     * §8.11.6: "A build-shipped file MUST always win", for each of the four
+     * files, from a real build (Phase 46, RM-204 P38-F1).
+     *
+     * The shipped bytes are the generator's: a MkDocs sitemap's `<loc>`
+     * entries come from the project's own `site_url`, which DocUp does not
+     * rewrite (§4.3/6). A project that ships one and wants it to list its
+     * served URLs sets `site_url` to them; one that ships none gets DocUp's.
+     *
+     * @return iterable<string, array{string}>
+     */
+    public static function shippedFiles(): iterable
+    {
+        foreach (['robots.txt', 'sitemap.xml', 'llms.txt', 'llms-full.txt'] as $file) {
+            yield $file => [$file];
+        }
+    }
+
+    #[DataProvider('shippedFiles')]
+    public function test_each_shipped_file_wins_for_a_public_project(string $file): void
+    {
+        $this->project->forceFill(['visibility' => AccessLevel::Public->value])->save();
+        $this->version->forceFill(['visibility' => AccessLevel::Public->value])->save();
+
+        $this->publish([$file]);
+
+        $response = $this->read('/'.$file);
+
+        $this->assertSame('generated.build_shipped', $response->headers->get(RejectNonCanonicalPath::RESOLVER_HEADER));
+        $this->assertStringEndsWith('/html/'.$file, (string) $response->headers->get('X-Accel-Redirect'));
+    }
+
+    /** Without a shipped copy, DocUp's own answers, as before. */
+    public function test_without_a_shipped_file_docups_own_answers(): void
+    {
+        $this->project->forceFill(['visibility' => AccessLevel::Public->value])->save();
+        $this->version->forceFill(['visibility' => AccessLevel::Public->value])->save();
+
+        $this->publish();
+
+        $this->assertNotSame('generated.build_shipped', $this->read('/sitemap.xml')->headers->get(RejectNonCanonicalPath::RESOLVER_HEADER));
     }
 
     // ------------------------------------------------- §8.12.22's self-test
@@ -430,11 +471,18 @@ final class DerivedSurfaceContainmentTest extends TestCase
      * uses, so S1-12's leak has a document to leak: without one the old
      * endpoint answered 404 too, and the refusal test would pass against it.
      */
-    private function publish(): Build
+    /**
+     * @param  list<string>  $shipped  §8.11.6's generated files the build ships in its HTML tree
+     */
+    private function publish(array $shipped = []): Build
     {
         $writer = new ArchiveWriter;
         $writer->add('html/index.html', "<!doctype html><html><head></head><body>guarded</body></html>\n");
         $writer->add('html/objects.inv', "# Sphinx inventory version 2\n# Project: Guarded\n");
+
+        foreach ($shipped as $file) {
+            $writer->add('html/'.$file, "shipped {$file} for {$this->project->slug}\n");
+        }
 
         $outcome = app(Publisher::class)->publishUpload(
             $this->version,
@@ -458,41 +506,6 @@ final class DerivedSurfaceContainmentTest extends TestCase
         Cache::flush();
 
         return $build;
-    }
-
-    /**
-     * Add top-level files to a published build's manifest and store, where
-     * the generated-file branch looks for them.
-     *
-     * 🛑 The manifest is replaced on the fake disk, around the store. The
-     * store refuses to overwrite a key, as §8.8.1 requires of every artifact,
-     * and this fixture stands in for a manifest the ingestor cannot write.
-     * Deleted first because the local store leaves the file read-only, and
-     * the suite does not run as root in CI.
-     *
-     * @param  list<string>  $files
-     */
-    private function plantShippedFiles(Build $build, array $files): void
-    {
-        /** @var ArtifactStore $store */
-        $store = app(ArtifactStore::class);
-        $manifests = app(ManifestReader::class);
-
-        $key = $store->keyFor((string) $build->getRawOriginal('id'), 'manifest').'/manifest.json';
-        $bytes = $store->get($key);
-        $this->assertIsString($bytes, 'the build has a manifest');
-
-        $manifest = FileManifest::decode($bytes);
-
-        foreach ($files as $file) {
-            $body = "private {$file} for {$this->project->slug}\n";
-            $manifest->add($file, hash('sha256', $body), strlen($body));
-            $store->put($manifests->storageKeyFor((string) $build->uuid, $file), $body);
-        }
-
-        Storage::disk('artifacts')->delete($key);
-        Storage::disk('artifacts')->put($key, $manifest->encode());
-        Cache::flush();
     }
 
     /**

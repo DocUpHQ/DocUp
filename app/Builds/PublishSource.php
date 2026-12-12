@@ -12,7 +12,7 @@ use App\Models\ProjectVersion;
 /**
  * §11.4's `PublishSource` seam: where a publishable tree came from.
  *
- * 🛑 §8.21.6 is the requirement, and it is a statement about **power**, not
+ * 🛑 §8.19.6 is the requirement, and it is a statement about **power**, not
  * about code reuse:
  *
  * > "A **direct artifact upload** API MUST accept a validated archive … and

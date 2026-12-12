@@ -19,7 +19,7 @@ namespace App\Artifacts;
  *
  * Every clause there is load-bearing:
  *
- * - **At ingest, before the pointer flip**, so a direct upload (§8.21.6) gets
+ * - **At ingest, before the pointer flip**, so a direct upload (§8.19.6) gets
  *   chrome without the runner being involved.
  * - **Project- and version-agnostic**, because "baking project or version
  *   identifiers into HTML would destroy cross-project build reuse (§8.7.9) and

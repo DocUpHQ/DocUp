@@ -17,9 +17,9 @@ use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 
 /**
- * The direct artifact upload API (§8.21.6).
+ * The direct artifact upload API (§8.19.6).
  *
- * 🛑 §8.21.6: "A **direct artifact upload** API MUST accept a validated archive
+ * 🛑 §8.19.6: "A **direct artifact upload** API MUST accept a validated archive
  * … and reuse the collect, compose, store and publish stages unchanged. The
  * built-in runner MUST be implemented as the **first consumer** of this path,
  * not a privileged special case, so bring-your-own-CI is a permanent capability
@@ -51,7 +51,7 @@ final class VersionUploadController
          * The framework's own size check, ahead of the ingestor's. It refuses an
          * over-large body before the ingestor measures anything.
          *
-         * 🛑 Against the **archive** ceiling, not the uncompressed total. §8.21.6
+         * 🛑 Against the **archive** ceiling, not the uncompressed total. §8.19.6
          * states the upload API's defaults as "1 GB, 50,000 files, 100:1" — the
          * 1 GB is the archive that arrives, while §8.8.2's 5 GB bounds the tree
          * it expands to. Validating against the total would accept a 5 GB upload
@@ -87,7 +87,7 @@ final class VersionUploadController
         } catch (IngestRejected $rejection) {
             /*
              * 🛑 422 carrying the stable identifier, which is the whole point of
-             * §8.19.15: the body says `contract.path_escapes_root`, not a
+             * §8.5.15: the body says `contract.path_escapes_root`, not a
              * sentence. A CI script branches on the identifier; the message is
              * for the human reading the failure afterwards.
              */

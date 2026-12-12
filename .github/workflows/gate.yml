@@ -117,7 +117,7 @@ jobs:
           # the upload API tests and setup-php ships PHP's 2M/8M defaults. Left
           # at the defaults, CI exercises the direct upload API against a PHP
           # that would reject anything over 2 MB with a 413 the application
-          # never sees -- which is the exact defect SPEC 8.21.6 and
+          # never sees -- which is the exact defect SPEC 8.19.6 and
           # HandoffHeaderParityTest exist to catch, running green in CI.
           #
           # This matches the environment to what the test asserts; it does not
@@ -490,7 +490,7 @@ jobs:
 
           # 🛑 The archive cap, as in the baseline job. The corpus drivers
           # include HandoffHeaderParityTest, which asserts PHP's own upload
-          # ceiling meets the 1 GB the upload API documents (§8.21.6) -- the
+          # ceiling meets the 1 GB the upload API documents (§8.19.6) -- the
           # exact defect Phase 08 found, where the image shipped PHP's 2M
           # default and the API rejected anything over 2 MB with a 413 the
           # application never saw. setup-php ships those same defaults, so a

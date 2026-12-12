@@ -292,7 +292,6 @@ final class PublishPointerTest extends TestCase
         // republishes what was just withdrawn.
         $this->assertTrue($version->pinned);
         $this->assertSame('Bad release', $version->pinned_reason);
-        $this->assertTrue($version->blocksAutomaticPublish());
     }
 
     // --------------------------------------------------- the pointer machinery

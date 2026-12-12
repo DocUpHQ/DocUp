@@ -578,7 +578,7 @@ final class BuildPipeline
                  * stages entirely — this is what makes a shared API
                  * repository feeding 40 projects affordable." Those two and
                  * no others: `collect`, `store` and `publish` still run,
-                 * because this version needs its own artifacts and §8.21.6
+                 * because this version needs its own artifacts and §8.19.6
                  * allows exactly one way to produce them.
                  */
                 $recorder->skip($steps[Stage::Environment->value], 'skipped.fragment_cache_hit');
@@ -1626,7 +1626,7 @@ final class BuildPipeline
      * `.readthedocs.yaml` carries verbatim, and §8.16.3 makes them the source
      * of the "−10…+10 per-page rank" and the exclusion list. Phase 29's indexer
      * runs long after this build — on a schedule, or when another project
-     * mounts the same component — so it cannot ask the repository: §8.21.6's
+     * mounts the same component — so it cannot ask the repository: §8.19.6's
      * direct uploads have none, and a branch that has moved on would silently
      * change a published build's ranking without a rebuild.
      *
@@ -1859,10 +1859,10 @@ final class BuildPipeline
     }
 
     /**
-     * Rebuild a cached fragment's tree into an archive the §8.21.6 path can
+     * Rebuild a cached fragment's tree into an archive the §8.19.6 path can
      * ingest.
      *
-     * 🛑 Through `PublishSource`, not around it. §8.21.6: "The built-in
+     * 🛑 Through `PublishSource`, not around it. §8.19.6: "The built-in
      * runner MUST be implemented as the **first consumer** of this path, not
      * a privileged special case." A cache hit that wrote into the store
      * directly would be exactly the second, privileged route that
@@ -1988,7 +1988,7 @@ final class BuildPipeline
         return $outcome;
     }
 
-    /** §8.21.6: the runner publishes through the upload path, not beside it. */
+    /** §8.19.6: the runner publishes through the upload path, not beside it. */
     private function publish(
         Build $build,
         ProjectVersion $version,

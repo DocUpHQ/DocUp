@@ -270,7 +270,7 @@ final class AppServiceProvider extends ServiceProvider
         });
 
         /*
-         * §9.4.5's "webhook ingestion per integration", and §8.5.4's
+         * §9.3.5's "webhook ingestion per integration", and §8.5.4's
          * "build triggers per repository per minute" — one limiter,
          * because on the incoming path they are the same thing: an
          * integration belongs to exactly one repository (§8.3.6).

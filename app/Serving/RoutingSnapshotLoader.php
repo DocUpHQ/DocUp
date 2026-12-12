@@ -9,6 +9,7 @@ namespace App\Serving;
 
 use App\Auth\OrganisationContext;
 use App\Branding\ResolvedFrameAncestors;
+use App\Domains\HstsPolicy;
 use App\Support\Uuid;
 use Illuminate\Support\Facades\DB;
 
@@ -59,9 +60,9 @@ final class RoutingSnapshotLoader
         );
 
         return $this->context->acrossAllOrganisations(function () use ($normalised, $candidates): RoutingSnapshot {
-            /** @var list<object{id: string, kind: string, state: string, verified_at: string|null}> $rows */
+            /** @var list<object{id: string, kind: string, state: string, verified_at: string|null, hsts_max_age: int|string|null, hsts_include_subdomains: bool|int|string, hsts_preload: bool|int|string}> $rows */
             $rows = DB::table('domains')
-                ->select('id', 'kind', 'state', 'verified_at')
+                ->select('id', 'kind', 'state', 'verified_at', 'hsts_max_age', 'hsts_include_subdomains', 'hsts_preload')
                 ->where('host', $normalised)
                 ->get()
                 ->all();
@@ -99,6 +100,11 @@ final class RoutingSnapshotLoader
                          * domain's grant verify on another's.
                          */
                         domainId: $row->id,
+                        transportSecurity: HstsPolicy::headerFor(
+                            $row->hsts_max_age === null ? null : (int) $row->hsts_max_age,
+                            (bool) $row->hsts_include_subdomains,
+                            (bool) $row->hsts_preload,
+                        ),
                     );
                 }
             }

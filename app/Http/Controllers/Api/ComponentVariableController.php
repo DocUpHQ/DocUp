@@ -17,10 +17,10 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 /**
- * §8.7.25's build environment variables (§8.19.1).
+ * §8.5.25's build environment variables (§8.19.1).
  *
  * 🛑 **A secret's value is never in a response, including the response to the
- * request that set it.** §8.7.25 says "never returned by any API or UI", and
+ * request that set it.** §8.5.25 says "never returned by any API or UI", and
  * {@see Presenter::componentVariable()} is where that is implemented — there is
  * no `?reveal=1`, no write-echo and no "confirm what you typed". The caller
  * already has the value; everybody else asking for it is the case the
@@ -67,7 +67,7 @@ final class ComponentVariableController
     {
         $validated = $request->validate([
             /*
-             * Nullable rather than required: §8.7.25's `public` flag can be
+             * Nullable rather than required: §8.5.25's `public` flag can be
              * re-asserted without re-sending the value, and
              * {@see ComponentVariables::set()} refuses the one case where that
              * would declassify a secret.

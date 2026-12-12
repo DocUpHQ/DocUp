@@ -507,10 +507,10 @@ final class HandoffHeaderParityTest extends TestCase
     }
 
     /**
-     * 🛑 PHP must actually accept the upload §8.21.6 documents.
+     * 🛑 PHP must actually accept the upload §8.19.6 documents.
      *
      * The image shipped PHP's defaults — `upload_max_filesize=2M`,
-     * `post_max_size=8M` — while §8.21.6 states the direct upload API's
+     * `post_max_size=8M` — while §8.19.6 states the direct upload API's
      * defaults as "1 GB, 50,000 files, 100:1". So the API rejected anything over
      * 2 MB with a 413 the application never saw and could not explain.
      *
@@ -619,6 +619,9 @@ final class HandoffHeaderParityTest extends TestCase
             'X-Content-Type-Options' => 'nosniff',
             'ETag' => '"'.str_repeat('a', 64).'"',
             'Last-Modified' => 'Wed, 22 Oct 2026 12:00:00 GMT',
+            // §8.10.19's per-domain HSTS (Phase 46, RM-205): lost on the
+            // internal redirect, a domain that opted in is served without it.
+            'Strict-Transport-Security' => 'max-age=31536000',
         ];
     }
 }
