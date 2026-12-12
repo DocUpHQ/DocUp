@@ -140,7 +140,9 @@ final class GateScope
 
         $measures['workflow.mutation_runs'] = [self::FLOOR, str_contains($mutation, '--mutate') ? 1 : 0];
         $measures['workflow.mutation_diff_scope'] = [self::FLOOR, str_contains($workflow, 'mutation-scope.php') ? 1 : 0];
-        $measures['workflow.mutation_uncovered_check'] = [self::FLOOR, str_contains($mutation, 'mutation_max_uncovered') ? 1 : 0];
+        // The check reads the allowance and runs the script that counts
+        // against it. Either one gone is a check that no longer checks.
+        $measures['workflow.mutation_uncovered_check'] = [self::FLOOR, str_contains($mutation, 'mutation_max_uncovered') && str_contains($mutation, 'mutation-uncovered.php') ? 1 : 0];
         $measures['workflow.mutation_narrowing_flags'] = [self::CEILING, (int) preg_match_all('/--(?:covered-only|except|ignore)\b/', $mutation)];
         $measures['workflow.continue_on_error'] = [self::CEILING, (int) preg_match_all('/continue-on-error:\s*true/', $workflow)];
 

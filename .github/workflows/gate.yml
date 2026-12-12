@@ -1283,6 +1283,12 @@ jobs:
             --colors=never 2>&1 | tee /tmp/mutation.log
 
       # Runs after a failed score too, so one run reports both problems.
+      #
+      # Counts the mutants on lines a test can reach. One on a constant, an
+      # enum case or a property default is reported UNCOVERED whatever the
+      # tests do, because no coverage driver records those lines; the script
+      # lists them, and the score above has already counted them as not
+      # killed. Its header says why.
       - name: No uncovered mutant
         if: ${{ !cancelled() }}
         run: |
@@ -1298,15 +1304,7 @@ jobs:
               echo (int) config("docup.gates.security_critical.mutation_max_uncovered");'
           )"
 
-          uncovered="$(grep -c ' UNCOVERED ' /tmp/mutation.log || true)"
-          uncovered="${uncovered:-0}"
-
-          echo "uncovered mutants: ${uncovered}, allowed: ${max:-0}"
-
-          if [ "$uncovered" -gt "${max:-0}" ]; then
-            grep ' UNCOVERED ' /tmp/mutation.log | sed 's/^ */::error::uncovered mutant: /'
-            exit 1
-          fi
+          php .github/scripts/mutation-uncovered.php /tmp/mutation.log "${max:-0}"
 
       - name: The score, on failure
         if: failure()
@@ -2181,12 +2179,36 @@ jobs:
             exit 1
           fi
 
+          # 🛑 §8.22.4: `docup:restore` records itself on the chain it
+          # restored, so the restored `audit_events` is the source's plus
+          # exactly one `installation.restored` event. That event is checked
+          # by count, and every other row is compared like any other table:
+          # through a copy without it, because CHECKSUM TABLE takes no WHERE.
+          # The copy names its columns because `id_text` is generated.
+          restore_events="$(mysql -h 127.0.0.1 -u root -pdocup-root -N -B -e \
+            "SELECT COUNT(*) FROM docup_restored.audit_events WHERE action = 'installation.restored'")"
+          if [ "$restore_events" -ne 1 ]; then
+            echo "::error::the restored chain holds ${restore_events} installation.restored events, not the one the restore records"
+            exit 1
+          fi
+          columns="$(mysql -h 127.0.0.1 -u root -pdocup-root -N -B -e \
+            "SELECT GROUP_CONCAT(COLUMN_NAME ORDER BY ORDINAL_POSITION) FROM information_schema.COLUMNS
+             WHERE TABLE_SCHEMA='docup_restored' AND TABLE_NAME='audit_events' AND EXTRA NOT LIKE '%GENERATED%'")"
+          mysql -h 127.0.0.1 -u root -pdocup-root -e "
+            CREATE TABLE docup_restored.audit_events_before_restore LIKE docup_restored.audit_events;
+            INSERT INTO docup_restored.audit_events_before_restore (${columns})
+              SELECT ${columns} FROM docup_restored.audit_events WHERE action <> 'installation.restored';"
+
           mismatched=0
           for t in $(mysql -h 127.0.0.1 -u root -pdocup-root -N -B -e \
             "SELECT TABLE_NAME FROM information_schema.TABLES
              WHERE TABLE_SCHEMA='docup_test' AND TABLE_TYPE='BASE TABLE' ORDER BY TABLE_NAME"); do
+            restored="$t"
+            if [ "$t" = audit_events ]; then
+              restored=audit_events_before_restore
+            fi
             a="$(mysql -h 127.0.0.1 -u root -pdocup-root -N -B -e "CHECKSUM TABLE docup_test.$t" | cut -f2)"
-            b="$(mysql -h 127.0.0.1 -u root -pdocup-root -N -B -e "CHECKSUM TABLE docup_restored.$t" | cut -f2)"
+            b="$(mysql -h 127.0.0.1 -u root -pdocup-root -N -B -e "CHECKSUM TABLE docup_restored.$restored" | cut -f2)"
             if [ "$a" != "$b" ]; then
               echo "::error::$t differs: source=$a restored=$b"
               mismatched=$((mismatched + 1))

@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Assurance;
 
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Process;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -52,6 +54,7 @@ final class GateScopeTest extends TestCase
         parent::setUp();
 
         require_once base_path('.github/scripts/mutation-scope.php');
+        require_once base_path('.github/scripts/mutation-uncovered.php');
     }
 
     public function test_the_manifest_reads_every_gate_in_the_working_tree(): void
@@ -125,6 +128,7 @@ final class GateScopeTest extends TestCase
             'the corpus driver floor lowered' => ['config/docup.php', fn (string $t): string => str_replace("'corpus_min_drivers' => 20", "'corpus_min_drivers' => 2", $t), '[gates.corpus_min_drivers] decreased: 20 -> 2'],
             'uncovered mutants dropped from the score' => ['.github/workflows/gate.yml', fn (string $t): string => str_replace("            --mutate \\\n", "            --mutate \\\n            --covered-only \\\n", $t), '[workflow.mutation_narrowing_flags] increased: 0 -> 1'],
             'the uncovered check removed' => ['.github/workflows/gate.yml', fn (string $t): string => str_replace('mutation_max_uncovered', 'mutation_max_uncounted', $t), '[workflow.mutation_uncovered_check] decreased: 1 -> 0'],
+            'the uncovered count no longer run' => ['.github/workflows/gate.yml', fn (string $t): string => str_replace('php .github/scripts/mutation-uncovered.php /tmp/mutation.log "${max:-0}"', 'true', $t), '[workflow.mutation_uncovered_check] decreased: 1 -> 0'],
             'the diff scope removed' => ['.github/workflows/gate.yml', fn (string $t): string => str_replace('mutation-scope.php', 'mutation-fixed.php', $t), '[workflow.mutation_diff_scope] decreased: 1 -> 0'],
             'a job allowed to fail' => ['.github/workflows/gate.yml', fn (string $t): string => str_replace('    name: mutation score (', "    continue-on-error: true\n    name: mutation score (", $t), '[workflow.continue_on_error] increased: 0 -> 1'],
             'a namespace exempted from a preset' => ['tests/Arch/PresetsTest.php', fn (string $t): string => str_replace("        'App\\Session\\SessionManager',\n", "        'App\\Session\\SessionManager',\n        'App\\Serving',\n", $t), '[arch.exemptions] gained preset strict ignores App\Serving'],
@@ -229,6 +233,148 @@ final class GateScopeTest extends TestCase
 
         $this->assertSame(\MutationScope::code($before), \MutationScope::code($comment));
         $this->assertNotSame(\MutationScope::code($before), \MutationScope::code($code));
+    }
+
+    /**
+     * 🛑 A mutant no test reaches counts against the uncovered allowance,
+     * and one on a declaration no coverage driver records does not.
+     *
+     * The source is `SearchRanking`'s shape: a constant a test pins, and a
+     * branch no test took. Without the split, the constant's mutant fails
+     * the gate on every run, whatever the tests do.
+     */
+    public function test_only_a_mutant_on_a_line_a_test_can_reach_counts_as_uncovered(): void
+    {
+        $source = <<<'PHP'
+            <?php
+
+            final class Ranking
+            {
+                public const int MIN_RANK = -10;
+
+                public const array DEFAULT_IGNORE = [
+                    'search.html',
+                    '404.html',
+                ];
+
+                private array $seen = [
+                    'a',
+                ];
+
+                public function clamp(int $rank): int
+                {
+                    if ($rank < self::MIN_RANK) {
+                        return self::MIN_RANK;
+                    }
+
+                    return $rank;
+                }
+            }
+
+            enum Kind: string
+            {
+                case Page = 'page';
+            }
+            PHP;
+
+        $log = implode("\n", [
+            '   UNCOVERED  app/Ranking.php  > Line 5: IncrementInteger - ID: a1',
+            '   UNCOVERED  app/Ranking.php  > Line 8: RemoveArrayItem - ID: a2',
+            '   UNCOVERED  app/Ranking.php  > Line 13: RemoveArrayItem - ID: a3',
+            '   UNCOVERED  app/Ranking.php  > Line 19: RemoveEarlyReturn - ID: a4',
+            '   UNTESTED  app/Ranking.php  > Line 18: LessToLessOrEqual - ID: a5',
+            '   UNCOVERED  app/Ranking.php  > Line 28: ConcatRemoveLeft - ID: a6',
+            // Pest can print a mutant twice. It is one mutant.
+            '   UNCOVERED  app/Ranking.php  > Line 19: RemoveEarlyReturn - ID: a4',
+        ]);
+
+        $split = \UncoveredMutants::split($log, fn (string $path): ?string => $path === 'app/Ranking.php' ? $source : null);
+
+        $this->assertSame(['app/Ranking.php:19 RemoveEarlyReturn'], $split['reachable']);
+        $this->assertSame([
+            'app/Ranking.php:5 IncrementInteger',
+            'app/Ranking.php:8 RemoveArrayItem',
+            'app/Ranking.php:13 RemoveArrayItem',
+            'app/Ranking.php:28 ConcatRemoveLeft',
+        ], $split['declarations']);
+    }
+
+    /**
+     * 🛑 A property hook's body is code a test runs, so only a property's
+     * default is a declaration.
+     */
+    public function test_a_property_hook_is_reachable(): void
+    {
+        $source = <<<'PHP'
+            <?php
+
+            final class Hooked
+            {
+                public string $name {
+                    get => strtoupper($this->name);
+                }
+            }
+            PHP;
+
+        $split = \UncoveredMutants::split(
+            '   UNCOVERED  app/Hooked.php  > Line 6: RemoveFunctionCall - ID: b1',
+            fn (): string => $source,
+        );
+
+        $this->assertSame(['app/Hooked.php:6 RemoveFunctionCall'], $split['reachable']);
+    }
+
+    /**
+     * 🛑 A file this cannot read or parse has no declarations, so every
+     * mutant in it counts: a fault here makes the gate stricter.
+     */
+    public function test_an_unreadable_or_unparseable_file_counts_every_mutant(): void
+    {
+        $log = implode("\n", [
+            '   UNCOVERED  app/Gone.php  > Line 5: IncrementInteger - ID: c1',
+            '   UNCOVERED  app/Broken.php  > Line 5: IncrementInteger - ID: c2',
+        ]);
+
+        $split = \UncoveredMutants::split($log, fn (string $path): ?string => $path === 'app/Broken.php' ? "<?php\nfinal class {\n    public const int A = 1;\n" : null);
+
+        $this->assertSame(['app/Gone.php:5 IncrementInteger', 'app/Broken.php:5 IncrementInteger'], $split['reachable']);
+        $this->assertSame([], $split['declarations']);
+    }
+
+    /**
+     * The step fails on one reachable mutant over the allowance, passes on
+     * a declaration's, and refuses an empty log rather than passing it.
+     */
+    public function test_the_script_fails_on_a_reachable_uncovered_mutant(): void
+    {
+        $directory = sys_get_temp_dir().'/docup-uncovered-'.bin2hex(random_bytes(4));
+        mkdir($directory.'/app', 0o700, true);
+        file_put_contents($directory.'/app/Ranking.php', "<?php\n\nfinal class Ranking\n{\n    public const int MIN = -10;\n\n    public function min(): int\n    {\n        return self::MIN;\n    }\n}\n");
+        file_put_contents($directory.'/declaration.log', "   UNCOVERED  app/Ranking.php  > Line 5: IncrementInteger - ID: d1\n");
+        file_put_contents($directory.'/reachable.log', "   UNCOVERED  app/Ranking.php  > Line 9: IncrementInteger - ID: d2\n");
+        file_put_contents($directory.'/empty.log', '');
+        symlink(base_path('vendor'), $directory.'/vendor');
+
+        try {
+            $run = function (string $log) use ($directory): array {
+                $result = Process::path($directory)->run([PHP_BINARY, base_path('.github/scripts/mutation-uncovered.php'), $log, '0']);
+
+                return [$result->exitCode(), $result->output()];
+            };
+
+            [$status, $output] = $run('declaration.log');
+            $this->assertSame(0, $status, $output);
+            $this->assertStringContainsString('::notice::uncovered mutant on a declaration', $output);
+
+            [$status, $output] = $run('reachable.log');
+            $this->assertSame(1, $status, $output);
+            $this->assertStringContainsString('::error::uncovered mutant: app/Ranking.php:9 IncrementInteger', $output);
+
+            [$status, $output] = $run('empty.log');
+            $this->assertSame(1, $status, $output);
+        } finally {
+            File::deleteDirectory($directory);
+        }
     }
 
     /**
