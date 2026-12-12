@@ -239,6 +239,39 @@ final class SharedOriginTest extends TestCase
     }
 
     /**
+     * Detaching a project bumps it and every project left on the hostname,
+     * because each one's routing named the detached one's prefix. Nobody
+     * acting is the system acting, and the audit entry says which mount
+     * went. A project's only mount leaves no successor to promote.
+     */
+    public function test_a_detach_bumps_the_detached_project_and_every_one_left(): void
+    {
+        $domain = $this->domain();
+        $left = $this->project('handbook', AccessLevel::Public);
+        $detached = $this->project('cookbook', AccessLevel::Public);
+        $this->domains->mount($domain, $left);
+        $mount = $this->domains->mount($domain, $detached, 'cookbook');
+
+        $before = [$this->routingEpoch($left), $this->routingEpoch($detached)];
+        $this->domains->unmount($mount);
+
+        $this->assertGreaterThan($before[0], $this->routingEpoch($left), 'the project left on the hostname');
+        $this->assertGreaterThan($before[1], $this->routingEpoch($detached), 'the detached project');
+
+        $audit = DB::table('audit_events')->where('action', 'domain.unmounted')->where('subject_id', $mount->id)->sole();
+        $payload = json_decode((string) $audit->payload, true);
+        $this->assertIsArray($payload);
+        ksort($payload);
+
+        $this->assertSame('system', $audit->actor_type);
+        $this->assertSame(
+            ['host' => $domain->host, 'path_prefix' => 'cookbook', 'project' => Uuid::toText($detached->id), 'was_canonical' => true],
+            $payload,
+        );
+        $this->assertSame(0, DB::table('domain_events')->where('event', 'mode_changed')->where('organisation_id', $this->organisation->id)->count(), 'nothing to promote');
+    }
+
+    /**
      * §10.5: one mount per path prefix of a hostname. A second at a taken
      * prefix is refused by the index and named for what it is: not the
      * canonical rule, which a first mount's INSERT happens to mention, and
