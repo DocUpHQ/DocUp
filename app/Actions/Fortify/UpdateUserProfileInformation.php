@@ -23,6 +23,14 @@ final class UpdateUserProfileInformation implements UpdatesUserProfileInformatio
      * call at analysis time to type it, and resolving this service builds the
      * notifier's graph, which needs an application key CI's analysis job does
      * not have (Phase 42, the baseline gate's "No application encryption key").
+     *
+     * 🛑 And the session is the REQUEST's, never `session()`. Larastan types a
+     * call forwarded through a manager by building the manager's default
+     * driver at analysis time — `session()->flash()` built an encrypted
+     * database store, which needs the key CI's analysis has no `.env` for.
+     * That, not the injection above, was the baseline gate's failure;
+     * reproduced with APP_KEY empty and the session defaults
+     * (SESSION_DRIVER=database, SESSION_ENCRYPT=true).
      */
     public function __construct(private readonly EmailChanges $changes) {}
 
@@ -72,7 +80,7 @@ final class UpdateUserProfileInformation implements UpdatesUserProfileInformatio
          * could otherwise point the reset channel at its own address and take
          * the account through "forgot password".
          */
-        if ($changingEmail && ! SessionStamps::confirmedWithin(session()->driver(), SessionStamps::SENSITIVE_MINUTES)) {
+        if ($changingEmail && ! SessionStamps::confirmedWithin(request()->session(), SessionStamps::SENSITIVE_MINUTES)) {
             throw ValidationException::withMessages([
                 'email' => [(string) __('auth.profile.email_needs_step_up')],
             ])->errorBag('updateProfileInformation');
@@ -87,7 +95,7 @@ final class UpdateUserProfileInformation implements UpdatesUserProfileInformatio
 
         if ($changingEmail) {
             $this->changes->request($user, (string) $input['email']);
-            session()->flash('status', (string) __('auth.email_change.requested'));
+            request()->session()->flash('status', (string) __('auth.email_change.requested'));
         }
     }
 

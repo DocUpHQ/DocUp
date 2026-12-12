@@ -890,6 +890,21 @@ jobs:
           php artisan key:generate
           php artisan migrate --force
 
+      # BuildQueueViewTest renders the project page, whose layout asks Vite
+      # for the manifest. Built, never stubbed with withoutVite(), for the
+      # reason the baseline gate gives (Phase 42: this job answered 500 with
+      # "Vite manifest not found" once the queue view joined it).
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Build the front end
+        run: |
+          npm ci
+          npm run build
+
       # The four images the sandbox is made of. Built rather than pulled:
       # none of them is published yet, and §8.5.14 would want the digest
       # pinned if they were.
@@ -1461,6 +1476,21 @@ jobs:
         run: |
           docker compose -f compose.yaml -f compose.oidc.yaml run --rm --no-deps app \
             composer install --no-interaction --prefer-dist --no-progress
+
+      # The access walk signs in at the dashboard's own /login, an Inertia
+      # page whose layout needs the Vite manifest; without it the page is a
+      # 500 (Phase 42's first walk in CI). The checkout is the container's
+      # /app, so a build on the runner is what the container serves.
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Build the front end
+        run: |
+          npm ci
+          npm run build
 
       - name: Start the stack and Keycloak
         run: docker compose -f compose.yaml -f compose.oidc.yaml up -d db cache keycloak app

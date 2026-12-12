@@ -20,6 +20,7 @@ use App\Auth\Providers\Drivers\ReaderTokenDriver;
 use App\Auth\Providers\Drivers\SamlDriver;
 use App\Auth\Providers\Drivers\SharedLinkDriver;
 use App\Unsafe\UnsafeMode;
+use Illuminate\Container\Container;
 
 /**
  * 🛑 §8.12.2's registry: what makes `auth_provider_bindings.type` a free string
@@ -240,6 +241,16 @@ final class DriverRegistry
      */
     private static function thirdPartyCandidates(): array
     {
+        /*
+         * No application, no configuration, so no third-party drivers. The
+         * classification in §8.12.17 is pure and is unit-tested without a
+         * booted framework (Tests\Unit\Access\SatisfiabilityTest); asking
+         * the container for `config` there throws instead of answering.
+         */
+        if (! Container::getInstance()->bound('config')) {
+            return [];
+        }
+
         $configured = config('docup.auth.drivers');
 
         if (! is_array($configured)) {
