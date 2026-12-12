@@ -3919,6 +3919,30 @@
       "input": "POST /api/v3/projects/{mine}/share-credentials naming, as binding_id, the uuid of a shared_link binding that belongs to a project in another organisation",
       "expect": "binding.unknown_driver",
       "note": "RM-2 (C-01) / RM-26, Phase 42. The share-credential API made the binding a request parameter for the first time; ReaderCredentials::issue looked the binding up by id alone, so an identifier from another tenant would have minted a link that authenticates through someone else's provider. Expected: 422 with the 'no such binding' reason and no credential row; the binding must be the project's own, its organisation's or the installation's, and of the credential's own kind."
+    },
+    {
+      "id": "reader-019",
+      "category": "reader",
+      "defends": "8.12.24",
+      "input": "anonymous GETs of a passworded public page, once with Accept: application/json and no Sec-Fetch-Mode, once as a browser navigation (Accept: text/html, Sec-Fetch-Mode: navigate)",
+      "expect": "401",
+      "note": "RM-25 (O-04), Phase 43. A refused reader saw an empty 401 and had no way in; the obvious fix, a redirect for browsers, would have made the status depend on a request header, which §8.12.23 forbids. Expected: both 401 with the same WWW-Authenticate; the machine gets application/problem+json naming the sign-in URL, the browser a page that links to it — and no form, because §8.14.12 keeps credential pages off the documentation host."
+    },
+    {
+      "id": "reader-020",
+      "category": "reader",
+      "defends": "8.12.16",
+      "input": "a reader signs in once through /_/auth/password; the operator then sets a new project password; the reader replays the session cookie the old password opened",
+      "expect": "401",
+      "note": "RM-51 (C-05), Phase 43. The password used to travel as docup_password on every request (query or body), so it sat in every access log and history entry; a session fixes that, and a session that outlived a password change would make rotating the password pointless. Expected: the old session is refused at once and the change is audited as reader.password.sessions_ended."
+    },
+    {
+      "id": "logging-003",
+      "category": "logging",
+      "defends": "8.12.16",
+      "input": "GET /en/latest/?docup_password=<secret> through the nginx-accel edge, with the shipped access-log format",
+      "expect": "path_only",
+      "note": "RM-51 (C-05), Phase 43. nginx's default combined format logs $request, which includes the query string, so a passworded share link wrote its password into the access log. Passworded share links still need the per-request parameter, so the log is what changes. Expected: the shipped format logs the path without the query and references no variable that carries it ($request, $request_uri, $args, $query_string, $is_args, $http_referer)."
     }
   ]
 }

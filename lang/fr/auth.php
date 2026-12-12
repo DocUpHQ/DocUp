@@ -85,6 +85,15 @@ return [
     | « utilisateur inconnu » fournirait un oracle d'énumération sur
     | l'annuaire de l'exploitant.
     */
+    'reader_password' => [
+        'title' => 'Saisissez le mot de passe',
+        'intro' => 'Cette documentation est protégée par un mot de passe.',
+        'username' => 'Nom d’utilisateur',
+        'password' => 'Mot de passe',
+        'submit' => 'Continuer',
+        'failed' => 'Ce mot de passe n’a pas fonctionné. Veuillez réessayer.',
+    ],
+
     'reader_sign_in' => [
         'title' => 'Connectez-vous pour continuer',
         'intro' => 'Cette documentation est privée. Connectez-vous avec votre compte :directory.',

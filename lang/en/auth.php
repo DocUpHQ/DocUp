@@ -116,6 +116,15 @@ return [
     | project or organisation branding**." `directory` is the binding's own
     | label, which is installation-scoped by §8.12.4.
     */
+    'reader_password' => [
+        'title' => 'Enter the password',
+        'intro' => 'This documentation is protected by a password.',
+        'username' => 'Username',
+        'password' => 'Password',
+        'submit' => 'Continue',
+        'failed' => 'That password did not work. Please try again.',
+    ],
+
     'reader_sign_in' => [
         'title' => 'Sign in to continue',
         'intro' => 'This documentation is private. Sign in with your :directory account.',

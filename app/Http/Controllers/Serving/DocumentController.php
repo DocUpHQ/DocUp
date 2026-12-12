@@ -34,6 +34,7 @@ use App\Serving\ManifestReader;
 use App\Serving\Negotiation;
 use App\Serving\NotFoundChain;
 use App\Serving\PublicExistence;
+use App\Serving\ReaderPages;
 use App\Serving\RejectionReason;
 use App\Serving\Resolver;
 use App\Serving\RouteKind;
@@ -260,7 +261,7 @@ final class DocumentController
          * how it is rendered.
          */
         if ($reader->isDegraded()) {
-            return DegradedResponse::for((string) $reader->degradedBinding);
+            return DegradedResponse::for((string) $reader->degradedBinding, $route->language);
         }
 
         /*
@@ -311,7 +312,7 @@ final class DocumentController
         );
 
         if (! $decision->allowed) {
-            return $this->refuseAccess($request, $decision, $mount, $version);
+            return $this->refuseAccess($request, $decision, $mount, $version, $route->language);
         }
 
         /*
@@ -978,7 +979,7 @@ final class DocumentController
 
         // §8.12.19, as for a document: see the note in __invoke().
         if ($reader->isDegraded()) {
-            return DegradedResponse::for((string) $reader->degradedBinding);
+            return DegradedResponse::for((string) $reader->degradedBinding, $route->language);
         }
 
         $decision = $this->gate->authorise(
@@ -992,7 +993,7 @@ final class DocumentController
         );
 
         if (! $decision->allowed) {
-            return $this->refuseAccess($request, $decision, $mount, $version);
+            return $this->refuseAccess($request, $decision, $mount, $version, $route->language);
         }
 
         return $this->redirect($to, $route->matchedRule);
@@ -1026,7 +1027,7 @@ final class DocumentController
             );
         }
 
-        return $this->refuse($request, $reason, $rule, $mount, $version, $decision->rulePubliclyCacheable);
+        return $this->refuse($request, $reason, $rule, $mount, $version, $decision->rulePubliclyCacheable, $language);
     }
 
     /**
@@ -1081,6 +1082,7 @@ final class DocumentController
         ?SnapshotMount $mount = null,
         ?SnapshotVersion $version = null,
         bool $rulePubliclyCacheable = false,
+        ?string $language = null,
     ): Response {
         /*
          * 🛑 §8.17.7's "404/`Referer` broken-link reports", recorded here
@@ -1166,8 +1168,11 @@ final class DocumentController
          * The build page itself is handed off by the edge in a later
          * phase; what is implemented here is the decision and the
          * fallback, which is the half that can be wrong silently.
+         *
+         * In the documentation's language (§9.5.3, Phase 43 RM-20 D1-06):
+         * the route resolved, so the language is the version's own.
          */
-        return response(NotFoundChain::builtIn(), 404, [
+        return response(NotFoundChain::builtIn($language), 404, [
             ...$headers,
             'Content-Type' => 'text/html; charset=utf-8',
         ]);
@@ -1209,6 +1214,7 @@ final class DocumentController
         AccessDecision $decision,
         SnapshotMount $mount,
         SnapshotVersion $version,
+        ?string $language = null,
     ): Response {
         if ($decision->status === 404 && ! PublicExistence::of($mount, $version)) {
             return $this->conceal($request, 'access.'.$decision->reason->value);
@@ -1243,13 +1249,76 @@ final class DocumentController
          * page is served only where the answer is indistinguishable from
          * absence, which is the one case where a page is not a disclosure.
          */
+        if ($decision->status === 401) {
+            return $this->challenge($request, $headers, $language);
+        }
+
+        /*
+         * 🛑 AMENDED (Phase 43, 2026-12-12, RM-20 D1-06): a 403 carries a
+         * page, and it is the **same** page for every client class. §9.5.3
+         * requires a reader-facing 403 in the documentation's language, and
+         * §8.12.24's "the same `deny_status` and the same empty body" exists
+         * so that a refusal cannot be shopped for by header — which a body
+         * chosen by nothing but the URL's language still guarantees. The
+         * amendment is recorded at §8.12.24.
+         */
+        if ($decision->status === 403) {
+            return response(ReaderPages::forbidden($language), 403, [
+                ...$headers,
+                'Content-Type' => 'text/html; charset=utf-8',
+            ]);
+        }
+
         if ($decision->status !== 404) {
             return response('', $decision->status, $headers);
         }
 
-        return response(NotFoundChain::builtIn(), 404, [
+        return response(NotFoundChain::builtIn($language), 404, [
             ...$headers,
             'Content-Type' => 'text/html; charset=utf-8',
+        ]);
+    }
+
+    /**
+     * 🛑 §8.12.23's 401, in the representation the client can use (Phase 43,
+     * RM-25 O-04).
+     *
+     * The status and `WWW-Authenticate` are already decided and identical for
+     * every client — `DogfoodServedTest` fails if either varies by header.
+     * What varies is only the body, which §8.12.23 allows ("those choose only
+     * the *representation*"): an interactive browser gets a page with a link
+     * to sign in, and anything else gets §8.12.24's problem document. Before
+     * this the body was empty, so a browser reader saw a blank page with no
+     * way in.
+     *
+     * 🛑 A link, not a form. The credential page is on the dashboard host
+     * (§8.14.12), reached through `/_/auth/start`, which picks the leg — OIDC,
+     * SAML, LDAP, password or the member handoff — from the project's
+     * bindings.
+     *
+     * `Vary` gains `Accept` and `Sec-Fetch-Mode` because the body now depends
+     * on them; the response is private on both axes already, so this costs
+     * no cache anything.
+     *
+     * @param  array<string, string>  $headers
+     */
+    private function challenge(Request $request, array $headers, ?string $language): Response
+    {
+        $returnPath = RejectNonCanonicalPath::rawPath($request);
+        $vary = trim(($headers['Vary'] ?? '').', Accept, Sec-Fetch-Mode', ', ');
+
+        if (ReaderPages::interactive($request->headers->get('Sec-Fetch-Mode'), $request->headers->get('Accept'))) {
+            return response(ReaderPages::signIn($language, $returnPath), 401, [
+                ...$headers,
+                'Vary' => $vary,
+                'Content-Type' => 'text/html; charset=utf-8',
+            ]);
+        }
+
+        return response(ReaderPages::problem(401, $returnPath), 401, [
+            ...$headers,
+            'Vary' => $vary,
+            'Content-Type' => 'application/problem+json',
         ]);
     }
 
@@ -1290,7 +1359,12 @@ final class DocumentController
             'reason' => $reason,
         ]);
 
-        return response(NotFoundChain::builtIn(), 404, [
+        /*
+         * 🛑 The language comes from the path the reader typed, never from
+         * what was resolved (§9.5.3 without S2-08's leak): a private project
+         * and an unknown slug at the same path get the same bytes.
+         */
+        return response(NotFoundChain::builtIn(ReaderPages::languageOfPath(RejectNonCanonicalPath::rawPath($request))), 404, [
             RejectNonCanonicalPath::RESOLVER_HEADER => NotFoundChain::HEADER_RULE,
             'X-Content-Type-Options' => 'nosniff',
             'Content-Type' => 'text/html; charset=utf-8',

@@ -1,0 +1,217 @@
+<?php
+
+// SPDX-FileCopyrightText: 2026 The DocUp contributors
+// SPDX-License-Identifier: Apache-2.0
+
+declare(strict_types=1);
+
+namespace App\Serving;
+
+/**
+ * The pages DocUp itself shows a reader on a documentation host: not found,
+ * sign in, forbidden and unavailable (Phase 43, RM-25 O-04, RM-20 D1-06).
+ *
+ * 🛑 **In the documentation's language** (§9.5.3), chosen by
+ * {@see self::locale()} from the language segment of the URL the reader
+ * asked for. Never `Accept-Language`, which §8.6.13 keeps out of
+ * documentation responses because varying on it would destroy edge
+ * cacheability, and never the dashboard's locale, which is the operator's.
+ *
+ * 🛑 **Static, tiny and self-contained**, for {@see NotFoundChain::builtIn()}'s
+ * reasons: no stylesheet, script, font or image, so a flood of these costs one
+ * cheap response each and the page cannot itself depend on a path.
+ *
+ * 🛑 **Nothing of the project in any of them.** The not-found page answers
+ * concealed refusals too, so it must be byte-identical whether or not the
+ * project exists (S2-08); and the sign-in page is not a credential page
+ * (§8.14.12) — it only links to one on the dashboard host.
+ */
+final class ReaderPages
+{
+    /** The language a page falls back to when the documentation's has no catalogue. */
+    public const string FALLBACK = 'en';
+
+    /** @var array<string, bool> which catalogues exist, per process */
+    private static array $shipped = [];
+
+    /**
+     * The catalogue to use for a documentation language, or the fallback.
+     *
+     * `pt-br` uses `pt-br` if it ships, else `pt`, else English. The tag is
+     * matched against directories under `lang/`, so adding a translation is
+     * adding a file and nothing else.
+     */
+    public static function locale(?string $language): string
+    {
+        if ($language === null || $language === '') {
+            return self::FALLBACK;
+        }
+
+        $language = strtolower(str_replace('_', '-', $language));
+
+        if (preg_match('/^[a-z]{2,3}(-[a-z0-9]{1,8})*$/', $language) !== 1) {
+            return self::FALLBACK;
+        }
+
+        foreach ([$language, explode('-', $language)[0]] as $candidate) {
+            if (self::ships($candidate)) {
+                return $candidate;
+            }
+        }
+
+        return self::FALLBACK;
+    }
+
+    /**
+     * The language a raw request path names, from the path alone.
+     *
+     * 🛑 **Request-only, never resolution.** A concealed 404 must not differ
+     * between a private project and an unknown slug, so its language cannot
+     * come from what the resolver found; the first path segment is what the
+     * reader typed either way.
+     */
+    public static function languageOfPath(string $rawPath): ?string
+    {
+        $first = explode('/', ltrim($rawPath, '/'), 2)[0];
+
+        return preg_match('/^[a-z]{2,3}(-[a-z0-9]{1,8})*$/i', $first) === 1 ? $first : null;
+    }
+
+    /** §8.11.5's last link: DocUp's own 404, in the documentation's language. */
+    public static function notFound(?string $language): string
+    {
+        $locale = self::locale($language);
+
+        return self::page($locale, 'not_found');
+    }
+
+    /**
+     * §8.12.23's 401 for an interactive reader: a link to sign in, and no
+     * form. The credential page is on the dashboard host (§8.14.12).
+     *
+     * @param  string  $returnPath  the path the reader asked for, on this origin
+     */
+    public static function signIn(?string $language, string $returnPath): string
+    {
+        $locale = self::locale($language);
+        $href = self::e('/_/auth/start?'.http_build_query(['return' => $returnPath], '', '&', PHP_QUERY_RFC3986));
+        $action = self::e(self::string($locale, 'sign_in.action'));
+
+        return self::page(
+            $locale,
+            'sign_in',
+            '<p class="a"><a href="'.$href.'" rel="nofollow">'.$action.'</a></p>',
+        );
+    }
+
+    /** §8.12.23's 403, for an authenticated principal on a `deny_status='403'` project. */
+    public static function forbidden(?string $language): string
+    {
+        return self::page(self::locale($language), 'forbidden');
+    }
+
+    /**
+     * §8.12.19's 503 while a binding's provider is down.
+     *
+     * @param  string  $provider  the binding's installation-visible name
+     */
+    public static function unavailable(?string $language, string $provider): string
+    {
+        return self::page(self::locale($language), 'unavailable', '', ['provider' => $provider]);
+    }
+
+    /**
+     * §8.12.24's machine-readable problem document (RFC 9457) for a
+     * non-interactive client.
+     *
+     * 🛑 English, deliberately: a problem document is read by a program,
+     * and `type` plus `status` are what it acts on.
+     *
+     * @param  string  $returnPath  the path the client asked for, on this origin
+     */
+    public static function problem(int $status, string $returnPath): string
+    {
+        $document = [
+            'type' => 'about:blank',
+            'title' => match ($status) {
+                401 => 'Unauthorized',
+                403 => 'Forbidden',
+                503 => 'Service Unavailable',
+                default => 'Not Found',
+            },
+            'status' => $status,
+        ];
+
+        if ($status === 401) {
+            $document['detail'] = 'This page needs a credential: sign in through sign_in, or present a reader token as Authorization: Bearer.';
+            $document['sign_in'] = '/_/auth/start?'.http_build_query(['return' => $returnPath], '', '&', PHP_QUERY_RFC3986);
+        }
+
+        return (string) json_encode($document, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+    }
+
+    /**
+     * Whether a client is interactive under §8.12.24: it sent
+     * `Sec-Fetch-Mode` and it accepts HTML.
+     *
+     * 🛑 This chooses a **representation** and nothing else. The status and
+     * `WWW-Authenticate` were decided before this is asked (§8.12.23), and
+     * `DogfoodServedTest` fails if either ever varies by header.
+     */
+    public static function interactive(?string $secFetchMode, ?string $accept): bool
+    {
+        if ($secFetchMode === null || $secFetchMode === '') {
+            return false;
+        }
+
+        return $accept !== null && (str_contains($accept, 'text/html') || str_contains($accept, 'application/xhtml+xml'));
+    }
+
+    /** @param  array<string, string>  $replace */
+    private static function page(string $locale, string $key, string $extra = '', array $replace = []): string
+    {
+        $title = self::e(self::string($locale, $key.'.title'));
+        $heading = self::e(self::string($locale, $key.'.heading'));
+        $body = self::e(self::string($locale, $key.'.body', $replace));
+        $lang = self::e($locale);
+
+        return <<<HTML
+            <!doctype html>
+            <html lang="{$lang}"><head><meta charset="utf-8">
+            <meta name="viewport" content="width=device-width,initial-scale=1">
+            <meta name="robots" content="noindex">
+            <title>{$title}</title>
+            <style>
+            :root{color-scheme:light dark}
+            body{font:16px/1.6 system-ui,sans-serif;margin:0;display:grid;place-items:center;min-height:100vh}
+            main{max-width:34rem;padding:2rem;text-align:center}
+            h1{font-size:1.4rem;margin:0 0 .5rem}
+            p{margin:0;opacity:.75}
+            .a{margin-top:1.25rem;opacity:1}
+            .a a{display:inline-block;padding:.5rem 1.25rem;border-radius:.375rem;background:#111827;color:#fff;text-decoration:none}
+            </style></head>
+            <body><main>
+            <h1>{$heading}</h1>
+            <p>{$body}</p>{$extra}
+            </main></body></html>
+            HTML;
+    }
+
+    /** @param  array<string, string>  $replace */
+    private static function string(string $locale, string $key, array $replace = []): string
+    {
+        $value = trans('reader.'.$key, $replace, $locale);
+
+        return is_string($value) ? $value : '';
+    }
+
+    private static function ships(string $locale): bool
+    {
+        return self::$shipped[$locale] ??= is_file(lang_path($locale.'/reader.php'));
+    }
+
+    private static function e(string $value): string
+    {
+        return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    }
+}

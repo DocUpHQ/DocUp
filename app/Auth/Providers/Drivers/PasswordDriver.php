@@ -134,6 +134,26 @@ final readonly class PasswordDriver implements AuthComponent
 
     public function attempt(BindingContext $binding, ReaderPresentation $presented): AttemptResult
     {
+        /*
+         * 🛑 A session the credential page opened through **this** binding
+         * (Phase 43, RM-51 C-05). The page checks the password once, below,
+         * and the reader leaves with a session, so a browser never has to put
+         * the password in a URL again. Satisfied only when the session's
+         * identity was vouched for by this binding, `LdapDriver`'s rule: a
+         * session from another binding proves nothing about this password.
+         *
+         * `hash_equals` because both sides are raw 16 bytes and the comparison
+         * decides access.
+         */
+        if ($presented->sessionSubject !== null
+            && $presented->sessionBinding !== null
+            && hash_equals($binding->id, $presented->sessionBinding)) {
+            return AttemptResult::satisfiedBy(
+                AccessLeaf::Binding,
+                subject: 'password:'.bin2hex($binding->id),
+            );
+        }
+
         $submitted = $presented->password;
 
         if ($submitted === null || $submitted === '') {

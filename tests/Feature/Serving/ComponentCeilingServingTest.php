@@ -285,8 +285,17 @@ final class ComponentCeilingServingTest extends TestCase
         $refused->assertHeader(ReaderGate::DECISION_HEADER, 'challenge:authentication_required');
         $refused->assertHeader('WWW-Authenticate', 'Bearer realm="docup", scope="docs:read"');
 
-        // 🛑 §8.12.24: everything that is not a plain 404 carries an empty body.
-        $this->assertSame('', $refused->getContent());
+        /*
+         * 🛑 §8.12.24 as amended in Phase 43: a permitted challenge to a
+         * client that is not a browser navigation carries a problem document
+         * — never the component's bytes, and never HTML. It used to be an
+         * empty body, which told a script nothing about where to sign in.
+         */
+        $this->assertStringStartsWith('application/problem+json', (string) $refused->headers->get('Content-Type'));
+        $problem = json_decode((string) $refused->getContent(), true);
+        $this->assertIsArray($problem);
+        $this->assertSame(401, $problem['status'] ?? null);
+        $this->assertStringNotContainsString('<', (string) $refused->getContent());
     }
 
     /**

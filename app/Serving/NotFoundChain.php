@@ -102,24 +102,13 @@ final readonly class NotFoundChain
      * `<link>` here would turn one cheap 404 into two requests, the second
      * of which is a real file lookup.
      */
-    public static function builtIn(): string
+    public static function builtIn(?string $language = null): string
     {
-        return <<<'HTML'
-            <!doctype html>
-            <html lang="en"><head><meta charset="utf-8">
-            <meta name="viewport" content="width=device-width,initial-scale=1">
-            <title>Not found</title>
-            <style>
-            :root{color-scheme:light dark}
-            body{font:16px/1.6 system-ui,sans-serif;margin:0;display:grid;place-items:center;min-height:100vh}
-            main{max-width:34rem;padding:2rem;text-align:center}
-            h1{font-size:1.4rem;margin:0 0 .5rem}
-            p{margin:0;opacity:.75}
-            </style></head>
-            <body><main>
-            <h1>That page is not here</h1>
-            <p>The link may be out of date, or the page may have been removed in a newer version of this documentation.</p>
-            </main></body></html>
-            HTML;
+        /*
+         * One template for every reader-facing page DocUp renders, in the
+         * documentation's language (§9.5.3, Phase 43 RM-20 D1-06). With no
+         * language it is the English page this method always returned.
+         */
+        return ReaderPages::notFound($language);
     }
 }

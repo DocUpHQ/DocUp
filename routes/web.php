@@ -37,6 +37,7 @@ use App\Http\Controllers\Readers\HandoffController;
 use App\Http\Controllers\Readers\LdapSignInController;
 use App\Http\Controllers\Readers\OidcCallbackController;
 use App\Http\Controllers\Readers\OidcStartController;
+use App\Http\Controllers\Readers\PasswordSignInController;
 use App\Http\Controllers\Readers\SamlAcsController;
 use App\Http\Controllers\Readers\SamlStartController;
 use App\Http\Controllers\SchemaController;
@@ -354,6 +355,15 @@ Route::get('_/auth/oidc/callback', OidcCallbackController::class)->name('reader.
 */
 Route::get('_/auth/ldap', [LdapSignInController::class, 'create'])->name('reader.ldap.create');
 Route::post('_/auth/ldap', [LdapSignInController::class, 'store'])->name('reader.ldap.store');
+
+/*
+| 🛑 §8.12.16's credential page for the `password` driver (Phase 43, RM-51
+| C-05): the LDAP page's shape, for its reasons — on the dashboard host
+| (§8.14.12), unauthenticated, CSRF kept, no `{binding}` or `{project}`
+| segment. The documentation origin's 401 reaches it through `/_/auth/start`.
+*/
+Route::get('_/auth/password', [PasswordSignInController::class, 'create'])->name('reader.password.create');
+Route::post('_/auth/password', [PasswordSignInController::class, 'store'])->name('reader.password.store');
 
 Route::get('_/auth/saml/start', SamlStartController::class)->name('reader.saml.start');
 Route::post('_/auth/saml/acs', SamlAcsController::class)

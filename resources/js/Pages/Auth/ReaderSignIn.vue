@@ -23,10 +23,21 @@
 // password was wrong, the username unknown, the directory down or the client
 // locked out: anything more specific would enumerate the operator's employee
 // directory to anyone who can reach this page.
+//
+// Phase 43 (RM-51 C-05): the same page serves the `password` driver, which
+// asks for a password and nothing else. `action` and `askUsername` are the
+// only differences, and both are set by the server, never by the reader.
 defineProps({
-  installationName: { type: String, required: true },
-  // The binding's own label, which §8.12.4 makes installation-scoped.
+  installationName: { type: String, default: '' },
+  // The binding's own label, which §8.12.4 makes installation-scoped. Empty
+  // for `password`, whose binding is usually project-scoped and whose label
+  // would therefore name the project by another route (§8.14.12).
   label: { type: String, required: true },
+  // The `password` binding's optional hint, the one thing its operator chose
+  // to tell readers here.
+  hint: { type: String, default: '' },
+  action: { type: String, default: '/_/auth/ldap' },
+  askUsername: { type: Boolean, default: true },
   failed: { type: Boolean, default: false },
   csrfToken: { type: String, required: true },
   t: { type: Object, required: true },
@@ -39,6 +50,9 @@ defineProps({
     <h1 class="mt-1 text-xl font-semibold">{{ t.title }}</h1>
     <p class="mt-2 text-sm text-gray-600">
       {{ t.intro.replace(':directory', label) }}
+    </p>
+    <p v-if="hint" class="mt-2 text-sm text-gray-600" data-testid="hint">
+      {{ hint }}
     </p>
 
     <!--
@@ -57,10 +71,10 @@ defineProps({
       Inertia's XHR cannot follow. The CSRF token is the one the `web` group
       put in the session.
     -->
-    <form class="mt-6 space-y-4" method="post" action="/_/auth/ldap">
+    <form class="mt-6 space-y-4" method="post" :action="action">
       <input type="hidden" name="_token" :value="csrfToken" />
 
-      <label class="block">
+      <label v-if="askUsername" class="block">
         <span class="text-sm font-medium">{{ t.username }}</span>
         <input
           type="text"
@@ -79,6 +93,7 @@ defineProps({
           type="password"
           name="password"
           autocomplete="current-password"
+          :autofocus="!askUsername"
           required
           class="mt-1 block w-full rounded border px-3 py-2"
         />
