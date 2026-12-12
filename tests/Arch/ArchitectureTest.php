@@ -821,6 +821,87 @@ final class ArchitectureTest extends TestCase
     }
 
     /**
+     * No alias can hide a name another rule looks for (Phase 45, RM-162,
+     * Q-15).
+     *
+     * Many rules in this file match source text, such as `Http::`, `DB::`,
+     * `EffectiveAccess` or `resolveFile(`. An alias defeats all of them at
+     * once: after `use Illuminate\Support\Facades\Http as Outbound;`, a rule
+     * that looks for `Http::` cannot see `Outbound::get()`.
+     *
+     * So every alias in the product is listed here, and a new one fails
+     * until it is added. Adding one is then a visible change to this test,
+     * and a reviewer can ask whether a rule depends on the name. None of the
+     * 21 below hides such a name: each resolves a clash between two classes
+     * with the same short name.
+     *
+     * `class_alias()` is refused outright, because it renames at run time,
+     * where no text rule can see it.
+     *
+     * Not done here: Q-15's other recommendation, `toOnlyBeUsedIn()` rules
+     * that resolve names the way PHP does. This rule closes the alias route
+     * only.
+     */
+    public function test_no_alias_can_hide_a_name_another_rule_looks_for(): void
+    {
+        $allowed = [
+            'app/Api/OpenApi.php' => ['Illuminate\Routing\Route'],
+            'app/Docs/CommandInventory.php' => ['Symfony\Component\Console\Command\Command'],
+            'app/Http/Controllers/Branding/BrandingAssetController.php' => ['Symfony\Component\HttpFoundation\Response'],
+            'app/Http/Controllers/Branding/ThemeFontController.php' => ['Symfony\Component\HttpFoundation\Response'],
+            'app/Http/Controllers/Branding/ThemeStylesheetController.php' => ['Symfony\Component\HttpFoundation\Response'],
+            'app/Http/Controllers/InvitationAcceptanceController.php' => ['Symfony\Component\HttpFoundation\Response'],
+            'app/Http/Controllers/Readers/LdapSignInController.php' => [
+                'Inertia\Response',
+                'Symfony\Component\HttpFoundation\Response',
+            ],
+            'app/Http/Controllers/Readers/PasswordSignInController.php' => [
+                'Inertia\Response',
+                'Symfony\Component\HttpFoundation\Response',
+            ],
+            'app/Logging/RedactSecrets.php' => ['Monolog\Logger'],
+            'app/Logging/StructuredLogs.php' => ['Monolog\Logger'],
+            'app/Models/User.php' => ['Illuminate\Foundation\Auth\User'],
+            'app/Notifications/Notifications.php' => ['Illuminate\Support\Facades\Notification'],
+            'app/Session/EncryptedStore.php' => ['Illuminate\Session\EncryptedStore'],
+            'app/Session/SessionManager.php' => ['Illuminate\Session\SessionManager'],
+            'app/Session/Store.php' => ['Illuminate\Session\Store'],
+            'routes/web.php' => [
+                'App\Http\Controllers\Api\Dashboard\ProjectController',
+                'App\Http\Controllers\Api\Dashboard\ProjectVersionController',
+                'App\Http\Controllers\Installation\IndexController',
+                'App\Http\Controllers\Api\Dashboard\OrganisationController',
+            ],
+        ];
+
+        $offenders = [];
+
+        foreach ($this->registryScanFiles() as $file) {
+            $relative = str_replace(DIRECTORY_SEPARATOR, '/', str_replace(base_path().DIRECTORY_SEPARATOR, '', $file));
+            $code = $this->code($file);
+
+            if (str_contains($code, 'class_alias(')) {
+                $offenders[] = $relative.' calls class_alias()';
+            }
+
+            // A group import's alias, as in `use A\{B as C};`.
+            if (preg_match('/^use\s+[\w\\\\]+\{[^}]*\bas\b/m', $code) === 1) {
+                $offenders[] = $relative.' aliases inside a group import';
+            }
+
+            preg_match_all('/^use\s+(?:function\s+|const\s+)?\\\\?([\w\\\\]+)\s+as\s+\w+\s*;/m', $code, $matches);
+
+            foreach ($matches[1] as $target) {
+                if (! in_array($target, $allowed[$relative] ?? [], true)) {
+                    $offenders[] = $relative.' aliases '.$target;
+                }
+            }
+        }
+
+        $this->assertSame([], $offenders, 'an alias hides a name from the text rules (Q-15): '.implode('; ', $offenders));
+    }
+
+    /**
      * 🛑 SPEC 4.3/2 and SPEC 8.9.8: documentation bytes never traverse PHP.
      *
      * Asserted as the absence of a file read on the serving path. The handoff
