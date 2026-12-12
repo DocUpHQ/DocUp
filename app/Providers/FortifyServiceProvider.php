@@ -191,7 +191,16 @@ final class FortifyServiceProvider extends ServiceProvider
             $limits[] = Limit::perHour(self::ACCOUNT_FAILURES_PER_HOUR)
                 ->by('account|'.$username)
                 ->after(static function () use ($known): bool {
-                    if (Auth::check() || session()->has('login.id')) {
+                    /*
+                     * 🛑 The request's session, never the `session()` helper:
+                     * Larastan types the helper by building the default
+                     * driver, which is the ENCRYPTED store, and CI analyses
+                     * with no application key — the same failure
+                     * UpdateUserProfileInformation records.
+                     */
+                    $request = request();
+
+                    if (Auth::check() || ($request->hasSession() && $request->session()->has('login.id'))) {
                         Cache::put($known, true, now()->addDays(self::KNOWN_CLIENT_DAYS));
 
                         return false;
