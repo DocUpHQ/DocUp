@@ -13,7 +13,9 @@ use App\Artifacts\Publisher;
 use App\Auth\OrganisationContext;
 use App\Auth\Providers\Bindings;
 use App\Auth\Providers\BindingState;
+use App\Auth\Providers\Oidc\OidcRejection;
 use App\Auth\Providers\ReaderCredentials;
+use App\Auth\Providers\Saml\SamlRejection;
 use App\Egress\DnsResolver;
 use App\Egress\Transport;
 use App\Models\Organisation;
@@ -404,6 +406,15 @@ final class FiveProviderSessionTest extends TestCase
             'a malformed challenge' => ['/_/auth/oidc/start', ['challenge' => 'too-short'] + $oidc],
             'a domain that does not exist' => ['/_/auth/saml/start', ['domain' => '0190a6b2-0000-7000-8000-000000000000'] + $saml],
             'a domain that is not an id' => ['/_/auth/oidc/start', ['domain' => $this->sites['oidc']['host']] + $oidc],
+            'no domain' => ['/_/auth/oidc/start', array_diff_key($oidc, ['domain' => true])],
+            'no challenge' => ['/_/auth/saml/start', array_diff_key($saml, ['challenge' => true])],
+            /*
+             * 🛑 §8.12.23: a value given as a list is read as no value, and
+             * refused as one. It is not cast to "Array" and answered with a
+             * 500.
+             */
+            'a domain given as a list' => ['/_/auth/oidc/start', ['domain' => [$oidc['domain'] ?? '']] + $oidc],
+            'a challenge given as a list' => ['/_/auth/saml/start', ['challenge' => [$saml['challenge'] ?? '']] + $saml],
         ];
 
         foreach ($refused as $case => [$path, $query]) {
@@ -425,6 +436,121 @@ final class FiveProviderSessionTest extends TestCase
         $this->assertNotNull($sso->start(Request::create('/', 'GET', $oidc), 'oidc'), 'the control');
 
         $this->assertSame(302, $this->visit($this->dashboard(), '/_/auth/oidc/start', $oidc)->getStatusCode(), 'the control');
+
+        /*
+         * A return path given as a list is read as none, as an absent one is:
+         * the start goes ahead and returns the reader to the root.
+         */
+        $this->assertSame(
+            302,
+            $this->visit($this->dashboard(), '/_/auth/oidc/start', ['return' => ['/en/v1/']] + $oidc)->getStatusCode(),
+            '🛑 a return path given as a list',
+        );
+    }
+
+    /**
+     * 🛑 §8.12.23: a binding without what its protocol needs to start (an
+     * OIDC issuer and client id, a SAML sign-on URL) refuses the start with
+     * the same 404 and writes no exchange. Either half of an OIDC client
+     * missing refuses it: a start needs both.
+     */
+    public function test_a_binding_missing_what_its_start_needs_is_refused(): void
+    {
+        $oidc = $this->startQuery('oidc');
+        $saml = $this->startQuery('saml');
+        $before = $this->exchangeRows();
+
+        $cases = [
+            'an OIDC binding without its client id' => ['oidc', ['issuer' => $this->oidcIssuer], '/_/auth/oidc/start', $oidc],
+            'an OIDC binding without its issuer' => ['oidc', ['client_id' => 'client-five'], '/_/auth/oidc/start', $oidc],
+            'a SAML binding without its sign-on URL' => ['saml', ['idp_entity_id' => HostileSamlResponses::ISSUER], '/_/auth/saml/start', $saml],
+        ];
+
+        foreach ($cases as $case => [$site, $config, $path, $query]) {
+            $this->configure($site, $config);
+
+            $this->assertSame(404, $this->visit($this->dashboard(), $path, $query)->getStatusCode(), '🛑 '.$case);
+        }
+
+        $this->assertSame($before, $this->exchangeRows(), '🛑 a refused start writes no exchange');
+    }
+
+    /**
+     * A start that fails on the provider's side is refused with the same
+     * 404, and audited against its binding. The provider's side here is an
+     * OIDC provider whose discovery document cannot be read, or a SAML
+     * sign-on URL that is not a URL. The reader learns nothing, and the
+     * operator learns which binding is broken.
+     */
+    public function test_a_start_the_provider_side_cannot_serve_is_refused_and_audited(): void
+    {
+        $oidc = $this->startQuery('oidc');
+        $saml = $this->startQuery('saml');
+
+        $this->transport->raw($this->oidcIssuer.'/.well-known/openid-configuration', 'unavailable', 503);
+        $this->configure('saml', [
+            'idp_entity_id' => HostileSamlResponses::ISSUER,
+            'sso_url' => 'not a url',
+            'certificate' => $this->idp->certificate(),
+        ]);
+
+        $this->assertSame(404, $this->visit($this->dashboard(), '/_/auth/oidc/start', $oidc)->getStatusCode(), '🛑 a provider that cannot be discovered');
+        $this->assertSame(404, $this->visit($this->dashboard(), '/_/auth/saml/start', $saml)->getStatusCode(), '🛑 a sign-on URL that is not a URL');
+
+        $this->assertSame([$this->sites['oidc']['binding']], $this->auditedAgainst(OidcRejection::DiscoveryFailed->auditAction()));
+        $this->assertSame([$this->sites['saml']['binding']], $this->auditedAgainst(SamlRejection::ConfigInvalid->auditAction()));
+    }
+
+    /**
+     * A binding that names a groups scope asks the provider for it. One that
+     * names none asks for `openid profile` and nothing more, because a
+     * provider may refuse a scope its client was never granted.
+     */
+    public function test_the_groups_scope_is_asked_for_only_when_the_binding_names_one(): void
+    {
+        $this->assertSame('openid profile', $this->scopeAskedFor());
+
+        $this->configure('oidc', ['issuer' => $this->oidcIssuer, 'client_id' => 'client-five', 'groups_scope' => 'groups']);
+
+        $this->assertSame('openid profile groups', $this->scopeAskedFor());
+    }
+
+    /**
+     * Replace a site's binding configuration, as an operator's edit would.
+     *
+     * @param  array<string, string>  $config
+     */
+    private function configure(string $site, array $config): void
+    {
+        DB::table('auth_provider_bindings')
+            ->where('id', $this->sites[$site]['binding'])
+            ->update(['config' => (string) json_encode($config + ['provisioning' => 'create_reader'])]);
+
+        Cache::flush();
+    }
+
+    /**
+     * The subjects of this organisation's audit events with this action.
+     *
+     * @return list<mixed>
+     */
+    private function auditedAgainst(string $action): array
+    {
+        return array_values(DB::table('audit_events')
+            ->where('organisation_id', $this->organisation->id)
+            ->where('action', $action)
+            ->pluck('subject_id')
+            ->all());
+    }
+
+    /** The `scope` an OIDC start asks the provider for. */
+    private function scopeAskedFor(): string
+    {
+        $redirect = $this->visit($this->dashboard(), '/_/auth/oidc/start', $this->startQuery('oidc'));
+
+        $this->assertSame(302, $redirect->getStatusCode());
+
+        return self::queryOf((string) $redirect->headers->get('Location'))['scope'] ?? '';
     }
 
     /**
@@ -822,7 +948,9 @@ final class FiveProviderSessionTest extends TestCase
      * sign-in would overwrite another's session and the cross-talk assertions
      * would fail against a correct product.
      *
-     * @param  array<string, string>  $query
+     * @param  array<string, string|list<string>>  $query  a list is sent as
+     *                                                     `name[0]=…`, as a hostile
+     *                                                     client would send it
      * @return TestResponse<Response>
      */
     private function visit(string $host, string $path, array $query = []): TestResponse

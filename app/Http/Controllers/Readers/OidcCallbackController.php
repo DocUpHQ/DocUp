@@ -24,6 +24,7 @@ use App\Auth\Providers\Oidc\OidcTestLogin;
 use App\Auth\Providers\Oidc\ProviderMetadata;
 use App\Auth\Providers\Oidc\TokenEndpoint;
 use App\Models\Domain;
+use App\Readers\ReaderInput;
 use App\Readers\ReaderRejection;
 use App\Readers\ReaderSso;
 use Illuminate\Http\RedirectResponse;
@@ -88,10 +89,11 @@ final readonly class OidcCallbackController
             return ReaderRejection::notFound();
         }
 
-        $state = (string) $request->query('state', '');
-        $code = (string) $request->query('code', '');
+        /* 🛑 §8.12.23: each read as a string or as nothing; see ReaderInput. */
+        $state = ReaderInput::string($request->query('state'));
+        $code = ReaderInput::string($request->query('code'));
 
-        if ($state === '' || $code === '') {
+        if ($state === null || $code === null) {
             /*
              * 🛑 A provider that refused — the reader cancelled, or consent was
              * declined — arrives here with `error` and no `code`. That is not a

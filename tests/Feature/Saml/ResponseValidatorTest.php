@@ -13,6 +13,7 @@ use App\Auth\Providers\Saml\SafeXml;
 use App\Auth\Providers\Saml\SamlRefused;
 use App\Auth\Providers\Saml\SamlRejection;
 use App\Auth\Providers\Saml\SignatureVerifier;
+use App\Http\Controllers\Readers\SamlAcsController;
 use Illuminate\Support\Facades\Cache;
 use Tests\Support\AbuseCorpus;
 use Tests\Support\HostileSamlResponses;
@@ -31,6 +32,11 @@ use Tests\TestCase;
  *
  * 🛑 The accepted case is asserted first, in `setUp`'s shape, because a
  * validator that refused everything would pass every hostile test here.
+ *
+ * It drives {@see SamlAcsController} through its route and names it here,
+ * because `mutation-scope.php` finds a changed class's tests by name
+ * (§9.4). Without the name, a change to the controller would not run this
+ * file under the mutation gate.
  */
 final class ResponseValidatorTest extends TestCase
 {
