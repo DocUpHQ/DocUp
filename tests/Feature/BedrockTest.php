@@ -36,20 +36,23 @@ final class BedrockTest extends TestCase
      * the documentation apex **and at the dashboard root for anonymous
      * visitors**", so an anonymous visitor now gets that page.
      *
-     * A SIGNED-IN user keeps Phase 01's behaviour exactly, and that half is
-     * asserted below: `config/fortify.php` records that there is no dashboard
-     * surface yet and that the login page is the honest landing until there
-     * is. `Feature\Installation\ProjectIndexTest` owns the filtering itself.
+     * ~~A SIGNED-IN user keeps Phase 01's behaviour exactly.~~ **SUPERSEDED
+     * (Phase 42, 2026-12-11, RM-24).** Sending a signed-in user to `/login`
+     * made a cycle: the guest guard on `/login` sends them back to `/`. They
+     * now go to the landing page, and `Feature\Auth\SignInJourneyTest`
+     * follows every hop. `Feature\Installation\ProjectIndexTest` owns the
+     * filtering itself.
      */
-    public function test_the_root_path_serves_the_public_index_and_sends_a_signed_in_user_to_login(): void
+    public function test_the_root_path_serves_the_public_index_and_sends_a_signed_in_user_to_the_landing_page(): void
     {
         $this->get('/')
             ->assertOk()
             ->assertHeader('X-Robots-Tag', 'noindex');
 
+        // RM-24: never to `login`, whose guest guard sent them back here.
         $this->actingAs(User::factory()->create())
             ->get('/')
-            ->assertRedirectToRoute('login');
+            ->assertRedirectToRoute('dashboard');
     }
 
     public function test_the_login_page_renders(): void

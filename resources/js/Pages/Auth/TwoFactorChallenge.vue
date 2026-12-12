@@ -20,20 +20,32 @@ defineProps({
     <form class="mt-6 space-y-4" method="post" action="/two-factor-challenge">
       <label class="block">
         <span class="text-sm font-medium">{{ t.code }}</span>
-        <input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" required
-               class="mt-1 block w-full rounded border px-3 py-2" />
+        <input
+          type="text"
+          name="code"
+          inputmode="numeric"
+          autocomplete="one-time-code"
+          required
+          class="mt-1 block w-full rounded border px-3 py-2"
+        />
       </label>
 
       <details class="text-sm">
         <summary class="cursor-pointer text-gray-600">{{ t.recovery_prompt }}</summary>
         <label class="mt-2 block">
           <span class="text-sm font-medium">{{ t.recovery_code }}</span>
-          <input type="text" name="recovery_code" autocomplete="one-time-code"
-                 class="mt-1 block w-full rounded border px-3 py-2" />
+          <input
+            type="text"
+            name="recovery_code"
+            autocomplete="one-time-code"
+            class="mt-1 block w-full rounded border px-3 py-2"
+          />
         </label>
       </details>
 
-      <button type="submit" class="w-full rounded bg-gray-900 px-3 py-2 text-white">{{ t.submit }}</button>
+      <button type="submit" class="w-full rounded bg-gray-900 px-3 py-2 text-white">
+        {{ t.submit }}
+      </button>
     </form>
   </main>
 </template>

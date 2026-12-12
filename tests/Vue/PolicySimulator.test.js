@@ -1,0 +1,73 @@
+// SPDX-FileCopyrightText: 2026 The DocUp contributors
+// SPDX-License-Identifier: Apache-2.0
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { mount, settle } from './mount.js'
+
+const get = vi.fn()
+vi.mock('@inertiajs/vue3', () => ({ router: { get: (...args) => get(...args) } }))
+
+const { default: PolicySimulator } =
+  await import('../../resources/js/Pages/Projects/PolicySimulator.vue')
+
+/*
+ * SPEC 8.12.25's simulator page (RM-163 Q-16). It must compute nothing about
+ * access — the verdict is EffectiveAccess's, rendered — and it must ask the
+ * question it shows. These tests hold it to both.
+ */
+describe('PolicySimulator', () => {
+  let page
+
+  beforeEach(() => get.mockClear())
+  afterEach(() => page?.unmount())
+
+  const base = {
+    organisation: { slug: 'acme' },
+    project: { slug: 'guide' },
+    hosts: [{ host: 'docs.acme.test', state: 'verified' }],
+    asked: {},
+  }
+
+  const decision = (overrides) => ({
+    status: 403,
+    reason: 'policy',
+    required: 'members',
+    established: 'public',
+    rule: null,
+    satisfied_by: null,
+    satisfied_by_binding: null,
+    publicly_cacheable: false,
+    ...overrides,
+  })
+
+  it('asks anonymously by default, with no subject', async () => {
+    page = await mount(PolicySimulator, base)
+
+    page.el.querySelector('[data-testid="simulator-form"]').dispatchEvent(new Event('submit'))
+    await settle()
+
+    expect(get).toHaveBeenCalledTimes(1)
+    const [url, query] = get.mock.calls[0]
+    expect(url).toBe('/o/acme/projects/guide/policy/simulate')
+    expect(query.identity).toBe('anonymous')
+    expect(query.subject).toBe('')
+    expect(query.host).toBe('docs.acme.test')
+  })
+
+  it.each([
+    [{ resolved: false, rejection: 'no_project' }, 'resolves to nothing'],
+    [{ resolved: true, decision: decision({ allowed: true, status: 200 }) }, 'Allowed'],
+    [
+      { resolved: true, decision: decision({ allowed: false, challenge: true, status: 401 }) },
+      'Challenged — 401',
+    ],
+    [{ resolved: true, decision: decision({ allowed: false, challenge: false }) }, 'Denied — 403'],
+  ])('renders the server verdict without deriving its own (%#)', async (answer, words) => {
+    page = await mount(PolicySimulator, {
+      ...base,
+      answer: { summary: 'decided', identity_groups: [], unsimulatable: [], ...answer },
+    })
+
+    expect(page.el.querySelector('[data-testid="verdict"]').textContent).toContain(words)
+  })
+})

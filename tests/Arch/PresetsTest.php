@@ -518,6 +518,14 @@ arch()->preset()->strict()
         // Laravel's generated providers predate our strict-types pass.
         'App\Providers',
         /*
+         * 🛑 Phase 42: the session manager overrides Illuminate's PROTECTED
+         * `buildSession()` and `buildEncryptedSession()`, because that is the
+         * only seam that decides which store class every driver gets. A
+         * public override would widen the framework's API for no caller.
+         * App\Session\BinarySafeJson says why the stores must be DocUp's.
+         */
+        'App\Session\SessionManager',
+        /*
          * 🛑 Phase 06: the strict preset forbids `sleep`/`usleep`, and these
          * two genuinely wait.
          *

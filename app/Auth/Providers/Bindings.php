@@ -17,6 +17,7 @@ use App\Support\Uuid;
 use App\Tls\CertificateStore;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 
 /**
  * §8.12.3's binding resolution: the only class that reads or writes
@@ -274,6 +275,8 @@ final readonly class Bindings
             'updated_at' => now()->format('Y-m-d H:i:s.v'),
         ];
 
+        $secrets = self::secretsFor($type, $secrets);
+
         if ($secrets !== []) {
             $sealed = $this->cipher->seal($secrets, self::aad($id));
 
@@ -397,6 +400,8 @@ final readonly class Bindings
      */
     public function recordTestLogin(string $bindingId, string $userId): void
     {
+        $organisationId = DB::table('auth_provider_bindings')->where('id', $bindingId)->value('organisation_id');
+
         DB::table('auth_provider_bindings')->where('id', $bindingId)->update([
             'verified_by' => $userId,
             'verified_at' => now()->format('Y-m-d H:i:s.v'),
@@ -406,6 +411,9 @@ final readonly class Bindings
         Audit::record(
             action: 'authz.binding.test_login',
             actorType: ActorType::User,
+            // On the binding's organisation's chain (Phase 42): it was on the
+            // installation's, where the organisation's auditor cannot see it.
+            organisationId: is_string($organisationId) ? $organisationId : null,
             actorId: $userId,
             subjectType: 'auth_provider_binding',
             subjectId: $bindingId,
@@ -559,6 +567,30 @@ final readonly class Bindings
     }
 
     /**
+     * 🛑 A `password` binding's secret is its **hash**, never the password
+     * (§8.12.16: Argon2id at the configured parameters). The password driver
+     * reads `password_hash`; an operator types a password. So a `password`
+     * key is hashed into `password_hash` here, on the way into the envelope,
+     * and the plaintext is dropped — no interface has to know the driver's
+     * storage format, and no interface can store the plaintext by mistake
+     * (Phase 42, RM-2: the API, CLI and dashboard all pass through here).
+     *
+     * @param  array<string, string>  $secrets
+     * @return array<string, string>
+     */
+    private static function secretsFor(string $type, array $secrets): array
+    {
+        if ($type !== 'password' || ! isset($secrets['password'])) {
+            return $secrets;
+        }
+
+        $secrets['password_hash'] = Hash::make($secrets['password']);
+        unset($secrets['password']);
+
+        return $secrets;
+    }
+
+    /**
      * Seal a binding's secrets, replacing whatever was there.
      *
      * 🛑 Bumps `config_version` and `epoch`, so a cached resolution and a
@@ -569,6 +601,9 @@ final readonly class Bindings
      */
     public function setSecrets(string $bindingId, array $secrets, ?string $actorId = null): void
     {
+        $type = DB::table('auth_provider_bindings')->where('id', $bindingId)->value('type');
+        $secrets = self::secretsFor(is_string($type) ? $type : '', $secrets);
+
         $sealed = $this->cipher->seal($secrets, self::aad($bindingId));
 
         DB::table('auth_provider_bindings')->where('id', $bindingId)->update([
@@ -675,5 +710,40 @@ final readonly class Bindings
             fn (array $row): BindingContext => $this->contextFor($row),
             $this->forProject($projectId, $organisationId, $authzEpoch),
         );
+    }
+
+    /**
+     * A project's own bindings, oldest first, as rows (Phase 42's API).
+     *
+     * 🛑 Here because this namespace is the one reader of
+     * `auth_provider_bindings` (§8.12.2): every column a caller could leak a
+     * secret from passes through one place. The presenter that turns a row
+     * into a response says only whether secrets exist.
+     *
+     * @return list<\stdClass>
+     */
+    public function rowsForProject(Project $project): array
+    {
+        return array_values(DB::table('auth_provider_bindings')
+            ->where('scope_type', 'project')
+            ->where('scope_id', $project->id)
+            ->orderBy('created_at')
+            ->get()
+            ->all());
+    }
+
+    /**
+     * One of a project's own bindings, by its textual id, or null — so another
+     * project's binding, or another organisation's, is "not found".
+     */
+    public function rowForProject(Project $project, string $reference): ?\stdClass
+    {
+        $id = Uuid::tryToBytes($reference);
+
+        return $id === null ? null : DB::table('auth_provider_bindings')
+            ->where('id', $id)
+            ->where('scope_type', 'project')
+            ->where('scope_id', $project->id)
+            ->first();
     }
 }

@@ -9,6 +9,7 @@ namespace App\Auth;
 
 use App\Listeners\StampSecondFactor;
 use App\Models\User;
+use Illuminate\Contracts\Session\Session;
 
 /**
  * The session keys the §8.13.3 and §8.13.5 controls read and write.
@@ -81,6 +82,28 @@ final class SessionStamps
         $epoch = $user->getAttribute('permission_epoch');
 
         return is_numeric($epoch) ? (int) $epoch : 0;
+    }
+
+    /**
+     * §8.13.5's sensitive step-up window, in minutes.
+     *
+     * Here rather than only on the middleware so that code outside the HTTP
+     * layer (a Fortify action, a service) can ask the same question without
+     * depending on a middleware class.
+     */
+    public const SENSITIVE_MINUTES = 5;
+
+    /**
+     * Whether this session confirmed its password within the last `$minutes`.
+     *
+     * Fail closed: no stamp means not confirmed, never "assume the login
+     * counted". Sign-in stamps it, and so does a confirmation (RM-68).
+     */
+    public static function confirmedWithin(Session $session, int $minutes): bool
+    {
+        $confirmedAt = $session->get(self::CONFIRMED_AT);
+
+        return is_int($confirmedAt) && now()->getTimestamp() - $confirmedAt < $minutes * 60;
     }
 
     /**

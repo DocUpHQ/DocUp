@@ -117,6 +117,10 @@ return [
     |
     */
 
-    'password_timeout' => env('AUTH_PASSWORD_TIMEOUT', 10800),
+    // 🛑 RM-68 (S1-07): §8.13.5's five-minute sensitive window, not Laravel's
+    // three hours. Fortify's own `password.confirm` routes (disabling two-factor
+    // authentication, reading or regenerating recovery codes) use this value, so
+    // at 10800 they were guarded far more loosely than a visibility change.
+    'password_timeout' => env('AUTH_PASSWORD_TIMEOUT', 300),
 
 ];

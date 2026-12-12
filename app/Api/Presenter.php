@@ -8,7 +8,9 @@ declare(strict_types=1);
 namespace App\Api;
 
 use App\Access\SimulationAnswer;
+use App\Analytics\AnalyticsReports;
 use App\Auth\MfaEnforcement;
+use App\Branding\BrandingToken;
 use App\Domains\DnsInstructions;
 use App\Domains\HeaderPolicies;
 use App\Models\ApiToken;
@@ -34,11 +36,13 @@ use App\Models\RedirectRule;
 use App\Models\Repository;
 use App\Models\Team;
 use App\Models\TeamMember;
+use App\Models\ThemeRevision;
 use App\Models\User;
 use App\Models\WebhookDelivery;
 use App\Models\WebhookEndpoint;
 use App\Support\Uuid;
 use App\Versions\VersioningScheme;
+use Carbon\CarbonImmutable;
 
 /**
  * The shape of every API v3 response body, in one place.
@@ -769,5 +773,231 @@ final class Presenter
                 ],
             ],
         ];
+    }
+
+    /**
+     * §8.12.2's authentication binding (Phase 42).
+     *
+     * 🛑 No secret, sealed or otherwise: `has_secrets` says only that some are
+     * set. `verified_at` is §8.12.19's human test login, the half of
+     * `verifying → active` no token can supply.
+     *
+     * @return array<string, mixed>
+     */
+    public static function binding(\stdClass $row): array
+    {
+        $probe = is_string($row->probe ?? null) ? json_decode($row->probe, true) : null;
+        $config = is_string($row->config ?? null) ? json_decode($row->config, true) : null;
+
+        return [
+            'id' => Uuid::toText((string) $row->id),
+            'project_id' => is_string($row->scope_id ?? null) ? Uuid::toText($row->scope_id) : null,
+            'type' => (string) $row->type,
+            'name' => (string) $row->name,
+            'state' => (string) $row->state,
+            'shareable' => (bool) $row->shareable,
+            'config' => is_array($config) ? (object) $config : new \stdClass,
+            'has_secrets' => ($row->ciphertext ?? null) !== null,
+            'probe' => is_array($probe) ? (object) $probe : null,
+            'probe_failures' => (int) ($row->probe_failures ?? 0),
+            'verified_at' => self::stamp($row->verified_at ?? null),
+            'created_at' => self::stamp($row->created_at ?? null),
+            'updated_at' => self::stamp($row->updated_at ?? null),
+        ];
+    }
+
+    /**
+     * §8.12.9's reader policy: fail closed, default deny, by construction.
+     *
+     * `policy_generation` is the project's (§10.8), which every rule write
+     * moves, so a client can tell that the policy it read is still current.
+     * Not the policy row's own `epoch` column, which no write moves.
+     *
+     * @return array<string, mixed>
+     */
+    public static function readerPolicy(\stdClass $row, int $policyGeneration): array
+    {
+        return [
+            'id' => Uuid::toText((string) $row->id),
+            'project_id' => Uuid::toText((string) $row->project_id),
+            'fail_mode' => (string) $row->fail_mode,
+            'default_effect' => (string) $row->default_effect,
+            'allow_network_only_access' => (bool) $row->allow_network_only_access,
+            'policy_generation' => $policyGeneration,
+            'created_at' => self::stamp($row->created_at ?? null),
+            'updated_at' => self::stamp($row->updated_at ?? null),
+        ];
+    }
+
+    /**
+     * One first-match rule of a reader policy (§8.12.9).
+     *
+     * @return array<string, mixed>
+     */
+    public static function readerPolicyRule(\stdClass $row): array
+    {
+        $selector = is_string($row->version_selector ?? null) ? json_decode($row->version_selector, true) : null;
+        $paths = is_string($row->path_patterns ?? null) ? json_decode($row->path_patterns, true) : null;
+        $requirement = is_string($row->requirement ?? null) ? json_decode($row->requirement, true) : null;
+
+        return [
+            'id' => Uuid::toText((string) $row->id),
+            'position' => (int) $row->position,
+            'label' => (string) $row->label,
+            'effect' => (string) $row->effect,
+            'requirement' => is_array($requirement) ? (object) $requirement : new \stdClass,
+            'versions' => is_array($selector) && is_array($selector['slugs'] ?? null) ? array_values($selector['slugs']) : [],
+            'languages' => is_array($selector) && is_array($selector['languages'] ?? null) ? array_values($selector['languages']) : [],
+            'paths' => is_array($paths) ? array_values($paths) : [],
+            'cache_mode' => (string) $row->cache_mode,
+            'listed' => $row->listed_override === null ? null : (bool) $row->listed_override,
+            'shadow' => (bool) $row->shadow,
+            'grant_ttl_seconds' => $row->grant_ttl_seconds === null ? null : (int) $row->grant_ttl_seconds,
+            'created_at' => self::stamp($row->created_at ?? null),
+        ];
+    }
+
+    /**
+     * §8.12.14's share link or §8.12.15's reader token.
+     *
+     * 🛑 Neither the secret nor its hash, nor the password's: the 201 that
+     * issues a credential carries the secret beside `data`, once.
+     *
+     * @return array<string, mixed>
+     */
+    public static function shareCredential(\stdClass $row): array
+    {
+        $versions = is_string($row->version_selector ?? null) ? json_decode($row->version_selector, true) : null;
+        $paths = is_string($row->path_patterns ?? null) ? json_decode($row->path_patterns, true) : null;
+
+        return [
+            'id' => Uuid::toText((string) $row->id),
+            'project_id' => Uuid::toText((string) $row->project_id),
+            'binding_id' => Uuid::toText((string) $row->binding_id),
+            'kind' => (string) $row->kind,
+            'label' => (string) $row->label,
+            'versions' => is_array($versions) ? array_values($versions) : [],
+            'paths' => is_array($paths) ? array_values($paths) : [],
+            'has_password' => ($row->password_hash ?? null) !== null,
+            'expires_at' => self::stamp($row->expires_at ?? null),
+            'max_uses' => $row->max_uses === null ? null : (int) $row->max_uses,
+            'uses' => (int) $row->uses,
+            'last_used_at' => self::stamp($row->last_used_at ?? null),
+            'revoked_at' => self::stamp($row->revoked_at ?? null),
+            'created_at' => self::stamp($row->created_at ?? null),
+        ];
+    }
+
+    /**
+     * §8.17's reports for one project and window (Phase 42), assembled by the
+     * controller from {@see AnalyticsReports}. The report's
+     * own arrays pass through: their shapes are that class's documented
+     * return types, and the k-anonymity threshold has already been applied.
+     *
+     * @param  array<string, mixed>  $report
+     * @return array<string, mixed>
+     */
+    public static function analyticsReport(array $report): array
+    {
+        return [
+            'project_id' => $report['project_id'],
+            'from' => $report['from'],
+            'to' => $report['to'],
+            'days' => $report['days'],
+            'analytics_enabled' => $report['analytics_enabled'],
+            'installation_enabled' => $report['installation_enabled'],
+            'k_anonymity' => $report['k_anonymity'],
+            'suppressed_queries' => $report['suppressed_queries'],
+            'traffic' => $report['traffic'],
+            'pages' => $report['pages'],
+            'domains' => $report['domains'],
+            'queries' => $report['queries'],
+            'feedback' => $report['feedback'],
+            'broken_links' => $report['broken_links'],
+        ];
+    }
+
+    /**
+     * One record of an organisation's audit chain (§8.22.1), in the
+     * representation `docup:audit:export` writes: binary identifiers and
+     * hashes as lower-case hex, the event id as a UUID, the payload decoded.
+     *
+     * @return array<string, mixed>
+     */
+    public static function auditEvent(\stdClass $row): array
+    {
+        $hex = static fn (mixed $value): ?string => is_string($value) ? bin2hex($value) : null;
+        $payload = is_string($row->payload ?? null) ? json_decode($row->payload, true) : null;
+
+        return [
+            'id' => Uuid::toText((string) $row->id),
+            'occurred_at' => (string) $row->occurred_at,
+            'sequence' => (int) $row->sequence,
+            'chain_key' => (string) $hex($row->chain_key),
+            'actor_type' => (string) $row->actor_type,
+            'actor_id' => $hex($row->actor_id),
+            'action' => (string) $row->action,
+            'subject_type' => $row->subject_type === null ? null : (string) $row->subject_type,
+            'subject_id' => $hex($row->subject_id),
+            'reason_code' => $row->reason_code === null ? null : (string) $row->reason_code,
+            'rule_id' => $hex($row->rule_id),
+            'payload' => is_array($payload) ? (object) $payload : new \stdClass,
+            'prev_hash' => $hex($row->prev_hash),
+            'hash' => (string) $hex($row->hash),
+        ];
+    }
+
+    /**
+     * One entry of §8.15.3's token catalogue.
+     *
+     * @return array<string, mixed>
+     */
+    public static function brandingToken(BrandingToken $token): array
+    {
+        return [
+            'name' => $token->name,
+            'type' => $token->type->value,
+            'group' => $token->group,
+            'default' => $token->default,
+            'dark' => $token->dark,
+            'deepest' => $token->deepest->value,
+            'purpose' => $token->purpose,
+            'options' => $token->options,
+            'minimum' => $token->minimum,
+            'maximum' => $token->maximum,
+            'max_length' => $token->maxLength,
+            'asset_kind' => $token->assetKind,
+        ];
+    }
+
+    /**
+     * §8.14.6's theme revision (Phase 42). The contrast report is summarised
+     * by its verdict; the full report is the dashboard's to draw.
+     *
+     * @return array<string, mixed>
+     */
+    public static function themeRevision(ThemeRevision $revision): array
+    {
+        return [
+            'id' => Uuid::toText($revision->id),
+            'project_id' => $revision->scope_id === null ? null : Uuid::toText($revision->scope_id),
+            'revision_number' => $revision->revision_number,
+            'state' => $revision->state,
+            'tokens' => (object) $revision->tokens,
+            'locks' => (object) $revision->locks,
+            'chrome' => (object) $revision->chrome,
+            'email' => (object) $revision->email,
+            'content_hash' => $revision->content_hash,
+            'contrast_verdict' => $revision->contrast_verdict,
+            'contrast_override' => $revision->contrast_override,
+            'published_at' => $revision->published_at?->toJSON(),
+            'created_at' => $revision->created_at?->toJSON(),
+        ];
+    }
+
+    /** A `DATETIME(3)` read through the query builder, as the models' `toJSON()` spells it. */
+    private static function stamp(mixed $value): ?string
+    {
+        return is_string($value) && $value !== '' ? CarbonImmutable::parse($value, 'UTC')->toJSON() : null;
     }
 }

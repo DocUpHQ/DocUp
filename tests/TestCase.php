@@ -14,6 +14,7 @@ use App\Listeners\StampAuthenticatedSession;
 use App\Previews\PreviewAnnouncer;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
+use Illuminate\Support\Facades\Session;
 use Tests\Support\FakeTransport;
 use Tests\Support\RefusingTransport;
 
@@ -86,6 +87,26 @@ abstract class TestCase extends BaseTestCase
     {
         parent::actingAs($user, $guard);
 
-        return $this->withSession(SessionStamps::fresh());
+        $this->withSession(SessionStamps::fresh());
+
+        /*
+         * And without the password hash `AuthenticateSession` (RM-105) keeps
+         * for the account signed in before. A real sign-in follows a sign-out,
+         * which invalidates the session; a test that switches people with a
+         * second `actingAs()` keeps it, and the new person would be signed out
+         * on their first request for not having the old person's password.
+         *
+         * After `withSession()`, not before: starting the session reloads what
+         * the previous request saved, hash included, over anything forgotten
+         * earlier.
+         */
+        foreach (array_keys((array) config('auth.guards')) as $name) {
+            // The facade, not `$this->app['session']`: Larastan types the
+            // manager's forwarded call by building the encrypted store, and CI
+            // analyses with no application key.
+            Session::forget('password_hash_'.$name);
+        }
+
+        return $this;
     }
 }

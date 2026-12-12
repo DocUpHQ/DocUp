@@ -7,14 +7,33 @@ declare(strict_types=1);
 
 namespace App\Actions\Fortify;
 
+use App\Auth\EmailChanges;
+use App\Auth\SessionStamps;
 use App\Models\User;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Laravel\Fortify\Contracts\UpdatesUserProfileInformation;
 
 final class UpdateUserProfileInformation implements UpdatesUserProfileInformation
 {
+    /*
+     * Injected rather than fetched with `app()`: Larastan resolves an `app()`
+     * call at analysis time to type it, and resolving this service builds the
+     * notifier's graph, which needs an application key CI's analysis job does
+     * not have (Phase 42, the baseline gate's "No application encryption key").
+     *
+     * 🛑 And the session is the REQUEST's, never `session()`. Larastan types a
+     * call forwarded through a manager by building the manager's default
+     * driver at analysis time — `session()->flash()` built an encrypted
+     * database store, which needs the key CI's analysis has no `.env` for.
+     * That, not the injection above, was the baseline gate's failure;
+     * reproduced with APP_KEY empty and the session defaults
+     * (SESSION_DRIVER=database, SESSION_ENCRYPT=true).
+     */
+    public function __construct(private readonly EmailChanges $changes) {}
+
     /**
      * Validate and update the given user's profile information.
      *
@@ -24,7 +43,12 @@ final class UpdateUserProfileInformation implements UpdatesUserProfileInformatio
      */
     public function update(User $user, array $input): void
     {
+        $changingEmail = Str::lower((string) ($input['email'] ?? '')) !== Str::lower((string) $user->email);
+
         Validator::make($input, [
+            // 🛑 RM-66 (S1-04): the e-mail address is the account's recovery
+            // channel, so changing it asks for the current password.
+            'current_password' => $changingEmail ? ['required', 'string', 'current_password:web'] : ['nullable'],
             'name' => ['required', 'string', 'max:255'],
 
             'email' => [
@@ -48,10 +72,31 @@ final class UpdateUserProfileInformation implements UpdatesUserProfileInformatio
          * rather than suppressed: dead code in an identity path is code someone
          * will later read as a safeguard that is running.
          */
-        $user->forceFill([
-            'name' => $input['name'],
-            'email' => $input['email'],
-        ])->save();
+        /*
+         * 🛑 RM-66 (S1-04): and inside §8.13.5's five-minute sensitive window.
+         * Checked here rather than as route middleware on Fortify's route,
+         * because a vendor route edited at runtime loses the edit once
+         * `route:cache` compiles the table. A stolen or unattended session
+         * could otherwise point the reset channel at its own address and take
+         * the account through "forgot password".
+         */
+        if ($changingEmail && ! SessionStamps::confirmedWithin(request()->session(), SessionStamps::SENSITIVE_MINUTES)) {
+            throw ValidationException::withMessages([
+                'email' => [(string) __('auth.profile.email_needs_step_up')],
+            ])->errorBag('updateProfileInformation');
+        }
+
+        /*
+         * 🛑 RM-66: the name changes now; the address only once the new one
+         * answers ({@see EmailChanges}). Until then the old address stays the
+         * account's recovery channel.
+         */
+        $user->forceFill(['name' => $input['name']])->save();
+
+        if ($changingEmail) {
+            $this->changes->request($user, (string) $input['email']);
+            request()->session()->flash('status', (string) __('auth.email_change.requested'));
+        }
     }
 
     // 🛑 updateVerifiedUser() removed. It was only reachable from the

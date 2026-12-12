@@ -5,19 +5,31 @@
 
 declare(strict_types=1);
 
+use App\Auth\Capability;
 use App\Http\Controllers\Api\Dashboard\OrganisationController as ApiOrganisationController;
 use App\Http\Controllers\Api\Dashboard\ProjectController as ApiProjectController;
 use App\Http\Controllers\Api\Dashboard\ProjectVersionController as ApiProjectVersionController;
 use App\Http\Controllers\BreakGlassController;
+use App\Http\Controllers\ConfirmEmailChangeController;
+use App\Http\Controllers\DashboardHomeController;
 use App\Http\Controllers\Health\LiveController;
 use App\Http\Controllers\Health\ReadyController;
 use App\Http\Controllers\Health\SelfTestController;
+use App\Http\Controllers\Installation\AuditExportDownloadController;
 use App\Http\Controllers\Installation\DisallowCrawlingController;
 use App\Http\Controllers\Installation\IndexController as InstallationIndexController;
+use App\Http\Controllers\InvitationAcceptanceController;
 use App\Http\Controllers\MetricsController;
 use App\Http\Controllers\MfaEnrolmentController;
 use App\Http\Controllers\PolicySimulatorController;
 use App\Http\Controllers\ProjectController;
+use App\Http\Controllers\Projects\AccessBindingController;
+use App\Http\Controllers\Projects\AccessBindingProbeController;
+use App\Http\Controllers\Projects\AccessBindingTestLoginController;
+use App\Http\Controllers\Projects\AccessController;
+use App\Http\Controllers\Projects\AccessPolicyController;
+use App\Http\Controllers\Projects\AccessPolicyRuleController;
+use App\Http\Controllers\Projects\AccessShareLinkController;
 use App\Http\Controllers\Projects\AnalyticsController;
 use App\Http\Controllers\Projects\SearchSettingsController;
 use App\Http\Controllers\ProjectVisibilityController;
@@ -127,12 +139,54 @@ Route::get('metrics', MetricsController::class)
 | permissive direction.
 */
 Route::get('/', function (Request $request) {
+    // 🛑 To the landing page, never to `login`: the guest guard on `login`
+    // sends a signed-in person back here, and that was RM-24's cycle.
     if ($request->user() !== null) {
-        return redirect()->route('login');
+        return redirect()->route('dashboard');
     }
 
     return app(InstallationIndexController::class)($request);
 })->name('home');
+
+/*
+| RM-24 (O-03): where a signed-in person lands, and Fortify's `home`. The
+| organisations they can open, each linking to its projects.
+*/
+Route::get('dashboard', DashboardHomeController::class)->middleware('auth')->name('dashboard');
+
+/*
+| 🛑 §8.13.2's audit export for the security administrator (Phase 42, RM-131).
+| On the session credential because no bearer token may hold an
+| installation-administrative capability (§8.13.6), behind §8.13.5's
+| five-minute step-up; the controller answers 404 to anyone without
+| `installation.audit.export`.
+*/
+Route::get('installation/audit-export', AuditExportDownloadController::class)
+    ->middleware(['auth', 'stepup:'.Capability::InstallationAuditExport->value])
+    ->name('dashboard.audit-export');
+
+/*
+| §8.2.4 invitation acceptance (Phase 42, O-01, RM-22). Reachable signed out,
+| because the person accepting may not have an account yet; the controller
+| decides what each case may do. Throttled although a code is 256 bits of
+| CSPRNG output, because an endpoint that creates accounts should never be
+| the cheapest one to hammer.
+*/
+Route::get('invitations/{code}', [InvitationAcceptanceController::class, 'show'])
+    ->middleware('throttle:30,1')
+    ->name('invitations.show');
+Route::post('invitations/{code}', [InvitationAcceptanceController::class, 'store'])
+    ->middleware('throttle:10,1')
+    ->name('invitations.accept');
+
+/*
+| RM-66 (S1-04): the link sent to a new e-mail address. Signed in, as the
+| person who asked; the code is single-use and lives an hour (EmailChanges).
+*/
+Route::get('user/email/confirm/{code}', ConfirmEmailChangeController::class)
+    ->middleware('auth')
+    ->where('code', '[A-Za-z0-9_\\-]+')
+    ->name('user.email.confirm');
 
 /*
 | 🛑 The dashboard host's `robots.txt`: `Disallow: /`.
@@ -380,6 +434,47 @@ Route::middleware(['auth', 'tenant'])
 
         Route::patch('projects/{project}/analytics', [AnalyticsController::class, 'update'])
             ->name('projects.analytics.update');
+
+        /*
+         * 🛑 The Access screen (Phase 42, RM-2 C-01, RM-22 O-01): bindings with
+         * their test login, the reader policy and its rules, share links and
+         * reader tokens. Every write is in §8.13.5's step-up window under
+         * `project.visibility.update`, the visibility switch's own window:
+         * a reader policy decides who reads exactly as visibility does, so a
+         * session stolen an hour ago must not be able to rewrite either.
+         * Revoking a link is the exception, for the reason the break-glass
+         * close gives above.
+         */
+        Route::get('projects/{project}/access', [AccessController::class, 'show'])
+            ->name('projects.access');
+        Route::post('projects/{project}/access/bindings', [AccessBindingController::class, 'store'])
+            ->middleware('stepup:project.visibility.update')
+            ->name('projects.access.bindings.store');
+        Route::patch('projects/{project}/access/bindings/{binding}', [AccessBindingController::class, 'update'])
+            ->middleware('stepup:project.visibility.update')
+            ->name('projects.access.bindings.update');
+        Route::delete('projects/{project}/access/bindings/{binding}', [AccessBindingController::class, 'destroy'])
+            ->middleware('stepup:project.visibility.update')
+            ->name('projects.access.bindings.destroy');
+        Route::post('projects/{project}/access/bindings/{binding}/probe', AccessBindingProbeController::class)
+            ->name('projects.access.bindings.probe');
+        Route::post('projects/{project}/access/bindings/{binding}/test-login', AccessBindingTestLoginController::class)
+            ->middleware('stepup:project.visibility.update')
+            ->name('projects.access.bindings.test-login');
+        Route::post('projects/{project}/access/policy', [AccessPolicyController::class, 'store'])
+            ->middleware('stepup:project.visibility.update')
+            ->name('projects.access.policy.store');
+        Route::post('projects/{project}/access/policy/rules', [AccessPolicyRuleController::class, 'store'])
+            ->middleware('stepup:project.visibility.update')
+            ->name('projects.access.rules.store');
+        Route::delete('projects/{project}/access/policy/rules/{rule}', [AccessPolicyRuleController::class, 'destroy'])
+            ->middleware('stepup:project.visibility.update')
+            ->name('projects.access.rules.destroy');
+        Route::post('projects/{project}/access/share-links', [AccessShareLinkController::class, 'store'])
+            ->middleware('stepup:project.visibility.update')
+            ->name('projects.access.share-links.store');
+        Route::delete('projects/{project}/access/share-links/{credential}', [AccessShareLinkController::class, 'destroy'])
+            ->name('projects.access.share-links.destroy');
 
         /*
          * 🛑 §8.12.20's break-glass read override.

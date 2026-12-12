@@ -10,7 +10,19 @@ const props = defineProps({
   // it and never recomputes it, so there is one place that knows what
   // `injected` costs.
   composition: { type: Array, default: () => [] },
+
+  // SPEC 8.5.23: the latest builds, a queued one with its queue position and
+  // estimated wait, computed by App\Builds\BuildProgress as the API's are.
+  builds: { type: Array, default: () => [] },
 })
+
+function wait(seconds) {
+  if (seconds === null || seconds === undefined)
+    return 'unknown until a build of this version has finished'
+  if (seconds < 60) return 'under a minute'
+  const minutes = Math.round(seconds / 60)
+  return minutes === 1 ? 'about a minute' : `about ${minutes} minutes`
+}
 </script>
 
 <template>
@@ -37,6 +49,12 @@ const props = defineProps({
     <nav class="mt-6 flex gap-4 text-sm" aria-label="Project settings">
       <a
         class="text-blue-700 underline"
+        :href="`/o/${props.organisation.slug}/projects/${props.project.slug}/access`"
+        data-testid="access-link"
+        >Access</a
+      >
+      <a
+        class="text-blue-700 underline"
         :href="`/o/${props.organisation.slug}/projects/${props.project.slug}/search`"
         data-testid="search-settings-link"
         >Search</a
@@ -61,6 +79,35 @@ const props = defineProps({
       <dt class="text-gray-500">Inherits organisation roles</dt>
       <dd>{{ project.inherits_organisation_roles ? 'yes' : 'no' }}</dd>
     </dl>
+
+    <section class="mt-10" data-testid="builds">
+      <h2 class="text-lg font-semibold">Builds</h2>
+      <p v-if="!builds.length" class="mt-2 text-sm text-gray-600">No builds yet.</p>
+      <table v-else class="mt-4 w-full text-left text-sm">
+        <thead class="text-gray-500">
+          <tr>
+            <th class="py-1">Version</th>
+            <th>State</th>
+            <th>Queue</th>
+            <th>Started</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="build in builds" :key="build.id" class="border-t border-gray-200">
+            <td class="py-1">{{ build.version }}</td>
+            <td>{{ build.state }}</td>
+            <td :data-testid="`queue-${build.id}`">
+              <template v-if="build.queue_position !== null">
+                position {{ build.queue_position }}, {{ build.running }} running; starts in
+                {{ wait(build.estimated_wait_seconds) }}
+              </template>
+              <template v-else>-</template>
+            </td>
+            <td>{{ build.started_at ?? '-' }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
 
     <section v-if="composition.length" class="mt-10">
       <h2 class="text-lg font-semibold">Composition</h2>

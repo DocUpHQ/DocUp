@@ -9,6 +9,7 @@ namespace App\Http\Middleware;
 
 use App\Auth\Providers\Drivers\IpAllowlistDriver;
 use App\Readers\ReaderResolver;
+use App\Serving\IgnoredForwarding;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -93,6 +94,12 @@ final class TrustEdgeProxies
          * cross-request leak of trust.
          */
         Request::setTrustedProxies($proxies, self::TRUSTED_HEADERS);
+
+        // RM-172: with nothing trusted, notice a proxy whose forwarding is
+        // being ignored, so `docup:doctor` can say so.
+        if ($proxies === []) {
+            IgnoredForwarding::notice($request);
+        }
 
         return $next($request);
     }

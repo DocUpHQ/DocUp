@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace App\Auth\Providers;
 
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 
 /**
@@ -61,6 +63,13 @@ final readonly class ReaderThrottle
     private const int CLIENT_WINDOW = 900;
 
     /**
+     * How long a client that has opened a credential is exempt from the
+     * credential-wide bucket (RM-172). A month: long enough for a weekly
+     * reader, short enough that an address that changed hands lapses.
+     */
+    private const int KNOWN_CLIENT_DAYS = 30;
+
+    /**
      * Whether this attempt is allowed to proceed.
      *
      * 🛑 Checked **before** the comparison, so a locked-out client's guess is
@@ -73,18 +82,26 @@ final readonly class ReaderThrottle
      */
     public function permits(string $credentialKey, ?string $address): bool
     {
-        if (RateLimiter::tooManyAttempts($this->credentialKey($credentialKey), self::CREDENTIAL_ATTEMPTS)) {
+        // The hard stop: one client has no legitimate reason to fail five times.
+        if ($address !== null && RateLimiter::tooManyAttempts($this->clientKey($credentialKey, $address), self::CLIENT_ATTEMPTS)) {
             return false;
         }
 
-        if ($address === null) {
+        if (! RateLimiter::tooManyAttempts($this->credentialKey($credentialKey), self::CREDENTIAL_ATTEMPTS)) {
             return true;
         }
 
-        return ! RateLimiter::tooManyAttempts(
-            $this->clientKey($credentialKey, $address),
-            self::CLIENT_ATTEMPTS,
-        );
+        /*
+         * 🛑 RM-172 (S1-14, CWE-645). The credential-wide bucket used to refuse
+         * EVERY client once full, before the password was compared, so one
+         * stranger sending twenty wrong guesses every fifteen minutes kept a
+         * password-protected project closed to all of its readers, correct
+         * password or not. It now holds back only clients that have never
+         * opened this credential: a distributed guessing run is still capped
+         * at twenty guesses a window, and the readers who already use the
+         * credential keep using it.
+         */
+        return $address !== null && Cache::has($this->knownKey($credentialKey, $address));
     }
 
     /**
@@ -96,7 +113,18 @@ final readonly class ReaderThrottle
      */
     public function fail(string $credentialKey, ?string $address): void
     {
-        RateLimiter::hit($this->credentialKey($credentialKey), self::CREDENTIAL_WINDOW);
+        $failures = RateLimiter::hit($this->credentialKey($credentialKey), self::CREDENTIAL_WINDOW);
+
+        /*
+         * RM-172: the moment the bucket fills is the moment an operator should
+         * hear of it, once per window rather than once per guess. Hashed, for
+         * the reason {@see self::credentialKey()} gives.
+         */
+        if ($failures === self::CREDENTIAL_ATTEMPTS) {
+            Log::warning('A reader credential is being guessed at: new clients are held back for fifteen minutes (RM-172).', [
+                'credential' => hash('sha256', $credentialKey),
+            ]);
+        }
 
         if ($address !== null) {
             RateLimiter::hit($this->clientKey($credentialKey, $address), self::CLIENT_WINDOW);
@@ -116,6 +144,10 @@ final readonly class ReaderThrottle
 
         if ($address !== null) {
             RateLimiter::clear($this->clientKey($credentialKey, $address));
+
+            // RM-172: remembered, so a full credential-wide bucket never holds
+            // this client back.
+            Cache::put($this->knownKey($credentialKey, $address), true, now()->addDays(self::KNOWN_CLIENT_DAYS));
         }
     }
 
@@ -149,6 +181,11 @@ final readonly class ReaderThrottle
     private function credentialKey(string $credentialKey): string
     {
         return 'reader-credential:'.hash('sha256', $credentialKey);
+    }
+
+    private function knownKey(string $credentialKey, string $address): string
+    {
+        return 'reader-credential-known:'.hash('sha256', $credentialKey.'|'.$address);
     }
 
     private function clientKey(string $credentialKey, string $address): string

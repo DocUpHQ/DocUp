@@ -55,8 +55,12 @@ machine asking the question wants the status, not a document.
 | `docup:audit:anchor` | Write daily signed anchors over the audit chains (SPEC 8.22.1) | yes |
 | `docup:audit:export` | Export the audit log as NDJSON (SPEC 8.22.1) | no — writes |
 | `docup:audit:verify` | Verify the audit hash chains and daily anchors (SPEC 8.22.1) | yes |
+| `docup:auth:create` | Create an authentication binding for a project, in draft (§8.12.2) | yes |
+| `docup:auth:delete` | Delete an authentication binding nothing depends on (§8.12.2) | no — writes |
 | `docup:auth:list` | List every authentication binding, its state and its warnings (§8.12.2) | yes |
 | `docup:auth:probe` | Probe authentication bindings and record the verdict (§8.12.19) | yes |
+| `docup:auth:test-login` | Run a binding's human test login: print the OIDC URL to open, or check a credential (§8.12.19) | yes |
+| `docup:auth:transition` | Move an authentication binding to another state (§8.12.6) | no — writes |
 | `docup:backup` | Write the SPEC 15.2 backup set: artifacts, then the database, with a manifest | yes |
 | `docup:branding-reference` | Generate §8.14.14’s api_only reference payload and its rendered chrome | gate — exit code |
 | `docup:branding-sync` | Record §8.14.1’s token registry in token_definitions (§10.7) | gate — exit code |
@@ -77,11 +81,19 @@ machine asking the question wants the status, not a document.
 | `docup:keys:rotate` | Re-wrap every sealed data key under the current APP_KEY (SPEC 15.2) | yes |
 | `docup:maintenance` | Take the dashboard down while documentation keeps serving (SPEC 15.3) | yes |
 | `docup:notifications:digest` | Send the SPEC 8.18.4 notification digests that are due | yes |
+| `docup:organisations:create` | Create an organisation and its first administrator (§8.2.1) | yes |
+| `docup:organisations:inheritance-approval` | Require a second approver for role-inheritance changes (§8.2.9) | no — writes |
 | `docup:partitions:maintain` | Keep the partition horizon ahead of now, retire the audit log past retention, and alert when either cannot (SPEC 10.9, 8.22.1, 20.3) | yes |
 | `docup:perf:measure` | Measure §9.2's resolution and authorisation budgets at seeded scale | yes |
 | `docup:perf:seed` | Seed §9.2's measurement scale: 500 projects, 10,000 versions, 2,000 domains | no — writes |
+| `docup:policy:create` | Give a project a reader policy (§8.12.9) | no — writes |
 | `docup:policy:lint` | Re-validate every reader access rule and alert on reachability changes (SPEC 8.12.22) | yes |
+| `docup:policy:rule-add` | Add a rule to a project's reader policy (§8.12.9) | yes |
+| `docup:policy:rule-remove` | Remove a rule from a project's reader policy (§8.12.9) | no — writes |
+| `docup:policy:show` | Show a project's reader policy and rules (§8.12.9) | yes |
 | `docup:previews:purge` | Discard the artifacts of previews closed more than 7 days ago (§8.20.4) | yes |
+| `docup:projects:delete` | Delete a project: slug reserved, hostnames quarantined, certificates revoked, search purged (§8.2.8) | no — writes |
+| `docup:projects:inheritance` | Opt a project out of organisation role inheritance, or back in (§8.2.9) | no — writes |
 | `docup:purge` | Hard-purge rows past the SPEC 8.22.6 recovery window, and sweep the SPEC 20.3 classes this job owns | yes |
 | `docup:readers:maintain` | Sweep expired reader sessions and handoff codes, and advance the grant key rotation | no — writes |
 | `docup:readers:rotate` | Advance the Ed25519 grant signing key rotation by one state (SPEC 8.12.11) | yes |
@@ -89,16 +101,24 @@ machine asking the question wants the status, not a document.
 | `docup:repositories:poll` | Advertise refs for repositories with no working webhook (SPEC 8.5.3) | yes |
 | `docup:restore` | Restore a SPEC 15.2 backup, pre-flight checks first | yes |
 | `docup:retention:report` | Report the SPEC 20.3 retention table: what is in force, who enforces it, and what it may be set to | yes |
+| `docup:roles:assign` | Grant a role to an existing account (§8.13.1) | yes |
+| `docup:roles:list` | List role assignments (§8.13.1) | yes |
+| `docup:roles:revoke` | Revoke a directly held role (§8.13.1) | no — writes |
 | `docup:runner` | Run build containers from the spool (SPEC 8.5.13). Holds the runtime socket; holds no credentials. | no — writes |
 | `docup:schedules:run` | Fire the SPEC 8.5.3 build schedules that are due | yes |
 | `docup:search-index` | Index the default, stable and latest versions of every project for §8.16 search | no — writes |
 | `docup:search-retention` | Sweep orphaned search document generations and report reclaimable space (§8.16.11) | yes |
+| `docup:share-links:issue` | Issue a share link or reader token, printing its secret once (§8.12.16) | yes |
+| `docup:share-links:list` | List a project's share links and reader tokens (§8.12.16) | yes |
+| `docup:share-links:revoke` | Revoke a share link or reader token (§8.12.16) | no — writes |
 | `docup:telemetry` | Show, or send, the SPEC 8.22.12 telemetry payload | yes |
 | `docup:tls:account` | Register an ACME account and seal its key (§8.10.14, §8.10.15) | no — writes |
 | `docup:tls:certificate` | Obtain or import a certificate and serve it from the database (§8.10.14) | no — writes |
 | `docup:tls:probe` | Handshake with every serving domain and record expiry, issuer and error (§8.10.17) | yes |
+| `docup:tokens:create` | Mint an API token for a person, printing it once (§8.13.6) | yes |
 | `docup:unsafe:report` | Report the SPEC 20.4 unsafe-modes registry and audit any change of posture | yes |
 | `docup:upgrade` | Check and run a release upgrade (SPEC 15.3) | yes |
+| `docup:users:invite` | Invite a person with a role and print the link to accept it (§8.2.4) | yes |
 | `docup:webhooks:deliver` | Dispatch the SPEC 8.19.4 webhook deliveries that are due | yes |
 | `docup:webhooks:prune` | Remove webhook deliveries past the SPEC 20.3 retention window | yes |
 

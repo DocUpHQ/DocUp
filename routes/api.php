@@ -8,7 +8,13 @@ declare(strict_types=1);
 use App\Auth\Capability;
 use App\Http\Controllers\Api\ApiTokenController;
 use App\Http\Controllers\Api\ApiTokenRotationController;
+use App\Http\Controllers\Api\AuditEventController;
 use App\Http\Controllers\Api\AutomationRuleController;
+use App\Http\Controllers\Api\BindingProbeController;
+use App\Http\Controllers\Api\BindingSecretsController;
+use App\Http\Controllers\Api\BindingTestLoginController;
+use App\Http\Controllers\Api\BindingTransitionController;
+use App\Http\Controllers\Api\BrandingTokenController;
 use App\Http\Controllers\Api\BuildCancelController;
 use App\Http\Controllers\Api\BuildController;
 use App\Http\Controllers\Api\BuildLogController;
@@ -32,13 +38,20 @@ use App\Http\Controllers\Api\NotificationSubscriptionController;
 use App\Http\Controllers\Api\OpenApiController;
 use App\Http\Controllers\Api\OrganisationController;
 use App\Http\Controllers\Api\PolicySimulationController;
+use App\Http\Controllers\Api\ProjectAnalyticsController;
+use App\Http\Controllers\Api\ProjectBindingController;
 use App\Http\Controllers\Api\ProjectController;
 use App\Http\Controllers\Api\ProjectSearchController;
 use App\Http\Controllers\Api\ProjectVisibilityController;
+use App\Http\Controllers\Api\ReaderPolicyController;
+use App\Http\Controllers\Api\ReaderPolicyRuleController;
 use App\Http\Controllers\Api\RedirectRuleController;
 use App\Http\Controllers\Api\RepositoryController;
+use App\Http\Controllers\Api\ShareCredentialController;
 use App\Http\Controllers\Api\TeamController;
 use App\Http\Controllers\Api\TeamMemberController;
+use App\Http\Controllers\Api\ThemeRevisionController;
+use App\Http\Controllers\Api\ThemeRevisionPublicationController;
 use App\Http\Controllers\Api\VersionController;
 use App\Http\Controllers\Api\VersionManifestController;
 use App\Http\Controllers\Api\VersionPinController;
@@ -233,6 +246,118 @@ Route::prefix('api/v3')
         Route::put('projects/{project}/visibility', ProjectVisibilityController::class)
             ->middleware('token.can:'.Capability::ProjectVisibilityUpdate->value)
             ->name('api.v3.projects.visibility');
+
+        /*
+         * §8.19.1's access families (Phase 42, RM-2, RM-26): a project's
+         * authentication bindings, its reader policy and its share
+         * credentials. 🛑 Every write needs `project.visibility.update`, the
+         * capability that already decides who may change who can read the
+         * project: a binding, a rule and a share link each do exactly that.
+         * Reads need `project.view`; no read returns a secret.
+         */
+        Route::get('projects/{project}/bindings', [ProjectBindingController::class, 'index'])
+            ->middleware('token.can:'.Capability::ProjectView->value)
+            ->name('api.v3.projects.bindings.index');
+
+        Route::post('projects/{project}/bindings', [ProjectBindingController::class, 'store'])
+            ->middleware('token.can:'.Capability::ProjectVisibilityUpdate->value)
+            ->name('api.v3.projects.bindings.store');
+
+        Route::get('projects/{project}/bindings/{binding}', [ProjectBindingController::class, 'show'])
+            ->middleware('token.can:'.Capability::ProjectView->value)
+            ->name('api.v3.projects.bindings.show');
+
+        Route::put('projects/{project}/bindings/{binding}/secrets', BindingSecretsController::class)
+            ->middleware('token.can:'.Capability::ProjectVisibilityUpdate->value)
+            ->name('api.v3.projects.bindings.secrets');
+
+        Route::post('projects/{project}/bindings/{binding}/probe', BindingProbeController::class)
+            ->middleware('token.can:'.Capability::ProjectVisibilityUpdate->value)
+            ->name('api.v3.projects.bindings.probe');
+
+        Route::post('projects/{project}/bindings/{binding}/transition', BindingTransitionController::class)
+            ->middleware('token.can:'.Capability::ProjectVisibilityUpdate->value)
+            ->name('api.v3.projects.bindings.transition');
+
+        Route::post('projects/{project}/bindings/{binding}/test-login', BindingTestLoginController::class)
+            ->middleware('token.can:'.Capability::ProjectVisibilityUpdate->value)
+            ->name('api.v3.projects.bindings.test-login');
+
+        Route::delete('projects/{project}/bindings/{binding}', [ProjectBindingController::class, 'destroy'])
+            ->middleware('token.can:'.Capability::ProjectVisibilityUpdate->value)
+            ->name('api.v3.projects.bindings.destroy');
+
+        Route::get('projects/{project}/reader-policy', [ReaderPolicyController::class, 'show'])
+            ->middleware('token.can:'.Capability::ProjectView->value)
+            ->name('api.v3.projects.reader-policy.show');
+
+        Route::post('projects/{project}/reader-policy', [ReaderPolicyController::class, 'store'])
+            ->middleware('token.can:'.Capability::ProjectVisibilityUpdate->value)
+            ->name('api.v3.projects.reader-policy.store');
+
+        Route::get('projects/{project}/reader-policy/rules', [ReaderPolicyRuleController::class, 'index'])
+            ->middleware('token.can:'.Capability::ProjectView->value)
+            ->name('api.v3.projects.reader-policy.rules.index');
+
+        Route::post('projects/{project}/reader-policy/rules', [ReaderPolicyRuleController::class, 'store'])
+            ->middleware('token.can:'.Capability::ProjectVisibilityUpdate->value)
+            ->name('api.v3.projects.reader-policy.rules.store');
+
+        Route::delete('projects/{project}/reader-policy/rules/{readerRule}', [ReaderPolicyRuleController::class, 'destroy'])
+            ->middleware('token.can:'.Capability::ProjectVisibilityUpdate->value)
+            ->name('api.v3.projects.reader-policy.rules.destroy');
+
+        Route::get('projects/{project}/share-credentials', [ShareCredentialController::class, 'index'])
+            ->middleware('token.can:'.Capability::ProjectView->value)
+            ->name('api.v3.projects.share-credentials.index');
+
+        Route::post('projects/{project}/share-credentials', [ShareCredentialController::class, 'store'])
+            ->middleware('token.can:'.Capability::ProjectVisibilityUpdate->value)
+            ->name('api.v3.projects.share-credentials.store');
+
+        Route::delete('projects/{project}/share-credentials/{credential}', [ShareCredentialController::class, 'destroy'])
+            ->middleware('token.can:'.Capability::ProjectVisibilityUpdate->value)
+            ->name('api.v3.projects.share-credentials.destroy');
+
+        /*
+         * §8.19.1's analytics, audit export and branding tokens (Phase 42,
+         * RM-26). All three are reads. Analytics needs `project.update`, as
+         * the dashboard's analytics page does (§6 gives analytics to the
+         * project admin, not to an auditor); the audit chain needs
+         * `audit.read` and is the token's own organisation's; the token
+         * catalogue is code, not tenant data, and any member may read it.
+         */
+        Route::get('projects/{project}/analytics', [ProjectAnalyticsController::class, 'show'])
+            ->middleware('token.can:'.Capability::ProjectUpdate->value)
+            ->name('api.v3.projects.analytics.show');
+
+        Route::get('audit-events', [AuditEventController::class, 'index'])
+            ->middleware('token.can:'.Capability::AuditRead->value)
+            ->name('api.v3.audit-events.index');
+
+        Route::get('branding-tokens', [BrandingTokenController::class, 'index'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.branding-tokens.index');
+
+        /*
+         * §8.19.1's theme revisions, at project scope (Phase 42, RM-26).
+         * Writes need `project.update`: a project's theme is its admin's.
+         */
+        Route::get('projects/{project}/theme-revisions', [ThemeRevisionController::class, 'index'])
+            ->middleware('token.can:'.Capability::ProjectView->value)
+            ->name('api.v3.projects.theme-revisions.index');
+
+        Route::post('projects/{project}/theme-revisions', [ThemeRevisionController::class, 'store'])
+            ->middleware('token.can:'.Capability::ProjectUpdate->value)
+            ->name('api.v3.projects.theme-revisions.store');
+
+        Route::get('projects/{project}/theme-revisions/{themeRevision}', [ThemeRevisionController::class, 'show'])
+            ->middleware('token.can:'.Capability::ProjectView->value)
+            ->name('api.v3.projects.theme-revisions.show');
+
+        Route::post('projects/{project}/theme-revisions/{themeRevision}/publish', ThemeRevisionPublicationController::class)
+            ->middleware('token.can:'.Capability::ProjectUpdate->value)
+            ->name('api.v3.projects.theme-revisions.publish');
 
         Route::delete('projects/{project}', [ProjectController::class, 'destroy'])
             ->middleware('token.can:'.Capability::ProjectDelete->value)

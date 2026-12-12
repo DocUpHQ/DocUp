@@ -40,6 +40,7 @@ final class Invitations
      */
     public function __construct(
         private readonly RoleAssignments $assignments = new RoleAssignments,
+        private readonly RoleResolver $roles = new RoleResolver,
     ) {}
 
     /**
@@ -65,6 +66,21 @@ final class Invitations
 
         if ($scope->requiresSubjectId() && $scopeId === null) {
             throw InvitationRejected::scopeNeedsSubject($scope);
+        }
+
+        /*
+         * 🛑 RM-189 (S1-15): checked here, inside the service, before any HTTP
+         * surface reaches it. An invitation is a role grant waiting for an
+         * address, so it needs what a grant needs: the role at the scope it
+         * belongs to (a `project_writer` "at organisation scope" is a grant no
+         * screen could ever explain), and an inviter who may make that grant.
+         */
+        if ($role->scope() !== $scope) {
+            throw InvitationRejected::roleOutsideItsScope($role, $scope);
+        }
+
+        if (! $this->mayGrant($invitedBy, $organisation, $scope, $scopeId)) {
+            throw InvitationRejected::inviterMayNotGrant($role);
         }
 
         $code = SecretToken::generate('docup_inv');
@@ -104,6 +120,25 @@ final class Invitations
     }
 
     /**
+     * The open invitation a code names, or null — without accepting it.
+     *
+     * Phase 42's acceptance page needs to say what is being accepted, and
+     * whether the invited address already has an account, before the person
+     * decides. A lookup, not a claim: nothing is stamped, and a spent,
+     * revoked or expired invitation answers null exactly like an unknown code,
+     * so the page cannot be used to learn which codes once existed.
+     */
+    public function peek(string $code): ?Invitation
+    {
+        $invitation = Invitation::query()
+            ->where('token_hash_prefix', SecretToken::prefix($code))
+            ->get()
+            ->first(fn (Invitation $candidate): bool => SecretToken::matches($code, $candidate->token_hash));
+
+        return $invitation instanceof Invitation && $invitation->isOpen() ? $invitation : null;
+    }
+
+    /**
      * Accept an invitation, creating the pre-staged role assignment.
      *
      * 🛑 Email-bound (§8.2.4): the accepting user's address must match. Without
@@ -134,6 +169,17 @@ final class Invitations
         }
 
         return DB::transaction(function () use ($invitation, $user): RoleAssignment {
+            /*
+             * 🛑 RM-189: re-read under a row lock. Two acceptances of one code
+             * racing past the check above would each grant the role; the
+             * second now waits, then finds the invitation accepted.
+             */
+            $invitation = Invitation::query()->whereKey($invitation->id)->lockForUpdate()->first();
+
+            if (! $invitation instanceof Invitation || ! $invitation->isOpen()) {
+                throw $invitation instanceof Invitation ? InvitationRejected::notOpen($invitation) : InvitationRejected::unknownCode();
+            }
+
             /*
              * Through the table's one writer, so the grant bumps
              * `permission_epoch` (Phase 40, RM-79): the newcomer's readers are
@@ -191,5 +237,16 @@ final class Invitations
                 subjectId: $invitation->id,
             );
         });
+    }
+
+    /**
+     * The grant authority, from the one place it is defined: an invitation is
+     * a deferred grant, so it must be refused exactly where a direct grant
+     * would be (RM-189; {@see RoleGrants::mayGrant()}).
+     */
+    private function mayGrant(User $inviter, Organisation $organisation, Scope $scope, ?string $scopeId): bool
+    {
+        return (new RoleGrants($this->assignments, $this->roles))
+            ->mayGrant($inviter, $scope, $organisation->id, $scopeId);
     }
 }

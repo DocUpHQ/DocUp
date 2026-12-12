@@ -62,6 +62,10 @@ final class OpenApi
         // §8.12.25 creates nothing: a 201 would promise a resource at a URL.
         'api.v3.projects.policy-simulations.store' => 200,
         'api.v3.domains.header-policies.update' => 200,
+        // Phase 42: a probe and a transition act on a binding; neither creates one.
+        'api.v3.projects.bindings.probe' => 200,
+        'api.v3.projects.bindings.transition' => 200,
+        'api.v3.projects.theme-revisions.publish' => 200,
     ];
 
     /**

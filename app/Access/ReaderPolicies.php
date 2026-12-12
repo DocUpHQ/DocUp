@@ -358,6 +358,40 @@ final readonly class ReaderPolicies
      * @return list<string> project slugs, sorted
      */
     /**
+     * Remove one rule from a project's policy.
+     *
+     * 🛑 Through {@see self::settle()} like every other policy write: the
+     * authorisation epoch moves, so every reader decision cached under the old
+     * rule set is re-made on its next request, and the removal is audited. A
+     * removed `allow` narrows access and a removed `deny` widens it; both are
+     * a change in who can read, and neither may wait for a cache to expire.
+     *
+     * @param  string  $ruleId  raw 16 bytes
+     * @return bool whether the project's policy held that rule
+     */
+    public function removeRule(Project $project, string $ruleId, ?string $actorId = null): bool
+    {
+        $policyId = DB::table('reader_policies')->where('project_id', $project->id)->value('id');
+
+        if (! is_string($policyId)) {
+            return false;
+        }
+
+        $removed = DB::table('reader_policy_rules')
+            ->where('policy_id', $policyId)
+            ->where('id', $ruleId)
+            ->delete();
+
+        if ($removed === 0) {
+            return false;
+        }
+
+        $this->settle($project, 'reader_policy_rule.deleted', $actorId, ['rule' => Uuid::toText($ruleId)]);
+
+        return true;
+    }
+
+    /**
      * Whether this project already has a rule with this exact label, uncached.
      *
      * 🛑 Deliberately bypasses {@see forProject()}'s cache, for the same
@@ -752,5 +786,58 @@ final readonly class ReaderPolicies
         }
 
         return $strings;
+    }
+
+    /**
+     * The project's policy row, or null (Phase 42's API).
+     *
+     * 🛑 Here because this namespace is the one reader of the policy tables
+     * (§17 Phase 21): a second reader would be a second reading of
+     * first-match-wins.
+     */
+    public function policyRow(Project $project): ?\stdClass
+    {
+        return DB::table('reader_policies')->where('project_id', $project->id)->first();
+    }
+
+    /**
+     * The project's rules in evaluation order, as stored.
+     *
+     * @return list<\stdClass>
+     */
+    public function ruleRows(Project $project): array
+    {
+        $policyId = DB::table('reader_policies')->where('project_id', $project->id)->value('id');
+
+        if (! is_string($policyId)) {
+            return [];
+        }
+
+        return array_values(DB::table('reader_policy_rules')
+            ->where('policy_id', $policyId)
+            ->orderBy('position')
+            ->get()
+            ->all());
+    }
+
+    /**
+     * One rule by id, as stored.
+     *
+     * @param  string  $ruleId  raw 16 bytes
+     */
+    public function ruleRow(string $ruleId): ?\stdClass
+    {
+        return DB::table('reader_policy_rules')->where('id', $ruleId)->first();
+    }
+
+    /**
+     * The project's policy generation (§10.8), which every policy write moves,
+     * read afresh rather than from a model loaded before the write.
+     */
+    public function generationOf(Project $project): int
+    {
+        $generation = DB::table('projects')->where('id', $project->id)->value('policy_generation');
+
+        return is_numeric($generation) ? (int) $generation : 0;
     }
 }

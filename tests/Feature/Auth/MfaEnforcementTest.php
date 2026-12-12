@@ -418,7 +418,8 @@ final class MfaEnforcementTest extends TestCase
      * a tenant page they are indistinguishable: §8.2.2 makes a member without
      * `organisation.view` a **404**, so a `project_writer` asking for
      * `/o/<slug>/projects` is refused whether or not this middleware ran. `/`
-     * carries no capability requirement and redirects to login, so the two
+     * carries no capability requirement and sends a signed-in person to the
+     * dashboard (Phase 42, RM-24; it used to be the login page), so the two
      * destinations tell the two layers apart — which is what makes these tests
      * about §8.13.4 rather than about §12.2.
      */
@@ -429,7 +430,7 @@ final class MfaEnforcementTest extends TestCase
 
     private function assertNotBlocked(User $user): void
     {
-        $this->actingAs($user)->get('/')->assertRedirect(route('login'));
+        $this->actingAs($user)->get('/')->assertRedirect(route('dashboard'));
     }
 
     /** Turn enforcement on for this organisation only. */

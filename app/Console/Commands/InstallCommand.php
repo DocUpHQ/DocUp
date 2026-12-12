@@ -12,6 +12,7 @@ use App\Auth\InstallationOwners;
 use App\Auth\PasswordPolicy;
 use App\Auth\Role;
 use App\Auth\Scope;
+use App\Auth\SeparationOfDuty;
 use App\Models\User;
 use App\Support\Origins;
 use App\Unsafe\UnsafeMode;
@@ -335,10 +336,21 @@ DOCUP_AUDIT_KEY='.$key.'
             ]);
 
             app(InstallationOwners::class)->grant($user, 'docup:install');
+
+            /*
+             * 🛑 §8.13.2: "On a fresh single-operator install the owner holds
+             * both". Without this nobody could configure an installation-scope
+             * identity provider or export the audit log from the dashboard,
+             * and nothing said so (RM-131). The doctor flags the combination
+             * until a second person takes the role.
+             */
+            app(SeparationOfDuty::class)->grantFirstSecurityAdmin($user, 'docup:install');
         });
 
-        $this->line("  <fg=green>ok</>    administrator created, as this installation's owner");
+        $this->line("  <fg=green>ok</>    administrator created, as this installation's owner and security administrator");
         $this->line('        <fg=gray>Installation owner: the one role that may create the first organisation.</>');
+        $this->line('        <fg=gray>Security administrator: identity providers and the audit export. Hand it to a second person</>');
+        $this->line('        <fg=gray>with docup:roles:assign, then docup:roles:revoke it from yourself (SPEC 8.13.2).</>');
     }
 
     private function reportNextSteps(): void

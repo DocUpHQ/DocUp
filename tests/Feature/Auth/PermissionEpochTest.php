@@ -200,11 +200,16 @@ final class PermissionEpochTest extends TestCase
     /** An accepted invitation is a granted role: the newcomer and the project it names move. */
     public function test_accepting_an_invitation_bumps_the_newcomer_and_the_project_it_names(): void
     {
+        // RM-189: the inviter must be able to grant the role. An administrator
+        // made here, before the epochs are read, so the grant does not count.
+        $inviter = $this->user('inviter-'.bin2hex(random_bytes(4)));
+        $this->grantTo($inviter, Role::OrgAdmin, Scope::Organisation, $this->organisation->id);
+
         [, $code] = app(Invitations::class)->issue(
             $this->organisation,
             $this->holder->email,
             Role::ProjectWriter,
-            $this->bystander,
+            $inviter,
             Scope::Project,
             $this->docs->id,
         );

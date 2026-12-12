@@ -310,7 +310,9 @@ final class ProjectIndexTest extends TestCase
     {
         $this->actingAs(User::factory()->create())
             ->get('https://'.$this->appHost().'/')
-            ->assertRedirect(route('login'));
+            // RM-24: the landing page, not `login`, whose guest guard sent
+            // them straight back here.
+            ->assertRedirect(route('dashboard'));
     }
 
     /**

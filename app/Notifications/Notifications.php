@@ -19,6 +19,7 @@ use App\Models\User;
 use App\Webhooks\Outgoing\OutgoingWebhooks;
 use Illuminate\Notifications\Notification;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Notification as NotificationFacade;
 use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 
 /**
@@ -54,6 +55,22 @@ final class Notifications
         private readonly RoleResolver $roles,
         private readonly Suppressions $suppressions,
     ) {}
+
+    /**
+     * An account-security notice to one address, outside every preference.
+     *
+     * 🛑 §8.18.4's preference centre, digests and unsubscribe exist for events
+     * a person chose to hear about. A notice that an account's recovery
+     * channel is changing is not one of those: it must reach its address
+     * whatever any preference says, as Fortify's own password-reset mail does
+     * from inside the framework. Sent from here, the one dispatcher, so that
+     * "who is told when an e-mail address changes" stays answerable in this
+     * file (RM-66).
+     */
+    public function accountSecurity(string $address, Notification $message): void
+    {
+        NotificationFacade::route('mail', $address)->notify($message);
+    }
 
     /**
      * Dispatch one catalogue event (§8.18.1).

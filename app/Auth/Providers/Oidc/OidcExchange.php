@@ -240,6 +240,44 @@ final readonly class OidcExchange
     }
 
     /**
+     * The `nonce` claim, read **without** verifying anything.
+     *
+     * 🛑 Safe only because of what is done with it: the value is compared
+     * against a digest DocUp stored, and nothing else. It is not trusted, not
+     * logged and not used to select a key — and the token it came from is fully
+     * verified immediately afterwards, so an unsigned token's nonce buys a
+     * comparison and nothing more.
+     *
+     * Here rather than in the reader callback since Phase 42, because
+     * {@see OidcTestLogin} makes the same comparison and two copies of a
+     * token parser are two places for it to differ.
+     */
+    public static function presentedNonce(string $token): ?string
+    {
+        $segments = explode('.', $token);
+
+        if (count($segments) !== 3) {
+            return null;
+        }
+
+        $raw = base64_decode(strtr($segments[1], '-_', '+/'), true);
+
+        if ($raw === false) {
+            return null;
+        }
+
+        $claims = json_decode($raw, true);
+
+        if (! is_array($claims)) {
+            return null;
+        }
+
+        $nonce = $claims['nonce'] ?? null;
+
+        return is_string($nonce) && $nonce !== '' ? $nonce : null;
+    }
+
+    /**
      * 🛑 Whether a presented nonce is the one this exchange asked for.
      *
      * The comparison is against the stored **hash**, because §9.1.4 stores the

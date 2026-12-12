@@ -169,6 +169,16 @@ jobs:
           npm ci
           npm run build
 
+      # Phase 42, RM-163 Q-16: the front end had no linter, no formatter and
+      # no component tests. ESLint is error prevention only and Prettier owns
+      # layout, so the two never disagree about a line; the chrome runtime is
+      # outside Prettier's scope (.prettierignore says why) and inside ESLint's.
+      - name: Front end (ESLint, Prettier, Vue page tests)
+        run: |
+          npm run lint
+          npm run format:check
+          npm run test:vue
+
       # 🛑 SPEC 9.5.1: "WCAG 2.2 AA for the dashboard, the default
       # documentation theme and all injected chrome, with axe reporting ZERO
       # violations in CI." SPEC 17's Phase 27 exit criterion restates it.
@@ -643,12 +653,16 @@ jobs:
           - driver: caddy-intercept
             compose: compose.yaml
             base: http://localhost:8080
+            # The dashboard as a browser reaches it. Chrome resolves every
+            # `.localhost` name to loopback, so no hosts file is needed.
+            dashboard: http://docup.localhost:8080
             # FrankenPHP IS the edge, so there is no separate service to start,
             # and `runner` is Phase 06's build sandbox with no part in this.
             services: db cache app
           - driver: nginx-accel
             compose: compose.nginx.yaml
             base: http://localhost:8090
+            dashboard: http://docup.localhost:8090
             services: db cache app edge
 
     steps:
@@ -771,6 +785,37 @@ jobs:
           ARTISAN='docker compose -f ${{ matrix.compose }} exec -T app php artisan' \
             sh deploy/containment-self-test.sh
 
+      # 🛑 Phase 42's first exit criterion (RM-21, RM-24): a real browser signs
+      # in through the RENDERED login page and lands on a page that answers
+      # 200, with no redirect cycle. SignInJourneyTest follows the redirects
+      # over HTTP; only a browser runs the Vue form and shows that it posts
+      # and renders the installation branding. Here, through each edge driver,
+      # because each serves the dashboard and its assets its own way.
+      #
+      # The runner's own Google Chrome is the browser, so nothing is downloaded
+      # for it. `DOCUP_E2E=1` turns the tests' skip into a failure.
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Sign in through the rendered login page in a real browser (RM-21, RM-24)
+        env:
+          DOCUP_E2E: '1'
+          DOCUP_BROWSER_BASE: ${{ matrix.dashboard }}
+          DOCUP_BROWSER_SEED: docker compose -f ${{ matrix.compose }} exec -T app php tests/Browser/seed-sign-in.php
+          # RM-58: one unsafe mode on, so "every active mode shows its banner
+          # on every dashboard page" is checked against a mode that is active.
+          # Raw-HTML branding is inert here; nothing in this job brands a page.
+          DOCUP_EXPECT_UNSAFE_BANNER: '1'
+        run: |
+          set -euo pipefail
+          printf 'DOCUP_ALLOW_RAW_HTML_BRANDING=true\n' >> .env
+          npm ci
+          npm run build
+          npm run test:browser
+
       - name: Logs, on failure
         if: failure()
         run: docker compose -f '${{ matrix.compose }}' logs --tail 200
@@ -844,6 +889,21 @@ jobs:
         run: |
           php artisan key:generate
           php artisan migrate --force
+
+      # BuildQueueViewTest renders the project page, whose layout asks Vite
+      # for the manifest. Built, never stubbed with withoutVite(), for the
+      # reason the baseline gate gives (Phase 42: this job answered 500 with
+      # "Vite manifest not found" once the queue view joined it).
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Build the front end
+        run: |
+          npm ci
+          npm run build
 
       # The four images the sandbox is made of. Built rather than pulled:
       # none of them is published yet, and §8.5.14 would want the digest
@@ -1417,6 +1477,21 @@ jobs:
           docker compose -f compose.yaml -f compose.oidc.yaml run --rm --no-deps app \
             composer install --no-interaction --prefer-dist --no-progress
 
+      # The access walk signs in at the dashboard's own /login, an Inertia
+      # page whose layout needs the Vite manifest; without it the page is a
+      # 500 (Phase 42's first walk in CI). The checkout is the container's
+      # /app, so a build on the runner is what the container serves.
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Build the front end
+        run: |
+          npm ci
+          npm run build
+
       - name: Start the stack and Keycloak
         run: docker compose -f compose.yaml -f compose.oidc.yaml up -d db cache keycloak app
 
@@ -1494,8 +1569,11 @@ jobs:
           set -euo pipefail
           docker compose -f compose.yaml -f compose.oidc.yaml exec -T \
             -e DB_DATABASE=docup_test -e APP_ENV=testing app \
-            php deploy/seed-oidc-fixture.php | tee /tmp/oidc-hosts.env
+            php deploy/seed-oidc-fixture.php > /tmp/oidc-hosts.env
           grep -q DOCUP_OIDC_HOST_ACME /tmp/oidc-hosts.env
+          # 🛑 Only the host lines reach the log; the walk's password and
+          # token stay in the file (they are for this job's stack alone).
+          grep -E '_HOST(_[A-Z]+)?=' /tmp/oidc-hosts.env
 
       - name: Two realms, one browser session (SPEC 17 Phase 24)
         run: |
@@ -1503,6 +1581,21 @@ jobs:
           # shellcheck disable=SC2046
           export $(grep -E '^DOCUP_OIDC_HOST_' /tmp/oidc-hosts.env | xargs)
           bash deploy/verify-oidc.sh
+
+      # 🛑 Phase 42's second exit criterion (RM-2, RM-22): a new operator
+      # creates an OIDC binding, completes its test login against this
+      # Keycloak, writes a policy, issues a share link and revokes it — and a
+      # reader's access is checked after every step. Three walks, one per
+      # interface: the dashboard's own forms, the API with only a token, the
+      # CLI with only artisan.
+      - name: The access walk, by dashboard, API and CLI (SPEC 17 Phase 42)
+        run: |
+          set -euo pipefail
+          set -a
+          . /tmp/oidc-hosts.env
+          set +a
+          DOCUP_COMPOSE="docker compose -f compose.yaml -f compose.oidc.yaml" \
+            bash deploy/verify-access-walk.sh
 
       - name: Logs, on failure
         if: failure()
