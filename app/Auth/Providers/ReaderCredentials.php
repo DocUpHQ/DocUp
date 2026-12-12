@@ -588,11 +588,11 @@ final readonly class ReaderCredentials
      */
     private static function stringList(mixed $json): array
     {
-        if (! is_string($json)) {
-            return [];
-        }
-
-        $decoded = json_decode($json, true, 4);
+        /*
+         * Both columns are NOT NULL JSON, so a string always arrives. Anything
+         * else, like anything that does not decode to a list, is no list.
+         */
+        $decoded = is_string($json) ? json_decode($json, true, 4) : null;
 
         if (! is_array($decoded)) {
             return [];

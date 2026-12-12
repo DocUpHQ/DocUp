@@ -42,7 +42,9 @@ use Illuminate\Support\Carbon;
  * @property string|null $scope_id
  * @property list<string> $capabilities
  * @property string $token_hash_prefix
- * @property Carbon|null $expires_at
+ * @property Carbon $expires_at never null: §8.13.6's expiry is mandatory,
+ *                              and the column has been NOT NULL since it
+ *                              was created
  * @property Carbon|null $last_used_at
  * @property Carbon|null $revoked_at
  * @property string|null $cidr_allowlist
@@ -71,7 +73,6 @@ final class ApiToken extends Model
     public function isUsable(): bool
     {
         return $this->revoked_at === null
-            && $this->expires_at !== null
             && $this->expires_at->isFuture();
     }
 

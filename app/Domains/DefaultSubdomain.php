@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Domains;
 
+use App\Auth\OrganisationContext;
 use App\Models\Domain;
 use App\Models\DomainMount;
 use App\Models\Project;
@@ -51,7 +52,10 @@ use App\Support\Origins;
  */
 final readonly class DefaultSubdomain
 {
-    public function __construct(private Domains $domains = new Domains) {}
+    public function __construct(
+        private Domains $domains = new Domains,
+        private ?OrganisationContext $context = null,
+    ) {}
 
     /**
      * Give this project its default subdomain, unless it is already served.
@@ -89,15 +93,25 @@ final readonly class DefaultSubdomain
             return null;
         }
 
-        $claimed = Domain::query()->where('host', $host)->first();
+        /*
+         * 🛑 §8.10.20: every holder of the host, in every organisation. The
+         * tenant scope hid another organisation's row from this lookup, and
+         * `add()` refuses only a host somebody has proven, which a default
+         * subdomain never is. So a project was mounted on a hostname another
+         * organisation already held, and serving took whichever row came
+         * first: two organisations on one origin.
+         */
+        $holders = ($this->context ?? app(OrganisationContext::class))->acrossAllOrganisations(
+            static fn (): array => Domain::query()->where('host', $host)->get()->all(),
+        );
 
-        if ($claimed instanceof Domain && $claimed->organisation_id !== $project->organisation_id) {
-            return null;
+        foreach ($holders as $holder) {
+            if ($holder->organisation_id !== $project->organisation_id) {
+                return null;
+            }
         }
 
-        $domain = $claimed instanceof Domain
-            ? $claimed
-            : $this->domains->add($project->organisation_id, $host, 'default_subdomain', $actorId);
+        $domain = $holders[0] ?? $this->domains->add($project->organisation_id, $host, 'default_subdomain', $actorId);
 
         return $this->domains->mount($domain, $project, actorId: $actorId);
     }

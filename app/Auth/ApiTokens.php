@@ -14,7 +14,6 @@ use App\Models\ApiToken;
 use App\Models\Organisation;
 use App\Models\User;
 use App\Support\SecretToken;
-use App\Support\Uuid;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -175,8 +174,8 @@ final class ApiTokens
         ): array {
             $token = new ApiToken;
 
+            /* The id is the model's own: `HasUuidKey` fills it on create. */
             $token->forceFill([
-                'id' => Uuid::v7(),
                 'organisation_id' => $organisation->id,
                 'user_id' => $user->id,
                 'name' => $name,
@@ -327,7 +326,7 @@ final class ApiTokens
          * audit chain would show the owner acting. Revocation needs no secret
          * and is the operation an administrator actually wants.
          */
-        if (! hash_equals((string) $token->user_id, (string) $actor->id)) {
+        if (! hash_equals($token->user_id, $actor->id)) {
             throw TokenRejected::notYours();
         }
 
@@ -345,11 +344,7 @@ final class ApiTokens
             throw TokenRejected::alreadyRotated();
         }
 
-        $predecessorExpiry = $token->expires_at;
-
-        if ($overlapUntil !== null
-            && $predecessorExpiry !== null
-            && $overlapUntil->greaterThan($predecessorExpiry)) {
+        if ($overlapUntil !== null && $overlapUntil->greaterThan($token->expires_at)) {
             throw TokenRejected::overlapExtended();
         }
 
@@ -357,9 +352,10 @@ final class ApiTokens
 
         if (! $organisation instanceof Organisation) {
             /*
-             * Unreachable while the foreign key holds, and kept because the
-             * alternative is `mint()` receiving null and failing on a type
-             * error inside a transaction.
+             * The organisation was deleted after the token was minted: it is
+             * soft-deleted, so the foreign key still holds and the token still
+             * exists. A refusal, because the alternative is `mint()` receiving
+             * null and failing on a type error inside a transaction.
              */
             throw TokenRejected::notRotatable();
         }
@@ -423,7 +419,7 @@ final class ApiTokens
                  */
                 payload: [
                     'rotated_from' => bin2hex($token->id),
-                    'overlap_until' => $token->expires_at?->format('Y-m-d H:i:s'),
+                    'overlap_until' => $token->expires_at->format('Y-m-d H:i:s'),
                 ],
             );
 

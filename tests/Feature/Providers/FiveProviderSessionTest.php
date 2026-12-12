@@ -482,6 +482,30 @@ final class FiveProviderSessionTest extends TestCase
      * sign-on URL that is not a URL. The reader learns nothing, and the
      * operator learns which binding is broken.
      */
+    /**
+     * 🛑 A start names a project only through the domain's routing. A return
+     * path no mount serves, or a domain that serves nothing now, names no
+     * project to vouch for, so the start is refused before any exchange is
+     * written.
+     */
+    public function test_a_start_for_a_path_or_domain_that_serves_nothing_is_refused(): void
+    {
+        $oidc = $this->startQuery('oidc');
+        $before = $this->exchangeRows();
+        $domainId = Uuid::toBytes((string) ($oidc['domain'] ?? ''));
+
+        DB::table('domain_mounts')->where('domain_id', $domainId)->update(['path_prefix' => 'elsewhere']);
+        Cache::flush();
+        $this->assertSame(404, $this->visit($this->dashboard(), '/_/auth/oidc/start', $oidc)->getStatusCode(), '🛑 a return path no mount serves');
+
+        DB::table('domain_mounts')->where('domain_id', $domainId)->update(['path_prefix' => '']);
+        DB::table('domains')->where('id', $domainId)->update(['state' => 'suspended']);
+        Cache::flush();
+        $this->assertSame(404, $this->visit($this->dashboard(), '/_/auth/oidc/start', $oidc)->getStatusCode(), '🛑 a suspended domain');
+
+        $this->assertSame($before, $this->exchangeRows(), '🛑 a refused start writes no exchange');
+    }
+
     public function test_a_start_the_provider_side_cannot_serve_is_refused_and_audited(): void
     {
         $oidc = $this->startQuery('oidc');

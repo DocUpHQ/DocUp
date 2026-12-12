@@ -388,6 +388,40 @@ final class MfaEnforcementTest extends TestCase
      * `recoveryCodes()` and `twoFactorQrCodeSvg()` are still absent and
      * enrolment still cannot complete.
      */
+    /**
+     * Which of a person's roles oblige them to enrol: every role they hold
+     * when the installation requires it, and otherwise only those held in an
+     * organisation that requires it, each listed once.
+     */
+    public function test_the_roles_obliging_enrolment_are_those_held_where_it_is_required(): void
+    {
+        $enforcement = app(MfaEnforcement::class);
+        $relaxed = Organisation::query()->create(['name' => 'Relaxed', 'slug' => 'mfa-r-'.bin2hex(random_bytes(3))]);
+        $strict = Organisation::query()->create(['name' => 'Strict', 'slug' => 'mfa-s-'.bin2hex(random_bytes(3))]);
+
+        $user = $this->member(Role::OrgAdmin);
+        $this->grant($user, Role::OrgMember, $relaxed);
+        $this->grant($user, Role::OrgAdmin, $strict);
+
+        $this->assertSame([], $enforcement->rolesObliging($user), 'nowhere requires it');
+
+        $this->require();
+        $this->assertSame([Role::OrgAdmin], $enforcement->rolesObliging($user), 'the role held where it is required');
+
+        $this->context->for($strict->id);
+        MfaEnforcement::setForOrganisation($strict, true);
+        $this->context->forget();
+        $this->assertSame([Role::OrgAdmin], $enforcement->rolesObliging($user), 'once, though two organisations require it');
+
+        Config::set('docup.mfa.required', true);
+        $everywhere = array_map(static fn (Role $role): string => $role->value, $enforcement->rolesObliging($user));
+        $this->assertTrue(array_is_list($everywhere), 'a list, as the signature says');
+        sort($everywhere);
+        $this->assertSame(['org_admin', 'org_member'], $everywhere, 'the installation switch reaches every role, each once');
+
+        $this->assertSame([], $enforcement->rolesObliging(User::factory()->create()), 'a person with no role has none to oblige');
+    }
+
     public function test_the_user_model_is_two_factor_authenticatable(): void
     {
         $this->assertContains(
@@ -473,21 +507,27 @@ final class MfaEnforcementTest extends TestCase
             $scopeType = 'project';
         }
 
+        $this->grant($user, $role, $organisation, $scopeType, $scopeId);
+
+        $this->context->forget();
+
+        return $user;
+    }
+
+    /** A role for an existing person, at organisation scope unless the caller names another. */
+    private function grant(User $user, Role $role, Organisation $organisation, string $scopeType = 'organisation', ?string $scopeId = null): void
+    {
         DB::table('role_assignments')->insert([
             'id' => Uuid::toBytes(Uuid::v7()),
             'organisation_id' => $organisation->id,
             'subject_type' => 'user',
             'subject_id' => $user->id,
             'scope_type' => $scopeType,
-            'scope_id' => $scopeId,
+            'scope_id' => $scopeId ?? $organisation->id,
             'role' => $role->value,
             'source' => 'manual',
             'created_at' => now(),
             'updated_at' => now(),
         ]);
-
-        $this->context->forget();
-
-        return $user;
     }
 }
