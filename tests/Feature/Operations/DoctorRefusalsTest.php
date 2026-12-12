@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Operations;
 
 use App\Readers\EpochFeed;
+use App\Search\SearchEngine;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Artisan;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -79,6 +80,25 @@ final class DoctorRefusalsTest extends TestCase
 
         config(['hashing.argon.memory' => 19456]);
         $this->assertSame('pass', $this->row('Password hashing')['status'], 'the floor itself passes');
+    }
+
+    /**
+     * 🛑 §8.16.1's "doctor warning at the threshold" (Phase 45, RM-115).
+     *
+     * The row compares the engine's own section count with the configured
+     * threshold, so this test reads that count and sets the threshold on
+     * either side of it. On the full-text driver the count is InnoDB's
+     * estimate, and nothing inside a test transaction moves it.
+     */
+    public function test_the_search_index_size_warns_only_above_the_threshold(): void
+    {
+        $sections = app(SearchEngine::class)->sectionCount();
+
+        config(['docup.search.meilisearch_recommended_above_sections' => $sections - 1]);
+        $this->assertSame('warn', $this->row('Search index size')['status'], '🛑 §8.16.1: no warning above the threshold');
+
+        config(['docup.search.meilisearch_recommended_above_sections' => $sections]);
+        $this->assertSame('pass', $this->row('Search index size')['status'], 'a count at the threshold is not above it');
     }
 
     /**
