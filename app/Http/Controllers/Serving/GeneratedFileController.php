@@ -81,7 +81,7 @@ final class GeneratedFileController
     {
         $snapshot = $this->snapshots->load((string) $request->getHost());
 
-        // §8.10.19's HSTS on every response from this host (Phase 46, RM-205): {@see TransportSecurity}.
+        // §8.10.19's HSTS on every response from this host (RM-205): {@see TransportSecurity}.
         return TransportSecurity::apply($request, $snapshot, $this->serve($request, $snapshot));
     }
 
@@ -215,11 +215,11 @@ final class GeneratedFileController
         }
 
         /*
-         * 🛑 Under `html/`, which is where a build's file is (Phase 46,
-         * RM-204 P38-F1). Every manifest entry sits under one of §8.4.5's
-         * format directories and the ingestor refuses a top-level one, so
-         * until Phase 46 this looked up a bare `sitemap.xml` that no build can
-         * contain and DocUp's own copy always won, against §8.11.6. The HTML
+         * 🛑 Under `html/`, which is where a build's file is (RM-204
+         * P38-F1). Every manifest entry sits under one of §8.4.5's format
+         * directories and the ingestor refuses a top-level one, so a bare
+         * `sitemap.xml` can never be found in a build, and DocUp's own copy
+         * would always win, against §8.11.6. The HTML
          * tree is the one a generator writes these files into: MkDocs puts
          * `sitemap.xml` beside `index.html`, as Sphinx and the llms plugins do.
          */

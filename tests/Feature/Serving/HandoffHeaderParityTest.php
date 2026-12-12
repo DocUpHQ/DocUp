@@ -619,7 +619,7 @@ final class HandoffHeaderParityTest extends TestCase
             'X-Content-Type-Options' => 'nosniff',
             'ETag' => '"'.str_repeat('a', 64).'"',
             'Last-Modified' => 'Wed, 22 Oct 2026 12:00:00 GMT',
-            // §8.10.19's per-domain HSTS (Phase 46, RM-205): lost on the
+            // §8.10.19's per-domain HSTS (RM-205): lost on the
             // internal redirect, a domain that opted in is served without it.
             'Strict-Transport-Security' => 'max-age=31536000',
         ];

@@ -168,7 +168,7 @@ final class SearchCheck implements DoctorCheck
             );
         } else {
             /*
-             * Reported either way (Phase 46: the README is true of the code). Absent below the
+             * Reported either way, so the README is true of the code. Absent below the
              * threshold, the number of checks `doctor` prints depended on how
              * fragmented this database's index happened to be: a fresh CI
              * database printed one fewer than a long-lived one, against a

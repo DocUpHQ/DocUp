@@ -93,7 +93,7 @@ interface ArtifactHandoff
         'Last-Modified',
 
         /*
-         * 🛑 §8.10.19's per-domain HSTS (Phase 46, RM-205 P38-F2). Set by
+         * 🛑 §8.10.19's per-domain HSTS (RM-205 P38-F2). Set by
          * the controller on secure requests to a host whose domain has a
          * policy, and absent otherwise; nginx drops it on the internal
          * redirect like every header it was not told to keep.

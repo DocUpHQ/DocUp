@@ -37,8 +37,8 @@ use Tests\Support\ArchiveWriter;
 use Tests\TestCase;
 
 /**
- * 🛑 Phase 38: the reader surfaces that answered a private project with no
- * decision (S1-11, S1-12, L-10).
+ * 🛑 The reader surfaces that answered a private project with no decision
+ * (S1-11, S1-12, L-10).
  *
  * §8.12.14 allows no path that bypasses an authorisation decision, and
  * §8.12.21 asks every derived surface to be generated from the authorised view.
@@ -345,10 +345,9 @@ final class DerivedSurfaceContainmentTest extends TestCase
      * not handed off at the mount root.
      *
      * Shipped in a real build, under `html/` where a generator writes them.
-     * Until Phase 46 (RM-204 P38-F1) these entries were planted at the top
-     * level, because that was the key the branch read and no real build can
-     * contain one; the branch now reads `html/{file}`, so the gate in front of
-     * it is tested on files a build actually ships.
+     * The branch reads `html/{file}` (RM-204 P38-F1), so the gate in front
+     * of it is tested on files a build actually ships, not on top-level
+     * entries no real build can contain.
      */
     public function test_a_private_projects_shipped_files_are_not_served_at_the_mount_root(): void
     {
@@ -395,7 +394,7 @@ final class DerivedSurfaceContainmentTest extends TestCase
 
     /**
      * §8.11.6: "A build-shipped file MUST always win", for each of the four
-     * files, from a real build (Phase 46, RM-204 P38-F1).
+     * files, from a real build (RM-204 P38-F1).
      *
      * The shipped bytes are the generator's: a MkDocs sitemap's `<loc>`
      * entries come from the project's own `site_url`, which DocUp does not

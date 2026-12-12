@@ -12,7 +12,7 @@ use Tests\TestCase;
 /**
  * 🛑 §17.2: "CI MUST additionally assert that every numbered requirement in
  * §8 is named by at least one phase's deliverables or exit criteria, and fail
- * when a new requirement is added without an owner." (Phase 46, RM-94 Q-14.)
+ * when a new requirement is added without an owner." (RM-94 Q-14.)
  *
  * The review found no such check: the specification is not in the repository,
  * so nothing in CI could read it. `tests/Requirements/owners.txt`, generated

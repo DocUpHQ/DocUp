@@ -7,7 +7,7 @@ declare(strict_types=1);
 
 /*
  * Prints every §8 requirement with the phases that own it, one per line, from
- * the specification at the path given (Phase 46, RM-94 Q-14).
+ * the specification at the path given (RM-94 Q-14).
  *
  *     php tests/Requirements/owners.php _docs/01-CORE-SPECIFICATION.md > tests/Requirements/owners.txt
  *

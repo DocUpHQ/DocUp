@@ -289,7 +289,7 @@ final class ArchitectureTest extends TestCase
 
         foreach ($this->migrations() as $file) {
             /*
-             * 🛑 Per table, not per file (Phase 46, RM-147 D1-16). This used to
+             * 🛑 Per table, not per file (RM-147 D1-16). This used to
              * pass any file whose text named an allowlisted table anywhere, so
              * a migration creating `jobs` and one more table with `id()`
              * passed. Each `Schema::create()` or `Schema::table()` call is now
@@ -326,7 +326,7 @@ final class ArchitectureTest extends TestCase
 
     /**
      * 🛑 SPEC 9.1.3 against the schema MySQL built, not the migrations' text
-     * (Phase 46, RM-147 D1-16).
+     * (RM-147 D1-16).
      *
      * The scan above reads what the migrations say. This reads the columns
      * themselves, so it also sees the one table no migration file creates:
@@ -345,7 +345,7 @@ final class ArchitectureTest extends TestCase
     }
 
     /**
-     * 🛑 SPEC 8.22.13 as a ratchet (Phase 46, RM-150 D2-18): "All timestamps
+     * 🛑 SPEC 8.22.13 as a ratchet (RM-150 D2-18): "All timestamps
      * MUST be stored UTC as `DATETIME(3)`, never `TIMESTAMP`."
      *
      * 243 columns follow the rule. These 42 do not, because ten migrations

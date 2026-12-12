@@ -1001,7 +1001,7 @@ final class Publisher
              * 🛑 §8.8.5's pin: "blocks automatic republication until a human
              * unpins". Checked here, under the lock, because nothing else
              * did — `ProjectVersion::blocksAutomaticPublish()` described the
-             * rule and had no caller (removed in Phase 46, RM-237, because
+             * rule and had no caller (removed by RM-237, because
              * it also counted `manual`, which is not this rule), so the next
              * webhook build republished
              * the very thing a rollback had just withdrawn. It is also what

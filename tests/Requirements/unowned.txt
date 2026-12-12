@@ -1,5 +1,5 @@
 # §8 requirements no phase names individually: owned only through their area's
-# row in §17.2's coverage table. Recorded at Phase 46 (RM-94 Q-14), 205 of 277.
+# row in §17.2's coverage table. Recorded by RM-94 (Q-14): 205 of 277.
 # 🛑 Shrink-only. RequirementOwnershipTest fails when a requirement is unowned and
 # not listed here (one added without an owner), and when one listed here has
 # gained an owner (delete its line). Never add a line to make a test pass.

@@ -7,7 +7,7 @@ declare(strict_types=1);
 
 /*
  * Prints every section number a citation may name, one per line, from the
- * specification at the path given (Phase 46, RM-101 L-04).
+ * specification at the path given (RM-101 L-04).
  *
  *     php tests/Requirements/sections.php _docs/01-CORE-SPECIFICATION.md > tests/Requirements/sections.txt
  *

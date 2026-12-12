@@ -153,7 +153,7 @@ final class DocumentController
         $began = hrtime(true);
         $snapshot = $this->snapshots->load((string) $request->getHost());
 
-        // §8.10.19's HSTS on every response from this host (Phase 46, RM-205): {@see TransportSecurity}.
+        // §8.10.19's HSTS on every response from this host (RM-205): {@see TransportSecurity}.
         return TransportSecurity::apply($request, $snapshot, $this->serve($request, $snapshot, $began));
     }
 

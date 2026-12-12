@@ -12,10 +12,10 @@ use Symfony\Component\HttpFoundation\Response;
 
 /**
  * 🛑 §8.10.19's per-domain HSTS, on every response a documentation host
- * gives (Phase 46, RM-205 P38-F2).
+ * gives (RM-205 P38-F2).
  *
- * Until Phase 46 the policy was validated, stored and reported by `doctor` as
- * working, and no response carried it. One method for both documentation
+ * A policy can be validated, stored and reported by `doctor` as working while
+ * no response carries it. One method for both documentation
  * controllers, so a page, a 404, a redirect and a mount-root `sitemap.xml`
  * from one host cannot disagree: a browser that met the policy only on 200s
  * would still make its first request for a missing page over plain HTTP.

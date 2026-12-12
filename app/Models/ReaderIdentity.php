@@ -103,8 +103,7 @@ final class ReaderIdentity extends Model
      * driver) and {@see LdapAuthenticator}. So
      * there is no mass-assignment path at all, which is the shape §8.12.1
      * wants for a population an external directory supplies the keys for.
-     * (Until Phase 46, RM-237, this named {@see ReaderSessions} as the one
-     * writer; it only reads the table.)
+     * {@see ReaderSessions} reads the table and never writes it.
      *
      * @var list<string>
      */

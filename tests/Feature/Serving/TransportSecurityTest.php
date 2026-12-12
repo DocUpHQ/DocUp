@@ -26,12 +26,11 @@ use Tests\Support\ArchiveWriter;
 use Tests\TestCase;
 
 /**
- * 🛑 §8.10.19's per-domain HSTS reaches the reader (Phase 46, RM-205
- * P38-F2).
+ * 🛑 §8.10.19's per-domain HSTS reaches the reader (RM-205 P38-F2).
  *
- * Until Phase 46 the policy was validated, stored and passed by `doctor`
- * ("every serving custom domain carries a policy"), and no response from a
- * documentation host carried it. The acceptance is the ticket's: a secure
+ * A policy can be validated, stored and passed by `doctor` ("every serving
+ * custom domain carries a policy") while no response from a documentation
+ * host carries it. The acceptance is the ticket's: a secure
  * request to a custom domain with `hsts_max_age = 31536000` carries exactly
  * one `Strict-Transport-Security: max-age=31536000`; one without a policy
  * carries none. The nginx half — the header surviving the internal redirect —

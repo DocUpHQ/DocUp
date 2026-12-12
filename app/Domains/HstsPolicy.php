@@ -123,7 +123,7 @@ final class HstsPolicy
 
     /**
      * The same value from the stored columns, for the routing snapshot,
-     * which reads the row rather than the model (Phase 46, RM-205 P38-F2).
+     * which reads the row rather than the model (RM-205 P38-F2).
      * One renderer, so what `doctor` reports and what a reader receives
      * cannot drift apart.
      */

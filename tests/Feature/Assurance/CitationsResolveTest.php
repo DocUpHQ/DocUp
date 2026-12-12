@@ -11,7 +11,7 @@ use Tests\TestCase;
 
 /**
  * 🛑 Every section citation in the repository names a section the
- * specification has (Phase 46, RM-101 L-04).
+ * specification has (RM-101 L-04).
  *
  * A citation is how a reader finds the reason for a rule, and one that
  * resolves nowhere is a reason nobody can check. The review found roughly a
