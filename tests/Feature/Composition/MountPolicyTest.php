@@ -25,6 +25,7 @@ use App\Models\Team;
 use App\Models\TeamMember;
 use App\Models\User;
 use App\Support\Uuid;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
@@ -402,6 +403,46 @@ final class MountPolicyTest extends TestCase
         $version = $this->version(AccessLevel::Public, AccessLevel::Public);
 
         $this->assertTrue($this->mounts->attach($version, $component)->exists, 'the mount was not persisted');
+    }
+
+    /**
+     * 🛑 A mount never crosses organisations, even for a caller that spans
+     * every organisation, where the tenancy scope hides nothing (§8.2.1,
+     * Phase 45, RM-233).
+     *
+     * Until Phase 45 the scope was the only control: a console command or a
+     * job could mount another organisation's component into this one's
+     * version, and its documentation would publish under this
+     * organisation's name.
+     */
+    public function test_another_organisations_component_cannot_be_mounted_even_unscoped(): void
+    {
+        $version = $this->version(AccessLevel::Public, AccessLevel::Public);
+
+        $elsewhere = Organisation::query()->create([
+            'name' => 'Elsewhere Co',
+            'slug' => 'elsewhere-'.bin2hex(random_bytes(4)),
+        ]);
+        $foreign = $this->components->register(
+            organisationId: $elsewhere->id,
+            key: 'c-'.bin2hex(random_bytes(4)),
+            name: 'Theirs',
+            minAccess: AccessLevel::Public,
+        );
+
+        $this->context->spanAllOrganisations();
+
+        try {
+            $this->mounts->attach($version, $foreign);
+            $this->fail('another organisation\'s component was mounted');
+        } catch (ModelNotFoundException) {
+            // Not found, as the scope answers: nothing about the other organisation is revealed.
+        }
+
+        $this->assertSame(0, ComponentMount::query()->where('component_id', $foreign->id)->count());
+
+        // The control: the same unscoped caller still mounts its own organisation's component.
+        $this->assertTrue($this->mounts->attach($version, $this->makeComponent(AccessLevel::Public))->exists);
     }
 
     /**
