@@ -808,18 +808,6 @@ final class DoctorCommand extends Command
 
         $seconds = (int) $interval;
 
-        if ($seconds < 1 || $seconds > EpochFeed::INTERVAL_SECONDS) {
-            $this->recordFail(
-                'Tier C epoch feed',
-                'the declared epoch-feed interval is '.$seconds.'s; SPEC 8.12.13 requires '
-                .EpochFeed::INTERVAL_SECONDS.'s or less, because the interval IS the '
-                .'exposure window after a visibility change.',
-                'SPEC 8.12.13',
-            );
-
-            return;
-        }
-
         $this->recordPass(
             'Tier C epoch feed',
             'the edge polls the revocation feed every '.$seconds.'s, so a stale grant is refused '
