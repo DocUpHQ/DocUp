@@ -58,6 +58,72 @@ final readonly class MeilisearchTransport implements SearchTransport
     /** The methods this transport will speak. */
     private const array METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
 
+    /**
+     * 🛑 §13.4: the community endpoints this installation calls, and nothing
+     * else (Phase 45, RM-155 L-07).
+     *
+     * Meilisearch is dual-licensed `MIT AND BUSL-1.1`, and sharding (set up
+     * through `/network`), S3-streaming snapshots (taken through `/snapshots`)
+     * and dynamic search-rule previews are Enterprise Edition. §13.4 asks for
+     * code **incapable** of reaching them, "not merely not using them". Until
+     * Phase 45 this transport took any origin-relative path, so the next call
+     * written in a hurry could have reached one. Now a request this list does
+     * not name is refused before a connection is opened.
+     *
+     * An allowlist and not a denylist: a feature added to the Enterprise
+     * Edition next year has a path that no denylist written today names.
+     * `{index}` is an index uid and `{task}` a task number. No query string
+     * is permitted, because the engine sends none.
+     */
+    private const array COMMUNITY_ENDPOINTS = [
+        'GET /health',
+        'POST /indexes',
+        'GET /indexes/{index}',
+        'PATCH /indexes/{index}/settings',
+        'GET /indexes/{index}/settings/filterable-attributes',
+        'POST /indexes/{index}/documents',
+        'PUT /indexes/{index}/documents',
+        'POST /indexes/{index}/documents/delete',
+        'GET /indexes/{index}/stats',
+        'POST /indexes/{index}/search',
+        'GET /tasks/{task}',
+    ];
+
+    /**
+     * 🛑 The search parameters that reach past one instance: `useNetwork`
+     * fans a search out across a sharded network, and `federationOptions`
+     * can name a remote. Refused in any payload, so a network an operator set
+     * up outside DocUp is still never searched through it (§13.4).
+     */
+    private const array NETWORK_PARAMETERS = ['useNetwork', 'federationOptions'];
+
+    /**
+     * Whether §13.4's list names this request.
+     *
+     * Static and public so `SearchArchitectureTest` can show that every
+     * Enterprise Edition endpoint is refused without a server to ask.
+     *
+     * @param  string  $method  an HTTP method, any case
+     * @param  string  $path  origin-relative, as {@see self::send()} takes it
+     */
+    public static function permits(string $method, string $path): bool
+    {
+        foreach (self::COMMUNITY_ENDPOINTS as $endpoint) {
+            [$allowedMethod, $template] = explode(' ', $endpoint, 2);
+
+            $pattern = '#\A'.strtr(preg_quote($template, '#'), [
+                preg_quote('{index}', '#') => '[A-Za-z0-9_-]+',
+                preg_quote('{task}', '#') => '[0-9]+',
+            ]).'\z#';
+
+            if ($allowedMethod === strtoupper($method) && preg_match($pattern, $path) === 1) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public function isConfigured(): bool
     {
         return $this->origin() !== null;
@@ -91,6 +157,17 @@ final readonly class MeilisearchTransport implements SearchTransport
          */
         if (! str_starts_with($path, '/') || str_starts_with($path, '//') || str_contains($path, '..')) {
             throw new SearchRefused(SearchRejection::EngineRefused, ['reason' => 'path is not origin-relative']);
+        }
+
+        // 🛑 §13.4: an Enterprise Edition feature is unreachable, not merely unused.
+        if (! self::permits($method, $path)) {
+            throw new SearchRefused(SearchRejection::EngineRefused, ['reason' => 'not a community endpoint this installation calls']);
+        }
+
+        foreach (self::NETWORK_PARAMETERS as $parameter) {
+            if ($payload !== null && array_key_exists($parameter, $payload)) {
+                throw new SearchRefused(SearchRejection::EngineRefused, ['reason' => 'a search parameter that reaches past this instance']);
+            }
         }
 
         $body = $payload === null ? null : json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);

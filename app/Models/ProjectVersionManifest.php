@@ -76,8 +76,10 @@ final class ProjectVersionManifest extends Model
      * A model event rather than a database trigger because the audit tables'
      * triggers taught us the cost: `CREATE TRIGGER` needs SUPER, which turns an
      * invariant into an operator deployment step. This one is reachable only
-     * through Eloquent, and the architecture tests keep raw manifest writes out
-     * of the tree.
+     * through Eloquent, and `ConfinedTablesTest` keeps every update that would
+     * go around it (query builder, raw SQL, an Eloquent mass update) out of
+     * the tree. Until Phase 45 (RM-231) this sentence named a test that did
+     * not exist.
      */
     protected static function booted(): void
     {
