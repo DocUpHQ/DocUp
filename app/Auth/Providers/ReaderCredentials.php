@@ -93,6 +93,8 @@ final readonly class ReaderCredentials
      * @param  list<string>  $versionSlugs  empty means every version the rule admits
      * @param  list<string>  $pathPrefixes  empty means every path
      * @param  int|null  $expiresAt  unix seconds; 🛑 required for a share link
+     * @param  string|null  $password  a share link's only (§8.12.16); an empty
+     *                                 one is none
      * @return array{id: string, secret: string}
      *
      * @throws BindingRefused
@@ -131,6 +133,27 @@ final readonly class ReaderCredentials
             throw BindingRefused::of(
                 BindingRejection::ShareLinkNeedsExpiry,
                 'a share link must expire (§8.12.16)',
+            );
+        }
+
+        /*
+         * An empty password is no password: stored as none, and audited as
+         * none. The audit record once said `yes` for one, beside a row that
+         * held no hash.
+         */
+        $password = $password === '' ? null : $password;
+
+        /*
+         * §8.12.16 puts a password on a share link, never on a reader token,
+         * and the table holds the same rule
+         * (`reader_credentials_password_on_link`). It is refused here, before
+         * anything is read, because the table's refusal reaches an API caller
+         * as a 500 rather than as a refusal it can read.
+         */
+        if ($kind === 'reader_token' && $password !== null) {
+            throw BindingRefused::of(
+                BindingRejection::ConfigInvalid,
+                'a reader token takes no password; a password is for a share link (§8.12.16)',
             );
         }
 
@@ -198,7 +221,7 @@ final readonly class ReaderCredentials
              * to be overridden above Laravel's default — so there is one
              * parameter set and `docup:doctor` checks it once.
              */
-            'password_hash' => $password === null || $password === '' ? null : Hash::make($password),
+            'password_hash' => $password === null ? null : Hash::make($password),
             /* Already lists by the signature's own type, so no `array_values`. */
             'version_selector' => (string) json_encode($versionSlugs),
             'path_patterns' => (string) json_encode($pathPrefixes),

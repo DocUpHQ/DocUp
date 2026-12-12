@@ -313,6 +313,29 @@ final class AccessApiTest extends TestCase
             ->assertJsonPath('error', 'credential.share_link_needs_expiry');
     }
 
+    /**
+     * 🛑 §8.12.16: a password belongs to a share link. A reader token asked
+     * for with one is refused with a 422 the caller can read. Before the
+     * refusal existed, the table's own check constraint caught it, and the
+     * caller got a 500.
+     */
+    public function test_a_reader_token_with_a_password_is_refused(): void
+    {
+        [, $token, $project] = $this->projectOf();
+
+        $this->withToken($token)
+            ->postJson('/api/v3/projects/'.$project.'/share-credentials', [
+                'binding_id' => $this->bindingOn($token, $project, 'reader_token'),
+                'kind' => 'reader_token',
+                'label' => 'with a password',
+                'password' => 'a long enough password',
+            ])
+            ->assertStatus(422)
+            ->assertJsonPath('error', 'binding.config_invalid');
+
+        $this->assertSame(0, DB::table('reader_credentials')->where('label', 'with a password')->count());
+    }
+
     public function test_a_revoked_link_stays_listed_as_revoked(): void
     {
         [, $token, $project] = $this->projectOf();
@@ -449,13 +472,14 @@ final class AccessApiTest extends TestCase
         return [$organisation, $token, (string) $project];
     }
 
-    private function bindingOn(string $token, string $project): string
+    /** @param  'shared_link'|'reader_token'  $type */
+    private function bindingOn(string $token, string $project, string $type = 'shared_link'): string
     {
         return (string) $this->withToken($token)
             ->postJson('/api/v3/projects/'.$project.'/bindings', [
-                'type' => 'shared_link',
+                'type' => $type,
                 'name' => 'link '.bin2hex(random_bytes(3)),
-                'shareable' => true,
+                'shareable' => $type === 'shared_link',
             ])
             ->assertCreated()
             ->json('data.id');
