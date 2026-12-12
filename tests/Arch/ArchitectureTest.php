@@ -339,8 +339,13 @@ final class ArchitectureTest extends TestCase
             $source = $this->code($file);
 
             foreach ($forbidden as $needle) {
-                // Skip the comment that explains the rule.
-                if (str_contains($source, $needle) && ! str_contains($source, 'SPEC 4.4')) {
+                /*
+                 * No exemption (Phase 45, RM-157). `code()` already strips
+                 * the comments that explain this rule. Until Phase 45 a file
+                 * was also exempt if its code contained the string
+                 * "SPEC 4.4", which anyone could add to a gate.
+                 */
+                if (str_contains($source, $needle)) {
                     $offenders[] = basename($file).' => '.$needle;
                 }
             }
@@ -778,6 +783,44 @@ final class ArchitectureTest extends TestCase
     }
 
     /**
+     * 🛑 SPEC 4.3/7 and 8.9.1: one pure resolver (Phase 45, RM-157).
+     *
+     * SPEC 8.9.1: "Hostname and path resolution MUST be performed by **one
+     * pure resolver** taking a pre-loaded routing snapshot, with no database
+     * queries and no framework dependencies." Until Phase 45 no rule named
+     * it. Two failures are checked: a second class that answers the same
+     * three questions, and the one resolver reaching for the framework, which
+     * is how a pure function comes to need a database in its tests.
+     */
+    public function test_one_pure_resolver_answers_routes_mounts_and_files(): void
+    {
+        $offenders = [];
+
+        foreach ($this->sourceFiles() as $file) {
+            $relative = str_replace(DIRECTORY_SEPARATOR, '/', str_replace(base_path().DIRECTORY_SEPARATOR, '', $file));
+
+            if ($relative === 'app/Serving/Resolver.php') {
+                continue;
+            }
+
+            // Exact names: `resolveRouteBinding()` and `resolveMounts()` are other things.
+            if (preg_match('/function\s+(resolveRoute|resolveMount|resolveFile)\s*\(/', $this->code($file), $match) === 1) {
+                $offenders[] = $relative.' declares '.$match[1].'()';
+            }
+        }
+
+        $resolver = $this->code(base_path('app/Serving/Resolver.php'));
+
+        foreach (['Illuminate\\', 'DB::', 'Cache::', 'Storage::', 'Http::', 'config(', 'app(', 'now('] as $dependency) {
+            if (str_contains($resolver, $dependency)) {
+                $offenders[] = 'app/Serving/Resolver.php reaches for '.$dependency;
+            }
+        }
+
+        $this->assertSame([], $offenders, 'one pure resolver (SPEC 8.9.1): '.implode('; ', $offenders));
+    }
+
+    /**
      * 🛑 SPEC 4.3/2 and SPEC 8.9.8: documentation bytes never traverse PHP.
      *
      * Asserted as the absence of a file read on the serving path. The handoff
@@ -797,7 +840,19 @@ final class ArchitectureTest extends TestCase
         foreach ($this->sourceFiles() as $file) {
             $relative = str_replace(DIRECTORY_SEPARATOR, '/', str_replace(base_path().DIRECTORY_SEPARATOR, '', $file));
 
-            if (! str_starts_with($relative, 'app/Serving/')) {
+            /*
+             * The serving controllers as well as App\Serving (Phase 45,
+             * RM-157). Until Phase 45 only App\Serving was read, and the
+             * controllers are where a response is assembled.
+             * ChromeLoaderController serves DocUp's own loader script, a
+             * file from the release and not documentation, so it is allowed
+             * by path. The allowance cannot be claimed by wording.
+             */
+            if (! str_starts_with($relative, 'app/Serving/') && ! str_starts_with($relative, 'app/Http/Controllers/Serving/')) {
+                continue;
+            }
+
+            if ($relative === 'app/Http/Controllers/Serving/ChromeLoaderController.php') {
                 continue;
             }
 
@@ -819,6 +874,11 @@ final class ArchitectureTest extends TestCase
                 'fread',
                 'fopen',
                 'SplFileObject',
+                // Flysystem and Laravel's storage facade (Phase 45, RM-157).
+                // A bare `->get(` is not listed: it would flag every
+                // collection and query on the path.
+                'readStream(',
+                'Storage::',
             ] as $reader) {
                 if (str_contains($source, $reader)) {
                     $offenders[] = $relative.' uses '.$reader;
