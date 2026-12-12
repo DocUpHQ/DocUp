@@ -78,11 +78,20 @@ final class ReaderPages
     }
 
     /** §8.11.5's last link: DocUp's own 404, in the documentation's language. */
-    public static function notFound(?string $language): string
+    /**
+     * @param  array{heading: string, body: string}|null  $custom  §8.14.7's
+     *                                                             tenant 404 content, plain text, used only where
+     *                                                             the project's existence is public (Phase 43, D1-05)
+     */
+    public static function notFound(?string $language, ?array $custom = null): string
     {
         $locale = self::locale($language);
 
-        return self::page($locale, 'not_found');
+        if ($custom === null || $custom['heading'] === '') {
+            return self::page($locale, 'not_found');
+        }
+
+        return self::page($locale, 'not_found', heading: $custom['heading'], body: $custom['body']);
     }
 
     /**
@@ -168,11 +177,18 @@ final class ReaderPages
     }
 
     /** @param  array<string, string>  $replace */
-    private static function page(string $locale, string $key, string $extra = '', array $replace = []): string
-    {
+    private static function page(
+        string $locale,
+        string $key,
+        string $extra = '',
+        array $replace = [],
+        ?string $heading = null,
+        ?string $body = null,
+    ): string {
         $title = self::e(self::string($locale, $key.'.title'));
-        $heading = self::e(self::string($locale, $key.'.heading'));
-        $body = self::e(self::string($locale, $key.'.body', $replace));
+        // A tenant's heading and body are text, escaped like DocUp's own (§8.14.3).
+        $heading = self::e($heading ?? self::string($locale, $key.'.heading'));
+        $body = self::e($body ?? self::string($locale, $key.'.body', $replace));
         $lang = self::e($locale);
 
         return <<<HTML

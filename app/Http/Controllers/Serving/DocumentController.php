@@ -1358,9 +1358,16 @@ final class DocumentController
 
         /*
          * In the documentation's language (§9.5.3, Phase 43 RM-20 D1-06):
-         * the route resolved, so the language is the version's own.
+         * the route resolved, so the language is the version's own. With the
+         * theme's own 404 heading and body (§8.14.7, Phase 43 RM-57 D1-05),
+         * and only here, for the reason the build's page is only here: this
+         * scope's existence is public, and a tenant's text names the tenant.
          */
-        return response(NotFoundChain::builtIn($language), 404, [
+        $custom = $mount instanceof SnapshotMount
+            ? NotFoundChain::tenantContent($mount->project->organisationId, $mount->project->id, $version?->id)
+            : null;
+
+        return response(NotFoundChain::builtIn($language, $custom), 404, [
             ...$headers,
             'Content-Type' => 'text/html; charset=utf-8',
         ]);

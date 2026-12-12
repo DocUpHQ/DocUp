@@ -627,3 +627,95 @@ test('§8.11.9: a canonical that is not an absolute http(s) URL is ignored', asy
         context.close()
     }
 })
+
+/*
+ * §8.14.7's logo and footer (Phase 43, RM-57 D1-05). Until Phase 43 an
+ * uploaded logo and a theme's footer reached the payload and nothing drew
+ * them.
+ */
+
+/** A payload whose branding carries the given assets and chrome content. */
+function branded({ assets = {}, footer = [] } = {}) {
+    const base = payload()
+
+    return payload({ branding: { ...base.branding, assets, chrome: { ...base.branding.chrome, footer } } })
+}
+
+/** The first element matching a selector in any of the runtime's closed roots. */
+function inRoots(context, selector) {
+    for (const root of context.shadows ?? []) {
+        const found = root.querySelector(selector)
+
+        if (found) {
+            return found
+        }
+    }
+
+    return null
+}
+
+const LOGO = {
+    url: 'https://assets.docs.test/_/asset/' + 'b'.repeat(64) + '.svg',
+    media_type: 'image/svg+xml',
+    width: 120,
+    height: 32,
+    alt: 'Demo Docs',
+}
+
+test('§8.14.7: the logo is drawn as an <img> from the asset host, beside the name', async () => {
+    const context = await run({ data: branded({ assets: { 'asset.logo': LOGO } }) })
+    const logo = inRoots(context, '.brand img.logo')
+
+    assert.ok(logo, 'the uploaded logo is drawn')
+    assert.equal(logo.getAttribute('src'), LOGO.url)
+    assert.equal(logo.getAttribute('width'), '120', 'its dimensions are reserved, so the bar does not shift')
+    assert.equal(logo.getAttribute('height'), '32')
+    assert.equal(logo.getAttribute('alt'), '', 'decorative: the name beside it is the text')
+    assert.match(inRoots(context, '.brand').textContent, /Demo Docs/)
+
+    context.close()
+})
+
+test('🛑 §8.14.7: a logo URL that is not http(s) or root-relative draws nothing', async () => {
+    for (const url of ['javascript:alert(1)', 'data:image/svg+xml,<svg/>', '//evil.example/x.svg', '', null]) {
+        const context = await run({ data: branded({ assets: { 'asset.logo': { ...LOGO, url } } }) })
+
+        assert.equal(inRoots(context, '.brand img'), null, `no image for: ${String(url)}`)
+        assert.match(inRoots(context, '.brand').textContent, /Demo Docs/, 'the name still is')
+        context.close()
+    }
+})
+
+test('§8.14.7: the footer is drawn in its own root at the end of the body', async () => {
+    const footer = [
+        { label: 'Project', links: [{ label: 'Source', href: 'https://git.example/demo' }, { label: 'Bad', href: 'javascript:alert(1)' }] },
+        { label: 'Help', links: [{ label: 'Support', href: '/en/v1/support.html' }] },
+    ]
+    const context = await run({ body: MKDOCS, data: branded({ footer }) })
+    const drawn = inRoots(context, 'footer.footer')
+
+    assert.ok(drawn, 'the footer is drawn')
+    assert.deepEqual([...drawn.querySelectorAll('.heading')].map((node) => node.textContent), ['Project', 'Help'])
+    assert.deepEqual(
+        [...drawn.querySelectorAll('a')].map((node) => node.getAttribute('href')),
+        ['https://git.example/demo', '/en/v1/support.html'],
+        '🛑 a javascript: link is dropped rather than drawn',
+    )
+
+    const hosts = [...context.document.body.children].filter((node) => node.tagName.toLowerCase().startsWith('docup-chrome'))
+
+    assert.equal(hosts.length, 2, 'the bar and the footer are separate hosts')
+    assert.equal(context.document.body.lastElementChild, hosts[1], 'the footer is last, after the document')
+
+    context.close()
+})
+
+test('§8.14.7: a theme with no footer adds no host for one', async () => {
+    const context = await run({ body: MKDOCS })
+    const hosts = [...context.document.body.children].filter((node) => node.tagName.toLowerCase().startsWith('docup-chrome'))
+
+    assert.equal(hosts.length, 1)
+    assert.equal(inRoots(context, 'footer'), null)
+
+    context.close()
+})

@@ -190,7 +190,31 @@ ${RESET.map(([property, value]) => `  ${property}: ${value} !important;`).join('
   font-size: calc(var(--docup-font-size-root) * 0.875);
 }
 
-.brand { font-weight: var(--docup-font-weight-heading); }
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--docup-space-unit) * 2);
+  font-weight: var(--docup-font-weight-heading);
+}
+
+/* §8.14.7's logo: bounded to the bar, its own aspect ratio kept. */
+.brand .logo { max-block-size: 2em; inline-size: auto; }
+
+/* §8.14.7's footer, in its own root at the end of <body> (Phase 43, D1-05). */
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--docup-space-unit) * 8);
+  padding: calc(var(--docup-space-unit) * 6) calc(var(--docup-space-unit) * 4);
+  background: var(--docup-color-surface-raised);
+  color: var(--docup-color-text-primary);
+  border-block-start: var(--docup-border-width) solid var(--docup-color-border-subtle);
+  font-size: calc(var(--docup-font-size-root) * 0.875);
+}
+
+.footer .heading { font-size: inherit; margin: 0 0 calc(var(--docup-space-unit) * 2); font-weight: var(--docup-font-weight-heading); }
+.footer ul { list-style: none; margin: 0; padding: 0; }
+.footer li { margin-block: var(--docup-space-unit); }
 .spacer { flex: 1 1 auto; }
 
 button, .control {
@@ -1745,8 +1769,15 @@ function render(host, payload) {
 
     const bar = el('div', { class: 'bar' })
     const brandName = payload?.branding?.theme?.tokens?.['brand.name']?.light
+    const brand = el('span', { class: 'brand' })
+    const logo = renderLogo(payload?.branding?.assets, scheme)
 
-    bar.appendChild(el('span', { class: 'brand' }, String(brandName ?? payload?.project?.name ?? t(payload, 'documentation'))))
+    if (logo) {
+        brand.append(logo, document.createTextNode(' '))
+    }
+
+    brand.append(document.createTextNode(String(brandName ?? payload?.project?.name ?? t(payload, 'documentation'))))
+    bar.appendChild(brand)
 
     for (const link of payload?.branding?.chrome?.navigation ?? []) {
         bar.appendChild(el('a', { class: 'option', href: link.href }, String(link.label ?? '')))
@@ -1974,6 +2005,128 @@ async function start() {
         document.body.append(feedbackHost)
         renderFeedback(feedbackHost, payload)
     }
+
+    /*
+     * §8.14.7's footer (Phase 43, RM-57 D1-05): a third host at the end of
+     * `<body>`, for the reason the feedback widget has its own — the end of
+     * the page is the only other position §4.3/6 leaves, and a footer drawn in
+     * the top bar's root would sit at the top. Not drawn at all when the
+     * theme has no footer, so a project without one gains no empty element.
+     */
+    if ((payload?.branding?.chrome?.footer ?? []).length > 0) {
+        const footerHost = document.createElement(tag)
+
+        document.body.append(footerHost)
+        renderFooter(footerHost, payload)
+    }
+}
+
+/**
+ * 🛑 §8.14.7's logo, as an `<img>` from the asset host (Phase 43, RM-57 D1-05).
+ *
+ * Until Phase 43 an uploaded, sanitised logo reached the payload and nothing
+ * drew it. The URL is the payload's — `ThemeAssets::urlFor()`, the
+ * content-addressed asset host §8.14.11 serves and §8.14.16's `img-src` admits
+ * — and only an absolute `http(s)` URL or a root-relative path is used, so a
+ * payload carrying `javascript:` or `data:` draws no image rather than an
+ * unexpected one. `alt` is empty because the brand's name is the text beside
+ * it: an alt repeating it would be announced twice.
+ *
+ * The dark-scheme logo, when the theme has one, is used in the dark scheme;
+ * §8.14.7 makes it fall back to `asset.logo`.
+ */
+function renderLogo(assets, scheme) {
+    const asset = (scheme === 'dark' ? assets?.['asset.logo.dark'] : null) ?? assets?.['asset.logo']
+    const url = safeAssetUrl(asset?.url)
+
+    if (url === null) {
+        return null
+    }
+
+    const attributes = { class: 'logo', src: url, alt: '', decoding: 'async' }
+
+    // §8.14.11's dimensions, so the bar does not shift when the image loads.
+    if (Number.isInteger(asset.width) && asset.width > 0) {
+        attributes.width = String(asset.width)
+    }
+
+    if (Number.isInteger(asset.height) && asset.height > 0) {
+        attributes.height = String(asset.height)
+    }
+
+    return el('img', attributes)
+}
+
+/** An absolute http(s) URL or a root-relative path, or null. */
+function safeAssetUrl(value) {
+    if (typeof value !== 'string' || value === '') {
+        return null
+    }
+
+    if (value.startsWith('/') && !value.startsWith('//')) {
+        return value
+    }
+
+    try {
+        const parsed = new URL(value)
+
+        return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.href : null
+    } catch {
+        return null
+    }
+}
+
+/**
+ * §8.14.7's footer: column headings and links, as text (Phase 43, RM-57 D1-05).
+ *
+ * 🛑 Text and `href` only, like the navigation in the bar. The links were
+ * validated on save (`ChromeContent::links()`), and an `href` that is not
+ * `http(s)` or root-relative is dropped here as well, so a payload from an
+ * older revision cannot put a `javascript:` link at the foot of every page.
+ */
+function renderFooter(host, payload) {
+    const root = roots.get(host)
+
+    if (!root) {
+        return
+    }
+
+    const scheme = resolveScheme(payload)
+
+    host.setAttribute('data-docup-scheme', scheme)
+    applyDirection(host)
+
+    const style = document.createElement('style')
+
+    style.textContent = CSS + '\n' + hostTokens(payload?.branding?.theme?.tokens, scheme)
+
+    const footer = el('footer', { class: 'footer' })
+
+    for (const column of payload?.branding?.chrome?.footer ?? []) {
+        const section = el('section', { class: 'column' })
+
+        section.appendChild(el('h2', { class: 'heading' }, String(column?.label ?? '')))
+
+        const list = el('ul')
+
+        for (const link of column?.links ?? []) {
+            const href = safeAssetUrl(link?.href)
+
+            if (href === null) {
+                continue
+            }
+
+            const item = el('li')
+
+            item.appendChild(el('a', { href }, String(link?.label ?? '')))
+            list.appendChild(item)
+        }
+
+        section.appendChild(list)
+        footer.appendChild(section)
+    }
+
+    root.append(style, footer)
 }
 
 /**

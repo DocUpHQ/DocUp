@@ -10,6 +10,8 @@ namespace Tests\Feature\Serving;
 use App\Artifacts\ArtifactIngestor;
 use App\Artifacts\Publisher;
 use App\Auth\OrganisationContext;
+use App\Branding\CascadeLevel;
+use App\Branding\ThemeRevisions;
 use App\Models\Build;
 use App\Models\Organisation;
 use App\Models\Project;
@@ -228,6 +230,86 @@ final class BuildNotFoundPageTest extends TestCase
         $this->assertNotSame(200, $response->getStatusCode());
         $this->assertNull($response->headers->get('X-Accel-Redirect'));
         $this->assertStringNotContainsString(self::MARKER, (string) $response->getContent());
+    }
+
+    /**
+     * §8.1.6's single-host shape, as AMENDED in Phase 43 (RM-75 A-06): a
+     * project mounted at `p/<slug>` on one hostname serves its pages there,
+     * and a miss under the prefix is that project's 404 rather than the
+     * host's. The shape is an ordinary path-prefixed mount, so this proves
+     * the configuration an operator with one internal domain is told to use.
+     */
+    public function test_a_project_mounted_at_p_slug_is_served_on_a_single_host(): void
+    {
+        $slug = (string) $this->project->slug;
+
+        $this->prefix('p/'.$slug);
+        $this->publish(self::RELATIVE_PAGE);
+
+        $page = $this->getExactly("http://{$this->host}/p/{$slug}/en/latest/index.html");
+
+        $page->assertStatus(200);
+        $this->assertStringEndsWith('/index.html', (string) $page->headers->get('X-Accel-Redirect'));
+
+        $miss = $this->getExactly("http://{$this->host}/p/{$slug}/en/latest/gone.html");
+
+        $miss->assertStatus(404);
+        $this->assertStringEndsWith('/'.ArtifactIngestor::NOTFOUND_PAGE, (string) $miss->headers->get('X-Accel-Redirect'), 'the project\'s own 404, under its prefix');
+
+        $this->assertSame(404, $this->getExactly("http://{$this->host}/en/latest/index.html")->getStatusCode(), 'nothing at the root: the prefix is the address');
+    }
+
+    /**
+     * 🛑 §8.14.7's 404 content (Phase 43, RM-57 D1-05): a theme's own heading
+     * and body are on DocUp's built-in page, as escaped text.
+     */
+    public function test_the_built_in_carries_the_themes_own_404_text(): void
+    {
+        // Angle brackets are refused when authored (§8.14.3); an ampersand is not, so it proves the escaping.
+        $this->themeNotFound('Lost & found', 'Try the index & the search.');
+        $this->publish(null);
+
+        $response = $this->getExactly("http://{$this->host}/en/latest/gone.html");
+        $body = (string) $response->getContent();
+
+        $response->assertStatus(404);
+        $this->assertStringContainsString('<h1>Lost &amp; found</h1>', $body);
+        $this->assertStringContainsString('Try the index &amp; the search.', $body, 'text, never markup');
+    }
+
+    /**
+     * 🛑 Concealment wins: a private version's miss shows no tenant text,
+     * for the reason it shows no build page — the text names the tenant.
+     */
+    public function test_a_private_version_never_shows_the_themes_404_text(): void
+    {
+        $this->version->forceFill(['visibility' => 'members'])->save();
+        $this->themeNotFound('Lost & found', 'Try the index.');
+        $this->publish(null);
+
+        $response = $this->getExactly("http://{$this->host}/en/latest/gone.html");
+
+        $this->assertNotSame(200, $response->getStatusCode());
+        $this->assertStringNotContainsString('Lost &amp; found', (string) $response->getContent());
+    }
+
+    /** Publish a project theme whose chrome content sets the 404 page. */
+    private function themeNotFound(string $heading, string $body): void
+    {
+        Storage::fake('theme-assets');
+
+        $this->context->for($this->organisation->id);
+
+        $revisions = ThemeRevisions::make($this->organisation->id, $this->project->id);
+        $revisions->publish($revisions->draft(
+            level: CascadeLevel::Project,
+            scopeId: $this->project->id,
+            organisationId: $this->organisation->id,
+            tokens: [],
+            chrome: ['not_found' => ['heading' => $heading, 'body' => $body]],
+        ));
+
+        $this->context->forget();
     }
 
     /**

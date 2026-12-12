@@ -173,6 +173,24 @@ final readonly class ThemeDelivery
     }
 
     /**
+     * 🛑 §8.14.7's 404 content for one target, without compiling a stylesheet
+     * (Phase 43, RM-57 D1-05).
+     *
+     * The reader's 404 page is the response a flood receives (§9.3.5), so
+     * the caller caches this; it resolves the cascade and reads the chrome
+     * content, and never touches the stylesheet store {@see self::deliver()}
+     * writes to.
+     *
+     * @return array{heading: string, body: string}|null
+     *
+     * @throws TokenRefused when a stored revision no longer parses
+     */
+    public function notFoundContent(ThemeTarget $target): ?array
+    {
+        return $this->chromeOf($this->themes->resolve($target))->notFound;
+    }
+
+    /**
      * §8.14.3's structured content, from the deepest revision that declared it.
      *
      * 🛑 **Chrome content does not cascade field by field, and tokens do.** A

@@ -538,12 +538,12 @@ final class RoutingSnapshotLoader
     /**
      * The cache key for a host's snapshot.
      *
-     * Not used by {@see self::load()} itself: caching is the caller's decision,
-     * because §8.9.10 keys the **resolution** cache on the project's
-     * `routing_epoch` and the epoch is inside the snapshot being loaded. A
-     * snapshot cached under a key derived from its own contents could never be
-     * invalidated, so the snapshot cache is short-lived and the resolution
-     * cache is the epoch-keyed one.
+     * Not used by {@see self::load()} itself, and no caller caches a snapshot
+     * today: §8.9.10 is AMENDED (Phase 43, 2026-12-12, RM-116 B-25) to an
+     * uncached resolution, the snapshot loaded per request. The epoch is
+     * inside the snapshot being loaded, so a snapshot cached under a key
+     * derived from its own contents could never be invalidated; a cache that
+     * returns must key on the host and expire, as this key does.
      */
     public static function cacheKey(string $host): string
     {
