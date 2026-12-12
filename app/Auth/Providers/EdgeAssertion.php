@@ -191,8 +191,8 @@ final readonly class EdgeAssertion
     {
         $header = strtolower(trim($header));
 
-        return $header !== ''
-            && preg_match(self::READABLE, $header) === 1
+        /* The pattern refuses an empty name itself: it needs `x-` and a character after it. */
+        return preg_match(self::READABLE, $header) === 1
             && ! in_array($header, self::NEVER_READ, true);
     }
 
@@ -213,7 +213,12 @@ final readonly class EdgeAssertion
             return null;
         }
 
-        $values = $request->headers->all($name);
+        /*
+         * Read under the name `mayRead()` judged, trimmed as it was. A setting
+         * padded with spaces once passed the probe and then read nothing, so
+         * every login was refused for a subject the terminator had sent.
+         */
+        $values = $request->headers->all(trim($name));
 
         /*
          * 🛑 **A header that arrived twice is refused outright**, and this is

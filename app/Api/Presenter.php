@@ -690,7 +690,7 @@ final class Presenter
              */
             'cidr_allowlist' => $token->cidrRanges(),
             'usable' => $token->isUsable(),
-            'expires_at' => $token->expires_at?->toJSON(),
+            'expires_at' => $token->expires_at->toJSON(),
             'last_used_at' => $token->last_used_at?->toJSON(),
             'revoked_at' => $token->revoked_at?->toJSON(),
             'rotated_from' => $token->rotated_from_id === null
