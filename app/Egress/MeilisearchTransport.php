@@ -201,8 +201,8 @@ final readonly class MeilisearchTransport implements SearchTransport
             CURLOPT_FOLLOWLOCATION => false,
             CURLOPT_MAXREDIRS => 0,
 
+            /* The whole exchange, connecting included: one clock, not two. */
             CURLOPT_TIMEOUT => $this->timeout(),
-            CURLOPT_CONNECTTIMEOUT => $this->timeout(),
             CURLOPT_NOSIGNAL => true,
 
             /*
@@ -231,7 +231,6 @@ final readonly class MeilisearchTransport implements SearchTransport
         curl_exec($handle);
         $status = (int) curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
         $error = curl_errno($handle);
-        curl_close($handle);
 
         if ($exceeded) {
             throw new SearchRefused(SearchRejection::EngineRefused, ['reason' => 'response exceeded the byte cap']);
@@ -246,7 +245,8 @@ final readonly class MeilisearchTransport implements SearchTransport
             throw new SearchRefused(SearchRejection::EngineUnreachable, ['curl' => $error]);
         }
 
-        $decoded = $captured === '' ? [] : json_decode($captured, true, 64);
+        /* An empty body decodes to null and reads as empty, as any non-structure does. */
+        $decoded = json_decode($captured, true, 64);
 
         return ['status' => $status, 'body' => is_array($decoded) ? $decoded : []];
     }
@@ -268,7 +268,8 @@ final readonly class MeilisearchTransport implements SearchTransport
     {
         $configured = config('docup.search.meilisearch.url');
 
-        if (! is_string($configured) || trim($configured) === '') {
+        /* A blank URL parses to no host and is refused below with the rest. */
+        if (! is_string($configured)) {
             return null;
         }
 

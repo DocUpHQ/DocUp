@@ -304,15 +304,20 @@ final class MeilisearchTransportTest extends TestCase
     /**
      * 🛑 A configured timeout of zero is clamped to a second, not taken as
      * curl's "wait forever": a reader's search must not hang on the engine.
+     * The engine answers after two seconds, so a refusal well before then is
+     * the one-second clock and not a slower one that happened to lose.
      */
     public function test_a_timeout_of_zero_is_clamped_to_one_second(): void
     {
         $this->serve();
         config(['docup.search.meilisearch.timeout_seconds' => 0]);
 
+        $started = hrtime(true);
         $refused = $this->refusal(fn (): array => $this->send('GET', '/indexes/slow/stats'));
+        $seconds = (hrtime(true) - $started) / 1e9;
 
         $this->assertSame(SearchRejection::EngineUnreachable, $refused->rejection);
+        $this->assertLessThan(1.8, $seconds, 'one second, not two');
     }
 
     // ------------------------------------------------- the listener
