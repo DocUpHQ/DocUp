@@ -97,7 +97,7 @@ final readonly class DefaultSubdomain
 
         $domain = $claimed instanceof Domain
             ? $claimed
-            : $this->domains->add($project->organisation_id, $host, 'default_subdomain');
+            : $this->domains->add($project->organisation_id, $host, 'default_subdomain', $actorId);
 
         return $this->domains->mount($domain, $project, actorId: $actorId);
     }

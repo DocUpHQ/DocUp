@@ -15,6 +15,7 @@ use App\Domains\DomainVerifier;
 use App\Egress\MeilisearchTransport;
 use App\Features\Features;
 use App\Http\Middleware\AuthenticateApiToken;
+use App\Listeners\RecordAccountEvent;
 use App\Listeners\StampAuthenticatedSession;
 use App\Listeners\StampSecondFactor;
 use App\Logging\RequestId;
@@ -30,6 +31,8 @@ use App\Session\SessionManager;
 use App\Support\Origins;
 use App\Unsafe\UnsafeMode;
 use Illuminate\Auth\Events\Login;
+use Illuminate\Auth\Events\Logout;
+use Illuminate\Auth\Events\PasswordResetLinkSent;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Http\Request;
@@ -38,7 +41,10 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
+use Laravel\Fortify\Events\RecoveryCodesGenerated;
 use Laravel\Fortify\Events\TwoFactorAuthenticationConfirmed;
+use Laravel\Fortify\Events\TwoFactorAuthenticationDisabled;
+use Laravel\Fortify\Events\TwoFactorAuthenticationEnabled;
 use Laravel\Fortify\Events\ValidTwoFactorAuthenticationCodeProvided;
 
 final class AppServiceProvider extends ServiceProvider
@@ -178,6 +184,20 @@ final class AppServiceProvider extends ServiceProvider
         Event::listen(
             [ValidTwoFactorAuthenticationCodeProvided::class, TwoFactorAuthenticationConfirmed::class],
             StampSecondFactor::class,
+        );
+
+        // §8.22.4: the account changes that Laravel and Fortify make, not DocUp.
+        Event::listen(
+            [
+                Login::class,
+                Logout::class,
+                PasswordResetLinkSent::class,
+                TwoFactorAuthenticationEnabled::class,
+                TwoFactorAuthenticationConfirmed::class,
+                TwoFactorAuthenticationDisabled::class,
+                RecoveryCodesGenerated::class,
+            ],
+            RecordAccountEvent::class,
         );
 
         /*

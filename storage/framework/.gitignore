@@ -1,5 +1,6 @@
 compiled.php
 config.php
+docup-maintenance.json
 down
 events.scanned.php
 lsp-*.php
