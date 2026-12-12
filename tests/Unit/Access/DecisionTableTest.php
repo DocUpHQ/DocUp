@@ -408,6 +408,41 @@ final class DecisionTableTest extends TestCase
     }
 
     /**
+     * A combination's number is its position in the table's order: the first
+     * case is 1 and the last is the table's count. A value no axis has is
+     * refused by name, never numbered as though it were the first.
+     */
+    public function test_a_case_is_numbered_by_its_position_and_an_unknown_value_is_refused(): void
+    {
+        $axes = DecisionTable::axes();
+
+        $this->assertSame(1, DecisionTable::numberOf(
+            $axes['project'][0], $axes['policy'][0], $axes['mount'][0], $axes['component'][0],
+            $axes['version'][0], $axes['listed'][0], $axes['reader'][0], $axes['surface'][0],
+        ));
+        $this->assertSame(DecisionTable::count(), DecisionTable::numberOf(
+            $axes['project'][count($axes['project']) - 1],
+            $axes['policy'][count($axes['policy']) - 1],
+            $axes['mount'][count($axes['mount']) - 1],
+            $axes['component'][count($axes['component']) - 1],
+            $axes['version'][count($axes['version']) - 1],
+            $axes['listed'][count($axes['listed']) - 1],
+            $axes['reader'][count($axes['reader']) - 1],
+            $axes['surface'][count($axes['surface']) - 1],
+        ));
+
+        try {
+            DecisionTable::numberOf(
+                $axes['project'][0], $axes['policy'][0], $axes['mount'][0], $axes['component'][0],
+                $axes['version'][0], $axes['listed'][0], 'no-such-reader', $axes['surface'][0],
+            );
+            $this->fail('a reader the table does not have was numbered');
+        } catch (\InvalidArgumentException $refused) {
+            $this->assertSame('no reader value in the table', $refused->getMessage());
+        }
+    }
+
+    /**
      * 🛑 The exit criterion's own sentence: "A private version 404s
      * anonymously, 200s for a member."
      *
