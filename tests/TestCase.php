@@ -14,6 +14,7 @@ use App\Listeners\StampAuthenticatedSession;
 use App\Previews\PreviewAnnouncer;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
+use Illuminate\Support\Facades\Session;
 use Tests\Support\FakeTransport;
 use Tests\Support\RefusingTransport;
 
@@ -100,7 +101,10 @@ abstract class TestCase extends BaseTestCase
          * earlier.
          */
         foreach (array_keys((array) config('auth.guards')) as $name) {
-            $this->app['session']->forget('password_hash_'.$name);
+            // The facade, not `$this->app['session']`: Larastan types the
+            // manager's forwarded call by building the encrypted store, and CI
+            // analyses with no application key.
+            Session::forget('password_hash_'.$name);
         }
 
         return $this;

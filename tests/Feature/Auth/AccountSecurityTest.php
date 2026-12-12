@@ -201,7 +201,7 @@ final class AccountSecurityTest extends TestCase
         // The owner signs in once from their usual address.
         $this->post('/login', ['email' => $person->email, 'password' => 'password'])->assertRedirect('/dashboard');
         auth()->logout();
-        session()->flush();
+        $this->flushSession();
 
         // Then a spray from everywhere else fills the account's hour.
         for ($address = 1; $address <= FortifyServiceProvider::ACCOUNT_FAILURES_PER_HOUR; $address++) {
@@ -229,7 +229,7 @@ final class AccountSecurityTest extends TestCase
 
             $this->assertAuthenticatedAs($person);
             auth()->logout();
-            session()->flush();
+            $this->flushSession();
         }
     }
 
