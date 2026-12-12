@@ -1195,12 +1195,30 @@ jobs:
           # mutation as `UNCOVERED` rather than failing when it is absent --
           # which would be a gate that passed while measuring nothing.
           coverage: pcov
+          # The tests job's limits. A group's tests are some of that job's
+          # tests, and `HandoffHeaderParityTest` asserts PHP accepts an upload
+          # as large as the archive cap the API documents.
+          ini-values: upload_max_filesize=1G, post_max_size=1G
 
       - name: Provide an environment file before anything boots the app
         run: cp .env.example .env
 
       - name: Install dependencies
         run: composer install --no-interaction --prefer-dist --no-progress
+
+      # Built, not stubbed, for the tests job's reason: a group's tests include
+      # ones that render the dashboard, and without the manifest they fail
+      # before a single mutant runs.
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Build the front end
+        run: |
+          npm ci
+          npm run build
 
       - name: Prepare the application
         run: |
@@ -2009,8 +2027,14 @@ jobs:
           coverage: none
           tools: composer:v2
 
+      # `docup:backup` and `docup:restore` record audit events (§8.22.4), and
+      # an installation without an audit key refuses to record one. A
+      # throwaway key, as in every other job: backup and restore share this
+      # file, so the restored chain is checked under the key that wrote it.
       - name: Provide an environment file before anything boots the app
-        run: cp .env.example .env
+        run: |
+          cp .env.example .env
+          printf 'DOCUP_AUDIT_KEY=%s\n' "$(openssl rand -hex 32)" >> .env
 
       - run: composer install --no-interaction --prefer-dist --no-progress
 
