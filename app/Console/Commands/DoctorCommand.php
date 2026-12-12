@@ -35,7 +35,6 @@ use App\Operations\PartitionedTable;
 use App\Operations\Partitions;
 use App\Operations\SchemaPrivileges;
 use App\Readers\Containment;
-use App\Readers\EpochFeed;
 use App\Retention\Retention;
 use App\Retention\RetentionClass;
 use App\Search\SearchDriver;
