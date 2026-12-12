@@ -136,10 +136,18 @@ final readonly class SignatureVerifier
          */
         $dsig->idKeys[] = 'ID';
 
-        if ($dsig->locateSignature($element) === null) {
+        /*
+         * 🛑 The signature xmlseclibs verifies must be the one inspected above.
+         * `locateSignature()` takes the first `Signature` anywhere below the
+         * element, and in a Response that is the Assertion's whenever the
+         * Response's own comes after it. Checking one signature's algorithms
+         * and reference while verifying another's bytes would split this
+         * method across two signatures.
+         */
+        if ($dsig->locateSignature($element)?->isSameNode($signature) !== true) {
             throw SamlRefused::of(
-                SamlRejection::SignatureMissing,
-                'the signature on <'.$element->localName.'> is not locatable',
+                SamlRejection::SignatureWrapped,
+                'the first signature below <'.$element->localName.'> is not its own',
             );
         }
 
@@ -226,23 +234,14 @@ final readonly class SignatureVerifier
      */
     private function assertReferenceNames(\DOMElement $signature, \DOMElement $element): void
     {
+        /*
+         * assertAlgorithms() has already required a <SignedInfo> with exactly
+         * one <Reference>. Anything else reads here as a reference to nothing,
+         * which the comparison below refuses.
+         */
         $signedInfo = SafeXml::child($signature, self::DSIG, 'SignedInfo');
-
-        if ($signedInfo === null) {
-            throw SamlRefused::of(SamlRejection::ResponseMalformed, 'the signature has no <SignedInfo>');
-        }
-
-        $references = SafeXml::children($signedInfo, self::DSIG, 'Reference');
-
-        /* The count is already checked by assertAlgorithms(); narrowed here. */
-        if (count($references) !== 1) {
-            throw SamlRefused::of(
-                SamlRejection::SignatureWrapped,
-                'the signature carries '.count($references).' references; exactly one is required',
-            );
-        }
-
-        $uri = $references[0]->getAttribute('URI');
+        $references = $signedInfo === null ? [] : SafeXml::children($signedInfo, self::DSIG, 'Reference');
+        $uri = count($references) === 1 ? $references[0]->getAttribute('URI') : '';
         $id = $element->getAttribute('ID');
 
         if ($id === '') {
@@ -264,6 +263,27 @@ final readonly class SignatureVerifier
                 'the signature references `'.$uri.'`, not this <'.$element->localName.'>',
             );
         }
+
+        /*
+         * 🛑 And the id names this element alone. A forgery carrying the
+         * genuine assertion's id, with the genuine assertion hidden elsewhere
+         * in the document, passes the comparison above. xmlseclibs refuses a
+         * reference that resolves to several nodes, but by throwing like any
+         * other failure, which would record the wrapping as a failed digest.
+         * It matches `Id` as well as `ID`, so both are counted.
+         */
+        $named = 0;
+
+        foreach ($element->ownerDocument?->getElementsByTagName('*') ?? [] as $candidate) {
+            $named += (int) ($candidate->getAttribute('ID') === $id || $candidate->getAttribute('Id') === $id);
+        }
+
+        if ($named !== 1) {
+            throw SamlRefused::of(
+                SamlRejection::SignatureWrapped,
+                'the reference `'.$uri.'` names '.$named.' elements',
+            );
+        }
     }
 
     /**
@@ -274,23 +294,15 @@ final readonly class SignatureVerifier
      */
     private function assertValidatedNodeIs(XMLSecurityDSig $dsig, \DOMElement $element): void
     {
-        $validated = $dsig->getValidatedNodes();
-
-        if ($validated === null || count($validated) !== 1) {
-            throw SamlRefused::of(
-                SamlRejection::SignatureWrapped,
-                'the signature covers '.($validated === null ? 'nothing' : (string) count($validated))
-                .' nodes; exactly one is required',
-            );
-        }
-
         /*
          * An **array**, not a `DOMNodeList` — `getValidatedNodes()` is annotated
          * `array<int|string, DOMNode>|null`, and its keys are the reference
-         * ids rather than integers, so the one element is taken by
-         * `array_values` rather than by `[0]`.
+         * ids rather than integers, so the nodes are taken by `array_values`.
+         * Anything but exactly one node leaves nothing to compare, which the
+         * comparison below refuses.
          */
-        $covered = array_values($validated)[0];
+        $validated = array_values($dsig->getValidatedNodes() ?? []);
+        $covered = count($validated) === 1 ? $validated[0] : null;
 
         /*
          * 🛑 `!==` on the objects, which is identity. Comparing ids would be
@@ -300,8 +312,8 @@ final readonly class SignatureVerifier
         if ($covered !== $element) {
             throw SamlRefused::of(
                 SamlRejection::SignatureWrapped,
-                'the signature covers <'.($covered instanceof \DOMElement ? $covered->localName : 'other')
-                .'>, not the <'.$element->localName.'> whose claims would be read',
+                'the signature covers '.($covered instanceof \DOMElement ? 'another <'.$covered->localName.'>' : 'no single element')
+                .', not the <'.$element->localName.'> whose claims would be read',
             );
         }
     }

@@ -9,6 +9,7 @@ namespace Tests\Feature\Saml;
 
 use App\Auth\Providers\Saml\AssertionReplayCache;
 use App\Auth\Providers\Saml\ResponseValidator;
+use App\Auth\Providers\Saml\SafeXml;
 use App\Auth\Providers\Saml\SamlRefused;
 use App\Auth\Providers\Saml\SamlRejection;
 use App\Auth\Providers\Saml\SignatureVerifier;
@@ -67,6 +68,7 @@ final class ResponseValidatorTest extends TestCase
             SamlRejection::AssertionCountWrong,
             $this->idp->two_assertions(),
             '🛑 §8.12.18: exactly one Assertion; two forces a choice',
+            message: 'the response carries 2 assertions; exactly one is permitted',
         );
     }
 
@@ -77,6 +79,7 @@ final class ResponseValidatorTest extends TestCase
             SamlRejection::DestinationMismatch,
             $this->idp->wrong_destination(),
             '🛑 §8.12.18: a response addressed elsewhere is a replay from elsewhere',
+            message: 'the response is addressed to `https://evil.test/_/auth/saml/acs`',
         );
     }
 
@@ -96,6 +99,7 @@ final class ResponseValidatorTest extends TestCase
             SamlRejection::SubjectConfirmationInvalid,
             $this->idp->wrong_recipient(),
             '🛑 SAML Profiles §4.1.4.3: an assertion issued for another endpoint is not for this one',
+            message: 'a bearer subject confirmation is addressed to another assertion consumer service',
         );
     }
 
@@ -113,6 +117,7 @@ final class ResponseValidatorTest extends TestCase
             SamlRejection::SubjectConfirmationInvalid,
             $this->idp->valid(overrides: ['Recipient' => '']),
             '🛑 SAML Profiles §4.1.4.2: a bearer confirmation must name its recipient',
+            message: 'a bearer subject confirmation names no recipient',
         );
     }
 
@@ -130,6 +135,7 @@ final class ResponseValidatorTest extends TestCase
             SamlRejection::SubjectConfirmationInvalid,
             $this->idp->valid(overrides: ['AdditionalRecipient' => 'https://evil.test/_/auth/saml/acs']),
             '🛑 SAML Profiles §4.1.4.3: the Recipient in any bearer confirmation must match',
+            message: 'a bearer subject confirmation is addressed to another assertion consumer service',
         );
 
         $claims = $this->validate($this->idp->valid(
@@ -147,6 +153,7 @@ final class ResponseValidatorTest extends TestCase
             SamlRejection::AudienceMismatch,
             $this->idp->wrong_audience(),
             '🛑 §8.12.18: an assertion for another SP is valid and not ours',
+            message: 'an audience restriction does not name this service provider',
         );
     }
 
@@ -157,6 +164,7 @@ final class ResponseValidatorTest extends TestCase
             SamlRejection::ConditionsExpired,
             $this->idp->expired_notonorafter(),
             '🛑 §8.12.18: the validity window is verified',
+            message: 'the assertion has expired',
         );
     }
 
@@ -173,6 +181,7 @@ final class ResponseValidatorTest extends TestCase
             SamlRejection::ConditionsExpired,
             $this->idp->clock_skew_130s(),
             '🛑 §8.12.18: 130 seconds exceeds the 120-second ceiling',
+            message: 'the assertion is not yet valid',
         );
 
         /* And inside the ceiling it is accepted, or the ceiling is infinite. */
@@ -198,6 +207,7 @@ final class ResponseValidatorTest extends TestCase
             SamlRejection::IssuerMismatch,
             $this->idp->valid(overrides: ['Issuer' => 'https://idp.example.test/realms/globex']),
             '🛑 §8.12.18: an assertion issued for another entity id is not the one this binding names',
+            message: 'the response names an identity provider this binding is not configured for',
         );
     }
 
@@ -216,6 +226,7 @@ final class ResponseValidatorTest extends TestCase
             SamlRejection::IssuerMismatch,
             $this->idp->valid(overrides: ['AssertionIssuer' => 'https://idp.example.test/realms/globex']),
             '🛑 §8.12.18: the claims come from the Assertion, so its issuer is the one that counts',
+            message: 'the assertion names an identity provider this binding is not configured for',
         );
     }
 
@@ -240,6 +251,7 @@ final class ResponseValidatorTest extends TestCase
             $this->fail('an IdP-initiated response was accepted');
         } catch (SamlRefused $refused) {
             $this->assertSame(SamlRejection::InResponseToUnknown, $refused->rejection);
+            $this->assertSame('the response is IdP-initiated, which §8.12.18 refuses by default', $refused->getMessage());
         }
     }
 
@@ -258,6 +270,7 @@ final class ResponseValidatorTest extends TestCase
             $this->fail('a response to another request was accepted');
         } catch (SamlRefused $refused) {
             $this->assertSame(SamlRejection::InResponseToUnknown, $refused->rejection);
+            $this->assertSame('the response answers `docup-request-1`', $refused->getMessage());
         }
     }
 
@@ -268,6 +281,7 @@ final class ResponseValidatorTest extends TestCase
             SamlRejection::EncryptedWithoutSignature,
             $this->idp->encrypted_unsigned(),
             '🛑 §8.12.18: encryption is not authentication',
+            message: 'an encrypted assertion cannot carry a signature DocUp can check before decrypting it',
         );
     }
 
@@ -290,6 +304,7 @@ final class ResponseValidatorTest extends TestCase
             SamlRejection::StatusNotSuccess,
             $xml,
             '🛑 a provider refusal is its own event, not a signature failure',
+            message: 'the identity provider refused with status `urn:oasis:names:tc:SAML:2.0:status:Requester`',
         );
     }
 
@@ -313,6 +328,7 @@ final class ResponseValidatorTest extends TestCase
             SamlRejection::AssertionReplayed,
             $xml,
             '🛑 §8.12.18: an assertion travels through the browser, so one use is all it gets',
+            message: 'this assertion has already been presented',
         );
     }
 
@@ -380,28 +396,529 @@ final class ResponseValidatorTest extends TestCase
         $this->assertSame('shared-id', $claims['id']);
     }
 
-    // ---------------------------------------------------------- fixtures
+    // ------------------------------------------- each check, at its edges
 
-    /** @return array{id: string, subject: string, attributes: array<string, list<string>>} */
-    private function validate(string $xml): array
+    /**
+     * The window is judged at the time the caller gives, not the time the
+     * validator reads for itself.
+     *
+     * The ACS passes one clock so that one request is judged at one instant.
+     * A response issued an hour ago was valid an hour ago, and has expired now.
+     */
+    public function test_the_window_is_judged_at_the_time_it_is_given(): void
     {
-        return $this->validator->validate(
-            xml: $xml,
-            certificate: $this->idp->certificate(),
-            issuer: HostileSamlResponses::ISSUER,
-            audience: HostileSamlResponses::audience(),
-            destination: HostileSamlResponses::acs(),
-            inResponseTo: 'docup-request-1',
+        $then = time() - 3600;
+
+        $claims = $this->validate($this->idp->valid(now: $then), now: $then);
+
+        $this->assertSame(HostileSamlResponses::SUBJECT, $claims['subject']);
+
+        $this->assertRefusal(
+            SamlRejection::ConditionsExpired,
+            $this->idp->valid(now: $then, assertionId: 'assertion-an-hour-old'),
+            'an hour-old assertion has expired now',
+            message: 'the assertion has expired',
         );
     }
 
-    private function assertRefusal(SamlRejection $expected, string $xml, string $because): void
+    /** 🛑 A binding with no certificate is refused before the document is read. */
+    public function test_a_binding_without_a_certificate_is_refused(): void
     {
+        $this->assertRefusal(
+            SamlRejection::ConfigInvalid,
+            $this->idp->valid(),
+            '🛑 §8.12.18: there is nothing to verify a signature against',
+            message: 'the binding has no signing certificate',
+            certificate: '',
+        );
+    }
+
+    /** And a binding that names no identity provider, which no issuer could match. */
+    public function test_a_binding_without_an_issuer_is_refused(): void
+    {
+        $this->assertRefusal(
+            SamlRejection::ConfigInvalid,
+            $this->idp->valid(),
+            'a binding must name the provider it trusts',
+            message: 'the binding names no identity provider',
+            issuer: '',
+        );
+    }
+
+    /** A document that is not a SAML Response, by name or by namespace, is refused. */
+    public function test_a_document_that_is_not_a_saml_response_is_refused(): void
+    {
+        $documents = [
+            'another protocol message' => '<samlp:LogoutResponse xmlns:samlp="'.HostileSamlResponses::PROTOCOL.'" ID="logout-1"/>',
+            'a Response in another namespace' => '<Response xmlns="urn:example:not-saml" ID="response-1"/>',
+        ];
+
+        foreach ($documents as $case => $xml) {
+            $this->assertRefusal(
+                SamlRejection::ResponseMalformed,
+                $xml,
+                $case,
+                message: 'the document is not a SAML Response',
+            );
+        }
+    }
+
+    /**
+     * 🛑 §8.12.18's "Response **and** Assertion", from the other side: a
+     * properly signed Assertion inside an unsigned Response is refused.
+     *
+     * Without the Response's signature, its `Destination`, `InResponseTo` and
+     * issuer would be read unsigned.
+     */
+    public function test_a_signed_assertion_in_an_unsigned_response_is_refused(): void
+    {
+        $this->assertRefusal(
+            SamlRejection::SignatureMissing,
+            $this->idp->reshaped(static function (): void {}, signResponse: false),
+            '🛑 §8.12.18: the Response is signed as well as the Assertion',
+            message: 'no enveloped signature on <Response>',
+        );
+    }
+
+    /**
+     * 🛑 The Response's issuer is checked on its own, even when the
+     * Assertion's matches.
+     */
+    public function test_the_response_issuer_is_checked_on_its_own(): void
+    {
+        $this->assertRefusal(
+            SamlRejection::IssuerMismatch,
+            $this->idp->valid(overrides: [
+                'Issuer' => 'https://idp.example.test/realms/globex',
+                'AssertionIssuer' => HostileSamlResponses::ISSUER,
+            ]),
+            '🛑 §8.12.18: the Response names its issuer as well',
+            message: 'the response names an identity provider this binding is not configured for',
+        );
+    }
+
+    /** A refusing status is named in the refusal, and a missing one is called absent. */
+    public function test_a_status_is_named_in_its_refusal(): void
+    {
+        $this->assertRefusal(
+            SamlRejection::StatusNotSuccess,
+            $this->idp->valid(overrides: ['StatusCode' => 'urn:oasis:names:tc:SAML:2.0:status:Responder']),
+            'the provider says why it refused',
+            message: 'the identity provider refused with status `urn:oasis:names:tc:SAML:2.0:status:Responder`',
+        );
+
+        $this->assertRefusal(
+            SamlRejection::StatusNotSuccess,
+            $this->reshaped(static function (\DOMDocument $document, \DOMElement $response): void {
+                $response->removeChild(self::child($response, 'Status', HostileSamlResponses::PROTOCOL));
+            }),
+            'a response without a status has not succeeded',
+            message: 'the identity provider refused with status `absent`',
+        );
+    }
+
+    /** No assertion at all is a count other than one, and is named. */
+    public function test_a_response_without_an_assertion_is_refused(): void
+    {
+        $this->assertRefusal(
+            SamlRejection::AssertionCountWrong,
+            $this->reshaped(static function (\DOMDocument $document, \DOMElement $response, \DOMElement $assertion): void {
+                $response->removeChild($assertion);
+            }, signAssertion: false),
+            'a response with no assertion asserts nothing',
+            message: 'the response carries 0 assertions; exactly one is permitted',
+        );
+    }
+
+    /**
+     * 🛑 A missing `Destination` matches no binding, not even one whose own
+     * destination is empty.
+     */
+    public function test_a_missing_destination_matches_nothing(): void
+    {
+        $this->assertRefusal(
+            SamlRejection::DestinationMismatch,
+            $this->idp->valid(overrides: ['Destination' => '']),
+            '🛑 §8.12.18: an unaddressed response is not addressed here',
+            message: 'the response is addressed to `nothing`',
+        );
+
+        $this->assertRefusal(
+            SamlRejection::DestinationMismatch,
+            $this->idp->valid(overrides: ['Destination' => '']),
+            '🛑 empty is unset on both sides, and unset never matches',
+            message: 'the response is addressed to `nothing`',
+            destination: '',
+        );
+    }
+
+    /** 🛑 `InResponseTo`, named in each of its refusals. */
+    public function test_in_response_to_is_named_in_each_refusal(): void
+    {
+        $this->assertRefusal(
+            SamlRejection::InResponseToUnknown,
+            $this->idp->valid(),
+            'an answer to a request when none is awaited',
+            message: 'the response answers a request DocUp has no record of',
+            inResponseTo: null,
+        );
+
+        $this->assertRefusal(
+            SamlRejection::InResponseToUnknown,
+            $this->idp->idp_initiated(),
+            'no answer when a request is awaited',
+            message: 'the response answers `nothing`',
+        );
+
+        $this->assertRefusal(
+            SamlRejection::InResponseToUnknown,
+            $this->idp->idp_initiated(),
+            '🛑 an empty request id is not one an empty answer matches',
+            message: 'the response answers `nothing`',
+            inResponseTo: '',
+        );
+    }
+
+    /**
+     * 🛑 The bearer confirmation carries its data, is `bearer`, and answers
+     * the same request as the Response.
+     */
+    public function test_the_subject_confirmation_must_answer_this_request(): void
+    {
+        $this->assertRefusal(
+            SamlRejection::SubjectConfirmationInvalid,
+            $this->reshaped(static function (\DOMDocument $document, \DOMElement $response, \DOMElement $assertion): void {
+                $confirmation = self::child(self::child($assertion, 'Subject'), 'SubjectConfirmation');
+                $confirmation->removeChild(self::child($confirmation, 'SubjectConfirmationData'));
+            }),
+            'a confirmation without its data confirms nothing',
+            message: 'the assertion carries no subject confirmation',
+        );
+
+        $this->assertRefusal(
+            SamlRejection::SubjectConfirmationInvalid,
+            $this->reshaped(static function (\DOMDocument $document, \DOMElement $response, \DOMElement $assertion): void {
+                self::child(self::child($assertion, 'Subject'), 'SubjectConfirmation')
+                    ->setAttribute('Method', 'urn:oasis:names:tc:SAML:2.0:cm:holder-of-key');
+            }),
+            'Web Browser SSO is bearer',
+            message: 'the subject confirmation is not `bearer`',
+        );
+
+        $this->assertRefusal(
+            SamlRejection::SubjectConfirmationInvalid,
+            $this->reshaped(static function (\DOMDocument $document, \DOMElement $response, \DOMElement $assertion): void {
+                self::child(self::child(self::child($assertion, 'Subject'), 'SubjectConfirmation'), 'SubjectConfirmationData')
+                    ->setAttribute('InResponseTo', 'docup-request-2');
+            }),
+            '🛑 SAML Profiles §4.1.4.2: the confirmation answers the Response\'s request',
+            message: 'the subject confirmation answers a different request',
+        );
+    }
+
+    /**
+     * 🛑 A confirmation of another method is skipped, and the bearer
+     * confirmations after it are still checked.
+     *
+     * A validator that stopped at the first confirmation it does not handle
+     * would never read the bearer confirmation after it, which names another
+     * endpoint. And a bearer confirmation without its data names no recipient.
+     */
+    public function test_confirmations_after_one_of_another_method_are_checked(): void
+    {
+        $this->assertRefusal(
+            SamlRejection::SubjectConfirmationInvalid,
+            $this->reshaped(static function (\DOMDocument $document, \DOMElement $response, \DOMElement $assertion): void {
+                $subject = self::child($assertion, 'Subject');
+
+                $other = self::element($document, 'SubjectConfirmation');
+                $other->setAttribute('Method', 'urn:oasis:names:tc:SAML:2.0:cm:holder-of-key');
+                $subject->appendChild($other);
+
+                $data = self::element($document, 'SubjectConfirmationData');
+                $data->setAttribute('Recipient', 'https://evil.test/_/auth/saml/acs');
+
+                $elsewhere = self::element($document, 'SubjectConfirmation');
+                $elsewhere->setAttribute('Method', 'urn:oasis:names:tc:SAML:2.0:cm:bearer');
+                $elsewhere->appendChild($data);
+                $subject->appendChild($elsewhere);
+            }),
+            '🛑 SAML Profiles §4.1.4.3: every bearer confirmation names this ACS',
+            message: 'a bearer subject confirmation is addressed to another assertion consumer service',
+        );
+
+        $this->assertRefusal(
+            SamlRejection::SubjectConfirmationInvalid,
+            $this->reshaped(static function (\DOMDocument $document, \DOMElement $response, \DOMElement $assertion): void {
+                $bare = self::element($document, 'SubjectConfirmation');
+                $bare->setAttribute('Method', 'urn:oasis:names:tc:SAML:2.0:cm:bearer');
+
+                self::child($assertion, 'Subject')->appendChild($bare);
+            }),
+            '🛑 SAML Profiles §4.1.4.2: a bearer confirmation names its recipient',
+            message: 'a bearer subject confirmation names no recipient',
+        );
+    }
+
+    /**
+     * 🛑 The validity window, at each of its edges.
+     *
+     * Issued at `$at`, the assertion is valid from 30 seconds before until 300
+     * seconds after, and §8.12.18 allows 120 seconds of skew either way: valid
+     * from `$at - 150` up to, not including, `$at + 420`.
+     */
+    public function test_the_window_holds_at_each_edge(): void
+    {
+        $at = time();
+
+        foreach ([-150, 200, 419] as $offset) {
+            $claims = $this->validate($this->idp->valid(now: $at, assertionId: "edge{$offset}"), now: $at + $offset);
+
+            $this->assertSame(HostileSamlResponses::SUBJECT, $claims['subject'], "valid at {$offset}s");
+        }
+
+        $this->assertRefusal(
+            SamlRejection::ConditionsExpired,
+            $this->idp->valid(now: $at, assertionId: 'edge-early'),
+            'before the window and its skew',
+            message: 'the assertion is not yet valid',
+            now: $at - 151,
+        );
+
+        $this->assertRefusal(
+            SamlRejection::ConditionsExpired,
+            $this->idp->valid(now: $at, assertionId: 'edge-late'),
+            'at the end of the window and its skew',
+            message: 'the assertion has expired',
+            now: $at + 420,
+        );
+    }
+
+    /**
+     * 🛑 The bearer confirmation's own expiry is checked inside the
+     * assertion's window, at its edge.
+     */
+    public function test_an_expired_bearer_confirmation_is_refused_inside_the_window(): void
+    {
+        $at = time();
+
+        $shortBearer = fn (string $id): string => $this->reshaped(
+            static function (\DOMDocument $document, \DOMElement $response, \DOMElement $assertion) use ($id, $at): void {
+                $assertion->setAttribute('ID', $id);
+
+                self::child(self::child(self::child($assertion, 'Subject'), 'SubjectConfirmation'), 'SubjectConfirmationData')
+                    ->setAttribute('NotOnOrAfter', gmdate('Y-m-d\TH:i:s\Z', $at + 100));
+            },
+            now: $at,
+        );
+
+        $claims = $this->validate($shortBearer('bearer-inside'), now: $at + 219);
+
+        $this->assertSame('bearer-inside', $claims['id']);
+
+        $this->assertRefusal(
+            SamlRejection::ConditionsExpired,
+            $shortBearer('bearer-expired'),
+            '🛑 the bearer confirmation expires on its own clock',
+            message: 'the subject confirmation has expired',
+            now: $at + 220,
+        );
+    }
+
+    /**
+     * 🛑 An assertion with no expiry is refused: it would be valid forever.
+     * One with no start is a window open from the beginning, and is accepted.
+     */
+    public function test_an_assertion_must_say_when_it_expires(): void
+    {
+        $this->assertRefusal(
+            SamlRejection::ConditionsExpired,
+            $this->reshaped(static function (\DOMDocument $document, \DOMElement $response, \DOMElement $assertion): void {
+                self::child($assertion, 'Conditions')->removeAttribute('NotOnOrAfter');
+            }),
+            '🛑 §8.12.18: the window is verified, so there must be one',
+            message: 'the assertion has no `NotOnOrAfter`, so it would never expire',
+        );
+
+        $claims = $this->validate($this->reshaped(
+            static function (\DOMDocument $document, \DOMElement $response, \DOMElement $assertion): void {
+                $assertion->setAttribute('ID', 'assertion-no-start');
+
+                self::child($assertion, 'Conditions')->removeAttribute('NotBefore');
+            },
+        ));
+
+        $this->assertSame('assertion-no-start', $claims['id']);
+    }
+
+    /**
+     * 🛑 The replay cache keeps an assertion until its own window closes.
+     *
+     * Valid for 300 seconds after issue plus the skew, an assertion
+     * remembered only for 120 seconds after it was presented could be
+     * replayed between the cache's 240-second floor and the end of its window.
+     */
+    public function test_an_assertion_is_remembered_until_its_window_closes(): void
+    {
+        $at = time();
+        $xml = $this->idp->valid(now: $at, assertionId: 'assertion-remembered');
+
+        $this->validate($xml, now: $at);
+
+        $this->travel(300)->seconds();
+
+        $this->assertRefusal(
+            SamlRejection::AssertionReplayed,
+            $xml,
+            '🛑 §8.12.18: within its window, a second presentation is a replay',
+            message: 'this assertion has already been presented',
+            now: $at + 300,
+        );
+    }
+
+    /** 🛑 An empty `NameID` is no subject: every such reader would be one account. */
+    public function test_an_empty_name_id_is_refused(): void
+    {
+        $this->assertRefusal(
+            SamlRejection::SubjectMissing,
+            $this->idp->valid(overrides: ['NameID' => '']),
+            '🛑 the subject is the account, so it must name one',
+            message: 'the assertion carries an empty NameID',
+        );
+    }
+
+    /**
+     * The attributes come back as the provider sent them, across statements,
+     * less what DocUp does not keep: a name or a value that is empty or longer
+     * than 255 characters.
+     */
+    public function test_attributes_are_read_within_their_limits(): void
+    {
+        $name = str_repeat('n', 255);
+
+        $xml = $this->reshaped(
+            static function (\DOMDocument $document, \DOMElement $response, \DOMElement $assertion) use ($name): void {
+                /** @param  list<array{string, list<string>}>  $attributes */
+                $statement = static function (array $attributes) use ($document, $assertion): void {
+                    $statement = self::element($document, 'AttributeStatement');
+
+                    foreach ($attributes as [$attributeName, $values]) {
+                        $attribute = self::element($document, 'Attribute');
+                        $attribute->setAttribute('Name', $attributeName);
+
+                        foreach ($values as $value) {
+                            $element = self::element($document, 'AttributeValue');
+                            $element->appendChild($document->createTextNode($value));
+                            $attribute->appendChild($element);
+                        }
+
+                        $statement->appendChild($attribute);
+                    }
+
+                    $assertion->appendChild($statement);
+                };
+
+                $statement([
+                    ['', ['unnamed']],
+                    ['email', ['reader@acme.test']],
+                    [$name.'x', ['a name too long']],
+                    [$name, ['a name at the limit']],
+                    ['groups', ['', 'docs-readers', str_repeat('v', 256), str_repeat('v', 255)]],
+                ]);
+
+                $statement([['email', ['second@acme.test']]]);
+            },
+        );
+
+        $this->assertSame([
+            'email' => ['reader@acme.test', 'second@acme.test'],
+            $name => ['a name at the limit'],
+            'groups' => ['docs-readers', str_repeat('v', 255)],
+        ], $this->validate($xml)['attributes']);
+    }
+
+    // ---------------------------------------------------------- fixtures
+
+    /**
+     * Validate `$xml` as the binding configured here would, at `$now`.
+     *
+     * @return array{id: string, subject: string, attributes: array<string, list<string>>}
+     */
+    private function validate(
+        string $xml,
+        ?int $now = null,
+        ?string $certificate = null,
+        string $issuer = HostileSamlResponses::ISSUER,
+        ?string $destination = null,
+        ?string $inResponseTo = 'docup-request-1',
+    ): array {
+        return $this->validator->validate(
+            xml: $xml,
+            certificate: $certificate ?? $this->idp->certificate(),
+            issuer: $issuer,
+            audience: HostileSamlResponses::audience(),
+            destination: $destination ?? HostileSamlResponses::acs(),
+            inResponseTo: $inResponseTo,
+            now: $now,
+        );
+    }
+
+    /**
+     * @param  string|null  $message  the refusal's exact text, which is what the
+     *                                audit log records and an operator reads
+     */
+    private function assertRefusal(
+        SamlRejection $expected,
+        string $xml,
+        string $because,
+        ?string $message = null,
+        ?int $now = null,
+        ?string $certificate = null,
+        string $issuer = HostileSamlResponses::ISSUER,
+        ?string $destination = null,
+        ?string $inResponseTo = 'docup-request-1',
+    ): void {
         try {
-            $this->validate($xml);
+            $this->validate($xml, $now, $certificate, $issuer, $destination, $inResponseTo);
             $this->fail($because.' — but it validated');
         } catch (SamlRefused $refused) {
             $this->assertSame($expected, $refused->rejection, $because);
+
+            if ($message !== null) {
+                $this->assertSame($message, $refused->getMessage(), $because);
+            }
         }
+    }
+
+    /**
+     * A signed response whose Assertion `$change` reshaped first. `$change`
+     * gets the document, the Response and the Assertion.
+     *
+     * @param  callable(\DOMDocument, \DOMElement, \DOMElement): void  $change
+     */
+    private function reshaped(callable $change, ?int $now = null, bool $signAssertion = true): string
+    {
+        return $this->idp->reshaped($change, now: $now, signAssertion: $signAssertion);
+    }
+
+    /** The first child of `$parent` named `$name`, by default in the SAML assertion namespace. */
+    private static function child(
+        \DOMElement $parent,
+        string $name,
+        string $namespace = HostileSamlResponses::ASSERTION,
+    ): \DOMElement {
+        $child = SafeXml::child($parent, $namespace, $name);
+
+        if ($child === null) {
+            throw new \RuntimeException("the fixture has no <{$name}>");
+        }
+
+        return $child;
+    }
+
+    /** A new element in the SAML assertion namespace. */
+    private static function element(\DOMDocument $document, string $name): \DOMElement
+    {
+        return $document->createElementNS(HostileSamlResponses::ASSERTION, 'saml:'.$name);
     }
 }
