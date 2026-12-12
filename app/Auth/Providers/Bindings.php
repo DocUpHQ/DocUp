@@ -13,6 +13,7 @@ use App\Auth\RoleResolver;
 use App\Credentials\EnvelopeCipher;
 use App\Credentials\SealedSecret;
 use App\Models\Project;
+use App\Readers\PasswordReaders;
 use App\Support\Uuid;
 use App\Tls\CertificateStore;
 use Illuminate\Support\Facades\Cache;
@@ -49,7 +50,10 @@ use Illuminate\Support\Facades\Hash;
  */
 final readonly class Bindings
 {
-    public function __construct(private EnvelopeCipher $cipher) {}
+    public function __construct(
+        private EnvelopeCipher $cipher,
+        private PasswordReaders $passwordReaders,
+    ) {}
 
     /**
      * 🛑 Every binding that bears on a project, most specific of each type.
@@ -615,6 +619,18 @@ final readonly class Bindings
             'epoch' => DB::raw('`epoch` + 1'),
             'updated_at' => now()->format('Y-m-d H:i:s.v'),
         ]);
+
+        /*
+         * 🛑 A new password ends every session the old one opened (Phase 43,
+         * RM-51 C-05). Before the credential page a password was checked on
+         * every request, so changing it shut everybody out at once; now a
+         * reader keeps a session, and without this a rotation meant to remove
+         * the people who knew the old password would leave them reading until
+         * their sessions expired.
+         */
+        if ($type === 'password' && isset($secrets['password_hash'])) {
+            $this->passwordReaders->endSessions($bindingId);
+        }
 
         Audit::record(
             action: 'authz.binding.secrets_set',

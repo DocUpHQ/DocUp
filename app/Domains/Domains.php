@@ -324,6 +324,7 @@ final readonly class Domains
         string $exposure = 'inherit',
         ?array $versionScope = null,
         ?string $actorId = null,
+        bool $redirect = false,
     ): DomainMount {
         /*
          * 🛑 §8.20.1's distinct registrable domain, enforced at the one
@@ -382,6 +383,20 @@ final readonly class Domains
             ->where('mode', 'canonical')
             ->exists();
 
+        /*
+         * 🛑 §10.5's third mode, §8.11.1's host canonicalisation (Phase 43,
+         * RM-120 B-81): every request to this mount is answered with a 301 to
+         * the project's canonical mount. It needs one to point at, so asking
+         * for it first is refused rather than stored as a hostname that
+         * answers nothing, which is what the schema-only value did until now.
+         */
+        if ($redirect && ! $hasCanonical) {
+            throw DomainRefused::of(
+                DomainRejection::RedirectWithoutCanonical,
+                "{$project->slug} has no canonical mount for {$domain->host} to redirect to",
+            );
+        }
+
         $mount = new DomainMount;
 
         $mount->forceFill([
@@ -390,7 +405,11 @@ final readonly class Domains
             'domain_id' => $domain->id,
             'project_id' => $project->id,
             'path_prefix' => $pathPrefix,
-            'mode' => $hasCanonical ? 'serve' : 'canonical',
+            'mode' => match (true) {
+                ! $hasCanonical => 'canonical',
+                $redirect => 'redirect',
+                default => 'serve',
+            },
             'mount_exposure' => $exposure,
             /*
              * Encoded here rather than cast on the model, because

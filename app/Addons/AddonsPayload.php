@@ -151,6 +151,14 @@ final readonly class AddonsPayload
             ],
 
             /*
+             * 🛑 §9.5.3: the chrome's own words, in the documentation's
+             * language (Phase 43, RM-20 D1-06). Additive under §8.1.11, so
+             * the envelope's version does not move; a consumer that ignores
+             * the key keeps the runtime's English.
+             */
+            'strings' => ChromeStrings::for($version?->language),
+
+            /*
              * §8.15.2's "canonical URL". From {@see CanonicalLocations}, which
              * is §8.10.2's `canonical_for_project_id` — the same answer the
              * `Link rel=canonical` header carries, so chrome and the header

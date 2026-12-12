@@ -190,7 +190,31 @@ ${RESET.map(([property, value]) => `  ${property}: ${value} !important;`).join('
   font-size: calc(var(--docup-font-size-root) * 0.875);
 }
 
-.brand { font-weight: var(--docup-font-weight-heading); }
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--docup-space-unit) * 2);
+  font-weight: var(--docup-font-weight-heading);
+}
+
+/* §8.14.7's logo: bounded to the bar, its own aspect ratio kept. */
+.brand .logo { max-block-size: 2em; inline-size: auto; }
+
+/* §8.14.7's footer, in its own root at the end of <body> (Phase 43, D1-05). */
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--docup-space-unit) * 8);
+  padding: calc(var(--docup-space-unit) * 6) calc(var(--docup-space-unit) * 4);
+  background: var(--docup-color-surface-raised);
+  color: var(--docup-color-text-primary);
+  border-block-start: var(--docup-border-width) solid var(--docup-color-border-subtle);
+  font-size: calc(var(--docup-font-size-root) * 0.875);
+}
+
+.footer .heading { font-size: inherit; margin: 0 0 calc(var(--docup-space-unit) * 2); font-weight: var(--docup-font-weight-heading); }
+.footer ul { list-style: none; margin: 0; padding: 0; }
+.footer li { margin-block: var(--docup-space-unit); }
 .spacer { flex: 1 1 auto; }
 
 button, .control {
@@ -698,7 +722,7 @@ class VersionSwitcher {
         this.open = false
         this.index = -1
 
-        const label = this.current ? this.current.slug : 'version'
+        const label = this.current ? this.current.slug : t(payload, 'version')
 
         this.button = el(
             'button',
@@ -878,6 +902,9 @@ class SearchModal {
 
     constructor(payload) {
         this.config = payload?.search ?? { enabled: false }
+
+        /* §9.5.3: the payload's strings, for messages written after construction. */
+        this.payload = payload
         this.opener = null
         this.results = []
         this.index = -1
@@ -909,7 +936,7 @@ class SearchModal {
             'aria-expanded': 'false',
             'aria-controls': 'docup-results',
             'aria-autocomplete': 'list',
-            'aria-label': 'Search this documentation',
+            'aria-label': t(payload, 'search_label'),
             'data-docup-search': '',
         })
 
@@ -930,7 +957,7 @@ class SearchModal {
             id: 'docup-search',
             role: 'dialog',
             'aria-modal': 'true',
-            'aria-label': 'Search',
+            'aria-label': t(payload, 'search'),
         })
 
         /*
@@ -1110,8 +1137,8 @@ class SearchModal {
         if (!this.config.enabled || !this.config.endpoint) {
             this.render([])
             this.status.textContent = term === ''
-                ? 'Type to search.'
-                : 'Search is not configured for this project.'
+                ? t(this.payload, 'search_prompt')
+                : t(this.payload, 'search_not_configured')
 
             return
         }
@@ -1177,7 +1204,7 @@ class SearchModal {
              * different and false statement.
              */
             this.render([])
-            this.status.textContent = 'Search is unavailable.'
+            this.status.textContent = t(this.payload, 'search_unavailable')
 
             return
         } finally {
@@ -1292,7 +1319,9 @@ class SearchModal {
     announce() {
         const count = this.results.length
 
-        this.status.textContent = count === 1 ? '1 result' : String(count) + ' results'
+        this.status.textContent = count === 1
+            ? t(this.payload, 'search_one_result')
+            : t(this.payload, 'search_results', { count })
     }
 }
 
@@ -1508,7 +1537,7 @@ function renderFeedback(host, payload) {
     style.textContent = CSS + '\n' + hostTokens(payload?.branding?.theme?.tokens, scheme)
 
     const panel = el('div', { class: 'feedback' })
-    const question = el('span', { class: 'question' }, 'Was this page helpful?')
+    const question = el('span', { class: 'question' }, t(payload, 'feedback_question'))
 
     /*
      * 🛑 `role="status"`, not a bare span. The outcome replaces a control
@@ -1517,8 +1546,8 @@ function renderFeedback(host, payload) {
      */
     const outcome = el('span', { class: 'outcome', role: 'status' })
 
-    const yes = el('button', { type: 'button' }, 'Yes')
-    const no = el('button', { type: 'button' }, 'No')
+    const yes = el('button', { type: 'button' }, t(payload, 'feedback_yes'))
+    const no = el('button', { type: 'button' }, t(payload, 'feedback_no'))
 
     const answer = (helpful) => {
         /*
@@ -1531,7 +1560,7 @@ function renderFeedback(host, payload) {
          * operator's configuration shown to a reader.
          */
         if (!hasAnalyticsConsent(payload?.analytics)) {
-            outcome.textContent = 'Not recorded — this site has not been given consent to measure.'
+            outcome.textContent = t(payload, 'feedback_not_recorded')
 
             return
         }
@@ -1549,7 +1578,7 @@ function renderFeedback(host, payload) {
             yes.disabled = true
             no.disabled = true
 
-            outcome.textContent = 'Thank you.'
+            outcome.textContent = t(payload, 'feedback_thanks')
 
             return
         }
@@ -1561,7 +1590,7 @@ function renderFeedback(host, payload) {
          * says what the reader can act on - try again - rather than naming a
          * cause this side cannot see.
          */
-        outcome.textContent = 'Not sent — your browser declined to send it. Try again?'
+        outcome.textContent = t(payload, 'feedback_not_sent')
     }
 
     yes.addEventListener('click', () => answer(true))
@@ -1726,7 +1755,7 @@ function render(host, payload) {
     const banners = el('div', { class: 'banners' })
 
     for (const banner of payload?.notifications ?? []) {
-        banners.appendChild(renderBanner(banner))
+        banners.appendChild(renderBanner(banner, payload))
     }
 
     const announcement = payload?.branding?.chrome?.announcement
@@ -1740,8 +1769,15 @@ function render(host, payload) {
 
     const bar = el('div', { class: 'bar' })
     const brandName = payload?.branding?.theme?.tokens?.['brand.name']?.light
+    const brand = el('span', { class: 'brand' })
+    const logo = renderLogo(payload?.branding?.assets, scheme)
 
-    bar.appendChild(el('span', { class: 'brand' }, String(brandName ?? payload?.project?.name ?? 'Documentation')))
+    if (logo) {
+        brand.append(logo, document.createTextNode(' '))
+    }
+
+    brand.append(document.createTextNode(String(brandName ?? payload?.project?.name ?? t(payload, 'documentation'))))
+    bar.appendChild(brand)
 
     for (const link of payload?.branding?.chrome?.navigation ?? []) {
         bar.appendChild(el('a', { class: 'option', href: link.href }, String(link.label ?? '')))
@@ -1751,7 +1787,7 @@ function render(host, payload) {
 
     const switcher = new VersionSwitcher(payload)
     const search = new SearchModal(payload)
-    const searchButton = el('button', { type: 'button', 'aria-haspopup': 'dialog' }, 'Search')
+    const searchButton = el('button', { type: 'button', 'aria-haspopup': 'dialog' }, t(payload, 'search'))
 
     searchButton.addEventListener('click', () => search.show(searchButton))
 
@@ -1772,7 +1808,7 @@ function render(host, payload) {
 }
 
 /** One notification banner (§8.15.6), as text and at most one link. */
-function renderBanner(banner) {
+function renderBanner(banner, payload) {
     const node = el('div', {
         class: 'banner',
         'data-tone': banner.tone ?? 'notice',
@@ -1780,51 +1816,105 @@ function renderBanner(banner) {
         role: banner.tone === 'warning' || banner.tone === 'danger' ? 'alert' : 'status',
     })
 
-    node.appendChild(el('span', {}, bannerText(banner)))
+    node.appendChild(el('span', {}, bannerText(banner, payload)))
 
     if (banner.href) {
-        node.append(document.createTextNode(' '), el('a', { href: banner.href }, bannerAction(banner)))
+        node.append(document.createTextNode(' '), el('a', { href: banner.href }, bannerAction(banner, payload)))
     }
 
     return node
 }
 
-/*
- * 🛑 The banner sentences, in one table.
+/**
+ * 🛑 The chrome's own words (§9.5.3, Phase 43 RM-20 D1-06).
  *
  * §8.14.3 makes chrome content structured data, so the payload carries a key and
- * substitutions rather than a sentence (`App\Addons\Banner`). The English text
- * lives here because this runtime is a static file: it cannot read `lang/`, and a
- * payload that carried the rendered sentence would be a payload an `api_only`
- * consumer could not localise.
+ * substitutions rather than a sentence (`App\Addons\Banner`), and since Phase 43
+ * it also carries the sentences' templates in the DOCUMENTATION's language
+ * (`App\Addons\ChromeStrings`, from `lang/<code>/reader.php`). This runtime is a
+ * static file and cannot read `lang/`, which is why they travel in the payload.
  *
- * The consequence is stated plainly rather than hidden: chrome's own strings are
- * English until a later phase ships a translation route for them. The
- * documentation's language is the document's; this is DocUp's voice inside it.
+ * The table below is the English default: what a payload from before the
+ * `strings` key renders, and what fills any key a payload lacks. Keep its keys in
+ * step with `lang/en/reader.php`'s `chrome` block — `chrome-runtime.test.mjs`
+ * compares the two.
+ *
+ * 🛑 Every result is inserted as text, never as markup. The templates are
+ * DocUp's own, but a substitution such as a version slug is a project's.
  */
-const BANNER_TEXT = {
-    'addons.old_version': (values) =>
-        'You are reading version ' + (values.version ?? '') + ', which is not the current version.',
-    'addons.development_version': (values) =>
-        'This is the development version (' + (values.version ?? '') + '). It may describe unreleased behaviour.',
-    'addons.pull_request': () => 'This is a pull-request build. It is not published documentation.',
-    'addons.page_untranslated': (values) =>
-        'This page is not available in ' + (values.requested ?? 'this language') + '.',
+const STRINGS = {
+    documentation: 'Documentation',
+    search: 'Search',
+    search_label: 'Search this documentation',
+    search_prompt: 'Type to search.',
+    search_not_configured: 'Search is not configured for this project.',
+    search_unavailable: 'Search is unavailable.',
+    search_one_result: '1 result',
+    search_results: ':count results',
+    version: 'version',
+    feedback_question: 'Was this page helpful?',
+    feedback_yes: 'Yes',
+    feedback_no: 'No',
+    feedback_thanks: 'Thank you.',
+    feedback_not_recorded: 'Not recorded — this site has not been given consent to measure.',
+    feedback_not_sent: 'Not sent — your browser declined to send it. Try again?',
+    banner_old_version: 'You are reading version :version, which is not the current version.',
+    banner_development_version: 'This is the development version (:version). It may describe unreleased behaviour.',
+    banner_pull_request: 'This is a pull-request build. It is not published documentation.',
+    banner_page_untranslated: 'This page is not available in :requested.',
+    this_language: 'this language',
+    action_old_version: 'Go to the current version',
+    action_page_untranslated: 'Read it in another language',
+    action_default: 'Go there',
 }
 
-const BANNER_ACTION = {
-    'addons.old_version': 'Go to the current version',
-    'addons.page_untranslated': 'Read it in another language',
+/**
+ * One string, from the payload when it has it, with `:name` placeholders filled.
+ *
+ * A placeholder with no value is left as written rather than emptied, so a
+ * missing substitution is visible instead of silently making a sentence wrong.
+ */
+function t(payload, key, values = {}) {
+    const given = payload?.strings?.[key]
+    const template = typeof given === 'string' ? given : (STRINGS[key] ?? '')
+
+    return template.replace(/:([a-z_]+)/g, (match, name) =>
+        Object.prototype.hasOwnProperty.call(values, name) && values[name] !== undefined && values[name] !== null
+            ? String(values[name])
+            : match,
+    )
 }
 
-function bannerText(banner) {
-    const render = BANNER_TEXT[banner.kind]
-
-    return render ? render(banner.values ?? {}) : ''
+/** Which catalogue key renders a banner kind, and which renders its link. */
+const BANNER_KEYS = {
+    'addons.old_version': ['banner_old_version', 'action_old_version'],
+    'addons.development_version': ['banner_development_version', null],
+    'addons.pull_request': ['banner_pull_request', null],
+    'addons.page_untranslated': ['banner_page_untranslated', 'action_page_untranslated'],
 }
 
-function bannerAction(banner) {
-    return BANNER_ACTION[banner.kind] ?? 'Go there'
+function bannerText(banner, payload) {
+    const keys = BANNER_KEYS[banner.kind]
+
+    if (!keys) {
+        return ''
+    }
+
+    // As before Phase 43: a missing version renders as nothing, and a missing
+    // language as "this language", rather than as a visible placeholder.
+    const values = { version: '', ...(banner.values ?? {}) }
+
+    if (values.requested === undefined || values.requested === null) {
+        values.requested = t(payload, 'this_language')
+    }
+
+    return t(payload, keys[0], values)
+}
+
+function bannerAction(banner, payload) {
+    const keys = BANNER_KEYS[banner.kind]
+
+    return t(payload, keys?.[1] ?? 'action_default')
 }
 
 /**
@@ -1874,6 +1964,7 @@ async function start() {
      * one using DocUp's.
      */
     rewriteCrossReferences(payload.cross_references)
+    applyCanonical(payload.canonical)
     sendPageView(payload)
 
     if (payload.chrome_mode !== 'injected') {
@@ -1914,6 +2005,186 @@ async function start() {
         document.body.append(feedbackHost)
         renderFeedback(feedbackHost, payload)
     }
+
+    /*
+     * §8.14.7's footer (Phase 43, RM-57 D1-05): a third host at the end of
+     * `<body>`, for the reason the feedback widget has its own — the end of
+     * the page is the only other position §4.3/6 leaves, and a footer drawn in
+     * the top bar's root would sit at the top. Not drawn at all when the
+     * theme has no footer, so a project without one gains no empty element.
+     */
+    if ((payload?.branding?.chrome?.footer ?? []).length > 0) {
+        const footerHost = document.createElement(tag)
+
+        document.body.append(footerHost)
+        renderFooter(footerHost, payload)
+    }
+}
+
+/**
+ * 🛑 §8.14.7's logo, as an `<img>` from the asset host (Phase 43, RM-57 D1-05).
+ *
+ * Until Phase 43 an uploaded, sanitised logo reached the payload and nothing
+ * drew it. The URL is the payload's — `ThemeAssets::urlFor()`, the
+ * content-addressed asset host §8.14.11 serves and §8.14.16's `img-src` admits
+ * — and only an absolute `http(s)` URL or a root-relative path is used, so a
+ * payload carrying `javascript:` or `data:` draws no image rather than an
+ * unexpected one. `alt` is empty because the brand's name is the text beside
+ * it: an alt repeating it would be announced twice.
+ *
+ * The dark-scheme logo, when the theme has one, is used in the dark scheme;
+ * §8.14.7 makes it fall back to `asset.logo`.
+ */
+function renderLogo(assets, scheme) {
+    const asset = (scheme === 'dark' ? assets?.['asset.logo.dark'] : null) ?? assets?.['asset.logo']
+    const url = safeAssetUrl(asset?.url)
+
+    if (url === null) {
+        return null
+    }
+
+    const attributes = { class: 'logo', src: url, alt: '', decoding: 'async' }
+
+    // §8.14.11's dimensions, so the bar does not shift when the image loads.
+    if (Number.isInteger(asset.width) && asset.width > 0) {
+        attributes.width = String(asset.width)
+    }
+
+    if (Number.isInteger(asset.height) && asset.height > 0) {
+        attributes.height = String(asset.height)
+    }
+
+    return el('img', attributes)
+}
+
+/** An absolute http(s) URL or a root-relative path, or null. */
+function safeAssetUrl(value) {
+    if (typeof value !== 'string' || value === '') {
+        return null
+    }
+
+    if (value.startsWith('/') && !value.startsWith('//')) {
+        return value
+    }
+
+    try {
+        const parsed = new URL(value)
+
+        return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.href : null
+    } catch {
+        return null
+    }
+}
+
+/**
+ * §8.14.7's footer: column headings and links, as text (Phase 43, RM-57 D1-05).
+ *
+ * 🛑 Text and `href` only, like the navigation in the bar. The links were
+ * validated on save (`ChromeContent::links()`), and an `href` that is not
+ * `http(s)` or root-relative is dropped here as well, so a payload from an
+ * older revision cannot put a `javascript:` link at the foot of every page.
+ */
+function renderFooter(host, payload) {
+    const root = roots.get(host)
+
+    if (!root) {
+        return
+    }
+
+    const scheme = resolveScheme(payload)
+
+    host.setAttribute('data-docup-scheme', scheme)
+    applyDirection(host)
+
+    const style = document.createElement('style')
+
+    style.textContent = CSS + '\n' + hostTokens(payload?.branding?.theme?.tokens, scheme)
+
+    const footer = el('footer', { class: 'footer' })
+
+    for (const column of payload?.branding?.chrome?.footer ?? []) {
+        const section = el('section', { class: 'column' })
+
+        section.appendChild(el('h2', { class: 'heading' }, String(column?.label ?? '')))
+
+        const list = el('ul')
+
+        for (const link of column?.links ?? []) {
+            const href = safeAssetUrl(link?.href)
+
+            if (href === null) {
+                continue
+            }
+
+            const item = el('li')
+
+            item.appendChild(el('a', { href }, String(link?.label ?? '')))
+            list.appendChild(item)
+        }
+
+        section.appendChild(list)
+        footer.appendChild(section)
+    }
+
+    root.append(style, footer)
+}
+
+/**
+ * 🛑 §8.11.9: `rel=canonical` in the DOM, as well as in the `Link` header
+ * (Phase 43, RM-119 B-61).
+ *
+ * Crawlers that ignore `Link` headers would otherwise see one indexable copy
+ * per serving alias. The URL is the payload's, which is
+ * `CanonicalLocations`' answer, the same one the header carries, so the two
+ * cannot name different hosts.
+ *
+ * Runs in `api_only` as well as `injected`, beside the cross-reference
+ * rewrite, because it is a fact about the document rather than chrome. In
+ * `off` the caller has already returned: §8.15.7's opt-out touches nothing.
+ *
+ * A canonical link the generator wrote is updated in place, not removed and
+ * not duplicated. Two canonical links that disagree make search engines
+ * ignore both, and §4.3/6 forbids moving the generator's nodes; changing an
+ * attribute moves nothing, as the cross-reference rewrite already does.
+ *
+ * Only an absolute http(s) URL is applied. Anything else is ignored rather
+ * than repaired, so a malformed payload leaves the page as the generator
+ * wrote it.
+ */
+function applyCanonical(href) {
+    if (typeof href !== 'string' || href === '' || !document.head) {
+        return
+    }
+
+    let url
+
+    try {
+        url = new URL(href)
+    } catch {
+        return
+    }
+
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+        return
+    }
+
+    const existing = [...document.head.querySelectorAll('link[rel]')].filter((link) =>
+        link.getAttribute('rel').toLowerCase().split(/\s+/).includes('canonical'),
+    )
+
+    if (existing.length > 0) {
+        for (const link of existing) {
+            link.setAttribute('href', url.href)
+        }
+
+        return
+    }
+
+    const link = document.createElement('link')
+
+    link.setAttribute('rel', 'canonical')
+    link.setAttribute('href', url.href)
+    document.head.appendChild(link)
 }
 
 /**

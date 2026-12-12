@@ -258,12 +258,27 @@ final class ExistenceOracleTest extends TestCase
      */
     public function test_a_language_served_only_by_a_private_version_answers_as_an_unknown_one(): void
     {
+        /*
+         * 🛑 The control is `fr-ca`, a language the project does not publish
+         * that names the same page catalogue as `fr`. Since Phase 43 the
+         * concealed 404 is in the language the PATH names (§9.5.3,
+         * ReaderPages::languageOfPath): a pure function of the request, so
+         * it can say nothing about what exists. `/de/` against `/fr/` would
+         * therefore differ by design — English against French — and prove
+         * nothing either way; comparing like with like is what keeps this a
+         * test of existence.
+         */
         $this->assertIndistinguishable(
-            $this->read($this->publicHost, '/de/v1/'),
+            $this->read($this->publicHost, '/fr-ca/v1/'),
             $this->read($this->publicHost, '/fr/v1/'),
             AbuseCorpus::expect('authz-018'),
             'the language oracle',
         );
+
+        // And an unknown language with no catalogue of its own is the English page.
+        $unknown = $this->read($this->publicHost, '/de/v1/');
+        $unknown->assertStatus(404);
+        $this->assertStringContainsString('<html lang="en">', (string) $unknown->baseResponse->getContent());
     }
 
     /**

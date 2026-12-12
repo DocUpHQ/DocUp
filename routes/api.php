@@ -50,7 +50,9 @@ use App\Http\Controllers\Api\RepositoryController;
 use App\Http\Controllers\Api\ShareCredentialController;
 use App\Http\Controllers\Api\TeamController;
 use App\Http\Controllers\Api\TeamMemberController;
+use App\Http\Controllers\Api\ThemeAssetController;
 use App\Http\Controllers\Api\ThemeRevisionController;
+use App\Http\Controllers\Api\ThemeRevisionPreviewController;
 use App\Http\Controllers\Api\ThemeRevisionPublicationController;
 use App\Http\Controllers\Api\VersionController;
 use App\Http\Controllers\Api\VersionManifestController;
@@ -358,6 +360,24 @@ Route::prefix('api/v3')
         Route::post('projects/{project}/theme-revisions/{themeRevision}/publish', ThemeRevisionPublicationController::class)
             ->middleware('token.can:'.Capability::ProjectUpdate->value)
             ->name('api.v3.projects.theme-revisions.publish');
+
+        /*
+         * §8.14.6's preview on one version, and §8.14.11's upload (Phase 43,
+         * RM-19 D1-01). A preview needs only `project.view`: it reads a
+         * revision somebody with `project.update` drafted and changes nothing
+         * a reader receives. An upload needs `project.update`, as a draft does.
+         */
+        Route::get('projects/{project}/theme-revisions/{themeRevision}/preview', ThemeRevisionPreviewController::class)
+            ->middleware('token.can:'.Capability::ProjectView->value)
+            ->name('api.v3.projects.theme-revisions.preview');
+
+        Route::get('projects/{project}/theme-assets', [ThemeAssetController::class, 'index'])
+            ->middleware('token.can:'.Capability::ProjectView->value)
+            ->name('api.v3.projects.theme-assets.index');
+
+        Route::post('projects/{project}/theme-assets', [ThemeAssetController::class, 'store'])
+            ->middleware('token.can:'.Capability::ProjectUpdate->value)
+            ->name('api.v3.projects.theme-assets.store');
 
         Route::delete('projects/{project}', [ProjectController::class, 'destroy'])
             ->middleware('token.can:'.Capability::ProjectDelete->value)

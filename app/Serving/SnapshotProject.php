@@ -70,10 +70,11 @@ final class SnapshotProject
      *                                  would be a query an unauthenticated
      *                                  flood controls.
      *
-     *                                  It is safe to cache here precisely
-     *                                  because the snapshot cache is
-     *                                  short-lived and **not** epoch-keyed
-     *                                  ({@see RoutingSnapshotLoader::cacheKey()}),
+     *                                  It is safe to carry here precisely
+     *                                  because the snapshot is loaded per
+     *                                  request (§8.9.10 as amended in Phase
+     *                                  43, RM-116 B-25) and is never
+     *                                  epoch-keyed ({@see RoutingSnapshotLoader::cacheKey()}),
      *                                  so toggling analytics needs no new
      *                                  §10.8 epoch and no purge — which is the
      *                                  trap an eleventh uncoordinated counter

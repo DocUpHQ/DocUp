@@ -95,6 +95,9 @@ final class Schema
             'visibility' => 'string',
             'merge_policy' => 'string',
             'versioning_scheme' => 'string',
+            // §8.15's reader-chrome settings and §8.6.5's ordering (Phase 43).
+            'reader_chrome' => 'object',
+            'version_ordering' => 'object',
             // §8.15.4's per-project chrome warning, on the dashboard's own
             // reads only: a health probe does not belong behind every
             // automated listing.
@@ -300,6 +303,29 @@ final class Schema
             'contrast_override' => 'boolean',
             'published_at' => 'string',
             'created_at' => 'string',
+        ],
+        // §8.14.11's asset, by the content hash an asset token names (Phase 43, RM-19).
+        'themeAsset' => [
+            'id' => 'string',
+            'kind' => 'string',
+            'label' => 'string',
+            'content_hash' => 'string',
+            'media_type' => 'string',
+            'byte_size' => 'integer',
+            'width' => 'integer',
+            'height' => 'integer',
+            'created_at' => 'string',
+            // Answered on upload only: what the sanitiser dropped, and whether
+            // the same bytes were already stored.
+            'removed' => 'array?',
+            'deduplicated' => 'boolean?',
+        ],
+        // §8.14.6's preview: the `branding` a reader of the version would receive (Phase 43, RM-19).
+        'themePreview' => [
+            'revision' => 'string',
+            'state' => 'string',
+            'version' => 'string',
+            'branding' => 'object',
         ],
         'binding' => [
             'id' => 'string',
@@ -523,6 +549,9 @@ final class Schema
         'api.v3.projects.theme-revisions.publish' => 'themeRevision',
         'api.v3.projects.theme-revisions.show' => 'themeRevision',
         'api.v3.projects.theme-revisions.store' => 'themeRevision',
+        'api.v3.projects.theme-revisions.preview' => 'themePreview',
+        'api.v3.projects.theme-assets.index' => 'themeAsset[]',
+        'api.v3.projects.theme-assets.store' => 'themeAsset',
         'api.v3.audit-events.index' => 'auditEvent[]',
         'api.v3.branding-tokens.index' => 'brandingToken[]',
         'api.v3.projects.analytics.show' => 'analyticsReport',

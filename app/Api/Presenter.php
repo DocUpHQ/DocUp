@@ -11,6 +11,7 @@ use App\Access\SimulationAnswer;
 use App\Analytics\AnalyticsReports;
 use App\Auth\MfaEnforcement;
 use App\Branding\BrandingToken;
+use App\Branding\DeliveredTheme;
 use App\Domains\DnsInstructions;
 use App\Domains\HeaderPolicies;
 use App\Models\ApiToken;
@@ -36,11 +37,14 @@ use App\Models\RedirectRule;
 use App\Models\Repository;
 use App\Models\Team;
 use App\Models\TeamMember;
+use App\Models\ThemeAsset;
 use App\Models\ThemeRevision;
 use App\Models\User;
 use App\Models\WebhookDelivery;
 use App\Models\WebhookEndpoint;
 use App\Support\Uuid;
+use App\Versions\ExplicitVersionOrder;
+use App\Versions\VersionComparator;
 use App\Versions\VersioningScheme;
 use Carbon\CarbonImmutable;
 
@@ -114,6 +118,25 @@ final class Presenter
              * between `/install.html` and `/en/latest/install.html`.
              */
             'versioning_scheme' => VersioningScheme::of($project->getAttribute('versioning_scheme'))->value,
+            /*
+             * §8.15's reader-chrome settings and §8.6.5's ordering (Phase 43,
+             * RM-55 D1-03, RM-111 A-12), readable for the reason the scheme
+             * is: they are now writable, and a write a client cannot read back
+             * is one it cannot check.
+             */
+            'reader_chrome' => [
+                'mode' => (string) $project->getAttribute('chrome_mode'),
+                'notify_old_version' => (bool) $project->notify_old_version,
+                'notify_development_version' => (bool) $project->notify_development_version,
+                'notify_pull_request' => (bool) $project->notify_pull_request,
+                'search_takeover' => (bool) $project->addons_search_takeover,
+                'search_selector' => $project->getAttribute('addons_search_selector'),
+            ],
+            'version_ordering' => [
+                'comparator' => VersionComparator::fromStored($project->version_comparator)->value,
+                'pin_channels_to_top' => (bool) $project->pin_channels_to_top,
+                'order' => ExplicitVersionOrder::slugsOf($project->getAttribute('version_order')),
+            ],
             'created_at' => $project->created_at?->toJSON(),
         ];
     }
@@ -992,6 +1015,53 @@ final class Presenter
             'contrast_override' => $revision->contrast_override,
             'published_at' => $revision->published_at?->toJSON(),
             'created_at' => $revision->created_at?->toJSON(),
+        ];
+    }
+
+    /**
+     * §8.14.11's asset (Phase 43, RM-19 D1-01). `$removed` and `$deduplicated`
+     * are the upload's own answer and are omitted from a listing.
+     *
+     * @param  list<string>|null  $removed
+     * @return array<string, mixed>
+     */
+    public static function themeAsset(ThemeAsset $asset, ?array $removed = null, ?bool $deduplicated = null): array
+    {
+        $presented = [
+            'id' => Uuid::toText($asset->id),
+            'kind' => $asset->kind,
+            'label' => $asset->label,
+            'content_hash' => $asset->content_hash,
+            'media_type' => $asset->media_type,
+            'byte_size' => $asset->byte_size,
+            'width' => $asset->width,
+            'height' => $asset->height,
+            'created_at' => $asset->created_at?->toJSON(),
+        ];
+
+        if ($removed !== null) {
+            $presented['removed'] = $removed;
+        }
+
+        if ($deduplicated !== null) {
+            $presented['deduplicated'] = $deduplicated;
+        }
+
+        return $presented;
+    }
+
+    /**
+     * §8.14.6's preview of a revision on one version (Phase 43, RM-19 D1-01).
+     *
+     * @return array<string, mixed>
+     */
+    public static function themePreview(ThemeRevision $revision, ?ProjectVersion $version, DeliveredTheme $delivered): array
+    {
+        return [
+            'revision' => Uuid::toText($revision->id),
+            'state' => $revision->state,
+            'version' => $version?->slug,
+            'branding' => $delivered->toPayload(),
         ];
     }
 

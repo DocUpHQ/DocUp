@@ -14,8 +14,11 @@ use App\Access\ReaderContext;
 use App\Access\ReaderGate;
 use App\Analytics\AnalyticsRecorder;
 use App\Analytics\AnalyticsTarget;
+use App\Artifacts\ArtifactIngestor;
 use App\Artifacts\ContentTypes;
+use App\Auth\AccessLevel;
 use App\Auth\Providers\DegradedResponse;
+use App\Domains\Domains;
 use App\Http\Middleware\RejectNonCanonicalPath;
 use App\Metrics\Sli;
 use App\Metrics\Stopwatch;
@@ -25,15 +28,19 @@ use App\Redirects\Redirects;
 use App\Redirects\RedirectSet;
 use App\Redirects\RedirectTarget;
 use App\Serving\ArtifactHandoff;
+use App\Serving\CacheDirectives;
 use App\Serving\CachePolicy;
 use App\Serving\CanonicalLocations;
 use App\Serving\DocumentationPolicy;
 use App\Serving\FileKind;
+use App\Serving\FileOutcome;
 use App\Serving\Hreflang;
 use App\Serving\ManifestReader;
+use App\Serving\MountMatch;
 use App\Serving\Negotiation;
 use App\Serving\NotFoundChain;
 use App\Serving\PublicExistence;
+use App\Serving\ReaderPages;
 use App\Serving\RejectionReason;
 use App\Serving\Resolver;
 use App\Serving\RouteKind;
@@ -153,6 +160,14 @@ final class DocumentController
             return $this->implicitRedirect($request, $snapshot, $route);
         }
 
+        if ($route->kind === RouteKind::Rejected && $route->matchedRule === 'mount.redirect_mode') {
+            $canonicalised = $this->hostRedirect($request, $snapshot, $path);
+
+            if ($canonicalised !== null) {
+                return $canonicalised;
+            }
+        }
+
         if ($route->kind === RouteKind::Rejected) {
             $reason = $route->reason ?? RejectionReason::HostNotFound;
 
@@ -260,7 +275,7 @@ final class DocumentController
          * how it is rendered.
          */
         if ($reader->isDegraded()) {
-            return DegradedResponse::for((string) $reader->degradedBinding);
+            return DegradedResponse::for((string) $reader->degradedBinding, $route->language);
         }
 
         /*
@@ -311,7 +326,7 @@ final class DocumentController
         );
 
         if (! $decision->allowed) {
-            return $this->refuseAccess($request, $decision, $mount, $version);
+            return $this->refuseAccess($request, $decision, $mount, $version, $route->language);
         }
 
         /*
@@ -376,6 +391,7 @@ final class DocumentController
                 $decision,
                 RejectionReason::MountNotFound,
                 'component.no_match',
+                fn (): ?string => $this->buildNotFoundPage($mount, $mounts, $match),
             );
         }
 
@@ -391,8 +407,28 @@ final class DocumentController
          * every existing mount".
          */
         $began = hrtime(true);
-        $file = $this->resolver->resolveFile($this->manifests->files($match->buildId), $match);
+        $buildId = $match->buildId;
+        $file = $this->resolver->resolveFile($this->manifests->files($buildId), $match);
         $this->stopwatch->record(Sli::Resolution, (hrtime(true) - $began) / 1_000_000_000);
+
+        /*
+         * 🛑 §8.8.6's soft landing (Phase 43, RM-44 B-21): for five minutes
+         * after a flip, a path the new build does not have resolves against
+         * the previous one, so a page loaded a second before the publish can
+         * still fetch the renamed assets it links to. Consulted only on a
+         * miss, so the new build always wins, and before the unforced rules
+         * and the 404 chain, because it is part of §8.11.1's existence probe.
+         */
+        $softLanding = false;
+
+        if ($file->kind === FileKind::Rejected) {
+            $landed = $this->softLanding($version, $route->remainder);
+
+            if ($landed !== null) {
+                [$match, $file, $buildId] = $landed;
+                $softLanding = true;
+            }
+        }
 
         if ($file->kind === FileKind::Directory) {
             // §8.9.7's slash form, rebuilt as an absolute path so the redirect
@@ -434,6 +470,7 @@ final class DocumentController
                 $decision,
                 $file->reason ?? RejectionReason::FileNotFound,
                 'file.no_match',
+                fn (): ?string => $this->buildNotFoundPage($mount, $mounts, $match),
             );
         }
 
@@ -450,7 +487,7 @@ final class DocumentController
          * the validator from the digest of what is served. A shared validator
          * would let a cache answer a client that never asked for gzip.
          */
-        $files = $this->manifests->files($match->buildId);
+        $files = $this->manifests->files($buildId);
 
         [$servedKey, $encoding] = Negotiation::choose(
             $files,
@@ -462,7 +499,7 @@ final class DocumentController
 
         // §8.8.1's prefix is built by the artifact store and nowhere else; the
         // manifest path is the rest of the key.
-        $storageKey = $this->manifests->storageKeyFor($match->buildId, $servedKey);
+        $storageKey = $this->manifests->storageKeyFor($buildId, $servedKey);
 
         /*
          * 🛑 §8.9.9: "`304` MUST be answerable from the manifest digest before
@@ -471,7 +508,12 @@ final class DocumentController
          * a cheap revalidation and the edge opening a file to compute an ETag it
          * was about to be told.
          */
-        $directives = CachePolicy::decide(
+        /*
+         * A soft-landing response is never stored. The window closes within
+         * minutes, and a cached copy of the old build's file would outlive it
+         * and later shadow whatever the new build puts at that path.
+         */
+        $directives = $softLanding ? CacheDirectives::private() : CachePolicy::decide(
             projectIsPublic: $mount->project->visibility === 'public',
             versionIsPublic: $version->visibility === 'public',
             /*
@@ -497,7 +539,7 @@ final class DocumentController
                 mountId: Uuid::toText($mount->id),
                 projectId: Uuid::toText($mount->project->id),
                 versionId: Uuid::toText($version->id),
-                buildId: $match->buildId,
+                buildId: $buildId,
             ),
         );
 
@@ -905,6 +947,50 @@ final class DocumentController
     }
 
     /** §8.9.7's 302. Never cached: the target depends on a pointer that moves. */
+    /**
+     * 🛑 §10.5's `mode='redirect'`: §8.11.1's host canonicalisation, a 301 to
+     * the project's canonical mount with the path and query kept (Phase 43,
+     * RM-120 B-81).
+     *
+     * Before authorisation, because §8.11.1's fixed order puts host
+     * canonicalisation third, ahead of resolution and authorisation; and that
+     * is safe here for the reason the order is: the answer is the same for
+     * every path on the hostname — a page that exists, one that does not and
+     * a private one all get the same 301 to the same host — so it says
+     * nothing about what is behind it. The target then applies its own
+     * access decision.
+     *
+     * Null, and the concealed 404 the resolver's rejection already means, when
+     * the project has no canonical mount any more: a redirect to nowhere is
+     * worse than the 404, and {@see Domains::mount()} refuses to
+     * create one.
+     */
+    private function hostRedirect(Request $request, RoutingSnapshot $snapshot, string $path): ?Response
+    {
+        $match = $snapshot->matchFor($path);
+
+        if ($match === null || $match->mount->mode !== 'redirect') {
+            return null;
+        }
+
+        $project = $match->mount->project;
+        $location = $this->canonical->for($project->id, $project->routingEpoch);
+
+        if ($location === null) {
+            return null;
+        }
+
+        $prefix = trim($location->pathPrefix, '/');
+        $target = $location->origin.'/'.($prefix === '' ? '' : $prefix.'/').ltrim($match->remainder, '/');
+        $query = $request->getQueryString();
+
+        return $this->redirect(
+            $query === null || $query === '' ? $target : $target.'?'.$query,
+            'mount.redirect_mode',
+            301,
+        );
+    }
+
     private function redirect(string $to, string $rule, int $status = 302): Response
     {
         return response('', $status, [
@@ -978,7 +1064,7 @@ final class DocumentController
 
         // §8.12.19, as for a document: see the note in __invoke().
         if ($reader->isDegraded()) {
-            return DegradedResponse::for((string) $reader->degradedBinding);
+            return DegradedResponse::for((string) $reader->degradedBinding, $route->language);
         }
 
         $decision = $this->gate->authorise(
@@ -992,7 +1078,7 @@ final class DocumentController
         );
 
         if (! $decision->allowed) {
-            return $this->refuseAccess($request, $decision, $mount, $version);
+            return $this->refuseAccess($request, $decision, $mount, $version, $route->language);
         }
 
         return $this->redirect($to, $route->matchedRule);
@@ -1015,6 +1101,7 @@ final class DocumentController
         AccessDecision $decision,
         RejectionReason $reason,
         string $rule,
+        ?\Closure $buildPage = null,
     ): Response {
         $match = $this->engine->follow($rules, $relative, $language, $version->slug, forced: false);
 
@@ -1026,7 +1113,93 @@ final class DocumentController
             );
         }
 
-        return $this->refuse($request, $reason, $rule, $mount, $version, $decision->rulePubliclyCacheable);
+        return $this->refuse($request, $reason, $rule, $mount, $version, $decision->rulePubliclyCacheable, $language, $buildPage);
+    }
+
+    /**
+     * The previous build's answer for a path, inside §8.8.6's window.
+     *
+     * 🛑 Only where the previous manifest gives the path the SAME component
+     * ceiling as the current one. The gate was asked once, with the current
+     * manifest's ceiling, and one request records one decision (§20.3); serving
+     * a file the old build placed under a stricter ceiling on that decision
+     * would expose it. Where the ceilings differ the asset is not soft-landed
+     * and the reader gets the ordinary miss.
+     *
+     * Only a file, never a directory redirect: a redirect into the old build's
+     * layout would outlive the window in a reader's history.
+     *
+     * @return array{0: MountMatch, 1: FileOutcome, 2: string}|null the match, the file and its build id
+     */
+    private function softLanding(SnapshotVersion $version, string $remainder): ?array
+    {
+        $previous = $version->softLandingManifestId(now()->getTimestamp());
+
+        if ($previous === null) {
+            return null;
+        }
+
+        $current = $this->manifests->ceilingForPath($version->publishedManifestId, $remainder)->level();
+
+        if ($this->manifests->ceilingForPath($previous, $remainder)->level() !== $current) {
+            return null;
+        }
+
+        $match = $this->resolver->resolveMount($this->manifests->mounts($previous), $remainder);
+
+        if ($match === null || $match->buildId === null) {
+            return null;
+        }
+
+        $file = $this->resolver->resolveFile($this->manifests->files($match->buildId), $match);
+
+        return $file->kind === FileKind::File ? [$match, $file, $match->buildId] : null;
+    }
+
+    /**
+     * 🛑 §8.11.5's build-supplied links — "the matched mount's `404.html` →
+     * the primary mount's" — as a storage key, or null for DocUp's own page.
+     *
+     * Each is skipped when {@see NotFoundChain::mayServeBuildPage()} says
+     * its root-absolute references would resolve somewhere else, which is
+     * ADR 0003's whole point. The default version's page, the chain's next
+     * link, is not consulted yet: it needs a second version's manifest on
+     * the 404 path, and §9.3.5 makes that the path a flood receives.
+     *
+     * 🛑 The primary mount's page only when its ceiling is `public`. The
+     * gate checked the ceiling of the mount that MATCHED this path (§8.7.7);
+     * the primary may be stricter, and its 404 page is its content.
+     *
+     * Reads only the version manifest already in hand and the build's file
+     * manifest, both cached: no query.
+     *
+     * @param  list<array{mount_path: string, build_id: string|null, is_primary: bool, min_access: string, notfound_root_absolute?: bool|null}>  $mounts
+     */
+    private function buildNotFoundPage(SnapshotMount $mount, array $mounts, ?MountMatch $match): ?string
+    {
+        $candidates = [];
+
+        foreach ($mounts as $entry) {
+            if ($match !== null && $entry['mount_path'] === $match->mountPath) {
+                array_unshift($candidates, $entry);
+            } elseif ($entry['is_primary'] && $entry['min_access'] === AccessLevel::Public->value) {
+                $candidates[] = $entry;
+            }
+        }
+
+        foreach ($candidates as $entry) {
+            $buildId = $entry['build_id'];
+
+            if ($buildId === null
+                || ! NotFoundChain::mayServeBuildPage($mount->pathPrefix, $entry['mount_path'], $entry['notfound_root_absolute'] ?? null)
+                || ! isset($this->manifests->files($buildId)[ArtifactIngestor::NOTFOUND_PAGE])) {
+                continue;
+            }
+
+            return $this->manifests->storageKeyFor($buildId, ArtifactIngestor::NOTFOUND_PAGE);
+        }
+
+        return null;
     }
 
     /**
@@ -1073,6 +1246,9 @@ final class DocumentController
      *
      * @param  bool  $rulePubliclyCacheable  §9.3.2's third input, from the
      *                                       decision that admitted the reader
+     * @param  (\Closure(): ?string)|null  $buildPage  §8.11.5's build-supplied
+     *                                                 links, asked only when the
+     *                                                 answer is a public 404
      */
     private function refuse(
         Request $request,
@@ -1081,6 +1257,8 @@ final class DocumentController
         ?SnapshotMount $mount = null,
         ?SnapshotVersion $version = null,
         bool $rulePubliclyCacheable = false,
+        ?string $language = null,
+        ?\Closure $buildPage = null,
     ): Response {
         /*
          * 🛑 §8.17.7's "404/`Referer` broken-link reports", recorded here
@@ -1163,11 +1341,33 @@ final class DocumentController
          * otherwise the reader gets DocUp's page rather than a
          * stylesheet-less copy of the project's.
          *
-         * The build page itself is handed off by the edge in a later
-         * phase; what is implemented here is the decision and the
-         * fallback, which is the half that can be wrong silently.
+         * The build page is handed off like any artifact — its bytes are
+         * documentation (§4.3/2) — with the miss's 404 kept by the edge
+         * (ADR 0014, Phase 43 RM-49 B-60). Only here, inside a scope whose
+         * existence is public: anywhere else the absence was concealed
+         * above, and a project's own page would name the project.
          */
-        return response(NotFoundChain::builtIn(), 404, [
+        $page = $buildPage instanceof \Closure ? $buildPage() : null;
+
+        if (is_string($page)) {
+            return $this->handoff->respondNotFound($page, [
+                ...$headers,
+                'Content-Type' => 'text/html; charset=utf-8',
+            ]);
+        }
+
+        /*
+         * In the documentation's language (§9.5.3, Phase 43 RM-20 D1-06):
+         * the route resolved, so the language is the version's own. With the
+         * theme's own 404 heading and body (§8.14.7, Phase 43 RM-57 D1-05),
+         * and only here, for the reason the build's page is only here: this
+         * scope's existence is public, and a tenant's text names the tenant.
+         */
+        $custom = $mount instanceof SnapshotMount
+            ? NotFoundChain::tenantContent($mount->project->organisationId, $mount->project->id, $version?->id)
+            : null;
+
+        return response(NotFoundChain::builtIn($language, $custom), 404, [
             ...$headers,
             'Content-Type' => 'text/html; charset=utf-8',
         ]);
@@ -1209,6 +1409,7 @@ final class DocumentController
         AccessDecision $decision,
         SnapshotMount $mount,
         SnapshotVersion $version,
+        ?string $language = null,
     ): Response {
         if ($decision->status === 404 && ! PublicExistence::of($mount, $version)) {
             return $this->conceal($request, 'access.'.$decision->reason->value);
@@ -1243,13 +1444,76 @@ final class DocumentController
          * page is served only where the answer is indistinguishable from
          * absence, which is the one case where a page is not a disclosure.
          */
+        if ($decision->status === 401) {
+            return $this->challenge($request, $headers, $language);
+        }
+
+        /*
+         * 🛑 AMENDED (Phase 43, 2026-12-12, RM-20 D1-06): a 403 carries a
+         * page, and it is the **same** page for every client class. §9.5.3
+         * requires a reader-facing 403 in the documentation's language, and
+         * §8.12.24's "the same `deny_status` and the same empty body" exists
+         * so that a refusal cannot be shopped for by header — which a body
+         * chosen by nothing but the URL's language still guarantees. The
+         * amendment is recorded at §8.12.24.
+         */
+        if ($decision->status === 403) {
+            return response(ReaderPages::forbidden($language), 403, [
+                ...$headers,
+                'Content-Type' => 'text/html; charset=utf-8',
+            ]);
+        }
+
         if ($decision->status !== 404) {
             return response('', $decision->status, $headers);
         }
 
-        return response(NotFoundChain::builtIn(), 404, [
+        return response(NotFoundChain::builtIn($language), 404, [
             ...$headers,
             'Content-Type' => 'text/html; charset=utf-8',
+        ]);
+    }
+
+    /**
+     * 🛑 §8.12.23's 401, in the representation the client can use (Phase 43,
+     * RM-25 O-04).
+     *
+     * The status and `WWW-Authenticate` are already decided and identical for
+     * every client — `DogfoodServedTest` fails if either varies by header.
+     * What varies is only the body, which §8.12.23 allows ("those choose only
+     * the *representation*"): an interactive browser gets a page with a link
+     * to sign in, and anything else gets §8.12.24's problem document. Before
+     * this the body was empty, so a browser reader saw a blank page with no
+     * way in.
+     *
+     * 🛑 A link, not a form. The credential page is on the dashboard host
+     * (§8.14.12), reached through `/_/auth/start`, which picks the leg — OIDC,
+     * SAML, LDAP, password or the member handoff — from the project's
+     * bindings.
+     *
+     * `Vary` gains `Accept` and `Sec-Fetch-Mode` because the body now depends
+     * on them; the response is private on both axes already, so this costs
+     * no cache anything.
+     *
+     * @param  array<string, string>  $headers
+     */
+    private function challenge(Request $request, array $headers, ?string $language): Response
+    {
+        $returnPath = RejectNonCanonicalPath::rawPath($request);
+        $vary = trim(($headers['Vary'] ?? '').', Accept, Sec-Fetch-Mode', ', ');
+
+        if (ReaderPages::interactive($request->headers->get('Sec-Fetch-Mode'), $request->headers->get('Accept'))) {
+            return response(ReaderPages::signIn($language, $returnPath), 401, [
+                ...$headers,
+                'Vary' => $vary,
+                'Content-Type' => 'text/html; charset=utf-8',
+            ]);
+        }
+
+        return response(ReaderPages::problem(401, $returnPath), 401, [
+            ...$headers,
+            'Vary' => $vary,
+            'Content-Type' => 'application/problem+json',
         ]);
     }
 
@@ -1290,7 +1554,12 @@ final class DocumentController
             'reason' => $reason,
         ]);
 
-        return response(NotFoundChain::builtIn(), 404, [
+        /*
+         * 🛑 The language comes from the path the reader typed, never from
+         * what was resolved (§9.5.3 without S2-08's leak): a private project
+         * and an unknown slug at the same path get the same bytes.
+         */
+        return response(NotFoundChain::builtIn(ReaderPages::languageOfPath(RejectNonCanonicalPath::rawPath($request))), 404, [
             RejectNonCanonicalPath::RESOLVER_HEADER => NotFoundChain::HEADER_RULE,
             'X-Content-Type-Options' => 'nosniff',
             'Content-Type' => 'text/html; charset=utf-8',

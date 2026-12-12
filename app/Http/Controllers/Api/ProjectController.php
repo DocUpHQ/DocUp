@@ -110,7 +110,15 @@ final class ProjectController
         return new JsonResponse(['data' => Presenter::project($this->locate(Project::class, $project))]);
     }
 
-    /** Change a project's descriptive fields (§8.2). */
+    /**
+     * Change a project's descriptive fields (§8.2), its reader-chrome
+     * settings (§8.15, Phase 43 D1-03) and its version ordering (§8.6.5,
+     * Phase 43 A-12).
+     *
+     * Shapes only here; the vocabularies, the selector grammar and the
+     * order's slugs are checked by {@see Projects::update()}, so the
+     * dashboard meets the same refusal (`project.setting_refused`, 422).
+     */
     public function update(Request $request, string $project): JsonResponse
     {
         $resolved = $this->locate(Project::class, $project);
@@ -118,10 +126,26 @@ final class ProjectController
         $validated = $request->validate([
             'name' => ['sometimes', 'string', 'min:1', 'max:255'],
             'description' => ['sometimes', 'nullable', 'string', 'max:2000'],
+            'chrome_mode' => ['sometimes', 'string', 'max:16'],
+            'notify_old_version' => ['sometimes', 'boolean'],
+            'notify_development_version' => ['sometimes', 'boolean'],
+            'notify_pull_request' => ['sometimes', 'boolean'],
+            'addons_search_takeover' => ['sometimes', 'boolean'],
+            'addons_search_selector' => ['sometimes', 'nullable', 'string', 'max:200'],
+            'version_comparator' => ['sometimes', 'string', 'max:16'],
+            'pin_channels_to_top' => ['sometimes', 'boolean'],
+            'version_order' => ['sometimes', 'array', 'max:500'],
+            'version_order.*' => ['string', 'max:255'],
         ]);
 
-        /** @var array{name?: string, description?: string|null} $changes */
-        $changes = $validated;
+        $changes = [];
+
+        foreach ($validated as $field => $value) {
+            // `boolean` admits "1" and "true"; the writer takes a real bool.
+            $changes[$field] = in_array($field, ['notify_old_version', 'notify_development_version', 'notify_pull_request', 'addons_search_takeover', 'pin_channels_to_top'], true)
+                ? (bool) $value
+                : $value;
+        }
 
         return new JsonResponse([
             'data' => Presenter::project($this->projects->update($resolved, $changes, $this->actor($request))),

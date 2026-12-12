@@ -95,39 +95,6 @@ final class RouteOutcome
         );
     }
 
-    /**
-     * The resolution cache key (§8.9.10).
-     *
-     * 🛑 The epoch is **in the key** rather than purged. §8.9.10: "A failed CDN
-     * purge then degrades to stale public HTML for `max-age`, never to wrong
-     * routing." Maximum tolerated staleness for this epoch is 0 (§10.8), and
-     * putting it in the key is what achieves 0 — a bumped epoch addresses
-     * different keys, so there is no window in which a stale entry can be read
-     * at all. The epoch is the **project's**, so one project's domain change
-     * cannot invalidate every other project's resolution cache.
-     *
-     * 🛑 **sha256, where §8.9.10 writes `sha1(path)`.** A deliberate,
-     * recorded divergence rather than a quiet one — see the amendment proposed
-     * in the Phase 04 build-log entry.
-     *
-     * Two reasons. Pest's `security` preset refuses `sha1`, and CLAUDE.md rule
-     * 4 forbids lowering a gate to make a phase pass; exempting the preset to
-     * keep the specification's spelling would be exactly that. And the property
-     * does matter here, if thinly: two canonical paths colliding on this digest
-     * would share one resolution entry, so one page would be served for
-     * another's URL on the same host. That is a cache-poisoning primitive, not
-     * merely an untidy hash, and it costs nothing to remove — the key is
-     * opaque, so its length is irrelevant.
-     *
-     * The specification's choice was not unreasonable: a host- and
-     * epoch-scoped key within the restricted canonical-path charset is a hard
-     * target. It is simply not worth defending when the alternative is free.
-     */
-    public static function cacheKey(int $routingEpoch, string $host, string $path): string
-    {
-        return 'res:'.$routingEpoch.':'.$host.':'.hash('sha256', $path);
-    }
-
     /** The HTTP status for a rejection, or null when there is nothing to reject. */
     public function status(): ?int
     {

@@ -872,6 +872,9 @@ final class Publisher
                  */
                 'chrome_mode_applied' => $result->coverage->appliedChromeMode($chromeMode),
 
+                // §8.11.5: what the ingestor saw in the build's own 404.html.
+                'notfound_root_absolute' => $result->notFoundRootAbsolute,
+
                 'chrome_documents' => $result->coverage->documents(),
                 'chrome_injected' => $result->coverage->injected(),
                 'chrome_coverage' => $result->coverage->toArray(),

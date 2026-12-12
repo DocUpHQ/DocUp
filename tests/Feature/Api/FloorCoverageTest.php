@@ -92,6 +92,9 @@ final class FloorCoverageTest extends TestCase
     private const BEYOND_THE_FLOOR = [
         'api/v3' => 'the discovery document',
         'projects/*/policy-simulations' => "§8.12.25's simulator, which §8.19.1's parity clause required",
+        // Phase 43 (RM-19 D1-01): what an operator needs to brand without code.
+        'projects/*/theme-revisions/*/preview' => "§8.14.6's preview before publish, on one version",
+        'projects/*/theme-assets' => "§8.14.11's sanitised upload, which §8.14.7's logo, favicon and social card need",
         'openapi.json' => "§8.19.1's OpenAPI document, which describes the floor rather than serving it",
         'organisation' => "the token's own organisation, which a client needs before it has an id",
         'organisations/*/projects' => 'the projects family scoped to an organisation',

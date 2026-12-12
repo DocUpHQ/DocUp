@@ -26,9 +26,11 @@ use App\Notifications\NotificationEvent;
 use App\Support\Uuid;
 use App\Webhooks\Outgoing\OutgoingWebhooks;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Routing\Route as RouteDefinition;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Symfony\Component\HttpFoundation\Response;
 use Tests\Support\FakeDnsRecords;
@@ -650,6 +652,20 @@ final class OpenApiTest extends TestCase
             '/api/v3/projects/'.$project.'/theme-revisions/'.$themeRevision.'/publish',
         ));
 
+        // §8.14.11's upload (Phase 43): multipart, so not through created().
+        $this->assertResponse('api.v3.projects.theme-assets.store', 'POST', $this->withToken($token)->post(
+            '/api/v3/projects/'.$project.'/theme-assets',
+            [
+                'file' => UploadedFile::fake()->createWithContent(
+                    'ignored-name.svg',
+                    '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8"/></svg>',
+                ),
+                'kind' => 'logo',
+                'label' => 'walked',
+            ],
+            ['Accept' => 'application/json'],
+        ));
+
         $this->created('api.v3.projects.share-credentials.store', '/api/v3/projects/'.$project.'/share-credentials', [
             'binding_id' => $binding,
             'kind' => 'shared_link',
@@ -973,6 +989,9 @@ final class OpenApiTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+
+        // The walk uploads a theme asset (§8.14.11); never onto a real disk.
+        Storage::fake('theme-assets');
 
         $this->context = app(OrganisationContext::class);
         $this->context->spanAllOrganisations();

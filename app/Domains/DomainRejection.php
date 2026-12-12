@@ -173,6 +173,13 @@ enum DomainRejection: string
      */
     case ExposureUnknown = 'domain.exposure_unknown';
 
+    /**
+     * §10.5's `mode='redirect'` asked for a project with no canonical mount
+     * (Phase 43, RM-120 B-81). The redirect's target IS the canonical mount,
+     * so without one every request to the hostname would have nowhere to go.
+     */
+    case RedirectWithoutCanonical = 'domain.redirect_without_canonical';
+
     public function identifier(): string
     {
         return $this->value;

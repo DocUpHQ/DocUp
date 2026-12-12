@@ -13,9 +13,10 @@ use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Search\SearchGenerations;
-use App\Serving\RouteOutcome;
+use App\Serving\RoutingSnapshotLoader;
 use App\Support\Epoch;
 use App\Support\Invalidation;
+use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -32,8 +33,9 @@ use Tests\TestCase;
  * of **0**. A bound of zero is the one that can be proved exactly rather than
  * measured, and this file proves each of them the way it is achieved:
  *
- * - `routing_epoch` is 0 because it is **in the cache key**, so a bump addresses
- *   different keys and no stale entry exists to be read.
+ * - `routing_epoch` is 0 because **nothing caches a resolution** (§8.9.10 as
+ *   amended in Phase 43): the snapshot is loaded per request, so the request
+ *   after a bump is routed by the bumped state.
  * - `serving_epoch` is 0 because it moves **inside the compare-and-swap**, under
  *   the same row lock as the pointer, so no reader sees one without the other.
  */
@@ -110,17 +112,26 @@ final class InvalidationEpochTest extends TestCase
     // ----------------------------------------------- routing_epoch, bound 0
 
     /**
-     * 🛑 The bound is 0, and this is why: the bump changes the cache key.
+     * 🛑 The bound is 0, and this is why: nothing caches a resolution.
      *
-     * Not "the cache is purged quickly" — there is nothing to purge. A reader
-     * arriving after the bump computes a key that has never been written, so it
-     * cannot read a stale entry even in principle. §8.9.10: "A failed CDN purge
-     * then degrades to stale public HTML for `max-age`, never to wrong routing."
+     * AMENDED (Phase 43, 2026-12-12, RM-116 B-25): this test used to prove
+     * that a bump changed `RouteOutcome::cacheKey()` — a key nothing on the
+     * request path ever wrote, so it proved a property of a cache that did not
+     * exist. §8.9.10 is amended to what is built: the routing snapshot is
+     * loaded per request and the resolver is pure over it, so the request
+     * after a bump is routed by the bumped state. That is what is proved here,
+     * with no flush between the two loads.
      */
     public function test_a_routing_bump_takes_effect_within_zero_requests(): void
     {
+        $host = $this->mountOnDocsHost();
+        $loader = app(RoutingSnapshotLoader::class);
         $before = $this->routingEpoch();
-        $keyBefore = RouteOutcome::cacheKey($before, 'alpha.docs.test', '/en/latest/');
+
+        $match = $loader->load($host)->matchFor('/en/latest/');
+
+        $this->assertNotNull($match);
+        $this->assertSame($before, $match->mount->project->routingEpoch);
 
         Invalidation::bumpRouting(
             projectId: $this->project->id,
@@ -132,11 +143,11 @@ final class InvalidationEpochTest extends TestCase
 
         $this->assertSame($before + 1, $after, 'the bump must increment by exactly one');
 
-        $keyAfter = RouteOutcome::cacheKey($after, 'alpha.docs.test', '/en/latest/');
+        // The whole proof: the very next load carries the bump, with no purge.
+        $match = $loader->load($host)->matchFor('/en/latest/');
 
-        // The whole proof: a different key, immediately, with no purge.
-        $this->assertNotSame($keyBefore, $keyAfter);
-        $this->assertStringContainsString(':'.$after.':', $keyAfter);
+        $this->assertNotNull($match);
+        $this->assertSame($after, $match->mount->project->routingEpoch);
     }
 
     /**
@@ -428,6 +439,40 @@ final class InvalidationEpochTest extends TestCase
     // ---------------------------------------------------------------- helpers
 
     /** @param  string|null  $projectId  raw 16 bytes; defaults to this test's project */
+    /** A default-subdomain mount of the project, at the root, and its host. */
+    private function mountOnDocsHost(): string
+    {
+        $apex = config('docup.origins.docs');
+        $host = 'epochs-'.bin2hex(random_bytes(3)).'.'.(is_string($apex) && $apex !== '' ? $apex : 'docup-docs.test');
+        $domainId = Uuid::v7();
+
+        DB::table('domains')->insert([
+            'id' => $domainId,
+            'organisation_id' => $this->organisation->id,
+            'host' => $host,
+            'kind' => 'default_subdomain',
+            'state' => 'active',
+            'verified_at' => now(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        DB::table('domain_mounts')->insert([
+            'id' => Uuid::v7(),
+            'organisation_id' => $this->organisation->id,
+            'domain_id' => $domainId,
+            'project_id' => $this->project->id,
+            'path_prefix' => '',
+            'mode' => 'canonical',
+            'mount_exposure' => 'inherit',
+            'position' => 0,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        return $host;
+    }
+
     private function routingEpoch(?string $projectId = null): int
     {
         return (int) DB::table('projects')

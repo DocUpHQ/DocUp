@@ -49,6 +49,12 @@ interface ArtifactHandoff
     public const INTERNAL_PREFIX = '/_internal';
 
     /**
+     * nginx's not-found handoff location (ADR 0014). Like INTERNAL_PREFIX it
+     * is `internal` at the edge, so a reader who learns it cannot request it.
+     */
+    public const NOTFOUND_PREFIX = '/_notfound';
+
+    /**
      * 🛑 Every header that must survive the handoff (§8.9.8, §18.18).
      *
      * This list is the compensating control for `nginx-accel`. nginx re-emits
@@ -161,4 +167,23 @@ interface ArtifactHandoff
      *                                          must reach the reader exactly once
      */
     public function respond(string $storageKey, array $headers): Response;
+
+    /**
+     * Hand one artifact object to the edge to be served with status 404.
+     *
+     * §8.11.5's build-supplied `404.html`: the bytes are documentation, so
+     * they cross the edge like every other artifact (§4.3/2), and the status
+     * is the miss the reader actually had. Added in Phase 43 (ADR 0014): a
+     * file handoff answers 200 on both drivers, and a 404 page served as a
+     * 200 is a soft 404 — indexable, cacheable as content, and wrong.
+     *
+     * 🛑 Each edge must serve this with the conditional and range machinery
+     * OFF. A matching `If-None-Match` must not become a bodiless 404, and a
+     * `Range` must not become a partial one; ADR 0014 records both
+     * measurements.
+     *
+     * @param  string  $storageKey  as for {@see self::respond()}
+     * @param  array<string, string>  $headers  as for {@see self::respond()}
+     */
+    public function respondNotFound(string $storageKey, array $headers): Response;
 }
