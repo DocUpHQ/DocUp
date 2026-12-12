@@ -28,7 +28,6 @@ use App\Search\SearchEngine;
 use App\Search\SearchTransport;
 use App\Session\SessionManager;
 use App\Support\Origins;
-use App\Unsafe\UnsafeMode;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Foundation\Application;
@@ -278,29 +277,6 @@ final class AppServiceProvider extends ServiceProvider
                 Limit::perMinute(600)->by('webhook-ip:'.(string) $request->ip()),
             ];
         });
-    }
-
-    /**
-     * 🛑 SPEC 8.1.4: refuse to boot when the dashboard and documentation origins
-     * share a registrable domain. This runs on every boot, including artisan, so
-     * a misconfiguration cannot lie dormant until the first reader arrives.
-     *
-     * Skipped while running unit tests that have not configured origins, because
-     * the assertion itself is covered by its own feature test (which sets the
-     * config explicitly and asserts both the pass and the throw).
-     */
-    private function assertOriginSeparation(): void
-    {
-        if ($this->app->runningUnitTests() && config('docup.origins.app') === null) {
-            return;
-        }
-
-        Origins::assert(
-            config('docup.origins.app'),
-            config('docup.origins.docs'),
-            config('docup.origins.preview'),
-            UnsafeMode::SingleOrigin->isOn(),
-        );
     }
 
     /**
