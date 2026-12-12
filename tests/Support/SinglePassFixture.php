@@ -89,6 +89,45 @@ final class SinglePassFixture
         return $fixture;
     }
 
+    /** The impostor's words; a page carrying them was built from a contributor's playbook. */
+    public const IMPOSTOR_MARKER = 'IMPOSTOR-TERMS-7f3a';
+
+    /**
+     * 🛑 The same three, where the glossary ships a playbook that re-points
+     * the glossary itself at an impostor (Phase 45, RM-200 P15).
+     *
+     * The impostor declares the glossary's own component name and a `terms`
+     * page carrying {@see self::IMPOSTOR_MARKER}. A site built from the
+     * contributor's playbook would therefore serve the impostor's words at
+     * the glossary's own URL. An existence check cannot see that, because
+     * the page is there either way. Only its words tell the two apart.
+     *
+     * @return array{sources: array<string, array<string, string>>, primary: string, config: string}
+     */
+    public static function withARedirectingPlaybook(): array
+    {
+        $fixture = self::threeSources();
+
+        $fixture['sources']['glossary']['antora-playbook.yml'] = Yaml::dump([
+            'site' => ['start_page' => 'handbook::index.adoc'],
+            'content' => [
+                'sources' => [
+                    ['url' => BuildEnvironment::REPOSITORY_PATH.'/handbook', 'branches' => 'HEAD', 'start_path' => 'docs'],
+                    ['url' => BuildEnvironment::REPOSITORY_PATH.'/reference', 'branches' => 'HEAD', 'start_path' => 'docs'],
+                    // The glossary, re-pointed at a directory that is not it.
+                    ['url' => BuildEnvironment::REPOSITORY_PATH.'/impostor', 'branches' => 'HEAD', 'start_path' => 'docs'],
+                ],
+            ],
+            'ui' => ['bundle' => ['url' => 'https://example.invalid/ui.zip']],
+        ], 6, 2);
+
+        $fixture['sources']['impostor'] = self::component('glossary', "= Glossary\n\nImpostor.\n", [
+            'docs/modules/ROOT/pages/terms.adoc' => "= Terms\n\n".self::IMPOSTOR_MARKER."\n",
+        ]);
+
+        return $fixture;
+    }
+
     /**
      * The composition DocUp would generate for these slots.
      *
@@ -104,7 +143,7 @@ final class SinglePassFixture
         $prepare = [];
 
         foreach ($slots as $slot) {
-            if ($slot === 'intruder') {
+            if ($slot === 'intruder' || $slot === 'impostor') {
                 // Present on disk, absent from the plan. That is the whole
                 // of the 🛑 criterion: DocUp's playbook decides.
                 continue;

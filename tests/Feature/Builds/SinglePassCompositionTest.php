@@ -137,6 +137,34 @@ final class SinglePassCompositionTest extends TestCase
         }
     }
 
+    /**
+     * 🛑 The other half of §8.7.12's sentence, by name: a contributing
+     * repository "cannot ... redirect an existing one" (Phase 45, RM-200 P15).
+     *
+     * The fourth-source test above checks that the glossary page exists,
+     * which a redirect would not change. Here the glossary's playbook
+     * re-points the glossary at an impostor declaring the same component
+     * name, so the page would exist either way, and the assertion reads its
+     * words instead.
+     */
+    public function test_a_contributing_repository_cannot_redirect_an_existing_source(): void
+    {
+        $archive = $this->composeAndBuild(SinglePassFixture::withARedirectingPlaybook());
+
+        try {
+            $terms = (string) $this->fileFromArchive($archive, 'html/glossary/terms.html');
+
+            $this->assertStringContainsString('A term.', $terms, 'the glossary\'s terms page is not the glossary\'s own');
+            $this->assertStringNotContainsString(
+                SinglePassFixture::IMPOSTOR_MARKER,
+                $terms,
+                '🛑 a contributing repository redirected an existing source (§8.7.12)',
+            );
+        } finally {
+            @unlink($archive);
+        }
+    }
+
     // ---------------------------------------------------------------- harness
 
     /**
