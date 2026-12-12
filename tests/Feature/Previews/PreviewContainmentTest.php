@@ -21,6 +21,7 @@ use App\Serving\CachePolicy;
 use App\Serving\RoutingSnapshot;
 use App\Serving\RoutingSnapshotLoader;
 use App\Support\Uuid;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -227,6 +228,36 @@ final class PreviewContainmentTest extends TestCase
         ])->save();
 
         return $version;
+    }
+
+    /**
+     * 🛑 §8.10.3: one canonical mount per project, and the schema itself
+     * refuses a second (Phase 45, RM-124).
+     *
+     * `setUp()`'s note relies on `domain_mounts_canonical_unique`, and until
+     * Phase 45 no test inserted a second canonical mount to see it refused.
+     * The key is on a virtual column, `IF(mode = 'canonical', project_id,
+     * NULL)`. So only a second canonical collides. Serving mounts carry NULL,
+     * and any number of them coexist beside the canonical one.
+     */
+    public function test_the_schema_refuses_a_second_canonical_mount(): void
+    {
+        // `setUp()` has already given the project its canonical mount, on the docs host.
+        $this->mountOn('serve-a.'.$this->docsHost, 'custom', 'serve');
+        $this->mountOn('serve-b.'.$this->docsHost, 'custom', 'serve');
+
+        try {
+            $this->mountOn('second.'.$this->docsHost, 'custom', 'canonical');
+
+            $this->fail('🛑 §8.10.3: a second canonical mount for one project was accepted');
+        } catch (UniqueConstraintViolationException $refused) {
+            $this->assertStringContainsString('domain_mounts_canonical_unique', $refused->getMessage());
+        }
+
+        $this->assertSame(
+            1,
+            DB::table('domain_mounts')->where('project_id', $this->project->id)->where('mode', 'canonical')->count(),
+        );
     }
 
     /**
