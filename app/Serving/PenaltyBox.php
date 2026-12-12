@@ -129,7 +129,7 @@ final readonly class PenaltyBox
             return null;
         }
 
-        $left = $until - time();
+        $left = $until - now()->getTimestamp();
 
         return $left > 0 ? $left : null;
     }
@@ -173,7 +173,9 @@ final readonly class PenaltyBox
         );
 
         Cache::put(self::PREFIX.'level:'.$key, $level, self::MEMORY_SECONDS);
-        Cache::put(self::PREFIX.'until:'.$key, time() + $seconds, $seconds);
+        // The application's clock rather than time(), so that a test can
+        // hold it still and step it (RM-166).
+        Cache::put(self::PREFIX.'until:'.$key, now()->getTimestamp() + $seconds, $seconds);
     }
 
     /**
