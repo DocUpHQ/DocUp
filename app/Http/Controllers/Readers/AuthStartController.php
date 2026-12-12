@@ -12,6 +12,7 @@ use App\Readers\PkceChallenge;
 use App\Readers\ReaderCookies;
 use App\Readers\ReaderHandoff;
 use App\Readers\ReaderHandoffState;
+use App\Readers\ReaderInput;
 use App\Readers\ReaderRejection;
 use App\Serving\RoutingSnapshotLoader;
 use Illuminate\Http\RedirectResponse;
@@ -62,9 +63,10 @@ final readonly class AuthStartController
          * this origin; {@see ReaderHandoff::safeReturnPath()} is what keeps it
          * from becoming an origin, and §8.12.10's rule about the *return URL*
          * is satisfied by the other half — the origin comes from the domain
-         * row at redemption and is never carried here at all.
+         * row at redemption and is never carried here at all. A `return`
+         * given as a list is read as none (§8.12.23), never cast.
          */
-        $returnPath = ReaderHandoff::safeReturnPath((string) $request->query('return', '/'));
+        $returnPath = ReaderHandoff::safeReturnPath(ReaderInput::string($request->query('return')) ?? '/');
 
         /*
          * Which project? The one whose mount covers the path the reader was

@@ -18,6 +18,7 @@ use App\Auth\Providers\ReaderCredentials;
 use App\Auth\Providers\Saml\SamlRejection;
 use App\Egress\DnsResolver;
 use App\Egress\Transport;
+use App\Http\Controllers\Readers\AuthStartController;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
@@ -74,6 +75,10 @@ use Tests\TestCase;
  * something no browser does, and `TwoRealmLoginTest` records what happened when
  * an earlier version tried it: the cross-talk assertion failed against a
  * product that was behaving correctly.
+ *
+ * It drives {@see AuthStartController} through `/_/auth/start` for every
+ * provider and names it here, so a change to the controller runs this file in
+ * §9.4's mutation gate.
  */
 final class FiveProviderSessionTest extends TestCase
 {

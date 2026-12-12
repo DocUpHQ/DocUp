@@ -21,6 +21,7 @@ use App\Models\Domain;
 use App\Models\Project;
 use App\Readers\HandoffRefused;
 use App\Readers\ReaderHandoff;
+use App\Readers\ReaderInput;
 use App\Readers\ReaderRejection;
 use App\Serving\RoutingSnapshotLoader;
 use App\Support\Uuid;
@@ -108,9 +109,14 @@ final readonly class LdapSignInController
     /** The form, after the same three checks the OIDC start leg makes. */
     public function create(Request $request): SymfonyResponse|InertiaResponse
     {
-        $domainId = (string) $request->query('domain', '');
-        $challenge = (string) $request->query('challenge', '');
-        $returnPath = (string) $request->query('return', '/');
+        /*
+         * 🛑 §8.12.23: each value is a non-empty string or none. A `(string)`
+         * cast of `?domain[]=x` is "Array to string conversion", which PHP
+         * raises as an error and Laravel answers with a 500.
+         */
+        $domainId = ReaderInput::string($request->query('domain')) ?? '';
+        $challenge = ReaderInput::string($request->query('challenge')) ?? '';
+        $returnPath = ReaderInput::string($request->query('return')) ?? '/';
 
         /*
          * 🛑 A reader arriving from the documentation origin brings the three
@@ -200,8 +206,9 @@ final readonly class LdapSignInController
             return ReaderRejection::notFound();
         }
 
-        $username = (string) $request->input('username', '');
-        $password = (string) $request->input('password', '');
+        // §8.12.23: a field given as a list is a field left empty, never cast.
+        $username = ReaderInput::string($request->input('username')) ?? '';
+        $password = ReaderInput::string($request->input('password')) ?? '';
         $binding = $resolved['binding'];
 
         /*

@@ -17,6 +17,7 @@ use App\Models\Project;
 use App\Readers\HandoffRefused;
 use App\Readers\PasswordReaders;
 use App\Readers\ReaderHandoff;
+use App\Readers\ReaderInput;
 use App\Readers\ReaderRejection;
 use App\Serving\RoutingSnapshotLoader;
 use App\Support\Uuid;
@@ -78,9 +79,14 @@ final readonly class PasswordSignInController
      */
     public function create(Request $request): SymfonyResponse|InertiaResponse
     {
-        $domainId = (string) $request->query('domain', '');
-        $challenge = (string) $request->query('challenge', '');
-        $returnPath = (string) $request->query('return', '/');
+        /*
+         * 🛑 §8.12.23: each value is a non-empty string or none. A `(string)`
+         * cast of `?domain[]=x` is "Array to string conversion", which PHP
+         * raises as an error and Laravel answers with a 500.
+         */
+        $domainId = ReaderInput::string($request->query('domain')) ?? '';
+        $challenge = ReaderInput::string($request->query('challenge')) ?? '';
+        $returnPath = ReaderInput::string($request->query('return')) ?? '/';
 
         // A retry arrives with nothing in the query; the pending sign-in serves it.
         if ($domainId === '' && $challenge === '') {

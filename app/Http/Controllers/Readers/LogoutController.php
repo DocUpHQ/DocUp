@@ -9,6 +9,7 @@ namespace App\Http\Controllers\Readers;
 
 use App\Readers\ReaderCookies;
 use App\Readers\ReaderHandoff;
+use App\Readers\ReaderInput;
 use App\Readers\ReaderRejection;
 use App\Readers\ReaderSessions;
 use App\Serving\RoutingSnapshotLoader;
@@ -53,7 +54,8 @@ final readonly class LogoutController
             return ReaderRejection::notFound();
         }
 
-        $returnPath = ReaderHandoff::safeReturnPath((string) $request->input('return', '/'));
+        // §8.12.23: a `return` given as a list is read as none, never cast.
+        $returnPath = ReaderHandoff::safeReturnPath(ReaderInput::string($request->input('return')) ?? '/');
         $handle = $request->cookies->get(ReaderCookies::SESSION);
 
         if (is_string($handle) && $handle !== '') {

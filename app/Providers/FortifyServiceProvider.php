@@ -183,7 +183,14 @@ final class FortifyServiceProvider extends ServiceProvider
          * denial-of-service tool pointed at whoever they choose.
          */
         RateLimiter::for('login', function (Request $request): array {
-            $username = Str::transliterate(Str::lower((string) $request->input(Fortify::username())));
+            /*
+             * 🛑 §8.12.23: an address given as a list is keyed as none, so it
+             * reaches the form's own validation error. This runs before Fortify
+             * validates the request, and a `(string)` cast of `email[]=x` is
+             * "Array to string conversion", which Laravel answers with a 500.
+             */
+            $submitted = $request->input(Fortify::username());
+            $username = Str::transliterate(Str::lower(is_string($submitted) ? $submitted : ''));
             $limits = [Limit::perMinute(5)->by($username.'|'.$request->ip())];
 
             /*
