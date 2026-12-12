@@ -51,6 +51,7 @@ use App\Serving\SnapshotMount;
 use App\Serving\SnapshotVersion;
 use App\Serving\TranslationNotice;
 use App\Serving\Translations;
+use App\Serving\TransportSecurity;
 use App\Serving\VersionUrl;
 use App\Support\Uuid;
 use Illuminate\Http\Request;
@@ -79,7 +80,7 @@ use Symfony\Component\HttpFoundation\Response;
  *    and emitting one for a reader who may not read this version would disclose
  *    that the version exists.
  * 5. Read the version manifest and the matched build's file manifest, both
- *    immutable and both cached (§8.8.3, §8.4.18).
+ *    immutable and both cached (§8.8.3, §8.7.18).
  * 6. Answer `304` from the manifest digest **before any handoff** (§8.9.9).
  * 7. Decide cacheability through the single three-way check (§9.3.2), with the
  *    authorisation decision supplying its third input.
@@ -141,8 +142,6 @@ final class DocumentController
 
     public function __invoke(Request $request): Response
     {
-        $path = RejectNonCanonicalPath::rawPath($request);
-
         /*
          * §15.1's resolution SLI, measured over §9.2's span: the
          * snapshot load and the grammar walk, which together are what that
@@ -152,6 +151,15 @@ final class DocumentController
          */
         $began = hrtime(true);
         $snapshot = $this->snapshots->load((string) $request->getHost());
+
+        // §8.10.19's HSTS on every response from this host (Phase 46, RM-205): {@see TransportSecurity}.
+        return TransportSecurity::apply($request, $snapshot, $this->serve($request, $snapshot, $began));
+    }
+
+    /** The response for one documentation request, before the host's HSTS. */
+    private function serve(Request $request, RoutingSnapshot $snapshot, int $began): Response
+    {
+        $path = RejectNonCanonicalPath::rawPath($request);
 
         $route = $this->resolver->resolveRoute($snapshot, $path);
         $this->stopwatch->record(Sli::Resolution, (hrtime(true) - $began) / 1_000_000_000);

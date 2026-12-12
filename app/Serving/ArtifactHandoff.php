@@ -91,6 +91,14 @@ interface ArtifactHandoff
         'X-Content-Type-Options',
         'ETag',
         'Last-Modified',
+
+        /*
+         * 🛑 §8.10.19's per-domain HSTS (Phase 46, RM-205 P38-F2). Set by
+         * the controller on secure requests to a host whose domain has a
+         * policy, and absent otherwise; nginx drops it on the internal
+         * redirect like every header it was not told to keep.
+         */
+        'Strict-Transport-Security',
     ];
 
     /**
@@ -125,6 +133,7 @@ interface ArtifactHandoff
         'Link',
         'X-Robots-Tag',
         'X-Content-Type-Options',
+        'Strict-Transport-Security',
     ];
 
     /**
