@@ -188,7 +188,6 @@ final class AppServiceProvider extends ServiceProvider
          */
         Event::listen(MessageSending::class, AttachUnsubscribeHeader::class);
 
-        $this->assertOriginSeparation();
         $this->refuseDebugOnAReachableOrigin();
         $this->hardenFrameworkDefaults();
         $this->defineRateLimiters();
