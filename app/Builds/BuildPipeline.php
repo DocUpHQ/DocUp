@@ -527,7 +527,7 @@ final class BuildPipeline
              * `$DOCUP_BASE_PATH`, in a new place.
              */
             if ($slots !== []) {
-                $toolchain = $this->composeSinglePass($toolchain, $slots);
+                $toolchain = $this->composeSinglePass($toolchain, $slots, $plan->refsBySource());
             }
 
             /*
@@ -1146,10 +1146,12 @@ final class BuildPipeline
      * configuration and neither is a defect in the build.
      *
      * @param  list<SourceSlot>  $slots
+     * @param  array<string, string>  $refs  {@see BuildPlan::refsBySource()}: each source's edit
+     *                                       links name the ref it was built at (§8.4.7)
      *
      * @throws BuildFailure
      */
-    private function composeSinglePass(ToolchainPlan $toolchain, array $slots): ToolchainPlan
+    private function composeSinglePass(ToolchainPlan $toolchain, array $slots, array $refs): ToolchainPlan
     {
         try {
             $composition = $this->composer->compose(
@@ -1157,6 +1159,7 @@ final class BuildPipeline
                 $slots,
                 $toolchain->config,
                 $this->antoraUiBundle(),
+                $refs,
             );
         } catch (CompositionRefused $refused) {
             $this->narrate($refused->getMessage());
