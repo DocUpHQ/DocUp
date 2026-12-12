@@ -16,6 +16,8 @@ use App\Auth\Providers\Federation\GroupMappings;
 use App\Auth\Providers\Oidc\OidcRejection;
 use App\Egress\DnsResolver;
 use App\Egress\Transport;
+use App\Http\Controllers\Readers\OidcCallbackController;
+use App\Http\Controllers\Readers\OidcStartController;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
@@ -66,6 +68,11 @@ use Tests\TestCase;
  * `__Host-` cookie set by one flow and read by the other, a verifier cookie
  * clobbered by the second sign-in, a session on origin A honoured on origin B.
  * So the two flows share one cookie jar here, as they would in a browser.
+ *
+ * It drives {@see OidcStartController} and {@see OidcCallbackController}
+ * through their routes and names them here, because `mutation-scope.php`
+ * finds a changed class's tests by name (§9.4). Without the names, a change
+ * to either controller would not run this file under the mutation gate.
  */
 final class TwoRealmLoginTest extends TestCase
 {
@@ -494,7 +501,84 @@ final class TwoRealmLoginTest extends TestCase
         );
     }
 
+    /**
+     * 🛑 §8.12.23: a callback without a usable `state` and `code` is a plain
+     * 404, raises no audit event, and leaves the exchange unspent.
+     *
+     * A provider that refused (the reader cancelled, or declined consent)
+     * arrives with `error` and no `code`. A value given as a list is read as
+     * no value. It is not cast to "Array" and answered with a 500.
+     */
+    public function test_a_callback_without_a_usable_state_and_code_is_a_plain_404(): void
+    {
+        $realm = $this->realms['acme'];
+        $started = $this->start('acme');
+        $events = DB::table('audit_events')->count();
+
+        $callbacks = [
+            'a provider refusal' => ['state' => $started['state'], 'error' => 'access_denied'],
+            'no state' => ['code' => 'the-code'],
+            'a state given as a list' => ['state' => [$started['state']], 'code' => 'the-code'],
+            'a code given as a list' => ['state' => $started['state'], 'code' => ['the-code']],
+        ];
+
+        foreach ($callbacks as $case => $query) {
+            $this->assertSame(
+                404,
+                $this->visit($this->dashboard(), '/_/auth/oidc/callback', $query)->getStatusCode(),
+                '🛑 '.$case,
+            );
+        }
+
+        $this->assertSame($events, DB::table('audit_events')->count(), '🛑 none of these is a security event');
+
+        /* The exchange is unspent: the provider's real answer still completes it, and is audited as a success. */
+        $this->stubTokenEndpoint(
+            $realm,
+            $realm['provider']->idToken($realm['issuer'], 'client-acme', $started['nonce']),
+        );
+
+        $this->assertSame(
+            302,
+            $this->visit($this->dashboard(), '/_/auth/oidc/callback', ['code' => 'the-code', 'state' => $started['state']])->getStatusCode(),
+        );
+        $this->assertSame(1, $this->succeededLogins(), 'a completed login is audited');
+    }
+
+    /**
+     * A project deleted while its reader was at the provider is refused the
+     * hand-off with the same 404, and the login is not recorded as a success.
+     * A hand-off would mint a grant for a project that no longer exists.
+     */
+    public function test_a_project_deleted_mid_login_is_refused_the_hand_off(): void
+    {
+        $realm = $this->realms['acme'];
+        $started = $this->start('acme');
+        $this->stubTokenEndpoint(
+            $realm,
+            $realm['provider']->idToken($realm['issuer'], 'client-acme', $started['nonce']),
+        );
+
+        DB::table('projects')->where('id', $realm['project']->id)->update(['deleted_at' => now()]);
+
+        $this->assertSame(
+            404,
+            $this->visit($this->dashboard(), '/_/auth/oidc/callback', ['code' => 'the-code', 'state' => $started['state']])->getStatusCode(),
+            '🛑 §8.12.23: a refused hand-off says nothing',
+        );
+        $this->assertSame(0, $this->succeededLogins(), '🛑 a refused hand-off is not a successful login');
+    }
+
     // ------------------------------------------------------------ the flow
+
+    /** This organisation's audited successful reader logins. */
+    private function succeededLogins(): int
+    {
+        return DB::table('audit_events')
+            ->where('organisation_id', $this->organisation->id)
+            ->where('action', 'oidc.login.succeeded')
+            ->count();
+    }
 
     /**
      * Drive a whole sign-in, from the documentation origin and back.
@@ -766,7 +850,9 @@ final class TwoRealmLoginTest extends TestCase
      * So "one browser session" means one jar holding several origins' cookies
      * side by side — which is still exactly where cross-talk would appear.
      *
-     * @param  array<string, string>  $query
+     * @param  array<string, string|list<string>>  $query  a list is sent as
+     *                                                     `name[0]=…`, as a hostile
+     *                                                     client would send it
      * @return TestResponse<Response>
      */
     private function visit(string $host, string $path, array $query = []): TestResponse

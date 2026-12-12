@@ -12,6 +12,7 @@ use App\Auth\Providers\Bindings;
 use App\Auth\Providers\BindingState;
 use App\Auth\Providers\Saml\SamlExchange;
 use App\Auth\Providers\Saml\SamlRejection;
+use App\Http\Controllers\Readers\SamlAcsController;
 use App\Models\Domain;
 use App\Models\Organisation;
 use App\Models\Project;
@@ -43,6 +44,11 @@ use Tests\TestCase;
  * 🛑 So every case here checks three things together: the reader gets §8.12.23's
  * `deny_status` **with no body**, the chain gets this rejection's **own**
  * action, and the exchange is **spent**.
+ *
+ * It drives {@see SamlAcsController} through its route and names it here,
+ * because `mutation-scope.php` finds a changed class's tests by name
+ * (§9.4). Without the name, a change to the controller would not run this
+ * file under the mutation gate.
  */
 final class SamlAcsTest extends TestCase
 {
@@ -429,12 +435,26 @@ final class SamlAcsTest extends TestCase
      * A crawler, a stale bookmark or a provider configured for the wrong
      * binding is not a security event, and an operator reading a burst of
      * `saml.*.refused` needs them all to mean something went wrong.
+     *
+     * A field given as a list is a field missing (§8.12.23). It is not cast
+     * to "Array" and answered with a 500.
      */
     public function test_an_empty_post_is_a_plain_404_with_no_event(): void
     {
         $before = DB::table('audit_events')->count();
+        $encoded = base64_encode('<samlp:Response/>');
 
-        $this->assertSame(404, $this->post('/_/auth/saml/acs', [])->getStatusCode());
+        $posts = [
+            'an empty POST' => [],
+            'a POST without its RelayState' => ['SAMLResponse' => $encoded],
+            'a POST without its SAMLResponse' => ['RelayState' => 'relay'],
+            'a SAMLResponse given as a list' => ['SAMLResponse' => [$encoded], 'RelayState' => 'relay'],
+            'a RelayState given as a list' => ['SAMLResponse' => $encoded, 'RelayState' => ['relay']],
+        ];
+
+        foreach ($posts as $case => $fields) {
+            $this->assertSame(404, $this->post('/_/auth/saml/acs', $fields)->getStatusCode(), $case);
+        }
 
         $this->assertSame(
             $before,

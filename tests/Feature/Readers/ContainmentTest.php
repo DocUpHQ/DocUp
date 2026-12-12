@@ -1,0 +1,312 @@
+<?php
+
+// SPDX-FileCopyrightText: 2026 The DocUp contributors
+// SPDX-License-Identifier: Apache-2.0
+
+declare(strict_types=1);
+
+namespace Tests\Feature\Readers;
+
+use App\Artifacts\Publisher;
+use App\Auth\OrganisationContext;
+use App\Metrics\SwallowedErrors;
+use App\Metrics\SwallowSite;
+use App\Models\Organisation;
+use App\Models\Project;
+use App\Models\ProjectVersion;
+use App\Readers\Containment;
+use App\Support\Uuid;
+use Illuminate\Contracts\Filesystem\Filesystem;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Tests\Support\ArchiveWriter;
+use Tests\TestCase;
+
+/**
+ * 🛑 §8.12.22's private-asset containment self-test, by its parts: the probe
+ * it plans, the derived surfaces it adds, and the verdict it keeps.
+ *
+ * `ReaderEndpointTest` drives the self-test endpoint and the command. This file
+ * pins what those leave loose. A wrong probe URL earns a 404, which the
+ * self-test records as a pass. So each part is asserted exactly: the host
+ * and path, every probe in order, and every field of the verdict.
+ */
+final class ContainmentTest extends TestCase
+{
+    use DatabaseTransactions;
+
+    private OrganisationContext $context;
+
+    private string $host;
+
+    private string $domainId;
+
+    private ProjectVersion $version;
+
+    private string $fixtures;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Storage::fake('artifacts');
+        Storage::fake('local');
+        Cache::flush();
+
+        $this->fixtures = sys_get_temp_dir().'/docup-containment-'.getmypid();
+
+        if (! is_dir($this->fixtures)) {
+            mkdir($this->fixtures, 0o755, true);
+        }
+
+        $this->context = app(OrganisationContext::class);
+        $this->context->spanAllOrganisations();
+
+        $slug = 'cont-'.bin2hex(random_bytes(3));
+        $organisation = Organisation::query()->create(['name' => 'Containment Co', 'slug' => $slug]);
+        $this->context->for($organisation->id);
+
+        /*
+         * The oldest project, because plan() takes the first private one by
+         * creation and this one must be it whatever else the database holds.
+         */
+        $project = Project::query()->create(['slug' => $slug, 'name' => 'Containment', 'visibility' => 'public']);
+        $project->forceFill(['created_at' => '2001-01-01 00:00:00'])->save();
+
+        $this->version = new ProjectVersion;
+        $this->version->forceFill([
+            'organisation_id' => $organisation->id,
+            'project_id' => $project->id,
+            'slug' => 'v1',
+            'kind' => 'channel',
+            'language' => 'fr',
+            'visibility' => 'members',
+        ])->save();
+        $project->forceFill(['default_version_id' => $this->version->id])->save();
+
+        $this->host = $slug.'.'.(is_string(config('docup.origins.docs')) ? config('docup.origins.docs') : 'docup-docs.test');
+        $this->domainId = Uuid::v7();
+
+        DB::table('domains')->insert([
+            'id' => $this->domainId,
+            'organisation_id' => $organisation->id,
+            'host' => $this->host,
+            'kind' => 'default_subdomain',
+            'state' => 'active',
+            'verified_at' => now(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        DB::table('domain_mounts')->insert([
+            'id' => Uuid::v7(),
+            'organisation_id' => $organisation->id,
+            'domain_id' => $this->domainId,
+            'project_id' => $project->id,
+            'path_prefix' => '',
+            'mode' => 'canonical',
+            'mount_exposure' => 'inherit',
+            'position' => 1,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        app(Publisher::class)->publishUpload($this->version, (new ArchiveWriter)
+            ->add('html/index.html', "<!doctype html><html><head></head><body>private</body></html>\n")
+            ->toTarGz($this->fixtures.'/tree.tar.gz'));
+
+        $this->context->forget();
+    }
+
+    protected function tearDown(): void
+    {
+        $this->context->forget();
+        Carbon::setTestNow();
+
+        foreach ((array) glob($this->fixtures.'/*') as $file) {
+            if (is_string($file)) {
+                @unlink($file);
+            }
+        }
+
+        @rmdir($this->fixtures);
+
+        parent::tearDown();
+    }
+
+    /** The probe is the private version's own URL, in its own language, with its derived surfaces. */
+    public function test_the_plan_is_the_private_versions_own_url_and_its_derived_surfaces(): void
+    {
+        $containment = app(Containment::class);
+        $probes = $containment->derivedProbes($this->manifestId());
+
+        $this->assertNotSame([], $probes, 'a published build has derived surfaces to probe');
+        $this->assertSame(['host' => $this->host, 'path' => '/fr/v1/', 'probes' => $probes], $containment->plan());
+    }
+
+    /**
+     * A host the edge would not serve is not probed: a 404 from it proves
+     * nothing. The choice is made once, for the oldest private project, not
+     * retried on another.
+     */
+    public function test_a_host_the_edge_would_not_serve_is_not_probed(): void
+    {
+        $this->domain(kind: 'custom', state: 'active', verified: true);
+        $plan = app(Containment::class)->plan();
+        $this->assertNotNull($plan, 'a custom domain with its proof is served');
+        $this->assertSame($this->host, $plan['host']);
+
+        $this->domain(kind: 'custom', state: 'active', verified: false);
+        $this->assertNull(app(Containment::class)->plan(), 'a custom domain without its proof');
+
+        $this->domain(kind: 'default_subdomain', state: 'suspended', verified: true);
+        $this->assertNull(app(Containment::class)->plan(), 'a suspended domain');
+    }
+
+    /**
+     * 🛑 One probe of the cross-reference map, one of an inventory, and one of
+     * the primary build's provenance: the first of each, from the entries
+     * the router would accept.
+     *
+     * The keys are written in the order MySQL's JSON type keeps an object's
+     * keys (by length, then by bytes), so "first" means the same here as in
+     * the stored manifest.
+     */
+    public function test_the_derived_probes_take_the_first_eligible_entry_of_each_kind(): void
+    {
+        $primary = Uuid::toText(Uuid::v7());
+        $notPrimary = Uuid::toText(Uuid::v7());
+        $laterPrimary = Uuid::toText(Uuid::v7());
+
+        DB::table('project_version_manifests')->where('id', $this->manifestId())->update([
+            'xref_json' => json_encode(['components' => [
+                'X' => ['mount_path' => 'x', 'build_id' => null, 'objects_inv' => true],
+                'api' => ['mount_path' => 'api', 'build_id' => null, 'objects_inv' => false],
+                'doc' => ['mount_path' => 'doc', 'build_id' => null, 'objects_inv' => true],
+                'guide' => ['mount_path' => 'guide', 'build_id' => null, 'objects_inv' => true],
+            ]]),
+            'mounts_json' => json_encode(['mounts' => [
+                ['mount_path' => 'api', 'build_id' => $notPrimary, 'is_primary' => false, 'min_access' => 'public'],
+                ['mount_path' => '', 'build_id' => strtoupper($primary), 'is_primary' => true, 'min_access' => 'public'],
+                ['mount_path' => 'later', 'build_id' => $laterPrimary, 'is_primary' => true, 'min_access' => 'public'],
+            ]]),
+        ]);
+        Cache::flush();
+
+        $this->assertSame(
+            ['/_/x/api/_xref.json', '/_/x/doc/objects.inv', '/_/provenance/'.$primary],
+            app(Containment::class)->derivedProbes($this->manifestId()),
+        );
+    }
+
+    /** A verdict reads back exactly as it was recorded. */
+    public function test_a_recorded_verdict_reads_back_whole(): void
+    {
+        Carbon::setTestNow('2026-12-12 10:00:00');
+        $containment = app(Containment::class);
+
+        $this->assertNull($containment->verdict(), 'nothing recorded yet');
+
+        $containment->record(false, 200, 'a known-private asset served 200', $this->host);
+
+        $this->assertSame([
+            'passed' => false,
+            'status' => 200,
+            'summary' => 'a known-private asset served 200',
+            'host' => $this->host,
+            'at' => '2026-12-12T10:00:00+00:00',
+        ], $containment->verdict());
+        $this->assertSame('failed', $containment->state());
+    }
+
+    /**
+     * A verdict file is read defensively. It is a file on a disk an operator
+     * can edit, and the health endpoint must not fail on one. A field of the
+     * wrong type reads as its empty value, and a missing `passed` as no
+     * verdict.
+     */
+    public function test_a_verdict_of_the_wrong_shape_reads_as_its_empty_values_or_as_none(): void
+    {
+        $this->verdictFile(['passed' => 1, 'status' => '404', 'summary' => 7, 'host' => 5, 'at' => 3]);
+        $this->assertSame(
+            ['passed' => true, 'status' => 404, 'summary' => '', 'host' => null, 'at' => ''],
+            app(Containment::class)->verdict(),
+        );
+
+        $this->verdictFile(['passed' => true, 'status' => 'a teapot']);
+        $this->assertSame(
+            ['passed' => true, 'status' => 0, 'summary' => '', 'host' => null, 'at' => ''],
+            app(Containment::class)->verdict(),
+        );
+
+        foreach (['true', '{"status": 200}', '{"passed": tru'] as $raw) {
+            Storage::disk('local')->put('containment-self-test.json', $raw);
+            $this->assertNull(app(Containment::class)->verdict(), $raw);
+        }
+    }
+
+    /** The verdict is read to a fixed depth, so a hostile file cannot make the read expensive. */
+    public function test_a_verdict_is_read_to_a_depth_of_eight_and_no_further(): void
+    {
+        $this->verdictFile(['passed' => true, 'n' => self::nested(6)]);
+        $this->assertTrue(app(Containment::class)->verdict()['passed'] ?? false, 'seven levels are read');
+
+        $this->verdictFile(['passed' => true, 'n' => self::nested(7)]);
+        $this->assertNull(app(Containment::class)->verdict(), 'eight are not');
+    }
+
+    /**
+     * A disk that refuses the write does not fail the probe that found the
+     * answer: the failure is counted, and the verdict stays unrecorded.
+     */
+    public function test_a_verdict_the_disk_refuses_is_counted_and_not_thrown(): void
+    {
+        $disk = \Mockery::mock(Filesystem::class);
+        $disk->shouldReceive('put')->once()->andThrow(new \RuntimeException('disk full'));
+        Storage::set('local', $disk);
+
+        $before = SwallowedErrors::count(SwallowSite::ContainmentVerdict);
+
+        app(Containment::class)->record(true, 404, 'refused', $this->host);
+
+        $this->assertSame($before + 1, SwallowedErrors::count(SwallowSite::ContainmentVerdict));
+    }
+
+    private function manifestId(): string
+    {
+        /* Read past the tenancy scope, as plan() does: setUp released its context. */
+        $id = DB::table('project_versions')->where('id', $this->version->getRawOriginal('id'))->value('published_manifest_id');
+        $this->assertIsString($id);
+
+        return $id;
+    }
+
+    private function domain(string $kind, string $state, bool $verified): void
+    {
+        DB::table('domains')->where('id', $this->domainId)->update([
+            'kind' => $kind,
+            'state' => $state,
+            'verified_at' => $verified ? now() : null,
+        ]);
+    }
+
+    /** @param  array<string, mixed>  $verdict */
+    private function verdictFile(array $verdict): void
+    {
+        Storage::disk('local')->put('containment-self-test.json', (string) json_encode($verdict));
+    }
+
+    /** `$levels` objects, one inside the next, around a scalar. */
+    private static function nested(int $levels): mixed
+    {
+        $value = true;
+
+        for ($i = 0; $i < $levels; $i++) {
+            $value = ['n' => $value];
+        }
+
+        return $value;
+    }
+}

@@ -21,6 +21,7 @@ use App\Auth\Providers\Saml\SamlRefused;
 use App\Auth\Providers\Saml\SamlRejection;
 use App\Models\Domain;
 use App\Models\Project;
+use App\Readers\ReaderInput;
 use App\Readers\ReaderRejection;
 use App\Readers\ReaderSso;
 use Illuminate\Http\Request;
@@ -77,10 +78,11 @@ final readonly class SamlAcsController
 
     public function __invoke(Request $request): Response
     {
-        $relayState = (string) $request->input('RelayState', '');
-        $encoded = (string) $request->input('SAMLResponse', '');
+        /* 🛑 §8.12.23: each read as a string or as nothing; see ReaderInput. */
+        $relayState = ReaderInput::string($request->input('RelayState'));
+        $encoded = ReaderInput::string($request->input('SAMLResponse'));
 
-        if ($relayState === '' || $encoded === '') {
+        if ($relayState === null || $encoded === null) {
             /*
              * 🛑 A plain 404 with **no audit event**. A POST missing either
              * field is a crawler, a stale bookmark or a provider misconfigured

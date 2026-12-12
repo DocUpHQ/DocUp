@@ -440,16 +440,14 @@ final readonly class ReaderResolver
 
     private static function password(Request $request): ?string
     {
-        $value = $request->input(self::PASSWORD_PARAMETER);
-
-        return is_string($value) && $value !== '' ? $value : null;
+        return ReaderInput::string($request->input(self::PASSWORD_PARAMETER));
     }
 
     private static function bearer(Request $request): ?string
     {
-        $header = $request->headers->get('Authorization');
+        $header = ReaderInput::string($request->headers->get('Authorization'));
 
-        if (! is_string($header) || $header === '') {
+        if ($header === null) {
             return null;
         }
 
@@ -473,8 +471,6 @@ final readonly class ReaderResolver
      */
     private static function cookie(Request $request, string $name): ?string
     {
-        $value = $request->cookies->get($name);
-
-        return is_string($value) && $value !== '' ? $value : null;
+        return ReaderInput::string($request->cookies->get($name));
     }
 }

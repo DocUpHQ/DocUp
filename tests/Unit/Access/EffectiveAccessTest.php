@@ -640,6 +640,30 @@ final class EffectiveAccessTest extends TestCase
     }
 
     /**
+     * 🛑 The stale gate keeps its reason for an anonymous reader of a project
+     * whose existence is public, the commonest search there is.
+     *
+     * It used to become an `authentication_required` challenge there, because
+     * a refusal without its own status is one. The record then named the
+     * wrong cause, and §8.12.23's 401 is for content that "requires
+     * authentication": a stale index is refused to everyone.
+     */
+    public function test_a_stale_search_is_refused_as_stale_and_never_challenged(): void
+    {
+        $stale = EffectiveAccess::decide($this->request(
+            surface: AccessSurface::Search,
+            policyGeneration: 7,
+            searchGeneration: 6,
+            existencePublic: true,
+        ));
+
+        $this->assertFalse($stale->allowed);
+        $this->assertSame(AccessReason::SearchGenerationStale, $stale->reason);
+        $this->assertSame(503, $stale->status, 'search is off until the reindex lands');
+        $this->assertFalse($stale->mayChallenge(), 'signing in cannot bring an index up to date');
+    }
+
+    /**
      * 🛑 §8.12.19: "A degraded binding MUST **deny** with a branded 503 … never
      * fall back to another provider, never to public."
      *

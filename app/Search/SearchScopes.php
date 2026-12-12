@@ -397,11 +397,20 @@ final readonly class SearchScopes
         /** @var array<string, non-empty-list<SearchCandidate>> $groups */
         $groups = [];
 
-        foreach ($candidates as $candidate) {
-            $key = self::batchOf($candidate->fact);
+        /**
+         * Each batch's mount and version, kept as {@see self::batchOf()}
+         * checked them, so the decision below needs no second check.
+         *
+         * @var array<string, array{key: string, mount: SnapshotMount, version: SnapshotVersion}> $targets
+         */
+        $targets = [];
 
-            if ($key !== null) {
-                $groups[$key][] = $candidate;
+        foreach ($candidates as $candidate) {
+            $batch = self::batchOf($candidate->fact);
+
+            if ($batch !== null) {
+                $groups[$batch['key']][] = $candidate;
+                $targets[$batch['key']] = $batch;
             }
         }
 
@@ -410,12 +419,7 @@ final readonly class SearchScopes
 
         foreach ($groups as $key => $group) {
             $fact = $group[0]->fact;
-            $mount = $fact->mount;
-            $version = $fact->version;
-
-            if (! $mount instanceof SnapshotMount || ! $version instanceof SnapshotVersion) {
-                continue;
-            }
+            ['mount' => $mount, 'version' => $version] = $targets[$key];
 
             $manifestId = $version->publishedManifestId;
 
@@ -443,7 +447,7 @@ final readonly class SearchScopes
         $readable = [];
 
         foreach ($candidates as $candidate) {
-            $key = self::batchOf($candidate->fact);
+            $key = self::batchOf($candidate->fact)['key'] ?? null;
 
             if ($key !== null && ($answers[$key][$candidate->remainder] ?? false)) {
                 $readable[] = $candidate;
@@ -457,14 +461,25 @@ final readonly class SearchScopes
      * The batch a candidate is decided in: everything the gate takes except
      * the path. Null for a fact this class did not authorise, which carries
      * nothing to decide it with.
+     *
+     * The key names all four inputs because each one changes a decision. The
+     * mount carries its exposure, the version its visibility, the language
+     * the rules that match it, and the generation §8.12.21's gate. Leaving
+     * one out would decide a candidate with another candidate's input.
+     *
+     * @return array{key: string, mount: SnapshotMount, version: SnapshotVersion}|null
      */
-    private static function batchOf(ScopeFact $fact): ?string
+    private static function batchOf(ScopeFact $fact): ?array
     {
         if (! $fact->mount instanceof SnapshotMount || ! $fact->version instanceof SnapshotVersion) {
             return null;
         }
 
-        return implode("\0", [$fact->mount->id, $fact->version->id, $fact->language, (string) $fact->searchPolicyGeneration]);
+        return [
+            'key' => implode("\0", [$fact->mount->id, $fact->version->id, $fact->language, $fact->searchPolicyGeneration]),
+            'mount' => $fact->mount,
+            'version' => $fact->version,
+        ];
     }
 
     /**
@@ -511,14 +526,16 @@ final readonly class SearchScopes
             $out = [];
 
             foreach ($rows as $row) {
-                if (! is_string($row->build_id) || ! Uuid::isBytes($row->build_id)) {
-                    continue;
-                }
-
                 $out[] = [
                     'project_slug' => is_string($row->project_slug) ? $row->project_slug : '',
                     'version_id' => is_string($row->version_id) ? $row->version_id : '',
                     'version_slug' => is_string($row->version_slug) ? $row->version_slug : '',
+                    /*
+                     * No guard: only the indexer writes this table, and only
+                     * with a build's own id, so every row converts. A row that
+                     * did not would throw here rather than drop a build from
+                     * the scope unseen.
+                     */
                     'build_id' => Uuid::toText($row->build_id),
                     'build_generation' => (int) $row->build_generation,
                     'language' => is_string($row->language) ? $row->language : 'en',

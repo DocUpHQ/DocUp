@@ -63,9 +63,12 @@ final readonly class ReaderSso
      */
     public function start(Request $request, string $bindingType): ?SsoStart
     {
-        $domainId = Uuid::tryToBytes((string) $request->query('domain', ''));
-        $challenge = (string) $request->query('challenge', '');
-        $returnPath = ReaderHandoff::safeReturnPath((string) $request->query('return', '/'));
+        /* 🛑 §8.12.23: each read as a string or as nothing; see ReaderInput. */
+        $domain = ReaderInput::string($request->query('domain'));
+        $challenge = ReaderInput::string($request->query('challenge'));
+        $returnPath = ReaderHandoff::safeReturnPath(ReaderInput::string($request->query('return')) ?? '/');
+
+        $domainId = $domain === null ? null : Uuid::tryToBytes($domain);
 
         if ($domainId === null) {
             return null;
@@ -78,7 +81,7 @@ final readonly class ReaderSso
          * reader would experience as "signing in does not work" with nothing
          * to go on.
          */
-        if (preg_match('/^[A-Za-z0-9_-]{43}$/', $challenge) !== 1) {
+        if ($challenge === null || preg_match('/^[A-Za-z0-9_-]{43}$/', $challenge) !== 1) {
             return null;
         }
 
@@ -116,7 +119,7 @@ final readonly class ReaderSso
             if ($candidate->type === $bindingType && $candidate->isUsable()) {
                 return new SsoStart(
                     domainId: $domainId,
-                    organisationId: (string) $domain->organisation_id,
+                    organisationId: $domain->organisation_id,
                     projectId: $project->id,
                     binding: $candidate,
                     challenge: $challenge,
