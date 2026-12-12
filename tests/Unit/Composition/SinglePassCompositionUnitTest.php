@@ -128,7 +128,33 @@ final class SinglePassCompositionUnitTest extends TestCase
             $this->fail('a composed Antora site with no start page must be refused');
         } catch (CompositionRefused $refused) {
             $this->assertSame(CompositionRejection::SinglePassStartPageMissing, $refused->rejection);
+            $this->assertSame(
+                'the primary component must declare `antora: { start_page: … }` in .docup.yaml '
+                    .'because Antora writes no site root without one (§8.4.5)',
+                $refused->detail,
+            );
         }
+    }
+
+    /**
+     * A source at its repository's root names no start path, and one below
+     * it names its own. The file is written two spaces to a level, which is
+     * what an operator reading a build's workspace expects to see.
+     */
+    public function test_a_source_at_its_repositorys_root_names_no_start_path(): void
+    {
+        $contents = (new AntoraPlaybook)->generate(
+            [SlotFactory::make('handbook', '', true), SlotFactory::make('glossary', 'docs', false)],
+            ConfigParser::parse("version: 2\ntoolchain: antora\nantora:\n  start_page: handbook::index.adoc\n", '.docup.yaml'),
+            'https://example.invalid/ui.zip',
+        )->contents;
+
+        /** @var array{content: array{sources: list<array<string, mixed>>}} $playbook */
+        $playbook = Yaml::parse($contents);
+
+        $this->assertArrayNotHasKey('start_path', $playbook['content']['sources'][0]);
+        $this->assertSame('docs', $playbook['content']['sources'][1]['start_path'] ?? null);
+        $this->assertStringContainsString("\ncontent:\n  sources:\n", $contents);
     }
 
     /**
@@ -159,11 +185,11 @@ final class SinglePassCompositionUnitTest extends TestCase
             } catch (CompositionRefused $refused) {
                 $this->assertSame(CompositionRejection::SinglePassUnsupportedToolchain, $refused->rejection);
 
-                // 🛑 And the refusal carries the documented reason, so an
+                // 🛑 And the refusal carries the documented reason, whole, so an
                 // operator reading a build log learns why rather than that.
-                $this->assertStringContainsString(
-                    substr(Composer::PRECEDENCE[$name], 0, 40),
-                    $refused->getMessage(),
+                $this->assertSame(
+                    ToolchainPresets::get($name)->name.' cannot be composed in a single pass: '.Composer::precedence()[$name],
+                    $refused->detail,
                 );
             }
         }
