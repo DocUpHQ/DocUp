@@ -13,8 +13,10 @@ use App\Analytics\DailySalt;
 use App\Audit\AnchorDigest;
 use App\Audit\Audit;
 use App\Auth\InstallationOwners;
+use App\Auth\Providers\DriverRegistry;
 use App\Auth\Role;
 use App\Auth\Scope;
+use App\Auth\SeparationOfDuty;
 use App\Branding\ThemeAssets;
 use App\Builds\Runner\Spool;
 use App\Builds\Sandbox\EgressAllowlist;
@@ -113,6 +115,8 @@ final class DoctorCommand extends Command
         $this->checkHsts();
         $this->checkArgon();
         $this->checkInstallationOwner();
+        $this->checkSeparationOfDuty();
+        $this->checkThirdPartyDrivers();
         $this->checkDevelopmentServices();
         $this->checkMail();
         $this->checkAuditKey();
@@ -1746,6 +1750,90 @@ final class DoctorCommand extends Command
                 .'and SPEC 8.13.6 forbids any API token from holding it. Run docup:install to '
                 .'create the first administrator, or grant the role to an existing account.',
             'SPEC 12',
+        );
+    }
+
+    /**
+     * 🛑 §8.13.2: "On a fresh single-operator install the owner holds both,
+     * and `doctor` MUST surface the combination as a finding." (RM-131.)
+     *
+     * Two warnings and no failure. Holding both is legitimate on a
+     * single-operator installation — the specification says so — and nobody
+     * holding the security role leaves identity-provider configuration and
+     * the audit export without an owner, which is worse than it could be but
+     * not broken. Counts, never names: a doctor report gets pasted into
+     * issues, and a list of who holds the keys does not belong in one.
+     */
+    /**
+     * §8.12.2's installable drivers (RM-133): which were admitted, and which
+     * the registry refused and why. A refused driver is otherwise silent — it
+     * simply does not exist — and the operator who installed it would find
+     * out from a reader who cannot sign in.
+     */
+    private function checkThirdPartyDrivers(): void
+    {
+        $problems = DriverRegistry::thirdPartyProblems();
+        $admitted = DriverRegistry::thirdPartyTypes();
+
+        if ($problems !== []) {
+            $this->recordWarn('Third-party drivers', 'refused: '.implode('; ', $problems), 'SPEC 8.12.2');
+
+            return;
+        }
+
+        if ($admitted === []) {
+            return;
+        }
+
+        $this->recordPass(
+            'Third-party drivers',
+            'admitted: '.implode(', ', $admitted).'. Each is off until DOCUP_PERMITTED_AUTH_TYPES names it.',
+            'SPEC 8.12.2',
+        );
+    }
+
+    private function checkSeparationOfDuty(): void
+    {
+        if (! class_exists(RoleAssignment::class)) {
+            return;
+        }
+
+        $duty = app(SeparationOfDuty::class);
+        $admins = $duty->securityAdmins();
+
+        if ($admins === 0) {
+            $this->recordWarn(
+                'Separation of duty',
+                'nobody holds installation_security_admin, so installation identity providers and the '
+                    .'audit export have no holder. Grant it with docup:roles:assign <email> '
+                    .'installation_security_admin.',
+                'SPEC 8.13.2',
+            );
+
+            return;
+        }
+
+        $combined = $duty->combined();
+
+        if ($combined > 0) {
+            $this->recordWarn(
+                'Separation of duty',
+                ($combined === 1 ? 'one person holds' : $combined.' people hold')
+                    .' both installation_owner and installation_security_admin. Expected on a '
+                    .'single-operator installation; otherwise grant installation_security_admin to '
+                    .'someone else with docup:roles:assign and remove it from the owner with '
+                    .'docup:roles:revoke.',
+                'SPEC 8.13.2',
+            );
+
+            return;
+        }
+
+        $this->recordPass(
+            'Separation of duty',
+            ($admins === 1 ? 'one security administrator' : $admins.' security administrators')
+                .', none of them an installation owner',
+            'SPEC 8.13.2',
         );
     }
 

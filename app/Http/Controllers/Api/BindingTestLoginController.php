@@ -71,7 +71,7 @@ final class BindingTestLoginController
                 'password' => ['nullable', 'string', 'max:1024'],
             ]);
 
-            $this->credentialTests->verify(
+            $this->credentialTests->attempt(
                 bindingId: (string) $row->id,
                 operator: $operator,
                 credential: is_string($validated['credential'] ?? null) ? $validated['credential'] : null,

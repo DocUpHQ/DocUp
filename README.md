@@ -78,7 +78,7 @@ docker compose exec app composer install --no-dev --optimize-autoloader
 ```
 
 ```bash
-docker run --rm -v "$PWD":/app -w /app node:22-alpine sh -c 'npm ci && npm run build'
+docker run --rm -v "$PWD":/app -w /app node:24-alpine sh -c 'npm ci && npm run build'
 ```
 
 🛑 **Do not skip the second one.** It compiles the dashboard's CSS and

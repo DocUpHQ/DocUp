@@ -169,6 +169,16 @@ jobs:
           npm ci
           npm run build
 
+      # Phase 42, RM-163 Q-16: the front end had no linter, no formatter and
+      # no component tests. ESLint is error prevention only and Prettier owns
+      # layout, so the two never disagree about a line; the chrome runtime is
+      # outside Prettier's scope (.prettierignore says why) and inside ESLint's.
+      - name: Front end (ESLint, Prettier, Vue page tests)
+        run: |
+          npm run lint
+          npm run format:check
+          npm run test:vue
+
       # 🛑 SPEC 9.5.1: "WCAG 2.2 AA for the dashboard, the default
       # documentation theme and all injected chrome, with axe reporting ZERO
       # violations in CI." SPEC 17's Phase 27 exit criterion restates it.

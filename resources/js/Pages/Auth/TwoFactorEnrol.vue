@@ -4,7 +4,7 @@
 import { ref } from 'vue'
 import { router } from '@inertiajs/vue3'
 
-const props = defineProps({
+defineProps({
   // Whether SPEC 8.13.4 obliges this person, as opposed to their enrolling by
   // choice. The page says so, because being held out of your own dashboard
   // with no stated reason is how a person ends up asking an administrator a
@@ -120,15 +120,13 @@ function done() {
       <template v-if="installationWide">
         Two-factor authentication is required across this installation.
       </template>
-      <template v-else>
-        It is required by an organisation you are a member of.
-      </template>
+      <template v-else> It is required by an organisation you are a member of. </template>
       You will not be able to use the dashboard until this is finished.
     </p>
 
     <p v-else class="mt-3 text-sm text-gray-600">
-      Two-factor authentication is not required for your account. Setting it up anyway is a
-      good idea.
+      Two-factor authentication is not required for your account. Setting it up anyway is a good
+      idea.
     </p>
 
     <p
@@ -196,8 +194,8 @@ function done() {
              without saving them has one route back in: an operator clearing
              the columns. -->
         <p class="mt-6 text-sm text-gray-600">
-          Save these recovery codes somewhere safe. Each one works once, and this is the only
-          time they are shown.
+          Save these recovery codes somewhere safe. Each one works once, and this is the only time
+          they are shown.
         </p>
 
         <ul class="mt-3 grid grid-cols-2 gap-1 rounded bg-gray-50 p-4 font-mono text-xs">

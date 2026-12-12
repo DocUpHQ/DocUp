@@ -20,12 +20,16 @@ const banners = computed(() => page.props.unsafeBanners ?? [])
 </script>
 
 <template>
-    <div>
-        <div v-if="banners.length > 0" role="alert" data-unsafe-banners class="bg-red-700 text-white">
-            <p v-for="banner in banners" :key="banner" class="mx-auto max-w-5xl px-4 py-2 text-sm font-semibold">
-                {{ banner }}
-            </p>
-        </div>
-        <slot />
+  <div>
+    <div v-if="banners.length > 0" role="alert" data-unsafe-banners class="bg-red-700 text-white">
+      <p
+        v-for="banner in banners"
+        :key="banner"
+        class="mx-auto max-w-5xl px-4 py-2 text-sm font-semibold"
+      >
+        {{ banner }}
+      </p>
     </div>
+    <slot />
+  </div>
 </template>

@@ -73,7 +73,7 @@ final class AuthTestLoginCommand extends Command
             try {
                 $context->withinOrganisation(
                     $binding->organisationId,
-                    fn () => $credentialTests->verify($id, $operator, $credential, $password, null),
+                    fn () => $credentialTests->attempt($id, $operator, $credential, $password, null),
                 );
             } catch (BindingRefused $refused) {
                 $this->components->error($refused->identifier().': '.$refused->getMessage());

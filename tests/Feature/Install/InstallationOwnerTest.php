@@ -116,6 +116,21 @@ final class InstallationOwnerTest extends TestCase
             $user->can(Capability::InstallationOrganisationCreate->value),
             'the account the installer creates must be able to create the first organisation',
         );
+
+        /*
+         * 🛑 §8.13.2: "On a fresh single-operator install the owner holds
+         * both" (RM-131). Before Phase 42 the installer granted the owner
+         * role alone, so identity-provider configuration and the audit
+         * export had no holder on any installation.
+         */
+        $this->assertDatabaseHas('role_assignments', [
+            'subject_type' => 'user',
+            'subject_id' => $user->id,
+            'scope_type' => Scope::Installation->value,
+            'role' => Role::InstallationSecurityAdmin->value,
+            'source' => 'manual',
+        ]);
+        $this->assertTrue($user->can(Capability::InstallationAuditExport->value));
     }
 
     /**

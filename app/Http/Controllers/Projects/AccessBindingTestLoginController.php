@@ -58,7 +58,7 @@ final class AccessBindingTestLoginController
             ]);
 
             try {
-                $credentialTests->verify(
+                $credentialTests->attempt(
                     bindingId: (string) $row->id,
                     operator: $actor,
                     credential: is_string($validated['credential'] ?? null) ? $validated['credential'] : null,

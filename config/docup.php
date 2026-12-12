@@ -270,6 +270,20 @@ return [
         ))),
 
         /*
+        | SPEC 8.12.2: "Third-party drivers MUST be installable without
+        | migrations" (Phase 42, RM-133 C-13). A package registers its driver
+        | class here - from its service provider, with
+        |   config()->push('docup.auth.drivers', VendorDriver::class);
+        | - and `DriverRegistry` admits it only if it is sound: an
+        | `AuthComponent`, a type that names no first-party driver, and a
+        | `binding` or `gate` leaf. `docup:doctor` reports any it refused.
+        |
+        | 🛑 A third-party type is OFF until DOCUP_PERMITTED_AUTH_TYPES names it,
+        | as `header_trust` is: installing a package must not open a new way in.
+        */
+        'drivers' => [],
+
+        /*
         | SPEC 8.12.17's `header_trust`: an identity the terminator asserts.
         |
         | 🛑 The secret header is not optional and the driver's probe fails

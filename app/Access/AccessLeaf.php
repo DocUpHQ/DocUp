@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace App\Access;
 
+use App\Auth\Providers\DriverRegistry;
+
 /**
  * 🛑 §8.12.6's five leaf kinds, classified once by §8.12.17.
  *
@@ -97,7 +99,12 @@ enum AccessLeaf: string
             'shared_link' => self::Share,
             'reader_token' => self::Bearer,
             'ip_allowlist' => self::Gate,
-            default => null,
+            /*
+             * §8.12.2's installable drivers (RM-133): a type this table does
+             * not name is classified by the driver itself, and only once the
+             * registry has admitted it as a `binding` or a `gate`.
+             */
+            default => DriverRegistry::thirdPartyLeaf($driver),
         };
     }
 

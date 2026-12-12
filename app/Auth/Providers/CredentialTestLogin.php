@@ -50,7 +50,7 @@ final readonly class CredentialTestLogin
      *                        `verifying`; `binding.test_login_failed` when the credential does not
      *                        satisfy the driver
      */
-    public function verify(
+    public function attempt(
         string $bindingId,
         User $operator,
         ?string $credential,

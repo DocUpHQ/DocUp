@@ -5,6 +5,7 @@
 
 declare(strict_types=1);
 
+use App\Auth\Capability;
 use App\Http\Controllers\Api\Dashboard\OrganisationController as ApiOrganisationController;
 use App\Http\Controllers\Api\Dashboard\ProjectController as ApiProjectController;
 use App\Http\Controllers\Api\Dashboard\ProjectVersionController as ApiProjectVersionController;
@@ -14,6 +15,7 @@ use App\Http\Controllers\DashboardHomeController;
 use App\Http\Controllers\Health\LiveController;
 use App\Http\Controllers\Health\ReadyController;
 use App\Http\Controllers\Health\SelfTestController;
+use App\Http\Controllers\Installation\AuditExportDownloadController;
 use App\Http\Controllers\Installation\DisallowCrawlingController;
 use App\Http\Controllers\Installation\IndexController as InstallationIndexController;
 use App\Http\Controllers\InvitationAcceptanceController;
@@ -151,6 +153,17 @@ Route::get('/', function (Request $request) {
 | organisations they can open, each linking to its projects.
 */
 Route::get('dashboard', DashboardHomeController::class)->middleware('auth')->name('dashboard');
+
+/*
+| 🛑 §8.13.2's audit export for the security administrator (Phase 42, RM-131).
+| On the session credential because no bearer token may hold an
+| installation-administrative capability (§8.13.6), behind §8.13.5's
+| five-minute step-up; the controller answers 404 to anyone without
+| `installation.audit.export`.
+*/
+Route::get('installation/audit-export', AuditExportDownloadController::class)
+    ->middleware(['auth', 'stepup:'.Capability::InstallationAuditExport->value])
+    ->name('dashboard.audit-export');
 
 /*
 | §8.2.4 invitation acceptance (Phase 42, O-01, RM-22). Reachable signed out,

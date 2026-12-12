@@ -71,9 +71,9 @@ function save() {
     <h1 class="text-2xl font-semibold">Analytics</h1>
     <p class="mt-2 text-sm text-gray-600">
       Traffic, search and documentation-quality signals for
-      <strong>{{ project.name }}</strong>. Daily rollups keyed by a visitor hash that is
-      re-salted every day and never stored with an address — there is no IP, user-agent or
-      cookie column anywhere in this schema.
+      <strong>{{ project.name }}</strong>. Daily rollups keyed by a visitor hash that is re-salted
+      every day and never stored with an address — there is no IP, user-agent or cookie column
+      anywhere in this schema.
     </p>
 
     <!-- ──────────────────────────────────────── SPEC 8.17.1's two switches -->
@@ -97,8 +97,8 @@ function save() {
             <strong>Record page views, searches and page feedback.</strong>
             <span class="block text-gray-600">
               Each of these is keyed by a daily visitor hash. Readers who send
-              <code>Sec-GPC: 1</code> or <code>DNT: 1</code> are never recorded, and nothing is
-              sent at all until your consent platform sets
+              <code>Sec-GPC: 1</code> or <code>DNT: 1</code> are never recorded, and nothing is sent
+              at all until your consent platform sets
               <code v-if="settings.consent_mode === 'required'">window.docupAnalyticsConsent</code>
               <span v-else>— this installation runs in <code>assumed</code> consent mode</span>.
             </span>
@@ -110,8 +110,8 @@ function save() {
           <span>
             <strong>Record broken links.</strong>
             <span class="block text-gray-600">
-              404s and the page that linked to them. A separate switch because this table holds
-              no visitor identifier at all — not a hash, not an address, nothing.
+              404s and the page that linked to them. A separate switch because this table holds no
+              visitor identifier at all — not a hash, not an address, nothing.
             </span>
           </span>
         </label>
@@ -139,7 +139,8 @@ function save() {
               :href="`?days=${option}`"
               class="rounded px-2 py-1"
               :class="option === window.days ? 'bg-gray-900 text-white' : 'text-gray-600'"
-            >{{ option }} days</a>
+              >{{ option }} days</a
+            >
           </nav>
         </div>
 
@@ -191,7 +192,16 @@ function save() {
 
         <table class="mt-3 w-full text-sm">
           <thead class="text-left text-gray-600">
-            <tr><th class="py-1">Host</th><th class="py-1 text-right">Views</th><th class="py-1 text-right" title="Each reader counted once per day they came: visitor identifiers rotate daily, so distinct readers over a window are not knowable.">Visitor-days</th></tr>
+            <tr>
+              <th class="py-1">Host</th>
+              <th class="py-1 text-right">Views</th>
+              <th
+                class="py-1 text-right"
+                title="Each reader counted once per day they came: visitor identifiers rotate daily, so distinct readers over a window are not knowable."
+              >
+                Visitor-days
+              </th>
+            </tr>
           </thead>
           <tbody>
             <tr v-for="row in domains" :key="row.host" class="border-t">
@@ -209,7 +219,16 @@ function save() {
 
         <table class="mt-3 w-full text-sm">
           <thead class="text-left text-gray-600">
-            <tr><th class="py-1">Path</th><th class="py-1 text-right">Views</th><th class="py-1 text-right" title="Each reader counted once per day they came: visitor identifiers rotate daily, so distinct readers over a window are not knowable.">Visitor-days</th></tr>
+            <tr>
+              <th class="py-1">Path</th>
+              <th class="py-1 text-right">Views</th>
+              <th
+                class="py-1 text-right"
+                title="Each reader counted once per day they came: visitor identifiers rotate daily, so distinct readers over a window are not knowable."
+              >
+                Visitor-days
+              </th>
+            </tr>
           </thead>
           <tbody>
             <tr v-for="row in pages" :key="row.path" class="border-t">
@@ -226,12 +245,12 @@ function save() {
         <h2 class="text-lg font-medium">Searches</h2>
 
         <p class="mt-1 text-sm text-gray-600">
-          Queries are redacted before they are stored — email addresses, tokens, URLs,
-          addresses and long digit runs are replaced with a marker — and a query is never shown
-          unless some single day saw it from <strong>{{ k_anonymity }}</strong> or more distinct
-          visitors. The day is the boundary because visitor identifiers rotate daily, so the
-          same reader is a different identifier tomorrow and a week-long visitor count is not a
-          figure this installation can produce.
+          Queries are redacted before they are stored — email addresses, tokens, URLs, addresses and
+          long digit runs are replaced with a marker — and a query is never shown unless some single
+          day saw it from <strong>{{ k_anonymity }}</strong> or more distinct visitors. The day is
+          the boundary because visitor identifiers rotate daily, so the same reader is a different
+          identifier tomorrow and a week-long visitor count is not a figure this installation can
+          produce.
         </p>
 
         <table v-if="queries.length" class="mt-3 w-full text-sm">
@@ -239,7 +258,10 @@ function save() {
             <tr>
               <th class="py-1">Query</th>
               <th class="py-1 text-right">Searches</th>
-              <th class="py-1 text-right" title="The most distinct visitors this query was seen from on any one day. Visitor identifiers rotate daily, so a total across the window is not knowable.">
+              <th
+                class="py-1 text-right"
+                title="The most distinct visitors this query was seen from on any one day. Visitor identifiers rotate daily, so a total across the window is not knowable."
+              >
                 Peak visitors/day
               </th>
               <th class="py-1 text-right">No results</th>
@@ -250,7 +272,10 @@ function save() {
               <td class="py-1">{{ row.query }}</td>
               <td class="py-1 text-right">{{ row.searches }}</td>
               <td class="py-1 text-right">{{ row.peak_daily_visitors }}</td>
-              <td class="py-1 text-right" :class="row.zero_result_searches ? 'font-semibold text-amber-700' : ''">
+              <td
+                class="py-1 text-right"
+                :class="row.zero_result_searches ? 'font-semibold text-amber-700' : ''"
+              >
                 {{ row.zero_result_searches }}
               </td>
             </tr>
@@ -284,7 +309,11 @@ function save() {
 
         <table class="mt-3 w-full text-sm">
           <thead class="text-left text-gray-600">
-            <tr><th class="py-1">Path</th><th class="py-1 text-right">Helpful</th><th class="py-1 text-right">Not helpful</th></tr>
+            <tr>
+              <th class="py-1">Path</th>
+              <th class="py-1 text-right">Helpful</th>
+              <th class="py-1 text-right">Not helpful</th>
+            </tr>
           </thead>
           <tbody>
             <tr v-for="row in feedback" :key="row.path" class="border-t">
@@ -305,13 +334,17 @@ function save() {
     >
       <h2 class="text-lg font-medium">Broken links</h2>
       <p class="mt-1 text-sm text-gray-600">
-        A 404, and the page that still points at it. Query strings and fragments are stripped
-        from the referrer before it is stored.
+        A 404, and the page that still points at it. Query strings and fragments are stripped from
+        the referrer before it is stored.
       </p>
 
       <table class="mt-3 w-full text-sm">
         <thead class="text-left text-gray-600">
-          <tr><th class="py-1">Missing path</th><th class="py-1">Linked from</th><th class="py-1 text-right">Hits</th></tr>
+          <tr>
+            <th class="py-1">Missing path</th>
+            <th class="py-1">Linked from</th>
+            <th class="py-1 text-right">Hits</th>
+          </tr>
         </thead>
         <tbody>
           <tr v-for="row in broken_links" :key="`${row.path}:${row.referer}`" class="border-t">

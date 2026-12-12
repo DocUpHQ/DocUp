@@ -12,7 +12,6 @@ use App\Audit\Audit;
 use App\Auth\Exceptions\InvitationRejected;
 use App\Models\Invitation;
 use App\Models\Organisation;
-use App\Models\Project;
 use App\Models\RoleAssignment;
 use App\Models\User;
 use App\Support\SecretToken;
@@ -241,29 +240,13 @@ final class Invitations
     }
 
     /**
-     * Whether the inviter may grant a role at this scope (RM-189).
-     *
-     * The capability that assigns roles at the scope, and at organisation
-     * scope the one that admits members too: an invitation does both.
+     * The grant authority, from the one place it is defined: an invitation is
+     * a deferred grant, so it must be refused exactly where a direct grant
+     * would be (RM-189; {@see RoleGrants::mayGrant()}).
      */
     private function mayGrant(User $inviter, Organisation $organisation, Scope $scope, ?string $scopeId): bool
     {
-        return match ($scope) {
-            Scope::Installation => $this->roles->allows($inviter, Capability::InstallationUserManage),
-            Scope::Organisation => $this->roles->allows($inviter, Capability::OrganisationMemberInvite, organisationId: $organisation->id)
-                && $this->roles->allows($inviter, Capability::OrganisationRoleAssign, organisationId: $organisation->id),
-            Scope::Project => $this->mayGrantOnProject($inviter, $organisation, $scopeId),
-            // No role belongs to a collection yet (§8.2.5), so nothing is
-            // grantable there; the scope check above refuses first anyway.
-            Scope::Collection => false,
-        };
-    }
-
-    /** The project must be the organisation's own: a foreign id grants nothing. */
-    private function mayGrantOnProject(User $inviter, Organisation $organisation, ?string $projectId): bool
-    {
-        $project = Project::query()->whereKey($projectId)->where('organisation_id', $organisation->id)->first();
-
-        return $project instanceof Project && $this->roles->allows($inviter, Capability::ProjectRoleAssign, $project);
+        return (new RoleGrants($this->assignments, $this->roles))
+            ->mayGrant($inviter, $scope, $organisation->id, $scopeId);
     }
 }
