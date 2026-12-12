@@ -41,6 +41,12 @@ use App\Webhooks\PushEvent;
  */
 final readonly class AutomationEngine
 {
+    /**
+     * @param  VersionOperations  $versions  renames and bulk changes to versions (§8.6.6, §8.6.7)
+     * @param  BuildRequestSink|null  $builds  where a `build` action's request goes; null for the
+     *                                         container's
+     * @param  DefaultVersionPointer  $pointer  the project's default version pointer (§8.6.14)
+     */
     public function __construct(
         private VersionOperations $versions,
         private ?BuildRequestSink $builds = null,

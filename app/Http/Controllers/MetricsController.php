@@ -35,8 +35,10 @@ use Illuminate\Http\Response;
  */
 final class MetricsController extends Controller
 {
+    /** @param  Exposition  $exposition  the Prometheus text format (§15.1) */
     public function __construct(private readonly Exposition $exposition) {}
 
+    /** The Prometheus metrics, on the dashboard origin only (§15.1). */
     public function __invoke(): Response
     {
         return new Response($this->exposition->render(), 200, [

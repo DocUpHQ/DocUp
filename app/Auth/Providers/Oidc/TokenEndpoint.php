@@ -40,6 +40,7 @@ final readonly class TokenEndpoint
      */
     private const int MAX_BYTES = 128 * 1024;
 
+    /** @param  HardenedEgressClient  $egress  the only way out (§4.3/7) */
     public function __construct(private HardenedEgressClient $egress) {}
 
     /**

@@ -119,6 +119,7 @@ final readonly class EgressOptions
         return in_array(strtolower(trim($host, '.')), $this->internalDestinations, true);
     }
 
+    /** Whether a request may use this scheme, compared without case, as RFC 3986 compares schemes. */
     public function permitsScheme(string $scheme): bool
     {
         return in_array(strtolower($scheme), $this->allowedSchemes, true);

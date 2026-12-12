@@ -23,6 +23,7 @@ use App\Features\Feature;
  */
 final class FeatureRegistryInvalid extends \RuntimeException
 {
+    /** A security control whose default is its open value. */
     public static function defaultsOpen(Feature $feature): self
     {
         return new self(sprintf(
@@ -33,6 +34,11 @@ final class FeatureRegistryInvalid extends \RuntimeException
         ));
     }
 
+    /**
+     * A flag missing a declaration the registry requires.
+     *
+     * @param  string  $key  the key config/features.php does not declare
+     */
     public static function undeclared(Feature $feature, string $key): self
     {
         return new self(sprintf(

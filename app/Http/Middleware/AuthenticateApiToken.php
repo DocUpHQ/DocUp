@@ -35,6 +35,10 @@ final class AuthenticateApiToken
     /** The request attribute the token is published under. */
     public const ATTRIBUTE = ApiTokens::REQUEST_ATTRIBUTE;
 
+    /**
+     * @param  ApiTokens  $tokens  the one minter and verifier of API tokens (§8.13.6)
+     * @param  OrganisationContext  $context  declares the organisation the request acts in
+     */
     public function __construct(
         private readonly ApiTokens $tokens,
         private readonly OrganisationContext $context,

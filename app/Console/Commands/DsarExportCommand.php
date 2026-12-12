@@ -40,6 +40,7 @@ final class DsarExportCommand extends Command
 
     protected $description = 'Export every personal-data column held about one subject (SPEC 8.22.7)';
 
+    /** Export every personal-data column held about one subject (§8.22.7). */
     public function handle(SubjectLookup $lookup, DsarExport $export): int
     {
         $needle = $this->argument('subject');

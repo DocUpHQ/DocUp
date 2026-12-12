@@ -84,6 +84,7 @@ final readonly class IdTokenVerifier
      */
     public const int LEEWAY_SECONDS = 60;
 
+    /** @param  JwksStore  $keys  the issuer's key for a token's `kid` and algorithm */
     public function __construct(private JwksStore $keys) {}
 
     /**

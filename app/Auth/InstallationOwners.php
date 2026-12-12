@@ -43,6 +43,7 @@ use Illuminate\Support\Facades\DB;
  */
 final class InstallationOwners
 {
+    /** @param  RoleAssignments  $assignments  where the owner role is granted, as every role is */
     public function __construct(
         private readonly RoleAssignments $assignments = new RoleAssignments,
     ) {}

@@ -103,6 +103,12 @@ final readonly class OutgoingWebhooks
      */
     public const STUCK_AFTER_MINUTES = 5;
 
+    /**
+     * @param  HardenedEgressClient  $egress  the only way out (§4.3/7)
+     * @param  EndpointSecrets  $secrets  the one place an endpoint's signing secret is made, opened
+     *                                    or rotated
+     * @param  OrganisationContext  $context  reads across organisations
+     */
     public function __construct(
         private HardenedEgressClient $egress,
         private EndpointSecrets $secrets,

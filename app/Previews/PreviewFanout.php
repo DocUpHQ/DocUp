@@ -54,6 +54,13 @@ use App\Webhooks\PullRequestEvent;
  */
 final readonly class PreviewFanout
 {
+    /**
+     * @param  RepositoryFanout  $fanout  one repository change, every project that consumes it
+     *                                    (§8.5.3)
+     * @param  PreviewVersions  $previews  the one place a preview version is created or expired
+     *                                     (§8.20)
+     * @param  PreviewAnnouncer  $announcer  the pull request's status check and comment (§8.20.5)
+     */
     public function __construct(
         private RepositoryFanout $fanout,
         private PreviewVersions $previews,

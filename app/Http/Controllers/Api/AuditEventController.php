@@ -36,6 +36,10 @@ final class AuditEventController
 
     private const int MAX_LIMIT = 1000;
 
+    /**
+     * A page of the token's organisation's audit chain, after a sequence number and between two
+     * dates (§8.19.1).
+     */
     public function index(Request $request): JsonResponse
     {
         $validated = $request->validate([

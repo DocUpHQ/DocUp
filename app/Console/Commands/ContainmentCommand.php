@@ -66,6 +66,7 @@ final class ContainmentCommand extends Command
      */
     private const array NOT_ANSWERED = [0, 502, 504];
 
+    /** Plan and record §8.12.22's private-asset containment self-test. */
     public function handle(Containment $containment): int
     {
         if ($this->option('plan')) {

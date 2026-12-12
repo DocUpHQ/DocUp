@@ -47,6 +47,11 @@ final readonly class OidcTestLogin
     /** Ten minutes: long enough to sign in at a provider, short enough not to matter. */
     public const int TTL_SECONDS = 600;
 
+    /**
+     * The same collaborators a reader's sign-in uses, so a test login proves the
+     * path readers take: the binding, the issuer's metadata, the token exchange,
+     * the ID token's verification and the nonce.
+     */
     public function __construct(
         private Bindings $bindings,
         private Discovery $discovery,

@@ -23,6 +23,7 @@ use Illuminate\Http\JsonResponse;
  */
 final class BrandingTokenController
 {
+    /** §8.15.3's token catalogue: every name a theme revision may set, with its type and bounds. */
     public function index(): JsonResponse
     {
         return new JsonResponse([

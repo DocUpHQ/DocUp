@@ -36,6 +36,7 @@ final class TelemetryCommand extends Command
 
     protected $description = 'Show, or send, the SPEC 8.22.12 telemetry payload';
 
+    /** Show, or send, the §8.22.12 telemetry payload. */
     public function handle(Telemetry $telemetry): int
     {
         if ($this->option('advisories') === true) {

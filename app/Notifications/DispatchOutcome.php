@@ -18,6 +18,13 @@ namespace App\Notifications;
  */
 final readonly class DispatchOutcome
 {
+    /**
+     * @param  NotificationEvent  $event  what was dispatched
+     * @param  int  $sent  mails sent now
+     * @param  int  $deferred  mails held back by their recipients' cadence
+     * @param  int  $suppressed  recipients not mailed, because their address is suppressed
+     * @param  int  $queued  outgoing webhook deliveries queued
+     */
     public function __construct(
         public NotificationEvent $event,
         public int $sent,

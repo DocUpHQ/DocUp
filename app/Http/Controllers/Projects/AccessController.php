@@ -40,6 +40,9 @@ final class AccessController
 {
     use AuthorisesAccessConfiguration;
 
+    /**
+     * The project's Access screen: its bindings, reader policy and share links on one page (§8.12).
+     */
     public function show(
         Request $request,
         string $organisationSlug,

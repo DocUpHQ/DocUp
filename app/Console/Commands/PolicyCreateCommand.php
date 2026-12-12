@@ -28,6 +28,7 @@ final class PolicyCreateCommand extends Command
 
     protected $description = 'Give a project a reader policy (§8.12.9)';
 
+    /** Give a project a reader policy (§8.12.9). */
     public function handle(ReaderPolicies $policies, OrganisationContext $context): int
     {
         $project = $this->resolveProject($context, (string) $this->argument('project'));

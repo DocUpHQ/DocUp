@@ -31,6 +31,7 @@ final class ThemeRevisionPublicationController
     use ResolvesApiSubjects;
     use ResolvesTokenActor;
 
+    /** Publish the draft theme revision, superseding the live one (§8.14.6). */
     public function __invoke(Request $request, string $project, string $themeRevision): JsonResponse
     {
         $resolved = $this->locate(Project::class, $project);

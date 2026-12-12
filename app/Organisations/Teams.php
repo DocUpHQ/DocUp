@@ -50,6 +50,7 @@ final class Teams
     /** §10.8's trigger for this class's bumps, as `epoch.bumped` records it. */
     public const string MEMBERSHIP_CAUSE = 'team membership change';
 
+    /** @param  RoleResolver  $roles  the roles a person holds, as one union over the scope chain */
     public function __construct(private readonly RoleResolver $roles) {}
 
     /**

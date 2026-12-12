@@ -45,6 +45,10 @@ use Illuminate\Support\Facades\DB;
  */
 final readonly class AnalyticsRecorder
 {
+    /**
+     * @param  AnalyticsGate  $gate  whether analytics may record at all (§8.17.1)
+     * @param  VisitorHash  $visitors  the daily visitor hash (§8.17.3)
+     */
     public function __construct(
         private AnalyticsGate $gate,
         private VisitorHash $visitors,

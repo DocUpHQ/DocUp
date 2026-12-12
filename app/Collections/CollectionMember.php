@@ -25,6 +25,13 @@ namespace App\Collections;
  */
 final readonly class CollectionMember
 {
+    /**
+     * @param  string  $alias  the member's path segment within the collection (§8.2.6)
+     * @param  string  $projectSlug  the member project's slug
+     * @param  string  $name  the member project's name
+     * @param  string  $href  the member's mount root
+     * @param  bool  $isParent  whether this is the collection's own parent project
+     */
     public function __construct(
         public string $alias,
         public string $projectSlug,

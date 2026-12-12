@@ -93,6 +93,7 @@ final class AsvsCommand extends Command
      */
     private const string STALE_PATTERN = '/\bV(?:[1-9]|1[0-7])\.\d+\.\d+\b/';
 
+    /** Check the ASVS 5.0.0 conformance matrix against the standard and the test suite (§9.3.1). */
     public function handle(): int
     {
         $index = $this->index();

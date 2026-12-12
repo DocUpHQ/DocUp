@@ -115,11 +115,13 @@ final class CredentialChannel
         return true;
     }
 
+    /** Whether the container has collected the credential. */
     public function delivered(): bool
     {
         return $this->delivered;
     }
 
+    /** Forget the credential, stop listening and remove the socket. */
     public function close(): void
     {
         $this->credential = '';

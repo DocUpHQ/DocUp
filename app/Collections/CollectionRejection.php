@@ -146,6 +146,7 @@ enum CollectionRejection: string
      */
     case ConventionUnknown = 'collection.convention_unknown';
 
+    /** The identifier §8.5.15 spells, which the case's value already is. */
     public function identifier(): string
     {
         return $this->value;

@@ -69,6 +69,7 @@ final class FortifyServiceProvider extends ServiceProvider
      */
     public const KNOWN_CLIENT_DAYS = 30;
 
+    /** Bind Fortify's actions and responses to DocUp's, and register its views. */
     public function boot(): void
     {
         /*

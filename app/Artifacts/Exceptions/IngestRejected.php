@@ -42,6 +42,11 @@ final class IngestRejected extends \RuntimeException
         return new self($code, $entry, $detail);
     }
 
+    /**
+     * @param  RejectionCode  $rejection  the rule the archive broke
+     * @param  string|null  $entry  the archive entry that broke it, when there is one
+     * @param  string|null  $detail  what the person fixing the build needs to know
+     */
     public function __construct(
         public readonly RejectionCode $rejection,
         public readonly ?string $entry = null,

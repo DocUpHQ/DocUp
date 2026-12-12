@@ -38,6 +38,11 @@ use Illuminate\Support\Facades\DB;
  */
 final readonly class DomainVerifier
 {
+    /**
+     * @param  AgreeingResolvers  $resolvers  the resolvers that must agree before a
+     *                                        record counts as found or as gone
+     * @param  string|null  $docsApex  null for the configured apex
+     */
     public function __construct(
         private AgreeingResolvers $resolvers,
         private ?string $docsApex = null,

@@ -41,6 +41,10 @@ final class RetentionSweep
     /** Statements per table per run, so one night cannot run unbounded. */
     public const int MAX_BATCHES = 200;
 
+    /**
+     * @param  Retention  $retention  the retention figure in force for each class (§20.3)
+     * @param  Partitions  $partitions  adds the partitions a table will need (§10.9)
+     */
     public function __construct(
         private readonly Retention $retention,
         private readonly Partitions $partitions,

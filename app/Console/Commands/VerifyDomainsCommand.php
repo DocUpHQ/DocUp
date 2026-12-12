@@ -34,6 +34,7 @@ final class VerifyDomainsCommand extends Command
 
     protected $description = "Re-verify custom domains' DNS proof (§8.10.6)";
 
+    /** Re-verify custom domains' DNS proof (§8.10.6). */
     public function handle(): int
     {
         $limit = $this->option('limit');

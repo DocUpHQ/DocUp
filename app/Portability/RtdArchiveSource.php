@@ -40,6 +40,7 @@ namespace App\Portability;
  */
 final readonly class RtdArchiveSource implements RtdSource
 {
+    /** @param  string  $directory  where the captured JSON lies, one file per resource per project */
     public function __construct(private string $directory) {}
 
     public function describe(): string

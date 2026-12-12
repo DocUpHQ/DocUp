@@ -42,6 +42,7 @@ final class ResolvedMount
         $this->mountPath = $mount->mount_path;
     }
 
+    /** The mounted component's key. */
     public function componentKey(): string
     {
         return $this->component->key;

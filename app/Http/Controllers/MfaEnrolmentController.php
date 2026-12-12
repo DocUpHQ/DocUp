@@ -37,6 +37,7 @@ use Inertia\Response;
  */
 final class MfaEnrolmentController
 {
+    /** The page where someone who must use two-factor authentication sets it up first (§8.13.4). */
     public function __invoke(Request $request, MfaEnforcement $enforcement): Response|RedirectResponse
     {
         /** @var User $user */

@@ -195,6 +195,7 @@ enum CompositionRejection: string
      */
     case PathRulesNeedReconfirmation = 'composition.path_rules_need_reconfirmation';
 
+    /** The identifier §8.5.15 spells, which the case's value already is. */
     public function identifier(): string
     {
         return $this->value;

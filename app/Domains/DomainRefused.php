@@ -27,6 +27,11 @@ final class DomainRefused extends \RuntimeException implements Refusal
         parent::__construct($rejection->identifier().($detail === '' ? '' : ': '.$detail));
     }
 
+    /**
+     * A domain change refused, naming the rule it broke.
+     *
+     * @param  string  $detail  what the caller needs to act on it
+     */
     public static function of(DomainRejection $rejection, string $detail = ''): self
     {
         return new self($rejection, $detail);

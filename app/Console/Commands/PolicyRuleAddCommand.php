@@ -46,6 +46,7 @@ final class PolicyRuleAddCommand extends Command
 
     protected $description = 'Add a rule to a project\'s reader policy (§8.12.9)';
 
+    /** Add a rule to a project's reader policy (§8.12.9). */
     public function handle(ReaderPolicies $policies, OrganisationContext $context): int
     {
         $project = $this->resolveProject($context, (string) $this->argument('project'));

@@ -79,6 +79,22 @@ use Illuminate\Support\Facades\Log;
  */
 final class BuildPipeline
 {
+    /**
+     * @param  RefResolver  $refs  a ref's commit, and a repository's default branch
+     * @param  Spool  $spool  the job directory the runner works from
+     * @param  Publisher  $publisher  publishes what a build produced
+     * @param  CredentialVault  $vault  opens a repository's credential for the fetch
+     * @param  SecretRedactor  $redactor  keeps the build's secrets out of its log
+     * @param  SandboxPolicy|null  $policy  null for the configured one
+     * @param  Dispatcher|null  $dispatcher  null for the configured one
+     * @param  BuildLogArchive|null  $archive  null for one on the container's
+     *                                         artifact store
+     * @param  BuildGovernor  $governor  counts consecutive failures for §8.5.17
+     * @param  FragmentCache|null  $fragments  §8.5.19's cache; null for a new one
+     * @param  Composer  $composer  composes the components' outputs into one artifact
+     * @param  BuildDurations  $durations  records each build's duration (§15.1)
+     * @param  RequestId|null  $correlation  null for the container's
+     */
     public function __construct(
         private readonly RefResolver $refs,
         private readonly Spool $spool,

@@ -95,6 +95,7 @@ enum Sli: string
         };
     }
 
+    /** How the SLI is exposed: a histogram, a counter or a gauge. */
     public function type(): MetricType
     {
         return match ($this) {

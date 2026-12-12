@@ -75,6 +75,15 @@ final class RequireRecentAuthentication
         'installation.audit.export',    // audit export
     ];
 
+    /**
+     * Ask for re-authentication when the last one is older than the window
+     * (§8.13.5).
+     *
+     * @param  \Closure(Request): Response  $next
+     * @param  string|null  $for  the window: minutes, a capability, or null for
+     *                            the routine one; an unrecognised value gets the
+     *                            short window
+     */
     public function handle(Request $request, \Closure $next, ?string $for = null): Response
     {
         if (! Auth::check()) {

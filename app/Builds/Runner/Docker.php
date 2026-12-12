@@ -25,6 +25,7 @@ namespace App\Builds\Runner;
  */
 final class Docker
 {
+    /** @param  string  $binary  the runtime's CLI, run directly and never through a shell */
     public function __construct(private readonly string $binary = 'docker') {}
 
     /**

@@ -27,6 +27,7 @@ final class PolicyShowCommand extends Command
 
     protected $description = 'Show a project\'s reader policy and rules (§8.12.9)';
 
+    /** Show a project's reader policy and rules (§8.12.9). */
     public function handle(ReaderPolicies $policies, OrganisationContext $context): int
     {
         $project = $this->resolveProject($context, (string) $this->argument('project'));

@@ -35,6 +35,7 @@ use Illuminate\Support\Facades\DB;
  */
 final readonly class CollectionIndex
 {
+    /** @param  OrganisationContext  $context  reads across organisations */
     public function __construct(private OrganisationContext $context) {}
 
     /**

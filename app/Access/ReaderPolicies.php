@@ -494,6 +494,14 @@ final readonly class ReaderPolicies
         return $slugs;
     }
 
+    /**
+     * 🛑 §8.12.8: a mount's exposure may narrow its project's visibility and
+     * never widen it. `inherit` takes the project's value, so it passes.
+     *
+     * @param  string  $mountExposure  an access level's value, or `inherit`
+     *
+     * @throws PolicyRefused when the exposure would widen the visibility
+     */
     public function assertOverrideNarrows(string $mountExposure, AccessLevel $projectVisibility): void
     {
         $mount = AccessLevel::tryFrom($mountExposure);

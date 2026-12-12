@@ -39,6 +39,12 @@ use Illuminate\Support\Facades\DB;
  */
 final readonly class VersionOperations
 {
+    /**
+     * @param  ArtifactReaper  $reaper  discards a build's bytes
+     * @param  ChannelResolver  $channels  `latest` and `stable`, derived (§8.6.4)
+     * @param  DefaultVersionPointer  $defaultPointer  the project's default version pointer
+     *                                                 (§8.6.14)
+     */
     public function __construct(
         /*
          * 🛑 A reaper, not a store. §8.8.2 gives the artifact tree one

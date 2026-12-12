@@ -58,6 +58,7 @@ final class DomainClaim extends Model
         ];
     }
 
+    /** Whether the claim has been verified. */
     public function isProven(): bool
     {
         return $this->state === 'verified' && $this->verified_at !== null;

@@ -52,6 +52,7 @@ final readonly class GrantMinter
     /** The default, well inside the ceiling, when no rule narrows it. */
     public const int DEFAULT_TTL_SECONDS = 300;
 
+    /** @param  GrantKeys  $keys  the active signing key */
     public function __construct(private GrantKeys $keys) {}
 
     /**

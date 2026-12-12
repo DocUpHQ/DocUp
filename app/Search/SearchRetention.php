@@ -55,6 +55,10 @@ final readonly class SearchRetention
     /** Build generations retired per sweep run. */
     public const int MAX_GENERATIONS_PER_RUN = 200;
 
+    /**
+     * @param  SearchEngine  $engine  the configured search driver (§8.16.1)
+     * @param  OrganisationContext  $context  reads across organisations
+     */
     public function __construct(
         private SearchEngine $engine,
         private OrganisationContext $context,

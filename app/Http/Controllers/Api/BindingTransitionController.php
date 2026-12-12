@@ -32,8 +32,10 @@ final class BindingTransitionController
     use ResolvesApiSubjects;
     use ResolvesTokenActor;
 
+    /** @param  Bindings  $bindings  the project's authentication bindings */
     public function __construct(private readonly Bindings $bindings) {}
 
+    /** Move the binding to the state asked for, when §8.12.6's state machine allows it. */
     public function __invoke(Request $request, string $project, string $binding): JsonResponse
     {
         $resolved = $this->locate(Project::class, $project);

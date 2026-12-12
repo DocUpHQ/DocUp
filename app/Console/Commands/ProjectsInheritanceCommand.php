@@ -36,6 +36,7 @@ final class ProjectsInheritanceCommand extends Command
 
     protected $description = 'Opt a project out of organisation role inheritance, or back in (§8.2.9)';
 
+    /** Opt a project out of organisation role inheritance, or back in (§8.2.9). */
     public function handle(RoleInheritance $inheritance, OrganisationContext $context): int
     {
         $email = $this->option('as');

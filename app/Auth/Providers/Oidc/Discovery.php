@@ -47,6 +47,7 @@ final readonly class Discovery
     /** A discovery document larger than this is not one. */
     private const int MAX_BYTES = 64 * 1024;
 
+    /** @param  HardenedEgressClient  $egress  the only way out (§4.3/7) */
     public function __construct(private HardenedEgressClient $egress) {}
 
     /**

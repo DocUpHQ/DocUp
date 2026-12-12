@@ -43,6 +43,7 @@ final readonly class EpochFeed
      */
     public const int INTERVAL_SECONDS = 5;
 
+    /** @param  OrganisationContext  $context  the feed carries every organisation's projects */
     public function __construct(private OrganisationContext $context) {}
 
     /**

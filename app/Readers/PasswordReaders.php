@@ -51,6 +51,12 @@ final readonly class PasswordReaders
     /** The label every password identity carries; it names a method, not a person. */
     public const string LABEL = 'Password';
 
+    /**
+     * @param  PasswordDriver  $driver  checks a typed password against the binding
+     * @param  ReaderSessions  $sessions  ends a password identity's sessions when it
+     *                                    is revoked
+     * @param  OrganisationContext  $context  identities are read across organisations
+     */
     public function __construct(
         private PasswordDriver $driver,
         private ReaderSessions $sessions,

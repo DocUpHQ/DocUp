@@ -45,6 +45,7 @@ final class ShareLinkIssueCommand extends Command
 
     protected $description = 'Issue a share link or reader token, printing its secret once (§8.12.16)';
 
+    /** Issue a share link or reader token, printing its secret once (§8.12.16). */
     public function handle(ReaderCredentials $credentials, DefaultSubdomain $subdomains, OrganisationContext $context): int
     {
         $project = $this->resolveProject($context, (string) $this->argument('project'));

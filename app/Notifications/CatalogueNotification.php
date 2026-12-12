@@ -70,6 +70,7 @@ final class CatalogueNotification extends Notification
         return ['mail'];
     }
 
+    /** The event's description and facts, in the organisation's e-mail slots. */
     public function toMail(object $notifiable): MailMessage
     {
         [$slots, $variables] = $this->branding();

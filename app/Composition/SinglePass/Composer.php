@@ -80,6 +80,7 @@ final readonly class Composer
         ];
     }
 
+    /** @param  AntoraPlaybook  $antora  the Antora playbook for a plan (§8.7.12) */
     public function __construct(private AntoraPlaybook $antora = new AntoraPlaybook) {}
 
     /**

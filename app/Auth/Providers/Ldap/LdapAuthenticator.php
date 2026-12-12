@@ -83,6 +83,11 @@ final readonly class LdapAuthenticator
      */
     private const string NO_SUCH_DN = 'cn=,dc=invalid';
 
+    /**
+     * @param  ReaderProvisioning  $provisioning  the reader a bind vouches for, and
+     *                                            their groups
+     * @param  OrganisationContext  $context  identities are read across organisations
+     */
     public function __construct(
         private ReaderProvisioning $provisioning,
         private OrganisationContext $context,

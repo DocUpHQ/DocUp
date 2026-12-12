@@ -58,6 +58,12 @@ use Illuminate\Support\Facades\DB;
  */
 final readonly class ReaderProvisioning
 {
+    /**
+     * @param  GroupMappings  $mappings  which directory groups grant what
+     * @param  OrganisationContext  $context  identities are read and written across
+     *                                        organisations
+     * @param  ReaderSessions  $sessions  ends a deprovisioned reader's sessions
+     */
     public function __construct(
         private GroupMappings $mappings,
         private OrganisationContext $context,

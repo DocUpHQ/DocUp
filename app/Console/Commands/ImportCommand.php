@@ -41,6 +41,7 @@ final class ImportCommand extends Command
 
     protected $description = 'Import a portable bundle with the SPEC 8.21.3 collision policy';
 
+    /** Import a portable bundle with the §8.21.3 collision policy. */
     public function handle(OrganisationContext $context, BundleImporter $importer): int
     {
         $from = (string) $this->argument('from');

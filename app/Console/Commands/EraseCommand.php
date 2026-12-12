@@ -46,6 +46,7 @@ final class EraseCommand extends Command
 
     protected $description = 'Erase one subject\'s platform personal data, leaving the audit chain verifiable (SPEC 8.22.9)';
 
+    /** Erase one subject's platform personal data, leaving the audit chain verifiable (§8.22.9). */
     public function handle(SubjectLookup $lookup, Erasures $erasures): int
     {
         $needle = $this->argument('subject');

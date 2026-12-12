@@ -64,11 +64,21 @@ final readonly class ConvertShareLink
      */
     public const string PARAMETER = ReaderCredentials::SHARE_PARAMETER;
 
+    /**
+     * @param  RoutingSnapshotLoader  $snapshots  the host's routing snapshot, the serving path's
+     *                                            one database read (§8.9.1)
+     * @param  ReaderCredentials  $credentials  share links and reader tokens (§8.12.16)
+     */
     public function __construct(
         private RoutingSnapshotLoader $snapshots,
         private ReaderCredentials $credentials,
     ) {}
 
+    /**
+     * Turn a share link's secret into a cookie and redirect to the URL without it (§8.12.16).
+     *
+     * @param  \Closure(Request): Response  $next
+     */
     public function handle(Request $request, \Closure $next): Response
     {
         $secret = $request->query(self::PARAMETER);

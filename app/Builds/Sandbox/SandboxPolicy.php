@@ -47,6 +47,7 @@ final readonly class SandboxPolicy
         public bool $acknowledgedUnsandboxed,
     ) {}
 
+    /** The policy `builds.sandbox` declares, and the runtime its isolation names. */
     public static function fromConfig(): self
     {
         $declared = config('builds.sandbox.isolation');

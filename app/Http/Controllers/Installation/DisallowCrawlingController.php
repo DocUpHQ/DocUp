@@ -22,8 +22,10 @@ use Illuminate\Http\Response;
  */
 final class DisallowCrawlingController
 {
+    /** @param  InstallationFiles  $files  the documentation apex's generated files (§8.2.7) */
     public function __construct(private readonly InstallationFiles $files) {}
 
+    /** A `robots.txt` that disallows everything, for a host with nothing to crawl. */
     public function __invoke(): Response
     {
         return response($this->files->disallow(), 200, $this->files->headers('text/plain; charset=utf-8'));

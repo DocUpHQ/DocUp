@@ -18,6 +18,7 @@ use App\Features\FeatureScope;
  */
 final class FeatureNotScoped extends \LogicException
 {
+    /** An override at a scope the flag does not declare, which would never be read. */
     public static function for(Feature $feature, FeatureScope $scope): self
     {
         return new self(sprintf(
@@ -29,6 +30,7 @@ final class FeatureNotScoped extends \LogicException
         ));
     }
 
+    /** An installation-scope override written to a row, where it belongs in the environment. */
     public static function installation(Feature $feature): self
     {
         return new self(sprintf(

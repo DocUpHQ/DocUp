@@ -48,6 +48,7 @@ final class Erasures
      */
     private array $columns = [];
 
+    /** @param  OrganisationContext  $context  reads across organisations */
     public function __construct(private readonly OrganisationContext $context) {}
 
     /**

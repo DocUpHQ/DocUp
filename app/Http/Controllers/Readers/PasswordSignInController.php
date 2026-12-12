@@ -64,6 +64,15 @@ final readonly class PasswordSignInController
      */
     private const int MAX_PASSWORD = 1024;
 
+    /**
+     * @param  RoutingSnapshotLoader  $snapshots  the host's routing snapshot, the serving path's
+     *                                            one database read (§8.9.1)
+     * @param  Bindings  $bindings  the project's authentication bindings
+     * @param  OrganisationContext  $context  reads across organisations
+     * @param  PasswordReaders  $readers  exchanges a password for a reader session (§8.12.16)
+     * @param  ReaderHandoff  $handoff  §8.12.10's handoff between the dashboard and a documentation
+     *                                  origin
+     */
     public function __construct(
         private RoutingSnapshotLoader $snapshots,
         private Bindings $bindings,

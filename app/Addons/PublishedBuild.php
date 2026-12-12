@@ -39,6 +39,7 @@ use App\Support\Uuid;
  */
 final readonly class PublishedBuild
 {
+    /** @param  ManifestReader  $manifests  a version's manifest, and the files it lists */
     public function __construct(private ManifestReader $manifests) {}
 
     /**

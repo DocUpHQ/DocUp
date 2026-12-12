@@ -32,8 +32,14 @@ final class AssignRequestId
      */
     public const string HEADER = 'X-Request-Id';
 
+    /** @param  RequestId  $id  the identifier that joins a unit of work's log lines (§15.1) */
     public function __construct(private readonly RequestId $id) {}
 
+    /**
+     * Give the request §15.1's correlation identifier, and send it back unless the response is public.
+     *
+     * @param  \Closure(Request): Response  $next
+     */
     public function handle(Request $request, \Closure $next): Response
     {
         // Before $next, so the identifier exists for anything downstream that

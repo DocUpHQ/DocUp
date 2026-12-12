@@ -108,6 +108,7 @@ final readonly class EgressAllowlist
         return in_array(strtolower(trim($host)), $this->hosts, true);
     }
 
+    /** Whether no host could be read from the file. The proxy refuses to start then, so builds have no network at all. */
     public function isEmpty(): bool
     {
         return $this->hosts === [];

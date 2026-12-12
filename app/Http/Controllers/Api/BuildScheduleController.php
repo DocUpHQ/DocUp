@@ -32,8 +32,10 @@ final class BuildScheduleController
     use ResolvesApiSubjects;
     use ResolvesTokenActor;
 
+    /** @param  BuildSchedules  $schedules  the write path for build schedules (§8.5.4) */
     public function __construct(private readonly BuildSchedules $schedules) {}
 
+    /** A project's build schedules, each with its next run (§8.5.4). */
     public function index(Request $request, string $project): JsonResponse
     {
         $resolved = $this->locate(Project::class, $project);
@@ -52,6 +54,7 @@ final class BuildScheduleController
         ]);
     }
 
+    /** Add a build schedule to a project (§8.5.4). */
     public function store(Request $request, string $project): JsonResponse
     {
         $validated = $request->validate([
@@ -87,6 +90,7 @@ final class BuildScheduleController
         return new JsonResponse(['data' => Presenter::buildSchedule($schedule)], 201);
     }
 
+    /** One of a project's build schedules (§8.5.4). */
     public function show(Request $request, string $project, string $schedule): JsonResponse
     {
         $resolved = $this->locate(Project::class, $project);
@@ -98,6 +102,7 @@ final class BuildScheduleController
         ]);
     }
 
+    /** Change one of a project's build schedules (§8.5.4). */
     public function update(Request $request, string $project, string $schedule): JsonResponse
     {
         $validated = $request->validate([
@@ -117,6 +122,7 @@ final class BuildScheduleController
         return new JsonResponse(['data' => Presenter::buildSchedule($updated)]);
     }
 
+    /** Delete one of a project's build schedules (§8.5.4). */
     public function destroy(Request $request, string $project, string $schedule): JsonResponse
     {
         $resolved = $this->locate(Project::class, $project);

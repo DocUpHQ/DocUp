@@ -47,6 +47,7 @@ use App\Models\ProjectVersion;
  */
 final readonly class PublicReadability
 {
+    /** @param  ReaderPolicies  $policies  the project's policy, read as the gate reads it */
     public function __construct(private ReaderPolicies $policies = new ReaderPolicies) {}
 
     /**

@@ -37,6 +37,7 @@ final class BackupCommand extends Command
 
     protected $description = 'Write the SPEC 15.2 backup set: artifacts, then the database, with a manifest';
 
+    /** Write the §15.2 backup set: artifacts, then the database, with a manifest. */
     public function handle(Backup $backup): int
     {
         $destination = $this->destination();

@@ -48,6 +48,7 @@ final class NotificationDigestCommand extends Command
 
     protected $description = 'Send the SPEC 8.18.4 notification digests that are due';
 
+    /** Send the §8.18.4 notification digests that are due. */
     public function handle(OrganisationContext $context, Notifications $notifications): int
     {
         // Installation-wide by declaration: a digest spans every tenant, and

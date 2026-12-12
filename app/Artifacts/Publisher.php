@@ -65,6 +65,14 @@ use Illuminate\Support\Facades\DB;
  */
 final class Publisher
 {
+    /**
+     * @param  ArtifactIngestor  $ingestor  the one way bytes enter the store (§4.3/7)
+     * @param  ArtifactStore  $store  where a build's objects are kept
+     * @param  Quotas  $quotas  the organisation's artifact allowance
+     * @param  Mounts  $mounts  whether a version may publish, and its primary mount
+     * @param  CompositionPlanner  $planner  what a publication would serve
+     * @param  DriftGate  $drift  §8.8.7's approval gate on a change in composition
+     */
     public function __construct(
         private readonly ArtifactIngestor $ingestor,
         private readonly ArtifactStore $store,

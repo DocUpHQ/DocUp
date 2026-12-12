@@ -45,12 +45,18 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final readonly class OidcStartController
 {
+    /**
+     * @param  ReaderSso  $sso  the half of a reader's SSO sign-in every protocol shares
+     * @param  Discovery  $discovery  the OIDC provider's discovery document
+     * @param  OidcExchange  $exchange  the OIDC `state` and `nonce` that survive the round trip
+     */
     public function __construct(
         private ReaderSso $sso,
         private Discovery $discovery,
         private OidcExchange $exchange,
     ) {}
 
+    /** Send a reader to the OIDC provider to sign in (§8.12.18). */
     public function __invoke(Request $request): Response
     {
         $start = $this->sso->start($request, 'oidc');

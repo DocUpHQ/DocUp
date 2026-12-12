@@ -62,6 +62,18 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final readonly class OidcCallbackController
 {
+    /**
+     * @param  Bindings  $bindings  the project's authentication bindings
+     * @param  Discovery  $discovery  the OIDC provider's discovery document
+     * @param  OidcExchange  $exchange  the OIDC `state` and `nonce` that survive the round trip
+     * @param  TokenEndpoint  $tokens  the back-channel code exchange
+     * @param  IdTokenVerifier  $verifier  an ID token's validation (§8.12.18)
+     * @param  ReaderProvisioning  $provisioning  the reader a sign-in vouches for, provisioned as
+     *                                            its binding says (§8.13.7)
+     * @param  ReaderSso  $sso  the half of a reader's SSO sign-in every protocol shares
+     * @param  OrganisationContext  $context  reads across organisations
+     * @param  OidcTestLogin  $testLogins  the human test login for an OIDC binding (§8.12.19)
+     */
     public function __construct(
         private Bindings $bindings,
         private Discovery $discovery,
@@ -74,6 +86,10 @@ final readonly class OidcCallbackController
         private OidcTestLogin $testLogins,
     ) {}
 
+    /**
+     * Check the provider's answer to an OIDC sign-in, and sign the reader in when every check
+     * passes (§8.12.18).
+     */
     public function __invoke(Request $request): Response
     {
         /*

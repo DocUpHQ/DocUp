@@ -69,6 +69,7 @@ use Illuminate\Support\Facades\DB;
  */
 final class RoutingSnapshotLoader
 {
+    /** @param  OrganisationContext  $context  hostnames are resolved across organisations, as the class comment explains */
     public function __construct(private readonly OrganisationContext $context) {}
 
     /**

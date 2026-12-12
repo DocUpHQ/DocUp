@@ -35,6 +35,7 @@ use App\Models\Build;
  */
 final readonly class ArtifactReaper
 {
+    /** @param  ArtifactStore  $store  where a build's objects are kept, by its prefix */
     public function __construct(private ArtifactStore $store) {}
 
     /**

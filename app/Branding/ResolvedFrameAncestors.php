@@ -68,6 +68,7 @@ final readonly class ResolvedFrameAncestors
     /** §8.14.16's default, and the value a never-reconciled project reads as. */
     public const string DEFAULT = "'self'";
 
+    /** @param  OrganisationContext  $context  reads across organisations */
     public function __construct(private OrganisationContext $context) {}
 
     /**

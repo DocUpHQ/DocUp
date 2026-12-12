@@ -50,6 +50,7 @@ final class ComponentMountController
         'confirm_path_rules.*' => ['string', 'uuid'],
     ];
 
+    /** @param  Mounts  $mounts  the write side of component mounts */
     public function __construct(private readonly Mounts $mounts) {}
 
     /** The composition of one version, in mount-path order. */

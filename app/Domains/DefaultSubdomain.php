@@ -52,6 +52,13 @@ use App\Support\Origins;
  */
 final readonly class DefaultSubdomain
 {
+    /**
+     * @param  Domains  $domains  where a hostname is added and mounted, so a
+     *                            default subdomain takes the checks any other does
+     * @param  OrganisationContext|null  $context  null for the container's; the
+     *                                             host's holders are read across
+     *                                             organisations (§8.10.20)
+     */
     public function __construct(
         private Domains $domains = new Domains,
         private ?OrganisationContext $context = null,

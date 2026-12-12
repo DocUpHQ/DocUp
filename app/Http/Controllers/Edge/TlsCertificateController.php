@@ -50,6 +50,7 @@ use Illuminate\Http\Response;
  */
 final class TlsCertificateController
 {
+    /** The certificate for a hostname, at handshake time, for the edge alone (§8.10.14). */
     public function __invoke(Request $request, CertificateStore $store): Response
     {
         $name = $request->query('server_name');

@@ -71,6 +71,7 @@ final class ImportRtdCommand extends Command
 
     protected $description = 'Import a Read the Docs project, keeping its URLs (SPEC 8.21.1)';
 
+    /** Import a Read the Docs project, keeping its URLs (§8.21.1). */
     public function handle(OrganisationContext $context, RtdImporter $importer): int
     {
         $slug = (string) $this->argument('slug');

@@ -74,6 +74,7 @@ final class PerfSeedCommand extends Command
     /** How many rows go in one insert. Chosen to stay inside max_allowed_packet. */
     private const int CHUNK = 500;
 
+    /** Seed §9.2's measurement scale: 500 projects, 10,000 versions, 2,000 domains. */
     public function handle(): int
     {
         if (app()->environment('production')) {

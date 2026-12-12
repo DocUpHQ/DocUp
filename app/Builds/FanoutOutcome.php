@@ -33,6 +33,7 @@ final readonly class FanoutOutcome
         public array $syncs = [],
     ) {}
 
+    /** Every version the fan-out considered: those enqueued and those skipped. */
     public function total(): int
     {
         return count($this->enqueued) + count($this->skipped);

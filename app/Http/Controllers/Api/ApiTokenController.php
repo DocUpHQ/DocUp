@@ -54,6 +54,7 @@ final class ApiTokenController
 {
     use ResolvesOwnTokens;
 
+    /** @param  ApiTokens  $tokens  the one minter and verifier of API tokens (§8.13.6) */
     public function __construct(private readonly ApiTokens $tokens) {}
 
     /**
@@ -152,6 +153,7 @@ final class ApiTokenController
         ], 201);
     }
 
+    /** One of the tokens held by the acting token's own holder (§8.19.2). */
     public function show(Request $request, string $token): JsonResponse
     {
         return new JsonResponse(['data' => Presenter::apiToken($this->ownToken($request, $token))]);

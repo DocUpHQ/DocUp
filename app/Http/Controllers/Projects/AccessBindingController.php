@@ -31,8 +31,10 @@ final class AccessBindingController
 {
     use AuthorisesAccessConfiguration;
 
+    /** @param  Bindings  $bindings  the project's authentication bindings */
     public function __construct(private readonly Bindings $bindings) {}
 
+    /** Add an authentication binding to the project from the Access screen (§8.12). */
     public function store(Request $request, string $organisationSlug, Project $project): RedirectResponse
     {
         $actor = $this->authoriseAccess($request, $project);
@@ -100,6 +102,7 @@ final class AccessBindingController
         return back()->with('status', 'binding-'.$validated['state']);
     }
 
+    /** Delete one of the project's authentication bindings from the Access screen (§8.12). */
     public function destroy(Request $request, string $organisationSlug, Project $project, string $binding): RedirectResponse
     {
         $actor = $this->authoriseAccess($request, $project);

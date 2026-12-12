@@ -21,7 +21,7 @@ use Laravel\Fortify\Contracts\UpdatesUserProfileInformation;
 
 final class UpdateUserProfileInformation implements UpdatesUserProfileInformation
 {
-    /*
+    /**
      * Injected rather than fetched with `app()`: Larastan resolves an `app()`
      * call at analysis time to type it, and resolving this service builds the
      * notifier's graph, which needs an application key CI's analysis job does
@@ -34,6 +34,8 @@ final class UpdateUserProfileInformation implements UpdatesUserProfileInformatio
      * That, not the injection above, was the baseline gate's failure;
      * reproduced with APP_KEY empty and the session defaults
      * (SESSION_DRIVER=database, SESSION_ENCRYPT=true).
+     *
+     * @param  EmailChanges  $changes  an address change, confirmed by the new address first
      */
     public function __construct(private readonly EmailChanges $changes) {}
 

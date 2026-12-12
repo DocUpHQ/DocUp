@@ -70,6 +70,13 @@ final readonly class IssuancePermission
      */
     public const int GLOBAL_PER_MINUTE = 120;
 
+    /**
+     * @param  PermittedHosts  $permitted  the hosts this installation serves
+     * @param  IssuanceBudgets  $budgets  each registered domain's issuance budget
+     * @param  IssuanceBreaker  $breaker  a domain in backoff after failures
+     * @param  AgreeingResolvers  $resolvers  whether the host points here
+     * @param  RateLimiter  $limiter  how often the proxy may ask, per host and in all
+     */
     public function __construct(
         private PermittedHosts $permitted,
         private IssuanceBudgets $budgets,

@@ -38,6 +38,10 @@ use Illuminate\Http\JsonResponse;
  */
 final class SelfTestController extends Controller
 {
+    /**
+     * The last verdict of the trust-zone self-tests; it reports them rather than running them
+     * (§8.1.10).
+     */
     public function __invoke(Spool $spool, SandboxPolicy $policy, Containment $containment): JsonResponse
     {
         $verdict = $spool->readSelfTest();

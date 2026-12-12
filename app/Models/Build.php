@@ -172,6 +172,7 @@ final class Build extends Model
         return $this->hasMany(BuildStep::class)->orderBy('sequence');
     }
 
+    /** Whether the build has finished, one way or another. */
     public function isTerminal(): bool
     {
         return in_array($this->state, self::TERMINAL_STATES, true);

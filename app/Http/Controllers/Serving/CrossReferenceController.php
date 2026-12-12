@@ -70,6 +70,15 @@ final class CrossReferenceController
      */
     private const NO_STORE = 'no-store';
 
+    /**
+     * @param  RoutingSnapshotLoader  $snapshots  the host's routing snapshot, the serving path's
+     *                                            one database read (§8.9.1)
+     * @param  ManifestReader  $manifests  a version's manifest, and the files it lists
+     * @param  ArtifactHandoff  $handoff  hands a file's bytes to the edge, never through PHP
+     *                                    (§8.9.8)
+     * @param  ReaderResolver  $readers  the reader a request presents
+     * @param  ReaderGate  $gate  §8.12.21's gate: load the policy, decide, record
+     */
     public function __construct(
         private readonly RoutingSnapshotLoader $snapshots,
         private readonly ManifestReader $manifests,
@@ -78,6 +87,10 @@ final class CrossReferenceController
         private readonly ReaderGate $gate,
     ) {}
 
+    /**
+     * Resolve a cross-component link to where the component is mounted now, at serve time
+     * (§8.7.16).
+     */
     public function __invoke(
         Request $request,
         string $docupHostLabel,

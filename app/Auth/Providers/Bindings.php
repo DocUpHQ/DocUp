@@ -50,6 +50,12 @@ use Illuminate\Support\Facades\Hash;
  */
 final readonly class Bindings
 {
+    /**
+     * @param  EnvelopeCipher  $cipher  seals a binding's secrets at rest and opens
+     *                                  them on demand
+     * @param  PasswordReaders  $passwordReaders  ends the sessions an old password
+     *                                            opened, when the password changes
+     */
     public function __construct(
         private EnvelopeCipher $cipher,
         private PasswordReaders $passwordReaders,
@@ -463,6 +469,14 @@ final readonly class Bindings
         return $row === null ? null : $this->contextFor((array) $row);
     }
 
+    /**
+     * Run a binding's own probe and record the result. Consecutive failures
+     * degrade an active binding, and a pass moves a degraded one back to
+     * verifying. A binding that is gone, or has no driver, fails the probe
+     * rather than throwing.
+     *
+     * @param  string  $bindingId  raw 16 bytes
+     */
     public function probe(string $bindingId): ProbeResult
     {
         $row = DB::table('auth_provider_bindings')

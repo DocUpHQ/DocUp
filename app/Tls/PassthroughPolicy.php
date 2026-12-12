@@ -65,6 +65,7 @@ final class PassthroughPolicy
         }
     }
 
+    /** 🛑 §8.10.21: whether passthrough is allowed here, which it is only when every project mounted on the domain is public. */
     public static function usable(Domain $domain): bool
     {
         return self::nonPublicProjects($domain) === [];

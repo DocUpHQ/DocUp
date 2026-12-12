@@ -47,6 +47,11 @@ use Illuminate\Support\Facades\DB;
  */
 final readonly class GeneratedArtifacts
 {
+    /**
+     * @param  GeneratedStore  $store  the separate store for generated files (§8.11.6)
+     * @param  ManifestReader  $manifests  a version's manifest, and the files it lists
+     * @param  ReaderGate  $gate  §8.12.21's gate: load the policy, decide, record
+     */
     public function __construct(
         private GeneratedStore $store,
         private ManifestReader $manifests,

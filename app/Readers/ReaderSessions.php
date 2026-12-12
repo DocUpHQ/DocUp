@@ -76,6 +76,10 @@ final readonly class ReaderSessions
 
     public const int ABSOLUTE_SECONDS = 24 * 3600;
 
+    /**
+     * @param  RoleResolver  $roles  a member's roles on the project a request is for
+     * @param  OrganisationContext  $context  sessions are read across organisations
+     */
     public function __construct(
         private RoleResolver $roles,
         private OrganisationContext $context,
@@ -391,6 +395,14 @@ final readonly class ReaderSessions
         return false;
     }
 
+    /**
+     * The rung of §12.3 a session stands on: `member` for a dashboard user with
+     * a role on the project, or a provider's reader whose directory groups are
+     * still confirmed; `authenticated` otherwise; and `anonymous` when the
+     * session's user no longer exists.
+     *
+     * @param  Project|null  $project  null for the session's own project
+     */
     public function contextFor(SessionRecord $session, ?Project $project = null): ReaderContext
     {
         if ($session->userId === null) {

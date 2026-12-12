@@ -48,6 +48,10 @@ use Illuminate\Support\Carbon;
  */
 final readonly class BundleExporter
 {
+    /**
+     * @param  ArtifactStore  $store  where artifact trees are kept
+     * @param  ManifestReader  $manifests  a version's manifest, and the files it lists
+     */
     public function __construct(
         private ArtifactStore $store,
         private ManifestReader $manifests,

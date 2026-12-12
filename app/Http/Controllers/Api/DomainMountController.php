@@ -47,6 +47,7 @@ final class DomainMountController
     use ResolvesApiSubjects;
     use ResolvesTokenActor;
 
+    /** @param  Domains  $domains  hostnames: claim, prove, serve and release */
     public function __construct(private readonly Domains $domains) {}
 
     /** The projects this hostname serves, in position order. */

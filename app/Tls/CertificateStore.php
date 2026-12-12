@@ -34,6 +34,7 @@ use Illuminate\Support\Facades\DB;
  */
 final readonly class CertificateStore
 {
+    /** @param  EnvelopeCipher  $cipher  seals each private key at rest, and opens it to serve */
     public function __construct(private EnvelopeCipher $cipher) {}
 
     /** The certificate a handshake for this hostname should present, if any. */

@@ -74,6 +74,9 @@ final class PurgeCommand extends Command
 
     protected $description = 'Hard-purge rows past the SPEC 8.22.6 recovery window, and sweep the SPEC 20.3 classes this job owns';
 
+    /**
+     * Hard-purge rows past the §8.22.6 recovery window, and sweep the §20.3 classes this job owns.
+     */
     public function handle(
         Retention $retention,
         RetentionSweep $sweep,

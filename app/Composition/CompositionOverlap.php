@@ -30,6 +30,7 @@ final readonly class CompositionOverlap
         public int $shadowOverflow = 0,
     ) {}
 
+    /** Whether there is no §8.7.14 collision; a shadowed path (§8.7.15) does not count. */
     public function clean(): bool
     {
         return $this->collisions === [];

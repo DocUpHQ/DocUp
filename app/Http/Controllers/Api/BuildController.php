@@ -31,6 +31,7 @@ use Illuminate\Http\Request;
  */
 final class BuildController extends Controller
 {
+    /** The build, with its queue position and estimated wait (§8.5.23). */
     public function __invoke(Request $request, string $build): JsonResponse
     {
         $model = BuildAccess::resolve($request, $build);

@@ -61,6 +61,10 @@ final readonly class StructuredIndex
      */
     public const int MAX_INDEX_BYTES = 8 * 1024 * 1024;
 
+    /**
+     * @param  MaterialIndexReader  $material  Material for MkDocs's search index (§8.16.4)
+     * @param  SphinxJsonReader  $sphinx  Sphinx's `.fjson` pages (§8.16.4)
+     */
     public function __construct(
         private MaterialIndexReader $material,
         private SphinxJsonReader $sphinx,

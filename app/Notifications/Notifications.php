@@ -49,6 +49,12 @@ use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
  */
 final class Notifications
 {
+    /**
+     * @param  OrganisationContext  $context  reads across organisations
+     * @param  OutgoingWebhooks  $webhooks  signs, sends and retries outgoing webhooks (§8.19.4)
+     * @param  RoleResolver  $roles  the roles a person holds, as one union over the scope chain
+     * @param  Suppressions  $suppressions  the addresses that must not be mailed (§8.18.4)
+     */
     public function __construct(
         private readonly OrganisationContext $context,
         private readonly OutgoingWebhooks $webhooks,

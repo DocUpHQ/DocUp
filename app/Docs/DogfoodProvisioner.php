@@ -45,6 +45,10 @@ use Illuminate\Support\Facades\DB;
  */
 final readonly class DogfoodProvisioner
 {
+    /**
+     * @param  Components  $components  components and their identity (§8.7.1)
+     * @param  Mounts  $mounts  the write side of component mounts
+     */
     public function __construct(
         private Components $components = new Components,
         private Mounts $mounts = new Mounts,

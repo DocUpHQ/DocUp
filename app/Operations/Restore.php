@@ -29,6 +29,7 @@ use Illuminate\Support\Facades\DB;
  */
 final class Restore
 {
+    /** @param  DatabaseRestore  $restore  applies a database dump (§15.2) */
     public function __construct(
         private readonly DatabaseRestore $restore,
     ) {}

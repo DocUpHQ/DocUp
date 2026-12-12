@@ -75,6 +75,7 @@ final class BuildFailure extends \RuntimeException implements Refusal
         return FailureCatalogue::message($this->identifier());
     }
 
+    /** Whether a retry could succeed: the class of failure allows one, and so does the stage it happened in. */
     public function isRetryable(): bool
     {
         return $this->class->isRetryable() && ($this->stage?->mayRetry() ?? false);

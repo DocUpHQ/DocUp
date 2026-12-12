@@ -72,6 +72,13 @@ final readonly class ChromeReingest
      */
     private const array EXCLUDED_PREFIXES = ['manifest/', 'provenance/'];
 
+    /**
+     * @param  ArtifactStore  $store  where artifact trees are kept
+     * @param  Publisher  $publisher  publication, rollback and pinning (§8.8.4–§8.8.8)
+     * @param  OrganisationContext  $context  reads across organisations, and then within the one in
+     *                                        question
+     * @param  PublishedBuild  $published  which build a version actually publishes
+     */
     public function __construct(
         private ArtifactStore $store,
         private Publisher $publisher,

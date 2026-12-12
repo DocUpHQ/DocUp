@@ -46,6 +46,10 @@ use App\Models\ProjectVersion;
  */
 final readonly class ChromeHealth
 {
+    /**
+     * @param  OrganisationContext  $context  scopes each read to one organisation
+     * @param  PublishedBuild  $published  which build a version actually publishes
+     */
     public function __construct(
         private OrganisationContext $context,
         private PublishedBuild $published,

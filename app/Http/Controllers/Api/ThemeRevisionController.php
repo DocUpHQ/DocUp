@@ -38,6 +38,7 @@ final class ThemeRevisionController
     use ResolvesApiSubjects;
     use ResolvesTokenActor;
 
+    /** A project's theme revisions (§8.14.6). */
     public function index(Request $request, string $project): JsonResponse
     {
         $resolved = $this->locate(Project::class, $project);
@@ -89,6 +90,7 @@ final class ThemeRevisionController
         return new JsonResponse(['data' => Presenter::themeRevision($revision)], 201);
     }
 
+    /** One of a project's theme revisions (§8.14.6). */
     public function show(Request $request, string $project, string $themeRevision): JsonResponse
     {
         $resolved = $this->locate(Project::class, $project);

@@ -39,11 +39,16 @@ final class VersionController
     use ResolvesApiSubjects;
     use ResolvesTokenActor;
 
+    /**
+     * @param  VersionOperations  $versions  renames and bulk changes to versions (§8.6.6, §8.6.7)
+     * @param  VersionOrder  $order  the version order the flyout and the API share (§8.6.5)
+     */
     public function __construct(
         private readonly VersionOperations $versions,
         private readonly VersionOrder $order,
     ) {}
 
+    /** A project's versions, in the order the dashboard shows them (§8.6.5). */
     public function index(Request $request, string $project): JsonResponse
     {
         $resolved = $this->locate(Project::class, $project);
@@ -96,6 +101,7 @@ final class VersionController
         return new JsonResponse(['data' => Presenter::version($version)], 201);
     }
 
+    /** One of a project's versions (§8.6). */
     public function show(Request $request, string $project, string $version): JsonResponse
     {
         return new JsonResponse(['data' => Presenter::version($this->locateVersion($project, $version))]);

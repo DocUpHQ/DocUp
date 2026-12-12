@@ -372,6 +372,11 @@ final class CachePolicy
     /** §8.2.7's index: see {@see self::forInstallationIndex()} for why it is this short. */
     private const INSTALLATION_INDEX_MAX_AGE = 60;
 
+    /**
+     * Directives for a branding asset addressed by its content hash: public for
+     * a year, or for `branding.immutable_max_age`. A changed asset has a new
+     * URL, so no cached copy is ever stale.
+     */
     public static function forImmutableBrandingAsset(): CacheDirectives
     {
         $configured = config('branding.immutable_max_age');

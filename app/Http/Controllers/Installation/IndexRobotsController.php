@@ -19,8 +19,10 @@ use Illuminate\Http\Response;
  */
 final class IndexRobotsController
 {
+    /** @param  InstallationFiles  $files  the documentation apex's generated files (§8.2.7) */
     public function __construct(private readonly InstallationFiles $files) {}
 
+    /** The documentation apex's own `robots.txt` (§8.2.7). */
     public function __invoke(): Response
     {
         return response($this->files->robots(), 200, $this->files->headers('text/plain; charset=utf-8'));

@@ -41,6 +41,7 @@ use Illuminate\Support\Facades\DB;
  */
 final readonly class RefSync
 {
+    /** @param  RefResolver  $refs  a ref's commit, read without git (§8.5.1) */
     public function __construct(private RefResolver $refs) {}
 
     /**

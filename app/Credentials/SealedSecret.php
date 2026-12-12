@@ -25,6 +25,12 @@ namespace App\Credentials;
  */
 final readonly class SealedSecret
 {
+    /**
+     * @param  int  $version  the envelope construction's version, stored with the record
+     * @param  string  $kekFingerprint  which key-encryption key wrapped the data key
+     * @param  string  $wrappedKey  the data key, sealed under that KEK
+     * @param  string  $ciphertext  the payload, sealed under the data key
+     */
     public function __construct(
         public int $version,
         public string $kekFingerprint,

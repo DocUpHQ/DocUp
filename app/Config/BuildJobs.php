@@ -106,6 +106,7 @@ final readonly class BuildJobs
         return new self($hooks, $buildByFormat);
     }
 
+    /** No hooks and no build commands. */
     public static function none(): self
     {
         return new self([], []);
@@ -163,6 +164,7 @@ final readonly class BuildJobs
         return $this->hooks[$name] ?? [];
     }
 
+    /** Whether there is no hook and no build command. */
     public function isEmpty(): bool
     {
         return $this->hooks === [] && $this->buildByFormat === [];

@@ -59,6 +59,15 @@ use Symfony\Component\HttpFoundation\Cookie;
  */
 final readonly class ReaderResolver
 {
+    /**
+     * @param  GrantVerifier  $verifier  a grant the request presents
+     * @param  GrantMinter  $minter  a grant for an allowed decision
+     * @param  ReaderSessions  $sessions  the reader's session, when no grant answers
+     * @param  ProviderResolver  $providers  what a binding makes of the credentials
+     * @param  BreakGlass  $breakGlass  an open window, read and never opened here
+     * @param  DirectoryGroups  $directoryGroups  a directory reader's groups,
+     *                                            refreshed as the session ages
+     */
     public function __construct(
         private GrantVerifier $verifier,
         private GrantMinter $minter,

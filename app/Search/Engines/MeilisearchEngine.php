@@ -146,6 +146,10 @@ final readonly class MeilisearchEngine implements SearchEngine
     /** How often it asks, in microseconds. */
     private const int TASK_POLL_US = 50_000;
 
+    /**
+     * @param  SearchTransport  $transport  the wire to the engine, which takes a path and never a
+     *                                      URL
+     */
     public function __construct(private SearchTransport $transport) {}
 
     public function driver(): SearchDriver

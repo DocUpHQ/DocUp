@@ -21,6 +21,7 @@ namespace App\Portability;
  */
 final class BundleWriter
 {
+    /** @param  string  $root  the bundle's directory; nothing is written outside it */
     public function __construct(private readonly string $root) {}
 
     /**
@@ -77,6 +78,7 @@ final class BundleWriter
         $this->write(BundleFormat::DESCRIPTOR, $this->json($descriptor));
     }
 
+    /** Write one file of an artifact under the bundle's artifact directory. */
     public function artifact(string $path, string $contents): void
     {
         $this->write(BundleFormat::ARTIFACT_DIR.'/'.$path, $contents);

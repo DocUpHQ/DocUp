@@ -92,11 +92,13 @@ final class PerfMeasureCommand extends Command
         'search_documents' => 500_000,
     ];
 
+    /** @param  ReaderPolicies  $policies  each project's reader policy */
     public function __construct(private readonly ReaderPolicies $policies)
     {
         parent::__construct();
     }
 
+    /** Measure §9.2's resolution and authorisation budgets at seeded scale. */
     public function handle(RoutingSnapshotLoader $loader, ReaderGate $gate): int
     {
         if (! $this->scaleIsPresent()) {

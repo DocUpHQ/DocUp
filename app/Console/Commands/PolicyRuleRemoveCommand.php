@@ -29,6 +29,7 @@ final class PolicyRuleRemoveCommand extends Command
 
     protected $description = 'Remove a rule from a project\'s reader policy (§8.12.9)';
 
+    /** Remove a rule from a project's reader policy (§8.12.9). */
     public function handle(ReaderPolicies $policies, OrganisationContext $context): int
     {
         $project = $this->resolveProject($context, (string) $this->argument('project'));

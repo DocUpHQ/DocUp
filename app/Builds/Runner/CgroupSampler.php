@@ -46,14 +46,6 @@ final class CgroupSampler
         private readonly ?string $pidsFile,
     ) {}
 
-    /**
-     * A sampler for a container, or null when the hierarchy is not visible.
-     *
-     * Null is a legitimate answer and the driver reports it as one: a runner
-     * without the host cgroup hierarchy mounted cannot read these counters,
-     * and claiming an authoritative reading we did not take would be worse
-     * than saying so.
-     */
     /** True when the hierarchy is visible at all, whatever the container. */
     public static function hierarchyIsVisible(): bool
     {
@@ -62,6 +54,14 @@ final class CgroupSampler
         return $root !== '' && is_dir($root);
     }
 
+    /**
+     * A sampler for a container, or null when the hierarchy is not visible.
+     *
+     * Null is a legitimate answer and the driver reports it as one: a runner
+     * without the host cgroup hierarchy mounted cannot read these counters,
+     * and claiming an authoritative reading we did not take would be worse
+     * than saying so.
+     */
     public static function forContainer(string $containerId): ?self
     {
         $root = BuildConfig::string('sandbox.cgroup_root', '');

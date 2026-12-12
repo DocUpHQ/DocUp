@@ -50,6 +50,13 @@ use App\Webhooks\PushEvent;
  */
 final readonly class RepositoryFanout implements BuildRequestSink
 {
+    /**
+     * @param  RefSync  $sync  the repository's refs, and the versions they make
+     * @param  AutomationEngine  $automation  the project's version automation rules
+     * @param  SkipRuleEvaluator  $skipRules  the project's rules for skipping a build
+     * @param  BuildTrigger  $trigger  where each build request is recorded
+     * @param  SourceDirtiness  $dirtiness  whether the push touched a component's source
+     */
     public function __construct(
         private RefSync $sync,
         private AutomationEngine $automation,

@@ -78,6 +78,7 @@ enum Provider: string
         };
     }
 
+    /** The shape of the provider's stable repository identifier, or none. */
     public function shape(): IdentifierShape
     {
         return match ($this) {

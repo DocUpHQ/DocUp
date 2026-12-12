@@ -67,6 +67,15 @@ final readonly class AddonsPayload
     /** The keys a navigation node may carry its children under, for the same reason. */
     private const array CHILD_KEYS = ['children', 'items'];
 
+    /**
+     * @param  Flyout  $flyout  the version flyout (§8.15)
+     * @param  Notifications  $notifications  the banners a request should show (§8.15.6)
+     * @param  CrossReferenceMap  $crossReferences  the version's cross-reference map (§8.7.17)
+     * @param  ManifestReader  $manifests  a version's manifest, and the files it lists
+     * @param  CanonicalLocations  $canonical  a project's canonical mount (§8.10.3)
+     * @param  PublishedBuild  $published  which build a version actually publishes
+     * @param  ReaderGate  $gate  §8.12.21's gate: load the policy, decide, record
+     */
     public function __construct(
         private Flyout $flyout,
         private Notifications $notifications,

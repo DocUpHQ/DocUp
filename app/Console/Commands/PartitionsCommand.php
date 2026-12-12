@@ -69,6 +69,10 @@ final class PartitionsCommand extends Command
 
     protected $description = 'Keep the partition horizon ahead of now, retire the audit log past retention, and alert when either cannot (SPEC 10.9, 8.22.1, 20.3)';
 
+    /**
+     * Keep the partition horizon ahead of now, retire the audit log past retention, and alert when
+     * either cannot (§10.9, §8.22.1, §20.3).
+     */
     public function handle(Partitions $partitions, MaintenanceMode $maintenance, AuditRetention $auditRetention): int
     {
         /*

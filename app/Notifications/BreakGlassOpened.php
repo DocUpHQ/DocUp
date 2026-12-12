@@ -41,6 +41,11 @@ use Illuminate\Notifications\Notification;
  */
 final class BreakGlassOpened extends Notification
 {
+    /**
+     * @param  BreakGlassGrant  $grant  the window that was opened, with its reason
+     * @param  User  $actor  who opened it
+     * @param  Project  $project  what it opened
+     */
     public function __construct(
         private readonly BreakGlassGrant $grant,
         private readonly User $actor,
@@ -53,6 +58,7 @@ final class BreakGlassOpened extends Notification
         return ['mail'];
     }
 
+    /** The alert: who opened the window, on what, why, and when it closes. */
     public function toMail(object $notifiable): MailMessage
     {
         $closes = $this->grant->expires_at->format('H:i:s T');

@@ -80,6 +80,13 @@ final readonly class SearchQuery
      */
     public const int REFILL_LIMIT = 200;
 
+    /**
+     * @param  SearchEngine  $engine  the configured search driver (§8.16.1)
+     * @param  QueryParser  $parser  the minimum query syntax (§8.16.12)
+     * @param  SearchScopes  $scopes  the visibility filter, applied server-side only (§8.16.6)
+     * @param  SearchUrls  $urls  a result's URL, computed at query time (§8.16.5)
+     * @param  SearchReach  $reach  which mounts a query may look at (§8.16.10)
+     */
     public function __construct(
         private SearchEngine $engine,
         private QueryParser $parser,

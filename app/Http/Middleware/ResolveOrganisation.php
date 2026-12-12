@@ -13,6 +13,7 @@ use App\Models\Organisation;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
  * Binds the request to one organisation and declares the tenancy context
@@ -32,11 +33,24 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final class ResolveOrganisation
 {
+    /**
+     * @param  OrganisationContext  $context  declares the organisation the request acts in
+     * @param  RoleResolver  $roles  the roles a person holds, as one union over the scope chain
+     */
     public function __construct(
         private readonly OrganisationContext $context,
         private readonly RoleResolver $roles,
     ) {}
 
+    /**
+     * Bind the request to the organisation in its URL, when the person may act
+     * in it (§8.2.1).
+     *
+     * @param  \Closure(Request): Response  $next
+     *
+     * @throws NotFoundHttpException when the organisation does not exist or is
+     *                               not theirs: one answer for both (§8.2.2)
+     */
     public function handle(Request $request, \Closure $next): Response
     {
         $parameter = $request->route('organisation');

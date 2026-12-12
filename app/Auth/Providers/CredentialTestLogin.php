@@ -35,6 +35,11 @@ final readonly class CredentialTestLogin
     /** The drivers this class can test, and nothing else. */
     public const array TYPES = ['shared_link', 'reader_token', 'password'];
 
+    /**
+     * @param  Bindings  $bindings  the binding under test, and its test record
+     * @param  ReaderCredentials  $credentials  checks a credential as the serving
+     *                                          path would, without serving anything
+     */
     public function __construct(
         private Bindings $bindings,
         private ReaderCredentials $credentials,

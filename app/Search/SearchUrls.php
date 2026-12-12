@@ -59,6 +59,10 @@ use App\Serving\ManifestReader;
  */
 final readonly class SearchUrls
 {
+    /**
+     * @param  ManifestReader  $manifests  a version's manifest, and the files it lists
+     * @param  SearchHighlighter  $highlighter  the excerpt around a match
+     */
     public function __construct(
         private ManifestReader $manifests,
         private SearchHighlighter $highlighter,

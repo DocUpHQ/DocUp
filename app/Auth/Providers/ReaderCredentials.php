@@ -84,6 +84,7 @@ final readonly class ReaderCredentials
      */
     public const string SHARE_PARAMETER = 'docup_share';
 
+    /** @param  ReaderThrottle  $throttle  counts wrong passwords per credential and address */
     public function __construct(private ReaderThrottle $throttle) {}
 
     /**

@@ -72,6 +72,11 @@ final class ManifestReader
      */
     private const string COMPOSITION_SHAPE = '2';
 
+    /**
+     * @param  ArtifactStore  $store  where manifests are kept
+     * @param  OrganisationContext  $context  a manifest is read across organisations
+     * @param  Resolver  $resolver  the one mount matcher (§4.3/7)
+     */
     public function __construct(
         private readonly ArtifactStore $store,
         private readonly OrganisationContext $context,

@@ -24,6 +24,11 @@ namespace App\Seo;
  */
 final readonly class PublicProjectEntry
 {
+    /**
+     * @param  string  $name  the project's name
+     * @param  string|null  $description  its description; null when it has none
+     * @param  string  $url  where it is read
+     */
     public function __construct(
         public string $name,
         public ?string $description,

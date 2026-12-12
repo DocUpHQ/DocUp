@@ -50,6 +50,7 @@ final class RequireTokenCapability
      */
     public const PROJECT_BEARING_PARAMETERS = ['project', 'build'];
 
+    /** @param  RoleResolver  $roles  the roles a person holds, as one union over the scope chain */
     public function __construct(private readonly RoleResolver $roles) {}
 
     /**

@@ -20,6 +20,12 @@ use App\Support\Refusal;
  */
 final class PolicyRefused extends \RuntimeException implements Refusal
 {
+    /**
+     * @param  RequirementRejection  $rejection  the rule the policy broke; its
+     *                                           value is the identifier
+     * @param  string  $detail  where in the policy, for the person fixing it
+     * @param  \Throwable|null  $previous  the failure that exposed it, if any
+     */
     public function __construct(
         public readonly RequirementRejection $rejection,
         public readonly string $detail = '',
@@ -28,6 +34,12 @@ final class PolicyRefused extends \RuntimeException implements Refusal
         parent::__construct($rejection->value.($detail === '' ? '' : ': '.$detail), 0, $previous);
     }
 
+    /**
+     * A policy refused, naming the rule it broke.
+     *
+     * @param  string  $detail  where in the policy, for the person fixing it
+     * @param  \Throwable|null  $previous  the failure that exposed it, if any
+     */
     public static function of(
         RequirementRejection $rejection,
         string $detail = '',

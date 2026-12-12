@@ -29,6 +29,7 @@ final class MaintenanceCommand extends Command
 
     protected $description = 'Take the dashboard down while documentation keeps serving (SPEC 15.3)';
 
+    /** Take the dashboard down while documentation keeps serving (§15.3). */
     public function handle(MaintenanceMode $maintenance): int
     {
         $state = $this->argument('state');

@@ -34,6 +34,7 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
  */
 final class DashboardHomeController
 {
+    /** @param  RoleResolver  $roles  the roles a person holds, as one union over the scope chain */
     public function __construct(private readonly RoleResolver $roles) {}
 
     /**

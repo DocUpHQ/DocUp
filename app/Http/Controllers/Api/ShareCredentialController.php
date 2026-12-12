@@ -31,8 +31,10 @@ final class ShareCredentialController
     use ResolvesApiSubjects;
     use ResolvesTokenActor;
 
+    /** @param  ReaderCredentials  $credentials  share links and reader tokens (§8.12.16) */
     public function __construct(private readonly ReaderCredentials $credentials) {}
 
+    /** A project's share links and reader tokens, without their secrets (§8.12.14, §8.12.15). */
     public function index(Request $request, string $project): JsonResponse
     {
         $resolved = $this->locate(Project::class, $project);

@@ -35,6 +35,7 @@ final class VersionUploadController
 {
     use ResolvesTokenActor;
 
+    /** @param  Publisher  $publisher  publication, rollback and pinning (§8.8.4–§8.8.8) */
     public function __construct(private readonly Publisher $publisher) {}
 
     /**

@@ -44,8 +44,10 @@ final class ComponentSourceController
     use ResolvesApiSubjects;
     use ResolvesTokenActor;
 
+    /** @param  Components  $components  components and their identity (§8.7.1) */
     public function __construct(private readonly Components $components) {}
 
+    /** The sources a component collects from (§8.7.2). */
     public function index(Request $request, string $component): JsonResponse
     {
         $resolved = $this->locate(Component::class, $component);

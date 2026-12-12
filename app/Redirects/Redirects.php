@@ -176,6 +176,7 @@ final readonly class Redirects
         return $rule;
     }
 
+    /** Delete a rule, then bump the project's epoch and record the change. */
     public function delete(RedirectRule $rule): void
     {
         $project = Project::query()->find($rule->project_id);

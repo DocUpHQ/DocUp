@@ -19,6 +19,10 @@ use App\Support\Refusal;
  */
 final class CertificateRefused extends \RuntimeException implements Refusal
 {
+    /**
+     * @param  CertificateRejection  $rejection  the rule the certificate broke
+     * @param  string  $detail  what the operator needs to act on it
+     */
     public function __construct(
         public readonly CertificateRejection $rejection,
         public readonly string $detail = '',
@@ -26,6 +30,11 @@ final class CertificateRefused extends \RuntimeException implements Refusal
         parent::__construct($rejection->identifier().($detail === '' ? '' : ': '.$detail));
     }
 
+    /**
+     * A certificate refused, naming the rule it broke.
+     *
+     * @param  string  $detail  what the operator needs to act on it
+     */
     public static function of(CertificateRejection $rejection, string $detail = ''): self
     {
         return new self($rejection, $detail);

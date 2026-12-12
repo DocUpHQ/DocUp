@@ -35,6 +35,11 @@ use Illuminate\Database\UniqueConstraintViolationException;
  */
 final readonly class BuildTrigger
 {
+    /**
+     * @param  BuildGovernor  $governor  whether webhook triggering is disabled
+     *                                   for the project (§8.5.17)
+     * @param  RequestId|null  $correlation  null for the container's
+     */
     public function __construct(
         /**
          * §8.5.17's governor, asked only about webhook-shaped triggers.
@@ -153,6 +158,21 @@ final readonly class BuildTrigger
         return ! $project instanceof Project || $this->governor->permitsWebhookTrigger($project);
     }
 
+    /**
+     * Record a request to build a version. A provider's delivery that was
+     * recorded already returns its first request, so a redelivered webhook
+     * builds once. §8.5.17's governor refuses a webhook trigger here, and only
+     * a webhook trigger: the refusal is recorded, and a manual build is never
+     * stopped by it.
+     *
+     * @param  string  $trigger  what asked: `manual`, `api`, `schedule`, or one
+     *                           of the webhook kinds
+     * @param  string|null  $componentId  the one component to build; null for all of them
+     * @param  string|null  $integrationId  the integration a webhook came through
+     * @param  string|null  $deliveryId  the provider's delivery identifier
+     * @param  string|null  $actorId  the person who asked; null for the system
+     * @param  bool  $payloadTruncated  whether the webhook's payload was cut to fit
+     */
     public function record(
         ProjectVersion $version,
         string $trigger,
