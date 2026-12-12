@@ -43,11 +43,37 @@ steps:
   install: []
 
 formats:
+  # 🛑 SPEC 8.4.7's `html_context`, passed with Sphinx's own `-A` (RM-244).
+  #
+  # Not appended to the repository's `conf.py`, which is what Read the Docs
+  # does: that edits repository code before running it, and `-A` is Sphinx's
+  # documented mechanism for exactly this. `-A` wins over a key the
+  # repository's own `html_context` sets, and that is intended: the values
+  # describe the source this build was made from (this repository, this ref,
+  # this directory), where a hard-coded `github_version` is right for one
+  # branch at most. sphinx-rtd-theme renders the link; `<provider>_host` is
+  # what points it at a self-hosted forge rather than github.com.
+  #
+  # Every value is a quoted variable, so a ref holding a space or a quote is
+  # one argument and is never re-read as shell. `set --` holds the arguments
+  # because POSIX sh has no arrays, and legacy semantics (SPEC 8.4.10) run
+  # this under /bin/sh. No template means no arguments: a clone URL naming
+  # no owner would otherwise render a link to `https://github.com///`.
   html:
-    - >-
-      sphinx-build -b "$DOCUP_BUILDER" $DOCUP_STRICT
-      -d "$DOCUP_WORK_DIR/doctrees"
-      "$DOCUP_CONFIGURATION_DIR" "$DOCUP_OUTPUT/html"
+    - |
+      set --
+      if [ -n "$DOCUP_EDIT_URL_TEMPLATE" ]; then
+        set -- \
+          -A "display_${DOCUP_VCS_PROVIDER}=True" \
+          -A "${DOCUP_VCS_PROVIDER}_host=$DOCUP_VCS_HOST" \
+          -A "${DOCUP_VCS_PROVIDER}_user=$DOCUP_VCS_OWNER" \
+          -A "${DOCUP_VCS_PROVIDER}_repo=$DOCUP_VCS_REPOSITORY" \
+          -A "${DOCUP_VCS_PROVIDER}_version=$DOCUP_VCS_REF" \
+          -A "conf_py_path=$DOCUP_CONF_PATH"
+      fi
+      sphinx-build -b "$DOCUP_BUILDER" $DOCUP_STRICT "$@" \
+        -d "$DOCUP_WORK_DIR/doctrees" \
+        "$DOCUP_CONFIGURATION_DIR" "$DOCUP_OUTPUT/html"
 
     # 🛑 SPEC 8.7.6's nav fragment, from "the generator's own output
     # (... Sphinx `-b json` toctree ...)".

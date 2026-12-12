@@ -46,14 +46,12 @@ final readonly class HtmlContext
     ) {}
 
     /**
+     * The context at the repository root. {@see self::inDirectory()} places it.
+     *
      * @param  string  $cloneUrl  as stored on the repository row
      * @param  string  $ref  the branch or tag this build is of
-     * @param  string  $configurationPath  where the generator's config lives,
-     *                                     relative to the repository root,
-     *                                     with a trailing slash — Sphinx's
-     *                                     `conf_py_path` is a directory
      */
-    public static function fromCloneUrl(string $cloneUrl, string $ref, string $configurationPath = '/'): self
+    public static function fromCloneUrl(string $cloneUrl, string $ref): self
     {
         $host = '';
         $path = '';
@@ -85,60 +83,63 @@ final readonly class HtmlContext
             owner: $owner,
             repository: $repository,
             ref: $ref,
-            configurationPath: self::normalisePath($configurationPath),
+            configurationPath: '/',
             host: $host,
         );
     }
 
     /**
-     * The context as Sphinx's `html_context`, which `sphinx-rtd-theme` and
-     * the Furo, Book and Alabaster themes all read.
+     * A context that names no repository: every variable is empty, so no
+     * preset injects a link.
      *
-     * @return array<string, string|bool>
+     * For §8.7.12's single pass, where one build reads checkouts from
+     * several repositories under one root. The primary repository's
+     * template would link every other repository's pages to a file in the
+     * wrong place. No link is the honest answer until each source's own
+     * repository reaches the generated playbook.
      */
-    public function forSphinx(): array
+    public static function none(): self
     {
-        $flag = 'display_'.$this->provider;
-
-        return [
-            $flag => true,
-            $this->provider.'_user' => $this->owner,
-            $this->provider.'_repo' => $this->repository,
-            $this->provider.'_version' => $this->ref,
-            'conf_py_path' => $this->configurationPath,
-        ];
+        return new self(provider: '', owner: '', repository: '', ref: '', configurationPath: '/', host: '');
     }
 
     /**
-     * The same values as `sphinx-build -A` arguments.
+     * The same context, for a generator configuration in `$directory`.
      *
-     * 🛑 `-A` rather than appending to the repository's `conf.py`. Read the
-     * Docs rewrites the file; doing that would mean editing repository code
-     * before running it, in a stage whose whole purpose is that we do not.
-     * `-A` is Sphinx's own documented mechanism for exactly this and leaves
-     * the checkout untouched, which also keeps the source digest honest.
+     * 🛑 §8.4.7 (RM-244): only `ToolchainPlan::resolve()` can call this
+     * with the right path, because only it knows both halves: the
+     * component's `source_path`, and the configuration file the preset
+     * found, which is inferred from the checkout when `.docup.yaml` names
+     * none. The pipeline used to build the path from the declared
+     * configuration alone. A component below the repository root, or a
+     * repository that let the preset find `docs/conf.py`, then linked every
+     * page to a file that does not exist.
      *
-     * @return list<string>
+     * @param  string  $directory  relative to the repository root; `''` or `.` is the root
      */
-    public function sphinxArguments(): array
+    public function inDirectory(string $directory): self
     {
-        $arguments = [];
-
-        foreach ($this->forSphinx() as $key => $value) {
-            $arguments[] = '-A';
-            $arguments[] = $key.'='.($value === true ? 'True' : (string) $value);
-        }
-
-        return $arguments;
+        return new self(
+            provider: $this->provider,
+            owner: $this->owner,
+            repository: $this->repository,
+            ref: $this->ref,
+            configurationPath: self::normalisePath($directory),
+            host: $this->host,
+        );
     }
 
     /**
-     * The generic form, for generators that are not Sphinx.
+     * The context as build variables, which each preset spells in its
+     * generator's own vocabulary.
      *
-     * Exposed to the build as one JSON environment variable rather than a
-     * dozen names, because every generator spells its edit-link
-     * configuration differently and a preset can pick what it needs out of
-     * one documented object.
+     * 🛑 Variables rather than arguments DocUp writes into the script: a
+     * preset quotes each one where it uses it (`"$DOCUP_VCS_REF"`), so a ref
+     * or an owner holding a space, a quote or a `$` reaches the generator as
+     * one literal value and is never re-read as shell. Generators whose
+     * configuration is code (Docusaurus, Starlight, VitePress) read the two
+     * templates directly; the author guide's "Edit this page" section says
+     * how.
      *
      * @return array<string, string>
      */
@@ -150,13 +151,28 @@ final readonly class HtmlContext
             'DOCUP_VCS_OWNER' => $this->owner,
             'DOCUP_VCS_REPOSITORY' => $this->repository,
             'DOCUP_VCS_REF' => $this->ref,
+            'DOCUP_VCS_URL' => $this->repositoryUrl(),
             'DOCUP_CONF_PATH' => $this->configurationPath,
             'DOCUP_EDIT_URL_TEMPLATE' => $this->editUrlTemplate(),
+            'DOCUP_CONF_EDIT_URL_TEMPLATE' => $this->configurationEditUrlTemplate(),
         ];
     }
 
     /**
-     * Where a page's source is edited, with `{path}` left for the renderer.
+     * The repository's web address, or `''` when the clone URL does not
+     * name a host, an owner and a repository.
+     */
+    public function repositoryUrl(): string
+    {
+        if ($this->host === '' || $this->owner === '' || $this->repository === '') {
+            return '';
+        }
+
+        return 'https://'.$this->host.'/'.$this->owner.'/'.$this->repository;
+    }
+
+    /**
+     * Where a page's source is edited, with `{path}` from the repository root.
      *
      * Left as a template rather than resolved per page because the per-page
      * half belongs to whatever knows the page: the generator at build time,
@@ -165,15 +181,36 @@ final readonly class HtmlContext
      */
     public function editUrlTemplate(): string
     {
-        if ($this->host === '' || $this->owner === '' || $this->repository === '') {
+        return $this->template('');
+    }
+
+    /**
+     * The same template, with `{path}` from the generator configuration's
+     * directory.
+     *
+     * Most generators name a page from there: mdBook's `{path}` is
+     * `src/intro.md` beside `book.toml`, and Docusaurus joins its site
+     * directory to each document's path. A component two directories below
+     * the repository root would otherwise have to rebuild this from
+     * `DOCUP_CONF_PATH` in its own configuration.
+     */
+    public function configurationEditUrlTemplate(): string
+    {
+        return $this->template(ltrim($this->configurationPath, '/'));
+    }
+
+    /** @param  string  $directory  `''`, or a path ending in `/` */
+    private function template(string $directory): string
+    {
+        $base = $this->repositoryUrl();
+
+        if ($base === '') {
             return '';
         }
 
-        $base = 'https://'.$this->host.'/'.$this->owner.'/'.$this->repository;
-
         return match ($this->provider) {
-            'bitbucket' => $base.'/src/'.$this->ref.'/{path}?mode=edit',
-            default => $base.'/edit/'.$this->ref.'/{path}',
+            'bitbucket' => $base.'/src/'.$this->ref.'/'.$directory.'{path}?mode=edit',
+            default => $base.'/edit/'.$this->ref.'/'.$directory.'{path}',
         };
     }
 
@@ -203,11 +240,31 @@ final readonly class HtmlContext
         return 'github';
     }
 
-    /** Sphinx wants `/docs/` — leading and trailing slash, or just `/`. */
+    /**
+     * Sphinx wants `/docs/`: a leading and a trailing slash, or just `/`.
+     *
+     * `.` and `..` are resolved here because `dirname('conf.py')` is `.`,
+     * and a link carrying `/./` or `/docs/../` is a different URL to the
+     * forge even where a browser would tidy it.
+     */
     private static function normalisePath(string $path): string
     {
-        $trimmed = trim($path, '/');
+        $segments = [];
 
-        return $trimmed === '' ? '/' : '/'.$trimmed.'/';
+        foreach (explode('/', $path) as $segment) {
+            if ($segment === '' || $segment === '.') {
+                continue;
+            }
+
+            if ($segment === '..') {
+                array_pop($segments);
+
+                continue;
+            }
+
+            $segments[] = $segment;
+        }
+
+        return $segments === [] ? '/' : '/'.implode('/', $segments).'/';
     }
 }
