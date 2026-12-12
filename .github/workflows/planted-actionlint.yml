@@ -1,0 +1,8 @@
+name: planted actionlint fault
+on: workflow_dispatch
+permissions: {}
+jobs:
+  planted:
+    runs-on: ${{ matrix.os }}
+    steps:
+      - run: echo planted
