@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Serving;
 
+use App\Artifacts\ArtifactIngestor;
 use App\Artifacts\Publisher;
 use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
@@ -19,6 +20,7 @@ use App\Models\Component;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
+use App\Serving\RejectionReason;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
@@ -402,6 +404,42 @@ final class CompositionServingTest extends TestCase
     }
 
     // ---------------------------------------------------------------- helpers
+
+    /**
+     * §8.11.5's chain on a composed version: the matched mount's own
+     * `404.html` first, then the primary's. An optional mount whose component
+     * has no build yet serves nothing, so a request under it is answered with the
+     * primary's page once the unforced redirects have had their chance, and
+     * under a reason that names the component rather than a file.
+     */
+    public function test_the_not_found_page_is_the_matched_mounts_then_the_primarys(): void
+    {
+        $this->parts['handbook'] = $this->makeComponent('handbook');
+        $this->parts['glossary'] = $this->makeComponent('glossary');
+        $this->parts['pending'] = $this->makeComponent('pending');
+        $this->mounts->attach($this->version, $this->parts['handbook'], '', isPrimary: true);
+        $this->mounts->attach($this->version, $this->parts['glossary'], 'glossary', isPrimary: false);
+        $this->mounts->attach($this->version, $this->parts['pending'], 'pending', isPrimary: false, isRequired: false);
+        $handbook = $this->buildFor($this->parts['handbook'], ['html/index.html', ArtifactIngestor::NOTFOUND_PAGE]);
+        $glossary = $this->buildFor($this->parts['glossary'], ['html/index.html', ArtifactIngestor::NOTFOUND_PAGE]);
+        app(Publisher::class)->publishExistingBuild($this->version, $handbook);
+        Cache::flush();
+
+        foreach ([
+            '/en/v1/missing.html' => [$handbook, 'file.no_match:'.RejectionReason::FileNotFound->value],
+            '/en/v1/glossary/missing.html' => [$glossary, 'file.no_match:'.RejectionReason::FileNotFound->value],
+            '/en/v1/pending/page.html' => [$handbook, 'component.no_match:'.RejectionReason::MountNotFound->value],
+        ] as $path => [$build, $rule]) {
+            $response = $this->getExactly("http://{$this->host}{$path}");
+
+            $response->assertNotFound()->assertHeader(RejectNonCanonicalPath::RESOLVER_HEADER, $rule);
+            $this->assertStringEndsWith(
+                Uuid::toText($build->id).'/'.ArtifactIngestor::NOTFOUND_PAGE,
+                (string) $response->headers->get('X-Accel-Redirect'),
+                $path,
+            );
+        }
+    }
 
     /** A handbook at the root and a glossary at `glossary`. */
     private function composeTwoComponents(bool $withInventory = false): void

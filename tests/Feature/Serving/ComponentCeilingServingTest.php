@@ -39,6 +39,9 @@ use App\Search\ScopeLevel;
 use App\Search\SearchScopes;
 use App\Seo\GeneratedArtifacts;
 use App\Serving\ManifestReader;
+use App\Serving\NotFoundChain;
+use App\Serving\ReaderPages;
+use App\Serving\RejectionReason;
 use App\Serving\Resolver;
 use App\Serving\RoutingSnapshotLoader;
 use App\Support\Uuid;
@@ -46,6 +49,7 @@ use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Symfony\Component\HttpFoundation\Response;
@@ -342,6 +346,89 @@ final class ComponentCeilingServingTest extends TestCase
     }
 
     // ------------------------------------------------ the surfaces beside it
+
+    /**
+     * 🛑 §8.12.23: a project set to `deny_status = 403` answers a reader who
+     * has signed in, and is refused by the version, with the forbidden page
+     * in the version's language. The ceiling's refusal above stays a 404
+     * whatever the project says; this one is the project's to choose. The
+     * refusal is never cacheable.
+     */
+    public function test_a_signed_in_reader_refused_by_the_version_gets_the_projects_403(): void
+    {
+        $this->composeThenDeclassify();
+        DB::table('projects')->where('id', $this->project->id)->update(['deny_status' => '403']);
+        $this->version->forceFill(['visibility' => AccessLevel::Restricted->value])->save();
+        Cache::flush();
+
+        $refused = $this->read('/en/v1/', $this->asMember());
+
+        $refused->assertStatus(403)->assertHeader('Content-Type', 'text/html; charset=utf-8');
+        $this->assertSame(ReaderPages::forbidden('en'), $refused->getContent());
+        $refused->assertHeader(RejectNonCanonicalPath::RESOLVER_HEADER, 'access.'.AccessReason::VersionVisibility->value);
+        $this->assertStringContainsString('no-store', (string) $refused->headers->get('Cache-Control'));
+    }
+
+    /**
+     * 🛑 A file missing from a version whose existence is not public is the
+     * concealed 404 even for a reader who may read that version. The build's
+     * own 404 page is not served and the answer is the one an unknown host
+     * gets; the log keeps the reason.
+     */
+    public function test_a_missing_file_in_a_members_version_is_concealed_from_a_member(): void
+    {
+        $this->composeThenDeclassify();
+        $this->version->forceFill(['visibility' => AccessLevel::Members->value])->save();
+        Cache::flush();
+        $cookies = $this->asMember();
+        $this->read('/en/v1/', $cookies)->assertOk();
+        $log = Log::spy();
+
+        $this->read('/en/v1/no-such-page.html', $cookies)
+            ->assertNotFound()
+            ->assertHeader(RejectNonCanonicalPath::RESOLVER_HEADER, NotFoundChain::HEADER_RULE);
+
+        $log->shouldHaveReceived('debug')->withArgs(
+            static fn (string $message, array $context = []): bool => $message === 'docup.serving.concealed'
+                && ($context['reason'] ?? null) === 'file.no_match:'.RejectionReason::FileNotFound->value,
+        )->once();
+    }
+
+    /**
+     * 🛑 §8.8.4's soft landing serves a path the new manifest lacks from the
+     * previous one, and never across a change of ceiling. Detaching a members
+     * component leaves its files in the previous manifest, and inside the
+     * window its paths now fall under the public primary: landing on them
+     * would hand a members page to anyone. A mount that had no build in the
+     * previous manifest has nothing to land on either.
+     */
+    public function test_a_soft_landing_never_crosses_a_change_of_ceiling(): void
+    {
+        $handbook = $this->makeComponent('handbook', AccessLevel::Public);
+        $staff = $this->makeComponent('staff', AccessLevel::Members);
+        $pending = $this->makeComponent('pending', AccessLevel::Public);
+        $this->mounts->attach($this->version, $handbook, '', isPrimary: true);
+        $staffMount = $this->mounts->attach($this->version, $staff, 'staff', isPrimary: false);
+        $pendingMount = $this->mounts->attach($this->version, $pending, 'pending', isPrimary: false, isRequired: false);
+        $this->buildFor($handbook);
+        $this->buildFor($staff);
+        app(Publisher::class)->publishExistingBuild($this->version, $this->latestBuildOf($handbook));
+        // Declassified after composing, as composeThenDeclassify() does.
+        $this->project->forceFill(['visibility' => AccessLevel::Public->value])->save();
+        $this->version->forceFill(['visibility' => AccessLevel::Public->value])->save();
+        Cache::flush();
+        $this->read('/en/v1/staff/', $this->asMember())->assertOk();
+
+        $this->mounts->detach($staffMount);
+        $this->mounts->detach($pendingMount);
+        $this->version->refresh();
+        $this->assertTrue(app(Publisher::class)->publishExistingBuild($this->version, $this->latestBuildOf($handbook))->published);
+        Cache::flush();
+
+        $this->read('/en/v1/staff/')->assertNotFound();
+        $this->read('/en/v1/pending/page.html')->assertNotFound();
+        $this->read('/en/v1/')->assertOk();
+    }
 
     /**
      * 🛑 §8.7.19's offline formats carry the **primary** mount's ceiling.

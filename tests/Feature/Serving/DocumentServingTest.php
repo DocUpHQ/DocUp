@@ -7,14 +7,20 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Serving;
 
+use App\Access\ReaderPolicies;
 use App\Artifacts\Publisher;
 use App\Auth\OrganisationContext;
+use App\Auth\Providers\Bindings;
+use App\Auth\Providers\BindingState;
 use App\Http\Middleware\RejectNonCanonicalPath;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
+use App\Redirects\RedirectKind;
+use App\Redirects\Redirects;
 use App\Serving\ArtifactHandoff;
 use App\Serving\NotFoundChain;
+use App\Serving\ReaderPages;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
@@ -537,6 +543,259 @@ final class DocumentServingTest extends TestCase
         $this->assertConcealedAs($log, 'host.not_servable:host.not_servable');
     }
 
+    // ------------------------------------------------- the less-travelled answers
+
+    /**
+     * §8.9.9 in the forms a cache sends: a weak validator, a list, and the
+     * wildcard with the space an intermediary may leave around a value.
+     * If-None-Match compares weakly (RFC 9110 §13.1.2), so `W/` matches the
+     * strong ETag it was derived from.
+     */
+    public function test_a_weak_listed_or_spaced_validator_answers_304(): void
+    {
+        $this->publish();
+        $etag = (string) $this->getExactly("http://{$this->host}/en/latest/")->headers->get('ETag');
+
+        foreach (['W/'.$etag, '"'.str_repeat('0', 64).'", W/'.$etag, ' * '] as $validator) {
+            $this->getExactly("http://{$this->host}/en/latest/", ['If-None-Match' => $validator])
+                ->assertStatus(304);
+        }
+    }
+
+    /**
+     * §8.9.7: a directory named without its slash is sent to the slash form,
+     * keeping every prefix the request carried, on whichever host it came to.
+     */
+    public function test_a_directory_is_redirected_to_its_slash_form(): void
+    {
+        $shared = $this->sharedHost();
+        $this->mountAlsoAt($shared, 'manual');
+        $this->publish(['html/setup/index.html' => "<!doctype html><p>setup</p>\n"]);
+
+        foreach (["http://{$this->host}" => '', "http://{$shared}" => '/manual'] as $origin => $prefix) {
+            $this->getExactly("{$origin}{$prefix}/en/latest/setup")
+                ->assertStatus(302)
+                ->assertHeader('Location', "{$prefix}/en/latest/setup/")
+                ->assertHeader(RejectNonCanonicalPath::RESOLVER_HEADER, 'file.directory_redirect');
+
+            $this->getExactly("{$origin}{$prefix}/en/latest/setup/")->assertOk();
+        }
+    }
+
+    /**
+     * §8.13: a forced rule fires before the file lookup, so it shadows a page
+     * that exists; an unforced rule fires only where nothing would be served.
+     * A relative target keeps the prefix of the mount the request came
+     * through, and an absolute one is sent as written.
+     */
+    public function test_a_forced_rule_shadows_a_page_and_an_unforced_one_fills_a_gap(): void
+    {
+        $shared = $this->sharedHost();
+        $this->mountAlsoAt($shared, 'manual');
+
+        $this->context->for($this->organisation->id);
+        $redirects = new Redirects;
+        $redirects->create($this->project, RedirectKind::Exact, '/en/latest/guide.html', '/en/latest/setup/', 301, forced: true);
+        $redirects->create($this->project, RedirectKind::Exact, '/en/latest/away.html', "https://{$shared}/elsewhere/", 308, forced: true);
+        $redirects->create($this->project, RedirectKind::Exact, '/en/latest/old.html', '/en/latest/', 302);
+        $redirects->create($this->project, RedirectKind::Exact, '/en/latest/assets/site.css', '/en/latest/', 302);
+        $this->context->forget();
+        $this->publish();
+
+        foreach (["http://{$this->host}" => '', "http://{$shared}" => '/manual'] as $origin => $prefix) {
+            $this->getExactly("{$origin}{$prefix}/en/latest/guide.html")
+                ->assertStatus(301)
+                ->assertHeader('Location', "{$prefix}/en/latest/setup/")
+                ->assertHeader(RejectNonCanonicalPath::RESOLVER_HEADER, 'redirect.exact#1');
+
+            $this->getExactly("{$origin}{$prefix}/en/latest/away.html")
+                ->assertStatus(308)
+                ->assertHeader('Location', "https://{$shared}/elsewhere/");
+
+            $this->getExactly("{$origin}{$prefix}/en/latest/old.html")
+                ->assertStatus(302)
+                ->assertHeader('Location', "{$prefix}/en/latest/")
+                ->assertHeader(RejectNonCanonicalPath::RESOLVER_HEADER, 'redirect.exact#3');
+
+            $this->getExactly("{$origin}{$prefix}/en/latest/assets/site.css")->assertOk();
+        }
+    }
+
+    /**
+     * A redirect is answered only when its target would serve. A second
+     * project mounted at `en` on the same host has taken the path the first
+     * project's default version lives at, so the root's redirect would end in
+     * a 404 one request later. It is not found now, and the log names the
+     * redirect that was refused.
+     */
+    public function test_a_redirect_whose_target_another_mount_has_taken_is_concealed(): void
+    {
+        $this->publish();
+        $this->context->for($this->organisation->id);
+        $other = Project::query()->create([
+            'slug' => 'other-'.bin2hex(random_bytes(3)),
+            'name' => 'Other',
+            'visibility' => 'public',
+        ]);
+        $this->context->forget();
+
+        DB::table('domain_mounts')->insert([
+            'id' => Uuid::v7(),
+            'organisation_id' => $this->organisation->id,
+            'domain_id' => DB::table('domains')->where('host', $this->host)->value('id'),
+            'project_id' => $other->id,
+            'path_prefix' => 'en',
+            'mode' => 'canonical',
+            'mount_exposure' => 'inherit',
+            'position' => 1,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $log = Log::spy();
+
+        $this->getExactly("http://{$this->host}/")
+            ->assertNotFound()
+            ->assertHeader(RejectNonCanonicalPath::RESOLVER_HEADER, NotFoundChain::HEADER_RULE);
+
+        $this->assertConcealedAs($log, 'version.default_redirect:redirect.target_unresolved');
+    }
+
+    /**
+     * §8.12.19: a binding in scope that is out of service answers 503 naming
+     * it, before anything is read. That holds for a page, and for a redirect
+     * into a version whose existence is not public, which asks the same
+     * question of the same reader.
+     */
+    public function test_a_degraded_binding_answers_503_naming_it(): void
+    {
+        $this->publish();
+        $this->context->for($this->organisation->id);
+        $binding = app(Bindings::class)->create(
+            scopeType: 'project',
+            scopeId: $this->project->id,
+            type: 'ip_allowlist',
+            name: 'Office network',
+            config: ['ranges' => ['198.51.100.0/24']],
+            organisationId: $this->organisation->id,
+        );
+        DB::table('auth_provider_bindings')->where('id', $binding)->update(['state' => BindingState::Degraded->value]);
+        $this->context->forget();
+
+        $page = $this->getExactly("http://{$this->host}/en/latest/");
+        $page->assertStatus(503);
+        $this->assertStringContainsString('Office network', (string) $page->getContent());
+
+        $this->context->for($this->organisation->id);
+        $this->version->forceFill(['visibility' => 'members'])->save();
+        $this->context->forget();
+        Cache::flush();
+
+        $redirect = $this->getExactly("http://{$this->host}/");
+        $redirect->assertStatus(503);
+        $this->assertStringContainsString('Office network', (string) $redirect->getContent());
+    }
+
+    /**
+     * §8.12.24: guarded content answers a browser's navigation with the
+     * sign-in page and anything else with the problem document. Both vary on
+     * the two headers that chose between them, after whatever the cache
+     * directives already vary on.
+     */
+    public function test_a_challenge_is_a_page_for_a_browser_and_a_problem_for_anything_else(): void
+    {
+        $this->publish(['html/internal/runbook.html' => "<!doctype html><p>runbook</p>\n"]);
+        $this->context->for($this->organisation->id);
+        $policies = app(ReaderPolicies::class);
+        $policies->createFor($this->project);
+        $policies->addRule(
+            $this->project,
+            label: 'the internal runbooks',
+            allow: true,
+            requirement: ['leaf' => 'binding', 'driver' => 'oidc'],
+            pathPatterns: ['/internal'],
+        );
+        $policies->addRule($this->project, label: 'everything else', allow: true, requirement: ['leaf' => 'public']);
+        $this->context->forget();
+        $path = '/en/latest/internal/runbook.html';
+
+        $page = $this->getExactly("http://{$this->host}{$path}", ['Sec-Fetch-Mode' => 'navigate', 'Accept' => 'text/html']);
+        $page->assertStatus(401)
+            ->assertHeader('Content-Type', 'text/html; charset=utf-8')
+            ->assertHeader(RejectNonCanonicalPath::RESOLVER_HEADER, 'access.authentication_required');
+        $this->assertSame(ReaderPages::signIn('en', $path), $page->getContent());
+
+        $problem = $this->getExactly("http://{$this->host}{$path}", ['Accept' => 'application/json']);
+        $problem->assertStatus(401)
+            ->assertHeader('Content-Type', 'application/problem+json')
+            ->assertHeader(RejectNonCanonicalPath::RESOLVER_HEADER, 'access.authentication_required');
+        $this->assertSame(ReaderPages::problem(401, $path), $problem->getContent());
+
+        // The cache directives vary on the session and the encoding; the
+        // challenge adds the two headers that chose the page over the problem.
+        $this->assertSame('Cookie, Accept-Encoding, Accept, Sec-Fetch-Mode', $page->headers->get('Vary'));
+        $this->assertSame('Cookie, Accept-Encoding, Accept, Sec-Fetch-Mode', $problem->headers->get('Vary'));
+    }
+
+    /**
+     * §8.6.13 on a translated version. A page missing here and held in
+     * another language is answered with the notice linking to it. A page
+     * this language holds that the lookup still refuses (a sidecar, which
+     * §8.9.13 never serves on its own URL) is a plain 404, even where another
+     * language holds it too: the two readings of one manifest disagree, and
+     * calling that a translation gap would hide it. Only a page carries
+     * hreflang alternates, never an asset.
+     */
+    public function test_a_translated_version_links_what_another_language_holds(): void
+    {
+        $french = $this->translatedInto('fr');
+        $sidecar = ['html/guide.html.gz' => (string) gzencode('<p>g</p>', 9)];
+        $this->publish($sidecar);
+        $this->publish(['html/only-fr.html' => "<!doctype html><p>fr</p>\n", ...$sidecar], $french);
+
+        $missing = $this->getExactly("http://{$this->host}/en/latest/only-fr.html");
+        $missing->assertNotFound();
+        $this->assertStringContainsString("https://{$this->host}/fr/latest/only-fr.html", (string) $missing->getContent());
+
+        $sidecar = $this->getExactly("http://{$this->host}/en/latest/guide.html.gz");
+        $sidecar->assertNotFound();
+        $this->assertStringNotContainsString('guide.html.gz', (string) $sidecar->getContent());
+
+        $asset = $this->getExactly("http://{$this->host}/en/latest/assets/site.css");
+        $asset->assertOk();
+        $this->assertFalse($asset->headers->has('Link'));
+
+        $page = $this->getExactly("http://{$this->host}/en/latest/guide.html");
+        $this->assertStringContainsString('hreflang="fr"', (string) $page->headers->get('Link'));
+    }
+
+    /**
+     * §8.10.3: the canonical link, the hreflang alternates and the
+     * untranslated notice all name URLs on the project's canonical mount.
+     * Served through another mount while the project has none, the answer
+     * names no URL at all rather than one on a host that may not serve it.
+     */
+    public function test_without_a_canonical_mount_no_url_is_named(): void
+    {
+        $french = $this->translatedInto('fr');
+        $this->publish();
+        $this->publish(['html/only-fr.html' => "<!doctype html><p>fr</p>\n"], $french);
+        $shared = $this->sharedHost();
+        $this->mountAlsoAt($shared, 'manual');
+        DB::table('domain_mounts')
+            ->where('project_id', $this->project->id)
+            ->where('mode', 'canonical')
+            ->update(['mode' => 'serve']);
+        Cache::flush();
+
+        $page = $this->getExactly("http://{$shared}/manual/en/latest/guide.html");
+        $page->assertOk();
+        $this->assertFalse($page->headers->has('Link'));
+
+        $missing = $this->getExactly("http://{$shared}/manual/en/latest/only-fr.html");
+        $missing->assertNotFound();
+        $this->assertStringNotContainsString('only-fr.html', (string) $missing->getContent());
+    }
+
     // ---------------------------------------------------------------- helpers
 
     /**
@@ -565,8 +824,9 @@ final class DocumentServingTest extends TestCase
      * Publish a three-file tree through the real Phase 03 path.
      *
      * @param  array<string, string>  $extra  additional manifest-relative files
+     * @param  ProjectVersion|null  $version  the version to publish to; the fixture's own when null
      */
-    private function publish(array $extra = []): void
+    private function publish(array $extra = [], ?ProjectVersion $version = null): void
     {
         $writer = (new ArchiveWriter)
             ->add('html/index.html', "<!doctype html><html><head></head><body>demo</body></html>\n")
@@ -583,9 +843,77 @@ final class DocumentServingTest extends TestCase
 
         /** @var Publisher $publisher */
         $publisher = app(Publisher::class);
-        $publisher->publishUpload($this->version, $archive);
+        $publisher->publishUpload($version ?? $this->version, $archive);
 
         $this->context->forget();
+    }
+
+    /**
+     * Put the fixture's version in a translation group with a sibling in
+     * another language (§8.6.13), which stays unpublished until a test
+     * publishes to it.
+     */
+    private function translatedInto(string $language): ProjectVersion
+    {
+        $group = Uuid::v7();
+        $this->context->for($this->organisation->id);
+        $this->version->forceFill(['translation_group_id' => $group])->save();
+
+        $sibling = new ProjectVersion;
+        $sibling->forceFill([
+            'organisation_id' => $this->organisation->id,
+            'project_id' => $this->project->id,
+            'slug' => 'latest',
+            'kind' => 'channel',
+            'language' => $language,
+            'visibility' => 'public',
+            'translation_group_id' => $group,
+        ])->save();
+        $this->context->forget();
+
+        return $sibling;
+    }
+
+    /** A hostname for the second mount, outside the installation's apex as a customer's would be. */
+    private function sharedHost(): string
+    {
+        return 'docs-'.bin2hex(random_bytes(3)).'.example.test';
+    }
+
+    /**
+     * Serve the project a second time, under a prefix on another hostname,
+     * so an answer that must keep the mount it came through can be told
+     * apart from one that assumes the root. Claimed, so a redirect may name
+     * it (§8.13.6). Raw rows, as {@see self::giveTheProjectADefaultSubdomain()}
+     * writes them.
+     */
+    private function mountAlsoAt(string $host, string $prefix): void
+    {
+        $domainId = Uuid::v7();
+
+        DB::table('domains')->insert([
+            'id' => $domainId,
+            'organisation_id' => $this->organisation->id,
+            'host' => $host,
+            'kind' => 'custom',
+            'state' => 'active',
+            'verified_at' => now(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        DB::table('domain_mounts')->insert([
+            'id' => Uuid::v7(),
+            'organisation_id' => $this->organisation->id,
+            'domain_id' => $domainId,
+            'project_id' => $this->project->id,
+            'path_prefix' => $prefix,
+            'mode' => 'serve',
+            'mount_exposure' => 'inherit',
+            'position' => 0,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
     }
 
     /**
