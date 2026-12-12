@@ -46,6 +46,10 @@ final class AccountSecurityTest extends TestCase
     {
         parent::setUp();
 
+        // The pages these tests load are Inertia's, and CI's corpus job builds
+        // no front end; the tests are about sessions, not the bundle.
+        $this->withoutVite();
+
         Config::set('docup.mfa.required', false);
 
         // The test cache is Valkey (phpunit.xml says why), so limiter state
@@ -100,7 +104,7 @@ final class AccountSecurityTest extends TestCase
 
     public function test_a_reset_link_request_answers_the_same_for_a_known_and_an_unknown_address(): void
     {
-        $this->assertSame('uniform_response', AbuseCorpus::expect('authz-030'));
+        $this->assertSame('uniform_response', AbuseCorpus::expect('account-003'));
 
         Notification::fake();
 
@@ -233,7 +237,7 @@ final class AccountSecurityTest extends TestCase
 
     public function test_an_email_change_without_a_fresh_step_up_is_refused(): void
     {
-        $this->assertSame('address unchanged', AbuseCorpus::expect('authz-029'));
+        $this->assertSame('address unchanged', AbuseCorpus::expect('account-002'));
 
         Notification::fake();
 

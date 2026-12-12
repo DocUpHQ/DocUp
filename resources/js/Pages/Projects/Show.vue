@@ -37,6 +37,12 @@ const props = defineProps({
     <nav class="mt-6 flex gap-4 text-sm" aria-label="Project settings">
       <a
         class="text-blue-700 underline"
+        :href="`/o/${props.organisation.slug}/projects/${props.project.slug}/access`"
+        data-testid="access-link"
+        >Access</a
+      >
+      <a
+        class="text-blue-700 underline"
         :href="`/o/${props.organisation.slug}/projects/${props.project.slug}/search`"
         data-testid="search-settings-link"
         >Search</a

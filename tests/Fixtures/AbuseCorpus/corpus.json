@@ -3881,36 +3881,44 @@
       "note": "The application's account can INSERT into audit_events, so it can write a row saying the prefix was purged. The verifier reads every checkpoint before it walks a chain, so a forged one does excuse the gap it names. That ordering is safe only because the walk then checks the checkpoint row like any other, against its keyed hash, and the run fails there. This case holds the run at failing."
     },
     {
-      "id": "authz-028",
-      "category": "authz",
+      "id": "account-001",
+      "category": "account",
       "defends": "8.2.4",
       "input": "Invitations::issue() from an org_member naming org_admin; a project_writer invited at organisation scope; a project role on another organisation's project",
       "expect": "refused, nothing written",
       "note": "RM-189 (S1-15), Phase 42. An invitation is a role grant waiting for an address, and issue() checked neither that the role belongs to the scope nor that the inviter may grant it. Expected: each is refused before any row is written."
     },
     {
-      "id": "authz-029",
-      "category": "authz",
+      "id": "account-002",
+      "category": "account",
       "defends": "8.13.5",
       "input": "PUT /user/profile-information changing the e-mail address from a session whose password was confirmed more than five minutes ago, or without current_password, or with both and the new address never answering",
       "expect": "address unchanged",
       "note": "RM-66 (S1-04), Phase 42. A stolen or unattended session pointed the account's recovery channel at its own address and took the account through 'forgot password'. Expected: the address changes only with the current password, inside the five-minute step-up window, and once the new address follows a single-use link while signed in as the same person; the old address is told."
     },
     {
-      "id": "authz-030",
-      "category": "authz",
+      "id": "account-003",
+      "category": "account",
       "defends": "8.13.1",
       "input": "POST /forgot-password with an address that has an account, then one that does not, then the first again inside the broker's throttle",
       "expect": "uniform_response",
       "note": "RM-67 (S1-05), Phase 42. The two answers differed, so the endpoint listed which addresses hold dashboard accounts. Expected: the same status, redirect and words every time, and no more than five requests a minute from one address."
     },
     {
-      "id": "reader-019",
-      "category": "reader",
+      "id": "provider-026",
+      "category": "provider",
       "defends": "8.12.23",
       "input": "twenty wrong passwords for one reader credential from twenty addresses inside fifteen minutes, then the right password from a reader who has opened it before",
       "expect": "admitted",
       "note": "RM-172 (S1-14, CWE-645), Phase 42. The credential-wide bucket refused every client once full, before the password was compared, so one stranger kept a password-protected project closed to all of its readers. Expected: the known reader is admitted; a client that never opened the credential is still held back while the bucket is full; one client is still stopped after five failures."
+    },
+    {
+      "id": "provider-027",
+      "category": "provider",
+      "defends": "8.12.14",
+      "input": "POST /api/v3/projects/{mine}/share-credentials naming, as binding_id, the uuid of a shared_link binding that belongs to a project in another organisation",
+      "expect": "binding.unknown_driver",
+      "note": "RM-2 (C-01) / RM-26, Phase 42. The share-credential API made the binding a request parameter for the first time; ReaderCredentials::issue looked the binding up by id alone, so an identifier from another tenant would have minted a link that authenticates through someone else's provider. Expected: 422 with the 'no such binding' reason and no credential row; the binding must be the project's own, its organisation's or the installation's, and of the credential's own kind."
     }
   ]
 }

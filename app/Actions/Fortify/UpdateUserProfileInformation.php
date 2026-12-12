@@ -18,6 +18,14 @@ use Laravel\Fortify\Contracts\UpdatesUserProfileInformation;
 
 final class UpdateUserProfileInformation implements UpdatesUserProfileInformation
 {
+    /*
+     * Injected rather than fetched with `app()`: Larastan resolves an `app()`
+     * call at analysis time to type it, and resolving this service builds the
+     * notifier's graph, which needs an application key CI's analysis job does
+     * not have (Phase 42, the baseline gate's "No application encryption key").
+     */
+    public function __construct(private readonly EmailChanges $changes) {}
+
     /**
      * Validate and update the given user's profile information.
      *
@@ -78,7 +86,7 @@ final class UpdateUserProfileInformation implements UpdatesUserProfileInformatio
         $user->forceFill(['name' => $input['name']])->save();
 
         if ($changingEmail) {
-            app(EmailChanges::class)->request($user, (string) $input['email']);
+            $this->changes->request($user, (string) $input['email']);
             session()->flash('status', (string) __('auth.email_change.requested'));
         }
     }

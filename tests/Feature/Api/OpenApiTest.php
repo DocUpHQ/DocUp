@@ -619,6 +619,44 @@ final class OpenApiTest extends TestCase
             'digest' => 'weekly',
         ], $token);
 
+        // ---- the access families (Phase 42): a binding, a policy and a rule, a share link
+
+        $binding = $this->created('api.v3.projects.bindings.store', '/api/v3/projects/'.$project.'/bindings', [
+            'type' => 'shared_link',
+            'name' => 'walked link',
+            'shareable' => true,
+        ], $token);
+
+        $bindingUrl = '/api/v3/projects/'.$project.'/bindings/'.$binding;
+        $this->assertResponse('api.v3.projects.bindings.secrets', 'PUT', $this->withToken($token)->putJson($bindingUrl.'/secrets', [
+            'secrets' => ['note' => 'walked'],
+        ]));
+        $this->assertResponse('api.v3.projects.bindings.probe', 'POST', $this->withToken($token)->postJson($bindingUrl.'/probe'));
+        $this->assertResponse('api.v3.projects.bindings.transition', 'POST', $this->withToken($token)->postJson($bindingUrl.'/transition', [
+            'state' => 'verifying',
+        ]));
+
+        $this->created('api.v3.projects.reader-policy.store', '/api/v3/projects/'.$project.'/reader-policy', [], $token);
+        $this->created('api.v3.projects.reader-policy.rules.store', '/api/v3/projects/'.$project.'/reader-policy/rules', [
+            'label' => 'everyone',
+            'effect' => 'allow',
+            'requirement' => ['leaf' => 'public'],
+        ], $token);
+
+        $themeRevision = $this->created('api.v3.projects.theme-revisions.store', '/api/v3/projects/'.$project.'/theme-revisions', [
+            'tokens' => [],
+        ], $token);
+        $this->assertResponse('api.v3.projects.theme-revisions.publish', 'POST', $this->withToken($token)->postJson(
+            '/api/v3/projects/'.$project.'/theme-revisions/'.$themeRevision.'/publish',
+        ));
+
+        $this->created('api.v3.projects.share-credentials.store', '/api/v3/projects/'.$project.'/share-credentials', [
+            'binding_id' => $binding,
+            'kind' => 'shared_link',
+            'label' => 'walked',
+            'expires_at' => now()->addWeek()->toIso8601String(),
+        ], $token);
+
         // ---- and the credential surface
 
         $minted = $this->created('api.v3.tokens.store', '/api/v3/tokens', [
@@ -650,6 +688,8 @@ final class OpenApiTest extends TestCase
             'token' => $minted,
             'manifest' => $this->manifestFor($organisation, $version),
             'schedule' => $schedule,
+            'binding' => $binding,
+            'themeRevision' => $themeRevision,
         ], [
             /*
              * `{rule}` names two different resources depending on the path it
@@ -998,6 +1038,8 @@ final class OpenApiTest extends TestCase
                 Capability::ProjectPolicySimulate,
                 Capability::TokenMint,
                 Capability::TokenRevoke,
+                // Phase 42's audit export (§8.22.1) is walked like every other GET.
+                Capability::AuditRead,
             ],
         );
 

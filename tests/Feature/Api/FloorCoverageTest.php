@@ -21,14 +21,17 @@ use Tests\TestCase;
  * gate goes red, and the floor is short by one resource until a user asks for
  * it years later.
  *
- * So the sentence is declared here instead, split in two: {@see self::SERVED}
- * for the families that have an endpoint, and {@see self::OWED} for those that
- * do not yet. Together they must be §8.19.1's sentence exactly, which is what
- * makes a forgotten family a named failing assertion rather than a silence.
+ * So the sentence is declared here instead, in {@see self::SERVED}: every
+ * family with the path that serves it. It must be §8.19.1's sentence exactly,
+ * which is what makes a forgotten family a named failing assertion rather than
+ * a silence.
  *
- * 🛑 **`OWED` may only shrink.** It is a committed debt, like §9.4's gate
- * thresholds: `OWED_CEILING` fails when the count goes up, so a phase cannot
- * quietly add a family to the list of things it is not doing.
+ * 🛑 **Nothing is owed any more.** Until Phase 42 the sentence was split in
+ * two, and an `OWED` list with a ceiling that could only fall carried the seven
+ * families no endpoint served (O-05). Phase 42 served them and paid the ceiling
+ * down to zero; the list and its ratchet were then removed, because a list that
+ * must stay empty is better said as "SERVED alone is the sentence", which is
+ * the same gate with no constant left to raise.
  */
 final class FloorCoverageTest extends TestCase
 {
@@ -67,31 +70,17 @@ final class FloorCoverageTest extends TestCase
         'webhook delivery log' => 'webhook-endpoints/*/deliveries',
         'webhook delivery replay' => 'webhook-endpoints/*/deliveries/*/replay',
         'tokens' => 'tokens',
+        // Phase 42 (RM-26): project-scoped; organisation- and installation-wide
+        // bindings stay on the dashboard and the CLI for now.
+        'authentication bindings' => 'projects/*/bindings',
+        'reader policies' => 'projects/*/reader-policy',
+        'share credentials' => 'projects/*/share-credentials',
+        // Phase 42 (RM-26): reads only. The analytics switches stay on the dashboard.
+        'analytics' => 'projects/*/analytics',
+        'branding tokens' => 'branding-tokens',
+        'audit export' => 'audit-events',
+        'theme revisions' => 'projects/*/theme-revisions',
     ];
-
-    /**
-     * Families §8.19.1 names that nothing serves yet, each with the section
-     * that owns the behaviour the endpoint will expose. This list is the
-     * phase's own remaining scope, written down where CI can see it.
-     *
-     * @var array<string, string>
-     */
-    private const OWED = [
-        'analytics' => '§8.16',
-        'branding tokens' => '§8.15.3',
-        'theme revisions' => '§8.15.9',
-        'authentication bindings' => '§8.13',
-        'reader policies' => '§8.12.9',
-        'share credentials' => '§8.12.14',
-        'audit export' => '§8.22.9',
-    ];
-
-    /**
-     * 🛑 A committed threshold, not a convenience. It may decrease and CI
-     * fails when it increases, for §9.4's reason: a gate that can be relaxed
-     * to make a phase pass is not a gate.
-     */
-    private const OWED_CEILING = 7;
 
     /**
      * Paths above §8.19.1's floor, each with the reason it exists. §8.19.1
@@ -120,6 +109,12 @@ final class FloorCoverageTest extends TestCase
         'builds/*/cancel' => '§8.5.6 cancellation',
         'teams/*/members' => 'the membership sub-resource of the teams family',
         'collections/*/projects' => 'the membership sub-resource of collections',
+        'projects/*/bindings/*/secrets' => '§8.12.2 write-only binding secrets',
+        'projects/*/bindings/*/probe' => '§8.12.19 the binding probe',
+        'projects/*/bindings/*/transition' => '§8.12.6 the binding state machine',
+        'projects/*/bindings/*/test-login' => '§8.12.19 the human test login',
+        'projects/*/reader-policy/rules' => 'the rules sub-resource of reader policies (§8.12.9)',
+        'projects/*/theme-revisions/*/publish' => '§8.14.6 publication, behind §8.14.5\'s contrast gate',
     ];
 
     public function test_every_family_declared_as_served_really_is(): void
@@ -143,12 +138,12 @@ final class FloorCoverageTest extends TestCase
 
     /**
      * 🛑 The completeness assertion, and the reason this file exists. Dropping
-     * a family from both lists would otherwise make it disappear from the
-     * phase's scope without anybody deciding that.
+     * a family from the list would otherwise make it disappear from the
+     * floor without anybody deciding that.
      */
-    public function test_the_two_lists_together_are_the_whole_of_the_sentence(): void
+    public function test_the_served_list_is_the_whole_of_the_sentence(): void
     {
-        $declared = array_merge(array_keys(self::SERVED), array_keys(self::OWED));
+        $declared = array_keys(self::SERVED);
         sort($declared);
 
         $sentence = $this->theSentence();
@@ -157,47 +152,8 @@ final class FloorCoverageTest extends TestCase
         $this->assertSame(
             $sentence,
             $declared,
-            'SERVED and OWED together must be §8.19.1 exactly: a family in '
-            .'neither has silently left the phase, and one in both is counted twice.',
-        );
-    }
-
-    public function test_the_owed_list_has_not_grown(): void
-    {
-        $this->assertLessThanOrEqual(
-            self::OWED_CEILING,
-            count(self::OWED),
-            'OWED may only shrink. If a family genuinely belongs here that did '
-            .'not before, that is an amendment to §8.19.1 under §1.1, not a '
-            .'raised ceiling.',
-        );
-    }
-
-    /**
-     * An owed family with a live endpoint is a list nobody updated, and the
-     * endpoint is the thing that proves it: a client can call it while the
-     * phase still reports the family as outstanding.
-     */
-    public function test_nothing_owed_is_already_being_served(): void
-    {
-        $served = $this->servedPaths();
-        $surprises = [];
-
-        foreach (self::OWED as $family => $section) {
-            $slug = str_replace(' ', '-', $family);
-
-            foreach ($served as $path) {
-                if (str_contains($path, $slug)) {
-                    $surprises[] = $family.' is served at '.$path;
-                }
-            }
-        }
-
-        $this->assertSame(
-            [],
-            $surprises,
-            "These families are served but still listed as owed:\n- "
-            .implode("\n- ", $surprises),
+            'SERVED must be §8.19.1 exactly: a family missing from it has '
+            .'silently left the floor, and one §8.19.1 does not name is not a family.',
         );
     }
 

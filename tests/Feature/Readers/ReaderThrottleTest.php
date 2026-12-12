@@ -37,7 +37,7 @@ final class ReaderThrottleTest extends TestCase
 
     public function test_a_full_credential_bucket_does_not_hold_back_a_reader_who_opened_it_before(): void
     {
-        $this->assertSame('admitted', AbuseCorpus::expect('reader-019'));
+        $this->assertSame('admitted', AbuseCorpus::expect('provider-026'));
 
         $this->throttle->succeed($this->credential, '192.0.2.10');
 

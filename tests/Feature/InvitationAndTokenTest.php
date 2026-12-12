@@ -343,7 +343,7 @@ final class InvitationAndTokenTest extends TestCase
     /** RM-189 (S1-15): inviting is granting, so the inviter needs the right to grant. */
     public function test_a_member_without_the_right_to_grant_cannot_invite(): void
     {
-        $this->assertSame('refused, nothing written', AbuseCorpus::expect('authz-028'));
+        $this->assertSame('refused, nothing written', AbuseCorpus::expect('account-001'));
 
         $member = $this->user('member');
 

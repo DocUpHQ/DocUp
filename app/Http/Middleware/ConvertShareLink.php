@@ -62,7 +62,7 @@ final readonly class ConvertShareLink
      * and Docusaurus both use query strings for search — and a collision here
      * means somebody's search query being treated as a credential.
      */
-    public const string PARAMETER = 'docup_share';
+    public const string PARAMETER = ReaderCredentials::SHARE_PARAMETER;
 
     public function __construct(
         private RoutingSnapshotLoader $snapshots,

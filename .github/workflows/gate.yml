@@ -1529,8 +1529,11 @@ jobs:
           set -euo pipefail
           docker compose -f compose.yaml -f compose.oidc.yaml exec -T \
             -e DB_DATABASE=docup_test -e APP_ENV=testing app \
-            php deploy/seed-oidc-fixture.php | tee /tmp/oidc-hosts.env
+            php deploy/seed-oidc-fixture.php > /tmp/oidc-hosts.env
           grep -q DOCUP_OIDC_HOST_ACME /tmp/oidc-hosts.env
+          # 🛑 Only the host lines reach the log; the walk's password and
+          # token stay in the file (they are for this job's stack alone).
+          grep -E '_HOST(_[A-Z]+)?=' /tmp/oidc-hosts.env
 
       - name: Two realms, one browser session (SPEC 17 Phase 24)
         run: |
@@ -1538,6 +1541,21 @@ jobs:
           # shellcheck disable=SC2046
           export $(grep -E '^DOCUP_OIDC_HOST_' /tmp/oidc-hosts.env | xargs)
           bash deploy/verify-oidc.sh
+
+      # 🛑 Phase 42's second exit criterion (RM-2, RM-22): a new operator
+      # creates an OIDC binding, completes its test login against this
+      # Keycloak, writes a policy, issues a share link and revokes it — and a
+      # reader's access is checked after every step. Three walks, one per
+      # interface: the dashboard's own forms, the API with only a token, the
+      # CLI with only artisan.
+      - name: The access walk, by dashboard, API and CLI (SPEC 17 Phase 42)
+        run: |
+          set -euo pipefail
+          set -a
+          . /tmp/oidc-hosts.env
+          set +a
+          DOCUP_COMPOSE="docker compose -f compose.yaml -f compose.oidc.yaml" \
+            bash deploy/verify-access-walk.sh
 
       - name: Logs, on failure
         if: failure()

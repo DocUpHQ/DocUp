@@ -121,6 +121,25 @@ final class Invitations
     }
 
     /**
+     * The open invitation a code names, or null — without accepting it.
+     *
+     * Phase 42's acceptance page needs to say what is being accepted, and
+     * whether the invited address already has an account, before the person
+     * decides. A lookup, not a claim: nothing is stamped, and a spent,
+     * revoked or expired invitation answers null exactly like an unknown code,
+     * so the page cannot be used to learn which codes once existed.
+     */
+    public function peek(string $code): ?Invitation
+    {
+        $invitation = Invitation::query()
+            ->where('token_hash_prefix', SecretToken::prefix($code))
+            ->get()
+            ->first(fn (Invitation $candidate): bool => SecretToken::matches($code, $candidate->token_hash));
+
+        return $invitation instanceof Invitation && $invitation->isOpen() ? $invitation : null;
+    }
+
+    /**
      * Accept an invitation, creating the pre-staged role assignment.
      *
      * 🛑 Email-bound (§8.2.4): the accepting user's address must match. Without

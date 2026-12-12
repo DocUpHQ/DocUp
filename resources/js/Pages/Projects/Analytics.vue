@@ -191,13 +191,13 @@ function save() {
 
         <table class="mt-3 w-full text-sm">
           <thead class="text-left text-gray-600">
-            <tr><th class="py-1">Host</th><th class="py-1 text-right">Views</th><th class="py-1 text-right">Visitors</th></tr>
+            <tr><th class="py-1">Host</th><th class="py-1 text-right">Views</th><th class="py-1 text-right" title="Each reader counted once per day they came: visitor identifiers rotate daily, so distinct readers over a window are not knowable.">Visitor-days</th></tr>
           </thead>
           <tbody>
             <tr v-for="row in domains" :key="row.host" class="border-t">
               <td class="py-1">{{ row.host }}</td>
               <td class="py-1 text-right">{{ row.views }}</td>
-              <td class="py-1 text-right">{{ row.visitors }}</td>
+              <td class="py-1 text-right">{{ row.visitor_days }}</td>
             </tr>
           </tbody>
         </table>
@@ -209,13 +209,13 @@ function save() {
 
         <table class="mt-3 w-full text-sm">
           <thead class="text-left text-gray-600">
-            <tr><th class="py-1">Path</th><th class="py-1 text-right">Views</th><th class="py-1 text-right">Visitors</th></tr>
+            <tr><th class="py-1">Path</th><th class="py-1 text-right">Views</th><th class="py-1 text-right" title="Each reader counted once per day they came: visitor identifiers rotate daily, so distinct readers over a window are not knowable.">Visitor-days</th></tr>
           </thead>
           <tbody>
             <tr v-for="row in pages" :key="row.path" class="border-t">
               <td class="py-1 font-mono text-xs">{{ row.path }}</td>
               <td class="py-1 text-right">{{ row.views }}</td>
-              <td class="py-1 text-right">{{ row.visitors }}</td>
+              <td class="py-1 text-right">{{ row.visitor_days }}</td>
             </tr>
           </tbody>
         </table>

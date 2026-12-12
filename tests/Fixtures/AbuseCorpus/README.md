@@ -98,6 +98,7 @@ fixed all three.
 | `portability` | §8.21.1 the import that must not invent a recipient for an invitation, §8.21.2 the subproject alias Read the Docs allows and §8.2.6 refuses, §8.21.3 the bundle's collision policy and its traversal and digest refusals, §8.21.4 the exit path that enforces no access control at all, §8.10.4 the domain claim that travels without its proof, §12.3 the one access decision an exporter must not restate | 34 |
 | `api` | §8.2.3 team membership as an input to a mount decision, §8.5.12 a component variable that would reconfigure the sandbox, §8.7.25 a secret declassified by a flag, §8.7.8 the owning team a deletion would erase, §8.10.22 a per-domain header that would split a response or override a serving decision, §8.11.2 a redirect target the organisation has not proven, §8.13.6 the token scope compared on every request, §8.18.1 the catalogue event nobody produces and the one fact under two names, §8.18.2 the subject-addressed event that must not widen to owners, §8.18.3 the channels an event may not leave over and the chat integration that would have been a second egress path, §8.18.4 the four senders that each chose their own recipients and the digest that outran an unsubscribe, §8.18.5 the SMTP refusal that could fail a build or vanish, §8.19.1 the resource floor's 404 and 422 contracts, the undeclared response field a subset check would publish and the second presenter that drifts in silence and the capability reachable only by clicking, the first-run wizard that granted no role so nobody could create the first organisation and hashed with the wrong driver so it could not create an account at all, §8.19.2 scoped bearer authentication with its documented limits and the mint and rotation clamps against the acting credential rather than its holder, §8.19.4 the signed outgoing webhook with its rotating secret and its queue payload, §8.19.7 the five read commands with no machine-readable output and the inventory that goes stale in the direction nobody tests, §8.20.2 a preview version named in a domain mount's version scope | 33 |
 | `data_protection` | §8.22.1 the daily anchor that is worthless unless the second store is somewhere the database cannot reach, §8.22.6 the recovery window the operator may not disable, §8.22.7 the column classification an export is verified against rather than asserted from, §8.22.8 the one retention table and the permanent suppression a sweep must not resurrect, §8.22.9 the erasure that must survive being run twice, §8.22.10 the security flag that may not default open, §8.22.11 the three different .env grammars one registry replaced, §8.22.12 the telemetry payload whose key set is closed, §8.5.14 the image-pinning promise that had no reader | 35 |
+| `account` | §8.13.4 an invitation grants no more than its inviter may, §8.13.5 an e-mail change that waits for the new address and a fresh step-up, §8.13.3 a password-reset answer that is the same whether or not the address has an account | 42 |
 
 ### Phase 05 restated the `git_url` expectations
 
@@ -843,3 +844,25 @@ destroying the table every later test needs.
 The three `data_protection` cases joined that family rather than opening a new
 one: they defend §8.22.1, which `DataProtectionCorpusTest` already permits, and
 its live-proof map now names them.
+
+### Phase 42 opened the `account` category and appended two `provider` cases
+
+Phase 42 ("An operator dashboard: sign-in, accounts, access API and CLI") is the
+second phase whose cases come from the 2026-12-10 review. Five cases; the floor
+moves from 455 to 460.
+
+| Case | Finding | What it holds |
+|---|---|---|
+| `account-001` | RM-189 | An inviter who may not grant a role cannot invite someone into it, and a role is invited only at its own scope. Nothing is written. |
+| `account-002` | RM-66 | An e-mail change with no fresh step-up is refused; with one, the address stays unchanged until the new address confirms. |
+| `account-003` | RM-67 | A reset request answers identically for a registered and an unregistered address. |
+| `provider-026` | RM-172 | A full credential-wide bucket does not lock out a reader the credential admitted before. |
+| `provider-027` | RM-2, RM-26 | The share-credential API cannot mint a credential against another tenant's binding. |
+
+The three `account` cases opened a family rather than joining `authz`, whose
+cases name a refusal of the access kernel (`SatisfiabilityTest` holds them to
+that vocabulary). An account rule's outcome is what was not written, or what a
+response does not distinguish, so the family's expectations are prose, as
+`data_protection`'s are, and each case is claimed by the test that names it.
+They were filed as `authz-028` to `-030` and `reader-019` until CI's corpus job
+refused them; none had reached `main`, so the renumbering leaves no gap.

@@ -13,6 +13,22 @@ declare(strict_types=1);
 
 return [
 
+    /*
+    | §8.2.4 invitation acceptance (Phase 42, O-01).
+    */
+    'invitation' => [
+        'title' => 'Accept your invitation',
+        'summary' => 'You have been invited to :organisation as :role, at :email.',
+        'signed_in_as' => 'You are signed in as :email.',
+        'accept' => 'Accept the invitation',
+        'sign_in_first' => 'This address already has an account. Sign in, and you will come back here to accept.',
+        'sign_in' => 'Sign in to accept',
+        'name' => 'Your name',
+        'password' => 'Choose a password',
+        'password_confirmation' => 'Type it again',
+        'create_and_accept' => 'Create my account and accept',
+    ],
+
     'login' => [
         'title' => 'Sign in',
         'subtitle' => 'Sign in to the documentation portal',
