@@ -83,4 +83,31 @@ final class FragmentDigestTest extends TestCase
             $this->assertNotSame($digest, $other, "{$input} did not move the configuration half");
         }
     }
+
+    /**
+     * The whole digest moves with §8.7.11's base path and with the fragment
+     * version, and not with the order the public variables arrive in.
+     *
+     * The base path is the fifth input the constructor explains: two mounts
+     * of one component at two prefixes render different links, so a fragment
+     * built for one must never be served for the other, and a component built
+     * `relative` (null) differs from one built at the root (''). The version
+     * is bumped when the same inputs would produce different output, and a
+     * bump must retire every fragment built before it.
+     */
+    public function test_the_digest_moves_with_the_base_path_and_the_version_and_not_with_order(): void
+    {
+        $digest = static fn (array $publicEnv, ?string $basePath = null, int $version = FragmentDigest::FRAGMENT_VERSION): FragmentDigest => new FragmentDigest('source', 'environment', 'configuration', $publicEnv, $version, $basePath);
+
+        $plain = $digest(['B' => '2', 'A' => '1']);
+
+        $this->assertSame($plain->hex(), $digest(['A' => '1', 'B' => '2'])->hex());
+        $this->assertNotSame($plain->hex(), $digest(['A' => '1', 'B' => '2'], '')->hex());
+        $this->assertNotSame($digest(['A' => '1'], '/sdk/')->hex(), $digest(['A' => '1'], '/api/')->hex());
+        $this->assertNotSame(
+            $plain->hex(),
+            $digest(['A' => '1', 'B' => '2'], null, FragmentDigest::FRAGMENT_VERSION + 1)->hex(),
+        );
+        $this->assertSame(hex2bin($plain->hex()), $plain->bytes());
+    }
 }

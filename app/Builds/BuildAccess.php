@@ -128,9 +128,10 @@ final class BuildAccess
     private static function bytes(string $buildId): ?string
     {
         if (preg_match('/^[0-9a-f]{32}$/i', $buildId) === 1) {
-            $bytes = hex2bin(strtolower($buildId));
-
-            return $bytes === false ? null : $bytes;
+            // pack() where hex2bin() would do, because hex2bin() is typed to
+            // fail and this cannot: the pattern has admitted 32 hex digits,
+            // in either case, and nothing else.
+            return pack('H*', $buildId);
         }
 
         return Uuid::tryToBytes($buildId);

@@ -339,6 +339,32 @@ final class BuildLogApiTest extends TestCase
         $this->assertSame(['found by text'], $this->texts($response->json('lines')));
     }
 
+    /** A build's hex is read in either case. */
+    public function test_a_build_is_found_by_its_hex_in_either_case(): void
+    {
+        $this->log()->append('found by hex');
+
+        $this->withToken($this->token)
+            ->getJson('/api/v3/builds/'.strtoupper(bin2hex($this->build->id)).'/log')
+            ->assertOk();
+    }
+
+    /**
+     * Without a credential, a build whose version was deleted is a 404, not
+     * an error: there is no project left whose setting could allow it, and
+     * the anonymous path must stop at the missing version rather than read
+     * through it.
+     */
+    public function test_an_anonymous_reader_finds_no_build_whose_version_was_deleted(): void
+    {
+        $this->log()->append('orphaned');
+        $this->project->forceFill(['anonymous_build_logs' => true])->save();
+
+        DB::table('project_versions')->where('id', $this->build->project_version_id)->update(['deleted_at' => now()]);
+
+        $this->getJson('/api/v3/builds/'.bin2hex($this->build->id).'/log')->assertNotFound();
+    }
+
     /** 🛑 A secret planted in the log never reaches a reader. */
     public function test_a_planted_secret_never_reaches_the_api(): void
     {

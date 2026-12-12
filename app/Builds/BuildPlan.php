@@ -72,19 +72,28 @@ final readonly class BuildPlan
      */
     public function digest(): string
     {
-        return hash('sha256', CanonicalJson::encode([
-            'version' => bin2hex($this->versionId),
-            'sources' => $this->orderedSources(),
-            'config_digest' => $this->configDigest,
-            'env_digest' => $this->envDigest,
-            'pipeline_version' => $this->pipelineVersion,
-        ]));
+        return hash('sha256', $this->canonical());
     }
 
     /** The raw 32 bytes, for the `plan_digest BINARY(32)` column. */
     public function digestBytes(): string
     {
-        return (string) hex2bin($this->digest());
+        return hash('sha256', $this->canonical(), true);
+    }
+
+    /**
+     * The five inputs as canonical JSON: what both encodings of the digest
+     * hash, so the two cannot describe different plans.
+     */
+    private function canonical(): string
+    {
+        return CanonicalJson::encode([
+            'version' => bin2hex($this->versionId),
+            'sources' => $this->orderedSources(),
+            'config_digest' => $this->configDigest,
+            'env_digest' => $this->envDigest,
+            'pipeline_version' => $this->pipelineVersion,
+        ]);
     }
 
     /**
@@ -141,7 +150,9 @@ final readonly class BuildPlan
      */
     public function matches(?string $publishedDigest): bool
     {
-        if ($publishedDigest === null || $publishedDigest === '') {
+        // An empty digest needs no rule of its own: it is 0 bytes long, so it
+        // is read as hex, and hash_equals() finds it unequal to every digest.
+        if ($publishedDigest === null) {
             return false;
         }
 

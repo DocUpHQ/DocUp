@@ -11,6 +11,7 @@ use App\Builds\Toolchain\ToolchainPlan;
 use App\Config\ConfigParser;
 use App\Config\ConfigRefused;
 use App\Config\ConfigRejection;
+use App\Config\DocupConfig;
 use App\Config\HtmlContext;
 use PHPUnit\Framework\TestCase;
 
@@ -59,6 +60,31 @@ final class ToolchainPlanTest extends TestCase
         }
 
         $this->assertStringNotContainsString("'plain[]'", $script, 'a path with no extras takes no brackets');
+    }
+
+    /**
+     * An install entry naming neither a requirements file nor a path becomes
+     * no command, and the entries after it still install. The schema refuses
+     * such an entry before a plan exists; the plan does not depend on that,
+     * as {@see DocupConfig::pythonInstall()} does not.
+     */
+    public function test_an_install_entry_naming_nothing_is_skipped_and_the_rest_still_install(): void
+    {
+        $config = new DocupConfig('.docup.yaml', [
+            'version' => 2,
+            'toolchain' => 'mkdocs',
+            'python' => ['install' => [['method' => 'pip'], ['requirements' => 'requirements.txt']]],
+        ], hash('sha256', 'fixture'));
+
+        $script = (string) ToolchainPlan::resolve(
+            config: $config,
+            sourcePath: '',
+            presentFiles: ['mkdocs.yml'],
+            htmlContext: HtmlContext::fromCloneUrl('https://github.com/docup/fixture.git', 'main'),
+        )->environmentScript();
+
+        $this->assertStringContainsString("python -m pip install --no-input -r 'requirements.txt'", $script);
+        $this->assertStringNotContainsString("install --no-input ''", $script);
     }
 
     /**
@@ -120,6 +146,86 @@ final class ToolchainPlanTest extends TestCase
     }
 
     /**
+     * The generator inferred is the one the checkout matched. Sphinx, not
+     * the MkDocs an undeclared toolchain would otherwise fall back to, so
+     * the test cannot pass by coinciding with the default.
+     */
+    public function test_the_inferred_generator_is_the_one_that_matched(): void
+    {
+        $environment = $this->plan("version: 2\n", ['conf.py'])->environment();
+
+        $this->assertSame('sphinx', $environment['DOCUP_TOOLCHAIN']);
+        $this->assertSame('/workspace/source/conf.py', $environment['DOCUP_CONFIGURATION']);
+    }
+
+    /**
+     * The source path is a directory inside the checkout, whatever slashes
+     * it was written with, and the configuration is found inside it. The
+     * root is the checkout itself, with no trailing slash.
+     */
+    public function test_the_source_directory_is_the_source_path_inside_the_checkout(): void
+    {
+        $nested = self::resolveAt('/docs/api/', "version: 2\ntoolchain: sphinx\n", ['conf.py'])->environment();
+
+        $this->assertSame('/workspace/source/docs/api', $nested['DOCUP_SOURCE_DIR']);
+        $this->assertSame('/workspace/source/docs/api/conf.py', $nested['DOCUP_CONFIGURATION']);
+        $this->assertSame('/workspace/source/docs/api', $nested['DOCUP_CONFIGURATION_DIR']);
+
+        foreach (['', '/'] as $root) {
+            $this->assertSame(
+                '/workspace/source',
+                self::resolveAt($root, "version: 2\ntoolchain: sphinx\n", ['conf.py'])->environment()['DOCUP_SOURCE_DIR'],
+            );
+        }
+    }
+
+    /**
+     * With the repository's own build commands there is no generator
+     * configuration: the variable is empty rather than a guess, and its
+     * directory is the source directory, not `dirname('')`'s `.`.
+     */
+    public function test_build_commands_leave_no_configuration_and_its_directory_the_source(): void
+    {
+        $environment = self::resolveAt(
+            'docs',
+            "version: 2\ntoolchain: sphinx\nbuild:\n  commands:\n    - make html\n",
+            ['Makefile'],
+        )->environment();
+
+        $this->assertSame('', $environment['DOCUP_CONFIGURATION']);
+        $this->assertSame('/workspace/source/docs', $environment['DOCUP_CONFIGURATION_DIR']);
+    }
+
+    /**
+     * 🛑 Every hook runs in the sandbox's own stages (§8.5.7), each in its
+     * place: `post_checkout` before the system dependencies in the
+     * environment script, and `pre_build` before the formats and
+     * `post_build` after them in the build script.
+     */
+    public function test_each_hook_runs_in_its_own_stage_and_in_order(): void
+    {
+        $plan = $this->plan(
+            "version: 2\ntoolchain: mkdocs\nbuild:\n  jobs:\n"
+            ."    post_checkout: ['echo checked-out']\n"
+            ."    pre_system_dependencies: ['echo dependencies']\n"
+            ."    pre_build: ['echo before']\n"
+            ."    post_build: ['echo after']\n",
+            ['mkdocs.yml'],
+        );
+
+        $setup = self::sections((string) $plan->environmentScript());
+        $this->assertSame(['post_checkout', 'system_dependencies'], array_slice($setup, 0, 2));
+
+        $build = self::sections($plan->buildScript());
+        $this->assertSame('pre_build', $build[0]);
+        $this->assertSame('build:html', $build[1]);
+        $this->assertSame('post_build', $build[array_key_last($build)]);
+
+        $this->assertStringContainsString('echo checked-out', (string) $plan->environmentScript());
+        $this->assertStringContainsString('echo after', $plan->buildScript());
+    }
+
+    /**
      * @param  callable(): ToolchainPlan  $resolve
      */
     private function assertRefused(ConfigRejection $rejection, string $detail, callable $resolve): void
@@ -142,11 +248,29 @@ final class ToolchainPlanTest extends TestCase
     /** @param  list<string>  $presentFiles */
     private static function resolve(string $yaml, array $presentFiles): ToolchainPlan
     {
+        return self::resolveAt('', $yaml, $presentFiles);
+    }
+
+    /** @param  list<string>  $presentFiles */
+    private static function resolveAt(string $sourcePath, string $yaml, array $presentFiles): ToolchainPlan
+    {
         return ToolchainPlan::resolve(
             config: ConfigParser::parse($yaml, '.docup.yaml'),
-            sourcePath: '',
+            sourcePath: $sourcePath,
             presentFiles: $presentFiles,
             htmlContext: HtmlContext::fromCloneUrl('https://github.com/docup/fixture.git', 'main'),
         );
+    }
+
+    /**
+     * The names of a script's sections, in order.
+     *
+     * @return list<string>
+     */
+    private static function sections(string $script): array
+    {
+        preg_match_all('/--- (\\S+) ---/', $script, $matches);
+
+        return $matches[1];
     }
 }
