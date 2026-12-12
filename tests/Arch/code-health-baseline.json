@@ -1,10 +1,7 @@
 {
     "method_code_lines_ceiling": 100,
     "class_code_lines_ceiling": 1000,
-    "methods": {
-        "App\\Artifacts\\Publisher::flip": 105,
-        "App\\Serving\\RoutingSnapshotLoader::mountsFor": 143
-    },
+    "methods": {},
     "classes": {},
     "undocumented": {
         "app/Access/BreakGlass.php": 1,

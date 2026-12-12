@@ -31,6 +31,41 @@ use Illuminate\Support\Facades\DB;
  * cannot itself be tenant-scoped. The reader has supplied only a hostname and
  * learns only whether it serves documentation — which is observable from DNS
  * anyway.
+ *
+ * @phpstan-type ProjectRow object{
+ *     id: string,
+ *     slug: string,
+ *     url_prefix: string|null,
+ *     versioning_scheme: string,
+ *     routing_epoch: int,
+ *     authz_epoch: int,
+ *     identity_epoch: int,
+ *     permission_epoch: int,
+ *     policy_generation: int,
+ *     visibility: string,
+ *     deny_status: string,
+ *     organisation_id: string,
+ *     chrome_mode: string,
+ *     default_version_id: string|null,
+ *     resolved_frame_ancestors: string|null,
+ *     analytics_enabled: int,
+ *     broken_link_reports_enabled: int
+ * }
+ * @phpstan-type VersionRow object{
+ *     id: string,
+ *     project_id: string,
+ *     slug: string,
+ *     language: string,
+ *     active: int,
+ *     listed: int,
+ *     published: int,
+ *     visibility: string,
+ *     kind: string,
+ *     published_manifest_id: string|null,
+ *     previous_manifest_id: string|null,
+ *     soft_landing_until: string|null,
+ *     translation_group_id: string|null
+ * }
  */
 final class RoutingSnapshotLoader
 {
@@ -166,16 +201,95 @@ final class RoutingSnapshotLoader
     /**
      * Every mount on a domain, with its project and that project's versions.
      *
-     * Three queries rather than one join, and deliberately: a join across
-     * mounts, projects and versions multiplies rows by the version count, so a
-     * project with four hundred versions would return four hundred copies of
-     * its own row for every mount. Three indexed queries are both less data and
-     * easier to read.
+     * One query per table rather than one join, and deliberately: a join
+     * across mounts, projects and versions multiplies rows by the version
+     * count, so a project with four hundred versions would return four hundred
+     * copies of its own row for every mount. A query per table is both less
+     * data and easier to read.
      *
      * @param  string  $domainId  raw 16 bytes
      * @return list<SnapshotMount>
      */
     private function mountsFor(string $domainId, HostKind $hostKind): array
+    {
+        $mountRows = $this->mountRows($domainId);
+
+        if ($mountRows === []) {
+            return [];
+        }
+
+        $projectIds = array_values(array_unique(array_map(
+            static fn (object $row): string => (string) $row->project_id,
+            $mountRows,
+        )));
+
+        $projects = $this->projectRows($projectIds);
+        $versions = $this->versionsByProject($projectIds, $hostKind === HostKind::Preview);
+        $formerSlugs = $this->formerSlugs($projectIds);
+
+        $mounts = [];
+
+        foreach ($mountRows as $row) {
+            $projectId = (string) $row->project_id;
+            $project = $projects[$projectId] ?? null;
+
+            if ($project === null) {
+                // A soft-deleted project. Its mounts serve nothing rather than
+                // 500ing, which is the right answer during the §8.22.6 recovery
+                // window: the rows are still there and the content is not.
+                continue;
+            }
+
+            $mounts[] = new SnapshotMount(
+                id: (string) $row->id,
+                pathPrefix: (string) $row->path_prefix,
+                mode: (string) $row->mode,
+                mountExposure: (string) $row->mount_exposure,
+                isIndexable: (bool) $row->is_indexable,
+                project: new SnapshotProject(
+                    id: $projectId,
+                    slug: (string) $project->slug,
+                    urlPrefix: $project->url_prefix === null ? null : (string) $project->url_prefix,
+                    versioningScheme: (string) $project->versioning_scheme,
+                    routingEpoch: (int) $project->routing_epoch,
+                    visibility: (string) $project->visibility,
+                    chromeMode: (string) $project->chrome_mode,
+                    organisationId: (string) $project->organisation_id,
+                    authzEpoch: (int) $project->authz_epoch,
+                    identityEpoch: (int) $project->identity_epoch,
+                    permissionEpoch: (int) $project->permission_epoch,
+                    policyGeneration: (int) $project->policy_generation,
+                    denyStatus: (int) $project->deny_status,
+                    defaultVersionId: $project->default_version_id === null
+                        ? null
+                        : (string) $project->default_version_id,
+                    frameAncestors: $project->resolved_frame_ancestors === null
+                        ? ResolvedFrameAncestors::DEFAULT
+                        : (string) $project->resolved_frame_ancestors,
+                    analyticsEnabled: (bool) $project->analytics_enabled,
+                    brokenLinkReportsEnabled: (bool) $project->broken_link_reports_enabled,
+                    versions: $versions[$projectId] ?? [],
+                    formerSlugs: $formerSlugs[$projectId] ?? [],
+                ),
+                versioningSchemeOverride: $row->versioning_scheme_override === null
+                    ? null
+                    : (string) $row->versioning_scheme_override,
+                versionScope: self::decodeScope($row->version_scope),
+                generatedRevision: (int) $row->generated_revision,
+                generatedAuthzEpoch: (int) $row->generated_authz_epoch,
+            );
+        }
+
+        return $mounts;
+    }
+
+    /**
+     * The domain's mounts, in their `position` order.
+     *
+     * @param  string  $domainId  raw 16 bytes
+     * @return array<int, \stdClass>
+     */
+    private function mountRows(string $domainId): array
     {
         /*
          * Columns named explicitly rather than `select *`, so the shape
@@ -218,36 +332,19 @@ final class RoutingSnapshotLoader
             ->get()
             ->all();
 
-        if ($mountRows === []) {
-            return [];
-        }
+        return $mountRows;
+    }
 
-        $projectIds = array_values(array_unique(array_map(
-            static fn (object $row): string => (string) $row->project_id,
-            $mountRows,
-        )));
-
-        /**
-         * @var array<string, object{
-         *     id: string,
-         *     slug: string,
-         *     url_prefix: string|null,
-         *     versioning_scheme: string,
-         *     routing_epoch: int,
-         *     authz_epoch: int,
-         *     identity_epoch: int,
-         *     permission_epoch: int,
-         *     policy_generation: int,
-         *     visibility: string,
-         *     deny_status: string,
-         *     organisation_id: string,
-         *     chrome_mode: string,
-         *     default_version_id: string|null,
-         *     resolved_frame_ancestors: string|null,
-         *     analytics_enabled: int,
-         *     broken_link_reports_enabled: int
-         * }> $projects
-         */
+    /**
+     * The mounted projects that are not deleted, keyed by raw id. A mount
+     * whose project is missing here serves nothing (see mountsFor()).
+     *
+     * @param  list<string>  $projectIds  raw 16 bytes each
+     * @return array<string, ProjectRow>
+     */
+    private function projectRows(array $projectIds): array
+    {
+        /** @var array<string, ProjectRow> $projects */
         $projects = DB::table('projects')
             ->select([
                 'id',
@@ -310,26 +407,22 @@ final class RoutingSnapshotLoader
             ->keyBy(static fn (object $row): string => (string) $row->id)
             ->all();
 
+        return $projects;
+    }
+
+    /**
+     * The mounted projects' versions, keyed by the project's raw id.
+     *
+     * @param  list<string>  $projectIds  raw 16 bytes each
+     * @param  bool  $allowPreviews  true only on a preview host (§8.20.1)
+     * @return array<string, list<SnapshotVersion>>
+     */
+    private function versionsByProject(array $projectIds, bool $allowPreviews): array
+    {
         /** @var array<string, list<SnapshotVersion>> $versions */
         $versions = [];
 
-        /**
-         * @var list<object{
-         *     id: string,
-         *     project_id: string,
-         *     slug: string,
-         *     language: string,
-         *     active: int,
-         *     listed: int,
-         *     published: int,
-         *     visibility: string,
-         *     kind: string,
-         *     published_manifest_id: string|null,
-         *     previous_manifest_id: string|null,
-         *     soft_landing_until: string|null,
-         *     translation_group_id: string|null
-         * }> $versionRows
-         */
+        /** @var list<VersionRow> $versionRows */
         $versionRows = DB::table('project_versions')
             ->select([
                 'id',
@@ -357,30 +450,6 @@ final class RoutingSnapshotLoader
             ->whereNull('deleted_at')
             ->get()
             ->all();
-
-        /*
-         * §8.6.6's 301 table, loaded with the versions rather than looked
-         * up on a miss. §8.9.1 requires resolution with no queries, and a
-         * history lookup only on a 404 would put a query behind every probe
-         * for a path that does not exist — which §8.11.8 says attackers send
-         * in volume.
-         *
-         * @var array<string, array<string, string>> $formerSlugs
-         */
-        $formerSlugs = [];
-
-        foreach (
-            DB::table('project_version_slug_history')
-                ->select(['project_id', 'language', 'slug', 'project_version_id'])
-                ->whereIn('project_id', $projectIds)
-                ->get() as $historyRow
-        ) {
-            $formerSlugs[(string) $historyRow->project_id][
-                (string) $historyRow->language.':'.(string) $historyRow->slug
-            ] = (string) $historyRow->project_version_id;
-        }
-
-        $allowPreviews = $hostKind === HostKind::Preview;
 
         foreach ($versionRows as $row) {
             /*
@@ -432,60 +501,36 @@ final class RoutingSnapshotLoader
             );
         }
 
-        $mounts = [];
+        return $versions;
+    }
 
-        foreach ($mountRows as $row) {
-            $projectId = (string) $row->project_id;
-            $project = $projects[$projectId] ?? null;
+    /**
+     * §8.6.6's 301 table, loaded with the versions rather than looked
+     * up on a miss. §8.9.1 requires resolution with no queries, and a
+     * history lookup only on a 404 would put a query behind every probe
+     * for a path that does not exist — which §8.11.8 says attackers send
+     * in volume.
+     *
+     * @param  list<string>  $projectIds  raw 16 bytes each
+     * @return array<string, array<string, string>> each project's former
+     *                                              `language:slug`, to the version it named
+     */
+    private function formerSlugs(array $projectIds): array
+    {
+        $formerSlugs = [];
 
-            if ($project === null) {
-                // A soft-deleted project. Its mounts serve nothing rather than
-                // 500ing, which is the right answer during the §8.22.6 recovery
-                // window: the rows are still there and the content is not.
-                continue;
-            }
-
-            $mounts[] = new SnapshotMount(
-                id: (string) $row->id,
-                pathPrefix: (string) $row->path_prefix,
-                mode: (string) $row->mode,
-                mountExposure: (string) $row->mount_exposure,
-                isIndexable: (bool) $row->is_indexable,
-                project: new SnapshotProject(
-                    id: $projectId,
-                    slug: (string) $project->slug,
-                    urlPrefix: $project->url_prefix === null ? null : (string) $project->url_prefix,
-                    versioningScheme: (string) $project->versioning_scheme,
-                    routingEpoch: (int) $project->routing_epoch,
-                    visibility: (string) $project->visibility,
-                    chromeMode: (string) $project->chrome_mode,
-                    organisationId: (string) $project->organisation_id,
-                    authzEpoch: (int) $project->authz_epoch,
-                    identityEpoch: (int) $project->identity_epoch,
-                    permissionEpoch: (int) $project->permission_epoch,
-                    policyGeneration: (int) $project->policy_generation,
-                    denyStatus: (int) $project->deny_status,
-                    defaultVersionId: $project->default_version_id === null
-                        ? null
-                        : (string) $project->default_version_id,
-                    frameAncestors: $project->resolved_frame_ancestors === null
-                        ? ResolvedFrameAncestors::DEFAULT
-                        : (string) $project->resolved_frame_ancestors,
-                    analyticsEnabled: (bool) $project->analytics_enabled,
-                    brokenLinkReportsEnabled: (bool) $project->broken_link_reports_enabled,
-                    versions: $versions[$projectId] ?? [],
-                    formerSlugs: $formerSlugs[$projectId] ?? [],
-                ),
-                versioningSchemeOverride: $row->versioning_scheme_override === null
-                    ? null
-                    : (string) $row->versioning_scheme_override,
-                versionScope: self::decodeScope($row->version_scope),
-                generatedRevision: (int) $row->generated_revision,
-                generatedAuthzEpoch: (int) $row->generated_authz_epoch,
-            );
+        foreach (
+            DB::table('project_version_slug_history')
+                ->select(['project_id', 'language', 'slug', 'project_version_id'])
+                ->whereIn('project_id', $projectIds)
+                ->get() as $historyRow
+        ) {
+            $formerSlugs[(string) $historyRow->project_id][
+                (string) $historyRow->language.':'.(string) $historyRow->slug
+            ] = (string) $historyRow->project_version_id;
         }
 
-        return $mounts;
+        return $formerSlugs;
     }
 
     /**
