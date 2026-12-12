@@ -26,6 +26,7 @@ use App\Domains\Reverification;
 use App\Models\Build;
 use App\Models\Domain;
 use App\Models\DomainEvent;
+use App\Models\DomainMount;
 use App\Models\DomainTombstone;
 use App\Models\Organisation;
 use App\Models\Project;
@@ -459,7 +460,140 @@ final class CustomDomainTest extends TestCase
         $this->assertSame('max-age=31536000; includeSubDomains', HstsPolicy::header($domain));
     }
 
+    /**
+     * 🛑 The installation's own apexes are never a tenant's. An origin left
+     * unset is skipped rather than read as the end of the list, so the
+     * apexes after it are still refused, and one written without a scheme
+     * is compared as the host it is.
+     */
+    public function test_the_installations_own_apexes_are_not_claimable(): void
+    {
+        config()->set('docup.origins.preview', null);
+        config()->set('docup.origins.app', 'https://app.hosting.example');
+        config()->set('docup.origins.assets', 'assets.hosting.example');
+
+        foreach (['app.hosting.example', 'assets.hosting.example'] as $host) {
+            try {
+                $this->domains->add($this->organisation->id, $host);
+                $this->fail('🛑 '.$host.' is the installation\'s own');
+            } catch (DomainRefused $refused) {
+                $this->assertSame('domain.host_reserved', $refused->identifier(), $host);
+            }
+        }
+
+        $this->assertSame(0, Domain::query()->whereIn('host', ['app.hosting.example', 'assets.hosting.example'])->count());
+    }
+
+    /**
+     * An allowlist of blanks is no allowlist: the mount serves every version
+     * rather than none, because `[]` is what an empty form field sends. A
+     * real allowlist is stored trimmed and once per version.
+     */
+    public function test_a_version_scope_of_blanks_is_no_scope(): void
+    {
+        $domain = $this->verifiedDomain('scoped.acme.example');
+
+        $unscoped = $this->domains->mount($domain, $this->project, versionScope: ['', '  ']);
+        $this->assertNull(DB::table('domain_mounts')->where('id', $unscoped->id)->value('version_scope'));
+
+        $other = Project::query()->create(['slug' => 'other-'.bin2hex(random_bytes(3)), 'name' => 'Other', 'visibility' => 'public']);
+        $scoped = $this->domains->mount($domain, $other, 'other', versionScope: [' v1 ', 'v1', '', 'v2']);
+        $this->assertSame(['v1', 'v2'], json_decode((string) DB::table('domain_mounts')->where('id', $scoped->id)->value('version_scope'), true));
+    }
+
+    /**
+     * A mount whose domain row is gone, which only a broken foreign key
+     * leaves, is refused loudly rather than detached quietly: skipping its
+     * invalidations would leave the mount served. Not a `DomainRefused`,
+     * because no caller can act on a broken row.
+     */
+    public function test_unmounting_a_mount_whose_domain_is_gone_is_refused_loudly(): void
+    {
+        $domain = $this->verifiedDomain('orphan.acme.example');
+        $mount = $this->domains->mount($domain, $this->project);
+
+        DB::statement('SET FOREIGN_KEY_CHECKS = 0');
+
+        try {
+            DB::table('domains')->where('id', $domain->id)->delete();
+        } finally {
+            DB::statement('SET FOREIGN_KEY_CHECKS = 1');
+        }
+
+        $this->expectException(\LogicException::class);
+        $this->expectExceptionMessage('domain_mounts row with no domain: '.Uuid::toText($mount->id));
+
+        $this->domains->unmount(DomainMount::query()->whereKey($mount->id)->firstOrFail());
+    }
+
     // ------------------------------------------------- §8.10.6's state machine
+
+    /**
+     * 🛑 §8.10.6: the scheduled sweep checks the custom and apex domains whose
+     * turn has come, never-checked ones first and then the longest waiting,
+     * up to its limit. A domain not yet due, one never proved, and a default
+     * subdomain, which nobody's DNS can withdraw, are left alone.
+     */
+    public function test_the_sweep_checks_due_custom_domains_longest_waiting_first_up_to_its_limit(): void
+    {
+        /* Rows other tests committed are not this sweep's business; the transaction puts them back. */
+        DB::table('domains')->update(['next_check_at' => now()->addYear()]);
+
+        /* Created newest-due first, so the table's own order is not the order asked for. */
+        $newer = $this->verifiedDomain('newer.acme.example');
+        $older = $this->verifiedDomain('older.acme.example');
+        $never = $this->verifiedDomain('never.acme.example');
+        $later = $this->verifiedDomain('later.acme.example');
+        $unproved = $this->domains->add($this->organisation->id, 'unproved.acme.example');
+
+        $never->forceFill(['next_check_at' => null])->save();
+        $older->forceFill(['next_check_at' => now()->subHours(2)])->save();
+        $newer->forceFill(['next_check_at' => now()->subHour()])->save();
+        $later->forceFill(['next_check_at' => now()->addHour()])->save();
+        $unproved->forceFill(['next_check_at' => null])->save();
+
+        $subdomain = Uuid::v7();
+        DB::table('domains')->insert([
+            'id' => $subdomain,
+            'organisation_id' => $this->organisation->id,
+            'host' => 'acme.'.$this->docsApex(),
+            'kind' => 'default_subdomain',
+            'state' => 'active',
+            'verified_at' => now(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $untouched = static fn (Domain $domain): array => [
+            $domain->state,
+            $domain->last_checked_at?->format('Y-m-d H:i:s.v'),
+            $domain->next_check_at?->format('Y-m-d H:i:s.v'),
+        ];
+        $before = ['not yet due' => $untouched($this->refreshed($later)), 'never proved' => $untouched($this->refreshed($unproved))];
+
+        $blind = new Reverification($this->verifierSeeing([]));
+
+        $this->assertSame(
+            ['checked' => 2, 'passed' => 0, 'failing' => 2, 'suspended' => 0, 'inconclusive' => 0],
+            $blind->run(2),
+        );
+        $this->assertSame('failing', $this->refreshed($never)->state, 'never checked: first');
+        $this->assertSame('failing', $this->refreshed($older)->state, 'waiting longest: second');
+        $this->assertNotSame('failing', $this->refreshed($newer)->state, 'beyond the limit');
+
+        $this->assertSame(
+            ['checked' => 1, 'passed' => 0, 'failing' => 1, 'suspended' => 0, 'inconclusive' => 0],
+            $blind->run(),
+            'the next sweep takes the one left, and the two just checked are not due again',
+        );
+        $this->assertSame('failing', $this->refreshed($newer)->state);
+
+        foreach (['not yet due' => $later, 'never proved' => $unproved] as $case => $domain) {
+            $this->assertSame($before[$case], $untouched($this->refreshed($domain)), $case);
+        }
+
+        $this->assertNull(DB::table('domains')->where('id', $subdomain)->value('last_checked_at'), 'a default subdomain');
+    }
 
     /**
      * 🛑 "warning at the first failure, not the twenty-ninth", and suspension
