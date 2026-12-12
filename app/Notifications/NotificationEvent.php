@@ -131,7 +131,7 @@ enum NotificationEvent: string
 
             /*
              * A break-glass grant is the single most SIEM-worthy thing this
-             * application does (§12.9): somebody took access they do not
+             * application does (§8.12.20): somebody took access they do not
              * normally hold. It carries no credential — the grant is
              * already open by the time this is sent — so the rule above
              * admits it.
@@ -180,7 +180,7 @@ enum NotificationEvent: string
 
             /*
              * All three name one project: a break-glass grant is scoped to a
-             * project (§12.9) and a reader-policy observation is a project's
+             * project (§8.12.20) and a reader-policy observation is a project's
              * policy (§8.12.9). So a project-scoped endpoint receives both,
              * which is what an operator watching one project expects.
              */
@@ -207,7 +207,7 @@ enum NotificationEvent: string
             self::IdpBindingCreated => 'An identity-provider binding was created (§8.13.2).',
             self::AuditExportReady => 'An audit export finished and is ready to download.',
             self::ErasureCompleted => 'An erasure request completed (§8.22.9).',
-            self::BreakGlassOpened => 'Somebody opened a break-glass grant on a project (§12.9).',
+            self::BreakGlassOpened => 'Somebody opened a break-glass grant on a project (§8.12.20).',
             self::PolicyReachabilityChanged => 'A reader policy changed what it admits (§8.12.9).',
         };
     }

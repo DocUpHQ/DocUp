@@ -83,7 +83,7 @@ final readonly class RunSpecification
          * A container path to export as a tar into the spool when the stage
          * succeeds.
          *
-         * 🛑 This is the §8.21.6 hand-off: the runner produces an archive and
+         * 🛑 This is the §8.19.6 hand-off: the runner produces an archive and
          * the worker publishes it through the **direct upload path**, which is
          * what makes "the built-in runner MUST be implemented as the first
          * consumer of this path, not a privileged special case" literally

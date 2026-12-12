@@ -45,7 +45,7 @@ final readonly class CompositionCollisions
      * §8.8.10 caps redirects per project at 200 for a project's own rules.
      * These are generated, so they do not consume that quota — but an
      * unbounded set would put a megabyte of JSON into an immutable manifest
-     * that is read on every request, which is the §8.4.18 failure mode
+     * that is read on every request, which is the §8.7.18 failure mode
      * ("MUST NOT become a SQL routing table on the serving path") reached
      * through a different door. Past the cap the composition still
      * publishes and the overflow is counted, so an operator sees a number

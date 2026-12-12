@@ -407,7 +407,7 @@ return new class extends Migration
              * reason `BuildPipeline::recordDeclaredNavigation()` gives: the
              * configuration is a fact about **this build**, and the indexer
              * runs long afterwards. Reading the repository at index time would
-             * be wrong twice over — §8.21.6's direct uploads have no
+             * be wrong twice over — §8.19.6's direct uploads have no
              * repository, and a repository's branch may have moved on since the
              * build, so a page's rank would change without a rebuild.
              *

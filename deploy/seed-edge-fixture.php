@@ -17,7 +17,7 @@ declare(strict_types=1);
 | Laravel's `UploadedFile(..., test: true)` bypasses PHP's upload machinery, so
 | the entire Phase 03 suite exercised the ingestor without ever sending a real
 | multipart body — which is how `upload_max_filesize=2M` survived in the image
-| while SPEC 8.21.6 documented a 1 GB ceiling. Going through curl is what found
+| while SPEC 8.19.6 documented a 1 GB ceiling. Going through curl is what found
 | it, and is what keeps it found.
 |
 | Lives in deploy/ rather than _scratch/ because it is part of the CI matrix leg

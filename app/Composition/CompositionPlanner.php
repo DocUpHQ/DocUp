@@ -456,7 +456,7 @@ final readonly class CompositionPlanner
      * 404s, with no warning anywhere — the fragment is valid, the splice
      * succeeds and the manifest publishes.
      *
-     * The file manifest is already in hand at this point (§8.4.18), so the
+     * The file manifest is already in hand at this point (§8.7.18), so the
      * check is free. Recorded as a link issue rather than refused, for the
      * same reason a cross-component miss is: one bad href in one guide must
      * not stop a whole manual publishing, and the remedy belongs to the
@@ -506,7 +506,7 @@ final readonly class CompositionPlanner
      * A directory reference — `guide/` or `guide` with an `index.html`
      * inside — resolves, because that is what the serving path does with
      * it (§8.9.7). Answered from the file manifest, never from storage,
-     * for §8.4.18's reason.
+     * for §8.7.18's reason.
      */
     private function targetExists(ResolvedMount $target, string $path): bool
     {

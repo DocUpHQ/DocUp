@@ -119,7 +119,7 @@ RUN set -eux; \
 # (SPEC 8.9.1, SPEC 9.4): it is instrumentation, and Pest enables it per run.
 RUN echo "pcov.enabled=0" > /usr/local/etc/php/conf.d/20-pcov.ini
 
-# 🛑 SPEC 8.21.6's 1 GB archive. The same values as the primary image, because a
+# 🛑 SPEC 8.19.6's 1 GB archive. The same values as the primary image, because a
 # driver that accepted a different upload size would not be an "equal
 # alternative" — and the limit that bit was PHP's 2M default, which is a
 # property of the SAPI's ini, not of the edge.

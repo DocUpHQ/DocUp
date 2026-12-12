@@ -19,7 +19,7 @@ use App\Models\BuildSource;
  *
  * 🛑 **`origin` is the field that makes the document honest.** A build from
  * the built-in runner can state its image digest and its source SHAs; an
- * archive uploaded by somebody else's CI cannot, and §8.21.6 insists that
+ * archive uploaded by somebody else's CI cannot, and §8.19.6 insists that
  * such an upload is a first-class citizen rather than a degraded one. So the
  * document says which kind it is, and absent facts are **absent** rather than
  * null-filled. A consumer that cannot tell "we do not know the image digest"
@@ -95,7 +95,7 @@ final readonly class Provenance
     /**
      * The document for an archive somebody else's CI uploaded.
      *
-     * 🛑 Deliberately sparse. §8.21.6 makes this path first-class, and the
+     * 🛑 Deliberately sparse. §8.19.6 makes this path first-class, and the
      * honest thing a first-class path can say is "DocUp did not build this,
      * here is who published it and what arrived". Inventing an image digest
      * for a tree that never saw an image would be the opposite of provenance.

@@ -468,7 +468,7 @@ final class ArchitectureTest extends TestCase
      * 🛑 **Writes, not references.** The first version forbade naming the store
      * at all outside the namespace, and Phase 04 showed that to be wrong rather
      * than merely strict: the serving path legitimately READS `manifest.json`
-     * through the store, which is the thing §8.4.18 requires it to do instead of
+     * through the store, which is the thing §8.7.18 requires it to do instead of
      * probing storage per request. §8.8.2's rule is about ingest — "no caller
      * bypasses it" — and a read bypasses nothing. So the assertion is on the
      * mutating calls, which is where the requirement actually lives.
@@ -4294,7 +4294,7 @@ final class ArchitectureTest extends TestCase
             'CertificateIssuanceFailing' => '§8.11 issuance; `TlsCertificateCommand` records the failure in the ledger and has no hook here yet',
             'MemberInvited' => '§8.3.6 invitations send their own transactional mail with a join token; folding it in needs the Subject audience wired through the invite flow',
             'PasswordReset' => "Fortify's own notification, which carries a reset token; §8.18.3 makes it mail-only and it has no catalogue producer",
-            'MfaEnrolled' => '§8.13.9 enrolment; the audit row exists and the notification does not',
+            'MfaEnrolled' => '§8.13.4 enrolment; the audit row exists and the notification does not',
             'IdpBindingCreated' => '§8.13.2 bindings; the audit row exists and the notification does not',
             'AuditExportReady' => '§8.22.9 export is synchronous today, so "ready" is the command returning',
             'ErasureCompleted' => '§8.22.9 erasure is synchronous today, for the same reason',

@@ -132,7 +132,7 @@ final readonly class BuildFiles
      * Whether a manifest entry is an HTML document.
      *
      * The declared content type first, because the ingestor set it from the
-     * sniff and that is the authority (§8.4.18). The extension is the fallback
+     * sniff and that is the authority (§8.7.18). The extension is the fallback
      * for a manifest written before a type was recorded — and both are needed,
      * because a generator that emits `.html` with `application/octet-stream` is
      * a real thing and so is a `.xhtml` served as XML.

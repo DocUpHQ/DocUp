@@ -155,7 +155,7 @@ enum Capability: string
     // ------------------------------------------------------- versions and builds
 
     /**
-     * Publish an artifact tree to a project version (§8.8.4, §8.21.6).
+     * Publish an artifact tree to a project version (§8.8.4, §8.19.6).
      *
      * 🛑 This is the capability Phase 02 deliberately did not invent. Its note
      * on `project_writer` reads: "publishing, versions and builds arrive in

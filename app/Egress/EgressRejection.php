@@ -10,7 +10,7 @@ namespace App\Egress;
 /**
  * Stable identifiers for every §8.3.9 refusal.
  *
- * 🛑 **Stable**, in the §8.19.15 sense that `App\Artifacts\RejectionCode`
+ * 🛑 **Stable**, in the §8.5.15 sense that `App\Artifacts\RejectionCode`
  * already establishes: these strings reach operator alerts, the API and
  * runbooks, so they are added to and never edited.
  *

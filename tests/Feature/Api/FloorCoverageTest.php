@@ -101,7 +101,7 @@ final class FloorCoverageTest extends TestCase
         'organisations/*/projects/*/versions' => 'the project versions family reached through that scoping',
         'projects/*/versions/*/uploads' => '§8.4.3 direct artifact upload',
         'projects/*/versions/*/pin' => '§8.6.14 version pinning',
-        'projects/*/versions/*/rollback' => '§8.6.16 rollback',
+        'projects/*/versions/*/rollback' => '§8.8.5 rollback',
         'components/*/min-access' => '§8.7.7 the mount access ceiling',
         'projects/*/visibility' => '§8.12.4 project visibility',
         'projects/*/versions/*/visibility' => '§8.12.4 per-version visibility',

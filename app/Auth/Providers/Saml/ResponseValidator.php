@@ -362,7 +362,7 @@ final readonly class ResponseValidator
      *
      * SAML 2.0 Profiles §4.1.4.2 requires a bearer `<SubjectConfirmationData>`
      * to carry a `Recipient` "containing the service provider's assertion
-     * consumer service URL", and §4.1.4.3 requires the service provider to
+     * consumer service URL", and Profiles §4.1.4.3 requires the service provider to
      * verify that the `Recipient` in **any** bearer confirmation matches the URL
      * the response was delivered to. So it is required, compared byte-for-byte,
      * and checked on every bearer confirmation rather than the first — the

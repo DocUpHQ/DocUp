@@ -10,7 +10,7 @@ namespace App\Artifacts;
 /**
  * Stable identifiers for every §8.8.2 and §8.4.5 rejection.
  *
- * 🛑 **Stable** is the operative word, and §8.19.15 requires it: these strings
+ * 🛑 **Stable** is the operative word, and §8.5.15 requires it: these strings
  * reach build logs, the API, operator alerts and runbooks. A reworded
  * identifier is a broken alert at somebody's 3am, so the values here are part
  * of the §8.1.11 public contract and may not be edited — only added to.
@@ -19,11 +19,11 @@ namespace App\Artifacts;
  * authored `tests/Fixtures/AbuseCorpus/corpus.json` *before* any production
  * code existed, precisely so that the implementation would be measured against
  * a commitment rather than against itself, and it names the expected identifier
- * for twelve hostile archives. §8.19.15's own worked example —
+ * for twelve hostile archives. §8.5.15's own worked example —
  * `contract.multiple_pdf_files` — is one of them. Every value below either
  * comes from that file or follows its spelling.
  *
- * On the `contract` class rather than `rejected`: §8.19.15 offers both, and a
+ * On the `contract` class rather than `rejected`: §8.5.15 offers both, and a
  * malformed tree violates §8.4.5's **output contract**. DocUp cannot know
  * whether a `.user.ini` was planted or emitted by a careless template, and the
  * author needs the same answer either way — "this build produced something that
@@ -46,7 +46,7 @@ enum RejectionCode: string
      *
      * `.` is refused alongside `..` because a segment that does not mean itself
      * cannot round-trip. The manifest would record `a/./b` while the serving
-     * edge resolved `a/b`, and §8.4.18's manifest exists precisely so the edge
+     * edge resolved `a/b`, and §8.7.18's manifest exists precisely so the edge
      * can answer without a storage probe — a manifest whose paths are not the
      * paths being served answers wrongly, and does it silently.
      */
@@ -122,7 +122,7 @@ enum RejectionCode: string
     /**
      * §8.4.5: each offline format directory holds exactly one file.
      *
-     * Three identifiers rather than one with a parameter, because §8.19.15's
+     * Three identifiers rather than one with a parameter, because §8.5.15's
      * worked example is literally `contract.multiple_pdf_files` — and an
      * identifier that varies is not an identifier. Nobody can alert on
      * `contract.multiple_{format}_files`.
@@ -229,7 +229,7 @@ enum RejectionCode: string
     }
 
     /**
-     * The §8.19.15 failure class this code belongs to.
+     * The §8.5.15 failure class this code belongs to.
      *
      * Derived from the identifier rather than stored separately, so the two can
      * never disagree — a build row carrying `failure_class = 'rejected'` beside

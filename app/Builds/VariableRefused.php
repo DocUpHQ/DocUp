@@ -9,7 +9,7 @@ namespace App\Builds;
 
 use App\Support\Refusal;
 
-/** A component-variable write that will not be performed (§8.7.25). */
+/** A component-variable write that will not be performed (§8.5.25). */
 final class VariableRefused extends \RuntimeException implements Refusal
 {
     private function __construct(

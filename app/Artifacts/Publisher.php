@@ -135,7 +135,7 @@ final class Publisher
          * Phase 03 "exactly one degenerate component per project with a single
          * primary mount at `mount_path=''`", which makes it a property of
          * publishing rather than a decision an endpoint gets to make — and
-         * §8.21.6 wants the runner to arrive as another caller of this method,
+         * §8.19.6 wants the runner to arrive as another caller of this method,
          * not as a second place that knows how components are arranged.
          */
         $component = $this->degenerateComponentFor($version, $actorId, $fromComponentSource);
@@ -168,7 +168,7 @@ final class Publisher
          * `admit` for §10.3's `inflight` index and the twelve step rows;
          * generated here for a direct upload, which has none until now. Phase
          * 06 added the parameter rather than a second method, so that the two
-         * callers differ by one argument instead of by a code path (§8.21.6).
+         * callers differ by one argument instead of by a code path (§8.19.6).
          */
         $buildId ??= Uuid::v7();
         $result = $this->ingestor->ingest($buildId, $archivePath);
@@ -223,7 +223,7 @@ final class Publisher
     /**
      * Publish through §11.4's `PublishSource` seam.
      *
-     * 🛑 §8.21.6: "The built-in runner MUST be implemented as the **first
+     * 🛑 §8.19.6: "The built-in runner MUST be implemented as the **first
      * consumer** of this path, not a privileged special case, so
      * bring-your-own-CI is a permanent capability rather than a deferred
      * feature."
@@ -714,7 +714,7 @@ final class Publisher
      * consumer chooses the content of, so recording it against a component
      * other projects mount is §8.7.9's "build once" and not RM-211's harm.
      * An uploaded tree is whatever the uploader sent. This is the one
-     * capability the runner has that the §8.21.6 upload API does not, and
+     * capability the runner has that the §8.19.6 upload API does not, and
      * it follows from where the bytes come from, not from who sent them.
      *
      * @param  bool  $fromComponentSource  true only for a `RunnerArtifact`
@@ -820,7 +820,7 @@ final class Publisher
     ): Build {
         return DB::transaction(function () use ($version, $component, $buildId, $result, $chromeMode): Build {
             /*
-             * 🛑 Find-or-new, added in Phase 06, and the reason is §8.21.6:
+             * 🛑 Find-or-new, added in Phase 06, and the reason is §8.19.6:
              * "The built-in runner MUST be implemented as the first consumer
              * of this path, not a privileged special case."
              *
@@ -938,7 +938,7 @@ final class Publisher
      * write-once so the second could not reuse the first's prefix anyway.
      *
      * The runner computes a real content key from source commit, configuration,
-     * toolchain and `env_digest` when it arrives in Phase 06 — and §8.21.6 makes
+     * toolchain and `env_digest` when it arrives in Phase 06 — and §8.19.6 makes
      * it "the first consumer of this path, not a privileged special case", so it
      * supplies that key rather than this method being changed to guess one.
      */
