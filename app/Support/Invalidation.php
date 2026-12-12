@@ -9,7 +9,10 @@ namespace App\Support;
 
 use App\Audit\ActorType;
 use App\Audit\Audit;
+use App\Auth\Scope;
+use App\Readers\Grants\Grant;
 use App\Readers\ReaderSessions;
+use App\Seo\RegenerateAfterAuthorisation;
 use Illuminate\Contracts\Database\Query\Expression;
 use Illuminate\Support\Facades\DB;
 
@@ -128,6 +131,16 @@ final class Invalidation
 
         $affected = DB::table('projects')->where('id', $projectId)->update($columns);
 
+        if ($affected > 0) {
+            /*
+             * 🛑 §8.12.21, RM-243: the generated files are built from the
+             * authorised view, and this is the one place every change to it
+             * passes. Rebuilt after the commit; until then the serving path
+             * refuses the copy stamped with the old epoch.
+             */
+            RegenerateAfterAuthorisation::schedule($projectId);
+        }
+
         if ($affected === 0 || $organisationId === null) {
             // Same reasoning as bumpRouting(): a deleted project needs no bump,
             // and without an organisation there is no chain to append to.
@@ -168,11 +181,12 @@ final class Invalidation
      * would say "something".
      *
      * 🛑 Not bumped by a dashboard **role** change. §10.8 gives that to
-     * `permission_epoch`, which no phase has implemented yet, and widening this
-     * epoch's trigger list to cover it would make the registry's own
-     * declaration false. {@see ReaderSessions} records what that
-     * costs: a role change is bounded by the grant TTL rather than by one
-     * request.
+     * `permission_epoch` ({@see self::bumpPermission()}), which is the third
+     * term of the same combined epoch. Widening this epoch's trigger list to
+     * cover it would have closed the same window and made the registry's own
+     * declaration false, which is why Phase 22 recorded the gap in
+     * {@see ReaderSessions} instead and Phase 40 closed it with the right
+     * counter.
      *
      * @param  string  $projectId  raw 16 bytes
      * @param  string  $cause  one of §10.8's three: reader deprovision, group
@@ -205,6 +219,124 @@ final class Invalidation
             subjectId: $projectId,
             // §8.22.5: identifiers and fixed vocabulary only.
             payload: ['epoch' => Epoch::Identity->value, 'cause' => $cause],
+        );
+    }
+
+    /**
+     * 🛑 Bump `permission_epoch` for the people and the projects one privilege
+     * change reaches (§10.8, §8.13.3, §8.12.11).
+     *
+     * **One epoch, two counters, one call.** The change has two audiences and
+     * each reads its own counter:
+     *
+     * - `users.permission_epoch` keys the **dashboard session**. §8.13.3 wants
+     *   "identifier regenerated … on privilege change, with a permission epoch
+     *   compared on every request", and the comparison is the
+     *   `RegenerateSessionOnPrivilegeChange` middleware's, against the stamp
+     *   the session carries. Named rather than linked: a link needs an import,
+     *   and the `laravel` preset keeps `App\Http` to `App\Http` and
+     *   `App\Providers`.
+     * - `projects.permission_epoch` keys the **reader grant**. §12.3 puts a
+     *   reader at `members` because of a role, and the grant carries that level
+     *   so that Tier A needs no database read. A per-user counter cannot reach
+     *   a check that reads nothing, so the change moves the counter of every
+     *   project it reaches. That counter is the third term of
+     *   {@see Grant::combinedEpoch()}, so the next request refuses the grant,
+     *   re-reads the session and re-derives the role.
+     *
+     * Both increments are atomic SQL, for the reason the class note gives.
+     *
+     * 🛑 The reach is the scope of the assignment, and it errs wide:
+     *
+     * - `project`: that project;
+     * - `organisation`: every project of the organisation, including any that
+     *   opted out of inheritance. Bumping a project the change does not affect
+     *   costs its readers one session read each, and missing one it does affect
+     *   would be a disclosure;
+     * - `collection`: every project of the organisation. §12.1 resolves no
+     *   collection role onto a project today, so this changes no reader's level,
+     *   and when one does resolve, the bump is already wide enough;
+     * - `installation`: every project. An installation role reaches all of
+     *   them;
+     * - `null`: no project. The change cannot alter a reader's level, as with
+     *   team membership, which §8.7.8 reads and §12.3 does not.
+     *
+     * @param  string  $cause  one of §10.8's: role assignment change, role
+     *                         inheritance change, team membership change
+     * @param  list<string>  $userIds  raw 16 bytes each: the people whose
+     *                                 dashboard sessions the change reaches
+     * @param  Scope|null  $reach  the scope the change applies at; null when no
+     *                             reader's level can depend on it
+     * @param  string|null  $scopeId  raw 16 bytes: the project, for a
+     *                                `project` reach
+     * @param  string|null  $organisationId  raw 16 bytes: the organisation, for
+     *                                       an `organisation` or `collection`
+     *                                       reach, and the audit chain. Null
+     *                                       records on the installation chain
+     * @param  string|null  $actorId  raw 16 bytes, or null when the system did it
+     *
+     * @throws \InvalidArgumentException when the reach names no row to bump.
+     *                                   Thrown inside the caller's transaction,
+     *                                   so the privilege change is rolled back
+     *                                   with it rather than left without a bump
+     */
+    public static function bumpPermission(
+        string $cause,
+        array $userIds,
+        ?Scope $reach = null,
+        ?string $scopeId = null,
+        ?string $organisationId = null,
+        ?string $actorId = null,
+    ): void {
+        $increment = ['permission_epoch' => DB::raw('`permission_epoch` + 1')];
+        $people = array_values(array_unique($userIds));
+        $affected = 0;
+
+        if ($people !== []) {
+            $affected += DB::table('users')
+                ->whereIn('id', $people)
+                ->update($increment);
+        }
+
+        $projects = match ($reach) {
+            null => null,
+            Scope::Installation => DB::table('projects'),
+            Scope::Organisation, Scope::Collection => DB::table('projects')->where(
+                'organisation_id',
+                $organisationId ?? throw new \InvalidArgumentException('An organisation-wide permission bump needs the organisation.'),
+            ),
+            Scope::Project => DB::table('projects')->where(
+                'id',
+                $scopeId ?? throw new \InvalidArgumentException('A project permission bump needs the project.'),
+            ),
+        };
+
+        if ($projects !== null) {
+            $affected += $projects->update($increment);
+        }
+
+        if ($affected === 0) {
+            // Nothing reads a counter nobody holds. Same reasoning as
+            // bumpRouting(): an absent row needs no bump and no record.
+            return;
+        }
+
+        Audit::record(
+            action: 'epoch.bumped',
+            actorType: $actorId === null ? ActorType::System : ActorType::User,
+            organisationId: $reach === Scope::Installation ? null : $organisationId,
+            actorId: $actorId,
+            subjectType: $reach === Scope::Project ? 'project' : null,
+            subjectId: $reach === Scope::Project ? $scopeId : null,
+            // §8.22.5: identifiers and fixed vocabulary only. The people are
+            // counted, not named: the change that caused the bump is audited
+            // by its own writer, with the subject it concerns.
+            payload: [
+                'epoch' => Epoch::Permission->value,
+                'cause' => $cause,
+                'reach' => $reach === null ? 'dashboard' : $reach->value,
+                'users' => count($people),
+            ],
         );
     }
 

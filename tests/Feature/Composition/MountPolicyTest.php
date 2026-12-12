@@ -9,9 +9,11 @@ namespace Tests\Feature\Composition;
 
 use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
+use App\Composition\ComponentGrants;
 use App\Composition\Components;
 use App\Composition\CompositionRefused;
 use App\Composition\CompositionRejection;
+use App\Composition\MountPolicy;
 use App\Composition\Mounts;
 use App\Models\Component;
 use App\Models\ComponentGrant;
@@ -169,13 +171,14 @@ final class MountPolicyTest extends TestCase
     }
 
     /**
-     * 🛑 §8.7.7's loosening is a separate audited action, and tightening
-     * past a live mount is refused.
+     * 🛑 §8.7.7's change of ceiling is a separate audited action, and
+     * tightening past a live mount is refused.
      *
-     * Loosening can never declassify: every existing mount was validated
-     * against a stricter ceiling. Tightening is the dangerous direction,
-     * and it is refused rather than silently unpublishing somebody's
-     * documentation.
+     * Tightening breaks the mount rather than the version, so it is refused
+     * rather than silently unpublishing somebody's documentation. Loosening
+     * is the direction that can declassify (B-01) — see
+     * {@see self::test_declassification_is_measured_against_the_versions_effective_visibility()}
+     * and {@see CeilingLooseningTest}, which hold it to unpublishing.
      */
     public function test_tightening_a_ceiling_past_a_live_mount_is_refused(): void
     {
@@ -197,7 +200,12 @@ final class MountPolicyTest extends TestCase
         $this->assertSame(AccessLevel::Public, $component->refresh()->min_access);
     }
 
-    /** Loosening is permitted and re-snapshots every mount (§8.7.7). */
+    /**
+     * Loosening is permitted and re-snapshots every mount (§8.7.7).
+     *
+     * The version here already demands what the old ceiling did, so the
+     * loosening declassifies nothing and withdraws nothing.
+     */
     public function test_loosening_a_ceiling_updates_every_mount_snapshot(): void
     {
         $component = $this->makeComponent(AccessLevel::Members);
@@ -214,6 +222,80 @@ final class MountPolicyTest extends TestCase
             $mount->refresh()->min_access_snapshot,
             '🛑 §8.7.7 denormalises the ceiling into the manifest; a stale snapshot is a stale re-check',
         );
+        $this->assertSame(AccessLevel::Public, $component->min_access, 'the caller\'s model follows the row');
+    }
+
+    /**
+     * 🛑 §8.7.7's "unpublishes any version it would declassify", as a rule
+     * rather than one example of it.
+     *
+     * A loosening declassifies a mount exactly where the OLD ceiling was
+     * stricter than the version's effective visibility (the stricter of
+     * project and version, §12.3) and the new one is less strict than the
+     * old: that is where the ceiling was the only thing keeping readers out.
+     * Everywhere else the version's own visibility already asked at least as
+     * much, and withdrawing it would punish a version that loses nothing.
+     */
+    #[DataProvider('declassificationCases')]
+    public function test_declassification_is_measured_against_the_versions_effective_visibility(
+        AccessLevel $from,
+        AccessLevel $to,
+        AccessLevel $projectVisibility,
+        AccessLevel $versionVisibility,
+        bool $declassifies,
+    ): void {
+        $version = $this->version($projectVisibility, $versionVisibility);
+
+        $this->assertSame($declassifies, (new MountPolicy)->declassifies($from, $to, $version));
+    }
+
+    /** @return array<string, array{0: AccessLevel, 1: AccessLevel, 2: AccessLevel, 3: AccessLevel, 4: bool}> */
+    public static function declassificationCases(): array
+    {
+        return [
+            // B-01 itself: a version made public around a restricted mount.
+            'restricted to public in a public version' => [
+                AccessLevel::Restricted, AccessLevel::Public, AccessLevel::Public, AccessLevel::Public, true,
+            ],
+            // Partly: members gain what only restricted readers had.
+            'restricted to members in a public version' => [
+                AccessLevel::Restricted, AccessLevel::Members, AccessLevel::Public, AccessLevel::Public, true,
+            ],
+            'restricted to members in a members version' => [
+                AccessLevel::Restricted, AccessLevel::Members, AccessLevel::Members, AccessLevel::Members, true,
+            ],
+            'members to authenticated in a public version' => [
+                AccessLevel::Members, AccessLevel::Authenticated, AccessLevel::Public, AccessLevel::Public, true,
+            ],
+            // The version already asks for everything the old ceiling did.
+            'restricted to public in a restricted version' => [
+                AccessLevel::Restricted, AccessLevel::Public, AccessLevel::Restricted, AccessLevel::Restricted, false,
+            ],
+            'members to public in a members version' => [
+                AccessLevel::Members, AccessLevel::Public, AccessLevel::Members, AccessLevel::Members, false,
+            ],
+            'authenticated to public in an authenticated version' => [
+                AccessLevel::Authenticated, AccessLevel::Public, AccessLevel::Public, AccessLevel::Authenticated, false,
+            ],
+
+            /*
+             * 🛑 The project is a ceiling too. A public version of a members
+             * project is members-only, so loosening a members component
+             * inside it widens nothing — and an implementation reading the
+             * version alone would withdraw it.
+             */
+            'members to public in a public version of a members project' => [
+                AccessLevel::Members, AccessLevel::Public, AccessLevel::Members, AccessLevel::Public, false,
+            ],
+
+            // Not a loosening at all.
+            'public to public' => [
+                AccessLevel::Public, AccessLevel::Public, AccessLevel::Public, AccessLevel::Public, false,
+            ],
+            'members to restricted in a public version' => [
+                AccessLevel::Members, AccessLevel::Restricted, AccessLevel::Public, AccessLevel::Public, false,
+            ],
+        ];
     }
 
     /**
@@ -267,23 +349,102 @@ final class MountPolicyTest extends TestCase
     }
 
     /**
-     * 🛑 An organisation-owned component needs no grant.
+     * 🛑 §8.7.8: "Mounting is not implicitly organisation-wide" — and a
+     * component no team owns is no exception (B-03).
      *
-     * Every component created before grants existed has `owner_team_id`
-     * null. A reading in which those became unmountable would have been a
-     * migration that broke every installation — which is why the migration
-     * makes null mean "organisation-owned" rather than "owned by nobody".
+     * This test used to pin the opposite: a null `owner_team_id` read as
+     * "every project admin may mount it", which is exactly the implicit
+     * organisation-wide permission the clause rules out. Now a team-less
+     * component needs a grant like any other, the refusal leaves no row,
+     * and the grant that permits the mount is one
+     * {@see ComponentGrants::grant()} accepts rather than refusing as
+     * pointless.
      */
-    public function test_an_organisation_owned_component_needs_no_grant(): void
+    public function test_an_organisation_owned_component_needs_a_grant(): void
     {
-        $actor = $this->userIn($this->team('Marketing'));
+        $team = $this->team('Marketing');
+        $actor = $this->userIn($team);
 
         $component = $this->makeComponent(AccessLevel::Public);
         $version = $this->version(AccessLevel::Public, AccessLevel::Public);
 
+        $this->assertNull($component->owner_team_id, 'the fixture must be organisation-owned');
+
+        try {
+            $this->mounts->attach($version, $component, actorId: $actor->id);
+            $this->fail('🛑 §8.7.8: an organisation-owned component was mounted without a grant');
+        } catch (CompositionRefused $refused) {
+            $this->assertSame(CompositionRejection::GrantMissing, $refused->rejection);
+        }
+
+        $this->assertSame(
+            0,
+            ComponentMount::query()->where('project_version_id', $version->id)->count(),
+            'a refused mount must leave no row',
+        );
+
+        (new ComponentGrants)->grant($component, Uuid::toText($team->id));
+
         $this->assertTrue(
             $this->mounts->attach($version, $component, actorId: $actor->id)->exists,
-            'the mount was not persisted',
+            'a grant to the actor\'s team must permit the mount',
+        );
+    }
+
+    /**
+     * The system is still permitted: `docup:dogfood` mounts with no actor,
+     * and an operator's command on the host is not a project admin reaching
+     * for somebody else's component.
+     */
+    public function test_the_system_may_mount_an_organisation_owned_component(): void
+    {
+        $component = $this->makeComponent(AccessLevel::Public);
+        $version = $this->version(AccessLevel::Public, AccessLevel::Public);
+
+        $this->assertTrue($this->mounts->attach($version, $component)->exists, 'the mount was not persisted');
+    }
+
+    /**
+     * 🛑 The grant and the ceiling are decided on the component row as it is
+     * at the write, not as the caller loaded it (B-03).
+     *
+     * Each half simulates a write that landed between the caller's read and
+     * the mount: an ownership change that took the actor's permission away,
+     * and a tightening that took the version's fit away. Phase 13 decided
+     * both from the model it was handed, so both mounts went through — the
+     * check-then-act race that putting the checks inside the write's
+     * transaction, under a lock on the component row, closes.
+     */
+    public function test_a_mount_is_decided_on_the_component_row_as_it_is_now(): void
+    {
+        $owners = $this->team('Platform');
+        $actor = $this->userIn($owners);
+        $version = $this->version(AccessLevel::Public, AccessLevel::Public);
+
+        $owned = $this->makeComponent(AccessLevel::Public, ownerTeamId: $owners->id);
+        Component::query()->whereKey($owned->id)->update(['owner_team_id' => null]);
+
+        try {
+            $this->mounts->attach($version, $owned, actorId: $actor->id);
+            $this->fail('🛑 §8.7.8: the mount was permitted by an owner the row no longer names');
+        } catch (CompositionRefused $refused) {
+            $this->assertSame(CompositionRejection::GrantMissing, $refused->rejection);
+        }
+
+        $loose = $this->makeComponent(AccessLevel::Public);
+        Component::query()->whereKey($loose->id)->update(['min_access' => AccessLevel::Restricted->value]);
+
+        try {
+            $this->mounts->attach($version, $loose);
+            $this->fail('🛑 §8.7.7: the mount was measured against a ceiling the row no longer holds');
+        } catch (CompositionRefused $refused) {
+            $this->assertSame(CompositionRejection::CeilingExceeded, $refused->rejection);
+        }
+
+        $this->assertSame(
+            0,
+            ComponentMount::query()->where('project_version_id', $version->id)->count(),
+            'a refused mount must leave no row',
         );
     }
 

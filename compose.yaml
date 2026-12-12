@@ -322,6 +322,78 @@ services:
       # development password from deploy/mysql/init/10-audit-append-only.sql.
       DB_MAINTENANCE_PASSWORD: ${DB_MAINTENANCE_PASSWORD:-docup-maintenance}
 
+  # --- the containment proof, once per start (SPEC 8.12.22, 'app' zone) ---
+  #
+  # 🛑 "a boot-time **and** CI check that fetches a known-private asset
+  # through the real edge with no credentials and **fails on any 200**". CI
+  # runs deploy/containment-self-test.sh against both edge drivers; until
+  # Phase 40 nothing in this file ran it, so the boot-time half was a
+  # sentence in two docblocks (C-06).
+  #
+  # 🛑 A one-shot that depends on the app, and not the other way round,
+  # because the edge it has to go through IS the app container: the probe
+  # can only run once the app serves, so a service the app waited on could
+  # never pass. The app never waits for this one, so a cold start is never
+  # held up by its own proof; the script waits for the edge for at most
+  # DOCUP_CONTAINMENT_WAIT seconds, and `restart: "no"` means it never loops.
+  # Not an entrypoint step: this image has no entrypoint of its own, and the
+  # worker and the scheduler run it too, so one there would run three times
+  # or put a shell in front of FrankenPHP.
+  #
+  # It connects to `app` and sends the planned host as the TLS server name
+  # and the Host header, over HTTPS, except a `.localhost` host, which the
+  # Caddyfile serves over plain HTTP. A failure is loud three ways: this
+  # container exits non-zero (`docker compose ps -a`), the verdict it records
+  # makes `/_/health/self-test` answer 503, and `docup:doctor` fails on it.
+  # `docker compose up containment` runs it again.
+  containment:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+    restart: "no"
+    # The app zone to reach the edge; the data zone for the plan's query.
+    networks: [app, data]
+    depends_on:
+      db: { condition: service_healthy }
+      app: { condition: service_started }
+    command: ["sh", "deploy/containment-self-test.sh"]
+    # It serves nothing, so the base image's HTTP healthcheck could only
+    # report it unhealthy, for the reason the worker overrides it.
+    healthcheck:
+      disable: true
+    volumes:
+      # The source and nothing else. artisan plans from the database, and the
+      # verdict lands in storage/app/private, where the app's health endpoint
+      # and `docup:doctor` read it.
+      - .:/app
+    working_dir: /app
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      # It boots the application, so it holds what the app holds to boot.
+      APP_KEY: ${APP_KEY}
+      APP_DEBUG: ${APP_DEBUG:-false}
+      DB_CONNECTION: mysql
+      DB_HOST: db
+      DB_PORT: "3306"
+      DB_DATABASE: ${DB_DATABASE:-docup}
+      DB_USERNAME: ${DB_USERNAME:-docup}
+      DB_PASSWORD: ${DB_PASSWORD:-docup}
+      REDIS_HOST: cache
+      CACHE_STORE: redis
+      # The hosts the plan is built from, as the app has them.
+      DOCUP_APP_HOST: ${DOCUP_APP_HOST}
+      DOCUP_DOCS_APEX: ${DOCUP_DOCS_APEX}
+      DOCUP_PREVIEW_APEX: ${DOCUP_PREVIEW_APEX}
+      DOCUP_ASSET_HOST: ${DOCUP_ASSET_HOST}
+      # SPEC 8.5.11's boot refusal reads these in every process that boots
+      # the application, this one included; the same values as the app's.
+      DOCUP_BUILD_ISOLATION: ${DOCUP_BUILD_ISOLATION:-}
+      DOCUP_SANDBOX_EGRESS: ${DOCUP_SANDBOX_EGRESS:-allowlist}
+      DOCUP_BUILDS_ENABLED: ${DOCUP_BUILDS_ENABLED:-true}
+      DOCUP_CONTAINMENT_EDGE: app
+      DOCUP_CONTAINMENT_SCHEME: auto
+      DOCUP_CONTAINMENT_WAIT: ${DOCUP_CONTAINMENT_WAIT:-180}
+
   # --- the build runner (SPEC 8.5.13, SPEC 11.2 'runner' zone) ---
   #
   # 🛑 "No request-handling or queue-worker process MUST hold a

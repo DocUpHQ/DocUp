@@ -80,6 +80,17 @@ Three things are checked before all of it:
 A policy is an **ordered, first-match-wins** list, capped at 50 rules per
 project, with a default effect of **deny**.
 
+🛑 **A project with no policy is decided by the other five checks alone.** The
+default deny belongs to a policy, so it is in force from the moment the project
+has one and not before. Until then check 2 has no rule to consult and is
+skipped. The project's and the version's visibility, the mount's exposure, the
+component's `min_access` and a credential's scope decide, as they did before
+reader policies existed. That is deliberate: a public project stays public
+without anybody writing an "allow everyone" rule, and a project created before
+policies existed serves exactly as it did. To put the default deny in force,
+create the policy. A policy with no rules then refuses as `policy_empty` until
+you write one.
+
 🛑 **First-match-wins means evaluation stops at the first rule whose selectors
 match.** If that rule is a deny, a later allow does not rescue the request.
 This is deliberate — it is what makes a deny rule something you can rely on —
@@ -94,6 +105,56 @@ boundaries and literal prefixes only**: `/internal` covers `/internal` and
 destroys the edge fast path or becomes an enumeration oracle. A pattern
 containing regex metacharacters is refused when you save it rather than
 silently stored as a literal that matches nothing.
+
+🛑 **Moving a mount asks about the rules that point at it.** A prefix is
+relative to where components are mounted, so attaching a component where a
+rule points, or detaching one a rule points into, changes what the rule
+protects without anybody editing the rule. Such a change is refused with
+`composition.path_rules_need_reconfirmation` and the ids of the rules it would
+re-scope, until the request names every one of them in `confirm_path_rules`.
+A rule over the whole version (`/`), and a rule for another version or
+language, are not affected and are not asked about. The audit log records
+which rules each change re-confirmed.
+
+### What a path rule hides, and what it cannot
+
+A path rule protects pages, and DocUp names pages in more places than the page
+itself. Each of these places decides **link by link**, at the path the link
+lands on, with the same rules, the same reader and the same component ceiling
+as a request for that page:
+
+- **Search.** A result for a page the reader may not open is left out — its
+  title, its excerpt and its URL.
+- **`sitemap.xml`, `llms.txt` and `llms-full.txt`.** They are written for an
+  anonymous visitor, so a page an anonymous visitor may not open is not listed.
+- **The addons payload.** The navigation tree loses every page the reader may
+  not open, and a section left empty goes with it. The flyout links "this page,
+  in that version" only where the reader may open it there; otherwise it links
+  that version's root, as it does for a page the version does not have.
+
+A link is judged where a browser lands, not as it is spelled:
+`guide/%2e%2e/internal/` is judged as `internal/`, and a link that leaves the
+version is not listed at all.
+
+🛑 **Path rules are best-effort, and this is where the effort stops.** DocUp
+filters the lists it builds. It never rewrites your documentation, so whatever
+your generator wrote **into the pages themselves** is served to anybody who may
+read the page it is in: a cross-reference from a public page to
+`/internal/runbook/`, an anchor, a title in a rendered sidebar or a "next page"
+link, or the build's own client-side search index (`searchindex.js`,
+`search_index.json`). If the existence or the title of a page is itself the
+secret, a path rule is the wrong tool. **For a hard boundary, put those pages in
+another version or another project.**
+
+Two consequences to expect:
+
+- A search may return **fewer results than it asked for** when some of its
+  matches were withheld. Asking for more does not reveal them.
+- `sitemap.xml` and the `llms` files are rebuilt when a version publishes and
+  whenever who may read the project changes: a rule written, the project's or a
+  version's visibility changed. Until that rebuild finishes, the copy built
+  before the change is not served — those three files answer 404, and
+  `robots.txt` falls back to its default.
 
 ### Requirements
 
@@ -162,6 +223,10 @@ A per-project `deny_status` of `403` is available — for **authenticated
 principals only**. An anonymous reader always gets 404, whatever you configure,
 because a 403 to an anonymous request confirms the resource exists.
 
+The reader chrome's payload endpoint, `/_/addons`, answers the same way as a
+page. A private project's host, a private version's slug and a private
+language look exactly like ones that do not exist.
+
 A `401` challenge happens in exactly two cases:
 
 1. A credential was presented and rejected — expired, revoked, or out of scope.
@@ -222,6 +287,11 @@ cookie: `POST /_/auth/logout` ends the session on **that** origin. Signing out
 of one project's documentation leaves another project's signed in. The session
 row is revoked server-side, so the credential in the reader's browser stops
 working on its next request, not when it expires.
+
+Signing out also expires every cookie that origin sets, the share link's
+included. A reader who opened a share link and then signed out on a shared
+machine leaves nothing behind for the next person at the keyboard; if they still
+hold the link, opening it again sets the cookie again.
 
 ## Grants, and why the edge can verify but never mint
 
@@ -285,19 +355,30 @@ epoch on every request.
 ## When a change takes effect
 
 Editing a policy, a rule or a visibility bumps the project's `authz_epoch`;
-revoking a session or deprovisioning a reader bumps its `identity_epoch`. The
-grant carries the **sum** of the two, so either one moving refuses every
-outstanding grant for that project on its **next request**. Nothing is purged
-and there is nothing to fail.
+revoking a session or deprovisioning a reader bumps its `identity_epoch`;
+granting or revoking somebody's **dashboard role** bumps its `permission_epoch`.
+The grant carries the **sum** of the three, so any one moving refuses every
+outstanding grant for that project on its **next request**, and the reader's
+level is decided again from their session. Nothing is purged and there is
+nothing to fail.
 
-A policy write also bumps `policy_generation`, which is what disables search
-until the index catches up.
+A role change reaches as far as the role does: a project role bumps that
+project, an organisation role every project in the organisation, an
+installation role every project you host. Switching a project's inheritance of
+organisation roles bumps that project. The person whose role changed is also
+issued a new dashboard session identifier on their next request, and so is
+anybody added to a team or removed from one.
 
-🛑 One gap, stated rather than buried: a change to somebody's **dashboard role**
-is bounded by the grant's remaining lifetime — at most ten minutes — rather than
-by one request. `permission_epoch` is the counter that will close it and no phase
-has implemented it yet. If you need somebody out *now*, revoke their reader
-sessions, which is immediate.
+A policy write also bumps `policy_generation`. A reindex records the policy
+generation it started under as `search_policy_generation`, and search stays
+disabled while that lags `policy_generation`, so a policy written during a
+reindex leaves search off until the next one finishes.
+
+🛑 One gap, stated rather than buried: a role granted **with an expiry** that
+then lapses is bounded by the grant's remaining lifetime — at most ten minutes —
+rather than by one request, because nothing happens at the moment of expiry to
+move an epoch. If you need somebody out *now*, revoke their reader sessions,
+which is immediate.
 
 ## Proving containment
 
@@ -308,10 +389,23 @@ with no credentials and fails on any 200:
 deploy/containment-self-test.sh
 ```
 
-Run it at start-up and in your pipeline. `/_/health/self-test` reports the
-verdict as `private_asset_containment`, and `docup:doctor` **fails** when an
-installation that publishes private documentation has never run it — a control
-nobody has exercised is indistinguishable from one that fails.
+The stack runs it on every start: `compose.yaml`'s one-shot `containment`
+service waits for the edge (up to `DOCUP_CONTAINMENT_WAIT` seconds, 180 by
+default), probes it once and exits. A failure is loud three ways: the
+container exits non-zero (`docker compose ps -a containment`, and
+`docker compose logs containment` for the probe's lines), `/_/health/self-test`
+reports the verdict as `private_asset_containment` with a 503, and
+`docup:doctor` fails. `docker compose up containment` runs it again. Run the
+script in your pipeline too, against your real edge. `docup:doctor` also
+**fails** when an installation that publishes private documentation has never
+run it — a control nobody has exercised is indistinguishable from one that
+fails.
+
+🛑 An edge that does not answer is a failure, not a pass. No response at all,
+or a `502` or `504` from an edge with nothing behind it yet, never reached the
+application's decision, so it proves nothing about containment and is recorded
+as failed. A `503` is different: it is the refusal a degraded reader binding
+sends on purpose.
 
 🛑 It has two halves and the second is the one that matters. A refusal alone
 proves nothing: an installation whose documentation host is misconfigured
@@ -322,72 +416,92 @@ outage.
 
 ## The decision table
 
-Every combination below is asserted by the test suite, and this table is
-generated from the same source the test drives — so it cannot drift from what
-the code does.
+The test suite drives every combination of the decision's inputs through the
+decision function and checks each answer against what the six checks above
+require. The tables below are generated from the same source the test reads,
+so they cannot drift from what the code does.
 
-The project is public in every row: `projects.visibility` dominates everything,
-so varying it would give half the table the same answer. "private" below means
-the version is at `members`.
+Some inputs are held constant, because none of them is one of the six checks.
+Single-origin mode, a degraded identity binding and a lagging search index are
+each decided before the checks begin. The project's deny status, and whether
+its existence is public, shape a refusal only after it has been made. Each has
+tests of its own. The time, the language and the path decide which policy rule
+matches, so the policy axis holds one policy for each outcome of matching
+instead.
 
 <!-- BEGIN GENERATED: decision-table -->
 
-| # | version | listed | reader | surface | result | status | publicly cacheable | reason |
-|---|---|---|---|---|---|---|---|---|
-| 1 | public | active | anonymous | `proxy` | **allow** | `200` | yes | `allowed` |
-| 2 | public | active | anonymous | `download` | **allow** | `200` | yes | `allowed` |
-| 3 | public | active | anonymous | `search` | **allow** | `200` | yes | `allowed` |
-| 4 | public | active | anonymous | `addons` | **allow** | `200` | yes | `allowed` |
-| 5 | public | active | non-member | `proxy` | **allow** | `200` | yes | `allowed` |
-| 6 | public | active | non-member | `download` | **allow** | `200` | yes | `allowed` |
-| 7 | public | active | non-member | `search` | **allow** | `200` | yes | `allowed` |
-| 8 | public | active | non-member | `addons` | **allow** | `200` | yes | `allowed` |
-| 9 | public | active | member | `proxy` | **allow** | `200` | yes | `allowed` |
-| 10 | public | active | member | `download` | **allow** | `200` | yes | `allowed` |
-| 11 | public | active | member | `search` | **allow** | `200` | yes | `allowed` |
-| 12 | public | active | member | `addons` | **allow** | `200` | yes | `allowed` |
-| 13 | public | hidden | anonymous | `proxy` | **allow** | `200` | yes | `allowed` |
-| 14 | public | hidden | anonymous | `download` | **allow** | `200` | yes | `allowed` |
-| 15 | public | hidden | anonymous | `search` | **allow** | `200` | yes | `allowed` |
-| 16 | public | hidden | anonymous | `addons` | **allow** | `200` | yes | `allowed` |
-| 17 | public | hidden | non-member | `proxy` | **allow** | `200` | yes | `allowed` |
-| 18 | public | hidden | non-member | `download` | **allow** | `200` | yes | `allowed` |
-| 19 | public | hidden | non-member | `search` | **allow** | `200` | yes | `allowed` |
-| 20 | public | hidden | non-member | `addons` | **allow** | `200` | yes | `allowed` |
-| 21 | public | hidden | member | `proxy` | **allow** | `200` | yes | `allowed` |
-| 22 | public | hidden | member | `download` | **allow** | `200` | yes | `allowed` |
-| 23 | public | hidden | member | `search` | **allow** | `200` | yes | `allowed` |
-| 24 | public | hidden | member | `addons` | **allow** | `200` | yes | `allowed` |
-| 25 | private | active | anonymous | `proxy` | **deny** | `404` | no | `version_visibility` |
-| 26 | private | active | anonymous | `download` | **deny** | `404` | no | `version_visibility` |
-| 27 | private | active | anonymous | `search` | **deny** | `404` | no | `version_visibility` |
-| 28 | private | active | anonymous | `addons` | **deny** | `404` | no | `version_visibility` |
-| 29 | private | active | non-member | `proxy` | **deny** | `404` | no | `version_visibility` |
-| 30 | private | active | non-member | `download` | **deny** | `404` | no | `version_visibility` |
-| 31 | private | active | non-member | `search` | **deny** | `404` | no | `version_visibility` |
-| 32 | private | active | non-member | `addons` | **deny** | `404` | no | `version_visibility` |
-| 33 | private | active | member | `proxy` | **allow** | `200` | no | `allowed` |
-| 34 | private | active | member | `download` | **allow** | `200` | no | `allowed` |
-| 35 | private | active | member | `search` | **allow** | `200` | no | `allowed` |
-| 36 | private | active | member | `addons` | **allow** | `200` | no | `allowed` |
-| 37 | private | hidden | anonymous | `proxy` | **deny** | `404` | no | `version_visibility` |
-| 38 | private | hidden | anonymous | `download` | **deny** | `404` | no | `version_visibility` |
-| 39 | private | hidden | anonymous | `search` | **deny** | `404` | no | `version_visibility` |
-| 40 | private | hidden | anonymous | `addons` | **deny** | `404` | no | `version_visibility` |
-| 41 | private | hidden | non-member | `proxy` | **deny** | `404` | no | `version_visibility` |
-| 42 | private | hidden | non-member | `download` | **deny** | `404` | no | `version_visibility` |
-| 43 | private | hidden | non-member | `search` | **deny** | `404` | no | `version_visibility` |
-| 44 | private | hidden | non-member | `addons` | **deny** | `404` | no | `version_visibility` |
-| 45 | private | hidden | member | `proxy` | **allow** | `200` | no | `allowed` |
-| 46 | private | hidden | member | `download` | **allow** | `200` | no | `allowed` |
-| 47 | private | hidden | member | `search` | **allow** | `200` | no | `allowed` |
-| 48 | private | hidden | member | `addons` | **allow** | `200` | no | `allowed` |
+The suite drives **307,200** cases through the decision function: every combination of these eight axes.
+
+| Axis | Values |
+|---|---|
+| project visibility | `public`, `authenticated`, `members`, `restricted` |
+| reader policy | no policy row; a policy row with no rules; no rule matches; the first match denies; the first match allows `{public}`; the first match allows any identity; an identity rule naming the version; a network-only rule allowing `{gate}` |
+| mount exposure | `inherit`, `public`, `authenticated`, `members`, `restricted` |
+| component ceiling | `none`, `public`, `authenticated`, `members`, `restricted` |
+| version visibility | `public`, `authenticated`, `members`, `restricted` |
+| listed | active, hidden |
+| reader | no credential; an IP allowlist match and nothing else; signed in, with no role here; signed in, with a role here; a share link whose scope covers the page; a share link whose scope does not cover the page; a reader token whose scope covers the page; a reader token whose scope does not cover the page; a member holding a share link that does not cover the page; a share link that does not cover the page and a reader token that does; an expired or revoked credential; a signed-in operator with an open break-glass window |
+| surface | `proxy`, `download`, `search`, `addons` |
+
+§17's Phase 21 exit criterion is the 48 cases below: a public project with no reader policy, no mount override and no component. "private" means the version is at `members`.
+
+| # | version | listed | reader | surface | result | status | publicly cacheable | rule | reason |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | public | active | anonymous | `proxy` | **allow** | `200` | yes | — | `allowed` |
+| 2 | public | active | anonymous | `download` | **allow** | `200` | yes | — | `allowed` |
+| 3 | public | active | anonymous | `search` | **allow** | `200` | yes | — | `allowed` |
+| 4 | public | active | anonymous | `addons` | **allow** | `200` | yes | — | `allowed` |
+| 9 | public | active | non-member | `proxy` | **allow** | `200` | yes | — | `allowed` |
+| 10 | public | active | non-member | `download` | **allow** | `200` | yes | — | `allowed` |
+| 11 | public | active | non-member | `search` | **allow** | `200` | yes | — | `allowed` |
+| 12 | public | active | non-member | `addons` | **allow** | `200` | yes | — | `allowed` |
+| 13 | public | active | member | `proxy` | **allow** | `200` | yes | — | `allowed` |
+| 14 | public | active | member | `download` | **allow** | `200` | yes | — | `allowed` |
+| 15 | public | active | member | `search` | **allow** | `200` | yes | — | `allowed` |
+| 16 | public | active | member | `addons` | **allow** | `200` | yes | — | `allowed` |
+| 49 | public | hidden | anonymous | `proxy` | **allow** | `200` | yes | — | `allowed` |
+| 50 | public | hidden | anonymous | `download` | **allow** | `200` | yes | — | `allowed` |
+| 51 | public | hidden | anonymous | `search` | **allow** | `200` | yes | — | `allowed` |
+| 52 | public | hidden | anonymous | `addons` | **allow** | `200` | yes | — | `allowed` |
+| 57 | public | hidden | non-member | `proxy` | **allow** | `200` | yes | — | `allowed` |
+| 58 | public | hidden | non-member | `download` | **allow** | `200` | yes | — | `allowed` |
+| 59 | public | hidden | non-member | `search` | **allow** | `200` | yes | — | `allowed` |
+| 60 | public | hidden | non-member | `addons` | **allow** | `200` | yes | — | `allowed` |
+| 61 | public | hidden | member | `proxy` | **allow** | `200` | yes | — | `allowed` |
+| 62 | public | hidden | member | `download` | **allow** | `200` | yes | — | `allowed` |
+| 63 | public | hidden | member | `search` | **allow** | `200` | yes | — | `allowed` |
+| 64 | public | hidden | member | `addons` | **allow** | `200` | yes | — | `allowed` |
+| 193 | private | active | anonymous | `proxy` | **deny** | `404` | no | — | `version_visibility` |
+| 194 | private | active | anonymous | `download` | **deny** | `404` | no | — | `version_visibility` |
+| 195 | private | active | anonymous | `search` | **deny** | `404` | no | — | `version_visibility` |
+| 196 | private | active | anonymous | `addons` | **deny** | `404` | no | — | `version_visibility` |
+| 201 | private | active | non-member | `proxy` | **deny** | `404` | no | — | `version_visibility` |
+| 202 | private | active | non-member | `download` | **deny** | `404` | no | — | `version_visibility` |
+| 203 | private | active | non-member | `search` | **deny** | `404` | no | — | `version_visibility` |
+| 204 | private | active | non-member | `addons` | **deny** | `404` | no | — | `version_visibility` |
+| 205 | private | active | member | `proxy` | **allow** | `200` | no | — | `allowed` |
+| 206 | private | active | member | `download` | **allow** | `200` | no | — | `allowed` |
+| 207 | private | active | member | `search` | **allow** | `200` | no | — | `allowed` |
+| 208 | private | active | member | `addons` | **allow** | `200` | no | — | `allowed` |
+| 241 | private | hidden | anonymous | `proxy` | **deny** | `404` | no | — | `version_visibility` |
+| 242 | private | hidden | anonymous | `download` | **deny** | `404` | no | — | `version_visibility` |
+| 243 | private | hidden | anonymous | `search` | **deny** | `404` | no | — | `version_visibility` |
+| 244 | private | hidden | anonymous | `addons` | **deny** | `404` | no | — | `version_visibility` |
+| 249 | private | hidden | non-member | `proxy` | **deny** | `404` | no | — | `version_visibility` |
+| 250 | private | hidden | non-member | `download` | **deny** | `404` | no | — | `version_visibility` |
+| 251 | private | hidden | non-member | `search` | **deny** | `404` | no | — | `version_visibility` |
+| 252 | private | hidden | non-member | `addons` | **deny** | `404` | no | — | `version_visibility` |
+| 253 | private | hidden | member | `proxy` | **allow** | `200` | no | — | `allowed` |
+| 254 | private | hidden | member | `download` | **allow** | `200` | no | — | `allowed` |
+| 255 | private | hidden | member | `search` | **allow** | `200` | no | — | `allowed` |
+| 256 | private | hidden | member | `addons` | **allow** | `200` | no | — | `allowed` |
 
 <!-- END GENERATED: decision-table -->
 
 ## Reading the decision from outside
 
-Every documentation response carries `X-DocUp-Decision`, naming the outcome, the
+Documentation responses carry `X-DocUp-Decision`, naming the outcome, the
 reason code, the rule position that decided it and the leaf that satisfied it:
 
 ```
@@ -400,6 +514,18 @@ The reason codes are a fixed vocabulary, one per conjunct of the decision. They
 name **which check refused** and never what exists — `project_visibility` is
 true of every path on a guarded project, including the thousands that do not
 exist.
+
+Whether the header is *sent* is another matter, so **an anonymous 404 carries no
+decision header at all.** An unknown hostname, an unknown version or language,
+and a refusal of a private project or version all get one identical 404 — same
+headers, same cache class (`private, no-store`), same body — with
+`X-DocUp-Resolver: notfound`. If the refusal said `deny:project_visibility`
+where an unknown hostname says nothing, the difference would tell anyone which
+hostnames and version slugs exist. To find out why such a request was refused,
+use the policy simulator, read the access-decision log, or raise the log level
+to `debug` and look for `docup.serving.concealed` under the response's
+`X-Request-Id`. A 401 challenge and a 403 still carry the header, and a refusal
+inside a public version still names its reason in `X-DocUp-Resolver`.
 
 ### The whole vocabulary
 
@@ -445,6 +571,14 @@ kept for 90 days. Allows are aggregated to one row per session, version, hour
 and surface, because a reader opening a page with sixty assets authorises sixty
 times and sixty rows per page view is the shape that makes an access log
 unaffordable and then switched off.
+
+Each denial and challenge row names the reason, the rule, the policy generation
+it was evaluated under and the identity provider binding the reader came
+through. It also keeps the `X-Request-Id` the reader was shown, so a reader who
+quotes it can be matched to the decision. The client is recorded as a browser
+family (`chrome`, `script`, `crawler` and so on) and as its address keyed with
+the day's salt, never as the address itself. The query is in the operations
+guide, under "Following one request through three processes".
 
 ## Then check that you were right
 

@@ -69,6 +69,7 @@ machine asking the question wants the status, not a document.
 | `docup:dsar:export` | Export every personal-data column held about one subject (SPEC 8.22.7) | yes |
 | `docup:erase` | Erase one subject's platform personal data, leaving the audit chain verifiable (SPEC 8.22.9) | yes |
 | `docup:export` | Export a portable bundle or a static HTML tree (SPEC 8.21.3, SPEC 8.21.4) | yes |
+| `docup:generated-files` | Rebuild robots.txt, sitemap.xml, llms.txt and llms-full.txt for every domain mount (§8.11.6) | no — writes |
 | `docup:import` | Import a portable bundle with the SPEC 8.21.3 collision policy | yes |
 | `docup:import:rtd` | Import a Read the Docs project, keeping its URLs (SPEC 8.21.1) | yes |
 | `docup:install` | Prepare this installation for first use (SPEC 8.1.8) | no — writes |

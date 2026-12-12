@@ -35,8 +35,9 @@ use Tests\TestCase;
  * resource.** Team membership is read by {@see MountPolicy::permitsActor()},
  * so a team write is an authorisation write wearing a bookkeeping coat: adding
  * a stranger to a team grants them mount permission on that team's components,
- * and deleting a team sets `components.owner_team_id` to NULL, which §8.7.8
- * reads as "every project admin may mount this". The endpoints that would make
+ * and deleting a team sets `components.owner_team_id` to NULL, which until
+ * Phase 40 read as "every project admin may mount this" (B-03; a team-less
+ * component now needs a grant like any other). The endpoints that would make
  * either happen quietly are the ones worth a test.
  */
 final class ResourceBreadthTest extends TestCase
@@ -141,10 +142,12 @@ final class ResourceBreadthTest extends TestCase
     /**
      * 🛑 The widening a team deletion would perform.
      *
-     * `components.owner_team_id` is `ON DELETE SET NULL`, and a null owner is
-     * the state §8.7.8 says every project admin may mount. So without this
-     * refusal, deleting a team is a declassification primitive whose audit
-     * event says `team.deleted`.
+     * `components.owner_team_id` is `ON DELETE SET NULL`, and until Phase 40 a
+     * null owner was read as the state every project admin may mount. So
+     * without this refusal, deleting a team was a declassification primitive
+     * whose audit event says `team.deleted`. A team-less component now needs
+     * a grant like any other (B-03), and the refusal stands regardless: an
+     * ownership lost as a side effect is a change nobody decided.
      */
     public function test_a_team_that_owns_a_component_cannot_be_deleted(): void
     {
@@ -299,9 +302,19 @@ final class ResourceBreadthTest extends TestCase
         $this->context->forget();
     }
 
-    public function test_a_grant_that_would_permit_nothing_is_refused(): void
+    /**
+     * 🛑 An organisation-owned component takes a grant, and the grant is what
+     * lets a team mount it (§8.7.8, Phase 40's B-03).
+     *
+     * This test used to assert the opposite — `composition.grant_pointless`,
+     * on the reading that every project admin could already mount a
+     * component no team owned. That reading was the defect: "Mounting is not
+     * implicitly organisation-wide". A grant to the team that owns the
+     * component is still refused, because owning is the permission.
+     */
+    public function test_an_organisation_owned_component_takes_a_grant_and_needs_one(): void
     {
-        [, $token] = $this->tenant();
+        [$organisation, $token] = $this->tenant();
 
         $team = $this->withToken($token)
             ->postJson('/api/v3/teams', ['name' => 'Consumers', 'slug' => 'consumers'])
@@ -310,7 +323,6 @@ final class ResourceBreadthTest extends TestCase
 
         $this->assertIsArray($team);
 
-        // Organisation-owned: everybody may already mount it (§8.7.8).
         $component = $this->withToken($token)
             ->postJson('/api/v3/components', ['key' => 'open', 'name' => 'Open'])
             ->assertCreated()
@@ -318,10 +330,32 @@ final class ResourceBreadthTest extends TestCase
 
         $this->assertIsArray($component);
 
+        $actor = $this->memberOf($organisation);
+
+        $this->withToken($token)
+            ->postJson('/api/v3/teams/'.$team['id'].'/members', ['user_id' => Uuid::toText($actor->id)])
+            ->assertCreated();
+
+        $this->context->for($organisation->id);
+
+        $resolved = Component::query()->whereKey(Uuid::toBytes((string) $component['id']))->firstOrFail();
+        $policy = app(MountPolicy::class);
+
+        $this->assertNull($resolved->owner_team_id, 'the fixture must be organisation-owned');
+        $this->assertFalse(
+            $policy->permitsActor($resolved, $actor->id),
+            '🛑 §8.7.8: an organisation-owned component is not mountable without a grant',
+        );
+
+        $this->context->forget();
+
         $this->withToken($token)
             ->postJson('/api/v3/components/'.$component['id'].'/grants', ['team_id' => $team['id']])
-            ->assertStatus(422)
-            ->assertJsonPath('error', 'composition.grant_pointless');
+            ->assertCreated();
+
+        $this->context->for($organisation->id);
+        $this->assertTrue($policy->permitsActor($resolved, $actor->id));
+        $this->context->forget();
 
         $this->withToken($token)
             ->patchJson('/api/v3/components/'.$component['id'], ['owner_team' => $team['id']])

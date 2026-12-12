@@ -73,28 +73,34 @@ final class RequestIdHeaderTest extends TestCase
     }
 
     /**
-     * 🛑 ...and the one interaction worth stating plainly: most documentation
-     * responses deliberately carry no identifier, because they are publicly
-     * cacheable.
+     * 🛑 ...and the documentation 404 an unknown host gets is a private
+     * response, so it carries an identifier.
      *
-     * §8.9.7's not-found chain answers with `max-age=15, public`. That is the
-     * right answer and this is the right consequence — a shared cache would
-     * otherwise hand one reader's identifier to every later reader of the URL.
-     * The requests that DO carry one are the ones worth correlating: a private
-     * project's response (`no-store`), the dashboard, and the API.
+     * This used to be the example of the opposite: §8.11.8's not-found chain
+     * answered an unknown host with `max-age=15, public`, and so with no
+     * identifier. Phase 40 (S2-08) made it the same response a private
+     * project's refusal is — private on both axes — because a public cache
+     * class on one and not the other told anybody which hostnames were taken.
+     * The identifier is now what ties a reader's report of that 404 to the
+     * reason the server log keeps for it. A publicly cacheable response still
+     * carries none; the test below holds that.
      */
-    public function test_a_cacheable_documentation_404_is_deliberately_anonymous(): void
+    public function test_a_concealed_documentation_404_carries_an_identifier(): void
     {
         $response = $this->app->handle(
             Request::create('http://unknown-project.'.$this->docsApex().'/en/latest/', 'GET')
         );
 
         $this->assertSame(404, $response->getStatusCode());
-        $this->assertTrue(
+        $this->assertFalse(
             $response->headers->hasCacheControlDirective('public'),
-            'if this is no longer publicly cacheable, the reasoning below needs revisiting',
+            '🛑 S2-08: an unknown host must take the cache class of a private refusal',
         );
-        $this->assertNull($response->headers->get(AssignRequestId::HEADER));
+        $this->assertMatchesRegularExpression(
+            '/^[0-9a-f]{32}$/',
+            (string) $response->headers->get(AssignRequestId::HEADER),
+            '§15.1: a private documentation response produced no identifier',
+        );
     }
 
     /** Two requests are two units of work. */

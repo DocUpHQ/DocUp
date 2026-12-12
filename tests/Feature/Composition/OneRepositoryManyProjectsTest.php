@@ -11,6 +11,7 @@ use App\Artifacts\Publisher;
 use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
 use App\Builds\ContentKey;
+use App\Builds\RunnerArtifact;
 use App\Composition\Components;
 use App\Composition\Mounts;
 use App\Models\Build;
@@ -173,8 +174,13 @@ final class OneRepositoryManyProjectsTest extends TestCase
         /** @var Publisher $publisher */
         $publisher = app(Publisher::class);
 
-        // Project alpha builds it.
-        $publisher->publishUpload($versions['alpha'], $this->archive());
+        /*
+         * Project alpha builds it, through the runner's door as
+         * `BuildPipeline` does. Since RM-211 an UPLOAD may not write a
+         * component other projects mount, while a build of the component's
+         * own source may, which is what this criterion is about.
+         */
+        $publisher->publishFrom(new RunnerArtifact($this->archive(), $versions['alpha'], null, []));
 
         $build = Build::query()->sole();
 

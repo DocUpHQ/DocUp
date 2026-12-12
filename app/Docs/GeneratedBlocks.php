@@ -146,6 +146,17 @@ final class GeneratedBlocks
                 'command-inventory' => CommandInventory::toMarkdown(...),
                 'command-minimum-set' => CommandInventory::minimumSetToMarkdown(...),
             ],
+            /*
+             * 🛑 §12.2: capabilities "enumerable from code and rendered as a
+             * table in the operator documentation". Enumerable since Phase 02
+             * and never rendered until Phase 40 (C-19). The page is what an
+             * operator reads before handing somebody a role, so a capability
+             * a role gained in code and not on the page is the dangerous
+             * direction of drift.
+             */
+            'docs/operator/docs/roles.md' => [
+                'capability-matrix' => CapabilityMatrix::toMarkdown(...),
+            ],
         ];
     }
 

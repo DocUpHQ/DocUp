@@ -7,9 +7,12 @@ declare(strict_types=1);
 
 namespace App\Domains;
 
+use App\Access\PolicyRefused;
+use App\Access\ReaderPolicies;
 use App\Audit\ActorType;
 use App\Audit\Audit;
 use App\Auth\OrganisationContext;
+use App\Collections\MountExposure;
 use App\Models\Domain;
 use App\Models\DomainClaim;
 use App\Models\DomainMount;
@@ -21,7 +24,6 @@ use App\Retention\RetentionClass;
 use App\Support\Invalidation;
 use App\Support\Uuid;
 use App\Tls\PermittedHosts;
-use App\Unsafe\UnsafeMode;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 
@@ -45,6 +47,7 @@ final readonly class Domains
     public function __construct(
         private DomainLedger $ledger = new DomainLedger,
         private ?OrganisationContext $context = null,
+        private ReaderPolicies $policies = new ReaderPolicies,
     ) {}
 
     /**
@@ -292,6 +295,8 @@ final readonly class Domains
     }
 
     /**
+     * Mount a project on a proven domain (§8.10.2, §8.10.3).
+     *
      * 🛑 §8.10.2: the first mount of a project is canonical, every later one
      * serves.
      *
@@ -301,17 +306,16 @@ final readonly class Domains
      * > canonical-plus-301 behaviour is rejected as the default because it
      * > makes mandatory requirement G6 decorative."
      *
-     * @throws DomainRefused
-     */
-    /**
-     * Mount a project on a proven domain (§8.10.2, §8.10.3).
-     *
+     * @param  string  $exposure  🛑 one of {@see MountExposure::VALUES}, and
+     *                            narrowing only (§8.12.8, §12.3)
      * @param  list<string>|null  $versionScope  §10.5's allowlist of version
      *                                           slugs; null exposes every
      *                                           version the project serves
      * @param  string|null  $actorId  raw 16 bytes, or null when the system did it
      *
      * @throws DomainRefused
+     * @throws PolicyRefused `policy.exposure_widens`, for an exposure that
+     *                       would widen the project's visibility
      */
     public function mount(
         Domain $domain,
@@ -345,19 +349,31 @@ final readonly class Domains
         }
 
         /*
-         * 🛑 §8.1.5's "disable shared-origin domain mounts" (Phase 38, A-01).
-         * Checked before the row exists, so a refusal leaves nothing to roll
-         * back: a hostname that already carries a mount would become a shared
-         * origin with this one, and {@see SharedOrigin::reconcile()} only
-         * derives the flag after the write.
+         * 🛑 §8.12.8 and §12.3 at write time (C-03): a per-domain "exposure
+         * override MUST be permitted only where it narrows, enforced as an
+         * intersection and refused at write time otherwise."
+         *
+         * Here rather than in the endpoint, so that every caller that mounts a
+         * project meets the same refusal. Until Phase 40 nothing here refused
+         * it: the read side intersected, so a stored `public` never opened a
+         * `members` project, but an operator who saved it believed the project
+         * was public on this hostname, and the endpoint's own vocabulary
+         * turned `private` into a 500.
+         *
+         * The vocabulary first, because an unknown value is no narrowing
+         * question at all. Then the access namespace's own check, so the
+         * refusal is `policy.exposure_widens`, the identifier §8.1.11's
+         * contract and corpus `authz-005` already give it, rather than a third
+         * spelling of the same rule.
          */
-        if (UnsafeMode::SingleOrigin->isOn()
-            && DomainMount::query()->where('domain_id', $domain->id)->exists()) {
+        if (! MountExposure::isKnown($exposure)) {
             throw DomainRefused::of(
-                DomainRejection::SharedOriginDisabled,
-                "{$domain->host} already carries a mount, and DOCUP_UNSAFE_SINGLE_ORIGIN disables shared-origin mounts (§8.1.5)",
+                DomainRejection::ExposureUnknown,
+                $exposure.' is not one of '.implode(', ', MountExposure::VALUES),
             );
         }
+
+        $this->policies->assertOverrideNarrows($exposure, $project->visibility);
 
         $versionScope = $this->assertScopeNamesNoPreview($project, $versionScope);
 
@@ -390,46 +406,67 @@ final readonly class Domains
             'position' => 0,
         ]);
 
-        try {
-            $mount->save();
-        } catch (UniqueConstraintViolationException $collision) {
-            throw DomainRefused::of(
-                str_contains($collision->getMessage(), 'canonical')
-                    ? DomainRejection::CanonicalMountExists
-                    : DomainRejection::SharedOriginCrossTenant,
-                'refused by the database index',
+        /*
+         * 🛑 The row, §8.10.20's check of the hostname it joins and the audit
+         * entry commit together or not at all (L-09, §8.22.4).
+         *
+         * Until Phase 40 the row was saved first and checked afterwards,
+         * outside any transaction, so a refused mount stayed in the table
+         * with no audit entry and no routing bump, and was served once the
+         * hostname's snapshot was next built: a refusal that reported an
+         * error and did the thing anyway. §8.1.5's single-origin refusal is
+         * one of those checks now, made by {@see SharedOrigin::admit()} so
+         * that a collection member meets it too.
+         */
+        DB::transaction(function () use ($domain, $project, $mount, $pathPrefix, $exposure, $versionScope, $actorId): void {
+            SharedOrigin::lock($domain);
+
+            try {
+                $mount->save();
+            } catch (UniqueConstraintViolationException $collision) {
+                throw DomainRefused::of(
+                    str_contains($collision->getMessage(), 'canonical')
+                        ? DomainRejection::CanonicalMountExists
+                        : DomainRejection::SharedOriginCrossTenant,
+                    'refused by the database index',
+                );
+            }
+
+            SharedOrigin::admit($domain);
+
+            /*
+             * 🛑 Audited, and it was not before Phase 33. Putting a project on
+             * a hostname decides who can reach which documentation at which
+             * address — §8.22.1's audit log is for exactly that — and until
+             * then the only caller was `PreviewHosts`, so the omission had no
+             * operator-visible consequence and nothing made it visible. An
+             * endpoint makes it one.
+             */
+            Audit::record(
+                action: 'domain.mounted',
+                actorType: $actorId === null ? ActorType::System : ActorType::User,
+                organisationId: $domain->organisation_id,
+                actorId: $actorId,
+                subjectType: 'domain_mount',
+                subjectId: $mount->id,
+                payload: [
+                    'host' => $domain->host,
+                    'project' => Uuid::toText($project->id),
+                    'path_prefix' => $pathPrefix,
+                    'mode' => $mount->mode,
+                    'exposure' => $exposure,
+                    'version_scope' => $versionScope,
+                ],
             );
-        }
-
-        // 🛑 §8.10.20's derived flag and its restrictions, every time the
-        // mount set of a hostname changes.
-        SharedOrigin::reconcile($domain);
-
-        $this->bumpRouting($domain);
+        });
 
         /*
-         * 🛑 Audited, and it was not before this phase. Putting a project on a
-         * hostname decides who can reach which documentation at which address —
-         * §8.22.1's audit log is for exactly that — and until Phase 33 the only
-         * caller was `PreviewHosts`, so the omission had no operator-visible
-         * consequence and nothing made it visible. An endpoint makes it one.
+         * After the commit, where it ran before Phase 40 too. The bump ends by
+         * clearing a cache, which is not transactional: cleared before the
+         * commit, it could be refilled by a concurrent request from the rows
+         * as they stood before this mount existed.
          */
-        Audit::record(
-            action: 'domain.mounted',
-            actorType: $actorId === null ? ActorType::System : ActorType::User,
-            organisationId: $domain->organisation_id,
-            actorId: $actorId,
-            subjectType: 'domain_mount',
-            subjectId: $mount->id,
-            payload: [
-                'host' => $domain->host,
-                'project' => Uuid::toText($project->id),
-                'path_prefix' => $pathPrefix,
-                'mode' => $mount->mode,
-                'exposure' => $exposure,
-                'version_scope' => $versionScope,
-            ],
-        );
+        $this->bumpRouting($domain);
 
         /*
          * 🛑 Refreshed before returning, because `is_indexable` and
@@ -485,8 +522,20 @@ final readonly class Domains
         $projectId = $mount->project_id;
         $wasCanonical = $mount->mode === 'canonical';
 
-        $promoted = DB::transaction(function () use ($mount, $projectId, $wasCanonical): ?DomainMount {
+        $promoted = DB::transaction(function () use ($domain, $mount, $projectId, $wasCanonical): ?DomainMount {
+            // 🛑 First, before the DELETE: SharedOrigin::lock() says why.
+            SharedOrigin::lock($domain);
+
             $mount->delete();
+
+            /*
+             * 🛑 §8.10.20's derived flag, in the transaction that changed the
+             * mount set. {@see SharedOrigin::reconcile()} never refuses: until
+             * Phase 40 this re-ran the mount-time checks after the delete had
+             * committed, so a hostname whose remaining mounts already disagreed
+             * threw here and skipped the routing bump and the audit entry below.
+             */
+            SharedOrigin::reconcile($domain);
 
             if (! $wasCanonical) {
                 return null;
@@ -506,10 +555,6 @@ final readonly class Domains
 
             return $successor;
         });
-
-        // 🛑 §8.10.20's derived flag, every time the mount set of a hostname
-        // changes — the same reason {@see self::mount()} calls it.
-        SharedOrigin::reconcile($domain);
 
         /*
          * The detached project is bumped explicitly, because

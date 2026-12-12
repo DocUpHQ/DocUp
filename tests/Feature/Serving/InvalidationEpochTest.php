@@ -12,6 +12,7 @@ use App\Auth\OrganisationContext;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
+use App\Search\SearchGenerations;
 use App\Serving\RouteOutcome;
 use App\Support\Epoch;
 use App\Support\Invalidation;
@@ -269,41 +270,78 @@ final class InvalidationEpochTest extends TestCase
     /**
      * 🛑 §10.8 requires every epoch to declare all five properties. Asserted
      * here so an epoch added later cannot be half-declared.
+     *
+     * 🛑 **Eight, named (Phase 40, RM-50).** Phase 30 added
+     * `search_policy_generation` to §10.8's table, and this test went on
+     * counting seven because it counted the enum, not the table. The list is
+     * now §10.8's rows in their order, so a row added to one and not the other
+     * fails here. `ArchitectureTest` holds the same eight column names for its
+     * single-writer rule.
+     *
+     * The fifth answer, "one test proving a bump takes effect within its
+     * bound", is {@see Epoch::provenBy()}. Each must name a test method that
+     * exists, so a proving test renamed or deleted fails the build instead of
+     * leaving the registry claiming a proof that nothing runs.
      */
     public function test_every_epoch_declares_what_section_10_8_requires(): void
     {
-        $this->assertCount(7, Epoch::cases(), '§10.8 names seven epochs');
+        $this->assertSame(
+            [
+                'routing_epoch',
+                'authz_epoch',
+                'identity_epoch',
+                'permission_epoch',
+                'serving_epoch',
+                'search_generation',
+                'policy_generation',
+                'search_policy_generation',
+            ],
+            array_map(static fn (Epoch $epoch): string => $epoch->value, Epoch::cases()),
+            '§10.8 names eight epochs',
+        );
 
         foreach (Epoch::cases() as $epoch) {
             $this->assertNotSame('', $epoch->bumpedBy(), "{$epoch->value} must say what bumps it");
             $this->assertNotSame('', $epoch->keys(), "{$epoch->value} must say which caches key on it");
             $this->assertNotSame('', $epoch->maxStaleness(), "{$epoch->value} must state its staleness bound");
             $this->assertNotSame('', $epoch->ownedByPhase(), "{$epoch->value} must name its owning phase");
+
+            [$class, $method] = array_pad(explode('::', $epoch->provenBy(), 2), 2, '');
+
+            $this->assertStringStartsWith('test_', $method, "{$epoch->value} must name a test method");
+            $this->assertTrue(
+                class_exists($class) && method_exists($class, $method),
+                "{$epoch->value} names a proving test that does not exist: {$epoch->provenBy()}",
+            );
         }
     }
 
     /**
      * Which epochs are live, and the registry says so.
      *
-     * 🛑 This is the assertion that keeps the registry honest. Seven declared
-     * epochs read as seven working controls; the ones with a column, a
-     * declaration and nothing that moves them have to be admitted, because an
-     * unenforced control that looks enforced is worse than an absent one.
+     * 🛑 This is the assertion that keeps the registry honest. Declared epochs
+     * read as working controls; one with a column, a declaration and nothing
+     * that moves it has to be admitted, because an unenforced control that
+     * looks enforced is worse than an absent one.
      *
      * 🛑 **Phase 21 changed the shape of this test, not its strictness.** It
      * used to read "the two with a bound of 0 are the two that are
      * implemented", which was a true observation about Phases 03 and 04 and
-     * not a property of the registry: `authz_epoch`'s bound is "1 request at
-     * Tier A/B" and `policy_generation`'s is "fail closed", and both are now
-     * live. What is asserted instead is the list itself, exactly — so a
-     * fifth epoch going live, or a fourth quietly claiming to be, still fails
-     * here.
+     * not a property of the registry. What is asserted instead is the list
+     * itself, exactly — so an epoch going live, or one quietly claiming to
+     * be, fails here.
      *
-     * 🛑 **And it worked.** Phase 22 made `identity_epoch` live and this
-     * assertion is what noticed, which is the whole reason the list is spelled
-     * out rather than counted. The list is now five.
+     * 🛑 **And it worked twice.** Phase 22 made `identity_epoch` live and this
+     * assertion is what noticed. Phase 40 makes `permission_epoch` live (RM-79):
+     * `App\Auth\RoleAssignments` bumps it on every role grant and revoke, the
+     * dashboard compares it on every request, and the grant carries it as the
+     * third term of its combined epoch, so a role revoked mid-session denies
+     * on the reader's next request rather than when the grant expires. Every
+     * epoch §10.8 names is now live, and the list says so rather than the
+     * assertion being dropped: the next epoch §10.8 adds arrives declared and
+     * not live, and has to change this list to go live.
      */
-    public function test_the_registry_admits_which_epochs_are_not_yet_live(): void
+    public function test_the_registry_says_exactly_which_epochs_are_live(): void
     {
         $implemented = array_values(array_filter(
             Epoch::cases(),
@@ -315,47 +353,76 @@ final class InvalidationEpochTest extends TestCase
                 Epoch::Routing,
                 Epoch::Authz,
                 Epoch::Identity,
+                Epoch::Permission,
                 Epoch::Serving,
                 Epoch::SearchGeneration,
                 Epoch::PolicyGeneration,
+                Epoch::SearchPolicyGeneration,
             ],
             $implemented,
-            'P29 makes search_generation live on a reindex; only permission_epoch is still owed',
+            'P40 makes permission_epoch live; search_policy_generation has been live since P29 and is now declared',
         );
-
-        /*
-         * 🛑 And the two that are not, named rather than merely absent. Each has
-         * a column and a declaration: `permission_epoch` has been owed since
-         * P02's dashboard cache, and `search_generation` waits for P29's index.
-         *
-         * 🛑 `permission_epoch` is the one with a cost worth naming here, not
-         * only in the build log. §10.8 gives it "role assignment change", and
-         * §12.3 reads a reader's `members` rung from `role_assignments` — so a
-         * reader removed from a project keeps reading until their **grant**
-         * expires (≤10 minutes, §8.12.11) rather than until their next request.
-         * `Invalidation::bumpIdentity()` records why Phase 22 did not fold that
-         * into `identity_epoch` instead: the registry's value is that each
-         * epoch's trigger list is true.
-         */
-        /*
-         * 🛑 `search_generation` left this list in Phase 29.
-         * `Invalidation::advanceSearchGeneration()` is its one writer, called
-         * by `App\Search\Indexer` at the end of a pass — and §8.16.7's "no
-         * window in which both generations answer" is that single UPDATE.
-         * `permission_epoch` is the one that remains: §10.8 gives it
-         * role-assignment changes and `Invalidation::bumpIdentity()` records
-         * why those are deliberately not folded in.
-         */
-        foreach ([Epoch::Permission] as $owed) {
-            $this->assertFalse($owed->isImplemented(), $owed->value.' is not yet bumped by anything');
-            $this->assertNotSame('', $owed->ownedByPhase(), 'and it must name the phase that owes it');
-        }
 
         // §8.12.21: the search epochs fail closed, because a stale gating answer
         // is a disclosure rather than a wrong page.
         $this->assertTrue(Epoch::SearchGeneration->failsClosed());
         $this->assertTrue(Epoch::PolicyGeneration->failsClosed());
+        $this->assertTrue(Epoch::SearchPolicyGeneration->failsClosed());
         $this->assertFalse(Epoch::Routing->failsClosed());
+    }
+
+    // ------------------------------- search_policy_generation, fail closed
+
+    /**
+     * 🛑 §10.8's proving test for `search_policy_generation` (Phase 40, RM-50).
+     *
+     * Its bound is "fail closed", and what proves it is a write that does
+     * **not** adopt the current value. A reindex records the
+     * `policy_generation` it read before it began, so a policy written during
+     * the pass leaves the index behind the policy and §8.12.21's gate shut,
+     * until a pass begun after the write finishes. The steps are
+     * `App\Search\Indexer::pass()`'s, in its order; that a lagging index
+     * answers nothing is `ExitCriteriaTest`'s
+     * `test_a_project_whose_search_generation_lags_its_policy_generation_has_search_disabled`.
+     */
+    public function test_a_policy_write_during_a_reindex_leaves_search_disabled(): void
+    {
+        // The indexer reads the policy generation before it reads a page.
+        $before = SearchGenerations::forProject($this->project->id)->policyGeneration;
+
+        // A policy write lands while the pass is still reading.
+        Invalidation::bumpAuthz(
+            projectId: $this->project->id,
+            cause: 'policy change',
+            policyWrite: true,
+            organisationId: $this->organisation->id,
+        );
+
+        // The pass finishes and swaps in, under the generation it began with.
+        Invalidation::advanceSearchGeneration(
+            projectId: $this->project->id,
+            generation: 1,
+            policyGeneration: $before,
+            sections: 1,
+        );
+
+        $during = SearchGenerations::forProject($this->project->id);
+
+        $this->assertSame($before, $during->searchPolicyGeneration);
+        $this->assertTrue(
+            $during->lagsPolicy(),
+            '🛑 §8.12.21: an index built under an older policy must not answer for the newer one',
+        );
+
+        // The next pass began after the write, so it reopens the gate.
+        Invalidation::advanceSearchGeneration(
+            projectId: $this->project->id,
+            generation: 2,
+            policyGeneration: $during->policyGeneration,
+            sections: 1,
+        );
+
+        $this->assertFalse(SearchGenerations::forProject($this->project->id)->lagsPolicy());
     }
 
     // ---------------------------------------------------------------- helpers

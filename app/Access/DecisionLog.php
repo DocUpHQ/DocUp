@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace App\Access;
 
+use App\Metrics\SwallowedErrors;
+use App\Metrics\SwallowSite;
 use App\Support\Uuid;
 use Illuminate\Support\Facades\DB;
 
@@ -17,7 +19,29 @@ use Illuminate\Support\Facades\DB;
  * | Rows | Retention | Rule |
  * |---|---|---|
  * | denials, challenges | 90 days | one row each |
+ * | break-glass allows | 90 days | one row each (RM-213) |
  * | aggregated allows | 90 days | "One row per session, version and hour" |
+ *
+ * ## 🛑 What a denial carries (§8.22.2, §8.22.1, §8.22.3)
+ *
+ * | Field | Column | Allows too? |
+ * |---|---|---|
+ * | stable reason code | `reason_code` | yes |
+ * | rule id | `rule_id` | yes |
+ * | policy generation | `policy_generation` | yes |
+ * | binding id | `binding_id` | yes, when a binding admitted the reader |
+ * | break-glass window | `break_glass_grant_id` | an override only (§8.12.20) |
+ * | `HMAC(daily_salt, ip)` | `ip_hash` | an override only |
+ * | user-agent family | `user_agent_family` | an override only |
+ * | decision identifier | `request_id` | an override only |
+ *
+ * The last three are facts about **one request**, and an aggregated allow row
+ * stands for many — every anonymous reader of a public version in an hour
+ * shares one. Writing the first request's address or identifier onto it would
+ * describe one reader and file it under all of them, so an allow row carries
+ * none. A denial row is one request, and carries all three: the
+ * `X-Request-Id` a reader quotes from a refusal is the row's `request_id`
+ * (D2-08).
  *
  * 🛑 **The asymmetry is the feature.** A denial is evidence and each one
  * matters — §8.12.22's containment self-test, §8.12.25's simulator and any
@@ -26,11 +50,17 @@ use Illuminate\Support\Facades\DB;
  * page view is the shape that makes an access log unaffordable, then switched
  * off, then absent when it is needed.
  *
+ * One allow is evidence too: a read admitted by break-glass (§8.12.20). It is
+ * written like a denial, one row with its request's facts and the window that
+ * admitted it, because an aggregated row keeps its first decision's facts and
+ * would lose the window (RM-213). Overrides are rare by construction, three
+ * activations an hour, so this costs nothing the asymmetry was protecting.
+ *
  * The aggregation is done by a **nullable unique key** rather than by a branch:
- * `aggregate_key` is a digest for an allow and NULL for a denial, MySQL permits
- * any number of NULLs in a unique index, and the upsert increments. So there is
- * no code path that writes an allow and escapes the aggregation, and no second
- * table to keep in step.
+ * `aggregate_key` is a digest for an ordinary allow and NULL for a denial or an
+ * override, MySQL permits any number of NULLs in a unique index, and the
+ * upsert increments. So which rows aggregate is decided in one place,
+ * `aggregateKey()`, and there is no second table to keep in step.
  *
  * ## 🛑 A proposed amendment to §20.3, recorded rather than taken silently
  *
@@ -52,15 +82,34 @@ final class DecisionLog
      * already been made by {@see EffectiveAccess} and the reader is already
      * being answered; a failure here — a missing partition, a full disk, a
      * contended key — must degrade the audit trail and not the service. So
-     * every error is swallowed, and the thing that makes that safe rather than
-     * negligent is `pmax`: the partition layout cannot overflow, so the one
-     * predictable cause of failure is already handled in the schema.
+     * every error is caught, and two things make that safe rather than
+     * negligent. `pmax`: the partition layout cannot overflow, so the one
+     * predictable cause of failure is already handled in the schema. And the
+     * catch reports to {@see SwallowedErrors}, which counts it on `/metrics`
+     * and logs it: a trail that can stop being written with no signal is not
+     * evidence anyone can rely on (Q-18).
      *
      * @param  string|null  $organisationId  raw 16 bytes
      * @param  string|null  $projectId  raw 16 bytes
      * @param  string|null  $versionId  raw 16 bytes
      * @param  string|null  $mountId  raw 16 bytes
      * @param  int  $now  unix seconds, so the caller's clock is the only clock
+     * @param  int|null  $policyGeneration  §8.22.2: the project's
+     *                                      `policy_generation` the decision was
+     *                                      made under — the snapshot's, never
+     *                                      re-read, because the row must name
+     *                                      the policy that decided
+     * @param  list<string>  $readerBindings  UUID text: the bindings the
+     *                                        reader's context satisfied
+     *                                        (`ReaderContext::$satisfiedBindings`),
+     *                                        from which {@see self::bindingId()}
+     *                                        picks §8.22.2's binding id
+     * @param  string|null  $breakGlassGrantId  raw 16 bytes: the §8.12.20
+     *                                          window the reader held
+     *                                          (`ReaderContext::$breakGlassId`),
+     *                                          recorded on a read it admitted
+     *                                          (RM-213). Required, like the two
+     *                                          above, so no caller drops it.
      */
     public static function record(
         AccessDecision $decision,
@@ -72,11 +121,29 @@ final class DecisionLog
         ?string $subject,
         int $authzEpoch,
         int $now,
+        ?int $policyGeneration,
+        array $readerBindings,
+        ?string $breakGlassGrantId,
     ): void {
         try {
-            self::write($decision, $surface, $organisationId, $projectId, $versionId, $mountId, $subject, $authzEpoch, $now);
-        } catch (\Throwable) {
-            // See the method note: the trail degrades, the request does not.
+            self::write(
+                $decision,
+                $surface,
+                $organisationId,
+                $projectId,
+                $versionId,
+                $mountId,
+                $subject,
+                $authzEpoch,
+                $now,
+                $policyGeneration,
+                $readerBindings,
+                $breakGlassGrantId,
+            );
+        } catch (\Throwable $failure) {
+            // See the method note: the trail degrades, the request does not,
+            // and the degradation is counted.
+            SwallowedErrors::report(SwallowSite::AccessDecisionLog, $failure);
         }
     }
 
@@ -103,7 +170,53 @@ final class DecisionLog
     }
 
     /**
-     * The hour bucket an allow aggregates into, or null for a denial.
+     * 🛑 §8.22.2's binding id: the provider binding the reader came through,
+     * as this decision counted it.
+     *
+     * In order:
+     *
+     * 1. A binding the matched rule names **and** the reader holds. On an
+     *    allow that is the binding that admitted the reader — §8.12.25's
+     *    "satisfied by binding X". On a denial it is a binding the rule counted
+     *    and found insufficient, as when a rule asks for a binding and a
+     *    network.
+     * 2. Otherwise the first binding the reader holds at all: the identity the
+     *    reader arrived with, which the rule did not accept. This is the case
+     *    behind "I signed in and was still refused", which a row naming only
+     *    the rule cannot answer.
+     * 3. Otherwise null. An anonymous reader came through no binding, and a
+     *    binding the rule merely names is a fact about the policy, which
+     *    `rule_id` and `policy_generation` already identify.
+     *
+     * An allow that a share link or a bearer token satisfied names no binding
+     * even when the reader also holds one: the binding did not admit them, and
+     * `satisfied_by` says what did.
+     *
+     * @param  list<string>  $readerBindings  UUID text
+     * @return string|null raw 16 bytes
+     */
+    public static function bindingId(AccessDecision $decision, array $readerBindings): ?string
+    {
+        if ($readerBindings === []) {
+            return null;
+        }
+
+        if ($decision->allowed && $decision->satisfiedBy !== AccessLeaf::Binding) {
+            return null;
+        }
+
+        foreach ($decision->rule?->requirement->bindingIds() ?? [] as $named) {
+            if (in_array($named, $readerBindings, true)) {
+                return Uuid::tryToBytes($named);
+            }
+        }
+
+        return Uuid::tryToBytes($readerBindings[0]);
+    }
+
+    /**
+     * The hour bucket an ordinary allow aggregates into, or null for a denial
+     * or an override, each of which is a row of its own.
      *
      * 16 bytes so it fits the column's `BINARY(16)`, taken from the front of a
      * SHA-256 over the four dimensions. Truncation is safe here: this is a
@@ -126,6 +239,17 @@ final class DecisionLog
             return null;
         }
 
+        if ($decision->reason->isOverride()) {
+            /*
+             * 🛑 And an override is a row of its own (RM-213). An aggregated
+             * row keeps its first decision's facts, so a break-glass read
+             * folded into an ordinary hour would lose the window that
+             * admitted it — and §8.12.20's whole account of an override is
+             * which window, held by whom, read what.
+             */
+            return null;
+        }
+
         return substr(hash(
             'sha256',
             implode('|', [
@@ -143,6 +267,8 @@ final class DecisionLog
      * @param  string|null  $projectId  raw 16 bytes
      * @param  string|null  $versionId  raw 16 bytes
      * @param  string|null  $mountId  raw 16 bytes
+     * @param  list<string>  $readerBindings  UUID text
+     * @param  string|null  $breakGlassGrantId  raw 16 bytes
      */
     private static function write(
         AccessDecision $decision,
@@ -154,9 +280,15 @@ final class DecisionLog
         ?string $subject,
         int $authzEpoch,
         int $now,
+        ?int $policyGeneration,
+        array $readerBindings,
+        ?string $breakGlassGrantId,
     ): void {
         $subjectHash = self::subjectHash($subject);
         $aggregateKey = self::aggregateKey($decision, $surface, $subjectHash, $versionId, $now);
+
+        // One request's facts for one request's row; see the class note.
+        $transport = $aggregateKey === null ? DecisionTransport::current($now) : new DecisionTransport;
 
         $row = [
             'id' => Uuid::v7(),
@@ -178,6 +310,14 @@ final class DecisionLog
             'aggregate_key' => $aggregateKey,
             'occurrences' => 1,
             'authz_epoch' => $authzEpoch,
+            'binding_id' => self::bindingId($decision, $readerBindings),
+            'policy_generation' => $policyGeneration,
+            'ip_hash' => $transport->ipHash,
+            'user_agent_family' => $transport->userAgentFamily?->value,
+            'request_id' => $transport->requestId,
+            // Only where the window admitted the read: a refused reader who
+            // held one was not admitted by it.
+            'break_glass_grant_id' => $decision->reason->isOverride() ? $breakGlassGrantId : null,
         ];
 
         if ($aggregateKey === null) {
@@ -195,6 +335,11 @@ final class DecisionLog
          * `occurrences + 1` computed in SQL rather than in PHP, for the reason
          * `Invalidation` gives about epochs: a value computed in the
          * application cannot survive a concurrent writer.
+         *
+         * 🛑 Everything else is the bucket's first decision, and stays so:
+         * `binding_id` and `policy_generation` with `rule_id` and the levels.
+         * Updating the generation alone would pair a rule with a policy it was
+         * never evaluated under, which is worse than reporting the first.
          */
         DB::statement(
             'INSERT INTO `access_decisions` ('.implode(', ', array_map(

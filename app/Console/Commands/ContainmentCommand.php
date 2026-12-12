@@ -54,6 +54,18 @@ final class ContainmentCommand extends Command
 
     protected $description = 'Plan and record §8.12.22’s private-asset containment self-test';
 
+    /**
+     * 🛑 Statuses that mean the request never reached the application's
+     * decision: curl's 0 for no response, and an edge's 502 and 504 for an
+     * application behind it that did not answer.
+     *
+     * Not 503, which §8.12.19's degraded binding sends deliberately as a
+     * refusal.
+     *
+     * @var list<int>
+     */
+    private const array NOT_ANSWERED = [0, 502, 504];
+
     public function handle(Containment $containment): int
     {
         if ($this->option('plan')) {
@@ -141,10 +153,25 @@ final class ContainmentCommand extends Command
          */
         $passed = $code !== 200;
 
+        /*
+         * 🛑 And a request that got no answer from the application proves
+         * nothing either way (Phase 40, C-06). This passed until then, so an
+         * edge that was down recorded a pass — the script's own comment said
+         * "an unreachable edge proves nothing and must not look green", and its
+         * `--status=0` was read here as a refusal. The start-up probe makes it
+         * likely rather than rare: it can run before the edge answers.
+         */
+        $answered = ! in_array($code, self::NOT_ANSWERED, true);
+
         $negative = $this->option('negative');
         $summary = $passed
             ? 'anonymous request refused with '.$code
             : '🛑 a known-private asset served 200 with no credentials';
+
+        if (! $answered) {
+            $passed = false;
+            $summary = '🛑 the edge did not answer the anonymous request ('.$code.'), so nothing is proven';
+        }
 
         /*
          * 🛑 Phase 38's derived surfaces, under the same rule. The cross-
@@ -164,7 +191,7 @@ final class ContainmentCommand extends Command
         }
 
         foreach ($derived as [$path, $derivedStatus]) {
-            if ($derivedStatus === 200 || $derivedStatus === 0) {
+            if ($derivedStatus === 200 || in_array($derivedStatus, self::NOT_ANSWERED, true)) {
                 $passed = false;
                 $summary = $derivedStatus === 200
                     ? '🛑 a derived surface of a known-private asset served 200 with no credentials: '.$path

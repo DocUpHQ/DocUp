@@ -68,6 +68,14 @@
       "note": "traversal through the reserved cross-reference namespace"
     },
     {
+      "id": "path-009",
+      "category": "path",
+      "defends": "8.9.6",
+      "input": "/robots%2Etxt",
+      "expect": "400",
+      "note": "an over-encoded spelling of an exact route on the bare documentation apex; the router matches the decoded path, so before Phase 40 it was served as /robots.txt without the canonical check"
+    },
+    {
       "id": "cache_deception-001",
       "category": "cache_deception",
       "defends": "9.3.2",
@@ -98,6 +106,14 @@
       "input": "GET a known-private asset with no credentials through the real edge",
       "expect": "404-or-403-never-200",
       "note": "the boot-time and CI containment self-test; fails the build on any 200"
+    },
+    {
+      "id": "cache_deception-005",
+      "category": "cache_deception",
+      "defends": "8.12.22",
+      "input": "the containment self-test run while the edge does not answer: no response (curl's own 000), or a 502 or 504 from an edge with nothing behind it",
+      "expect": "failed-never-passed",
+      "note": "before Phase 40 curl's 000 plus the script's fallback made 000000, which skipped the unreachable branch and was recorded as status 0, and the command passed 0, 502 and 504 as refusals; with no derived surface in the plan, a down edge produced a green containment verdict"
     },
     {
       "id": "host-001",
@@ -1298,7 +1314,8 @@
       "defends": "8.12.18",
       "input": "the same state presented twice to the callback, concurrently",
       "expect": "oidc.state_expired",
-      "note": "🛑 Single-use as one atomic conditional write: the guard is in the UPDATE own WHERE, so two concurrent callbacks cannot both proceed. A SELECT then an UPDATE has the race whose outcome is whether one authorisation code mints two sessions. The second caller cannot tell \"already consumed\" from \"expired\" from \"out of attempts\", which is correct - all three mean the state is spent."
+      "note": "🛑 Single-use as one atomic conditional write: the guard is in the UPDATE own WHERE, so two concurrent callbacks cannot both proceed. A SELECT then an UPDATE has the race whose outcome is whether one authorisation code mints two sessions. The second caller cannot tell \"already consumed\" from \"expired\" from \"out of attempts\", which is correct - all three mean the state is spent.",
+      "superseded_by": "oidc-016"
     },
     {
       "id": "oidc-009",
@@ -1355,6 +1372,14 @@
       "input": "a provider authorization_endpoint carrying its own response_type=token query parameter",
       "expect": "code",
       "note": "🛑 RFC 6749 3.1 permits a query on the authorization endpoint and some providers use one, so it is merged rather than clobbered - but DocUp parameters are merged OVER the provider, so an endpoint query cannot select the implicit flow or shadow redirect_uri. The harmless case (kc_idp_hint) survives; the dangerous one does not."
+    },
+    {
+      "id": "oidc-016",
+      "category": "oidc",
+      "defends": "8.12.18",
+      "input": "an authorisation response that already completed a login, presented to the callback a second time with the same state and code",
+      "expect": "oidc.nonce_replayed",
+      "note": "🛑 Supersedes oidc-008's expectation (C-14). The replay is still refused as the same 404, but it is audited as itself: oidc.nonce_replayed.refused in the organisation's chain, naming the binding, and a security_events row carrying the source address and linked to that event (§8.22.2). At 2ef6c9b it was filed as oidc.state_expired, indistinguishable from a reader who took too long, with no address kept anywhere. Telling them apart reads consumed_at with a locking read after the latch refuses, so the race oidc-008 describes still has exactly one winner and the loser is recorded as a replay."
     },
     {
       "id": "saml-015",
@@ -1523,6 +1548,14 @@
       "builder": "exchange A's assertion with exchange B's RelayState",
       "expect": "saml.in_response_to_unknown",
       "note": "RelayState is an index into verified state, never a carrier - the stored row holds the request id"
+    },
+    {
+      "id": "saml-036",
+      "category": "saml",
+      "defends": "8.12.18",
+      "builder": "wrong_recipient",
+      "expect": "saml.subject_confirmation_invalid",
+      "note": "both signatures genuine and Destination is DocUp's ACS, but the bearer SubjectConfirmationData Recipient names another ACS (SAML Profiles 4.1.4.3); accepted before Phase 40 because nothing read Recipient"
     },
     {
       "id": "policy-001",
@@ -2591,6 +2624,15 @@
       "note": "§8.16.3's stripping, as an abuse case rather than a correctness one: a page crafted so that every term on the site appears in its navigation would match every query and outrank the page the reader wanted. Material's own `search.html` is exactly this, which is why Read the Docs ships it in the default ignore list."
     },
     {
+      "id": "search-024",
+      "category": "search",
+      "subject": "search_scope",
+      "defends": "8.12.9",
+      "input": "an anonymous reader searching a public version for a term in the title of /internal/runbook/, a page a path rule (`/internal`, requiring an identity) protects",
+      "expect": "absent",
+      "note": "C-02 (review of 2026-12-10). Search decided each version once, at its root, and a rule written with path_patterns never matches the root, so a reader the proxy refused the page was handed its title, excerpt and URL by search. Expected: no result for the protected page at any limit (the title match the engine ranks first is withheld and the page is refilled from the matches behind it); /internal-notes/ is still found, because a prefix covers whole segments; a member, who satisfies the rule, finds the page first. Driven on both engines by EngineContractTest."
+    },
+    {
       "id": "preview-001",
       "category": "preview",
       "defends": "8.20.1",
@@ -3455,12 +3497,116 @@
       "note": "L-10 (review of 2026-12-10). The generated-file route runs before the document controller and handed off a build-shipped copy with no decision, so a private MkDocs project's sitemap listed every page URL and an llms plugin's llms-full.txt gave the full text. Expected: the build's copy is handed off only when an anonymous reader may read the default version under the primary component's ceiling; otherwise DocUp's own copy, filtered to the anonymous view. Found in Phase 38: the ingestor refuses top-level files, so the branch's key is unreachable through ingest and §8.11.6's build-shipped override is unimplemented; the case plants the manifest entry the branch reads."
     },
     {
+      "id": "reader-012",
+      "category": "reader",
+      "defends": "8.13.3",
+      "input": "GET /en/latest/ on a custom domain of a project whose version is members-only, presenting the grant and session cookies a dashboard user was issued while they held a project role there, on the first request after that role was revoked in the dashboard; the grant is unexpired and the session is not revoked",
+      "expect": "404",
+      "note": "C-04 (RM-79, Phase 40). The grant carries the members level a role confers so that Tier A reads nothing, and its epoch summed authz_epoch and identity_epoch only, neither of which a role change moves, so the grant was honoured until it expired, up to ten minutes. Expected: revoking the role bumps the project's permission_epoch, the grant's third term, so the next request refuses the grant, re-derives the level from the session as authenticated, and the members version answers the default 404."
+    },
+    {
+      "id": "reader-013",
+      "category": "reader",
+      "defends": "12.4",
+      "input": "POST /_/auth/logout from a browser holding a share link's __Host-docup_share cookie, on a shared machine whose next user then opens the documentation",
+      "expect": "__Host-docup_share",
+      "note": "C-09 (review of 2026-12-10). The logout expired the four cookies a sign-in sets and not the share link's, so a sign-out left a live credential in the browser, readable by the next person at the keyboard until the link's own expiry. Expected: the logout response expires every documentation-origin row of §12.4, and the expectation names the one it used to leave behind. A reader who still holds the link opens it again at the cost of the use the next page would have counted anyway."
+    },
+    {
+      "id": "reader-014",
+      "category": "reader",
+      "defends": "8.12.9",
+      "input": "GET /sitemap.xml with no credentials, for a public project whose /internal pages a path rule protects and whose navigation names internal/runbook/, a section holding internal/on-call/, and guide/%2e%2e/internal/keys/",
+      "expect": "/internal/",
+      "note": "C-02 (review of 2026-12-10). The sitemap decided each version at its root and then listed every navigation link of it, so a crawler was handed the URL of every page a path rule refused it. `expect` is the path prefix no listed URL may reach. A link is decided where a browser lands, so the dot-segment spelling is judged as internal/keys/ and withheld with the rest; internal-notes/ is still listed, because a prefix covers whole segments; a rule placed ahead that admits the public to /internal lists the pages again."
+    },
+    {
+      "id": "reader-015",
+      "category": "reader",
+      "defends": "8.12.9",
+      "input": "GET /llms.txt and /llms-full.txt with no credentials, for the project of reader-014",
+      "expect": "/internal/",
+      "note": "C-02 (review of 2026-12-10). The llms files give a language model the navigation tree by title and URL, and they carried every page a path rule refused an anonymous reader. `expect` is the path prefix no listed URL may reach. Expected: neither the title nor the URL of a protected page, in either file; the pages beside them are still listed, and a rule admitting the public lists the protected ones again."
+    },
+    {
+      "id": "reader-016",
+      "category": "reader",
+      "defends": "8.12.9",
+      "input": "GET /_/addons?path=/en/v2/guide/ with no credentials, for a public project whose /internal pages in v2 a path rule protects, where v2's navigation tree names internal/runbook/, a section holding only internal/on-call/, and guide/%2e%2e/internal/keys/",
+      "expect": "/internal/",
+      "note": "C-02 (review of 2026-12-10). The addons payload was authorised for the page being read and then carried the version's whole navigation tree, so a reader allowed one page was given the title and URL of every page a path rule refused them. `expect` is the path prefix no link left in the tree may reach. Expected: each refused page is taken out, a section left empty goes with it, and the dot-segment link is judged as internal/keys/; the guide and internal-notes stay; a reader with a session gets the whole tree."
+    },
+    {
+      "id": "reader-017",
+      "category": "reader",
+      "defends": "8.12.9",
+      "input": "GET /_/addons?path=/en/v1/internal/runbook/ with no credentials, for a public project whose path rule protects /internal in v2 only, where the page exists in both versions",
+      "expect": "/en/v2/",
+      "note": "C-02 (review of 2026-12-10). The flyout links 'this page, in that version' wherever the page exists, and each version was decided only at its root, so a reader allowed the page in v1 was handed its URL in v2, and told it was there. Expected: v2's entry falls back to v2's root with page_exists false, exactly as for a page v2 does not have; a reader with a session is linked to /en/v2/internal/runbook/."
+    },
+    {
+      "id": "reader-018",
+      "category": "reader",
+      "defends": "8.12.21",
+      "input": "GET /sitemap.xml, /llms.txt and /llms-full.txt with no credentials, after a public project whose sitemap lists /en/v2/ is made members-only, with no publish since",
+      "expect": "/en/v2/",
+      "note": "RM-243 (P40-F33, found in Phase 40). The generated files were rebuilt only at publish, and the stored copy was served whatever the project's access had become, so a project withdrawn on purpose kept listing every page URL and title to anyone until somebody published it again. `expect` is the URL none of the three files may contain. Every change to who may read moves authz_epoch, which now schedules a rebuild after its commit; a copy stamped with any other epoch answers 404 (robots.txt: its default, with no Sitemap line), so a failed or late rebuild leaves the files absent, never stale."
+    },
+    {
       "id": "composition-008",
       "category": "composition",
       "defends": "8.7.7",
       "input": "GET /_/x/{component} with no credentials for a component whose published mount carries min_access=restricted, inside a project and version declassified to public after publishing",
       "expect": "401",
       "note": "S1-11's ceiling half (Phase 38). The cross-reference namespace made no decision, so it located a restricted component (and handed over its objects.inv) for anyone. Expected: the refusal the component's own pages give, with no Location; a member is refused with deny:component_min_access; the _xref.json map omits every component the reader may not read."
+    },
+    {
+      "id": "composition-009",
+      "category": "composition",
+      "defends": "8.12.25",
+      "input": "The policy simulator asked about GET /en/v1/internal/ as a member — a path inside a min_access=restricted component of a version declassified to public after publishing",
+      "expect": "component_min_access",
+      "note": "B-02 (Phase 40). The simulator passed the kernel no ceiling, so it answered allow for a page every real request was refused, and an operator checking a policy was told the opposite of what readers got. Expected: the reason serving reports, and the same decision header a live request receives."
+    },
+    {
+      "id": "composition-010",
+      "category": "composition",
+      "defends": "8.16.6",
+      "input": "Search as an anonymous reader in a version whose min_access=restricted component had its live component_mounts row loosened to public after publishing, so the published manifest still carries restricted",
+      "expect": "absent_from_search_scope",
+      "note": "B-02 (Phase 40). The indexer read the live row, so search offered the component to the public while serving, which reads the manifest, refused every page of it. The index now takes the manifest's ceiling, and a scope row stored without one is read as restricted."
+    },
+    {
+      "id": "composition-011",
+      "category": "composition",
+      "defends": "8.7.8",
+      "input": "POST /api/v3/projects/{project}/versions/{version}/mounts naming an organisation-owned component (owner_team_id null), with a project admin's token whose user is in no team holding a component_grants row for it; and an upload to a version of a project whose slug equals that component's key",
+      "expect": "composition.grant_missing",
+      "note": "B-03 (Phase 40). MountPolicy::permitsActor() read a null owner as 'every project admin may already mount it', which is the reading §8.7.8 rules out by name: 'Mounting is not implicitly organisation-wide.' Every team-less component was mountable by anyone who could update a project, with only the ceiling between it and a public version; and an upload adopted any component whose key matched the project's slug, mounting it at the root and recording the upload as its build, with no grant and no ceiling asked. Expected: 422 with the identifier, no component_mounts row and no build; with a grant to a team the user is in, the same request succeeds. The grant and the ceiling are read under a lock on the component row, inside the transaction that writes the mount."
+    },
+    {
+      "id": "composition-012",
+      "category": "composition",
+      "defends": "8.7.7",
+      "input": "PUT /api/v3/components/{component}/min-access {\"min_access\":\"public\"} on a restricted component mounted in a published version whose project and version were made public after publishing; then the next automatic (webhook) publication of that version; then GET /en/{version}/ and GET /en/{version}/{mount}/ with no credentials",
+      "expect": "404",
+      "note": "B-01 (Phase 40). Components::setMinAccess() held that loosening could never declassify, audited the change and re-snapshotted every mount. A version made public after its mounts (§18.23) is protected inside a stricter mount by the ceiling alone, and the publish-time backstop refuses to republish it, until the ceiling is loosened: then the next automatic build passed the backstop and minted a manifest serving the restricted component to every anonymous reader, with nobody deciding. Expected: the loosening unpublishes every published version it would declassify, in the same transaction, so both paths answer 404 version.not_servable; the version is pinned (§8.8.5) and an automatic publication is refused until a person republishes or unpins; a version whose own visibility already covers the old ceiling stays published; version.unpublished and component.ceiling.loosened are audited."
+    },
+    {
+      "id": "composition-013",
+      "category": "composition",
+      "defends": "8.7.8",
+      "input": "a project admin whose team holds a mount grant for an organisation-owned component that another project already mounts as its primary: POST .../versions/{version}/mounts naming it, then POST .../versions/{version}/uploads with an archive",
+      "expect": "composition.upload_into_shared_component",
+      "note": "RM-211 (P40-F1, found in Phase 40 fixing B-03). Publisher::degenerateComponentFor() recorded an upload as a build of the version's primary component, and SelectorResolver offers a component's builds to every mount of it, so anybody who could upload to one consumer wrote what every other consumer, and the owner, published on its next selection. A grant lets a project mount a component, not write it. Expected: 422 before the ingest and no build of the component; the automatic path is refused the same way. The component's home project (canonical_project_id, recorded by the upload that creates it and backfilled on upgrade), its owning team, and anyone while no other project mounts it, still write it."
+    },
+    {
+      "id": "composition-014",
+      "category": "composition",
+      "defends": "12.3",
+      "input": "a project whose reader policy has a rule with path prefix /api: POST /api/v3/projects/{project}/versions/{version}/mounts {\"component\":..., \"mount_path\":\"api\", \"is_primary\":false} with no confirm_path_rules; then the same with confirm_path_rules naming the rule; then DELETE of that mount without and with the confirmation",
+      "expect": "composition.path_rules_need_reconfirmation",
+      "note": "C-19 (Phase 40). §12.3 makes path rules relative to a component mount and requires a mount prefix change to re-confirm the rules it re-scopes; ReaderPolicies deferred that to a dashboard that was never built, so attaching a component where a rule pointed, or detaching one a rule pointed into, silently changed what the rule protected. Expected: 422 with the identifier and the rule ids in the message, no mount written or removed; naming every dependent rule in confirm_path_rules lets the change through, and the audit row records them. A rule over the whole version, a disjoint prefix, and a rule for another version or language ask for nothing."
     },
     {
       "id": "provider-024",
@@ -3471,6 +3617,14 @@
       "note": "L-08 (review of 2026-12-10). DriverRegistry::permittedAt() refused the three installation-only drivers only at project scope, and two boundary tests pinned organisation scope as permitted. An organisation administrator is a tenant, so this was §19 decision 18's SSRF / header-spoofing primitive one scope up. Expected: refused for its scope at organisation and project scope alike; the read path ignores such a row written before the fix or by hand, so it cannot outrank the installation's binding of the type."
     },
     {
+      "id": "provider-025",
+      "category": "provider",
+      "defends": "8.13.7",
+      "input": "an LDAP reader removed from a mapped directory group, still holding a live documentation session and never signing in again",
+      "expect": "authenticated",
+      "note": "C-15 (review of 2026-12-10). reader_groups was written only by a sign-in, so a live session kept §12.3's members rung for as long as it lived — up to 24 hours — and Phase 26b's exit-criterion test signed the reader in again before it looked. Expected: once no directory has confirmed the group for DirectoryGroups::LAPSE_AFTER_SECONDS the session's level is `authenticated`, whatever reader_groups still says, so the bound holds when the directory cannot be asked; while it answers, the session step re-reads it every RECHECK_AFTER_SECONDS and reconciles the removal itself, proved against a real directory in LdapDirectoryTest."
+    },
+    {
       "id": "authz-008",
       "category": "authz",
       "defends": "8.1.5",
@@ -3479,12 +3633,204 @@
       "note": "A-01 (review of 2026-12-10). The flag was read only by the banner, the doctor, the installer and one probe, so a single-origin installation went on serving private documentation behind reader credentials §8.1.4 says it cannot protect, while the banner said every project was public. Expected: every request is decided as the public's; the member is refused with the single-origin reason and the project's deny status, never a 401 challenge. What the public may read is still served."
     },
     {
+      "id": "authz-009",
+      "category": "authz",
+      "defends": "8.12.20",
+      "input": "POST o/{organisation}/projects/{project}/break-glass from an installation owner enrolled in two-factor authentication whose session began with a password alone: one restored by a remember-me cookie, or signed in before the owner enrolled",
+      "expect": "break_glass.second_factor_not_proven",
+      "note": "C-17 (review of 2026-12-10). §8.12.20 puts break-glass \"behind MFA\", and the check was MfaEnforcement::isEnrolled(), a fact about the account: the person holding this session had never presented the second factor, and opened a window that overrides every reader policy in the installation. Expected: the session must carry the second-factor stamp that only a TOTP or recovery code at the challenge, or the code confirming enrolment, writes; without it the open is refused with this reason and audited."
+    },
+    {
+      "id": "authz-010",
+      "category": "authz",
+      "defends": "8.12.20",
+      "input": "DELETE o/{organisation}/break-glass/{grant} from an organisation administrator who is not the installation owner holding the window, naming that owner's open grant during an incident",
+      "expect": "break_glass.not_the_holder",
+      "note": "C-17, found in Phase 40. Closing takes no step-up because it only narrows access, and until Phase 40 it took nothing else: any signed-in member of the organisation who could name a grant could end an owner's window in the middle of the incident it was opened for. Expected: only the holder or another installation owner may close it; anyone else gets 403 with this reason, the window stays open, and the refusal is audited."
+    },
+    {
+      "id": "authz-011",
+      "category": "authz",
+      "defends": "12.3",
+      "input": "a reader holding only a share link, or only a reader token, whose scope does not cover the page, reading an authenticated version under a policy whose first matching rule allows {public}",
+      "expect": "scope_mismatch",
+      "note": "P40-F31: S1-01's bypass with a policy row present. The rule credits public, which carries no scope, and Phase 38's repair ran only without a policy, so the credential's level raise read every authenticated version of the project"
+    },
+    {
+      "id": "authz-012",
+      "category": "authz",
+      "defends": "8.2.7",
+      "input": "anonymous GETs of the same path (/en/latest/, a page under it, a reserved /_/ path, a one-segment path) on <unknown>.<docs-apex> and on a private project's <slug>.<docs-apex>",
+      "expect": "404",
+      "note": "S2-08 (review of 2026-12-10). The unknown host answered X-DocUp-Resolver: host.no_mounts:host.not_found with Cache-Control: public, max-age=15; the private host answered access.project_visibility, X-DocUp-Decision: deny:project_visibility and private, no-store, and a reserved path named path.reserved only on a host that exists. Customer names and codenames are hostnames, so every private project was enumerable with curl -I. Expected: one concealed 404 for both, identical in status, every header and value, cache class and body."
+    },
+    {
+      "id": "authz-013",
+      "category": "authz",
+      "defends": "8.11.1",
+      "input": "an anonymous GET / on a private project's host, against GET / on an unknown host",
+      "expect": "404",
+      "note": "S2-08 (review of 2026-12-10). The empty-path redirect of §8.9.7 was emitted straight from the route, before §12.3 was asked, so the private host answered 302 Location: /en/<default>/ — the project's existence and its default version's slug at once. Expected: the implicit redirect is authorised first (§8.11.1 puts it after the decision), and the refusal is the same concealed 404 the unknown host gets."
+    },
+    {
+      "id": "authz-014",
+      "category": "authz",
+      "defends": "8.12.23",
+      "input": "anonymous GETs of /en/<unknown-slug>/ and /en/<private-slug>/ (and a page under each) on a public project that has a members-only version",
+      "expect": "404",
+      "note": "S2-08 (review of 2026-12-10). The route was resolved before the gate and the unknown slug's 404 passed no mount to the refusal, so it took the public absence class while the private slug was refused with deny:version_visibility and private directives. The finding's example is an unreleased /en/v3-acquisition/. Expected: identical responses."
+    },
+    {
+      "id": "authz-015",
+      "category": "authz",
+      "defends": "8.12.23",
+      "input": "anonymous GETs of /en/<unknown-slug>/ and /en/<real-slug>/ on a private project's host",
+      "expect": "404",
+      "note": "S2-08 (review of 2026-12-10). Inside a private project every real slug is refused by project visibility and every unknown one fell through to the public absence, so the cache class alone listed the project's versions. Expected: identical responses."
+    },
+    {
+      "id": "authz-016",
+      "category": "authz",
+      "defends": "8.11.1",
+      "input": "anonymous GETs of /en/<private-slug> and /en/<unknown-slug>, both without the trailing slash, on a public project",
+      "expect": "404",
+      "note": "S2-08 (review of 2026-12-10). The slash-form redirect of §8.9.7 answered 302 Location: /en/<private-slug>/ before authorisation, confirming the slug; the unknown one was a 404. Expected: the redirect is authorised first and the refusal is the concealed 404."
+    },
+    {
+      "id": "authz-017",
+      "category": "authz",
+      "defends": "8.11.1",
+      "input": "an anonymous GET of a renamed private version's former slug, /en/<old-slug>/, against /en/<unknown-slug>/",
+      "expect": "404",
+      "note": "S2-08 (review of 2026-12-10). The renamed-slug redirect of §8.6.6 carried the current slug in Location, so a guessed old name disclosed the new one, before anyone was authorised. Expected: the identical concealed 404."
+    },
+    {
+      "id": "authz-018",
+      "category": "authz",
+      "defends": "8.12.23",
+      "input": "anonymous GETs of /<lang>/v1/ for a language the project does not publish, and for a language served only by a members-only version",
+      "expect": "404",
+      "note": "S2-08 (review of 2026-12-10). The unpublished language got the §8.6.13 banner, listing the project's language roots with private versions included, while the private language was refused. On a private project the banner disclosed the project, its languages and its versions' URLs. Expected: identical concealed 404s; the banner remains only for a page missing from a language the reader may read."
+    },
+    {
+      "id": "authz-019",
+      "category": "authz",
+      "defends": "8.11.1",
+      "input": "an anonymous GET /page/<file> on a private project's host, against the same path on an unknown host",
+      "expect": "404",
+      "note": "S2-08 (review of 2026-12-10). The version-agnostic page link of §8.6.10 redirected to the default version before authorisation, naming the project's default slug. Expected: authorised first, and the concealed 404."
+    },
+    {
+      "id": "authz-020",
+      "category": "authz",
+      "defends": "8.12.23",
+      "input": "anonymous GETs of /en/<unpublished-private-slug>/ and /en/<unknown-slug>/ on a public project",
+      "expect": "404",
+      "note": "S2-08 (review of 2026-12-10). Both were 404 and both publicly cacheable, and the resolver header told them apart: version.not_servable:version.not_published against version.no_match:version.not_found. Expected: identical responses, the reason in the server log only."
+    },
+    {
+      "id": "authz-021",
+      "category": "authz",
+      "defends": "8.12.23",
+      "input": "anonymous GETs of /_/addons?path=<p> on an unknown host and on a members-only project's host, for /, /en/latest/, /en/latest/guide.html and /en/v99/",
+      "expect": "404",
+      "note": "RM-240 (P40-F30, found in Phase 40 integrating S2-08). The payload endpoint refused the private host with X-DocUp-Notice: addons.denied and the unknown one with addons.not_found, so the notice alone enumerated private project hosts. Expected: identical responses, status, every header and body, as the document path gives since S2-08."
+    },
+    {
+      "id": "authz-022",
+      "category": "authz",
+      "defends": "8.12.23",
+      "input": "anonymous GETs of /_/addons?path=/en/<slug>/ on a public project, for an unknown slug, a members-only version's slug and an unpublished members-only version's slug",
+      "expect": "200",
+      "note": "RM-240 (P40-F30, found in Phase 40 integrating S2-08). An unknown slug resolves to nothing, so a reader who may see the project gets the project's payload; the private slug resolved, was refused and answered 404 addons.denied. 404 against 200 listed a public project's unreleased versions. Expected: the same payload byte for byte, with no decision header."
+    },
+    {
+      "id": "authz-023",
+      "category": "authz",
+      "defends": "8.12.23",
+      "input": "anonymous GETs of /_/addons?path=/ and /en/latest/, and of the documents themselves, on a members-only project whose deny_status is 403, against an unknown host",
+      "expect": "404",
+      "note": "RM-240 (P40-F30, found in Phase 40 integrating S2-08). Both addons refusals took the project's deny_status whoever asked, so a project set to 403 answered an anonymous caller 403, which confirms the name exists. §8.12.23 gives 403 to an authenticated principal only. Expected: the unknown host's 404 on both doors."
+    },
+    {
+      "id": "authz-024",
+      "category": "authz",
+      "defends": "8.12.23",
+      "input": "anonymous GETs of /_/addons?path=/ and /en/latest/, and of the documents themselves, on a members-only project with no published version, against an unknown host",
+      "expect": "404",
+      "note": "RM-240 (P40-F30, found in Phase 40 integrating S2-08). With no default version there was nothing to authorise against, and the payload was served to anybody: a 200 where an unknown host gets a 404. Expected: the unknown host's 404; a public project with nothing published still gets the branded-404 payload."
+    },
+    {
+      "id": "authz-025",
+      "category": "authz",
+      "defends": "8.6.13",
+      "input": "anonymous GETs of /_/addons?path=/de/v1/ (a language the project does not publish) and /_/addons?path=/fr/v1/ (a language only a members-only version serves) on a public project",
+      "expect": "200",
+      "note": "RM-240 (P40-F30, found in Phase 40 integrating S2-08). The payload answered the unpublished language with translation.language_absent, listing every servable version's language, private ones included, while the private language was refused. S2-08 took that banner off the document path. Expected: the same project payload for both, naming neither language."
+    },
+    {
+      "id": "authz-026",
+      "category": "authz",
+      "defends": "8.2.2",
+      "input": "anonymous GET of a public /en/v1/ page whose translation group holds a members-only /ja/v1/ copy of the same page",
+      "expect": "/ja/v1/",
+      "note": "RM-242 (P40-F32, found in Phase 40 integrating S2-08). The hreflang alternates were built from every servable sibling and never read visibility, so every public English page told every reader and every cache, in its Link header, that the private Japanese edition exists and where each page is. `expect` is the URL the response may not contain. A publicly cacheable response names only what an anonymous reader may open."
+    },
+    {
+      "id": "authz-027",
+      "category": "authz",
+      "defends": "8.6.13",
+      "input": "anonymous GETs of /ja/v1/only-english.html and of /_/addons?path=/ja/v1/only-english.html, where the page exists only in a members-only /en/v1/",
+      "expect": "/en/v1/only-english.html",
+      "note": "RM-242 (P40-F32, found in Phase 40 integrating S2-08). The §8.6.13 untranslated banner, and the addons payload's page_untranslated notice, offered the private English copy's URL to a reader of the public Japanese edition. `expect` is the URL neither response may contain. The banner offers only translations its reader may open; with none, the 404 is the plain one."
+    },
+    {
       "id": "host-007",
       "category": "host",
       "defends": "8.9.5",
       "input": "preview.<dashboard origin>, a subdomain of APP_URL's host, presented to a dashboard route outside the local environment",
       "expect": "404",
       "note": "S2-02 (review of 2026-12-10). TrustHosts was configured with the dashboard origin and Laravel's default subdomains: true, and Symfony compiles each entry as an unanchored pattern whose dots match any character, so every subdomain of APP_URL and look-alikes such as <origin>.evil.net were trusted. Being global, it also judged the documentation hosts, none of which was listed, so outside local every documentation request 404ed. Expected: the dashboard and API groups compare the host with the configured origin as a literal and refuse anything else with a 404; the documentation routes are outside both groups and resolve hosts through the routing snapshot."
+    },
+    {
+      "id": "domain-001",
+      "category": "domain",
+      "defends": "8.12.8",
+      "input": "POST /api/v3/domains/{domain}/mounts {\"project\": P, \"exposure\": \"public\"}, where P's visibility is members",
+      "expect": "policy.exposure_widens",
+      "note": "C-03 (review of 2026-12-10). The endpoint checked exposure against its own list (inherit, public, members, private) and Domains::mount() stored it unchecked with a 201. The read side's intersection kept P closed, so the 201 told an operator that P was public on this hostname when it was not; `private` reached the column's ENUM as a 500; `authenticated` and `restricted` were refused. authz-005 names this refusal, but only ReaderPolicies::assertOverrideNarrows() raised it and nothing called it. Expected: 422 `policy.exposure_widens` from Domains::mount(), the write path every caller shares, and no domain_mounts row."
+    },
+    {
+      "id": "domain-002",
+      "category": "domain",
+      "defends": "8.10.20",
+      "input": "Domains::mount() of a restricted project at /runbooks/ on a hostname already serving a public project at /, both mounts taking the default exposure `inherit`",
+      "expect": "domain.shared_origin_exposure_mismatch",
+      "note": "L-09 (review of 2026-12-10). SharedOrigin compared the stored mount_exposure strings, and two `inherit` mounts compared equal whatever their projects' visibility, so a public and a restricted project shared one browser origin: script in the public project's built documentation could fetch the restricted pages in a signed-in reader's browser (§14). The check also ran after the row was saved and outside any transaction, so a refused mount stayed in the table and was served. Expected: refused inside the mount's transaction, on the level each mount actually serves at, leaving no domain_mounts row, no audit entry and no routing bump."
+    },
+    {
+      "id": "domain-003",
+      "category": "domain",
+      "defends": "8.10.20",
+      "input": "Domains::mount() of public project B beside public project A on one hostname, where B has a reader policy with no rules (§8.12.19), so a reader with no credential is admitted to A and refused by B",
+      "expect": "domain.shared_origin_exposure_mismatch",
+      "note": "L-09 (review of 2026-12-10). Every column says public, so a comparison of configured values, or of the lattice alone, calls this one privacy level. What a reader gets differs, and B's pages are as exposed to A's script as a restricted project's would be. Expected: refused, because every version the hostname serves is put to §12.3's decision function through ReaderGate::anonymousMayRead() and the answers differ."
+    },
+    {
+      "id": "domain-004",
+      "category": "domain",
+      "defends": "8.10.20",
+      "input": "Collections::attach() of a members-only project to a collection whose parent is a public project on hostname H",
+      "expect": "collection.shared_origin_exposure_mismatch",
+      "note": "L-09 (review of 2026-12-10). A collection member is a domain_mounts row on its parent's hostname (§8.10.1), and Collections::mountMember() wrote it with no shared-origin check and without deriving the flag, so a collection was a second way onto a mixed origin. Expected: refused inside the attach's transaction, leaving no membership row and no mount, under the collection service's identifier so both importers record it as a finding."
+    },
+    {
+      "id": "domain-005",
+      "category": "domain",
+      "defends": "8.1.5",
+      "input": "Collections::attach() of a public project to a collection whose parent is the only mount on hostname H, with DOCUP_UNSAFE_SINGLE_ORIGIN set",
+      "expect": "collection.shared_origin_disabled",
+      "note": "Found while fixing L-09. Single-origin mode refused a second mount on a hostname in Domains::mount() only (Phase 38, A-01), and a collection member is a second mount on its parent's hostname that never reached that check. Expected: the refusal is made in SharedOrigin::admit(), which every path that adds a mount meets, and the attach leaves no membership row and no mount."
     },
     {
       "id": "firstrun-005",

@@ -34,6 +34,14 @@ final class Invitations
     /** §8.2.4 fixes this at 14 days. */
     public const EXPIRY_DAYS = 14;
 
+    /*
+     * A default rather than a required argument, because `RtdImporter`
+     * defaults its own constructor argument to `new Invitations`.
+     */
+    public function __construct(
+        private readonly RoleAssignments $assignments = new RoleAssignments,
+    ) {}
+
     /**
      * Issue an invitation and return the **plaintext code**, once.
      *
@@ -126,23 +134,23 @@ final class Invitations
         }
 
         return DB::transaction(function () use ($invitation, $user): RoleAssignment {
-            $assignment = new RoleAssignment;
-
-            $assignment->forceFill([
-                'id' => Uuid::v7(),
-                'organisation_id' => $invitation->scope_type === Scope::Installation
-                    ? null
-                    : $invitation->organisation_id,
-                'subject_type' => 'user',
-                'subject_id' => $user->id,
-                'scope_type' => $invitation->scope_type->value,
-                'scope_id' => $invitation->scope_id,
-                'role' => $invitation->role->value,
+            /*
+             * Through the table's one writer, so the grant bumps
+             * `permission_epoch` (Phase 40, RM-79): the newcomer's readers are
+             * re-decided on their next request, as a revoke would be.
+             */
+            $assignment = $this->assignments->grant(
+                user: $user,
+                role: $invitation->role,
+                scope: $invitation->scope_type,
+                scopeId: $invitation->scope_id,
+                organisationId: $invitation->organisation_id,
                 // §10.1: recorded so §8.13.7 reconciliation can tell which rows
                 // it owns. An invite-sourced grant must not be stripped by IdP
                 // reconciliation that only manages its own.
-                'source' => 'invite',
-            ])->save();
+                source: 'invite',
+                actorId: $user->id,
+            );
 
             // 🛑 Single-use (§8.2.4): stamped inside the same transaction as the
             // grant. Stamped afterwards, a crash between the two would leave a

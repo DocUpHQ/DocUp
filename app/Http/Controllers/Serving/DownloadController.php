@@ -9,6 +9,7 @@ namespace App\Http\Controllers\Serving;
 
 use App\Access\AccessDecision;
 use App\Access\AccessSurface;
+use App\Access\ComponentCeiling;
 use App\Access\ReaderGate;
 use App\Auth\Providers\DegradedResponse;
 use App\Http\Controllers\Controller;
@@ -183,7 +184,7 @@ final class DownloadController extends Controller
              * manifest names no root mount, so a manifest that somehow has none
              * refuses rather than downloading.
              */
-            componentMinAccess: $this->manifests->ceilingFor((string) $resolved->publishedManifestId, ''),
+            componentCeiling: ComponentCeiling::of($this->manifests->ceilingFor((string) $resolved->publishedManifestId, '')),
             reader: $reader->context,
         );
 

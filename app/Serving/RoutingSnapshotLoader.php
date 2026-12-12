@@ -209,6 +209,9 @@ final class RoutingSnapshotLoader
                 // snapshot because `robots.txt` is what a crawler asks for
                 // first and most.
                 'generated_revision',
+                // RM-243: the epoch that revision was built under, so a copy
+                // built from an older view of who may read is never served.
+                'generated_authz_epoch',
             ])
             ->where('domain_id', $domainId)
             ->orderBy('position')
@@ -233,6 +236,7 @@ final class RoutingSnapshotLoader
          *     routing_epoch: int,
          *     authz_epoch: int,
          *     identity_epoch: int,
+         *     permission_epoch: int,
          *     policy_generation: int,
          *     visibility: string,
          *     deny_status: string,
@@ -263,9 +267,15 @@ final class RoutingSnapshotLoader
                  * `authz_epoch` is also the policy cache's key, so carrying it
                  * is what makes a policy edit take effect on the next request
                  * without a purge (§8.12.15).
+                 *
+                 * `permission_epoch` is the grant's third term (Phase 40,
+                 * RM-79). The minter and the verifier both read it from here,
+                 * so a dashboard role change is seen on the next request
+                 * without a query of its own.
                  */
                 'authz_epoch',
                 'identity_epoch',
+                'permission_epoch',
                 'policy_generation',
                 'visibility',
                 'deny_status',
@@ -452,6 +462,7 @@ final class RoutingSnapshotLoader
                     organisationId: (string) $project->organisation_id,
                     authzEpoch: (int) $project->authz_epoch,
                     identityEpoch: (int) $project->identity_epoch,
+                    permissionEpoch: (int) $project->permission_epoch,
                     policyGeneration: (int) $project->policy_generation,
                     denyStatus: (int) $project->deny_status,
                     defaultVersionId: $project->default_version_id === null
@@ -470,6 +481,7 @@ final class RoutingSnapshotLoader
                     : (string) $row->versioning_scheme_override,
                 versionScope: self::decodeScope($row->version_scope),
                 generatedRevision: (int) $row->generated_revision,
+                generatedAuthzEpoch: (int) $row->generated_authz_epoch,
             );
         }
 

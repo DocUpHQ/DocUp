@@ -36,10 +36,17 @@ final class SnapshotProject
      * @param  int  $identityEpoch  §10.8; bumped by a session revoke or a
      *                              reader deprovision. 🛑 Carried beside
      *                              `authzEpoch` because §8.12.11's grant
-     *                              claim is the **sum** of the two
+     *                              claim is the **sum** of the epochs
      *                              ({@see Grant::combinedEpoch()}),
      *                              and a grant verified against one of them
      *                              would survive a revoke
+     * @param  int  $permissionEpoch  §10.8; bumped by a dashboard role change
+     *                                that reaches this project (Phase 40,
+     *                                RM-79). 🛑 The third term of the same sum,
+     *                                for the same reason: the grant carries the
+     *                                reader's `members` level, and a role
+     *                                revoked mid-session must refuse it on the
+     *                                next request
      * @param  int  $denyStatus  §8.12.23's per-project 404 or 403. 🛑 The
      *                           anonymous-never half of that requirement is not
      *                           here and cannot be: it depends on the request,
@@ -91,6 +98,7 @@ final class SnapshotProject
         public readonly int $authzEpoch = 0,
         public readonly int $policyGeneration = 0,
         public readonly int $identityEpoch = 0,
+        public readonly int $permissionEpoch = 0,
         public readonly int $denyStatus = 404,
         public readonly string $frameAncestors = "'self'",
         public readonly bool $analyticsEnabled = false,
@@ -99,16 +107,21 @@ final class SnapshotProject
 
     /**
      * 🛑 §8.12.11's "combined policy and identity epoch", for this project as
-     * the snapshot saw it.
+     * the snapshot saw it — with `permission_epoch` as its third term since
+     * Phase 40.
      *
      * Here rather than at each call site, because a grant minted against one
      * epoch and verified against the other is a revoke that does not take
      * effect — and the two call sites that need it (the minter and the
-     * verifier) are in different namespaces.
+     * verifier) are in different namespaces. And through
+     * {@see Grant::combinedEpoch()} rather than its own addition, so the sum is
+     * written once: the first version added two terms here and two there, and
+     * a third term added to one of them would have been a grant verified
+     * against a different number from the one it was minted with.
      */
     public function combinedEpoch(): int
     {
-        return $this->authzEpoch + $this->identityEpoch;
+        return Grant::combinedEpoch($this->authzEpoch, $this->identityEpoch, $this->permissionEpoch);
     }
 
     /**

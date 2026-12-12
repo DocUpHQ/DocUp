@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Composition;
 
 use App\Access\AccessReason;
+use App\Composition\CompositionRejection;
 use Tests\Feature\Access\PolicyCorpusTest;
 use Tests\Feature\Serving\ComponentCeilingServingTest;
 use Tests\TestCase;
@@ -76,6 +77,30 @@ final class ComponentCeilingCorpusTest extends TestCase
             ComponentCeilingServingTest::class,
             'test_the_cross_reference_namespace_applies_the_component_ceiling',
         ],
+        'composition-009' => [
+            ComponentCeilingServingTest::class,
+            'test_the_policy_simulator_applies_the_component_ceiling',
+        ],
+        'composition-010' => [
+            ComponentCeilingServingTest::class,
+            'test_the_index_takes_the_ceiling_from_the_published_manifest',
+        ],
+        'composition-011' => [
+            OrganisationOwnedMountTest::class,
+            'test_the_api_refuses_an_organisation_owned_mount_without_a_grant',
+        ],
+        'composition-012' => [
+            CeilingLooseningTest::class,
+            'test_loosening_a_ceiling_unpublishes_the_version_it_would_declassify',
+        ],
+        'composition-013' => [
+            OrganisationOwnedMountTest::class,
+            'test_an_upload_never_writes_a_component_another_project_mounts',
+        ],
+        'composition-014' => [
+            PathRuleReconfirmationTest::class,
+            'test_the_api_refuses_an_unconfirmed_mount_change_and_accepts_a_confirmed_one',
+        ],
     ];
 
     /** 🛑 Every case's `expect` is something this product can actually answer. */
@@ -95,9 +120,24 @@ final class ComponentCeilingCorpusTest extends TestCase
              * is built around. So the corpus names the observable.
              */
             'no_analytics_header',
+            /*
+             * Search refuses by leaving a version out of the reader's scope
+             * rather than with a status, so the corpus names that observable
+             * too (B-02, Phase 40).
+             */
+            'absent_from_search_scope',
             /* And the reason the gate reports when the ceiling is the conjunct
              * that refused, in case a later case asserts on it directly. */
             AccessReason::ComponentMinAccess->value,
+            /* §8.7.8's refusal, which is a write-time answer rather than a
+             * reader's: the API's 422 carries it (Phase 40, B-03). */
+            CompositionRejection::GrantMissing->value,
+            /* An upload into a component another project mounts, refused
+             * before the ingest (Phase 40, RM-211). */
+            CompositionRejection::UploadIntoSharedComponent->value,
+            /* §12.3's re-confirmation of the path rules a mount change
+             * re-scopes (Phase 40, C-19). */
+            CompositionRejection::PathRulesNeedReconfirmation->value,
         ];
 
         $unknown = [];

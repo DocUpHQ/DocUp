@@ -72,6 +72,15 @@ use Symfony\Component\HttpFoundation\Response;
  * `routes/docs.php` names both, in that order, and `SearchEndpointTest`
  * asserts the ordering by sending a forwarded address through the real
  * pipeline.
+ *
+ * ## 🛑 And after RejectNonCanonicalPath, which comes before both
+ *
+ * The search check reads the cache before the handler, so it is a cache lookup
+ * in §8.9.6's sense, and §8.9.6 puts the canonical-path rejection before any.
+ * Until Phase 40 (S2-17) this middleware ran first: a non-canonical path that
+ * the router still matched as `/_/search` was looked up in the penalty box
+ * before it was refused, and a penalised source got this class's 429 where
+ * §8.9.6 says 400. `CanonicalPathOrderingTest` counts the reads.
  */
 final readonly class PenaltyBoxLimiter
 {

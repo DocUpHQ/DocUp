@@ -201,7 +201,7 @@ final readonly class AnalyticsBeaconController
              * this endpoint's behaviour on a 404 path exactly as Phase 31 left
              * it.
              */
-            componentMinAccess: $this->manifests->ceilingForPath(
+            componentCeiling: $this->manifests->ceilingForPath(
                 $route->version->publishedManifestId,
                 $route->remainder,
             ),

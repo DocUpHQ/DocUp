@@ -8,13 +8,17 @@ declare(strict_types=1);
 namespace Tests\Feature\Serving;
 
 use App\Access\AccessReason;
+use App\Access\PolicySimulator;
+use App\Access\ReaderContext;
 use App\Access\ReaderGate;
+use App\Access\SimulatedIdentity;
 use App\Addons\AddonsContract;
 use App\Analytics\AnalyticsContract;
 use App\Artifacts\Publisher;
 use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
 use App\Auth\Role;
+use App\Builds\RunnerArtifact;
 use App\Composition\Components;
 use App\Composition\Mounts;
 use App\Http\Controllers\Serving\DocumentController;
@@ -25,10 +29,18 @@ use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Models\User;
+use App\Portability\StaticExporter;
 use App\Readers\Grants\Grant;
 use App\Readers\ReaderCookies;
 use App\Readers\ReaderSessions;
+use App\Search\Indexer;
+use App\Search\ScopeFact;
+use App\Search\ScopeLevel;
+use App\Search\SearchScopes;
+use App\Seo\GeneratedArtifacts;
 use App\Serving\ManifestReader;
+use App\Serving\Resolver;
+use App\Serving\RoutingSnapshotLoader;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
@@ -105,6 +117,9 @@ final class ComponentCeilingServingTest extends TestCase
     private string $domainId;
 
     private string $fixtures;
+
+    /** The user {@see self::asMember()} made last, for the simulator. */
+    private ?User $member = null;
 
     protected function setUp(): void
     {
@@ -643,6 +658,173 @@ final class ComponentCeilingServingTest extends TestCase
      * the downloads test raises it, because §8.7.19 gives offline formats to
      * the **primary** mount and the primary mount is the root one.
      */
+    // ------------------------------------------------- B-02: every caller supplies it
+
+    /**
+     * 🛑 B-02 (Phase 40): the policy simulator asks with the ceiling serving
+     * applies.
+     *
+     * It passed none until Phase 40, so for a page in a `restricted` component
+     * it told an operator "allowed" while every real request was refused. The
+     * member case discriminates, for the reason the Tier B test gives:
+     * `deny:component_min_access` can only have come from the ceiling.
+     */
+    public function test_the_policy_simulator_applies_the_component_ceiling(): void
+    {
+        $this->composeThenDeclassify();
+
+        $member = $this->asMember();
+        $live = $this->read('/en/v1/internal/', $member);
+        $live->assertHeader(ReaderGate::DECISION_HEADER, 'deny:component_min_access');
+
+        $this->context->for($this->organisation->id);
+        $simulator = app(PolicySimulator::class);
+        $answer = $simulator->simulate(SimulatedIdentity::member((string) $this->member?->id), $this->host, '/en/v1/internal/');
+
+        $this->assertNotNull($answer->decision);
+        $this->assertFalse($answer->decision->allowed, '🛑 the simulator allowed what serving refuses');
+        $this->assertSame(AbuseCorpus::expect('composition-009'), $answer->decision->reason->value);
+        $this->assertSame($live->headers->get(ReaderGate::DECISION_HEADER), $answer->decision->header());
+
+        // And anonymously, where the live answer is a challenge rather than a denial.
+        $anonymous = $simulator->simulate(SimulatedIdentity::anonymous(), $this->host, '/en/v1/internal/');
+        $this->assertNotNull($anonymous->decision);
+        $this->assertSame(
+            $this->read('/en/v1/internal/')->headers->get(ReaderGate::DECISION_HEADER),
+            $anonymous->decision->header(),
+        );
+
+        // The control: the public root is allowed by both.
+        $root = $simulator->simulate(SimulatedIdentity::anonymous(), $this->host, '/en/v1/');
+        $this->assertNotNull($root->decision);
+        $this->assertTrue($root->decision->allowed);
+    }
+
+    /**
+     * 🛑 B-02: search applies the ceiling, the case this suite was missing.
+     *
+     * Each mount's scope row carries its ceiling, and the gate call for each
+     * version is made with it. An anonymous reader may search the public root
+     * alone; a member may search the `members` component as well, and never
+     * the `restricted` one.
+     */
+    public function test_search_applies_the_component_ceiling(): void
+    {
+        $this->composeThenDeclassify();
+        app(Indexer::class)->indexProject($this->project);
+
+        $this->assertSame(['handbook'], $this->searchableParts(ReaderContext::anonymous()));
+        $this->assertSame(['handbook', 'staff'], $this->searchableParts(ReaderContext::member('member-subject')));
+    }
+
+    /**
+     * 🛑 B-02: a scope row that carries no ceiling is read as `restricted`.
+     *
+     * A stored null reached the kernel as "no component", which skipped the
+     * fifth conjunct. It is now read the way {@see ScopeLevel::fromStored()}
+     * reads every lattice string, so with every row nulled nothing is
+     * searchable below `restricted`, the public root included.
+     */
+    public function test_a_scope_row_without_a_ceiling_is_read_as_restricted(): void
+    {
+        $this->composeThenDeclassify();
+        app(Indexer::class)->indexProject($this->project);
+
+        // The control, on the same rows before they lose their ceiling.
+        $this->assertSame(['handbook'], $this->searchableParts(ReaderContext::anonymous()));
+
+        $nulled = DB::table('search_mount_scopes')->where('project_id', $this->project->id)->update(['min_access' => null]);
+        $this->assertSame(3, $nulled);
+        Cache::flush();
+
+        $this->assertSame([], $this->searchableParts(ReaderContext::anonymous()));
+        $this->assertSame([], $this->searchableParts(ReaderContext::member('member-subject')));
+    }
+
+    /**
+     * 🛑 B-02: the index takes the ceiling from the published manifest, the
+     * one source serving reads it from.
+     *
+     * The indexer read the live `component_mounts` row instead. A ceiling
+     * loosened on that row after publishing — or a row removed — then reached
+     * search while the manifest still served the mount under its old ceiling,
+     * so search answered for it on four of §12.3's five conjuncts.
+     */
+    public function test_the_index_takes_the_ceiling_from_the_published_manifest(): void
+    {
+        $this->composeThenDeclassify();
+
+        $loosened = DB::table('component_mounts')
+            ->where('project_version_id', $this->version->id)
+            ->where('mount_path', 'internal')
+            ->update(['min_access_snapshot' => AccessLevel::Public->value]);
+        $this->assertSame(1, $loosened);
+
+        app(Indexer::class)->indexProject($this->project);
+
+        $stored = DB::table('search_mount_scopes')
+            ->where('project_id', $this->project->id)
+            ->pluck('min_access')
+            ->all();
+
+        $this->assertNotContains(null, $stored, 'a scope row was indexed without a ceiling');
+        $this->assertContains(AccessLevel::Restricted->value, $stored, 'the manifest\'s ceiling was not indexed');
+
+        $parts = $this->searchableParts(ReaderContext::anonymous());
+
+        /*
+         * The corpus case before the exact list: asserted after it, the
+         * `in_array` could only ever be false, and Larastan says so. Here it is
+         * the case's own check, and the list below is the control.
+         */
+        $this->assertSame(
+            AbuseCorpus::expect('composition-010'),
+            in_array('internal', $parts, true) ? 'present_in_search_scope' : 'absent_from_search_scope',
+        );
+        $this->assertSame(['handbook'], $parts);
+    }
+
+    /**
+     * 🛑 B-02: a primary component the public may not read keeps its version
+     * out of the public static export, the sitemap and the flyout.
+     *
+     * Each asks about the version root, and the root is the primary
+     * component's. The export is the case §8.7.7's download note gives: the
+     * whole version at once, handed over on a public project's say-so.
+     */
+    public function test_a_restricted_primary_component_keeps_the_version_off_derived_surfaces(): void
+    {
+        $this->composeThenDeclassify(AccessLevel::Restricted);
+
+        $export = $this->exportStatically();
+        $this->assertContains($this->project->slug.'/en/v1', $export['skipped_non_public']);
+        $this->assertSame([], $export['trees']);
+
+        app(GeneratedArtifacts::class)->regenerate($this->project);
+        $this->assertStringNotContainsString('/en/v1/', (string) $this->read('/sitemap.xml')->getContent());
+
+        $flyout = $this->read(AddonsContract::PATH.'?path='.urlencode('/en/v1/staff/'), $this->asMember());
+        $flyout->assertOk();
+        $this->assertNotContains('v1', $this->flyoutSlugs($flyout), 'the flyout lists a version whose root refuses this reader');
+    }
+
+    /** The control for the test above: a public primary component, on the same surfaces. */
+    public function test_a_public_primary_component_leaves_the_version_on_derived_surfaces(): void
+    {
+        $this->composeThenDeclassify();
+
+        $export = $this->exportStatically();
+        $this->assertSame([], $export['skipped_non_public']);
+        $this->assertNotSame([], $export['trees']);
+
+        app(GeneratedArtifacts::class)->regenerate($this->project);
+        $this->assertStringContainsString('/en/v1/', (string) $this->read('/sitemap.xml')->getContent());
+
+        $flyout = $this->read(AddonsContract::PATH.'?path='.urlencode('/en/v1/staff/'), $this->asMember());
+        $flyout->assertOk();
+        $this->assertContains('v1', $this->flyoutSlugs($flyout));
+    }
+
     private function composeThenDeclassify(AccessLevel $root = AccessLevel::Public): void
     {
         $this->parts['handbook'] = $this->makeComponent('handbook', $root);
@@ -722,10 +904,15 @@ final class ComponentCeilingServingTest extends TestCase
             "<!doctype html><html><head></head><body>{$component->key}</body></html>\n",
         );
 
-        $outcome = app(Publisher::class)->publishUpload(
-            $staging,
+        // The runner's door, as `BuildPipeline` publishes a component's own
+        // build: since RM-211 an upload may not write a component another
+        // project mounts, and this one is selected by the project under test.
+        $outcome = app(Publisher::class)->publishFrom(new RunnerArtifact(
             $writer->toTarGz($this->fixtures.'/t-'.bin2hex(random_bytes(4)).'.tar.gz'),
-        );
+            $staging,
+            null,
+            [],
+        ));
 
         $build = $outcome->build;
         $this->assertInstanceOf(Build::class, $build);
@@ -805,6 +992,7 @@ final class ComponentCeilingServingTest extends TestCase
             'email' => 'm-'.bin2hex(random_bytes(5)).'@example.com',
             'password' => 'x',
         ]);
+        $this->member = $user;
 
         DB::table('role_assignments')->insert([
             'id' => Uuid::v7(),
@@ -826,6 +1014,7 @@ final class ComponentCeilingServingTest extends TestCase
             combinedEpoch: Grant::combinedEpoch(
                 (int) $project->authz_epoch,
                 (int) $project->identity_epoch,
+                (int) $project->permission_epoch,
             ),
         );
 
@@ -911,5 +1100,86 @@ final class ComponentCeilingServingTest extends TestCase
             'created_at' => now(),
             'updated_at' => now(),
         ]);
+    }
+
+    /**
+     * The parts of the composed version this reader may search, by name.
+     *
+     * Asked of {@see SearchScopes}, where search makes its access decisions,
+     * rather than of the search endpoint. InnoDB indexes FULLTEXT rows at
+     * commit, so inside this suite's transaction every query answers nothing,
+     * and every refusal asserted through the endpoint would pass whether or not
+     * anything refused.
+     *
+     * @return list<string>
+     */
+    private function searchableParts(ReaderContext $reader): array
+    {
+        $route = app(Resolver::class)->resolveRoute(app(RoutingSnapshotLoader::class)->load($this->host), '/en/v1/');
+        $this->assertNotNull($route->mount, 'the fixture does not route');
+
+        $builds = array_map(
+            static fn (ScopeFact $fact): string => $fact->buildId,
+            app(SearchScopes::class)->forMount($route->mount, $reader)->facts,
+        );
+
+        $parts = [];
+
+        foreach ($this->parts as $name => $component) {
+            if (in_array(Uuid::toText($this->latestBuildOf($component)->id), $builds, true)) {
+                $parts[] = $name;
+            }
+        }
+
+        sort($parts);
+
+        return $parts;
+    }
+
+    /**
+     * The version slugs one addons response lists in its flyout.
+     *
+     * @param  TestResponse<Response>  $response
+     * @return list<string>
+     */
+    private function flyoutSlugs(TestResponse $response): array
+    {
+        $payload = json_decode((string) $response->getContent(), true);
+        $this->assertIsArray($payload);
+        $this->assertIsArray($payload['flyout']['versions'] ?? null);
+
+        return array_values(array_map(
+            static fn (mixed $row): string => is_array($row) ? (string) ($row['slug'] ?? '') : '',
+            $payload['flyout']['versions'],
+        ));
+    }
+
+    /**
+     * A static export of this project into a throwaway directory.
+     *
+     * @return array{trees: list<mixed>, skipped_non_public: list<string>}
+     */
+    private function exportStatically(): array
+    {
+        $directory = $this->fixtures.'/export-'.bin2hex(random_bytes(4));
+        mkdir($directory, 0o755, true);
+
+        try {
+            /** @var array{trees: list<mixed>, skipped_non_public: list<string>} */
+            return app(StaticExporter::class)->export([$this->project->refresh()], $directory);
+        } finally {
+            if (is_dir($directory)) {
+                $files = new \RecursiveIteratorIterator(
+                    new \RecursiveDirectoryIterator($directory, \FilesystemIterator::SKIP_DOTS),
+                    \RecursiveIteratorIterator::CHILD_FIRST,
+                );
+
+                foreach ($files as $file) {
+                    $file instanceof \SplFileInfo && $file->isDir() ? @rmdir($file->getPathname()) : @unlink((string) $file);
+                }
+
+                @rmdir($directory);
+            }
+        }
     }
 }

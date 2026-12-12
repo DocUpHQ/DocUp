@@ -12,15 +12,18 @@ use App\Access\ReaderGate;
 use App\Artifacts\Publisher;
 use App\Auth\OrganisationContext;
 use App\Auth\Role;
+use App\Auth\RoleAssignments;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
+use App\Models\RoleAssignment;
 use App\Models\User;
 use App\Readers\Grants\Grant;
 use App\Readers\PkceChallenge;
 use App\Readers\ReaderCookies;
 use App\Readers\ReaderHandoffState;
 use App\Readers\ReaderSessions;
+use App\Support\Epoch;
 use App\Support\Invalidation;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -30,7 +33,9 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Symfony\Component\HttpFoundation\Response;
+use Tests\Support\AbuseCorpus;
 use Tests\Support\ArchiveWriter;
+use Tests\Support\CookieTable;
 use Tests\TestCase;
 
 /**
@@ -240,11 +245,86 @@ final class ReaderSessionTest extends TestCase
             $this->assertNull($cookie->getDomain(), '🛑 __Host- forbids a Domain attribute');
             $this->assertSame('/', $cookie->getPath(), '🛑 __Host- requires Path=/');
             $this->assertTrue($cookie->isSecure(), '🛑 __Host- requires Secure');
+            $this->assertTrue($cookie->isHttpOnly(), '🛑 §12.4: HttpOnly, so the documentation it guards cannot read it');
             $this->assertSame('lax', $cookie->getSameSite());
         }
 
         $this->assertContains(ReaderCookies::SESSION, $names);
         $this->assertContains(ReaderCookies::CACHE_KEY, $names);
+    }
+
+    /**
+     * 🛑 A documentation origin sets §12.4's cookies and no others.
+     *
+     * Every response a reader's browser receives from the origin across one
+     * session — the handoff's start and callback, a read that mints a grant, a
+     * read with no credential and the logout — with every `Set-Cookie` on each
+     * checked against the table as {@see CookieTable} writes it out. A cookie
+     * added anywhere on this path without a row fails here, including the
+     * framework's own session and `XSRF-TOKEN` cookies, which a documentation
+     * route would start setting the day it joined the `web` group.
+     */
+    public function test_the_reader_origin_sets_no_cookie_section_12_4_does_not_list(): void
+    {
+        $this->actingAs($this->member);
+
+        $start = $this->getExactly("https://{$this->alphaOne}/_/auth/start?return=/en/latest/");
+
+        /*
+         * The middle step is answered by the dashboard, a different origin
+         * with a row of its own, so it is followed and not checked.
+         */
+        $handoff = $this->getExactly((string) $start->headers->get('Location'));
+
+        $callback = TestResponse::fromBaseResponse($this->app->handle(self::requestFor(
+            (string) $handoff->headers->get('Location'),
+            'GET',
+            [ReaderCookies::STATE => self::cookiesOf($start)[ReaderCookies::STATE] ?? ''],
+        )));
+
+        $held = self::cookiesOf($callback);
+        $read = $this->read($this->alphaOne, $held);
+        $held = array_merge($held, self::cookiesOf($read));
+
+        /* Not vacuous: the session and its grant were set along the way. */
+        $this->assertArrayHasKey(ReaderCookies::SESSION, $held);
+        $this->assertArrayHasKey(ReaderCookies::GRANT, $held, 'the read minted a grant');
+
+        $anonymous = $this->read($this->alphaOne);
+        $logout = $this->postExactly("https://{$this->alphaOne}/_/auth/logout", $held);
+
+        $responses = [
+            'the handoff start' => $start,
+            'the callback' => $callback,
+            'a read' => $read,
+            'a read with no credential' => $anonymous,
+            'the logout' => $logout,
+        ];
+
+        foreach ($responses as $step => $response) {
+            foreach ($response->baseResponse->headers->getCookies() as $cookie) {
+                $this->assertContains(
+                    $cookie->getName(),
+                    CookieTable::DOCUMENTATION_ORIGIN,
+                    "🛑 §12.4: {$step} set {$cookie->getName()}, which the table does not list",
+                );
+            }
+        }
+
+        /*
+         * 🛑 And the logout expires every row, the share cookie included
+         * (C-09). A sign-out that leaves one behind leaves a credential in a
+         * browser its reader has just walked away from.
+         */
+        $expired = [];
+
+        foreach ($logout->baseResponse->headers->getCookies() as $cookie) {
+            if ($cookie->isCleared()) {
+                $expired[] = $cookie->getName();
+            }
+        }
+
+        $this->assertEqualsCanonicalizing(CookieTable::DOCUMENTATION_ORIGIN, $expired);
     }
 
     /**
@@ -410,6 +490,67 @@ final class ReaderSessionTest extends TestCase
         Cache::flush();
 
         $this->assertNotFound($this->read($this->alphaOne, $cookies));
+    }
+
+    /**
+     * 🛑 Phase 40's exit criterion (RM-79): "A dashboard role revoked
+     * mid-session denies on the reader's next request, not at grant expiry."
+     *
+     * §12.3 puts this reader at `members` because of their role on alpha, and
+     * the grant in their cookie carries that level so that Tier A reads
+     * nothing. Until Phase 40 nothing told the grant the role had gone, so it
+     * was honoured for the rest of its lifetime. The revoke now bumps alpha's
+     * `permission_epoch`, the grant's third term: the next request refuses the
+     * grant, reads the session, re-derives the level from `role_assignments`,
+     * finds `authenticated`, and a `members` version does not admit that.
+     *
+     * Also §10.8's proving test for `permission_epoch`
+     * ({@see Epoch::provenBy()}).
+     */
+    public function test_a_dashboard_role_revoked_mid_session_denies_on_the_next_request(): void
+    {
+        $this->actingAs($this->member);
+
+        $onAlpha = $this->signIn($this->alphaOne);
+        $onBeta = $this->signIn($this->betaHost);
+
+        $this->read($this->alphaOne, $onAlpha)->assertOk();
+
+        $assignment = RoleAssignment::query()
+            ->where('subject_id', $this->member->id)
+            ->where('scope_id', $this->alpha->id)
+            ->firstOrFail();
+
+        app(RoleAssignments::class)->revoke($assignment);
+
+        /*
+         * 🛑 No session was revoked, so the refusal below is the role's
+         * absence and not §8.12.15's revocation, which
+         * test_revoking_a_session_stops_service_on_the_next_request() covers.
+         */
+        $this->assertSame(
+            0,
+            DB::table('docs_sessions')
+                ->where('user_id', $this->member->id)
+                ->whereNotNull('revoked_at')
+                ->count(),
+        );
+
+        /*
+         * 🛑 The **same cookies**, including the grant, whose signature and
+         * expiry are as good as they were a moment ago.
+         */
+        $this->assertSame(
+            (int) AbuseCorpus::expect('reader-012'),
+            $this->read($this->alphaOne, $onAlpha)->getStatusCode(),
+            '🛑 §'.AbuseCorpus::defends('reader-012').': the grant outlived the role it was minted for',
+        );
+
+        /*
+         * And only alpha: the role on beta is untouched, so is beta's counter,
+         * and beta's grant is honoured as it was.
+         */
+        $this->read($this->betaHost, $onBeta)->assertOk();
     }
 
     /**

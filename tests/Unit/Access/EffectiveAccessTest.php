@@ -11,6 +11,7 @@ use App\Access\AccessLeaf;
 use App\Access\AccessReason;
 use App\Access\AccessRequest;
 use App\Access\AccessSurface;
+use App\Access\ComponentCeiling;
 use App\Access\CredentialScope;
 use App\Access\EffectiveAccess;
 use App\Access\PolicyRule;
@@ -34,9 +35,11 @@ use Tests\Support\AbuseCorpus;
  *   share/bearer scope covers (project, version, path)
  * ```
  *
- * The generated 48-case matrix in {@see DecisionTableTest} is the exit
- * criterion; these are the cases the matrix deliberately leaves out, because
- * each needs a policy, a scope or a component the matrix holds constant.
+ * The generated table in {@see DecisionTableTest} drives every combination of
+ * the conjunction's inputs. These are the cases it holds constant (the checks
+ * made before the conjunction, the status rules, and rule matching by time and
+ * path), and each requirement's own sentence as a test that can be found by
+ * its name.
  */
 final class EffectiveAccessTest extends TestCase
 {
@@ -309,6 +312,66 @@ final class EffectiveAccessTest extends TestCase
             $this->assertFalse($outside->allowed, $outsidePath.' was served to a link scoped to one directory');
             $this->assertSame(AccessReason::ScopeMismatch, $outside->reason);
         }
+    }
+
+    /**
+     * 🛑 P40-F31 (§9.4's `authz-011`): S1-01's hole under a policy whose rule
+     * is satisfied by `{public}`.
+     *
+     * "Allow `{public}`" for every version is how an operator says "let the
+     * lattice decide". The rule credits `public`, which carries no scope, so
+     * the scope conjunct never ran; and Phase 38's repair ran only without a
+     * policy. A link issued for one page, or a token scoped to one version,
+     * still raised its holder to `authenticated` and read every
+     * `authenticated` version of the project.
+     */
+    public function test_a_rule_satisfied_by_public_lends_no_scoped_credential_its_level(): void
+    {
+        $this->assertSame(AccessReason::ScopeMismatch->value, AbuseCorpus::expect('authz-011'));
+
+        $everybody = ReaderPolicy::of([
+            new PolicyRule(
+                id: null,
+                position: 1,
+                label: 'let the lattice decide',
+                allow: true,
+                requirement: Requirement::parse(['leaf' => 'public']),
+            ),
+        ]);
+
+        foreach ([AccessLeaf::Share, AccessLeaf::Bearer] as $leaf) {
+            $holder = $this->scopedReader($leaf, new CredentialScope(versionSlugs: ['v2'], pathPrefixes: ['/guide/onboarding/']));
+
+            $inside = EffectiveAccess::decide($this->request(
+                versionVisibility: AccessLevel::Authenticated,
+                policy: $everybody,
+                reader: $holder,
+                path: '/guide/onboarding/day-one.html',
+            ));
+
+            $this->assertTrue($inside->allowed, $leaf->value.' inside its scope');
+            $this->assertSame($leaf, $inside->satisfiedBy, 'the credential that admitted them is the one recorded');
+
+            $outside = EffectiveAccess::decide($this->request(
+                versionVisibility: AccessLevel::Authenticated,
+                policy: $everybody,
+                reader: $holder,
+                path: '/admin/runbook.html',
+            ));
+
+            $this->assertFalse($outside->allowed, $leaf->value.' outside its scope read an authenticated version');
+            $this->assertSame(AccessReason::ScopeMismatch, $outside->reason);
+        }
+
+        // §12.3's conditional still holds: a public page needs no link at all.
+        $public = EffectiveAccess::decide($this->request(
+            policy: $everybody,
+            reader: $this->scopedReader(AccessLeaf::Share, new CredentialScope(pathPrefixes: ['/guide/onboarding/'])),
+            path: '/admin/runbook.html',
+        ));
+
+        $this->assertTrue($public->allowed);
+        $this->assertSame(AccessLeaf::Public, $public->satisfiedBy);
     }
 
     /** The same hole for a reader token "issued for `/api/`". */
@@ -710,9 +773,11 @@ final class EffectiveAccessTest extends TestCase
             policy: $policy ?? ReaderPolicy::absent(),
             reader: $reader ?? ReaderContext::anonymous(),
             versionSlug: 'v2',
+            componentCeiling: $componentMinAccess === null
+                ? ComponentCeiling::none()
+                : ComponentCeiling::of($componentMinAccess),
             path: $path,
             surface: $surface,
-            componentMinAccess: $componentMinAccess,
             denyStatus: $denyStatus,
             now: $now,
             policyGeneration: $policyGeneration,

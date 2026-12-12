@@ -35,7 +35,9 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Symfony\Component\HttpFoundation\Response;
+use Tests\Support\AbuseCorpus;
 use Tests\Support\ArchiveWriter;
+use Tests\Support\CookieTable;
 use Tests\TestCase;
 
 /**
@@ -179,7 +181,40 @@ final class ReaderProviderTest extends TestCase
         $admitted->assertOk();
 
         /* 🛑 And nothing wider: v2 is outside the rule. */
-        $this->assertNotFound($this->read('v2', password: 'correct horse'));
+        $outside = $this->read('v2', password: 'correct horse');
+        $this->assertNotFound($outside);
+
+        /*
+         * 🛑 §8.22.2's row names what decided (D2-08, Phase 40): the binding
+         * the reader presented and the policy generation the refusal was made
+         * under. Before Phase 40 neither was stored, so in the log this
+         * refusal of a reader holding a credential read exactly like an
+         * anonymous one.
+         *
+         * Found by its version, not by the `X-Request-Id` the reader can
+         * quote: `RequestId` is a scoped instance, which Laravel resets
+         * between requests only under Octane or a queue worker, and every
+         * request of this test is handled by one application, so all four
+         * responses carry the same identifier. In production each request
+         * boots its own application. The quoted identifier is proven where
+         * a test makes one request:
+         * ReaderAuthorisationTest::test_a_quoted_refusal_finds_its_decision_row().
+         */
+        $row = DB::table('access_decisions')
+            ->where('version_id', DB::table('project_versions')
+                ->where('project_id', $this->project->id)
+                ->where('slug', 'v2')
+                ->value('id'))
+            ->where('outcome', 'deny')
+            ->first();
+
+        $this->assertNotNull($row, 'the refusal left no decision row');
+        $this->assertSame($binding, $row->binding_id, '§8.22.2: the row does not name the binding the reader presented');
+        $this->assertNotNull($row->policy_generation, '§8.22.2: the row does not name the policy generation');
+        $this->assertSame(
+            (int) DB::table('projects')->where('id', $this->project->id)->value('policy_generation'),
+            (int) $row->policy_generation,
+        );
 
         /*
          * 🛑 A wrong password is §8.12.23's case (a) — "a credential was
@@ -448,6 +483,62 @@ final class ReaderProviderTest extends TestCase
 
         $this->assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
         $this->assertSame('no-referrer', $response->headers->get('Referrer-Policy'));
+    }
+
+    /**
+     * 🛑 `reader-013` (C-09): signing out leaves no share link behind.
+     *
+     * The logout expired the four cookies a sign-in sets and not the one a
+     * share link sets, so a reader who opened a link on a shared machine and
+     * then signed out left everything the link covers readable by the next
+     * person at the keyboard, until the link's own expiry.
+     *
+     * And on the way, §12.4 holds on the share path too: the conversion and
+     * the logout set no cookie the table does not list.
+     */
+    public function test_signing_out_drops_the_share_cookie(): void
+    {
+        $binding = $this->activeBinding('shared_link', 'the kiosk link', shareable: true);
+        $this->ruleFor($binding, versionSlugs: ['v1', 'v2'], leaf: 'share');
+
+        $link = $this->issueLink($binding, expiresIn: 3600);
+
+        $conversion = $this->fetch("https://{$this->host}/en/v1/?".ConvertShareLink::PARAMETER.'='.$link);
+        $this->read('v1', share: $link)->assertOk();
+
+        $logout = TestResponse::fromBaseResponse($this->app->handle(Request::create(
+            "https://{$this->host}/_/auth/logout",
+            'POST',
+            [],
+            [ReaderCookies::SHARE => $link],
+            [],
+            ['REMOTE_ADDR' => '127.0.0.1'],
+        )));
+
+        $this->assertSame(302, $logout->getStatusCode());
+
+        $expired = [];
+
+        foreach (['the conversion' => $conversion, 'the logout' => $logout] as $step => $response) {
+            foreach ($response->baseResponse->headers->getCookies() as $cookie) {
+                $this->assertContains(
+                    $cookie->getName(),
+                    CookieTable::DOCUMENTATION_ORIGIN,
+                    "🛑 §12.4: {$step} set {$cookie->getName()}, which the table does not list",
+                );
+
+                if ($response === $logout && $cookie->isCleared()) {
+                    $expired[] = $cookie->getName();
+                }
+            }
+        }
+
+        $this->assertSame(ReaderCookies::SHARE, AbuseCorpus::expect('reader-013'));
+        $this->assertContains(
+            AbuseCorpus::expect('reader-013'),
+            $expired,
+            '🛑 a sign-out must not leave a share link in the browser',
+        );
     }
 
     // ----------------------------------------------- §8.12.19's degraded 503

@@ -12,6 +12,7 @@ use App\Http\Middleware\DashboardMaintenance;
 use App\Http\Middleware\DashboardSecurityHeaders;
 use App\Http\Middleware\EnforceSessionLifetime;
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Http\Middleware\RegenerateSessionOnPrivilegeChange;
 use App\Http\Middleware\RequireDashboardHost;
 use App\Http\Middleware\RequireMfaEnrolment;
 use App\Http\Middleware\RequireRecentAuthentication;
@@ -184,6 +185,11 @@ return Application::configure(basePath: dirname(__DIR__))
             // §8.13.3: on the whole group, because an idle or expired session
             // must end on ANY request, not only the routes someone remembered.
             EnforceSessionLifetime::class,
+            // §8.13.3's privilege-change regeneration (Phase 40, RM-79): the
+            // permission epoch "compared on every request", so the whole group
+            // for the same reason. After the lifetime check, because an
+            // expired session is ended rather than given a new identifier.
+            RegenerateSessionOnPrivilegeChange::class,
             // 🛑 §8.13.4, on the whole group for the same reason and with the
             // same failure mode: a person whose role obliges MFA must be held
             // on ANY authenticated request, not on the routes somebody

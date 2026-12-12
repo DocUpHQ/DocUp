@@ -198,6 +198,7 @@ function docup_seed_reader_session(
         combinedEpoch: Grant::combinedEpoch(
             (int) $project->authz_epoch,
             (int) $project->identity_epoch,
+            (int) $project->permission_epoch,
         ),
     );
 

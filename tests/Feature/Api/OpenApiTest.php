@@ -398,13 +398,13 @@ final class OpenApiTest extends TestCase
         ], $token);
 
         /*
-         * Two teams and two components, because §8.7.8 makes a grant
-         * meaningless on an organisation-owned component and refuses the row
-         * rather than storing a lie: a grant needs an owner to narrow. So
-         * `shared` is team-owned and carries the grant, the source and the
-         * variable, while `docs` stays organisation-owned so the operator's
-         * own token can mount it ({@see MountPolicy::permitsActor()} admits a
-         * team member or a grantee, and an installation owner is in no team).
+         * Two teams and two components. `shared` is team-owned and carries a
+         * grant, the source and the variable; `docs` is organisation-owned,
+         * and since Phase 40 that needs a grant too — §8.7.8's "Mounting is
+         * not implicitly organisation-wide" (B-03). So the operator joins
+         * `consumers` and `docs` is granted to it before the operator's own
+         * token mounts it ({@see MountPolicy::permitsActor()} admits a team
+         * member or a grantee, and nothing else).
          */
         $owners = $this->created('api.v3.teams.store', '/api/v3/teams', [
             'name' => 'Owners',
@@ -444,6 +444,20 @@ final class OpenApiTest extends TestCase
         $this->created(
             'api.v3.components.grants.store',
             '/api/v3/components/'.$component.'/grants',
+            ['team_id' => $consumers],
+            $token,
+        );
+
+        $this->created(
+            'api.v3.teams.members.store',
+            '/api/v3/teams/'.$consumers.'/members',
+            ['user_id' => Uuid::toText($this->operator->id)],
+            $token,
+        );
+
+        $this->created(
+            'api.v3.components.grants.store',
+            '/api/v3/components/'.$docs.'/grants',
             ['team_id' => $consumers],
             $token,
         );

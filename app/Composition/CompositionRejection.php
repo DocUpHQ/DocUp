@@ -143,13 +143,18 @@ enum CompositionRejection: string
     case CeilingTighteningWouldOrphanMounts = 'composition.ceiling_tightening_would_orphan_mounts';
 
     /**
-     * 🛑 §8.7.8's grant would permit nothing, because the component is
-     * organisation-owned and every project admin may already mount it.
+     * 🛑 **Retired in Phase 40, and kept because it was once emitted.**
      *
-     * Refused rather than stored, because the row is a lie an auditor cannot
-     * see through: a `component_grants` row reads as "these teams, and only
-     * these teams, may mount this", and beside a null `owner_team_id` it means
-     * nothing of the kind. Set an owner first.
+     * Phase 13 refused a grant on an organisation-owned component with this
+     * identifier, on the reading that every project admin could already
+     * mount one. That reading was the defect (B-03): §8.7.8 says "Mounting is
+     * not implicitly organisation-wide", so a component no team owns now
+     * needs a grant like any other, and {@see ComponentGrants::grant()}
+     * stores the row instead of refusing it.
+     *
+     * The case stays for the reason {@see self::MultipleMountsNotYetSupported}
+     * does: §8.1.11 makes these values public contract, and an alert rule or
+     * an audit export may still carry it.
      */
     case GrantPointless = 'composition.grant_pointless';
 
@@ -172,6 +177,23 @@ enum CompositionRejection: string
      * column cannot disagree.
      */
     case GrantCapabilityUnknown = 'composition.grant_capability_unknown';
+
+    /**
+     * 🛑 An upload would write a component another project mounts, and the
+     * uploader may not write it (§8.7.8, RM-211). A grant lets a project
+     * mount a component, which is to read it; the build would reach every
+     * other project that selects from the component's builds.
+     */
+    case UploadIntoSharedComponent = 'composition.upload_into_shared_component';
+
+    /**
+     * 🛑 §12.3: a mount change re-scopes reader policy path rules that the
+     * caller did not re-confirm (C-19). Path rules are relative to a mount,
+     * so attaching a component where a rule points, or detaching one a rule
+     * points into, changes what the rule protects without anybody touching
+     * the rule. The message lists the rule ids to re-confirm.
+     */
+    case PathRulesNeedReconfirmation = 'composition.path_rules_need_reconfirmation';
 
     public function identifier(): string
     {

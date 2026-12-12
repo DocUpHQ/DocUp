@@ -14,8 +14,11 @@ use App\Builds\BuildPlan;
 use App\Builds\Provenance;
 use App\Builds\PublishSource;
 use App\Builds\RunnerArtifact;
+use App\Composition\Components;
 use App\Composition\CompositionPlan;
 use App\Composition\CompositionPlanner;
+use App\Composition\CompositionRefused;
+use App\Composition\CompositionRejection;
 use App\Composition\DriftGate;
 use App\Composition\Mounts;
 use App\Composition\Navigation\NavNode;
@@ -30,6 +33,7 @@ use App\Models\MountResolution;
 use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Models\ProjectVersionManifest;
+use App\Models\TeamMember;
 use App\Models\VersionPointerEvent;
 use App\Seo\GeneratedArtifacts;
 use App\Support\Invalidation;
@@ -92,12 +96,39 @@ final class Publisher
      * @param  string|null  $actorId  raw 16 bytes, or null when the system did it
      *
      * @throws IngestRejected when the tree or the quota refuses it
+     * @throws CompositionRefused when the version cannot be composed, the
+     *                            actor may not mount what it would compose,
+     *                            or the tree would be recorded against a
+     *                            component another project mounts and this
+     *                            one may not write (RM-211)
      */
     public function publishUpload(
         ProjectVersion $version,
         string $archivePath,
         ?string $actorId = null,
         ?string $buildId = null,
+    ): PublishOutcome {
+        return $this->publishTree($version, $archivePath, $actorId, $buildId, fromComponentSource: false);
+    }
+
+    /**
+     * {@see self::publishUpload()}'s body, shared with {@see self::publishFrom()}.
+     *
+     * @param  bool  $fromComponentSource  🛑 true only for the built-in
+     *                                     runner, whose tree is the
+     *                                     component's own source; see
+     *                                     {@see self::assertMayWrite()}
+     *                                     (RM-211)
+     *
+     * @throws IngestRejected
+     * @throws CompositionRefused
+     */
+    private function publishTree(
+        ProjectVersion $version,
+        string $archivePath,
+        ?string $actorId,
+        ?string $buildId,
+        bool $fromComponentSource,
     ): PublishOutcome {
         /*
          * The component is resolved here, not supplied by the caller. §17 gives
@@ -107,7 +138,7 @@ final class Publisher
          * §8.21.6 wants the runner to arrive as another caller of this method,
          * not as a second place that knows how components are arranged.
          */
-        $component = $this->degenerateComponentFor($version);
+        $component = $this->degenerateComponentFor($version, $actorId, $fromComponentSource);
 
         /*
          * Read here, where the project is already proven to exist —
@@ -197,21 +228,36 @@ final class Publisher
      * bring-your-own-CI is a permanent capability rather than a deferred
      * feature."
      *
-     * This is that path, and the only thing the runner supplies that an
-     * upload does not is a richer §8.5.24 provenance document — not a
-     * different ingest, not a relaxed validation, not a shortcut past the
-     * output contract. Both go through `publishUpload` below, which is Phase
-     * 03's code unchanged.
+     * This is that path. The runner supplies two things an upload does not.
+     * The first is a richer §8.5.24 provenance document. The second, since
+     * RM-211, is the right to write a component other projects mount.
+     *
+     * 🛑 That second difference is a fact about the content, not a privilege
+     * of the path. The runner's tree is the component's own registered
+     * source, built at its repository's default branch
+     * (`BuildPipeline::refFor()`), so no consuming project chose any of it.
+     * It is not a different ingest, a relaxed validation or a shortcut past
+     * the output contract: both doors go through `publishTree()`. A
+     * bring-your-own-CI source is an upload by another name, so it is held
+     * to the upload's rule.
      *
      * @param  Build|null  $existing  the pipeline's build row, when there is one
+     *
+     * @throws IngestRejected when the tree or the quota refuses it
+     * @throws CompositionRefused when the version cannot be composed, or an
+     *                            upload would write a component another
+     *                            project mounts (RM-211)
      */
     public function publishFrom(PublishSource $source, ?Build $existing = null): PublishOutcome
     {
-        $outcome = $this->publishUpload(
+        $outcome = $this->publishTree(
             version: $source->version(),
             archivePath: $source->archivePath(),
             actorId: $source->actorId(),
             buildId: $existing instanceof Build ? $existing->id : null,
+            // 🛑 RM-211: the runner builds the component's own registered
+            // source; any other source is an upload by another name.
+            fromComponentSource: $source instanceof RunnerArtifact,
         );
 
         if ($outcome->build instanceof Build) {
@@ -398,6 +444,102 @@ final class Publisher
     }
 
     /**
+     * Withdraw a published version from readers, and pin it there.
+     *
+     * 🛑 §8.7.7: loosening a ceiling "unpublishes any version it would
+     * declassify", and {@see Components::setMinAccess()} decides which. This
+     * is the withdrawal, built from the pointer machinery above rather than
+     * beside it:
+     *
+     *   - **`published` goes false under the version row's lock**, with
+     *     §10.8's `serving_epoch` folded into the same statement and the
+     *     routing epoch bumped after it, as {@see self::flip()} does. §8.6.2
+     *     keeps `published` an axis of its own, and the resolver answers a
+     *     version that is not published with a 404 on every path — which is
+     *     what "unpublished" has to mean to a reader.
+     *   - **The pointer stays where it is.** The published manifest is
+     *     immutable (§10.4) and is still the version's last good composition,
+     *     so a deliberate republish or a rollback can find it. Clearing it
+     *     would be §8.6.7's wipe, which discards the history this keeps.
+     *   - **The pin is §8.8.5's**, which "blocks automatic republication
+     *     until a human unpins". Without it the next webhook build would
+     *     publish the version again under the loosened ceiling, minutes
+     *     later and with nobody deciding — the very declassification the
+     *     withdrawal exists to stop. {@see self::flip()} enforces it.
+     *
+     * @param  string  $reasonCode  a stable code naming the cause, for the
+     *                              audit chain
+     * @param  string  $reason  kept as the pin's reason, for whoever unpins;
+     *                          free text, so it stays on the row and out of
+     *                          the chain (§8.22.5)
+     * @param  string|null  $actorId  raw 16 bytes, or null when the system did it
+     * @return bool whether this call withdrew the version; false when it was
+     *              not published
+     */
+    public function unpublish(
+        ProjectVersion $version,
+        string $reasonCode,
+        string $reason,
+        ?string $actorId = null,
+    ): bool {
+        return DB::transaction(function () use ($version, $reasonCode, $reason, $actorId): bool {
+            // §8.8.4's lock, so a publish of the same version is serialised
+            // against this rather than interleaved with it.
+            $locked = ProjectVersion::query()->whereKey($version->id)->lockForUpdate()->first();
+
+            if (! $locked instanceof ProjectVersion || ! $locked->published) {
+                return false;
+            }
+
+            ProjectVersion::query()->whereKey($locked->id)->update([
+                'published' => false,
+                'pinned' => true,
+                'pinned_reason' => $reason,
+                'pinned_at' => now(),
+                'pinned_by' => $actorId,
+                'updated_at' => now(),
+                // Through the registry, so Invalidation stays the one place
+                // that knows how an epoch advances (§10.8).
+                'serving_epoch' => Invalidation::servingEpochIncrement(),
+            ]);
+
+            Invalidation::bumpRouting(
+                projectId: $locked->project_id,
+                cause: 'version pointer change',
+                organisationId: $locked->organisation_id,
+                actorId: $actorId,
+            );
+
+            Audit::record(
+                action: 'version.unpublished',
+                actorType: $actorId === null ? ActorType::System : ActorType::User,
+                organisationId: $locked->organisation_id,
+                actorId: $actorId,
+                subjectType: 'project_version',
+                subjectId: $locked->id,
+                reasonCode: $reasonCode,
+                // 🛑 §8.22.5: identifiers only. The manifest is the one the
+                // pointer still names — what readers were served until now.
+                payload: [
+                    'manifest' => $locked->published_manifest_id === null
+                        ? null
+                        : Uuid::toText($locked->published_manifest_id),
+                ],
+            );
+
+            /*
+             * §8.11.6: the sitemap and `llms.txt` list only published
+             * versions, so a withdrawn one must leave them. Regenerated here,
+             * where the reads already see it withdrawn, and — as at the flip —
+             * a failure is reported and the withdrawal stands.
+             */
+            $this->regenerateSeoArtefacts($locked);
+
+            return true;
+        });
+    }
+
+    /**
      * The one component Phase 03 gives a project, created on first publish.
      *
      * §17: "P03 creates exactly one degenerate component per project with a
@@ -409,8 +551,17 @@ final class Publisher
      * 🛑 `min_access` is snapshotted onto the mount (§8.7.7) and re-checked
      * after mount match at serve time, so a later widening of the component
      * cannot retroactively expose what was mounted under the old ceiling.
+     *
+     * @param  string|null  $actorId  raw 16 bytes, or null when the system did it
+     * @param  bool  $fromComponentSource  true only for the built-in runner
+     *
+     * @throws CompositionRefused when the component the project's slug names
+     *                            belongs to somebody else and §8.7.8 or §8.7.7
+     *                            refuses this actor its mount, or the upload
+     *                            would write a component another project
+     *                            mounts (RM-211)
      */
-    private function degenerateComponentFor(ProjectVersion $version): Component
+    private function degenerateComponentFor(ProjectVersion $version, ?string $actorId, bool $fromComponentSource): Component
     {
         $project = $version->project;
 
@@ -445,11 +596,14 @@ final class Publisher
             $component = $mounted->component;
 
             if ($component instanceof Component) {
+                $this->assertMayWrite($component, $project, $actorId, $fromComponentSource);
+
                 return $component;
             }
         }
 
         $component = Component::query()->where('key', $project->slug)->first();
+        $created = false;
 
         if (! $component instanceof Component) {
             $component = new Component;
@@ -460,7 +614,21 @@ final class Publisher
                 // The component may demand no more protection than the project
                 // it was created for, or its own first mount would be refused.
                 'min_access' => $project->visibility->value,
+                /*
+                 * 🛑 RM-211: whose component this is. §10.2 makes the column
+                 * the cross-reference fallback target, and for a component
+                 * an upload creates that is the project it was created for;
+                 * {@see self::assertMayWrite()} reads it as the one project
+                 * that may write the component whoever else mounts it.
+                 */
+                'canonical_project_id' => $project->id,
             ])->save();
+
+            $created = true;
+        }
+
+        if (! $created) {
+            $this->assertMayWrite($component, $project, $actorId, $fromComponentSource);
         }
 
         $mount = ComponentMount::query()
@@ -468,19 +636,166 @@ final class Publisher
             ->where('component_id', $component->id)
             ->first();
 
-        if (! $mount instanceof ComponentMount) {
-            $mount = new ComponentMount;
-            $mount->forceFill([
-                'organisation_id' => $project->organisation_id,
-                'project_version_id' => $version->id,
-                'component_id' => $component->id,
-                'mount_path' => '',
-                'is_primary' => true,
-                'min_access_snapshot' => $component->min_access->value,
-            ])->save();
+        if ($mount instanceof ComponentMount) {
+            return $component;
         }
 
+        /*
+         * 🛑 §8.7.8 (B-03): a component this project has never mounted is not
+         * its degenerate component, whatever its key says.
+         *
+         * The lookup above is by key, and a project's slug is chosen by
+         * whoever creates the project — so a project named after somebody
+         * else's component used to have that component adopted, mounted at
+         * its root and published, with no grant asked and no ceiling
+         * checked, by nothing more than an upload. Adoption is now the
+         * degenerate case only when it is genuinely this project's own: just
+         * created above, or already mounted on one of its versions. Anything
+         * else is an ordinary mount and goes through {@see Mounts::attach()},
+         * where §8.7.8's grant and §8.7.7's ceiling decide it.
+         *
+         * An automatic publish has no actor to hold a grant, and composing a
+         * project with a component it has never mounted is a decision rather
+         * than a consequence, so the system is refused here rather than
+         * waved through as the system is everywhere else.
+         */
+        if (! $created && ! $this->mountedByProject($component, $project)) {
+            if ($actorId === null) {
+                throw CompositionRefused::of(
+                    CompositionRejection::GrantMissing,
+                    'an automatic publish does not adopt '.$component->key
+                        .', which this project has never mounted; mount it explicitly',
+                );
+            }
+
+            $this->mounts->attach($version, $component, '', isPrimary: true, actorId: $actorId);
+
+            return $component;
+        }
+
+        $mount = new ComponentMount;
+        $mount->forceFill([
+            'organisation_id' => $project->organisation_id,
+            'project_version_id' => $version->id,
+            'component_id' => $component->id,
+            'mount_path' => '',
+            'is_primary' => true,
+            'min_access_snapshot' => $component->min_access->value,
+        ])->save();
+
         return $component;
+    }
+
+    /**
+     * 🛑 §8.7.8, RM-211: an upload writes a build of this component, and every
+     * mount of a component selects from its builds — so writing it publishes
+     * into every project that mounts it.
+     *
+     * A grant lets a project mount a component, which is to read it. Before
+     * Phase 40 it let the project write it too: a project that mounted
+     * another's component, or an organisation-owned one shared with others,
+     * wrote with one upload what every other consumer, and the owner,
+     * published on its next selection. Writing is now allowed to the three
+     * parties who already decide what the component's consumers see:
+     *
+     * - its home project (`canonical_project_id`): an upload that creates a
+     *   component creates it for its own project, which goes on writing it
+     *   when others mount it — sharing it is what their grants are for;
+     * - anyone, while no other project mounts it, because the write then
+     *   reaches nobody else;
+     * - a member of its owning team, which is what §8.7.8's "a team does …
+     *   own" means.
+     *
+     * Asked before the ingest and before any mount is written, so a refusal
+     * leaves neither a build nor a mount behind.
+     *
+     * 🛑 **Not asked of the built-in runner.** Its tree is built from the
+     * component's own registered source (`component_sources`), which no
+     * consumer chooses the content of, so recording it against a component
+     * other projects mount is §8.7.9's "build once" and not RM-211's harm.
+     * An uploaded tree is whatever the uploader sent. This is the one
+     * capability the runner has that the §8.21.6 upload API does not, and
+     * it follows from where the bytes come from, not from who sent them.
+     *
+     * @param  bool  $fromComponentSource  true only for a `RunnerArtifact`
+     *
+     * @throws CompositionRefused
+     */
+    private function assertMayWrite(Component $component, Project $project, ?string $actorId, bool $fromComponentSource): void
+    {
+        if ($fromComponentSource) {
+            return;
+        }
+
+        if ($component->canonical_project_id === $project->id) {
+            return;
+        }
+
+        if (! $this->mountedOutside($component, $project)) {
+            return;
+        }
+
+        if (
+            $actorId !== null
+            && $component->owner_team_id !== null
+            && TeamMember::query()
+                ->where('team_id', $component->owner_team_id)
+                ->where('user_id', $actorId)
+                ->first() instanceof TeamMember
+        ) {
+            return;
+        }
+
+        throw CompositionRefused::of(
+            CompositionRejection::UploadIntoSharedComponent,
+            $component->key.' is mounted by another project and this one may not write it; '
+                .'publish it through its own project or its owning team',
+        );
+    }
+
+    /**
+     * Whether a version of any other project — a deleted one included — mounts
+     * this component.
+     *
+     * 🛑 Across every organisation, unlike {@see self::mountedByProject()}:
+     * the question is who would receive the build, and a tenant scope would
+     * answer it only for this tenant. Deleted versions count, because their
+     * mounts outlive them and a restored version would select the build.
+     */
+    private function mountedOutside(Component $component, Project $project): bool
+    {
+        return ComponentMount::withoutGlobalScopes()
+            ->where('component_id', $component->id)
+            ->whereNotIn(
+                'project_version_id',
+                ProjectVersion::withoutGlobalScopes()->select('id')->where('project_id', $project->id),
+            )
+            ->first() instanceof ComponentMount;
+    }
+
+    /**
+     * Whether any version of this project — a deleted one included — mounts
+     * this component.
+     *
+     * 🛑 That is what makes a component a project's own degenerate one in
+     * {@see self::degenerateComponentFor()}: this path created it for the
+     * project's first version, and every later version adopts it. Deleted
+     * versions count because their mounts outlive them, and a project whose
+     * every version had been deleted would otherwise find its own component
+     * suddenly needing a grant to come back.
+     *
+     * A sub-select rather than a join, so the tenancy scope's
+     * `organisation_id` stays unambiguous on both tables.
+     */
+    private function mountedByProject(Component $component, Project $project): bool
+    {
+        return ComponentMount::query()
+            ->where('component_id', $component->id)
+            ->whereIn(
+                'project_version_id',
+                ProjectVersion::withTrashed()->select('id')->where('project_id', $project->id),
+            )
+            ->first() instanceof ComponentMount;
     }
 
     /**
@@ -677,6 +992,37 @@ final class Publisher
 
             if ($locked === null) {
                 throw new \RuntimeException('The version disappeared while publishing.');
+            }
+
+            /*
+             * 🛑 §8.8.5's pin: "blocks automatic republication until a human
+             * unpins". Checked here, under the lock, because nothing else
+             * did — `ProjectVersion::blocksAutomaticPublish()` described the
+             * rule and had no caller, so the next webhook build republished
+             * the very thing a rollback had just withdrawn. It is also what
+             * holds §8.7.7's withdrawal ({@see self::unpublish()}) in place.
+             *
+             * Automatic means no actor: the pipeline acting on a webhook, a
+             * reuse, a chrome re-ingest. A person publishing deliberately is
+             * not blocked — the pin records a decision, it is not a lock — and
+             * a rollback, which supplies its target, is the human act the
+             * pin exists to protect. `pinned` alone rather than
+             * `blocksAutomaticPublish()`, because a `manual` version is
+             * §8.8.7's gate's business below, and that gate stops only a
+             * change in composition.
+             *
+             * Not a flip, so nothing is minted and nothing moves; the build
+             * settles as `success_unpublished`, as it does at the gate.
+             */
+            if (! $manifest instanceof ProjectVersionManifest && $actorId === null && $locked->pinned) {
+                $build?->forceFill(['state' => 'success_unpublished', 'finished_at' => now()])->save();
+
+                return new PublishOutcome(
+                    published: false,
+                    build: $build,
+                    manifest: null,
+                    previousManifestId: $expectedManifestId,
+                );
             }
 
             /*

@@ -217,7 +217,8 @@ final readonly class StaticExporter
      */
     private function isPublic(Project $project, ProjectVersion $version): bool
     {
-        return $this->readability->anonymousMayRead($project, $version);
+        // The ceiling of the component whose files the bundle carries (B-02).
+        return $this->readability->anonymousMayRead($project, $version, componentCeiling: $this->bundles->ceilingOf($version));
     }
 
     /**

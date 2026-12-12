@@ -9,8 +9,12 @@ namespace App\Collections;
 
 use App\Audit\ActorType;
 use App\Audit\Audit;
+use App\Domains\DomainRefused;
+use App\Domains\DomainRejection;
+use App\Domains\SharedOrigin;
 use App\Models\Collection;
 use App\Models\CollectionProject;
+use App\Models\Domain;
 use App\Models\DomainMount;
 use App\Models\Project;
 use App\Support\Uuid;
@@ -29,11 +33,12 @@ use Illuminate\Support\Facades\DB;
  *
  * The checks here are the ones an index cannot express: that an alias is a
  * usable path segment (§8.2.6), that it does not collide with a version slug
- * of the parent (§8.6.6's rule, read from the other end), and 🛑 that the
- * mount does not widen access (§8.12.8). The unique indexes are still the
- * arbiter for the rest — two concurrent attaches both pass the checks and one
- * loses on the insert, and the violation is re-reported as the same
- * identifier so a caller sees one answer whichever way it was caught.
+ * of the parent (§8.6.6's rule, read from the other end), 🛑 that the mount
+ * does not widen access (§8.12.8), and 🛑 that the parent's hostname keeps one
+ * privacy level once the member shares it (§8.10.20). The unique indexes are
+ * still the arbiter for the rest — two concurrent attaches both pass the
+ * checks and one loses on the insert, and the violation is re-reported as the
+ * same identifier so a caller sees one answer whichever way it was caught.
  */
 final readonly class Collections
 {
@@ -139,6 +144,14 @@ final readonly class Collections
 
         $parentMount = $this->parentMountOf($collection);
 
+        $domain = $parentMount->domain;
+
+        if (! $domain instanceof Domain) {
+            // Unreachable: `domain_mounts.domain_id` is a non-nullable foreign
+            // key. Asserted, for the reason Domains::unmount() gives.
+            throw new \LogicException('domain_mounts row with no domain: '.Uuid::toText($parentMount->id));
+        }
+
         $prefix = $this->prefixFor($collection, $parentMount, $alias);
 
         $this->assertNoVersionCollision($collection, $alias, $prefix, $parentMount);
@@ -148,8 +161,11 @@ final readonly class Collections
         MountExposure::assertNarrows($mountExposure, $project->visibility);
 
         return DB::transaction(function () use (
-            $collection, $project, $alias, $prefix, $parentMount, $mountExposure, $position, $actorId
+            $collection, $project, $alias, $prefix, $parentMount, $domain, $mountExposure, $position, $actorId
         ): CollectionProject {
+            // 🛑 First, before either INSERT: SharedOrigin::lock() says why.
+            SharedOrigin::lock($domain);
+
             /*
              * 🛑 The membership first, then the mount, and the order is what
              * the operator hears. Both rows have a unique index that this
@@ -191,6 +207,8 @@ final readonly class Collections
             $mount = $this->mountMember($collection, $project, $parentMount, $prefix, $mountExposure, $position);
 
             $membership->forceFill(['domain_mount_id' => $mount->id])->save();
+
+            $this->admitToSharedOrigin($domain);
 
             Audit::record(
                 action: 'collection.member_attached',
@@ -324,8 +342,29 @@ final readonly class Collections
     public function detach(CollectionProject $membership, ?string $actorId = null): void
     {
         DB::transaction(function () use ($membership, $actorId): void {
-            if (is_string($membership->domain_mount_id)) {
-                DomainMount::query()->whereKey($membership->domain_mount_id)->delete();
+            $mount = is_string($membership->domain_mount_id)
+                ? DomainMount::query()->whereKey($membership->domain_mount_id)->first()
+                : null;
+
+            if ($mount instanceof DomainMount) {
+                $domain = $mount->domain;
+
+                // 🛑 First, before the DELETE: SharedOrigin::lock() says why.
+                if ($domain instanceof Domain) {
+                    SharedOrigin::lock($domain);
+                }
+
+                $mount->delete();
+
+                /*
+                 * §8.10.20's derived flag follows the mount set down as well
+                 * as up. attach() sets it through SharedOrigin::admit(), and
+                 * a flag left set after the last member went would describe a
+                 * hostname that is no longer shared.
+                 */
+                if ($domain instanceof Domain) {
+                    SharedOrigin::reconcile($domain);
+                }
             }
 
             Audit::record(
@@ -499,6 +538,40 @@ final readonly class Collections
         }
 
         return $mount;
+    }
+
+    /**
+     * 🛑 §8.10.20 for a member, in the transaction that mounted it (L-09).
+     *
+     * A member is a mount on its parent's hostname (§8.10.1), so attaching one
+     * makes that hostname a shared origin. Until Phase 40 nothing checked it,
+     * so a public portal could carry a restricted member on one browser
+     * origin, and §8.1.5's single-origin mode did not stop it either.
+     *
+     * Re-reported under this service's identifiers, because the API and both
+     * importers branch on `CollectionRefused`. A `DomainRefused` escaping from
+     * here would abort a Read the Docs import that reports every other
+     * refusal as a finding and carries on.
+     *
+     * @throws CollectionRefused
+     * @throws DomainRefused a refusal this service has no name for; none
+     *                       exists today
+     */
+    private function admitToSharedOrigin(Domain $domain): void
+    {
+        try {
+            SharedOrigin::admit($domain);
+        } catch (DomainRefused $refused) {
+            throw CollectionRefused::of(
+                match ($refused->rejection) {
+                    DomainRejection::SharedOriginExposureMismatch => CollectionRejection::SharedOriginExposureMismatch,
+                    DomainRejection::SharedOriginDisabled => CollectionRejection::SharedOriginDisabled,
+                    DomainRejection::SharedOriginCrossTenant => CollectionRejection::CrossTenant,
+                    default => throw $refused,
+                },
+                $refused->detail,
+            );
+        }
     }
 
     /**

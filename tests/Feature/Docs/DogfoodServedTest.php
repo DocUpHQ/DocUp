@@ -7,6 +7,7 @@ namespace Tests\Feature\Docs;
 use App\Artifacts\Publisher;
 use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
+use App\Builds\RunnerArtifact;
 use App\Composition\Mounts;
 use App\Docs\DogfoodPlan;
 use App\Docs\DogfoodProvisioner;
@@ -21,6 +22,7 @@ use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Models\ProjectVersionManifest;
+use App\Support\Invalidation;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -399,6 +401,16 @@ final class DogfoodServedTest extends TestCase
                 ->delete();
 
             DB::table('reader_policies')->where('project_id', $project->id)->delete();
+
+            /*
+             * 🛑 And move the epoch, as every real policy write does (§10.8).
+             * A raw delete moves nothing, and the policy is cached under the
+             * epoch it was read at — which, since RM-243's rebuild reads it the
+             * moment `publish()` gates the project, means the deleted rules
+             * would go on deciding. Without this line the test asserts a state
+             * no operator can reach.
+             */
+            Invalidation::bumpAuthz($project->id, 'rule', policyWrite: true);
         }
 
         return ['version' => $version, 'hosts' => $hosts, 'project' => $project];
@@ -407,10 +419,10 @@ final class DogfoodServedTest extends TestCase
     /**
      * A published build for one component, from a throwaway staging version.
      *
-     * The staging version exists to give `publishUpload()` a degenerate
-     * component to resolve - it refuses a composed version - so the build is
-     * produced the way the runner produces one and then composed in by
-     * `publishExistingBuild()`.
+     * The staging version exists to give the publisher a primary component
+     * to resolve - it refuses a composed version - so the build is produced
+     * the way the runner produces one, through `publishFrom(RunnerArtifact)`,
+     * and then composed in by `publishExistingBuild()`.
      *
      * @param  list<string>  $pages  page names from DogfoodPlan, without extensions
      */
@@ -431,7 +443,10 @@ final class DogfoodServedTest extends TestCase
 
         $archive = $writer->toTarGz($this->fixtures.'/'.bin2hex(random_bytes(4)).'.tar.gz');
 
-        $outcome = app(Publisher::class)->publishUpload($staging, $archive);
+        // The runner's door, as `BuildPipeline` publishes a component's own
+        // build: since RM-211 an upload may not write a component another
+        // project mounts, and this one is selected by the project under test.
+        $outcome = app(Publisher::class)->publishFrom(new RunnerArtifact($archive, $staging, null, []));
         $build = $outcome->build;
 
         $this->assertInstanceOf(

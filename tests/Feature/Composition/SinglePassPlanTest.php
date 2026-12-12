@@ -10,6 +10,7 @@ namespace Tests\Feature\Composition;
 use App\Artifacts\Publisher;
 use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
+use App\Builds\RunnerArtifact;
 use App\Composition\Components;
 use App\Composition\Mounts;
 use App\Models\Build;
@@ -279,7 +280,10 @@ final class SinglePassPlanTest extends TestCase
             ->add('html/terms.html', "<!doctype html><html><head></head><body>t</body></html>\n")
             ->toTarGz($this->fixtures.'/t-'.bin2hex(random_bytes(4)).'.tar.gz');
 
-        $build = app(Publisher::class)->publishUpload($staging, $archive)->build;
+        // The runner's door, as `BuildPipeline` publishes a component's own
+        // build: since RM-211 an upload may not write a component another
+        // project mounts, and this one is selected by the project under test.
+        $build = app(Publisher::class)->publishFrom(new RunnerArtifact($archive, $staging, null, []))->build;
 
         $this->assertInstanceOf(Build::class, $build);
 

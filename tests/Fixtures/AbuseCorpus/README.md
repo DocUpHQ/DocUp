@@ -12,7 +12,9 @@ time pressure (§9.4).
 2. **Every case names the requirement it defends.** A case with no `defends` field cannot
    be reviewed, because nobody can tell what a pass means.
 3. **Every case states its expected outcome precisely** — a status code, a stable error
-   identifier, or `reject`. "Should fail" is not an expected outcome.
+   identifier, or `reject`. "Should fail" is not an expected outcome. Where the rule is
+   about what a response names, the outcome is the URL the response must not contain,
+   written as a path starting with `/` (the `reader` family, `authz-026` and `authz-027`).
 4. 🛑 **Security-critical phases must append at least one case** (§9.4). The phases are
    named there: resolver/edge, runner, sandbox, composition, domains, authorisation,
    reader sessions, identity providers, search.
@@ -68,6 +70,12 @@ beacon, which had to honour it too and did not. The cases were written when the
 defect was found while reviewing Phase 31. A defect fix does not take a phase
 number.
 
+`composition-009` to `-012` follow the same rule. The 2026-12-10 independent
+review found the ceiling still optional at the kernel (B-02: the simulator and
+the search index asked without it), loosening still able to declassify (B-01)
+and organisation-owned components mountable by anybody (B-03), and Phase 40
+fixed all three.
+
 ## Categories and what they defend
 
 | Category | Defends | Phase that must not regress |
@@ -75,6 +83,7 @@ number.
 | `path` | §8.9.6 byte-canonical path rejection, before any cache lookup | 04 |
 | `cache_deception` | §9.3.2, and the two real Read the Docs advisories (§3.3) | 04 |
 | `host` | §8.9.3 host resolution order, §8.10.7 confusable rejection | 04, 18 |
+| `domain` | §8.12.8 a domain mount's exposure override refused at write time, on the one write path every caller shares; §8.10.20 one privacy level on a shared hostname, compared on what a reader with no credential gets, on every path that adds a mount, with a refused mount leaving nothing behind; §8.1.5's single-origin refusal on the same paths | 18, 40 |
 | `archive` | §8.8.2 the single `ArtifactIngestor`, §8.4.5 the output contract | 03 |
 | `redirect` | §8.11.3 cycle detection, §8.11.4 regex containment, §8.11.2 all six kinds being creatable — a derived target is not a literal edge | 20 |
 | `config` | §8.4.9 out-of-sandbox parsing under hard caps | 09 |
@@ -85,7 +94,7 @@ number.
 | `provider` | §8.12.4 the installation-scope narrowing, §8.12.18 framework-enforced protocol validation, §8.12.19 the binding lifecycle, §8.12.23 the disclosure boundary | 23, 26b |
 | `branding` | §8.14.2 the token grammar, §8.14.3 structured chrome content, §8.14.8 no tenant code below installation, §8.14.11 the asset pipeline, §8.14.13 email slots, §8.14.16 frame-ancestors | 27 |
 | `preview` | §8.20.1 containment by construction and the `no-store`/`noindex` guarantee, §8.20.2 and §8.5.10 credential and egress withholding for fork **and pull-request** builds, §8.7.7 the component ceiling surviving a clone | 32 |
-| `composition` | §8.7.7 the component ceiling re-evaluated after mount matching, §8.7.19 the primary mount's claim on offline formats, §8.15.2 derived surfaces authorised identically to the HTML, §8.12.13 the Tier B subrequest that gates the files | 13, 14, 21, 31 |
+| `composition` | §8.7.7 the component ceiling re-evaluated after mount matching, and a loosening that unpublishes the versions it would declassify, §8.7.8 an organisation-owned component mountable only with a grant, §8.7.19 the primary mount's claim on offline formats, §8.15.2 derived surfaces authorised identically to the HTML, §8.12.13 the Tier B subrequest that gates the files, §8.12.25 the policy simulator asking with the ceiling serving asks with, §8.16.6 the search index taking the ceiling from the published manifest | 13, 14, 21, 31 |
 | `portability` | §8.21.1 the import that must not invent a recipient for an invitation, §8.21.2 the subproject alias Read the Docs allows and §8.2.6 refuses, §8.21.3 the bundle's collision policy and its traversal and digest refusals, §8.21.4 the exit path that enforces no access control at all, §8.10.4 the domain claim that travels without its proof, §12.3 the one access decision an exporter must not restate | 34 |
 | `api` | §8.2.3 team membership as an input to a mount decision, §8.5.12 a component variable that would reconfigure the sandbox, §8.7.25 a secret declassified by a flag, §8.7.8 the owning team a deletion would erase, §8.10.22 a per-domain header that would split a response or override a serving decision, §8.11.2 a redirect target the organisation has not proven, §8.13.6 the token scope compared on every request, §8.18.1 the catalogue event nobody produces and the one fact under two names, §8.18.2 the subject-addressed event that must not widen to owners, §8.18.3 the channels an event may not leave over and the chat integration that would have been a second egress path, §8.18.4 the four senders that each chose their own recipients and the digest that outran an unsubscribe, §8.18.5 the SMTP refusal that could fail a build or vanish, §8.19.1 the resource floor's 404 and 422 contracts, the undeclared response field a subset check would publish and the second presenter that drifts in silence and the capability reachable only by clicking, the first-run wizard that granted no role so nobody could create the first organisation and hashed with the wrong driver so it could not create an account at all, §8.19.2 scoped bearer authentication with its documented limits and the mint and rotation clamps against the acting credential rather than its holder, §8.19.4 the signed outgoing webhook with its rotating secret and its queue payload, §8.19.7 the five read commands with no machine-readable output and the inventory that goes stale in the direction nobody tests, §8.20.2 a preview version named in a domain mount's version scope | 33 |
 | `data_protection` | §8.22.1 the daily anchor that is worthless unless the second store is somewhere the database cannot reach, §8.22.6 the recovery window the operator may not disable, §8.22.7 the column classification an export is verified against rather than asserted from, §8.22.8 the one retention table and the permanent suppression a sweep must not resurrect, §8.22.9 the erasure that must survive being run twice, §8.22.10 the security flag that may not default open, §8.22.11 the three different .env grammars one registry replaced, §8.22.12 the telemetry payload whose key set is closed, §8.5.14 the image-pinning promise that had no reader | 35 |

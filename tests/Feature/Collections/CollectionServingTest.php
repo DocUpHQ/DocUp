@@ -21,10 +21,13 @@ use App\Composition\Mounts;
 use App\Http\Controllers\Serving\DocumentController;
 use App\Models\Build;
 use App\Models\Collection;
+use App\Models\CollectionProject;
+use App\Models\Domain;
 use App\Models\DomainMount;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
+use App\Projects\Projects;
 use App\Serving\Resolver;
 use App\Serving\RoutingSnapshotLoader;
 use App\Serving\SnapshotMount;
@@ -38,6 +41,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Symfony\Component\HttpFoundation\Response;
+use Tests\Support\AbuseCorpus;
 use Tests\Support\ArchiveWriter;
 use Tests\TestCase;
 
@@ -536,20 +540,110 @@ final class CollectionServingTest extends TestCase
     }
 
     /**
-     * 🛑 §8.6.13's other case: the project publishes nothing in that language.
+     * 🛑 RM-242: a public page never names a private translation.
+     *
+     * The alternates were built from every servable sibling and never read
+     * visibility, so with `ja/v1` members-only every public English page told
+     * every reader, and every cache, where the Japanese edition was. A
+     * publicly cacheable response names only what an anonymous reader may
+     * open — here nothing but itself, which is no alternates at all.
      */
-    public function test_a_language_the_project_does_not_publish_is_a_404_with_a_banner(): void
+    public function test_hreflang_never_names_a_private_translation(): void
     {
         $this->publishEverything();
 
-        $response = $this->getExactly("http://{$this->host}/de/v1/");
+        $this->japanese->forceFill(['visibility' => AccessLevel::Members])->save();
+        Cache::flush();
+
+        $response = $this->getExactly("http://{$this->host}/en/v1/");
+
+        $response->assertOk();
+        $this->assertStringContainsString(
+            'public',
+            (string) $response->headers->get('Cache-Control'),
+            'the case under test is the shared response, which reaches everybody',
+        );
+
+        $link = (string) $response->headers->get('Link');
+
+        $this->assertStringNotContainsString(
+            AbuseCorpus::expect('authz-026'),
+            $link,
+            '🛑 a public page named a members-only translation',
+        );
+        $this->assertStringNotContainsString('hreflang', $link, 'one readable language is no alternates');
+        $this->assertStringContainsString('rel="canonical"', $link);
+    }
+
+    /**
+     * 🛑 RM-242: the untranslated banner offers only a translation its reader
+     * may open, and so does the payload's notice.
+     *
+     * With `en/v1` members-only, a reader of the public Japanese edition who
+     * asked for a page only English has was offered the English copy by URL
+     * — the private edition, and the page, named to anybody. With nothing
+     * readable to offer, the 404 is the plain one. The payload is asked too,
+     * because its notice and the document's are one event.
+     */
+    public function test_the_untranslated_banner_never_offers_a_private_translation(): void
+    {
+        $this->publishEverything();
+
+        $this->english->forceFill(['visibility' => AccessLevel::Members])->save();
+        Cache::flush();
+
+        $private = AbuseCorpus::expect('authz-027');
+
+        $response = $this->getExactly("http://{$this->host}/ja/v1/only-english.html");
 
         $response->assertNotFound();
+        $this->assertStringNotContainsString($private, (string) $response->getContent(), '🛑 the banner offered a members-only page');
+        $this->assertStringNotContainsString(
+            'translation.page_untranslated',
+            (string) $response->headers->get(DocumentController::NOTICE_HEADER),
+        );
 
-        $notice = $response->headers->get(DocumentController::NOTICE_HEADER);
-        $this->assertIsString($notice);
-        $this->assertStringContainsString('translation.language_absent', $notice);
-        $this->assertStringContainsString('available=en,ja', $notice);
+        $payload = $this->getExactly("http://{$this->host}/_/addons?path=".rawurlencode('/ja/v1/only-english.html'));
+
+        $payload->assertOk();
+
+        // Re-encoded unescaped: the response escapes `/`, and a search for a
+        // path in it would pass whatever it held.
+        $flat = (string) json_encode($payload->json(), JSON_UNESCAPED_SLASHES);
+
+        $this->assertStringNotContainsString($private, $flat, '🛑 the payload offered a members-only page');
+        $this->assertStringNotContainsString('page_untranslated', $flat);
+    }
+
+    /**
+     * 🛑 A language the project publishes nothing in is an unknown slug, and
+     * answers exactly as one (S2-08).
+     *
+     * It used to carry a `translation.language_absent` banner listing the
+     * project's language roots — and the list was every servable version's,
+     * private ones included, given before any reader was authorised. A
+     * guessed `/de/` on a private project returned its name, its languages
+     * and its versions' URLs; on a public one, whether the banner appeared at
+     * all said whether a language existed only privately. §8.6.13's banner
+     * is for a page missing from a language that exists, which the test above
+     * holds; this case gets the concealed 404 an unknown version gets.
+     */
+    public function test_a_language_the_project_does_not_publish_answers_as_an_unknown_version(): void
+    {
+        $this->publishEverything();
+
+        $language = $this->getExactly("http://{$this->host}/de/v1/");
+        $version = $this->getExactly("http://{$this->host}/en/no-such-version/");
+
+        $language->assertNotFound();
+        $language->assertHeaderMissing(DocumentController::NOTICE_HEADER);
+
+        $this->assertSame($version->getStatusCode(), $language->getStatusCode());
+        $this->assertSame($version->baseResponse->getContent(), $language->baseResponse->getContent());
+
+        foreach (['Cache-Control', 'CDN-Cache-Control', 'Vary', 'X-DocUp-Resolver'] as $header) {
+            $this->assertSame($version->headers->get($header), $language->headers->get($header), $header);
+        }
     }
 
     /**
@@ -592,13 +686,23 @@ final class CollectionServingTest extends TestCase
     /**
      * 🛑 "A private member of a public collection is absent from the
      * collection index, indistinguishably from not existing."
+     *
+     * 🛑 Reached by making a member private after it joined, which is the
+     * only way left to reach it. Since Phase 40, §8.10.20 refuses to attach a
+     * private project to a public collection at all, because the member would
+     * share the parent's browser origin (L-09). Narrowing a project's
+     * visibility is never refused on that account, since refusing it would
+     * keep public a project its operator is trying to close, so the state
+     * this criterion describes still arises and the index must still hide it.
      */
     public function test_a_private_member_is_absent_from_the_index(): void
     {
         [$api] = $this->twoMembers();
 
-        $private = $this->project('internal-'.bin2hex(random_bytes(3)), AccessLevel::Members);
+        $private = $this->project('internal-'.bin2hex(random_bytes(3)), AccessLevel::Public);
         $this->collections->attach($this->collection, $private, 'internal');
+
+        (new Projects)->setVisibility($private, AccessLevel::Members);
 
         $members = app(CollectionIndex::class)->publicMembersOf($this->collection);
         $aliases = array_column($members, 'alias');
@@ -624,12 +728,26 @@ final class CollectionServingTest extends TestCase
     /**
      * 🛑 §8.12.8's intersection, on the read side: a public project reached
      * through a narrowing mount is not a public page.
+     *
+     * The narrowing mount is written as a row, as one stored before Phase 40
+     * would be. Attaching it is refused now: on the public parent's hostname
+     * it would be a second privacy level (§8.10.20, L-09), which is asserted
+     * first. The read side has to hold for the rows already stored.
      */
     public function test_a_public_project_behind_a_narrowing_mount_is_absent_too(): void
     {
         $member = $this->project('api-'.bin2hex(random_bytes(3)), AccessLevel::Public);
 
-        $this->collections->attach($this->collection, $member, 'api', mountExposure: 'members');
+        try {
+            $this->collections->attach($this->collection, $member, 'api', mountExposure: 'members');
+            $this->fail('🛑 §8.10.20: a narrowing mount put a second privacy level on a public hostname');
+        } catch (CollectionRefused $refused) {
+            $this->assertSame(CollectionRejection::SharedOriginExposureMismatch, $refused->rejection);
+        }
+
+        $this->collections->attach($this->collection, $member, 'api');
+
+        DomainMount::query()->where('project_id', $member->id)->update(['mount_exposure' => 'members']);
 
         $this->assertSame(
             [''],
@@ -665,7 +783,78 @@ final class CollectionServingTest extends TestCase
         );
     }
 
+    /**
+     * C-03: a value outside §10.5's vocabulary is refused by name before
+     * anything is written. Read as `inherit`, it passed the narrowing check
+     * and reached the column's ENUM as a 500.
+     */
+    public function test_an_unknown_mount_exposure_is_refused_at_write_time(): void
+    {
+        $member = $this->project('api-'.bin2hex(random_bytes(3)), AccessLevel::Public);
+
+        try {
+            $this->collections->attach($this->collection, $member, 'api', mountExposure: 'private');
+            $this->fail('an exposure outside the vocabulary was accepted');
+        } catch (CollectionRefused $refused) {
+            $this->assertSame(CollectionRejection::ExposureUnknown, $refused->rejection);
+        }
+
+        $this->assertSame(0, DomainMount::query()->where('project_id', $member->id)->count());
+    }
+
+    // ----------------------------------------------- §8.10.20 on a collection
+
+    /**
+     * 🛑 L-09: a member at another privacy level is refused, and nothing it
+     * would have written survives.
+     *
+     * A member is a mount on its parent's hostname (§8.10.1). Until Phase 40
+     * attaching one checked nothing about the origin it joined, so a
+     * members-only project could share one with this public portal.
+     */
+    public function test_a_member_at_another_privacy_level_is_refused_and_leaves_nothing_behind(): void
+    {
+        $private = $this->project('internal-'.bin2hex(random_bytes(3)), AccessLevel::Members);
+
+        try {
+            $this->collections->attach($this->collection, $private, 'internal');
+            $this->fail('🛑 §8.10.20: a members-only project now shares the public portal\'s origin');
+        } catch (CollectionRefused $refused) {
+            $this->assertSame(AbuseCorpus::expect('domain-004'), $refused->identifier());
+        }
+
+        $this->assertSame(0, DomainMount::query()->where('project_id', $private->id)->count());
+        $this->assertSame(0, CollectionProject::query()->where('project_id', $private->id)->count());
+        $this->assertFalse($this->portalDomain()->shared_origin);
+    }
+
+    /**
+     * §8.10.20's flag follows a member on and off the parent's hostname.
+     *
+     * Before Phase 40 a member's mount never touched it, so a portal carrying
+     * members reported itself as an origin nobody shared.
+     */
+    public function test_the_shared_origin_flag_follows_a_member_on_and_off_the_parents_hostname(): void
+    {
+        $this->assertFalse($this->portalDomain()->shared_origin);
+
+        $member = $this->project('api-'.bin2hex(random_bytes(3)), AccessLevel::Public);
+        $membership = $this->collections->attach($this->collection, $member, 'api');
+
+        $this->assertTrue($this->portalDomain()->shared_origin);
+
+        $this->collections->detach($membership);
+
+        $this->assertFalse($this->portalDomain()->shared_origin);
+    }
+
     // ---------------------------------------------------------------- helpers
+
+    /** The parent's hostname, read fresh. */
+    private function portalDomain(): Domain
+    {
+        return Domain::query()->where('host', $this->host)->firstOrFail();
+    }
 
     /**
      * Two public members, attached at `/projects/api/` and `/projects/sdk/`.

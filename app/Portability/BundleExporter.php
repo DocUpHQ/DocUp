@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Portability;
 
+use App\Access\ComponentCeiling;
 use App\Artifacts\ArtifactStore;
 use App\Artifacts\CrossReferences;
 use App\Models\Collection;
@@ -147,6 +148,36 @@ final readonly class BundleExporter
 
             yield (str_starts_with($path, 'html/') ? substr($path, 5) : $path) => $contents;
         }
+    }
+
+    /**
+     * 🛑 §8.7.7's ceiling over the files {@see self::filesOf()} yields: the
+     * primary mount's, because that is the only mount whose files it yields.
+     *
+     * Asked by {@see StaticExporter} before it decides whether a version is
+     * public enough to export (B-02, Phase 40). A bundle is the whole version
+     * in one folder, which is the reason §8.7.7's download case gives for
+     * asking: a `restricted` primary component on a project declassified later
+     * would hand over every page the serving path refuses one at a time.
+     *
+     * `none()` only where there is nothing to export: no published manifest,
+     * or no primary mount in it.
+     */
+    public function ceilingOf(ProjectVersion $version): ComponentCeiling
+    {
+        $manifestId = $version->published_manifest_id;
+
+        if (! is_string($manifestId) || $manifestId === '') {
+            return ComponentCeiling::none();
+        }
+
+        foreach ($this->manifests->mounts($manifestId) as $mount) {
+            if ($mount['is_primary']) {
+                return ComponentCeiling::of($this->manifests->ceilingFor($manifestId, $mount['mount_path']));
+            }
+        }
+
+        return ComponentCeiling::none();
     }
 
     /**

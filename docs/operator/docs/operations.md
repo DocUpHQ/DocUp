@@ -189,7 +189,7 @@ the life of the installation, and back it up accordingly.
 
 ## What gets logged, and where it goes
 
-Four stores, four different reasons, four different lifetimes. 🛑 They are
+Five stores, for five different reasons, with different lifetimes. 🛑 They are
 separate on purpose: the one you must be able to trust is the one the
 application cannot write over, and that is only true if it is not in the same
 place as the one that fills up.
@@ -198,7 +198,8 @@ place as the one that fills up.
 |---|---|---|---|---|
 | **Application log** | one line of JSON per record, carrying the request identifier | `stdout`, via the `stack` → `single` channel | whoever reads container logs | 90 days (`DOCUP_LOG_RETENTION_DAYS`) |
 | **Audit log** | every administrative and security-relevant action, hash-linked | `audit_events`, append-only at the database | installation administrators | 400 days (`DOCUP_AUDIT_RETENTION_DAYS`), never below 365 |
-| **Decision log** | every reader denial and challenge individually; allows aggregated | `access_decisions` | installation administrators | 90 days (`DOCUP_ACCESS_DECISION_RETENTION_DAYS`) |
+| **Decision log** | every reader denial, challenge and break-glass read individually, a break-glass read naming the window that admitted it; other allows aggregated | `access_decisions` | installation administrators | 90 days (`DOCUP_ACCESS_DECISION_RETENTION_DAYS`) |
+| **Security event log** | a named attack with its raw source address: today, a redeemed OIDC sign-in presented again | `security_events` | whoever can query the database; no screen shows it | 7 days (`DOCUP_SECURITY_EVENT_RETENTION_DAYS`), at most 30 |
 | **Build log** | one project's build output, redacted at write time | `build_steps` | anybody who may read that project | 90 days (`DOCUP_BUILD_LOG_RETENTION_DAYS`) |
 
 `docup:retention:report` prints the period **in force** for all twenty
@@ -235,9 +236,9 @@ credentials, its own egress and its own failure modes, on a profile whose whole
 claim is that it has none of those.
 
 What that leaves you to do: configure a collector, or accept that the
-application log lives and dies with the host. Two of the four stores above are
-in the database and are therefore in your backup already; the application log
-is not, and `docup:backup` does not collect it.
+application log lives and dies with the host. Three of the five stores above
+are in the database and are therefore in your backup already; the application
+log is not, and `docup:backup` does not collect it.
 
 🛑 The one thing that cannot wait for an external system is handled inside the
 product: proof that the audit chain was not rewritten. The daily head is
@@ -527,8 +528,18 @@ exactly the period you will later want to inspect.
 
 Two more describe the endpoint itself rather than the installation:
 `docup_metrics_collection_errors` and `docup_metrics_collection_duration_seconds`.
-A non-zero error count is why a gauge is missing from a scrape; a collection
-duration that is climbing means a query behind one has stopped being cheap.
+A non-zero error count is why a series is missing from a scrape — a gauge query
+that failed, or a counter Valkey would not return; a collection duration that is
+climbing means a query behind one has stopped being cheap.
+
+And one counts the failures DocUp is designed to survive:
+`docup_swallowed_errors_total{site="…"}`. Recording an access decision, storing
+the containment verdict and addressing a preview comment are each allowed to
+fail without failing the request around them — but each failure is counted here,
+by the `site` that caught it, and logged once a minute with the message
+`a fail-open path swallowed an error` (`error` for a defect, `warning` for an
+outage). Every site publishes a zero until its first failure, so the first one
+is visible to `increase()`.
 
 ### Percentiles are yours to compute
 
@@ -582,6 +593,9 @@ Worth alerting on, in rough order of how likely it is to matter:
 - `rate(docup_certificate_issuance_attempts_total{outcome="failed"}[1h]) > 0`.
   See [the certificate runbook](incidents.md#certificates-have-stopped-issuing)
   before the budget is spent.
+- `increase(docup_swallowed_errors_total[15m]) > 0`. A path that must not fail
+  the request did fail, and kept serving. `site="access_decision_log"` means
+  denials are not being recorded; the log line beside it says why.
 
 ### What it costs
 
@@ -615,7 +629,7 @@ identifier is still there.
 
 ### Following one request through three processes
 
-`request_id` is 32 hex characters, minted per request, and it appears in four
+`request_id` is 32 hex characters, minted per request, and it appears in five
 places for the same unit of work:
 
 | Where | How you see it |
@@ -624,6 +638,8 @@ places for the same unit of work:
 | Application logs | `extra.request_id` on every record |
 | The build request row | `build_requests.request_id` |
 | The build log | a `request <id>` line, second line of every build |
+| A reader's refusal | `access_decisions.request_id`, on every denial and challenge |
+| A break-glass read | `access_decisions.request_id`, and `break_glass_grant_id` naming the window that admitted it |
 
 So a reader who quotes the header from a failing page gives you something you
 can grep, and a build that went wrong can be traced back to the webhook
@@ -640,6 +656,25 @@ The column is not indexed, deliberately: you search your aggregator by
 identifier, where it is on every line, and this query is the rare case — one
 table scan when something has already gone wrong, against a write on every
 build request for ever.
+
+A reader who was refused can quote the identifier too, and it finds the
+decision that refused them — the rule, the policy generation it was evaluated
+under and the identity provider binding they came through:
+
+```sql
+-- why was this reader refused? Name the day: the table is partitioned by it.
+SELECT outcome, reason_code, HEX(rule_id), policy_generation, HEX(binding_id), user_agent_family
+FROM   access_decisions
+WHERE  decided_on = '2026-12-08'
+AND    request_id = '56a7ecb3b68ab52b2179d23f5aee68f4';
+```
+
+Only denials and challenges carry an identifier. An allow is one row per
+session, version, hour and surface, counted rather than repeated, so it stands
+for many requests and names none of them. The row keeps the client's address
+only as `ip_hash`, keyed with the day's analytics salt: one source's refusals
+match each other for that day, and once the salt is destroyed overnight no
+address matches them again.
 
 🛑 **Most documentation responses deliberately carry no header.** A public page
 is publicly cacheable, and a shared cache stores headers with the body — one

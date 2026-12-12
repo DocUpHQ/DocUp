@@ -50,6 +50,18 @@ enum BreakGlassRejection: string
     case MfaNotEnrolled = 'break_glass.mfa_not_enrolled';
 
     /**
+     * 🛑 §8.12.20's "behind MFA" asked of the SESSION, not the account (C-17).
+     *
+     * An enrolled owner whose session never presented the second factor is
+     * an owner whose override rests on a password alone, which is the one
+     * thing the requirement rules out. It happens when the session began
+     * before enrolment or was restored from a remember-me cookie, and it is
+     * also the state a stolen session is in whenever the thief did not take
+     * the authenticator with it.
+     */
+    case SecondFactorNotProven = 'break_glass.second_factor_not_proven';
+
+    /**
      * §8.12.20's "step-up re-authentication", in §8.13.5's **5-minute**
      * window.
      *
@@ -94,6 +106,17 @@ enum BreakGlassRejection: string
      */
     case AlreadyOpen = 'break_glass.already_open';
 
+    /**
+     * 🛑 Somebody other than the holder, and not an installation owner, tried
+     * to close a window (C-17, Phase 40).
+     *
+     * Closing narrows access, which is why it takes no step-up; it is still
+     * not every signed-in member's to do. An owner's window ended mid-incident
+     * by anybody who could name the grant is a denial of the one tool
+     * §8.12.20 provides, and the attempt is audited like a refused open.
+     */
+    case NotTheHolder = 'break_glass.not_the_holder';
+
     /** The audit action this is recorded under (§8.22.4's dotted names). */
     public function auditAction(): string
     {
@@ -112,6 +135,10 @@ enum BreakGlassRejection: string
             self::MfaNotEnrolled => 'Enrol a second factor on your own account first (§8.12.20). '
                 .'This is about your account rather than the installation\'s policy: an override '
                 .'that reads every document must not rest on a password alone.',
+            self::SecondFactorNotProven => 'Sign out and sign in again with your second factor, '
+                .'then retry. Your account has one, but this session has not used it, and an '
+                .'override that reads every document must rest on the factor rather than on the '
+                .'account having one (§8.12.20).',
             self::StepUpRequired => 'Confirm your password again, then retry. §8.13.5 gives a '
                 .'five-minute window to the most sensitive actions, and reading every document on '
                 .'the installation is at least that sensitive.',
@@ -123,6 +150,8 @@ enum BreakGlassRejection: string
             self::RateLimited => 'Three activations an hour (§8.12.20). The limit is counted from '
                 .'the grant records rather than a cache, so it cannot be cleared by a restart — '
                 .'if you genuinely need a fourth, that is a conversation rather than a click.',
+            self::NotTheHolder => 'Only the owner who opened this window, or another installation '
+                .'owner, may close it. It expires by itself at the end of its window.',
             self::AlreadyOpen => 'A break-glass window is already open for this project. Close it '
                 .'or wait for it to expire: two reasons attached to one window would make neither '
                 .'reviewable.',

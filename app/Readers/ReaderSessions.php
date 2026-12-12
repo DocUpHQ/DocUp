@@ -12,6 +12,8 @@ use App\Audit\ActorType;
 use App\Audit\Audit;
 use App\Auth\OrganisationContext;
 use App\Auth\Providers\Federation\ReaderProvisioning;
+use App\Auth\Providers\Ldap\DirectoryGroups;
+use App\Auth\RoleAssignments;
 use App\Auth\RoleResolver;
 use App\Models\DocsSession;
 use App\Models\Project;
@@ -46,15 +48,19 @@ use Illuminate\Support\Facades\DB;
  * mint — {@see self::contextFor()} — and deliberately **not** stored on the
  * session row. A stored level would be a copy of `role_assignments` with no
  * epoch behind it, so somebody removed from a project would keep reading until
- * their session expired rather than until their grant did. Re-deriving makes
- * the staleness exactly one grant TTL, which is §8.12.11's ≤10 minutes.
+ * their session expired rather than until their grant did. Re-deriving bounds
+ * the staleness at one grant TTL, which is §8.12.11's ≤10 minutes, and the
+ * epoch below bounds it at one request for every change somebody makes.
  *
- * 🛑 §10.8 assigns role-assignment changes to `permission_epoch`, which is not
- * yet implemented, so a role change is **not** bounded at one request the way a
- * policy edit or a session revoke is. That is recorded here rather than papered
- * over by bumping `identity_epoch` instead: §10.8's registry exists so that
- * each epoch's trigger list is true, and widening one to cover another's job is
- * how the registry stops being evidence.
+ * 🛑 §10.8 assigns role-assignment changes to `permission_epoch`, and since
+ * Phase 40 (RM-79) a role change is bounded at one request like a policy edit
+ * or a session revoke: {@see RoleAssignments} bumps the counter of every
+ * project the role reaches, the counter is a term of the grant's combined
+ * epoch, and the refused grant sends the next request here, where the role is
+ * re-derived. Phase 22 recorded the gap rather than bump
+ * `identity_epoch` for it, because §10.8's registry exists so that each
+ * epoch's trigger list is true, and widening one to cover another's job is how
+ * the registry stops being evidence.
  */
 final readonly class ReaderSessions
 {
@@ -271,7 +277,7 @@ final readonly class ReaderSessions
      * right trade: §8.12.14's own argument is that the fast path and the slow
      * path should be the same path.
      *
-     * @return array{binding_id?: string, reader_groups?: string}
+     * @return array{binding_id?: string, reader_groups?: string, directory_checked_at?: string}
      */
     private function identityFor(SessionRecord $session): array
     {
@@ -291,7 +297,7 @@ final readonly class ReaderSessions
         $row = $this->context->acrossAllOrganisations(
             static fn (): ?object => DB::table('reader_identities')
                 ->where('id', $key)
-                ->first(['binding_id', 'reader_groups']),
+                ->first(['binding_id', 'reader_groups', 'directory_checked_at']),
         );
 
         $identity = [];
@@ -304,9 +310,37 @@ final readonly class ReaderSessions
             if (is_string($row->reader_groups)) {
                 $identity['reader_groups'] = $row->reader_groups;
             }
+
+            if (is_string($row->directory_checked_at)) {
+                $identity['directory_checked_at'] = $row->directory_checked_at;
+            }
         }
 
         return $identity;
+    }
+
+    /**
+     * 🛑 C-15: whether the identity's groups are still vouched for by a
+     * directory DocUp can ask again.
+     *
+     * The rule and its bound belong to {@see DirectoryGroups}; this only reads
+     * the one column it needs from the row {@see self::identityFor()} already
+     * fetched. A timestamp that will not parse is treated as the oldest there
+     * is, so a malformed value lapses the groups rather than keeping them.
+     *
+     * @param  array{binding_id?: string, reader_groups?: string, directory_checked_at?: string}  $identity
+     */
+    private static function groupsStillConfirmed(array $identity): bool
+    {
+        $stored = $identity['directory_checked_at'] ?? null;
+
+        if ($stored === null) {
+            return DirectoryGroups::stillConfirmed(null, time());
+        }
+
+        $checkedAt = strtotime($stored);
+
+        return DirectoryGroups::stillConfirmed($checkedAt === false ? 0 : $checkedAt, time());
     }
 
     /**
@@ -332,7 +366,7 @@ final readonly class ReaderSessions
      * `restricted` still requires a rule naming the resource explicitly — so
      * this admits a mapped reader to `members` content and no further.
      *
-     * @param  array{binding_id?: string, reader_groups?: string}  $identity
+     * @param  array{binding_id?: string, reader_groups?: string, directory_checked_at?: string}  $identity
      */
     private static function hasGroups(array $identity): bool
     {
@@ -375,8 +409,15 @@ final readonly class ReaderSessions
              * identity holding a role assignment at all — but the **group**
              * half is exactly for this population, and it is what §8.13.7's
              * reconciliation exists to feed. See {@see self::hasGroups()}.
+             *
+             * 🛑 **And only while a directory still vouches for them (C-15).**
+             * Groups an LDAP directory confirmed too long ago no longer reach
+             * `members`, whatever the column says; see
+             * {@see self::groupsStillConfirmed()}.
              */
-            return self::hasGroups($this->identityFor($session))
+            $identity = $this->identityFor($session);
+
+            return self::hasGroups($identity) && self::groupsStillConfirmed($identity)
                 ? ReaderContext::member($session->id)
                 : ReaderContext::authenticated($session->id);
         }

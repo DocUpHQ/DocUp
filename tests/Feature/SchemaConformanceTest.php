@@ -212,8 +212,19 @@ final class SchemaConformanceTest extends TestCase
          *
          * Exempted by exact `table.column`, like every list above, so a second
          * `%_id` column that is not BINARY(16) is still a visible act.
+         *
+         * `security_events.request_id` is the same value for the same reason
+         * (Phase 40, C-10): it joins a named attack's raw address to the log
+         * lines of the request that made it, and is pasted, not computed. So
+         * is `access_decisions.request_id` (D2-08): §8.22.3's "a support
+         * question maps to a log row" is a reader quoting the `X-Request-Id`
+         * of a refusal, and an operator pasting it into a `WHERE`.
          */
-        $correlationIdentifiers = ['build_requests.request_id'];
+        $correlationIdentifiers = [
+            'access_decisions.request_id',
+            'build_requests.request_id',
+            'security_events.request_id',
+        ];
 
         $wrong = [];
 

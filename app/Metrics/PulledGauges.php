@@ -66,8 +66,13 @@ final readonly class PulledGauges
                 foreach ($reading() as $sample) {
                     $samples[] = $sample;
                 }
-            } catch (\Throwable) {
+            } catch (\Throwable $failure) {
+                /*
+                 * Counted for this scrape, and reported so the count has a
+                 * cause somewhere an operator can read it (Q-18).
+                 */
                 $errors++;
+                SwallowedErrors::report(SwallowSite::PulledGauge, $failure);
             }
         }
 

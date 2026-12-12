@@ -62,7 +62,7 @@ final readonly class EpochFeed
         $rows = $this->context->acrossAllOrganisations(
             static fn (): array => DB::table('projects')
                 ->whereNull('deleted_at')
-                ->get(['id', 'authz_epoch', 'identity_epoch'])
+                ->get(['id', 'authz_epoch', 'identity_epoch', 'permission_epoch'])
                 ->all(),
         );
 
@@ -77,6 +77,14 @@ final readonly class EpochFeed
                 // 🛑 `is_numeric` then cast, never `is_int` — Phase 20's finding.
                 is_numeric($row->authz_epoch ?? null) ? (int) $row->authz_epoch : 0,
                 is_numeric($row->identity_epoch ?? null) ? (int) $row->identity_epoch : 0,
+                /*
+                 * 🛑 The third term (Phase 40, RM-79). A feed that published
+                 * two terms would never exceed a grant's `ep`, so the edge
+                 * would honour a revoked role's grant for its whole TTL — the
+                 * Tier C hole §8.12.13's feed exists to close, reopened for
+                 * dashboard roles.
+                 */
+                is_numeric($row->permission_epoch ?? null) ? (int) $row->permission_epoch : 0,
             );
         }
 

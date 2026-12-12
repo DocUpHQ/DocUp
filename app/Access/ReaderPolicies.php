@@ -12,6 +12,7 @@ use App\Audit\Audit;
 use App\Auth\AccessLevel;
 use App\Auth\Providers\Bindings;
 use App\Models\Project;
+use App\Models\ProjectVersion;
 use App\Support\Invalidation;
 use App\Support\Uuid;
 use Illuminate\Support\Facades\Cache;
@@ -150,6 +151,68 @@ final readonly class ReaderPolicies
     }
 
     /**
+     * 🛑 §12.3: the path rules a mount at this path re-scopes (C-19).
+     *
+     * > "`reader_policy_rules.path_patterns` are expressed relative to a
+     * > component mount. Changing a mount prefix therefore invalidates
+     * > dependent path rules and MUST require re-confirmation."
+     *
+     * A rule depends on a mount when one of its prefixes lies inside the
+     * mount's path or contains it, on a version and language the rule
+     * selects: moving the mount moves what that prefix covers. A prefix over
+     * the whole version (`/`) does not depend on any mount, because it covers
+     * the mount wherever it sits.
+     *
+     * Read from the tables as they are now, not from the cached policy: a
+     * caller holding a project model loaded before the last policy write
+     * would otherwise ask under its stale epoch and be told about the rules
+     * as they were, which is the fail-open direction.
+     *
+     * @param  string  $mountPath  canonical and non-empty (§8.7.3), no
+     *                             leading slash
+     * @return list<string> rule ids, UUID text, in policy order
+     */
+    public function rulesDependingOnMount(Project $project, ProjectVersion $version, string $mountPath): array
+    {
+        $loaded = $this->load((string) $project->id);
+        $mountPrefix = '/'.$mountPath;
+        $dependent = [];
+
+        foreach ($loaded['rules'] as $row) {
+            $rule = $this->hydrate($row);
+
+            if (! $rule instanceof PolicyRule) {
+                continue;
+            }
+
+            if ($rule->versionSlugs !== [] && ! in_array($version->slug, $rule->versionSlugs, true)) {
+                continue;
+            }
+
+            if ($rule->languages !== [] && ! in_array($version->language, $rule->languages, true)) {
+                continue;
+            }
+
+            foreach ($rule->pathPrefixes as $prefix) {
+                if (PathPrefix::covers($prefix, '/')) {
+                    continue;
+                }
+
+                if (PathPrefix::covers($mountPrefix, $prefix) || PathPrefix::covers($prefix, $mountPrefix)) {
+                    // A stored rule always has an id. One without could not
+                    // be named to re-confirm it, so this refuses rather than
+                    // letting the change through unconfirmed.
+                    $dependent[] = $rule->id ?? throw new \LogicException('a stored path rule has no id');
+
+                    break;
+                }
+            }
+        }
+
+        return $dependent;
+    }
+
+    /**
      * Add a rule, refusing everything §8.12 refuses at write time.
      *
      * @param  array<string, mixed>  $requirement  the raw tree, validated here
@@ -160,10 +223,13 @@ final readonly class ReaderPolicies
      *                                      prefix therefore invalidates
      *                                      dependent path rules and MUST
      *                                      require re-confirmation." The
-     *                                      re-confirmation is the dashboard's
-     *                                      (Phase 26); what is enforceable here
-     *                                      is that the pattern is a literal
-     *                                      prefix and not a regex.
+     *                                      re-confirmation is enforced where a
+     *                                      mount changes (`Mounts`, C-19,
+     *                                      through
+     *                                      {@see self::rulesDependingOnMount()});
+     *                                      what is enforceable here is that the
+     *                                      pattern is a literal prefix and not
+     *                                      a regex.
      *
      * @throws PolicyRefused
      */

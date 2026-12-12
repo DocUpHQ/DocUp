@@ -8,8 +8,10 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Access\AccessSurface;
+use App\Access\ComponentCeiling;
 use App\Access\ReaderGate;
 use App\Access\ReaderPolicies;
+use App\Auth\AccessLevel;
 use App\Metrics\Sli;
 use App\Metrics\Stopwatch;
 use App\Search\SearchQuery;
@@ -350,7 +352,9 @@ final class PerfMeasureCommand extends Command
         SnapshotMount $mount,
         SnapshotVersion $version,
     ): float {
-        $gate->authorise($mount, $version, 'en', '/index.html', AccessSurface::Proxy);
+        // A public primary component, so the fifth conjunct is evaluated as it
+        // is on a real page rather than skipped.
+        $gate->authorise($mount, $version, 'en', '/index.html', AccessSurface::Proxy, ComponentCeiling::of(AccessLevel::Public));
 
         $spans = $stopwatch->flush();
 

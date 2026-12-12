@@ -70,6 +70,38 @@ final class AccessDecision
     }
 
     /**
+     * 🛑 Whether this refusal must read as plain absence (S2-08, §8.2.2,
+     * §8.12.23), which is to say carry no decision header at all.
+     *
+     * True for a 404 refusal of a reader who established nothing beyond the
+     * public. §8.12.23 gives that reader a 401 wherever the resource's
+     * existence is public and wherever a credential was rejected, so a 404
+     * to them has exactly one cause: the resource's existence is private.
+     * (§8.1.5's single-origin mode refuses everything with the deny status
+     * and is the one exception; concealing there costs nothing.) A
+     * response that then says *why* it refused — `deny:project_visibility`
+     * on a private project's host, `deny:version_visibility` on a private
+     * version's slug — is a response an unknown host or slug never gives,
+     * and the difference is the answer to the question the 404 was chosen
+     * to refuse.
+     *
+     * 🛑 **False for an authenticated reader, deliberately and not as a
+     * verdict.** `deny_status` applies to them whether the resource's
+     * existence is public or private, so a 404 alone cannot say which, and
+     * this decision does not know the resource. The caller that does decides:
+     * the document proxy conceals every refusal of a resource whose existence
+     * is private, for every reader (`DocumentController::refuseAccess()`).
+     *
+     * The reason is not lost. §20.3's decision log records it for every
+     * refusal, and §8.12.25's simulator reproduces it on demand — neither
+     * reads it from a response.
+     */
+    public function concealsExistence(): bool
+    {
+        return ! $this->allowed && $this->status === 404 && $this->established === AccessLevel::Public;
+    }
+
+    /**
      * The decision header's value — §17's "the decision header".
      *
      * 🛑 A **reason code and a rule position**, never a reason in prose and
@@ -77,14 +109,22 @@ final class AccessDecision
      * strips from every inbound request, so a reader cannot forge one and
      * nothing downstream can mistake theirs for DocUp's.
      *
-     * 🛑 **Why emit it at all on a denial**, when §8.2.2 wants a refusal
-     * indistinguishable from absence: because §8.12.22 requires "a `doctor`
-     * probe for cached private content" and §8.12.25 requires a simulator, and
-     * both need to see *why* from outside the process. The codes are stable
-     * identifiers from a fixed vocabulary ({@see AccessReason}) — they name
-     * which conjunct refused, never what exists. `project_visibility` is true
-     * of every path on a guarded project, including the thousands that do not
-     * exist, so it distinguishes nothing.
+     * 🛑 **Not on a refusal that must read as absence** — see
+     * {@see self::concealsExistence()}. This note used to argue that a code
+     * like `project_visibility` "distinguishes nothing" because it is true of
+     * every path on a guarded project. True per path, false per name (S2-08):
+     * an unknown host carries no decision at all, so the header's presence
+     * alone told anybody which hostnames and version slugs were private. The
+     * operator loses nothing by its absence there — no `doctor` probe reads
+     * it (§8.12.22's containment check asserts the status only), and the
+     * reason is in §20.3's log and in §8.12.25's simulator.
+     *
+     * Everywhere else — an allow, a challenge, an operator's chosen 403 —
+     * the codes are stable identifiers from a fixed vocabulary
+     * ({@see AccessReason}) that name which conjunct decided, never what
+     * exists.
+     *
+     * @return string `allow|challenge|deny:<reason>[;rule=<n>][;by=<leaf>]`
      */
     public function header(): string
     {

@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Composition;
 
+use App\Artifacts\Publisher;
 use App\Audit\ActorType;
 use App\Audit\Audit;
 use App\Auth\AccessLevel;
@@ -17,6 +18,7 @@ use App\Models\ProjectVersion;
 use App\Models\Repository;
 use App\Support\Uuid;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\DB;
 
 /**
  * §8.7.1's component identity, and the move that proves it was worth
@@ -220,24 +222,48 @@ final readonly class Components
     }
 
     /**
-     * 🛑 §8.7.7's loosening, which is a separate audited action.
+     * 🛑 §8.7.7's change of ceiling, which is a separate audited action.
      *
      * > "Loosening a ceiling MUST be a separate audited action that
      * > re-validates every existing mount and unpublishes any version it
      * > would declassify."
      *
-     * Loosening (public ← members) can never declassify: every existing
-     * mount was validated against a stricter ceiling and stays valid. It is
-     * **tightening** that breaks mounts, and this refuses it rather than
-     * unpublishing live versions behind an operator's back — the
-     * requirement's "unpublishes any version it would declassify" is about
-     * the loosening direction, where a version becomes visible to more
-     * people, and tightening has the opposite shape: the version is fine and
-     * the mount is not.
+     * **Loosening can declassify (B-01).** Phase 13 argued here that it
+     * could not, because every mount was validated against a stricter
+     * ceiling when it was made. That holds only while the version's
+     * visibility stands still. A version flipped to public after a
+     * `restricted` component was mounted in it is protected inside that
+     * mount by the ceiling alone (§18.23, and the read-side re-evaluation
+     * that exists for it), and the publish-time backstop refuses to publish
+     * it again — until the ceiling is loosened. Then the re-snapshot below
+     * hands the next publication, a webhook build as readily as a person, a
+     * manifest that serves the component to everybody the version admits.
      *
-     * So: loosen freely, audited. Tighten only when no mount would be
-     * orphaned, and name the ones that would.
+     * So every mount is re-validated, and each published version the
+     * loosening would declassify ({@see MountPolicy::declassifies()}) is
+     * withdrawn through the publisher's own machinery
+     * ({@see Publisher::unpublish()}): readers get a 404 and the version is
+     * pinned against automatic republication, so it returns only when a
+     * person republishes it under the new ceiling or unpins it. A version
+     * the ceiling never protected — its own visibility already at least as
+     * strict — loses nothing and stays published.
      *
+     * **Tightening** has the opposite shape: the version is fine and the
+     * mount is not. It is refused while any mount would be orphaned, naming
+     * the versions, rather than unpublishing live documentation behind an
+     * operator's back.
+     *
+     * 🛑 One transaction, with the component row locked first. That is the
+     * lock {@see Mounts::attach()} takes before it snapshots the ceiling, so
+     * a mount made concurrently is either among those re-validated here or is
+     * made afterwards against the new ceiling — never made against the old
+     * one and missed by both. The withdrawals, the new ceiling, the
+     * re-snapshot and the audit then commit together or not at all.
+     *
+     * @param  Publisher|null  $publisher  defaulted from the container: it
+     *                                     needs the artifact store, and the
+     *                                     callers that never loosen should not
+     *                                     have to build one
      * @param  string|null  $actorId  raw 16 bytes
      *
      * @throws CompositionRefused
@@ -247,60 +273,168 @@ final readonly class Components
         AccessLevel $level,
         MountPolicy $policy = new MountPolicy,
         ?string $actorId = null,
+        ?Publisher $publisher = null,
     ): Component {
-        $previous = $component->min_access;
+        $locked = DB::transaction(function () use ($component, $level, $policy, $actorId, $publisher): Component {
+            $locked = Component::query()->whereKey($component->id)->lockForUpdate()->firstOrFail();
+            $previous = $locked->min_access;
 
-        if ($level->stricter($previous)) {
-            $blocked = [];
-
+            // In version order, so two changes reaching the same versions
+            // lock them in the same order.
             /** @var list<ComponentMount> $mounts */
             $mounts = array_values(
-                ComponentMount::query()->where('component_id', $component->id)->get()->all(),
+                ComponentMount::query()
+                    ->with('projectVersion')
+                    ->where('component_id', $locked->id)
+                    ->orderBy('project_version_id')
+                    ->get()
+                    ->all(),
             );
 
-            foreach ($mounts as $mount) {
-                $version = $mount->projectVersion;
-
-                if (! $version instanceof ProjectVersion) {
-                    continue;
-                }
-
-                if ($level->stricter($policy->effectiveVisibility($version))) {
-                    $blocked[] = Uuid::toText($version->id);
-                }
+            if ($level->stricter($previous)) {
+                $this->refuseOrphaningMounts($mounts, $level, $policy);
             }
 
-            if ($blocked !== []) {
-                throw CompositionRefused::of(
-                    CompositionRejection::CeilingTighteningWouldOrphanMounts,
-                    count($blocked).' mounted version(s) would become invalid: '.implode(', ', $blocked),
-                );
+            $unpublished = $previous->stricter($level)
+                ? $this->withdrawDeclassified($locked, $mounts, $level, $policy, $actorId, $publisher)
+                : [];
+
+            $locked->forceFill(['min_access' => $level->value])->save();
+
+            /*
+             * 🛑 Re-validated mounts get a fresh snapshot. §8.7.7 denormalises
+             * the ceiling into the manifest, and a snapshot left at the old
+             * value would mean the serving path re-checking against a number
+             * nobody holds any more. Safe to write for the versions withdrawn
+             * above: what reaches a reader next is a deliberate republish.
+             */
+            ComponentMount::query()
+                ->where('component_id', $locked->id)
+                ->update(['min_access_snapshot' => $level->value]);
+
+            Audit::record(
+                action: $level->stricter($previous) ? 'component.ceiling.tightened' : 'component.ceiling.loosened',
+                actorType: $actorId === null ? ActorType::System : ActorType::User,
+                organisationId: $locked->organisation_id,
+                actorId: $actorId,
+                subjectType: 'component',
+                subjectId: $locked->id,
+                payload: [
+                    'from' => $previous->value,
+                    'to' => $level->value,
+                    // §8.22.5: identifiers only. Each also carries its own
+                    // `version.unpublished` event.
+                    'unpublished' => $unpublished,
+                ],
+            );
+
+            return $locked;
+        });
+
+        // The caller's model, brought up to the row it just changed.
+        $component->setRawAttributes($locked->getAttributes(), sync: true);
+
+        return $component;
+    }
+
+    /**
+     * Refuse a tightening that would leave a mount above its version.
+     *
+     * @param  list<ComponentMount>  $mounts
+     *
+     * @throws CompositionRefused
+     */
+    private function refuseOrphaningMounts(array $mounts, AccessLevel $level, MountPolicy $policy): void
+    {
+        $blocked = [];
+
+        foreach ($mounts as $mount) {
+            $version = $mount->projectVersion;
+
+            if (! $version instanceof ProjectVersion) {
+                continue;
+            }
+
+            if ($level->stricter($policy->effectiveVisibility($version))) {
+                $blocked[] = Uuid::toText($version->id);
             }
         }
 
-        $component->forceFill(['min_access' => $level->value])->save();
+        if ($blocked !== []) {
+            throw CompositionRefused::of(
+                CompositionRejection::CeilingTighteningWouldOrphanMounts,
+                count($blocked).' mounted version(s) would become invalid: '.implode(', ', $blocked),
+            );
+        }
+    }
 
-        /*
-         * 🛑 Re-validated mounts get a fresh snapshot. §8.7.7 denormalises
-         * the ceiling into the manifest, and a snapshot left at the old
-         * value would mean the serving path re-checking against a number
-         * nobody holds any more.
-         */
-        ComponentMount::query()
-            ->where('component_id', $component->id)
-            ->update(['min_access_snapshot' => $level->value]);
+    /**
+     * 🛑 §8.7.7's "unpublishes any version it would declassify".
+     *
+     * The ceiling a mount was last held to is the stricter of its snapshot
+     * and the component's previous ceiling. They agree whenever this class
+     * wrote both; where an older writer left them apart, the stricter one is
+     * the protection a reader may have been relying on, and assuming the
+     * looser would be assuming the disclosure away.
+     *
+     * Only a PUBLISHED version is withdrawn: only a published one has readers
+     * whose view the loosening changes, and only a published one can be
+     * unpublished. One that is not published could not have been published
+     * past the old ceiling — {@see Mounts::assertPublishable()} refuses it —
+     * so whatever it serves first, it serves under the new one.
+     *
+     * @param  Component  $component  the locked row, still at its previous
+     *                                ceiling
+     * @param  list<ComponentMount>  $mounts
+     * @param  string|null  $actorId  raw 16 bytes
+     * @return list<string> the withdrawn versions, as UUID text
+     */
+    private function withdrawDeclassified(
+        Component $component,
+        array $mounts,
+        AccessLevel $level,
+        MountPolicy $policy,
+        ?string $actorId,
+        ?Publisher $publisher,
+    ): array {
+        $unpublished = [];
 
-        Audit::record(
-            action: $level->stricter($previous) ? 'component.ceiling.tightened' : 'component.ceiling.loosened',
-            actorType: $actorId === null ? ActorType::System : ActorType::User,
-            organisationId: $component->organisation_id,
-            actorId: $actorId,
-            subjectType: 'component',
-            subjectId: $component->id,
-            payload: ['from' => $previous->value, 'to' => $level->value],
-        );
+        foreach ($mounts as $mount) {
+            $version = $mount->projectVersion;
 
-        return $component;
+            if (! $version instanceof ProjectVersion || ! $version->published) {
+                continue;
+            }
+
+            $previous = $component->min_access;
+            $heldTo = $mount->min_access_snapshot->stricter($previous) ? $mount->min_access_snapshot : $previous;
+
+            if (! $policy->declassifies($heldTo, $level, $version)) {
+                continue;
+            }
+
+            $publisher ??= app(Publisher::class);
+
+            /*
+             * The pin's reason is what the person who finds the version
+             * withdrawn reads first, so it names the component and the way
+             * back. A component key is at most 100 characters, which keeps
+             * this inside `pinned_reason`'s 255.
+             */
+            $withdrawn = $publisher->unpublish(
+                version: $version,
+                reasonCode: 'component.ceiling_loosened',
+                reason: '§8.7.7: component '.$component->key
+                    .' loosened to '.$level->value.' would declassify this version. Republish it deliberately, or unpin.',
+                actorId: $actorId,
+            );
+
+            if ($withdrawn) {
+                $unpublished[] = Uuid::toText($version->id);
+            }
+        }
+
+        return $unpublished;
     }
 
     /** @param string $componentId raw 16 bytes */

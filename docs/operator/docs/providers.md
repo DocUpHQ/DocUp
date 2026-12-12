@@ -127,6 +127,10 @@ the secret is redacted from the logs.
 That conversion happens even when the secret is invalid, because the point is
 to get it out of the URL — it just sets no cookie.
 
+Signing out (`POST /_/auth/logout`) expires that cookie with the rest, so a
+share link does not outlive a sign-out on a shared machine. Opening the link
+again sets it again.
+
 #### An expired link gives a 404, not a 401
 
 A share secret that does not resolve — expired, revoked, used up, or never

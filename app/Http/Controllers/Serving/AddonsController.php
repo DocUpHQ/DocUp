@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Serving;
 
 use App\Access\AccessSurface;
+use App\Access\ComponentCeiling;
 use App\Access\ReaderContext;
 use App\Access\ReaderGate;
 use App\Addons\AddonsContext;
@@ -25,6 +26,7 @@ use App\Serving\CanonicalLocation;
 use App\Serving\CanonicalLocations;
 use App\Serving\CanonicalPath;
 use App\Serving\ManifestReader;
+use App\Serving\PublicExistence;
 use App\Serving\RejectionReason;
 use App\Serving\Resolver;
 use App\Serving\RouteKind;
@@ -191,16 +193,14 @@ final readonly class AddonsController
              * so the branded-404 payload of a project with nothing published
              * is unaffected.
              *
-             * 🛑 **Not applied to the two calls below**, and that is a
-             * decision rather than an omission: {@see self::authorisedVersions()}
-             * and {@see self::mayDescribeProject()} ask "may this reader be
-             * told this version exists" at the version root, which is a
-             * different question from "may this reader read this page". §8.12.9
-             * already makes path-scoped rules best-effort on derived surfaces.
-             * Applying the primary mount's ceiling to the flyout's version list
-             * is a change to what the flyout shows and wants its own tests;
-             * it is recorded as a follow-up in the build log rather than done
-             * here on the way past.
+             * 🛑 **This decides the page being read, and only that page.**
+             * {@see self::authorisedVersions()} and
+             * {@see self::mayDescribeProject()} ask "may this reader be told
+             * this version exists", at the version root and with the root's
+             * ceiling. The pages the payload *names* — this page in the other
+             * versions, and every entry of the navigation tree — are decided
+             * one by one at their own paths, by {@see self::readablePages()}
+             * and `AddonsPayload::navigation()` (§8.12.9, C-02).
              */
             $decision = $this->gate->authorise(
                 mount: $mount,
@@ -208,25 +208,58 @@ final readonly class AddonsController
                 language: $route->language,
                 path: $route->remainder,
                 surface: AccessSurface::Addons,
-                componentMinAccess: $this->manifests->ceilingForPath(
+                componentCeiling: $this->manifests->ceilingForPath(
                     $version->publishedManifestId,
                     $route->remainder,
                 ),
                 reader: $reader->context,
             );
 
-            if (! $decision->allowed) {
-                return $this->refuse($mount->project->denyStatus, 'addons.denied');
+            if ($decision->allowed) {
+                $decisionHeader = $decision->header();
+            } elseif ($decision->status !== 404 || PublicExistence::of($mount, $version)) {
+                // §8.12.23's status, from the decision: never `deny_status`
+                // read off the row, which ignores who is asking (RM-240).
+                return $this->refuse($decision->status, 'addons.denied');
+            } else {
+                /*
+                 * 🛑 RM-240: S2-08's rule, on the payload's door. A refused
+                 * version whose existence is private answers as a version
+                 * that does not exist — the request goes on unresolved, and
+                 * gets what an unknown slug gets: the project's payload for a
+                 * reader who may see the project, the unknown host's 404 for
+                 * one who may not. Refusing it `addons.denied` enumerated a
+                 * public project's private versions, 404 against the unknown
+                 * slug's 200.
+                 *
+                 * The route is replaced as well as the version, because the
+                 * flyout and the notifications read the route's remainder,
+                 * and a concealed request must build nothing an unknown slug
+                 * would not. The reason is not lost: the gate logged it.
+                 */
+                $version = null;
+                $route = RouteOutcome::rejected('version.no_match', RejectionReason::VersionNotFound);
             }
+        }
 
-            $decisionHeader = $decision->header();
-        } elseif (! $this->mayDescribeProject($mount, $reader->context)) {
-            return $this->refuse($mount->project->denyStatus, 'addons.denied');
+        if (! $version instanceof SnapshotVersion) {
+            $refusal = $this->refusalToDescribe($mount, $reader->context);
+
+            if ($refusal instanceof Response) {
+                return $refusal;
+            }
         }
 
         $rows = $this->authorisedVersions($mount, $reader->context);
         $remainder = $version instanceof SnapshotVersion ? $route->remainder : '';
-        $pageExists = $this->pageExistence($rows, $remainder);
+        $pageExists = $this->readablePages(
+            $mount,
+            $version,
+            $rows,
+            $remainder,
+            $this->pageExistence($rows, $remainder),
+            $reader->context,
+        );
 
         $context = new AddonsContext(
             project: $project,
@@ -236,8 +269,9 @@ final readonly class AddonsController
             hostKind: $snapshot->kind,
             rows: $rows,
             pageExists: $pageExists,
-            notice: $this->noticeFor($mount, $route, $version, $remainder, $pageExists),
+            notice: $this->noticeFor($mount, $version, $remainder, $pageExists, $reader->context),
             origin: $request->getSchemeAndHttpHost(),
+            reader: $reader->context,
         );
 
         /*
@@ -362,13 +396,19 @@ final readonly class AddonsController
                 language: $version->language,
                 /*
                  * The version root rather than the page being read. The question
-                 * is "may this reader be told this version exists", and §8.12.9
-                 * already states that path-scoped rules are best-effort for
-                 * derived surfaces — asking about a path that may not exist in
-                 * that version would be answering a different question.
+                 * is "may this reader be told this version exists"; whether they
+                 * may be sent to this page in it is a second question, asked by
+                 * readablePages() at the page's own path (§8.12.9, C-02).
                  */
                 path: '',
                 surface: AccessSurface::Addons,
+                /*
+                 * 🛑 The version root's component, because the root is the
+                 * path being asked about (B-02, Phase 40). Until then this
+                 * call passed no ceiling, so a version whose primary component
+                 * is `restricted` was listed to readers it refuses page by page.
+                 */
+                componentCeiling: $this->manifests->ceilingForPath($version->publishedManifestId, ''),
                 reader: $reader,
             );
 
@@ -408,6 +448,71 @@ final readonly class AddonsController
     }
 
     /**
+     * 🛑 §8.12.9: a version's copy of this page is offered only to a reader
+     * who may read it there (C-02).
+     *
+     * The flyout, and the banner that points at the default version, link
+     * "this page, in that version" wherever {@see self::pageExistence()}
+     * found it. Each version in the list was decided at its root, and a rule
+     * scoped to a version and a path — `/internal` in `v2` only — never
+     * matches a root. So a reader allowed this page in `v1` was handed its URL
+     * in `v2`, which told them the page is there and closed to them. Each
+     * other version's copy is now decided at the remainder, the way the
+     * request for its URL will be, and a copy this reader may not read is
+     * reported absent: the link falls back to that version's root, exactly as
+     * it does for a page the version does not have.
+     *
+     * The version being read is left as it is. Its request was allowed a
+     * moment ago, and a second answer about it could only disagree with the
+     * first — and turn the page into a missing one for §8.6.13's notice.
+     *
+     * @param  array<string, ProjectVersion>  $rows
+     * @param  array<string, bool>  $pageExists  {@see self::pageExistence()}'s answer
+     * @return array<string, bool> the same answer, with refused copies false
+     */
+    private function readablePages(
+        SnapshotMount $mount,
+        ?SnapshotVersion $current,
+        array $rows,
+        string $remainder,
+        array $pageExists,
+        ReaderContext $reader,
+    ): array {
+        if ($remainder === '') {
+            // Version roots, which authorisedVersions() has already decided.
+            return $pageExists;
+        }
+
+        foreach ($rows as $key => $row) {
+            if (! ($pageExists[$key] ?? false) || $current?->id === $row->id) {
+                continue;
+            }
+
+            $version = $this->snapshotVersionFor($mount, $row);
+
+            if (! $version instanceof SnapshotVersion) {
+                $pageExists[$key] = false;
+
+                continue;
+            }
+
+            $manifestId = $version->publishedManifestId;
+
+            $pageExists[$key] = $this->gate->mayReadEach(
+                mount: $mount,
+                version: $version,
+                language: $version->language,
+                paths: [$remainder],
+                surface: AccessSurface::Addons,
+                componentCeiling: fn (string $path): ComponentCeiling => $this->manifests->ceilingForPath($manifestId, $path),
+                reader: $reader,
+            )[$remainder] ?? false;
+        }
+
+        return $pageExists;
+    }
+
+    /**
      * §8.6.13's notice, built from the same collaborators the document uses.
      *
      * 🛑 **{@see Translations} and {@see CanonicalLocations}, not a second
@@ -419,35 +524,25 @@ final readonly class AddonsController
      * §8.6.13's whole subject is a reader being told the truth about a missing
      * translation.
      *
+     * 🛑 **One case, not two.** The payload also used to announce a language
+     * the project does not publish, listing every servable version's language
+     * — private ones included — before any reader was authorised. S2-08 took
+     * that banner off the document path, where the case is an unknown slug,
+     * and RM-240 takes it off here: the two must not disagree, and the payload
+     * must not answer what the document conceals.
+     *
+     * 🛑 And it offers only the translations this reader may open (RM-242),
+     * decided by {@see self::siblingsReadableBy()}.
+     *
      * @param  array<string, bool>  $pageExists
      */
     private function noticeFor(
         SnapshotMount $mount,
-        RouteOutcome $route,
         ?SnapshotVersion $version,
         string $remainder,
         array $pageExists,
+        ReaderContext $reader,
     ): ?TranslationNotice {
-        $location = $this->canonical->for($mount->project->id, $mount->project->routingEpoch);
-
-        if (! $location instanceof CanonicalLocation) {
-            return null;
-        }
-
-        /*
-         * The project publishes nothing in the language the URL asked for. The
-         * resolver already decided this and carried the language on the
-         * rejection for exactly this purpose — see
-         * {@see RouteOutcome::rejectedIn()}.
-         */
-        if ($route->reason === RejectionReason::LanguageNotFound && $route->language !== '') {
-            return new TranslationNotice(
-                TranslationNotice::LANGUAGE_ABSENT,
-                $route->language,
-                $this->translations->languageRoots($mount->project, $location),
-            );
-        }
-
         /*
          * The language exists, the version resolved, and the page is not in it.
          * `$pageExists` holds the manifest's answer for every version in the
@@ -457,9 +552,21 @@ final readonly class AddonsController
             return null;
         }
 
+        $location = $this->canonical->for($mount->project->id, $mount->project->routingEpoch);
+
+        if (! $location instanceof CanonicalLocation) {
+            return null;
+        }
+
         $elsewhere = [];
 
-        foreach ($this->translations->pagesFor($mount->project, $version, $remainder, $location) as $page) {
+        foreach ($this->translations->pagesFor(
+            $mount->project,
+            $version,
+            $remainder,
+            $location,
+            $this->siblingsReadableBy($mount, $reader),
+        ) as $page) {
             if ($page['language'] === $version->language) {
                 /*
                  * The page exists in the language being served and the manifest
@@ -480,36 +587,84 @@ final readonly class AddonsController
     }
 
     /**
-     * Whether this reader may be told anything about the project at all.
+     * Whether this reader may be told anything about the project at all,
+     * answered as the refusal to send when they may not; null when they may.
      *
      * Used only where the path resolved to no version. The project's default
      * version stands in: a reader allowed to read the version the project points
-     * new readers at (§8.6.14) is one allowed to know the project exists, and a
-     * reader refused there gets §8.12.23's status rather than a payload.
+     * new readers at (§8.6.14) is one allowed to know the project exists.
+     *
+     * 🛑 **A refusal is told apart from an unknown host only where the
+     * project's existence is public (RM-240).** A refused project that is
+     * private, or reached only through a private default version, answers
+     * exactly as a host with no project. Any other refusal carries the
+     * decision's own status — never `deny_status` read off the row, which
+     * ignores who asks: §8.12.23 gives a 403 to a reader who has signed in,
+     * and a project set to 403 answered an anonymous caller 403, which said
+     * the name exists.
      */
-    private function mayDescribeProject(SnapshotMount $mount, ReaderContext $reader): bool
+    private function refusalToDescribe(SnapshotMount $mount, ReaderContext $reader): ?Response
     {
         $default = $mount->project->defaultVersion();
 
         if (! $default instanceof SnapshotVersion) {
             /*
-             * No servable default version. There is nothing to describe and
-             * nothing to leak, so the payload is served: it carries the
-             * installation theme and an empty flyout, which is exactly what a
-             * reader of a branded 404 on a project with nothing published
-             * should see.
+             * No servable default version, so nothing to decide against. The
+             * payload then carries only the installation theme and an empty
+             * flyout, which is what a reader of a branded 404 on a project
+             * with nothing published should see — when the project is public.
+             *
+             * 🛑 A private one answers as an unknown host, as its document
+             * path does (`version.no_default`, S2-08). The body would leak
+             * nothing; the 200 where an unknown host gets a 404 is the name.
              */
-            return true;
+            return $mount->project->visibility === 'public' ? null : $this->refuse(404);
         }
 
-        return $this->gate->authorise(
+        $decision = $this->gate->authorise(
             mount: $mount,
             version: $default,
             language: $default->language,
             path: '',
             surface: AccessSurface::Addons,
+            // The version root's component, for the reason given above.
+            componentCeiling: $this->manifests->ceilingForPath($default->publishedManifestId, ''),
             reader: $reader,
-        )->allowed;
+        );
+
+        if ($decision->allowed) {
+            return null;
+        }
+
+        return $decision->status === 404 && ! PublicExistence::of($mount, $default)
+            ? $this->refuse(404)
+            : $this->refuse($decision->status, 'addons.denied');
+    }
+
+    /**
+     * 🛑 Which of this page's translations the notice may offer (RM-242).
+     *
+     * Each is decided as {@see self::readablePages()} decides another
+     * version's copy of the page: by the gate, at the remainder, with that
+     * version's component ceiling. The payload is private to its reader
+     * ({@see CachePolicy::forAddons()}), so the reader is the one asked.
+     *
+     * @return \Closure(SnapshotVersion, string): bool
+     */
+    private function siblingsReadableBy(SnapshotMount $mount, ReaderContext $reader): \Closure
+    {
+        return fn (SnapshotVersion $sibling, string $within): bool => $this->gate->mayReadEach(
+            mount: $mount,
+            version: $sibling,
+            language: $sibling->language,
+            paths: [$within],
+            surface: AccessSurface::Addons,
+            componentCeiling: fn (string $path): ComponentCeiling => $this->manifests->ceilingForPath(
+                $sibling->publishedManifestId,
+                $path,
+            ),
+            reader: $reader,
+        )[$within] ?? false;
     }
 
     /** The snapshot's view of a row, when the mount exposes it. */

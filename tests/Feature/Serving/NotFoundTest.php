@@ -45,7 +45,13 @@ final class NotFoundTest extends TestCase
         $box = new PenaltyBox;
         $source = '198.51.100.'.random_int(1, 254);
 
-        $before = CachePolicy::forAbsence()->headers();
+        /*
+         * The 404 that is edge-cacheable at all: a page missing from a public
+         * version of a public project. Since S2-08 every other 404 on the
+         * documentation origin is the concealed, private one, and "remain
+         * edge-cacheable" is a statement about the 404s that are.
+         */
+        $before = CachePolicy::forAbsence(projectIsPublic: true, versionIsPublic: true)->headers();
 
         $this->assertStringContainsString('public', $before['Cache-Control'] ?? '');
 
@@ -66,7 +72,11 @@ final class NotFoundTest extends TestCase
          * cacheability — a shorter TTL under load would be the same mistake
          * in a smaller size.
          */
-        $this->assertSame($before, CachePolicy::forAbsence()->headers(), '🛑 "edge-cacheable throughout"');
+        $this->assertSame(
+            $before,
+            CachePolicy::forAbsence(projectIsPublic: true, versionIsPublic: true)->headers(),
+            '🛑 "edge-cacheable throughout"',
+        );
     }
 
     /** An ordinary reader with a stale bookmark is never penalised. */
@@ -183,12 +193,37 @@ final class NotFoundTest extends TestCase
     }
 
     /**
-     * 🛑 And a rejection that fired before any project was identified **is**
-     * cacheable, because there was no tenant for it to be about.
+     * 🛑 And a rejection that fired before any project was identified is
+     * **not** publicly cacheable either (S2-08).
+     *
+     * It used to be, on the ground that there was no tenant for it to be
+     * about. Per request that is true; per name it was the leak. An unknown
+     * host or version slug answered `public, max-age=15` while a private
+     * project's host or a private version's slug answered `private,
+     * no-store`, so the cache class alone said which names were taken.
+     * Nothing identified now takes the private class a refusal takes, and so
+     * does the concealed 404 that answers for all of them.
      */
-    public function test_a_404_about_nothing_is_publicly_cacheable(): void
+    public function test_a_404_about_nothing_is_not_publicly_cacheable(): void
     {
-        $headers = CachePolicy::forAbsence()->headers();
+        foreach ([CachePolicy::forAbsence()->headers(), CachePolicy::forConcealment()->headers()] as $headers) {
+            $this->assertStringContainsString('no-store', $headers['Cache-Control'] ?? '');
+            $this->assertStringContainsString('no-store', $headers['CDN-Cache-Control'] ?? '');
+            $this->assertStringNotContainsString('public', $headers['Cache-Control'] ?? '');
+            $this->assertStringNotContainsString('public', $headers['CDN-Cache-Control'] ?? '');
+            $this->assertArrayNotHasKey('Cache-Tag', $headers, '🛑 no cache tag on a private response');
+        }
+    }
+
+    /**
+     * 🛑 §8.11.8's edge-cacheable 404 survives where it is safe: a page missing
+     * from a public version of a public project, under no rule narrower than
+     * public. There the refusal it could be confused with is a 401 challenge,
+     * not a 404.
+     */
+    public function test_a_404_inside_a_public_version_is_edge_cacheable_and_short(): void
+    {
+        $headers = CachePolicy::forAbsence(projectIsPublic: true, versionIsPublic: true)->headers();
 
         $this->assertStringContainsString('public', $headers['Cache-Control'] ?? '');
         $this->assertStringContainsString('public', $headers['CDN-Cache-Control'] ?? '');
@@ -198,6 +233,11 @@ final class NotFoundTest extends TestCase
          * one answer a publish makes wrong.
          */
         $this->assertMatchesRegularExpression('/max-age=(?:[1-9]|[1-5]\d|60)\b/', $headers['Cache-Control'] ?? '');
+
+        // A rule that is not publicly cacheable narrows it, as §9.3.2 requires.
+        $guarded = CachePolicy::forAbsence(projectIsPublic: true, versionIsPublic: true, rulePubliclyCacheable: false);
+
+        $this->assertStringContainsString('no-store', $guarded->headers()['Cache-Control'] ?? '');
     }
 
     /**
