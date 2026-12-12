@@ -50,9 +50,10 @@ final class ShareCredentialController
      *
      * @throws BindingRefused 422 `credential.*` or
      *                        `binding.*`: a share link with no expiry, a
-     *                        binding not marked shareable, sharing disabled
-     *                        by single-origin mode, or a binding the
-     *                        project cannot reach
+     *                        password on a reader token, a binding not
+     *                        marked shareable, sharing disabled by
+     *                        single-origin mode, or a binding the project
+     *                        cannot reach
      */
     public function store(Request $request, string $project): JsonResponse
     {
