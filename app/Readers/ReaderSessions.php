@@ -76,6 +76,10 @@ final readonly class ReaderSessions
 
     public const int ABSOLUTE_SECONDS = 24 * 3600;
 
+    /**
+     * @param  RoleResolver  $roles  a member's roles on the project a request is for
+     * @param  OrganisationContext  $context  sessions are read across organisations
+     */
     public function __construct(
         private RoleResolver $roles,
         private OrganisationContext $context,
@@ -390,6 +394,8 @@ final readonly class ReaderSessions
      * true is that this method does not ask. The resolver would raise if it
      * were asked ({@see RoleResolver::rolesFor()} is typed on `User`), which is
      * the backstop; not asking is the design.
+     *
+     * @param  Project|null  $project  null for the session's own project
      */
     public function contextFor(SessionRecord $session, ?Project $project = null): ReaderContext
     {

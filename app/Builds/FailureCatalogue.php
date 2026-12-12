@@ -130,6 +130,7 @@ final class FailureCatalogue
               .'state, which is itself a defect — please report it with the build reference.';
     }
 
+    /** Whether the catalogue has a message for this failure identifier. */
     public static function has(string $identifier): bool
     {
         return array_key_exists($identifier, self::MESSAGES);

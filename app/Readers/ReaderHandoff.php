@@ -469,6 +469,16 @@ final readonly class ReaderHandoff
             ], '', '&', PHP_QUERY_RFC3986);
     }
 
+    /**
+     * The dashboard URL that begins §8.12.10's handoff for a reader on a
+     * documentation origin. Always `https`: there is no plaintext dashboard to
+     * send a reader to.
+     *
+     * @param  string  $domainId  the documentation host's domain, raw 16 bytes
+     * @param  string  $challenge  the PKCE challenge whose verifier the origin keeps
+     * @param  string  $returnPath  where the reader goes afterwards, reduced to a
+     *                              safe path on that origin
+     */
     public function startUrl(string $domainId, string $challenge, string $returnPath): string
     {
         /*

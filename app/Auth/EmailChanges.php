@@ -35,6 +35,11 @@ use Illuminate\Support\Facades\DB;
  */
 final readonly class EmailChanges
 {
+    /**
+     * @param  Notifications  $notifications  the account-security channel: the
+     *                                        confirmation to the new address, and
+     *                                        the notice to the old one
+     */
     public function __construct(private Notifications $notifications) {}
 
     /** How long the confirmation link lives. */

@@ -36,6 +36,7 @@ use Illuminate\Support\Facades\DB;
  */
 final readonly class SeparationOfDuty
 {
+    /** @param  RoleAssignments  $assignments  where the separated role is granted, as every role is */
     public function __construct(
         private RoleAssignments $assignments = new RoleAssignments,
     ) {}

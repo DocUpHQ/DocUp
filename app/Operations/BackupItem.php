@@ -45,6 +45,7 @@ enum BackupItem: string
     case RenderedThemeCss = 'rendered_theme_css';
     case EdgeCertificateStore = 'edge_certificate_store';
 
+    /** How the backup set holds the item. */
     public function kind(): BackupKind
     {
         return match ($this) {

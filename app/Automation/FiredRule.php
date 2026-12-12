@@ -20,6 +20,10 @@ use App\Models\ProjectVersion;
  */
 final readonly class FiredRule
 {
+    /**
+     * @param  AutomationRule  $rule  the rule that matched
+     * @param  ProjectVersion  $version  the version it acted on
+     */
     public function __construct(
         public AutomationRule $rule,
         public ProjectVersion $version,

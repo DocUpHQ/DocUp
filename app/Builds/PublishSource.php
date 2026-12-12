@@ -46,6 +46,7 @@ interface PublishSource
      */
     public function archivePath(): string;
 
+    /** The version that publishes. */
     public function version(): ProjectVersion;
 
     /** Raw 16 bytes, or null when the system did it rather than a person. */

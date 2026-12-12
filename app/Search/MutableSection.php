@@ -36,6 +36,13 @@ final class MutableSection
      */
     private int $length = 0;
 
+    /**
+     * @param  string|null  $anchor  the heading's own `id`, or null for the page-level
+     *                               section before the first heading
+     * @param  string  $title  the section's own heading text
+     * @param  string  $headingPath  the ancestor headings, outermost first (§8.16.3)
+     * @param  int  $position  document order within the page
+     */
     public function __construct(
         private readonly ?string $anchor,
         private readonly string $title,

@@ -44,6 +44,7 @@ use App\Unsafe\UnsafeMode;
  */
 final readonly class Themes
 {
+    /** @param  TokenGrammar  $grammar  the one parse of a branding value (§8.14.2) */
     public function __construct(private TokenGrammar $grammar) {}
 
     /** With the installation font catalogue and no asset scope — enough to read. */

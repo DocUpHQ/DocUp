@@ -26,6 +26,11 @@ final class EndpointRefused extends \RuntimeException implements Refusal
         parent::__construct($rejection->identifier().($detail === '' ? '' : ': '.$detail));
     }
 
+    /**
+     * Refuse for one of {@see EndpointRejection}'s reasons.
+     *
+     * @param  string  $detail  appended to the identifier after a colon; empty adds nothing
+     */
     public static function of(EndpointRejection $rejection, string $detail = ''): self
     {
         return new self($rejection, $detail);

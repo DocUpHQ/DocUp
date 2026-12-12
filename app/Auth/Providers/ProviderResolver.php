@@ -34,6 +34,7 @@ use App\Serving\SnapshotProject;
  */
 final readonly class ProviderResolver
 {
+    /** @param  Bindings  $bindings  the bindings that bear on a project */
     public function __construct(private Bindings $bindings) {}
 
     /**

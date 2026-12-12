@@ -48,6 +48,7 @@ use Illuminate\Http\Request;
  */
 final class OrganisationController
 {
+    /** @param  Organisations  $organisations  creates a tenant (§8.2.1) */
     public function __construct(private readonly Organisations $organisations) {}
 
     /** Create an organisation (§8.2.1). */

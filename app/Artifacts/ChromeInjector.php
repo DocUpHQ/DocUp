@@ -86,8 +86,10 @@ final class ChromeInjector
      */
     private const HTML_EXTENSIONS = ['html', 'htm', 'xhtml'];
 
+    /** @param  int  $maxBytes  the largest page the chrome goes into; a larger one is refused as too large (§8.15.4) */
     public function __construct(private readonly int $maxBytes) {}
 
+    /** An injector with `artifacts.chrome.max_html_bytes`, or 4 MiB when that is not a number. */
     public static function fromConfig(): self
     {
         $max = config('artifacts.chrome.max_html_bytes');

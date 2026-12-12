@@ -40,6 +40,10 @@ use Illuminate\Database\Eloquent\Scope;
  */
 trait BelongsToOrganisation
 {
+    /**
+     * Scope every query to the declared organisation, unless the context spans
+     * them all, and stamp it on a new row that names none (§8.2.1).
+     */
     public static function bootBelongsToOrganisation(): void
     {
         static::addGlobalScope(new class implements Scope

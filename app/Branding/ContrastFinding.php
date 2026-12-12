@@ -12,6 +12,15 @@ use App\Audit\CanonicalJson;
 /** One row of the §8.14.5 contrast report: a pair, a scheme and a verdict. */
 final readonly class ContrastFinding
 {
+    /**
+     * @param  string  $foreground  the foreground token's name
+     * @param  string  $background  the background token's name
+     * @param  ColourScheme  $scheme  which scheme's values these are
+     * @param  ContrastRole  $role  what the pair is for, which decides its thresholds
+     * @param  string  $surface  where the chrome uses the pair, in words for the operator
+     * @param  float  $ratio  the contrast ratio, over the scheme's backdrop
+     * @param  ContrastVerdict  $verdict  what §8.14.5's thresholds say about it
+     */
     public function __construct(
         public string $foreground,
         public string $background,

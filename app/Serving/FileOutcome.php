@@ -53,6 +53,7 @@ final class FileOutcome
         return new self(FileKind::Directory, directoryRedirect: $slashForm);
     }
 
+    /** A file the request may not have, and why. */
     public static function rejected(RejectionReason $reason): self
     {
         return new self(FileKind::Rejected, reason: $reason);

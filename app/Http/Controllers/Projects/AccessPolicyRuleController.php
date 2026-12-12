@@ -29,8 +29,13 @@ final class AccessPolicyRuleController
 {
     use AuthorisesAccessConfiguration;
 
+    /** @param  ReaderPolicies  $policies  each project's reader policy */
     public function __construct(private readonly ReaderPolicies $policies) {}
 
+    /**
+     * Add a rule to the project's reader policy, showing why one that could never match is refused
+     * (§8.12.7).
+     */
     public function store(Request $request, string $organisationSlug, Project $project): RedirectResponse
     {
         $actor = $this->authoriseAccess($request, $project);
@@ -67,6 +72,7 @@ final class AccessPolicyRuleController
         return back()->with('status', 'rule-added');
     }
 
+    /** Delete a rule from the project's reader policy (§8.12.9). */
     public function destroy(Request $request, string $organisationSlug, Project $project, string $rule): RedirectResponse
     {
         $actor = $this->authoriseAccess($request, $project);

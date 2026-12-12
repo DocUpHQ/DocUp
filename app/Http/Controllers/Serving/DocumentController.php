@@ -126,6 +126,23 @@ final class DocumentController
      */
     public const NOTICE_HEADER = 'X-DocUp-Notice';
 
+    /**
+     * @param  RoutingSnapshotLoader  $snapshots  the host's routing snapshot, the serving path's
+     *                                            one database read (§8.9.1)
+     * @param  Resolver  $resolver  the one mount matcher (§4.3/7)
+     * @param  ManifestReader  $manifests  a version's manifest, and the files it lists
+     * @param  ArtifactHandoff  $handoff  hands a file's bytes to the edge, never through PHP
+     *                                    (§8.9.8)
+     * @param  Translations  $translations  where a page exists across its translation group
+     *                                      (§8.6.12)
+     * @param  CanonicalLocations  $canonical  a project's canonical mount (§8.10.3)
+     * @param  Redirects  $redirects  the one write path for redirect rules
+     * @param  RedirectEngine  $engine  evaluates redirect rules (§8.11.2)
+     * @param  ReaderGate  $gate  §8.12.21's gate: load the policy, decide, record
+     * @param  ReaderResolver  $readers  the reader a request presents
+     * @param  AnalyticsRecorder  $analytics  the one write path for analytics (§8.17)
+     * @param  Stopwatch  $stopwatch  the serving latencies, flushed after the response (§9.2)
+     */
     public function __construct(
         private readonly RoutingSnapshotLoader $snapshots,
         private readonly Resolver $resolver,
@@ -141,6 +158,9 @@ final class DocumentController
         private readonly Stopwatch $stopwatch,
     ) {}
 
+    /**
+     * Serve a documentation path: resolve it, authorise it, then hand the bytes to the edge (§8.9).
+     */
     public function __invoke(Request $request): Response
     {
         /*

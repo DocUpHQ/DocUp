@@ -36,12 +36,23 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final readonly class AuthStartController
 {
+    /**
+     * @param  RoutingSnapshotLoader  $snapshots  the host's routing snapshot, the serving path's
+     *                                            one database read (§8.9.1)
+     * @param  ReaderHandoff  $handoff  §8.12.10's handoff between the dashboard and a documentation
+     *                                  origin
+     * @param  Bindings  $bindings  the project's authentication bindings
+     */
     public function __construct(
         private RoutingSnapshotLoader $snapshots,
         private ReaderHandoff $handoff,
         private Bindings $bindings,
     ) {}
 
+    /**
+     * Begin a reader's sign-in from the documentation origin, keeping the PKCE verifier there
+     * (§8.12.10, step 1).
+     */
     public function __invoke(Request $request): Response
     {
         $snapshot = $this->snapshots->load((string) $request->getHost());

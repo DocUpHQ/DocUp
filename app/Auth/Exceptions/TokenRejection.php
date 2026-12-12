@@ -97,6 +97,7 @@ enum TokenRejection: string
     /** 🛑 An overlap window may only be shortened. */
     case OverlapExtended = 'token.overlap_extended';
 
+    /** The stable identifier the API answers with: the case's value. */
     public function identifier(): string
     {
         return $this->value;

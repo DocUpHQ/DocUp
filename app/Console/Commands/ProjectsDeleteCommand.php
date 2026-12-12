@@ -37,6 +37,10 @@ final class ProjectsDeleteCommand extends Command
 
     protected $description = 'Delete a project: slug reserved, hostnames quarantined, certificates revoked, search purged (§8.2.8)';
 
+    /**
+     * Delete a project: slug reserved, hostnames quarantined, certificates revoked, search purged
+     * (§8.2.8).
+     */
     public function handle(Deletions $deletions, OrganisationContext $context): int
     {
         $email = $this->option('as');

@@ -43,6 +43,7 @@ use Illuminate\Support\Facades\Hash;
  */
 final readonly class PasswordDriver implements AuthComponent
 {
+    /** @param  ReaderThrottle  $throttle  counts wrong passwords per binding and address */
     public function __construct(private ReaderThrottle $throttle) {}
 
     public static function type(): string

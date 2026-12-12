@@ -155,6 +155,7 @@ final readonly class SemanticVersion
         return false;
     }
 
+    /** `major.minor.patch`, with the prerelease after a hyphen when there is one. */
     public function __toString(): string
     {
         $base = $this->major.'.'.$this->minor.'.'.$this->patch;

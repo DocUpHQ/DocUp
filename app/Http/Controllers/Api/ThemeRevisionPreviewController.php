@@ -38,6 +38,7 @@ final class ThemeRevisionPreviewController
 {
     use ResolvesApiSubjects;
 
+    /** Preview a theme revision on one version before it is published (§8.14.6). */
     public function __invoke(Request $request, string $project, string $themeRevision): JsonResponse
     {
         $resolved = $this->locate(Project::class, $project);

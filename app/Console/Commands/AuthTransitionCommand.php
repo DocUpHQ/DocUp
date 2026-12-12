@@ -34,6 +34,7 @@ final class AuthTransitionCommand extends Command
 
     protected $description = 'Move an authentication binding to another state (§8.12.6)';
 
+    /** Move an authentication binding to another state (§8.12.6). */
     public function handle(Bindings $bindings, OrganisationContext $context): int
     {
         $id = Uuid::tryToBytes((string) $this->argument('binding'));

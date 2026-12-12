@@ -70,6 +70,7 @@ final class ComponentVariables
     /** The reserved prefix, checked separately because it covers names not yet invented. */
     public const RESERVED_PREFIX = 'DOCUP_';
 
+    /** @param  EnvelopeCipher  $cipher  seals each secret value at rest */
     public function __construct(private readonly EnvelopeCipher $cipher) {}
 
     /**

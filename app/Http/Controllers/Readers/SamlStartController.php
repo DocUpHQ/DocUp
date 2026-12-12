@@ -50,11 +50,16 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final readonly class SamlStartController
 {
+    /**
+     * @param  ReaderSso  $sso  the half of a reader's SSO sign-in every protocol shares
+     * @param  SamlExchange  $exchange  the SAML request a response must answer
+     */
     public function __construct(
         private ReaderSso $sso,
         private SamlExchange $exchange,
     ) {}
 
+    /** Send a reader to the SAML identity provider with an `<AuthnRequest>` (§8.12.18). */
     public function __invoke(Request $request): Response
     {
         $start = $this->sso->start($request, 'saml');

@@ -41,6 +41,7 @@ final class DeliverWebhooksCommand extends Command
 
     protected $description = 'Dispatch the SPEC 8.19.4 webhook deliveries that are due';
 
+    /** Dispatch the §8.19.4 webhook deliveries that are due. */
     public function handle(
         OrganisationContext $context,
         OutgoingWebhooks $webhooks,

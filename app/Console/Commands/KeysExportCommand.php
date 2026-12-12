@@ -47,6 +47,7 @@ final class KeysExportCommand extends Command
     /** The escrow file's format, so a reader in five years knows what it is. */
     private const string FORMAT = 'docup.keys/1';
 
+    /** Export the operator-held keys for escrow (§15.2). */
     public function handle(): int
     {
         $fingerprints = KeyFingerprint::current();

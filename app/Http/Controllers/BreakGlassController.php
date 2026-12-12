@@ -44,6 +44,7 @@ use Illuminate\Support\Facades\Auth;
  */
 final class BreakGlassController extends Controller
 {
+    /** @param  BreakGlass  $breakGlass  §8.12.20's break-glass override */
     public function __construct(private readonly BreakGlass $breakGlass) {}
 
     /**

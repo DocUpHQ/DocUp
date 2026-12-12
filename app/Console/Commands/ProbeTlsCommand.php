@@ -34,6 +34,7 @@ final class ProbeTlsCommand extends Command
 
     protected $description = 'Handshake with every serving domain and record expiry, issuer and error (§8.10.17)';
 
+    /** Handshake with every serving domain and record expiry, issuer and error (§8.10.17). */
     public function handle(TlsProber $prober): int
     {
         $host = $this->option('host');

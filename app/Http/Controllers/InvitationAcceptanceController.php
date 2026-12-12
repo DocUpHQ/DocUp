@@ -49,11 +49,17 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
  */
 final class InvitationAcceptanceController
 {
+    /**
+     * @param  Invitations  $invitations  issues and accepts invitations (§8.2.4)
+     * @param  OrganisationContext  $context  reads across organisations, and then within the one in
+     *                                        question
+     */
     public function __construct(
         private readonly Invitations $invitations,
         private readonly OrganisationContext $context,
     ) {}
 
+    /** The page that accepts an invitation, naming the organisation it is from (§8.2.4). */
     public function show(Request $request, string $code): SymfonyResponse
     {
         $invitation = $this->open($code);

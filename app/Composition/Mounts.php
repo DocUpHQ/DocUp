@@ -39,6 +39,11 @@ use Illuminate\Support\Facades\DB;
  */
 final readonly class Mounts
 {
+    /**
+     * @param  MountPolicy  $policy  §8.7.7's ceiling and §8.7.8's grant, asked before a mount
+     *                               exists
+     * @param  ReaderPolicies  $policies  each project's reader policy
+     */
     public function __construct(
         private MountPolicy $policy = new MountPolicy,
         private ReaderPolicies $policies = new ReaderPolicies,

@@ -19,6 +19,12 @@ namespace App\Audit\Exceptions;
  */
 final class ChainLockUnavailable extends \RuntimeException
 {
+    /**
+     * The chain's lock was not acquired in time.
+     *
+     * @param  string  $chainKey  the chain, raw 16 bytes; all zeros for the installation's
+     * @param  int  $seconds  how long the insert waited
+     */
     public static function for(string $chainKey, int $seconds): self
     {
         $chain = $chainKey === str_repeat("\x00", 16)

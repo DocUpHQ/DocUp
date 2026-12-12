@@ -49,6 +49,7 @@ final class OrganisationsCreateCommand extends Command
 
     protected $description = 'Create an organisation and its first administrator (§8.2.1)';
 
+    /** Create an organisation and its first administrator (§8.2.1). */
     public function handle(Organisations $organisations, RoleGrants $grants, OrganisationContext $context): int
     {
         $email = $this->option('as');

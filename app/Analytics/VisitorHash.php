@@ -87,6 +87,7 @@ final readonly class VisitorHash
      */
     private const string SEPARATOR = "\0";
 
+    /** @param  DailySalt  $salts  the visitor hash's daily salt (§8.17.3) */
     public function __construct(private DailySalt $salts) {}
 
     /**

@@ -43,6 +43,7 @@ final class RolesAssignCommand extends Command
 
     protected $description = 'Grant a role to an existing account (§8.13.1)';
 
+    /** Grant a role to an existing account (§8.13.1). */
     public function handle(RoleGrants $grants, SeparationOfDuty $duty, OrganisationContext $context): int
     {
         $resolved = $this->resolveGrant($context);

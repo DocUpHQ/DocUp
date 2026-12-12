@@ -30,8 +30,10 @@ final class AccessShareLinkController
 {
     use AuthorisesAccessConfiguration;
 
+    /** @param  ReaderCredentials  $credentials  share links and reader tokens (§8.12.16) */
     public function __construct(private readonly ReaderCredentials $credentials) {}
 
+    /** Issue a share link or a reader token; its secret is shown once (§8.12.16). */
     public function store(Request $request, string $organisationSlug, Project $project, DefaultSubdomain $subdomains): RedirectResponse
     {
         $actor = $this->authoriseAccess($request, $project);

@@ -84,6 +84,7 @@ final class UpgradePlan
         public readonly ?string $account = null,
     ) {}
 
+    /** Decide, from the pending migrations, what `docup:upgrade` would do (§15.3, §10.9). */
     public static function build(Migrator $migrator): self
     {
         $stamp = config('docup.release');
@@ -336,6 +337,7 @@ final class UpgradePlan
         ));
     }
 
+    /** Whether any migration is pending. */
     public function hasWork(): bool
     {
         return $this->pending !== [];

@@ -46,6 +46,11 @@ final class LiveLogWriter
     /** @var list<string> */
     private array $registered = [];
 
+    /**
+     * @param  string  $path  the stage's live log, created on the first line
+     * @param  string|null  $credential  a secret to redact from every line; null
+     *                                   or empty when the stage has none
+     */
     public function __construct(
         private readonly string $path,
         ?string $credential = null,
@@ -92,6 +97,7 @@ final class LiveLogWriter
         fwrite($this->handle, $line->encode());
     }
 
+    /** Close the file, if a line ever opened it. */
     public function close(): void
     {
         if (is_resource($this->handle)) {

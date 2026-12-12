@@ -54,6 +54,7 @@ final class TlsCertificateCommand extends Command
 
     protected $description = 'Obtain or import a certificate and serve it from the database (§8.10.14)';
 
+    /** Obtain or import a certificate and serve it from the database (§8.10.14). */
     public function handle(
         CertificateStore $store,
         IssuanceBudgets $budgets,

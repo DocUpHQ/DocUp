@@ -47,6 +47,7 @@ final class InstallCommand extends Command
 
     protected $description = 'Prepare this installation for first use (SPEC 8.1.8)';
 
+    /** Prepare this installation for first use (§8.1.8). */
     public function handle(): int
     {
         $this->line('');

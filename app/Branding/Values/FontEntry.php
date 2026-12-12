@@ -24,6 +24,10 @@ use App\Branding\StylesheetCompiler;
  */
 final readonly class FontEntry
 {
+    /**
+     * @param  FontEntryKind  $kind  what the entry names
+     * @param  string  $name  the font, as the stack spells it
+     */
     public function __construct(
         public FontEntryKind $kind,
         /** A family name, or an asset id for {@see FontEntryKind::Asset}. */

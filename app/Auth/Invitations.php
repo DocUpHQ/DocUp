@@ -34,9 +34,12 @@ final class Invitations
     /** §8.2.4 fixes this at 14 days. */
     public const EXPIRY_DAYS = 14;
 
-    /*
+    /**
      * A default rather than a required argument, because `RtdImporter`
      * defaults its own constructor argument to `new Invitations`.
+     *
+     * @param  RoleAssignments  $assignments  grants the invited role when an invitation is accepted
+     * @param  RoleResolver  $roles  what the inviter holds, which bounds what they may invite to
      */
     public function __construct(
         private readonly RoleAssignments $assignments = new RoleAssignments,

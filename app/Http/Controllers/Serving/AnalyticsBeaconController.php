@@ -69,6 +69,15 @@ final readonly class AnalyticsBeaconController
     /** Longest accepted `path` parameter — as {@see AddonsController}'s. */
     private const int MAX_PATH_BYTES = 2048;
 
+    /**
+     * @param  RoutingSnapshotLoader  $snapshots  the host's routing snapshot, the serving path's
+     *                                            one database read (§8.9.1)
+     * @param  Resolver  $resolver  the one mount matcher (§4.3/7)
+     * @param  ManifestReader  $manifests  a version's manifest, and the files it lists
+     * @param  ReaderGate  $gate  §8.12.21's gate: load the policy, decide, record
+     * @param  ReaderResolver  $readers  the reader a request presents
+     * @param  AnalyticsRecorder  $recorder  the one write path for analytics (§8.17)
+     */
     public function __construct(
         private RoutingSnapshotLoader $snapshots,
         private Resolver $resolver,
@@ -78,6 +87,10 @@ final readonly class AnalyticsBeaconController
         private AnalyticsRecorder $recorder,
     ) {}
 
+    /**
+     * Record a page view, or a reader's feedback on a page, from the reader chrome. Every outcome
+     * is 204 (§8.17).
+     */
     public function __invoke(Request $request): Response
     {
         /*

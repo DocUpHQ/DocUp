@@ -32,8 +32,10 @@ final class TeamMemberController
     use ResolvesApiSubjects;
     use ResolvesTokenActor;
 
+    /** @param  Teams  $teams  teams and their membership (§8.2.3) */
     public function __construct(private readonly Teams $teams) {}
 
+    /** A team's members (§8.2.3). */
     public function index(Request $request, string $team): JsonResponse
     {
         $resolved = $this->locate(Team::class, $team);
@@ -68,6 +70,7 @@ final class TeamMemberController
         ]);
     }
 
+    /** Add a user to a team, named by identifier (§8.2.3). */
     public function store(Request $request, string $team): JsonResponse
     {
         $validated = $request->validate([
@@ -82,6 +85,7 @@ final class TeamMemberController
         return new JsonResponse(['data' => Presenter::teamMember($member, $user)], 201);
     }
 
+    /** Take a member out of a team (§8.2.3). */
     public function destroy(Request $request, string $team, string $member): JsonResponse
     {
         $resolved = $this->locate(Team::class, $team);

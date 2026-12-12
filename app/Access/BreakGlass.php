@@ -97,6 +97,14 @@ final readonly class BreakGlass
     /** The column's width, and what keeps the field answerable in a review. */
     public const int MAX_REASON = 500;
 
+    /**
+     * @param  RoleResolver  $roles  the actor's roles, which decide whether a
+     *                               window may be opened or closed
+     * @param  Session  $session  the actor's own session, whose second-factor and
+     *                            confirmation stamps a window needs
+     * @param  Notifications  $notifications  how the installation's owners hear
+     *                                        that a window was opened
+     */
     public function __construct(
         private RoleResolver $roles,
         private Session $session,

@@ -42,6 +42,10 @@ final class AuthTestLoginCommand extends Command
 
     protected $description = 'Run a binding\'s human test login: print the OIDC URL to open, or check a credential (§8.12.19)';
 
+    /**
+     * Run a binding's human test login: print the OIDC URL to open, or check a credential
+     * (§8.12.19).
+     */
     public function handle(
         Bindings $bindings,
         OidcTestLogin $testLogins,

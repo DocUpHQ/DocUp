@@ -202,10 +202,14 @@ final readonly class ToolchainPlan
          * and at nothing else, which is what makes §8.7.12's guarantee
          * hold: a contributing repository's own `antora-playbook.yml` is
          * still on disk and is simply never named.
+         *
+         * The configuration is joined as it stands. A declared one is a
+         * schema `repositoryPath`, which refuses a leading slash before a
+         * plan exists, and the presets' candidates have none.
          */
         $configuration = $this->composition instanceof GeneratedComposition
             ? $this->composition->path()
-            : ($this->configuration === null ? '' : $this->sourceDir.'/'.ltrim($this->configuration, '/'));
+            : ($this->configuration === null ? '' : $this->sourceDir.'/'.$this->configuration);
 
         return array_merge(
             $this->preset->environment,

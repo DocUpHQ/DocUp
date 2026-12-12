@@ -45,12 +45,24 @@ use Illuminate\Support\Facades\DB;
  */
 final readonly class ThemeRevisions
 {
+    /**
+     * @param  TokenGrammar  $grammar  the one parse of a branding value (§8.14.2)
+     * @param  Themes  $themes  the theme cascade, read from its rows (§8.14.1)
+     * @param  ResolvedFrameAncestors  $frameAncestors  each project's resolved `frame-ancestors`
+     *                                                  (§8.14.16)
+     */
     public function __construct(
         private TokenGrammar $grammar,
         private Themes $themes,
         private ResolvedFrameAncestors $frameAncestors,
     ) {}
 
+    /**
+     * Revisions for one scope, whose asset tokens may name only that scope's assets.
+     *
+     * @param  string|null  $organisationId  raw 16 bytes; null for none
+     * @param  string|null  $projectId  raw 16 bytes; null for none
+     */
     public static function make(?string $organisationId = null, ?string $projectId = null): self
     {
         $grammar = new TokenGrammar(new ThemeAssets($organisationId, $projectId), Themes::catalogue());

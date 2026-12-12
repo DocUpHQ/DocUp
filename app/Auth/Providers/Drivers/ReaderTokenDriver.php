@@ -43,6 +43,10 @@ use App\Auth\Providers\ReaderThrottle;
  */
 final readonly class ReaderTokenDriver implements AuthComponent
 {
+    /**
+     * @param  ReaderCredentials  $credentials  finds a presented token and counts its use
+     * @param  ReaderThrottle  $throttle  counts failures per presented token and address
+     */
     public function __construct(
         private ReaderCredentials $credentials,
         private ReaderThrottle $throttle,

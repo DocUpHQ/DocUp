@@ -43,6 +43,7 @@ final class BrandingReferenceCommand extends Command
 
     protected $description = 'Generate §8.14.14’s api_only reference payload and its rendered chrome';
 
+    /** Generate §8.14.14's api_only reference payload and its rendered chrome. */
     public function handle(): int
     {
         $delivered = ThemeDelivery::make()->deliver(ThemeTarget::installation());

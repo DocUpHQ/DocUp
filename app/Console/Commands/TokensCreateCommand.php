@@ -40,6 +40,7 @@ final class TokensCreateCommand extends Command
 
     protected $description = 'Mint an API token for a person, printing it once (§8.13.6)';
 
+    /** Mint an API token for a person, printing it once (§8.13.6). */
     public function handle(ApiTokens $tokens, OrganisationContext $context): int
     {
         $user = $this->resolveUser((string) $this->argument('email'));

@@ -34,6 +34,7 @@ final class SearchRetentionCommand extends Command
 
     protected $description = 'Sweep orphaned search document generations and report reclaimable space (§8.16.11)';
 
+    /** Sweep orphaned search document generations and report reclaimable space (§8.16.11). */
     public function handle(SearchRetention $retention): int
     {
         $swept = $retention->sweep();

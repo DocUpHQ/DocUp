@@ -44,6 +44,7 @@ final class DiscoveryController
 {
     use ResolvesTokenActor;
 
+    /** What this API is, what the token may do with it, and its rate limits (§8.19.1, §8.19.2). */
     public function __invoke(Request $request): JsonResponse
     {
         return new JsonResponse([

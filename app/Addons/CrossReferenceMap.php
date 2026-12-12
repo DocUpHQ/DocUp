@@ -49,6 +49,7 @@ use App\Serving\VersionUrl;
  */
 final readonly class CrossReferenceMap
 {
+    /** @param  ManifestReader  $manifests  a version's manifest, and the files it lists */
     public function __construct(private ManifestReader $manifests) {}
 
     /**

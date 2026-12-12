@@ -54,6 +54,7 @@ enum BackupKind: string
      */
     case Derivable = 'derivable';
 
+    /** Where the item is, in the words `docup:backup` prints. */
     public function label(): string
     {
         return match ($this) {

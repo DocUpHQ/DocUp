@@ -44,6 +44,13 @@ use Illuminate\Support\Facades\DB;
  */
 final readonly class Domains
 {
+    /**
+     * @param  DomainLedger  $ledger  each hostname's history: every claim,
+     *                                verification, activation and release
+     * @param  OrganisationContext|null  $context  null for the container's
+     * @param  ReaderPolicies  $policies  for §8.12.8's rule that a mount's
+     *                                    exposure never widens its project's
+     */
     public function __construct(
         private DomainLedger $ledger = new DomainLedger,
         private ?OrganisationContext $context = null,

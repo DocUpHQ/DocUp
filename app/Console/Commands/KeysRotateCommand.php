@@ -38,6 +38,7 @@ final class KeysRotateCommand extends Command
 
     protected $description = 'Re-wrap every sealed data key under the current APP_KEY (SPEC 15.2)';
 
+    /** Re-wrap every sealed data key under the current APP_KEY (§15.2). */
     public function handle(): int
     {
         $commit = $this->option('confirm') === true;

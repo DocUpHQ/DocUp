@@ -34,6 +34,7 @@ use App\Serving\Resolver;
  */
 final readonly class PageExistence
 {
+    /** @param  ManifestReader  $manifests  a version's manifest, and the files it lists */
     public function __construct(private ManifestReader $manifests) {}
 
     /**

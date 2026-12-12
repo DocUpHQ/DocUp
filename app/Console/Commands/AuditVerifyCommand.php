@@ -78,6 +78,7 @@ final class AuditVerifyCommand extends Command
      */
     private array $purged = [];
 
+    /** Verify the audit hash chains and daily anchors (§8.22.1). */
     public function handle(AnchorDigest $digest): int
     {
         if (! Audit::hasKey()) {

@@ -29,6 +29,7 @@ final class AuthDeleteCommand extends Command
 
     protected $description = 'Delete an authentication binding nothing depends on (§8.12.2)';
 
+    /** Delete an authentication binding nothing depends on (§8.12.2). */
     public function handle(Bindings $bindings, OrganisationContext $context): int
     {
         $id = Uuid::tryToBytes((string) $this->argument('binding'));

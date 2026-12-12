@@ -44,8 +44,12 @@ final class VersionVisibilityController
     use ResolvesApiSubjects;
     use ResolvesTokenActor;
 
+    /**
+     * @param  VersionOperations  $versions  renames and bulk changes to versions (§8.6.6, §8.6.7)
+     */
     public function __construct(private readonly VersionOperations $versions) {}
 
+    /** Change a version's access level (§12.3). */
     public function __invoke(Request $request, string $project, string $version): JsonResponse
     {
         $resolved = $this->locateVersion($project, $version);

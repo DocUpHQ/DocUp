@@ -29,6 +29,7 @@ namespace App\Tls;
  */
 interface CertificateSource
 {
+    /** Which of §8.10.14's sources this is, as the certificate's record names it. */
     public function kind(): CertificateSourceKind;
 
     /**

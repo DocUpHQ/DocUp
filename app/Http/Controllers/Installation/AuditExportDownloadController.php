@@ -38,6 +38,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  */
 final class AuditExportDownloadController extends Controller
 {
+    /** Download the installation's audit export, for the security administrator only (§8.13.2). */
     public function __invoke(Request $request, AuditExporter $exporter): StreamedResponse
     {
         $user = $request->user();

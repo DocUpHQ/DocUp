@@ -36,6 +36,7 @@ final class DomainClaimController
     use ResolvesApiSubjects;
     use ResolvesTokenActor;
 
+    /** @param  Domains  $domains  hostnames: claim, prove, serve and release */
     public function __construct(private readonly Domains $domains) {}
 
     /** Every claim this organisation has made, proven or not. */

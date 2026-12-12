@@ -47,6 +47,7 @@ use App\Egress\HardenedEgressClient;
  */
 final readonly class RefResolver
 {
+    /** @param  HardenedEgressClient  $client  the only way out (§4.3/7) */
     public function __construct(private HardenedEgressClient $client) {}
 
     /**

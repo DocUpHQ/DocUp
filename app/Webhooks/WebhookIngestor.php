@@ -47,12 +47,18 @@ use App\Support\Uuid;
  */
 final readonly class WebhookIngestor
 {
+    /**
+     * @param  IntegrationSecrets  $secrets  an integration's webhook secret
+     * @param  DeliveryLedger  $ledger  replay protection by delivery id (§8.19.3)
+     * @param  RawBodyVerifier  $verifier  the signature over the raw body (§8.19.3)
+     */
     public function __construct(
         private IntegrationSecrets $secrets,
         private DeliveryLedger $ledger,
         private RawBodyVerifier $verifier = new RawBodyVerifier,
     ) {}
 
+    /** The ingestor with the installation's secrets and delivery ledger. */
     public static function make(): self
     {
         return new self(IntegrationSecrets::make(), new DeliveryLedger);

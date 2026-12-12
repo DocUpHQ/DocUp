@@ -41,11 +41,17 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final readonly class LogoutController
 {
+    /**
+     * @param  RoutingSnapshotLoader  $snapshots  the host's routing snapshot, the serving path's
+     *                                            one database read (§8.9.1)
+     * @param  ReaderSessions  $sessions  the server-side reader sessions (§12.4)
+     */
     public function __construct(
         private RoutingSnapshotLoader $snapshots,
         private ReaderSessions $sessions,
     ) {}
 
+    /** End the reader's session on this origin, and on no other (§8.12.10). */
     public function __invoke(Request $request): Response
     {
         $snapshot = $this->snapshots->load((string) $request->getHost());

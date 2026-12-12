@@ -81,6 +81,11 @@ final class TrustEdgeProxies
         | Request::HEADER_X_FORWARDED_PORT
         | Request::HEADER_X_FORWARDED_PROTO;
 
+    /**
+     * Trust forwarding headers from DocUp's own proxies only, so the client address is the reader's.
+     *
+     * @param  \Closure(Request): Response  $next
+     */
     public function handle(Request $request, \Closure $next): Response
     {
         $proxies = self::configured($request);

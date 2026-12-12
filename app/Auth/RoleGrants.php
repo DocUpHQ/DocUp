@@ -34,6 +34,10 @@ use Illuminate\Support\Facades\DB;
  */
 final readonly class RoleGrants
 {
+    /**
+     * @param  RoleAssignments  $assignments  where a role is granted and revoked
+     * @param  RoleResolver  $roles  whether the actor may grant at that scope
+     */
     public function __construct(
         private RoleAssignments $assignments = new RoleAssignments,
         private RoleResolver $roles = new RoleResolver,

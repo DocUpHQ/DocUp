@@ -41,13 +41,16 @@ use App\Builds\RunSpecification;
  */
 final readonly class Spool
 {
+    /** @param  string  $root  the spool directory */
     public function __construct(private string $root) {}
 
+    /** The spool at `builds.spool`, or `/var/lib/docup/spool`. */
     public static function fromConfig(): self
     {
         return new self(BuildConfig::string('spool', '/var/lib/docup/spool'));
     }
 
+    /** The spool directory. */
     public function root(): string
     {
         return $this->root;
@@ -71,16 +74,19 @@ final readonly class Spool
         return $spec->buildId.'-'.$spec->stage->value.($spec->pass === '' ? '' : '-'.$spec->pass);
     }
 
+    /** Where a job waits to be claimed. */
     public function inbox(string $jobId): string
     {
         return $this->root.'/inbox/'.$jobId.'.json';
     }
 
+    /** Where a claimed job lies while it runs. Claiming is a rename into here, which is atomic. */
     public function claimed(string $jobId): string
     {
         return $this->root.'/claimed/'.$jobId.'.json';
     }
 
+    /** Where the runner writes a job's result. */
     public function result(string $jobId): string
     {
         return $this->root.'/outbox/'.$jobId.'.json';
@@ -128,6 +134,7 @@ final readonly class Spool
         return $this->root.'/cancel/'.$jobId;
     }
 
+    /** Ask the runner to cancel a job, by leaving a marker it checks. */
     public function requestCancel(string $jobId): void
     {
         $this->ensure();
@@ -135,6 +142,7 @@ final readonly class Spool
         @touch($this->cancelMarker($jobId));
     }
 
+    /** Whether a cancel was asked for. */
     public function cancelRequested(string $jobId): bool
     {
         return is_file($this->cancelMarker($jobId));

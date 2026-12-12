@@ -68,6 +68,7 @@ final class AttachUnsubscribeHeader
         return self::$user instanceof User;
     }
 
+    /** Add RFC 8058's unsubscribe headers to a notification mail, unless it has its own. */
     public function handle(MessageSending $event): void
     {
         $user = self::$user;

@@ -63,6 +63,7 @@ final class SearchIndexCommand extends Command
     protected $description
         = 'Index the default, stable and latest versions of every project for §8.16 search';
 
+    /** Index the default, stable and latest versions of every project for §8.16 search. */
     public function handle(Indexer $indexer, SearchEngine $engine, OrganisationContext $context): int
     {
         $this->line('  <options=bold>DocUp search index</>');

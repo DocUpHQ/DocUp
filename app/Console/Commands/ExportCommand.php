@@ -50,6 +50,7 @@ final class ExportCommand extends Command
 
     protected $description = 'Export a portable bundle or a static HTML tree (SPEC 8.21.3, SPEC 8.21.4)';
 
+    /** Export a portable bundle or a static HTML tree (§8.21.3, §8.21.4). */
     public function handle(
         OrganisationContext $context,
         BundleExporter $bundles,

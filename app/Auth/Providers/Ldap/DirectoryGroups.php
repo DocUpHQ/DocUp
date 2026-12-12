@@ -98,6 +98,11 @@ final readonly class DirectoryGroups
      */
     public const int RETRY_AFTER_SECONDS = 60;
 
+    /**
+     * @param  Bindings  $bindings  the directory a reader's groups come from
+     * @param  LdapAuthenticator  $authenticator  reconfirms the groups with the directory
+     * @param  OrganisationContext  $context  identities are read across organisations
+     */
     public function __construct(
         private Bindings $bindings,
         private LdapAuthenticator $authenticator,

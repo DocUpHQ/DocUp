@@ -34,6 +34,7 @@ final class RestoreCommand extends Command
 
     protected $description = 'Restore a SPEC 15.2 backup, pre-flight checks first';
 
+    /** Restore a §15.2 backup, pre-flight checks first. */
     public function handle(Restore $restore): int
     {
         $source = $this->option('source');

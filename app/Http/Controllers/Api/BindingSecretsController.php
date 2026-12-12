@@ -27,8 +27,13 @@ final class BindingSecretsController
     use ResolvesApiSubjects;
     use ResolvesTokenActor;
 
+    /** @param  Bindings  $bindings  the project's authentication bindings */
     public function __construct(private readonly Bindings $bindings) {}
 
+    /**
+     * Replace the binding's secrets, and answer the binding, which says only that it has some
+     * (§8.12.2).
+     */
     public function __invoke(Request $request, string $project, string $binding): JsonResponse
     {
         $resolved = $this->locate(Project::class, $project);

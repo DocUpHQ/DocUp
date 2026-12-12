@@ -69,6 +69,11 @@ final readonly class Containment
     /** A build identifier as `/_/provenance/{build}` accepts it. */
     private const string BUILD_ID = '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/';
 
+    /**
+     * @param  OrganisationContext  $context  the probe picks its asset from every
+     *                                        organisation's mounts
+     * @param  ManifestReader  $manifests  where a private asset's path is found
+     */
     public function __construct(
         private OrganisationContext $context,
         private ManifestReader $manifests,

@@ -187,6 +187,7 @@ enum DomainRejection: string
      */
     case RedirectWithoutCanonical = 'domain.redirect_without_canonical';
 
+    /** The stable identifier a refusal carries: the case's value, which callers may match on. */
     public function identifier(): string
     {
         return $this->value;

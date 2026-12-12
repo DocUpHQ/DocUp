@@ -51,6 +51,7 @@ final class PruneWebhookDeliveriesCommand extends Command
 
     protected $description = 'Remove webhook deliveries past the SPEC 20.3 retention window';
 
+    /** Remove webhook deliveries past the §20.3 retention window. */
     public function handle(OrganisationContext $context): int
     {
         /*

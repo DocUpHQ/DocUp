@@ -40,6 +40,12 @@ final class DockerRunnerDriver implements RunnerDriver
     /** §8.5.15: "a stall is ten minutes without output". */
     private const STALL_SECONDS = 600;
 
+    /**
+     * @param  ArgvTemplate  $template  the container's argv, fixed but for its values
+     * @param  Docker  $cli  the one place the runtime's CLI runs
+     * @param  Warden  $warden  the egress proxy each build container is given
+     * @param  Spool  $spool  the job directory; an empty root means the configured one
+     */
     public function __construct(
         private readonly ArgvTemplate $template = new ArgvTemplate,
         private readonly Docker $cli = new Docker,

@@ -25,6 +25,7 @@ use App\Support\Origins;
  */
 final readonly class InstallationFiles
 {
+    /** @param  PublicProjectIndex  $index  the visibility-filtered project index (§8.2.7) */
     public function __construct(private PublicProjectIndex $index) {}
 
     /**

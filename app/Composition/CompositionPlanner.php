@@ -39,6 +39,12 @@ use App\Support\Uuid;
  */
 final readonly class CompositionPlanner
 {
+    /**
+     * @param  SelectorResolver  $selectors  §8.7.5's selectors, resolved against the builds that
+     *                                       exist
+     * @param  CompositionCollisions  $collisions  the collision check between mounts (§8.7.14)
+     * @param  ManifestReader|null  $manifests  null for the container's
+     */
     public function __construct(
         private SelectorResolver $selectors = new SelectorResolver,
         private CompositionCollisions $collisions = new CompositionCollisions,

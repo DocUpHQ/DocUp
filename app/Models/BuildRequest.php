@@ -127,6 +127,7 @@ final class BuildRequest extends Model
         return $this->version?->kind === 'preview';
     }
 
+    /** Whether the request has been settled, one way or another. */
     public function isTerminal(): bool
     {
         return in_array($this->state, self::TERMINAL, true);

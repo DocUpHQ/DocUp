@@ -28,6 +28,7 @@ final class ShareLinkRevokeCommand extends Command
 
     protected $description = 'Revoke a share link or reader token (§8.12.16)';
 
+    /** Revoke a share link or reader token (§8.12.16). */
     public function handle(ReaderCredentials $credentials, OrganisationContext $context): int
     {
         $project = $this->resolveProject($context, (string) $this->argument('project'));

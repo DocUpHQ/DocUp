@@ -45,8 +45,10 @@ use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
  */
 final readonly class ThemeFontController
 {
+    /** @param  AssetStore  $store  the content-addressed branding assets (§8.14.11) */
     public function __construct(private AssetStore $store) {}
 
+    /** A self-hosted theme font by its content hash (§8.14.2). */
     public function __invoke(Request $request): SymfonyResponse
     {
         $hash = $request->route('hash');

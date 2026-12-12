@@ -49,6 +49,7 @@ final class UsersInviteCommand extends Command
 
     protected $description = 'Invite a person with a role and print the link to accept it (§8.2.4)';
 
+    /** Invite a person with a role and print the link to accept it (§8.2.4). */
     public function handle(Invitations $invitations, OrganisationContext $context): int
     {
         $inviterEmail = $this->option('as');

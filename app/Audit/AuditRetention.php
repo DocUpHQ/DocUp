@@ -64,6 +64,10 @@ final readonly class AuditRetention
     /** The checkpoint event's action, which the verifier looks for. */
     public const string CHECKPOINT = 'audit.retention.purged';
 
+    /**
+     * @param  Retention  $retention  the retention figure in force for each class (§20.3)
+     * @param  Partitions  $partitions  adds the partitions a table will need (§10.9)
+     */
     public function __construct(
         private Retention $retention,
         private Partitions $partitions,

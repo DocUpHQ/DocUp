@@ -19,6 +19,11 @@ final class VariableRefused extends \RuntimeException implements Refusal
         parent::__construct($rejection->value.($detail === '' ? '' : ': '.$detail));
     }
 
+    /**
+     * A variable refused, naming the rule it broke.
+     *
+     * @param  string  $detail  what the caller needs to act on it
+     */
     public static function of(VariableRejection $rejection, string $detail = ''): self
     {
         return new self($rejection, $detail);

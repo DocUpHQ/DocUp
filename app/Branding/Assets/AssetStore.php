@@ -26,8 +26,10 @@ use Illuminate\Support\Facades\Storage;
  */
 final readonly class AssetStore
 {
+    /** @param  Filesystem  $disk  where the content-addressed assets are written, once each */
     public function __construct(private Filesystem $disk) {}
 
+    /** The store on the theme-asset disk. */
     public static function make(): self
     {
         return new self(Storage::disk('theme-assets'));
@@ -50,6 +52,7 @@ final readonly class AssetStore
         return $hash;
     }
 
+    /** An asset's bytes by hash and extension, or null when none is stored. */
     public function get(string $hash, string $extension): ?string
     {
         $path = self::path($hash, $extension);
@@ -63,6 +66,7 @@ final readonly class AssetStore
         return is_string($bytes) ? $bytes : null;
     }
 
+    /** Whether an asset with this hash and extension is stored. */
     public function exists(string $hash, string $extension): bool
     {
         return $this->disk->exists(self::path($hash, $extension));

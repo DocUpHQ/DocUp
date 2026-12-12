@@ -39,6 +39,9 @@ final class AccessBindingTestLoginController
 {
     use AuthorisesAccessConfiguration;
 
+    /**
+     * Start a test login from the Access screen, sending the operator to the provider (§8.12.19).
+     */
     public function __invoke(
         Request $request,
         string $organisationSlug,

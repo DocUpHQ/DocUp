@@ -57,12 +57,23 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final readonly class AuthCallbackController
 {
+    /**
+     * @param  RoutingSnapshotLoader  $snapshots  the host's routing snapshot, the serving path's
+     *                                            one database read (§8.9.1)
+     * @param  ReaderHandoff  $handoff  §8.12.10's handoff between the dashboard and a documentation
+     *                                  origin
+     * @param  ReaderSessions  $sessions  the server-side reader sessions (§12.4)
+     */
     public function __construct(
         private RoutingSnapshotLoader $snapshots,
         private ReaderHandoff $handoff,
         private ReaderSessions $sessions,
     ) {}
 
+    /**
+     * Redeem the handoff code on the documentation origin and open the reader's session there
+     * (§8.12.10, step 3).
+     */
     public function __invoke(Request $request): Response
     {
         $snapshot = $this->snapshots->load((string) $request->getHost());

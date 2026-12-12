@@ -33,6 +33,10 @@ use App\Egress\HardenedEgressClient;
  */
 final readonly class RepositoryProbe
 {
+    /**
+     * @param  GitUrlPolicy  $policy  §8.3.4's repository URL rules
+     * @param  HardenedEgressClient  $client  the only way out (§4.3/7)
+     */
     public function __construct(
         private GitUrlPolicy $policy,
         private HardenedEgressClient $client,

@@ -48,6 +48,7 @@ final class AuditExportCommand extends Command
 
     protected $description = 'Export the audit log as NDJSON (SPEC 8.22.1)';
 
+    /** Export the audit log as NDJSON (§8.22.1). */
     public function handle(AuditExporter $exporter): int
     {
         $from = $this->date('from');

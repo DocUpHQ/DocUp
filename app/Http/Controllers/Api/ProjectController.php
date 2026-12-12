@@ -42,6 +42,7 @@ final class ProjectController
     use ResolvesApiSubjects;
     use ResolvesTokenActor;
 
+    /** @param  Projects  $projects  the one write path for projects */
     public function __construct(private readonly Projects $projects) {}
 
     /** Every project in the token's organisation (§8.2.1). */
@@ -105,6 +106,7 @@ final class ProjectController
         return new JsonResponse(['data' => Presenter::project($project)], 201);
     }
 
+    /** One project (§8.2). */
     public function show(Request $request, string $project): JsonResponse
     {
         return new JsonResponse(['data' => Presenter::project($this->locate(Project::class, $project))]);
@@ -152,6 +154,7 @@ final class ProjectController
         ]);
     }
 
+    /** Soft-delete a project, refused while a domain still mounts it (§8.2). */
     public function destroy(Request $request, string $project): JsonResponse
     {
         $this->projects->delete($this->locate(Project::class, $project), $this->actor($request));

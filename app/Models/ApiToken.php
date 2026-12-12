@@ -70,6 +70,7 @@ final class ApiToken extends Model
         ];
     }
 
+    /** Whether the token is neither revoked nor expired. */
     public function isUsable(): bool
     {
         return $this->revoked_at === null

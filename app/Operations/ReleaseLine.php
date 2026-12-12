@@ -36,6 +36,11 @@ final readonly class ReleaseLine implements \Stringable
      */
     public const int MAXIMUM_MINOR_SKIP = 2;
 
+    /**
+     * @param  int  $major  the major version
+     * @param  int  $minor  the minor version
+     * @param  int  $patch  the patch version
+     */
     public function __construct(
         public int $major,
         public int $minor,
@@ -87,6 +92,7 @@ final readonly class ReleaseLine implements \Stringable
         return is_string($stamped) && $stamped !== '' ? self::tryParse($stamped) : null;
     }
 
+    /** `major.minor.patch`. */
     public function __toString(): string
     {
         return $this->major.'.'.$this->minor.'.'.$this->patch;
@@ -98,6 +104,7 @@ final readonly class ReleaseLine implements \Stringable
         return $this->major.'.'.$this->minor;
     }
 
+    /** Whether two releases are the same version. */
     public function equals(self $other): bool
     {
         return $this->major === $other->major
@@ -121,6 +128,7 @@ final readonly class ReleaseLine implements \Stringable
         return $this->minor - $earlier->minor;
     }
 
+    /** Whether two releases share a major version. */
     public function sameMajor(self $other): bool
     {
         return $this->major === $other->major;

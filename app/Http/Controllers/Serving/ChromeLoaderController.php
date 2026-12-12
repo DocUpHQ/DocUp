@@ -64,6 +64,7 @@ final readonly class ChromeLoaderController
     /** The runtime, relative to the repository root. */
     public const string SOURCE = 'resources/js/chrome/docup.js';
 
+    /** The reader chrome's loader script, the same for every project and version (§8.15.1). */
     public function __invoke(Request $request): Response
     {
         $script = $this->script();

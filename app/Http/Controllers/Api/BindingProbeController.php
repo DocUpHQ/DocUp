@@ -27,8 +27,10 @@ final class BindingProbeController
     use ResolvesApiSubjects;
     use ResolvesTokenActor;
 
+    /** @param  Bindings  $bindings  the project's authentication bindings */
     public function __construct(private readonly Bindings $bindings) {}
 
+    /** Probe the binding now, and answer it with the verdict (§8.12.19). */
     public function __invoke(Request $request, string $project, string $binding): JsonResponse
     {
         $resolved = $this->locate(Project::class, $project);

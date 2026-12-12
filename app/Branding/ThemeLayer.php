@@ -29,6 +29,7 @@ final readonly class ThemeLayer
         public ?string $revisionId = null,
     ) {}
 
+    /** A layer at that level which sets nothing and locks nothing. */
     public static function empty(CascadeLevel $level): self
     {
         return new self($level, [], ThemeLocks::none());

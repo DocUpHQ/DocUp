@@ -53,6 +53,7 @@ final class ClassifyCommand extends Command
         'data_class_annotations',   // the register does not classify itself
     ];
 
+    /** Check that every database column carries a data classification (§8.22.7). */
     public function handle(): int
     {
         $database = (string) DB::connection()->getDatabaseName();

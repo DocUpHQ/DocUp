@@ -49,6 +49,12 @@ final readonly class Reverification
     /** How far backoff may push a recheck, so a domain is never abandoned. */
     public const MAX_BACKOFF_HOURS = 168;
 
+    /**
+     * @param  DomainVerifier  $verifier  the same check a domain's first proof passed
+     * @param  OrganisationContext|null  $context  null for the container's; the
+     *                                             sweep reads every organisation's
+     *                                             domains
+     */
     public function __construct(
         private DomainVerifier $verifier,
         private ?OrganisationContext $context = null,

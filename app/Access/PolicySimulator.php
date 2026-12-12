@@ -69,6 +69,12 @@ use App\Support\Uuid;
  */
 final readonly class PolicySimulator
 {
+    /**
+     * The serving path's own collaborators, so a simulation takes each step a
+     * real request takes: the snapshot, the resolver, the gate, the reader, the
+     * policy, its bindings and the manifest. A simulator with its own copy of
+     * any of them would be answering for a different system.
+     */
     public function __construct(
         private RoutingSnapshotLoader $snapshots,
         private Resolver $resolver,

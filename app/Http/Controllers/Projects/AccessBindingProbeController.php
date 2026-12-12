@@ -21,6 +21,7 @@ final class AccessBindingProbeController
 {
     use AuthorisesAccessConfiguration;
 
+    /** Probe a binding from the Access screen, and record the verdict on it (§8.12.19). */
     public function __invoke(Request $request, string $organisationSlug, Project $project, string $binding, Bindings $bindings): RedirectResponse
     {
         $this->authoriseAccess($request, $project);

@@ -21,6 +21,10 @@ namespace App\Source;
  */
 final readonly class ProbeResult
 {
+    /**
+     * @param  InspectedRepositoryUrl  $inspected  the URL, and the address it was pinned to
+     * @param  int|null  $status  the HTTP status the probe met; null for `ssh://`, which is not probed
+     */
     public function __construct(
         public InspectedRepositoryUrl $inspected,
         public ?int $status,

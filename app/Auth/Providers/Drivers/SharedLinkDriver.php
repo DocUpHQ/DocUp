@@ -45,6 +45,7 @@ use App\Auth\Providers\ReaderPresentation;
  */
 final readonly class SharedLinkDriver implements AuthComponent
 {
+    /** @param  ReaderCredentials  $credentials  finds a link's secret and checks its password */
     public function __construct(private ReaderCredentials $credentials) {}
 
     public static function type(): string

@@ -175,6 +175,13 @@ final class AppServiceProvider extends ServiceProvider
         });
     }
 
+    /**
+     * Listen for events, refuse an unsafe origin or debug setting, harden the
+     * framework's defaults and define the rate limiters.
+     *
+     * @throws \RuntimeException when the dashboard and documentation origins share a
+     *                           registrable domain, or debug is on at a reachable origin
+     */
     public function boot(): void
     {
         // §8.13.3: regenerate and stamp on every authentication path.

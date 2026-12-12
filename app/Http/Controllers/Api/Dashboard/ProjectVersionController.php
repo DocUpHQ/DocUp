@@ -38,6 +38,7 @@ use Illuminate\Http\Request;
  */
 final class ProjectVersionController
 {
+    /** @param  VersionOrder  $order  the version order the flyout and the API share (§8.6.5) */
     public function __construct(private readonly VersionOrder $order) {}
 
     /**

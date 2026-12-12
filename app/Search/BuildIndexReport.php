@@ -18,6 +18,13 @@ namespace App\Search;
  */
 final readonly class BuildIndexReport
 {
+    /**
+     * @param  bool  $reused  whether the build's live generation was kept, without
+     *                        reading the artifact again
+     * @param  int  $generation  the generation that is live
+     * @param  int  $sections  the sections indexed
+     * @param  int  $skipped  the documents that could not be read or yielded no section
+     */
     public function __construct(
         public bool $reused,
         public int $generation,

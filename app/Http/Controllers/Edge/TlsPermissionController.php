@@ -29,6 +29,10 @@ use Illuminate\Http\Response;
  */
 final class TlsPermissionController
 {
+    /**
+     * Whether the edge may obtain a certificate for a hostname, answered by status code alone
+     * (§8.10.11).
+     */
     public function __invoke(Request $request, IssuancePermission $permission): Response
     {
         $domain = $request->query('domain');

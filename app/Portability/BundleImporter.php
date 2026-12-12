@@ -63,6 +63,15 @@ use Illuminate\Support\Facades\DB;
  */
 final readonly class BundleImporter
 {
+    /**
+     * @param  VersionOperations  $versions  renames and bulk changes to versions (§8.6.6, §8.6.7)
+     * @param  Projects  $projects  the one write path for projects
+     * @param  DefaultVersionPointer  $pointer  the project's default version pointer (§8.6.14)
+     * @param  TranslationGroup  $translations  a version's translation group (§8.6.12)
+     * @param  Redirects  $redirects  the one write path for redirect rules
+     * @param  Collections  $collections  the write side of collections (§8.2.5)
+     * @param  Domains  $domains  hostnames: claim, prove, serve and release
+     */
     public function __construct(
         private VersionOperations $versions,
         private Projects $projects = new Projects,

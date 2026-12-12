@@ -33,8 +33,10 @@ final class ReaderPolicyRuleController
     use ResolvesApiSubjects;
     use ResolvesTokenActor;
 
+    /** @param  ReaderPolicies  $policies  each project's reader policy */
     public function __construct(private readonly ReaderPolicies $policies) {}
 
+    /** The rules of a project's reader policy, in the order they match (§8.12.9). */
     public function index(Request $request, string $project): JsonResponse
     {
         $resolved = $this->locate(Project::class, $project);
@@ -107,6 +109,7 @@ final class ReaderPolicyRuleController
         return new JsonResponse(['data' => Presenter::readerPolicyRule($rule)], 201);
     }
 
+    /** Delete one rule from a project's reader policy (§8.12.9). */
     public function destroy(Request $request, string $project, string $readerRule): JsonResponse
     {
         $resolved = $this->locate(Project::class, $project);

@@ -77,6 +77,7 @@ final class ToolchainPresets
         return $preset;
     }
 
+    /** Whether a preset by this key exists. */
     public static function has(string $key): bool
     {
         return isset(self::all()[$key]);

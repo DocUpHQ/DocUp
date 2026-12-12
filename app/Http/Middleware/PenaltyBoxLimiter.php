@@ -84,11 +84,20 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final readonly class PenaltyBoxLimiter
 {
+    /**
+     * @param  PenaltyBox  $box  the per-source penalty box (§8.11.8)
+     * @param  MetricStore  $metrics  the counters kept between scrapes (§15.1)
+     */
     public function __construct(
         private PenaltyBox $box,
         private MetricStore $metrics,
     ) {}
 
+    /**
+     * Count a source's 404s and searches, and refuse them once it is in the penalty box (§8.11.8).
+     *
+     * @param  \Closure(Request): Response  $next
+     */
     public function handle(Request $request, \Closure $next): Response
     {
         $source = $request->ip();

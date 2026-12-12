@@ -97,6 +97,16 @@ final readonly class LdapSignInController
     /** The longest username this form will carry to a directory. */
     private const int MAX_USERNAME = 256;
 
+    /**
+     * @param  RoutingSnapshotLoader  $snapshots  the host's routing snapshot, the serving path's
+     *                                            one database read (§8.9.1)
+     * @param  Bindings  $bindings  the project's authentication bindings
+     * @param  OrganisationContext  $context  reads across organisations
+     * @param  LdapAuthenticator  $authenticator  the LDAP sign-in (§8.12.18)
+     * @param  ReaderHandoff  $handoff  §8.12.10's handoff between the dashboard and a documentation
+     *                                  origin
+     * @param  ReaderThrottle  $throttle  counts failed attempts per credential and address
+     */
     public function __construct(
         private RoutingSnapshotLoader $snapshots,
         private Bindings $bindings,

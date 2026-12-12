@@ -965,6 +965,14 @@
       "note": "🛑 They neither increment NOR reset. Resetting is the intuitive implementation and it is wrong: our own outage would launder somebody's twenty-five consecutive broken configurations back to zero."
     },
     {
+      "id": "buildlog-009",
+      "category": "buildlog",
+      "defends": "8.5.22",
+      "input": "an organisation-scoped token reading the state and the log of a build whose version, or whose project, was deleted",
+      "expect": "404",
+      "note": "RM-251. ApiToken::reaches() reads a missing project as a route that names none, and an organisation's token reaches every such route, so a deleted project's builds stayed readable by id. Expected: the missing project ends the request before scope is asked, as RequireTokenCapability does on every other project-addressed route."
+    },
+    {
       "id": "authz-001",
       "category": "authz",
       "defends": "8.12.7",

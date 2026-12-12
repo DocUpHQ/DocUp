@@ -63,6 +63,7 @@ final class ReaderMaintenanceCommand extends Command
 
     protected $description = 'Sweep expired reader sessions and handoff codes, and advance the grant key rotation';
 
+    /** Sweep expired reader sessions and handoff codes, and advance the grant key rotation. */
     public function handle(
         ReaderSessions $sessions,
         ReaderHandoff $handoff,

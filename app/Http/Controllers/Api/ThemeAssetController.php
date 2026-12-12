@@ -38,6 +38,7 @@ final class ThemeAssetController
     use ResolvesApiSubjects;
     use ResolvesTokenActor;
 
+    /** A project's uploaded theme assets (§8.14.11). */
     public function index(Request $request, string $project): JsonResponse
     {
         $resolved = $this->locate(Project::class, $project);

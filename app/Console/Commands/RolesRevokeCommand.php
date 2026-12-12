@@ -40,6 +40,7 @@ final class RolesRevokeCommand extends Command
 
     protected $description = 'Revoke a directly held role (§8.13.1)';
 
+    /** Revoke a directly held role (§8.13.1). */
     public function handle(RoleGrants $grants, OrganisationContext $context): int
     {
         $resolved = $this->resolveGrant($context);

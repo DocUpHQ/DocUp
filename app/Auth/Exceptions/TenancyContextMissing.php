@@ -22,6 +22,11 @@ namespace App\Auth\Exceptions;
  */
 final class TenancyContextMissing extends \RuntimeException
 {
+    /**
+     * 🛑 §8.2.1: a tenant-scoped query ran before anything declared its
+     * organisation. Refused, because running it unscoped would read every
+     * tenant's rows.
+     */
     public static function forQuery(): self
     {
         return new self(
@@ -35,6 +40,7 @@ final class TenancyContextMissing extends \RuntimeException
         );
     }
 
+    /** The current organisation was asked for inside a context that spans them all, where there is no single one. */
     public static function whenSpanningAll(): self
     {
         return new self(

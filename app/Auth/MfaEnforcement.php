@@ -60,6 +60,11 @@ use App\Models\User;
  */
 final readonly class MfaEnforcement
 {
+    /**
+     * @param  RoleResolver  $roles  the roles that decide whether a person must enrol
+     * @param  OrganisationContext  $context  roles and organisations are read
+     *                                        across organisations
+     */
     public function __construct(
         private RoleResolver $roles,
         private OrganisationContext $context,

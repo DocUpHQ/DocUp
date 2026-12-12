@@ -55,8 +55,10 @@ use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
  */
 final readonly class ThemeStylesheetController
 {
+    /** @param  StylesheetStore  $stylesheets  the content-addressed theme stylesheets (§8.14.4) */
     public function __construct(private StylesheetStore $stylesheets) {}
 
+    /** A theme's stylesheet by its content hash: immutable, so it caches for good (§8.14.4). */
     public function __invoke(Request $request): SymfonyResponse
     {
         $css = $this->stylesheets->get(self::hashOf($request));

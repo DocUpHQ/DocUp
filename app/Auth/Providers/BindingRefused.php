@@ -27,6 +27,11 @@ final class BindingRefused extends \RuntimeException implements Refusal
         parent::__construct($detail);
     }
 
+    /**
+     * A binding change refused, naming the rule it broke.
+     *
+     * @param  string  $detail  for the operator; the rejection's value when empty
+     */
     public static function of(BindingRejection $rejection, string $detail = ''): self
     {
         return new self($rejection, $detail === '' ? $rejection->value : $detail);

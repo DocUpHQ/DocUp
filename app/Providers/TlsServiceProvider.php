@@ -10,6 +10,7 @@ namespace App\Providers;
 use App\Domains\AgreeingResolvers;
 use App\Egress\AddressGuard;
 use App\Egress\TlsHandshakeProbe;
+use App\Tls\CertificateRefused;
 use App\Tls\IssuanceBreaker;
 use App\Tls\IssuanceBudgets;
 use App\Tls\IssuancePermission;
@@ -72,6 +73,11 @@ final class TlsServiceProvider extends ServiceProvider
         ));
     }
 
+    /**
+     * Refuse to boot with a permission endpoint that cannot work (§8.10.12).
+     *
+     * @throws CertificateRefused when the configured endpoint is a deadlock
+     */
     public function boot(): void
     {
         /*

@@ -67,6 +67,15 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final readonly class SamlAcsController
 {
+    /**
+     * @param  Bindings  $bindings  the project's authentication bindings
+     * @param  SamlExchange  $exchange  the SAML request a response must answer
+     * @param  ResponseValidator  $validator  §8.12.18's SAML checks, none of them optional
+     * @param  ReaderProvisioning  $provisioning  the reader a sign-in vouches for, provisioned as
+     *                                            its binding says (§8.13.7)
+     * @param  ReaderSso  $sso  the half of a reader's SSO sign-in every protocol shares
+     * @param  OrganisationContext  $context  reads across organisations
+     */
     public function __construct(
         private Bindings $bindings,
         private SamlExchange $exchange,
@@ -76,6 +85,7 @@ final readonly class SamlAcsController
         private OrganisationContext $context,
     ) {}
 
+    /** Judge a SAML response, and sign the reader in when every check passes (§8.12.18). */
     public function __invoke(Request $request): Response
     {
         /* 🛑 §8.12.23: each read as a string or as nothing; see ReaderInput. */

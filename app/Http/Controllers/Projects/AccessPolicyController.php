@@ -22,6 +22,10 @@ final class AccessPolicyController
 {
     use AuthorisesAccessConfiguration;
 
+    /**
+     * Give the project a reader policy, unless it has one. A new policy has no rules, so it admits
+     * no reader yet (§8.12.9).
+     */
     public function store(Request $request, string $organisationSlug, Project $project, ReaderPolicies $policies): RedirectResponse
     {
         $actor = $this->authoriseAccess($request, $project);

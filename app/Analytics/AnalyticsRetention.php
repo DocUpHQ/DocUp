@@ -111,6 +111,10 @@ final readonly class AnalyticsRetention
         'broken_links',
     ];
 
+    /**
+     * @param  DailySalt  $salts  the visitor hash's daily salt (§8.17.3)
+     * @param  Retention  $retention  the retention figure in force for each class (§20.3)
+     */
     public function __construct(
         private DailySalt $salts,
         /*

@@ -122,6 +122,7 @@ final readonly class Provenance
         ] + $this->facts;
     }
 
+    /** The provenance document as stored beside the artifacts: pretty-printed, slashes unescaped. */
     public function toJson(): string
     {
         return json_encode(

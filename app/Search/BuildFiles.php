@@ -117,6 +117,7 @@ final readonly class BuildFiles
         return $this->manifest[$manifestPath]['bytes'] ?? null;
     }
 
+    /** Whether the build's manifest lists the path. */
     public function has(string $manifestPath): bool
     {
         return isset($this->manifest[$manifestPath]);

@@ -27,6 +27,7 @@ use Illuminate\Http\Request;
  */
 final class ProjectController
 {
+    /** The organisation's projects, by slug (§8.2.2). */
     public function index(Request $request): JsonResponse
     {
         $projects = Project::query()->orderBy('slug')->get();

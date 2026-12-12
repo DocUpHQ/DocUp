@@ -57,8 +57,16 @@ final class CompositionController
      */
     private const MAX_VERSIONS = 100;
 
+    /**
+     * @param  RoutingSnapshotLoader  $snapshots  the host's routing snapshot, the serving path's
+     *                                            one database read (§8.9.1)
+     */
     public function __construct(private readonly RoutingSnapshotLoader $snapshots) {}
 
+    /**
+     * The resolved composition of the version being read: each component and the commit it came
+     * from (§8.7.21).
+     */
     public function __invoke(Request $request, string $docupHostLabel): JsonResponse
     {
         $snapshot = $this->snapshots->load((string) $request->getHost());

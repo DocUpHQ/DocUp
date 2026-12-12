@@ -99,6 +99,7 @@ final class Origins
         return rtrim($host, '.');
     }
 
+    /** Whether two hosts have the same registrable domain (eTLD+1). */
     public static function shareRegistrableDomain(string $a, string $b): bool
     {
         $a = self::registrable($a);

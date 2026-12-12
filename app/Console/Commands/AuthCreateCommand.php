@@ -45,6 +45,7 @@ final class AuthCreateCommand extends Command
 
     protected $description = 'Create an authentication binding for a project, in draft (§8.12.2)';
 
+    /** Create an authentication binding for a project, in draft (§8.12.2). */
     public function handle(Bindings $bindings, OrganisationContext $context): int
     {
         $project = $this->resolveProject($context, (string) $this->argument('project'));

@@ -66,11 +66,16 @@ final class RunBuild implements ShouldQueue
      */
     private readonly string $requestId;
 
+    /** @param  string  $requestId  the build request, raw 16 bytes; queued as text */
     public function __construct(string $requestId)
     {
         $this->requestId = Uuid::toText($requestId);
     }
 
+    /**
+     * Run the build request, in its own organisation's context. A request
+     * deleted or settled while it waited is not run.
+     */
     public function handle(
         BuildPipeline $pipeline,
         OrganisationContext $context,

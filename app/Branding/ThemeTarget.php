@@ -26,6 +26,10 @@ use App\Serving\SnapshotProject;
  */
 final readonly class ThemeTarget
 {
+    /**
+     * The rungs of §8.14.1's cascade in play, each raw 16 bytes or null when
+     * that rung is absent. All null is the installation alone.
+     */
     public function __construct(
         public ?string $organisationId = null,
         public ?string $projectId = null,

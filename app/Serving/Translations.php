@@ -26,6 +26,10 @@ namespace App\Serving;
  */
 final readonly class Translations
 {
+    /**
+     * @param  ManifestReader  $manifests  which languages carry the page
+     * @param  Resolver  $resolver  the one mount matcher (§4.3/7)
+     */
     public function __construct(
         private ManifestReader $manifests,
         private Resolver $resolver,

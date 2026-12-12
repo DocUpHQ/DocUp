@@ -89,6 +89,17 @@ final class Indexer
     /** Rows deleted per statement by the generation sweep. */
     public const int SWEEP_BATCH = 1_000;
 
+    /**
+     * @param  SearchEngine  $engine  the configured search driver (§8.16.1)
+     * @param  SectionExtractor  $extractor  one search document per heading (§8.16.3)
+     * @param  StructuredIndex  $structured  a generator's own search index, where it writes one
+     *                                       (§8.16.4)
+     * @param  ManifestReader  $manifests  a version's manifest, and the files it lists
+     * @param  ArtifactStore  $store  where artifact trees are kept
+     * @param  OrganisationContext  $context  reads across organisations, and then within the one in
+     *                                        question
+     * @param  SearchBuildIndex  $builds  which index generation of each build is live
+     */
     public function __construct(
         private readonly SearchEngine $engine,
         private readonly SectionExtractor $extractor,

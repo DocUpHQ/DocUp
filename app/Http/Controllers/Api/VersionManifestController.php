@@ -30,6 +30,7 @@ final class VersionManifestController
 {
     use ResolvesApiSubjects;
 
+    /** A version's composed manifests (§8.8). */
     public function index(Request $request, string $project, string $version): JsonResponse
     {
         $resolved = $this->locateVersion($project, $version);
@@ -51,6 +52,7 @@ final class VersionManifestController
         ]);
     }
 
+    /** One of a version's composed manifests (§8.8). */
     public function show(Request $request, string $project, string $version, string $manifest): JsonResponse
     {
         $resolved = $this->locateVersion($project, $version);

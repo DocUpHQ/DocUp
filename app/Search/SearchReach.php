@@ -78,6 +78,7 @@ final readonly class SearchReach
      */
     public const int MAX_MOUNTS = 64;
 
+    /** @param  OrganisationContext  $context  reads across organisations */
     public function __construct(private OrganisationContext $context) {}
 
     /**

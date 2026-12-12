@@ -28,6 +28,7 @@ use Illuminate\Support\Facades\DB;
  */
 final class SubjectLookup
 {
+    /** @param  OrganisationContext  $context  reads across organisations */
     public function __construct(private readonly OrganisationContext $context) {}
 
     /**

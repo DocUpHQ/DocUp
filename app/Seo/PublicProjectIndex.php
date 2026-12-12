@@ -75,6 +75,10 @@ final readonly class PublicProjectIndex
      */
     public const int CEILING = 2_000;
 
+    /**
+     * @param  OrganisationContext  $context  reads across organisations
+     * @param  CanonicalLocations  $canonical  a project's canonical mount (§8.10.3)
+     */
     public function __construct(
         private OrganisationContext $context,
         private CanonicalLocations $canonical,

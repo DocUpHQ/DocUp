@@ -67,6 +67,12 @@ final readonly class ResponseValidator
      */
     private const string BEARER = 'urn:oasis:names:tc:SAML:2.0:cm:bearer';
 
+    /**
+     * @param  SignatureVerifier  $signatures  that the response and the assertion
+     *                                         are each covered by a valid signature
+     * @param  AssertionReplayCache  $replays  refuses an assertion seen before,
+     *                                         until its window ends
+     */
     public function __construct(
         private SignatureVerifier $signatures,
         private AssertionReplayCache $replays,

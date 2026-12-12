@@ -109,6 +109,15 @@ final readonly class SearchController
      */
     private const int MAX_PATH_BYTES = 2048;
 
+    /**
+     * @param  RoutingSnapshotLoader  $snapshots  the host's routing snapshot, the serving path's
+     *                                            one database read (§8.9.1)
+     * @param  Resolver  $resolver  the one mount matcher (§4.3/7)
+     * @param  ReaderResolver  $readers  the reader a request presents
+     * @param  SearchQuery  $search  a reader's search: parse, authorise, match
+     * @param  OrganisationContext  $organisations  scopes each read to one organisation
+     * @param  AnalyticsRecorder  $analytics  the one write path for analytics (§8.17)
+     */
     public function __construct(
         private RoutingSnapshotLoader $snapshots,
         private Resolver $resolver,
@@ -118,6 +127,7 @@ final readonly class SearchController
         private AnalyticsRecorder $analytics,
     ) {}
 
+    /** Search the documentation the reader may read (§8.16.10). */
     public function __invoke(Request $request): Response
     {
         $snapshot = $this->snapshots->load((string) $request->getHost());

@@ -32,6 +32,7 @@ use Illuminate\Validation\ValidationException;
  */
 final class ProjectVisibilityController
 {
+    /** @param  Projects  $projects  the one write path for projects */
     public function __construct(private readonly Projects $projects) {}
 
     /**

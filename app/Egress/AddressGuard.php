@@ -25,6 +25,10 @@ namespace App\Egress;
  */
 final readonly class AddressGuard
 {
+    /**
+     * @param  DnsResolver  $resolver  every address the host resolves to
+     * @param  IpAddressClassifier  $classifier  the address classes §8.3.4 denies
+     */
     public function __construct(
         private DnsResolver $resolver,
         private IpAddressClassifier $classifier,

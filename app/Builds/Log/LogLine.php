@@ -21,6 +21,13 @@ namespace App\Builds\Log;
  */
 final readonly class LogLine implements \JsonSerializable
 {
+    /**
+     * @param  int  $seq  the line's address, assigned once by the writer
+     * @param  int  $at  when it was written, in milliseconds since the epoch
+     * @param  string  $stream  which stream it came from: `out`, `err`, or
+     *                          `docup` for DocUp's own narration
+     * @param  string  $text  the line as stored, already redacted
+     */
     public function __construct(
         /** 1-based, monotonic within one build, never reused. */
         public int $seq,

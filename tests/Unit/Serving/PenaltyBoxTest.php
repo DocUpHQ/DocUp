@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\Cache;
 use Tests\TestCase;
 
 /**
- * §8.9.16's penalty box, to the second: what the documentation promises a
+ * §8.11.8's penalty box, to the second: what the documentation promises a
  * source that floods the 404 path, and what it promises everybody else.
  *
  * The cache is the real store for the arithmetic, and a mock where the

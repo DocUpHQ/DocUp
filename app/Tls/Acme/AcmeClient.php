@@ -90,6 +90,16 @@ final class AcmeClient
      */
     private ?array $directory = null;
 
+    /**
+     * @param  HardenedEgressClient  $egress  the only way out (§4.3/7)
+     * @param  AcmeChallenges  $challenges  where HTTP-01 key authorisations are answered
+     * @param  Jws  $jws  signs each request with the account key
+     * @param  string  $directoryUrl  the ACME directory
+     * @param  string|null  $accountUrl  the registered account's URL; null until
+     *                                   it is registered
+     * @param  \Closure|null  $sleep  replaces the wait between polls in tests;
+     *                                null sleeps
+     */
     public function __construct(
         private readonly HardenedEgressClient $egress,
         private readonly AcmeChallenges $challenges,

@@ -65,6 +65,14 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final class ProvenanceController
 {
+    /**
+     * @param  ArtifactStore  $store  where artifact trees are kept
+     * @param  RoutingSnapshotLoader  $snapshots  the host's routing snapshot, the serving path's
+     *                                            one database read (§8.9.1)
+     * @param  ManifestReader  $manifests  a version's manifest, and the files it lists
+     * @param  ReaderResolver  $readers  the reader a request presents
+     * @param  ReaderGate  $gate  §8.12.21's gate: load the policy, decide, record
+     */
     public function __construct(
         private readonly ArtifactStore $store,
         private readonly RoutingSnapshotLoader $snapshots,

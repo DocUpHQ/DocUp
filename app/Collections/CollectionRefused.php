@@ -26,6 +26,11 @@ final class CollectionRefused extends \RuntimeException implements Refusal
         parent::__construct($rejection->identifier().($detail === '' ? '' : ': '.$detail));
     }
 
+    /**
+     * Refuse for one of {@see CollectionRejection}'s reasons.
+     *
+     * @param  string  $detail  appended to the identifier after a colon; empty adds nothing
+     */
     public static function of(CollectionRejection $rejection, string $detail = ''): self
     {
         return new self($rejection, $detail);

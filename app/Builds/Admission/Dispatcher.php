@@ -46,15 +46,18 @@ final class Dispatcher
     /** Seconds. A decision is a handful of queries; a longer hold means a stuck leader. */
     private const LOCK_SECONDS = 10;
 
+    /** @param  AdmissionProfile  $profile  how queued builds are ordered for admission */
     public function __construct(
         private readonly AdmissionProfile $profile,
     ) {}
 
+    /** A dispatcher with `builds.admission.profile`. */
     public static function fromConfig(): self
     {
         return new self(AdmissionProfile::fromConfig(config('builds.admission.profile')));
     }
 
+    /** The profile builds are admitted under. */
     public function profile(): AdmissionProfile
     {
         return $this->profile;

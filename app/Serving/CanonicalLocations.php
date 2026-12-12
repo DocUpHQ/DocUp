@@ -30,6 +30,7 @@ use Illuminate\Support\Facades\DB;
  */
 final class CanonicalLocations
 {
+    /** @param  OrganisationContext  $context  a project's canonical mount is read across organisations */
     public function __construct(private readonly OrganisationContext $context) {}
 
     /**

@@ -64,6 +64,7 @@ final readonly class GrantVerifier
      */
     private const int LEEWAY = 0;
 
+    /** @param  GrantKeys  $keys  the public key a grant names by its `kid` */
     public function __construct(private GrantKeys $keys) {}
 
     /**

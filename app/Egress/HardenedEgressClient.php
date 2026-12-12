@@ -40,6 +40,12 @@ namespace App\Egress;
  */
 final readonly class HardenedEgressClient
 {
+    /**
+     * @param  AddressGuard  $guard  resolves the host and pins an allowed address
+     *                               before a byte is sent
+     * @param  Transport  $transport  sends to the pinned address and nowhere else
+     * @param  EgressOptions  $options  the operator's destinations, schemes and limits
+     */
     public function __construct(
         private AddressGuard $guard,
         private Transport $transport,

@@ -92,6 +92,11 @@ final readonly class SearchScopes
      */
     public const int MAX_SCOPE_ROWS = 500;
 
+    /**
+     * @param  ReaderGate  $gate  §8.12.21's gate: load the policy, decide, record
+     * @param  OrganisationContext  $context  reads across organisations
+     * @param  ManifestReader  $manifests  a version's manifest, and the files it lists
+     */
     public function __construct(
         private ReaderGate $gate,
         private OrganisationContext $context,

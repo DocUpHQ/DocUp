@@ -29,6 +29,7 @@ final class ReaderPolicyController
     use ResolvesApiSubjects;
     use ResolvesTokenActor;
 
+    /** @param  ReaderPolicies  $policies  each project's reader policy */
     public function __construct(private readonly ReaderPolicies $policies) {}
 
     /** The project's policy, or 404 when it has none. */

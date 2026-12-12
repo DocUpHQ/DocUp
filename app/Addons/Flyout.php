@@ -52,6 +52,7 @@ use App\Versions\VersionOrder;
  */
 final readonly class Flyout
 {
+    /** @param  VersionOrder  $order  the version order the flyout and the API share (§8.6.5) */
     public function __construct(private VersionOrder $order) {}
 
     /**

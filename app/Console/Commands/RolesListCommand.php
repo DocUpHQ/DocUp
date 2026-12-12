@@ -32,6 +32,7 @@ final class RolesListCommand extends Command
 
     protected $description = 'List role assignments (§8.13.1)';
 
+    /** List role assignments (§8.13.1). */
     public function handle(RoleGrants $grants, SeparationOfDuty $duty, OrganisationContext $context): int
     {
         $organisationId = null;

@@ -42,6 +42,10 @@ use App\Builds\FailureClass;
  */
 final readonly class Exposition
 {
+    /**
+     * @param  MetricStore  $store  the counters kept between scrapes (§15.1)
+     * @param  PulledGauges  $gauges  the gauges read from the database at scrape time (§15.1)
+     */
     public function __construct(
         private MetricStore $store,
         private PulledGauges $gauges,
