@@ -69,24 +69,24 @@ final class ConfinedTablesTest extends TestCase
     }
 
     /**
-     * 🛑 §10.4: a stored manifest never changes, and the model's `updating`
-     * guard is the control. A query-builder or raw-SQL update, or an Eloquent
-     * mass update, never fires a model event, so any of them would change a
-     * manifest with the guard watching the other door. None may exist.
-     * Deleting an unreferenced manifest is the garbage collector's job and is
-     * not a change to one.
+     * 🛑 §10.4: a stored manifest is never changed and never deleted, and the
+     * model's `updating` and `deleting` guards are the control (§8.8.5 needs
+     * every revision to stay re-selectable). A query-builder or raw-SQL write,
+     * or an Eloquent mass update or delete, never fires a model event, so any
+     * of them would change or remove a manifest with the guards watching the
+     * other door. None may exist.
      */
     public function test_nothing_updates_a_manifest_around_its_immutability_guard(): void
     {
         $offenders = [];
 
         foreach ($this->applicationFiles() as $relative => $code) {
-            $raw = preg_match('/\b(?:UPDATE|REPLACE\s+INTO)\s+`?project_version_manifests\b/i', $code) === 1;
+            $raw = preg_match('/\b(?:UPDATE|REPLACE\s+INTO|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+`?project_version_manifests\b/i', $code) === 1;
 
             $builder = false;
 
             foreach ($this->statementsNaming($code, ["table('project_version_manifests')", 'table("project_version_manifests")', 'ProjectVersionManifest::']) as $statement) {
-                if (preg_match('/->(?:update|updateOrInsert|upsert|increment|decrement|incrementEach|decrementEach)\s*\(/', $statement) === 1) {
+                if (preg_match('/->(?:update|updateOrInsert|upsert|increment|decrement|incrementEach|decrementEach|delete|forceDelete|truncate)\s*\(/', $statement) === 1) {
                     $builder = true;
                 }
             }
@@ -96,18 +96,20 @@ final class ConfinedTablesTest extends TestCase
             }
         }
 
-        $this->assertSame([], $offenders, 'a manifest is updated where its immutability guard cannot see it');
+        $this->assertSame([], $offenders, 'a manifest is changed or deleted where its immutability guards cannot see it');
     }
 
     /** The control, so a pattern that matched nothing could not pass the test above. */
     public function test_the_manifest_scan_finds_a_planted_update(): void
     {
-        $planted = "<?php\nDB::table('project_version_manifests')\n    ->where('id', \$id)\n    ->update(['mounts_json' => '[]']);\n";
+        $planted = "<?php\nDB::table('project_version_manifests')\n    ->where('id', \$id)\n    ->update(['mounts_json' => '[]']);\n"
+            ."ProjectVersionManifest::query()->whereKey(\$id)->delete();\n";
 
-        $statements = $this->statementsNaming($planted, ["table('project_version_manifests')"]);
+        $statements = $this->statementsNaming($planted, ["table('project_version_manifests')", 'ProjectVersionManifest::']);
 
-        $this->assertCount(1, $statements);
+        $this->assertCount(2, $statements);
         $this->assertMatchesRegularExpression('/->update\s*\(/', $statements[0]);
+        $this->assertMatchesRegularExpression('/->delete\s*\(/', $statements[1]);
     }
 
     // ------------------------------------------------------------------ helpers
