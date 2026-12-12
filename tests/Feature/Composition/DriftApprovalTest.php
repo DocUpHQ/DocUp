@@ -129,6 +129,24 @@ final class DriftApprovalTest extends TestCase
     }
 
     /**
+     * Republishing the build a `manual` version already serves changes
+     * nothing a reader sees, so there is nothing to approve: the gate stands
+     * aside and records no drift.
+     */
+    public function test_republishing_the_build_a_manual_version_serves_is_not_held(): void
+    {
+        [$version, $component] = $this->releaseVersionMounting();
+        $build = $this->buildFor($component);
+        app(Publisher::class)->publishExistingBuild($version, $build);
+
+        $outcome = app(Publisher::class)->publishExistingBuild($version->refresh(), $build->refresh());
+
+        $this->assertFalse($outcome->awaitingApproval);
+        $this->assertTrue($outcome->published);
+        $this->assertSame(0, DriftEvent::query()->where('project_version_id', $version->id)->count());
+    }
+
+    /**
      * 🛑 A composition change on a `manual` version does not publish.
      *
      * The build is valid and stored; it is simply not the one being

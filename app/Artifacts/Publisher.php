@@ -38,6 +38,7 @@ use App\Models\VersionPointerEvent;
 use App\Seo\GeneratedArtifacts;
 use App\Support\Invalidation;
 use App\Support\Uuid;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -141,17 +142,14 @@ final class Publisher
         $component = $this->degenerateComponentFor($version, $actorId, $fromComponentSource);
 
         /*
-         * Read here, where the project is already proven to exist —
-         * degenerateComponentFor() refuses a version without one. Passing it
-         * down rather than re-reading it in recordBuild() keeps that proof in
-         * one place; the alternative was a null guard in a method that cannot
-         * see the check and would therefore carry an unreachable branch.
+         * Through projectOf(), which degenerateComponentFor() has already
+         * called, so the refusal of a deleted project is reached there and
+         * this call only returns it. Passing it down rather than re-reading
+         * it in recordBuild() keeps that proof in one place; the alternative
+         * was a null guard in a method that cannot see the check and would
+         * therefore carry an unreachable branch.
          */
-        $project = $version->project;
-
-        if (! $project instanceof Project) {
-            throw new \RuntimeException('A version without a project cannot be published.');
-        }
+        $project = $this->projectOf($version);
 
         $chromeMode = $project->chrome_mode;
 
@@ -400,7 +398,7 @@ final class Publisher
 
         return $this->flip(
             version: $version,
-            build: $this->buildBehind($target),
+            build: $this->buildBehind($target->id),
             expectedManifestId: $current,
             reason: 'rollback',
             actorId: $actorId,
@@ -540,6 +538,26 @@ final class Publisher
     }
 
     /**
+     * The project a version belongs to. A soft-deleted project is not one: a
+     * build that finishes after its project was deleted publishes nothing.
+     *
+     * One check for the two methods that need the project, so the refusal is
+     * written once and reached by the first of them to ask.
+     *
+     * @throws \RuntimeException when the project has been deleted
+     */
+    private function projectOf(ProjectVersion $version): Project
+    {
+        $project = $version->project;
+
+        if (! $project instanceof Project) {
+            throw new \RuntimeException('A version without a project cannot be published.');
+        }
+
+        return $project;
+    }
+
+    /**
      * The one component Phase 03 gives a project, created on first publish.
      *
      * §17: "P03 creates exactly one degenerate component per project with a
@@ -563,11 +581,7 @@ final class Publisher
      */
     private function degenerateComponentFor(ProjectVersion $version, ?string $actorId, bool $fromComponentSource): Component
     {
-        $project = $version->project;
-
-        if (! $project instanceof Project) {
-            throw new \RuntimeException('A version without a project cannot be published.');
-        }
+        $project = $this->projectOf($version);
 
         /*
          * 🛑 Phase 13: an EXPLICIT mount wins, and the degenerate component
@@ -1216,7 +1230,7 @@ final class Publisher
             'to_manifest_id' => $target->id,
             'from_build_id' => $expectedManifestId === null
                 ? null
-                : $this->buildBehind($this->manifestById($expectedManifestId))?->id,
+                : $this->buildBehind($expectedManifestId)?->id,
             'to_build_id' => $build?->id,
             'reason' => $reason,
             'actor_id' => $actorId,
@@ -1541,27 +1555,22 @@ final class Publisher
      * a bad release, `previous_manifest_id` names the bad release — rolling back
      * to it would be rolling forward.
      *
+     * The current revision is read in the same statement. A manifest is
+     * never deleted on its own (§10.4), so the only way it can be missing is
+     * its version's deletion, and then the comparison with NULL selects no
+     * row: the same answer as a version with one revision, from one query.
+     *
      * @param  string  $manifestId  raw 16 bytes
      */
     private function revisionBefore(ProjectVersion $version, string $manifestId): ?ProjectVersionManifest
     {
-        $current = $this->manifestById($manifestId);
-
-        if ($current === null) {
-            return null;
-        }
-
         return ProjectVersionManifest::query()
             ->where('project_version_id', $version->id)
-            ->where('revision', '<', $current->revision)
+            ->where('revision', '<', function (Builder $current) use ($manifestId): void {
+                $current->select('revision')->from('project_version_manifests')->where('id', $manifestId);
+            })
             ->orderByDesc('revision')
             ->first();
-    }
-
-    /** @param  string  $manifestId  raw 16 bytes */
-    private function manifestById(string $manifestId): ?ProjectVersionManifest
-    {
-        return ProjectVersionManifest::query()->whereKey($manifestId)->first();
     }
 
     /**
@@ -1572,14 +1581,16 @@ final class Publisher
      * sweep can remove a build whose artifacts have aged out. A pointer event
      * that cannot name a build id is still a true record of a manifest flip,
      * which is the thing §8.8.3 makes authoritative.
+     *
+     * Asked by manifest id, because the link row is keyed on it and the
+     * manifest itself is never needed: reading it first only added a query
+     * and a null case no caller could reach.
+     *
+     * @param  string  $manifestId  raw 16 bytes
      */
-    private function buildBehind(?ProjectVersionManifest $manifest): ?Build
+    private function buildBehind(string $manifestId): ?Build
     {
-        if ($manifest === null) {
-            return null;
-        }
-
-        $link = ManifestBuild::query()->where('manifest_id', $manifest->id)->first();
+        $link = ManifestBuild::query()->where('manifest_id', $manifestId)->first();
 
         return $link === null ? null : Build::query()->whereKey($link->build_id)->first();
     }
