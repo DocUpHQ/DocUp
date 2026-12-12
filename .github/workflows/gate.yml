@@ -1738,6 +1738,16 @@ jobs:
             -e DB_DATABASE=docup_test -e DOCUP_SEARCH_E2E=1 -e NO_COLOR=1 app \
             ./vendor/bin/pest tests/Feature/Search/EngineContractTest.php --colors=never
 
+      # D1-15 (Phase 45, RM-146): on the default driver nothing reads the
+      # engine's URL, so "no response names the engine" can only fail here.
+      - name: SPEC 8.16.6's credential, on the real engine
+        run: |
+          set -o pipefail
+          docker compose -f compose.yaml -f compose.meilisearch.yaml exec -T \
+            -e DB_DATABASE=docup_test -e NO_COLOR=1 app \
+            ./vendor/bin/pest tests/Feature/Search/SearchEndpointTest.php \
+            --filter=test_no_search_engine_credential_is_reachable_from_a_browser --colors=never
+
       - name: Logs, on failure
         if: failure()
         run: docker compose -f compose.yaml -f compose.meilisearch.yaml logs --tail 200

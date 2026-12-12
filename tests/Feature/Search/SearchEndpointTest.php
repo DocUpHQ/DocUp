@@ -366,11 +366,30 @@ final class SearchEndpointTest extends TestCase
          * recognise on sight.
          */
         $key = 'test-only-meili-key-'.bin2hex(random_bytes(8));
+        $url = 'http://meilisearch.invalid:7700';
+
+        /*
+         * On the real engine (the Meilisearch CI job runs this test) its own
+         * URL and key, so indexing reaches it and the assertions are about
+         * the credential the process actually holds. `url` is the key the
+         * transport reads: until Phase 45 (RM-146 D1-15) this set `host`,
+         * which nothing reads, and the test only ever ran on the default
+         * driver, which never contacts the engine.
+         */
+        $configuredKey = config('docup.search.meilisearch.key');
+        $configuredUrl = config('docup.search.meilisearch.url');
+
+        if (config('docup.search.driver') === 'meilisearch' && is_string($configuredKey) && is_string($configuredUrl)) {
+            [$key, $url] = [$configuredKey, $configuredUrl];
+        }
 
         config([
             'docup.search.meilisearch.key' => $key,
-            'docup.search.meilisearch.host' => 'http://meilisearch.invalid:7700',
+            'docup.search.meilisearch.url' => $url,
         ]);
+
+        $host = (string) parse_url($url, PHP_URL_HOST);
+        $this->assertNotSame('', $host);
 
         $open = $this->fixture->version('v-open');
         $this->fixture->publish($open, $this->page('openword', 'open'));
@@ -385,7 +404,7 @@ final class SearchEndpointTest extends TestCase
 
             $this->assertStringNotContainsString($key, $body, $path.' carries no engine key');
             $this->assertStringNotContainsString(
-                'meilisearch.invalid',
+                $host,
                 $body,
                 $path.' does not name the engine either — a reachable host is half a credential',
             );
