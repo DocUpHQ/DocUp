@@ -71,7 +71,8 @@ final readonly class Mounts
      *
      * @throws CompositionRefused
      * @throws ModelNotFoundException when the component was deleted while the
-     *                                mount was being made
+     *                                mount was being made, or belongs to
+     *                                another organisation than the version
      */
     public function attach(
         ProjectVersion $version,
@@ -133,7 +134,20 @@ final readonly class Mounts
          * deciding either from a model read before the lock would put the
          * race straight back.
          */
-        $component = Component::query()->whereKey($given->id)->lockForUpdate()->firstOrFail();
+        $component = Component::query()
+            ->whereKey($given->id)
+            /*
+             * 🛑 A mount never crosses organisations (§8.2.1). The tenancy
+             * scope already hides another organisation's component from a
+             * scoped caller; this is the second control, on the write path
+             * itself, for a caller that spans every organisation, such as a
+             * console command or a job (Phase 45, RM-233). Not found, as
+             * the scope would answer, so the refusal reveals nothing about
+             * another organisation.
+             */
+            ->where('organisation_id', $version->organisation_id)
+            ->lockForUpdate()
+            ->firstOrFail();
 
         $project = $version->project;
 

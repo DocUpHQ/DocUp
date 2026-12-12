@@ -11,12 +11,14 @@ use App\Audit\ActorType;
 use App\Audit\Audit;
 use App\Domains\DomainRefused;
 use App\Domains\DomainRejection;
+use App\Domains\Domains;
 use App\Domains\SharedOrigin;
 use App\Models\Collection;
 use App\Models\CollectionProject;
 use App\Models\Domain;
 use App\Models\DomainMount;
 use App\Models\Project;
+use App\Support\Invalidation;
 use App\Support\Uuid;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
@@ -210,6 +212,8 @@ final readonly class Collections
 
             $this->admitToSharedOrigin($domain);
 
+            $this->bumpRouting($domain->id, $collection->organisation_id);
+
             Audit::record(
                 action: 'collection.member_attached',
                 actorType: $actorId === null ? ActorType::System : ActorType::User,
@@ -284,6 +288,7 @@ final readonly class Collections
 
             if ($parentMount instanceof DomainMount) {
                 $this->rehang($collection, $parentMount, $members);
+                $this->bumpRouting($parentMount->domain_id, $collection->organisation_id);
             }
 
             Audit::record(
@@ -354,6 +359,9 @@ final readonly class Collections
                     SharedOrigin::lock($domain);
                 }
 
+                // Before the delete, so the walk still finds the member leaving.
+                $this->bumpRouting($mount->domain_id, $membership->organisation_id);
+
                 $mount->delete();
 
                 /*
@@ -379,6 +387,31 @@ final readonly class Collections
 
             $membership->delete();
         });
+    }
+
+    /**
+     * 🛑 §8.9.10's epoch, for every project mounted on the collection's
+     * hostname (Phase 45, RM-235).
+     *
+     * A membership change is a mount change, one of §10.8's four triggers:
+     * it adds, moves or removes a member's URL. Everything keyed on
+     * `routing_epoch` (canonical locations, redirect sets) would otherwise
+     * keep the old answer until the epoch moved for an unrelated reason.
+     * {@see Domains} walks a domain's mounts the same way when
+     * it mounts or unmounts, and for the same reason.
+     *
+     * @param  string  $domainId  raw 16 bytes
+     * @param  string  $organisationId  raw 16 bytes
+     */
+    private function bumpRouting(string $domainId, string $organisationId): void
+    {
+        foreach (DomainMount::query()->where('domain_id', $domainId)->pluck('project_id') as $projectId) {
+            if (is_string($projectId)) {
+                // Through §10.8's one registry: an architecture test asserts
+                // that `Invalidation` is the only thing that moves an epoch.
+                Invalidation::bumpRouting($projectId, 'mount', $organisationId);
+            }
+        }
     }
 
     /**
