@@ -489,22 +489,7 @@ final readonly class Domains
             try {
                 $mount->save();
             } catch (UniqueConstraintViolationException $collision) {
-                /*
-                 * Named by the index that fired, as `Collections::attach()`
-                 * learned to. The message carries the INSERT with its
-                 * bindings, and a project's first mount binds `mode` to
-                 * 'canonical', so matching the bare word named every
-                 * collision on a first mount the canonical rule: a second
-                 * organisation at a taken prefix included.
-                 */
-                throw DomainRefused::of(
-                    match (true) {
-                        str_contains($collision->getMessage(), 'domain_mounts_canonical_unique') => DomainRejection::CanonicalMountExists,
-                        $project->organisation_id !== $domain->organisation_id => DomainRejection::SharedOriginCrossTenant,
-                        default => DomainRejection::PathPrefixTaken,
-                    },
-                    'refused by the database index',
-                );
+                throw DomainRefused::of(self::collisionRule($collision, $project, $domain), 'refused by the database index');
             }
 
             SharedOrigin::admit($domain);
@@ -554,6 +539,29 @@ final readonly class Domains
         $mount->refresh();
 
         return $mount;
+    }
+
+    /**
+     * The rule a mount broke when the database's unique index refused it.
+     *
+     * Named by the index that fired, as `Collections::attach()` learned to.
+     * The message carries the INSERT with its bindings, and a project's first
+     * mount binds `mode` to 'canonical', so matching the bare word named every
+     * collision on a first mount the canonical rule: a second organisation at
+     * a taken prefix included (RM-250).
+     */
+    private static function collisionRule(UniqueConstraintViolationException $collision, Project $project, Domain $domain): DomainRejection
+    {
+        if (str_contains($collision->getMessage(), 'domain_mounts_canonical_unique')) {
+            return DomainRejection::CanonicalMountExists;
+        }
+
+        // §8.10.20: a hostname is one organisation's.
+        if ($project->organisation_id !== $domain->organisation_id) {
+            return DomainRejection::SharedOriginCrossTenant;
+        }
+
+        return DomainRejection::PathPrefixTaken;
     }
 
     /**
