@@ -489,10 +489,20 @@ final readonly class Domains
             try {
                 $mount->save();
             } catch (UniqueConstraintViolationException $collision) {
+                /*
+                 * Named by the index that fired, as `Collections::attach()`
+                 * learned to. The message carries the INSERT with its
+                 * bindings, and a project's first mount binds `mode` to
+                 * 'canonical', so matching the bare word named every
+                 * collision on a first mount the canonical rule: a second
+                 * organisation at a taken prefix included.
+                 */
                 throw DomainRefused::of(
-                    str_contains($collision->getMessage(), 'canonical')
-                        ? DomainRejection::CanonicalMountExists
-                        : DomainRejection::SharedOriginCrossTenant,
+                    match (true) {
+                        str_contains($collision->getMessage(), 'domain_mounts_canonical_unique') => DomainRejection::CanonicalMountExists,
+                        $project->organisation_id !== $domain->organisation_id => DomainRejection::SharedOriginCrossTenant,
+                        default => DomainRejection::PathPrefixTaken,
+                    },
                     'refused by the database index',
                 );
             }

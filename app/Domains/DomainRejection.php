@@ -103,6 +103,13 @@ enum DomainRejection: string
     /** §8.10.3: exactly one canonical mount per project. */
     case CanonicalMountExists = 'domain.canonical_mount_exists';
 
+    /**
+     * §10.5: one mount per path prefix of a hostname, held by the
+     * `(domain_id, path_prefix)` index. Within one organisation; a second
+     * organisation at the prefix is {@see self::SharedOriginCrossTenant}.
+     */
+    case PathPrefixTaken = 'domain.path_prefix_taken';
+
     /** A per-domain response header outside §8.10.22's allowlist. */
     case HeaderNotAllowed = 'domain.header_not_allowed';
 
