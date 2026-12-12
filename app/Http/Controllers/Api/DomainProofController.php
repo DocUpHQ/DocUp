@@ -48,7 +48,7 @@ final class DomainProofController
     {
         $resolved = $this->locate(Domain::class, $domain);
 
-        $proven = $this->domains->prove($resolved, $this->verifier);
+        $proven = $this->domains->prove($resolved, $this->verifier, $this->actor($request));
 
         return new JsonResponse(['data' => Presenter::domain($proven)]);
     }

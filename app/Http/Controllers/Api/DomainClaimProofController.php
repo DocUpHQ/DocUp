@@ -41,7 +41,7 @@ final class DomainClaimProofController
     {
         $resolved = $this->locate(DomainClaim::class, $claim);
 
-        $proven = $this->domains->proveParent($resolved, $this->verifier);
+        $proven = $this->domains->proveParent($resolved, $this->verifier, $this->actor($request));
 
         return new JsonResponse(['data' => Presenter::domainClaim($proven)]);
     }

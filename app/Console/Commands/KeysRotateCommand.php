@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Operations\KeyRotation;
+use App\Operations\OperatorAudit;
 use Illuminate\Console\Command;
 
 /**
@@ -50,6 +51,15 @@ final class KeysRotateCommand extends Command
         }
 
         $report = $rotation->run($commit);
+
+        // §8.22.4: once the rows are re-wrapped. A dry run changes nothing.
+        if ($commit && $report['rewrapped'] > 0) {
+            OperatorAudit::record('installation.keys.rewrapped', 'installation', [
+                'rewrapped' => $report['rewrapped'],
+                'stranded' => $report['stranded'],
+                'kek' => $report['fingerprint'],
+            ]);
+        }
 
         if ($this->option('json') === true) {
             $this->line((string) json_encode($report, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));

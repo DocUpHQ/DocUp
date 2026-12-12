@@ -38,7 +38,15 @@ return [
         'local' => [
             'driver' => 'local',
             'root' => storage_path('app/private'),
-            'serve' => true,
+            /*
+             * 🛑 Off. On, Laravel registers `GET` and `PUT storage/{path}`,
+             * which read and write this private disk through PHP behind a
+             * signed URL. DocUp mints no such URL, so the two routes were
+             * surface with no caller. One of them wrote files with no audit
+             * event (§8.22.4), and serving files through PHP is what §4.3/2
+             * rules out.
+             */
+            'serve' => false,
             'throw' => false,
             'report' => false,
         ],

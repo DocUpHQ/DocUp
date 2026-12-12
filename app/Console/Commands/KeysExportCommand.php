@@ -10,6 +10,7 @@ namespace App\Console\Commands;
 use App\Operations\BackupItem;
 use App\Operations\BackupKind;
 use App\Operations\KeyFingerprint;
+use App\Operations\OperatorAudit;
 use Illuminate\Console\Command;
 
 /**
@@ -53,6 +54,10 @@ final class KeysExportCommand extends Command
         $written = null;
 
         if (is_string($out) && $out !== '') {
+            // §8.22.4: recorded before the file exists, so an escrow copy of
+            // every key never goes unrecorded.
+            OperatorAudit::record('installation.keys.exported', 'operator_keys');
+
             $failure = $this->write($out, $fingerprints);
 
             if ($failure !== null) {

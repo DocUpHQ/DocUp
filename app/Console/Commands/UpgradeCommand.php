@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Operations\MaintenanceMode;
+use App\Operations\OperatorAudit;
 use App\Operations\UpgradePlan;
 use App\Support\Uuid;
 use Illuminate\Console\Command;
@@ -135,6 +136,9 @@ final class UpgradeCommand extends Command
             }
 
             $this->close($id, 'succeeded', $before, null);
+
+            // §8.22.4: after the schema is in place, so the event lands on the upgraded schema.
+            OperatorAudit::record('installation.upgraded', 'installation', ['release' => $release, 'migrations' => $before]);
 
             if (! $alreadyDown) {
                 $maintenance->disable();

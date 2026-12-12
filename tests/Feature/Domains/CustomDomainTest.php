@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Domains;
 
 use App\Artifacts\Publisher;
+use App\Audit\Exceptions\AuditKeyMissing;
 use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
 use App\Composition\Components;
@@ -490,6 +491,11 @@ final class CustomDomainTest extends TestCase
 
         $this->assertSame('suspended', $blind->check($domain->refresh()));
         $this->assertFalse($this->refreshed($domain)->canServe());
+
+        // §8.22.4: the scheduled check is the system acting, and is audited as such.
+        foreach (['failing', 'suspended'] as $event) {
+            $this->assertSame([['domain.'.$event, 'system']], $this->auditTwins($event, 'docs.acme.example'));
+        }
     }
 
     /**
@@ -570,6 +576,88 @@ final class CustomDomainTest extends TestCase
         $event->forceFill(['host' => 'elsewhere.example'])->save();
 
         $this->assertFalse($ledger->verify($this->organisation->id));
+    }
+
+    // ------------------------------------------------------- §8.22.4, RM-194
+
+    /**
+     * 🛑 Every change to who holds a hostname is an audit event, beside its ledger row.
+     *
+     * Before Phase 45 the domain lifecycle wrote only §10.5's `domain_events`.
+     * `Tests\Arch\AuditCoverageTest` found that adding, proving and releasing
+     * a hostname reached no audit event at all.
+     */
+    public function test_each_ledger_row_has_one_audit_event_naming_its_actor(): void
+    {
+        $actor = Uuid::v7();
+
+        $domain = $this->domains->add($this->organisation->id, 'docs.acme.example', actorId: $actor);
+        $this->domains->prove($domain, $this->verifierSeeingInstructions($domain), $actor);
+        $this->domains->release($domain, $actor);
+        $this->domains->reclaim($this->organisation->id, 'docs.acme.example', $actor);
+
+        $events = ['claimed', 'verified', 'activated', 'released', 'reclaimed'];
+
+        foreach ($events as $event) {
+            $this->assertSame(
+                array_fill(0, $event === 'claimed' ? 2 : 1, ['domain.'.$event, 'user']),
+                $this->auditTwins($event, 'docs.acme.example'),
+                'the '.$event.' ledger rows and their audit events',
+            );
+        }
+
+        $audit = DB::table('audit_events')->where('subject_type', 'domain_event')->where('organisation_id', $this->organisation->id)->get();
+        $this->assertCount(6, $audit);
+
+        foreach ($audit as $row) {
+            $this->assertSame($actor, $row->actor_id);
+            $this->assertStringNotContainsString('acme', (string) $row->payload, '§8.22.5: the hostname stays out of the hashed payload');
+        }
+    }
+
+    public function test_a_parent_claim_and_its_proof_are_audited(): void
+    {
+        $actor = Uuid::v7();
+
+        $claim = $this->domains->claimParent($this->organisation->id, 'acme.example', $actor);
+        $this->domains->proveParent($claim, $this->verifierSeeing([
+            '_docup-challenge.acme.example' => [$claim->token],
+        ]), $actor);
+
+        $this->assertEqualsCanonicalizing(
+            ['domain.parent_claimed', 'domain.parent_verified'],
+            DB::table('audit_events')->where('subject_type', 'domain_claim')->where('subject_id', $claim->id)->where('actor_id', $actor)->pluck('action')->all(),
+        );
+    }
+
+    /** 🛑 §8.22.4's "one transaction": a claim the audit log cannot record is not made. */
+    public function test_a_claim_the_audit_log_cannot_take_is_not_made(): void
+    {
+        config(['docup.audit.key' => null]);
+
+        // Thrown inside the ledger's transaction, which rolls the claim back.
+        $this->assertThrows(fn () => $this->domains->add($this->organisation->id, 'docs.unrecorded.example'), AuditKeyMissing::class);
+
+        $this->assertSame(0, DB::table('domains')->where('host', 'docs.unrecorded.example')->count(), 'the domain row survived');
+        $this->assertSame(0, DB::table('domain_events')->where('host', 'docs.unrecorded.example')->count(), 'the ledger row survived');
+    }
+
+    /**
+     * Each ledger row for this event and host, as its audit event's action and actor type.
+     *
+     * @return list<array{string, string}>
+     */
+    private function auditTwins(string $event, string $host): array
+    {
+        $twins = [];
+
+        foreach (DomainEvent::query()->where('organisation_id', $this->organisation->id)->where('host', $host)->where('event', $event)->pluck('id') as $id) {
+            foreach (DB::table('audit_events')->where('subject_type', 'domain_event')->where('subject_id', $id)->get() as $row) {
+                $twins[] = [(string) $row->action, (string) $row->actor_type];
+            }
+        }
+
+        return $twins;
     }
 
     /** §8.10.8's apex case: no CNAME, and the A-record advantage is stated. */
