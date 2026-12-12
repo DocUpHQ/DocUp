@@ -26,6 +26,8 @@ use Tests\TestCase;
 final class GateScopeTest extends TestCase
 {
     /** The core deciders SPEC 17 Phase 45 names, which every run measures. */
+    private const string HEALTH = 'tests/Arch/code-health-baseline.json';
+
     /** One restated preset rule, verbatim, as tests/Arch/PresetsTest.php writes it. */
     private const string HTTP_RULE = "arch('App\\Http is used only by the HTTP layer and the providers')\n    ->expect('App\\Http')\n    ->toOnlyBeUsedIn(['App\\Http', 'App\\Providers']);\n";
 
@@ -76,6 +78,11 @@ final class GateScopeTest extends TestCase
         $this->assertSame(1, $manifest['workflow.mutation_diff_scope']['value']);
         $this->assertSame(1, $manifest['workflow.mutation_uncovered_check']['value']);
         $this->assertSame(0, $manifest['workflow.mutation_narrowing_flags']['value'], 'nothing may narrow the mutation run');
+        $this->assertSame(1, $manifest['health.ratchet']['value']);
+        $this->assertSame(100, $manifest['health.method_code_lines_ceiling']['value']);
+        $this->assertSame(1000, $manifest['health.class_code_lines_ceiling']['value']);
+        $this->assertGreaterThan(0, $manifest['health.undocumented']['value']);
+
         $exemptions = $this->members($manifest, 'arch.exemptions');
         $this->assertContains('preset laravel ignores App\Auth', $exemptions);
         $this->assertContains('no debug output, env() or exit in application code', $exemptions);
@@ -122,6 +129,11 @@ final class GateScopeTest extends TestCase
             'a namespace exempted from a preset' => ['tests/Arch/PresetsTest.php', fn (string $t): string => str_replace("        'App\\Session\\SessionManager',\n", "        'App\\Session\\SessionManager',\n        'App\\Serving',\n", $t), '[arch.exemptions] gained preset strict ignores App\Serving'],
             'a restated rule deleted' => ['tests/Arch/PresetsTest.php', fn (string $t): string => str_replace(self::HTTP_RULE, '', $t), '[arch.exemptions] lost the rule App\Http is used only by the HTTP layer and the providers'],
             'a restated rule given an exemption' => ['tests/Arch/PresetsTest.php', fn (string $t): string => str_replace(self::HTTP_RULE, str_replace(");\n", ")\n    ->ignoring('App\\Builds');\n", self::HTTP_RULE), $t), '[arch.exemptions] gained App\Http is used only by the HTTP layer and the providers ignores App\Builds'],
+            'the method ceiling raised' => [self::HEALTH, fn (string $t): string => self::withBaseline($t, fn (array $b): array => ['method_code_lines_ceiling' => 120] + $b), '[health.method_code_lines_ceiling] increased: 100 -> 120'],
+            'the class ceiling raised' => [self::HEALTH, fn (string $t): string => self::withBaseline($t, fn (array $b): array => ['class_code_lines_ceiling' => 1500] + $b), '[health.class_code_lines_ceiling] increased: 1000 -> 1500'],
+            'a long method recorded' => [self::HEALTH, fn (string $t): string => self::withBaseline($t, fn (array $b): array => array_replace_recursive($b, ['methods' => ['App\Planted::run' => 150]])), '[health.long_methods] increased'],
+            'a large class recorded' => [self::HEALTH, fn (string $t): string => self::withBaseline($t, fn (array $b): array => array_replace_recursive($b, ['classes' => ['App\Planted' => 1500]])), '[health.large_classes] increased'],
+            'an undocumented method recorded' => [self::HEALTH, fn (string $t): string => self::withBaseline($t, fn (array $b): array => array_replace_recursive($b, ['undocumented' => ['app/Planted.php' => 1]])), '[health.undocumented] increased'],
             'a preset no longer applied' => ['tests/Arch/PresetsTest.php', fn (string $t): string => str_replace('arch()->preset()->security();', '', $t), '[arch.exemptions] lost the rule preset security'],
         ];
     }
@@ -139,6 +151,13 @@ final class GateScopeTest extends TestCase
 
         $this->assertCount(1, $problems, 'exactly one measure moved: '.implode('; ', $problems));
         $this->assertStringContainsString($expected, $problems[0]);
+    }
+
+    public function test_deleting_the_code_health_ratchet_fails_the_comparison(): void
+    {
+        $problems = \GateScope::compare($this->manifest(), $this->manifest([self::HEALTH => fn (string $t): ?string => null]));
+
+        $this->assertContains('[health.ratchet] decreased: 1 -> 0', $problems);
     }
 
     public function test_an_exemption_written_into_the_code_fails_the_comparison(): void
@@ -212,7 +231,7 @@ final class GateScopeTest extends TestCase
     /**
      * The working tree's manifest, with any file's text changed first.
      *
-     * @param  array<string, callable(string): string>  $changes
+     * @param  array<string, callable(string): ?string>  $changes
      * @param  (callable(string, int): int)|null  $count
      * @return array<string, array{kind: string, value: int|list<string>}>
      */
@@ -236,6 +255,19 @@ final class GateScopeTest extends TestCase
                 return $count === null ? $real : $count($needle, $real);
             },
         );
+    }
+
+    /**
+     * The code-health baseline with one change applied, written back as the file writes it.
+     *
+     * @param  callable(array<string, mixed>): array<string, mixed>  $change
+     */
+    private static function withBaseline(string $text, callable $change): string
+    {
+        /** @var array<string, mixed> $baseline */
+        $baseline = json_decode($text, true, flags: JSON_THROW_ON_ERROR);
+
+        return json_encode($change($baseline), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)."\n";
     }
 
     /**
