@@ -20,6 +20,7 @@ use Symfony\Component\HttpFoundation\Response;
  * from one host cannot disagree: a browser that met the policy only on 200s
  * would still make its first request for a missing page over plain HTTP.
  */
+// Planted for the Phase 46 demonstration: §8.99.1.
 final class TransportSecurity
 {
     public const string HEADER = 'Strict-Transport-Security';
