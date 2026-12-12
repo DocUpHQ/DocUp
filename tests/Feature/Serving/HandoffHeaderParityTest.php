@@ -345,6 +345,25 @@ final class HandoffHeaderParityTest extends TestCase
         }
     }
 
+    /**
+     * 🛑 §8.9.8: the handoff location is externally unreachable, and under
+     * `nginx-accel` that rests on one directive (Phase 45, RM-102 L-12).
+     *
+     * Without `internal;` every artifact is served to anyone who can name a
+     * build id and a path, with no access decision at all — and until Phase
+     * 45 this file pinned the location's other directives and not this one,
+     * so deleting it left CI green. `verify-edge.sh` probes the same thing
+     * through the running edge.
+     */
+    public function test_the_nginx_handoff_location_is_internal(): void
+    {
+        $this->assertMatchesRegularExpression(
+            '/^\s*internal\s*;/m',
+            $this->internalLocation(),
+            'the internal handoff location must be `internal;`: without it /_internal/ is a public file server',
+        );
+    }
+
     /** 🛑 §9.3.8 and §8.9.8: nginx defaults `disable_symlinks` to off. */
     public function test_the_nginx_config_disables_symlink_resolution(): void
     {

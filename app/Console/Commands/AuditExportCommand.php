@@ -9,6 +9,7 @@ namespace App\Console\Commands;
 
 use App\Audit\Audit;
 use App\Audit\AuditExporter;
+use App\Operations\OperatorAudit;
 use Illuminate\Console\Command;
 use Illuminate\Support\Carbon;
 
@@ -68,6 +69,14 @@ final class AuditExportCommand extends Command
         }
 
         $organisation = $this->option('organisation');
+
+        // §8.22.4: recorded before the first event is written, as the
+        // dashboard's download records it before its stream starts.
+        OperatorAudit::record('audit.exported', 'audit_log', [
+            'from' => $from?->format('Y-m-d') ?? 'start',
+            'to' => $to?->format('Y-m-d') ?? 'now',
+            'organisation' => is_string($organisation) && $organisation !== '' ? $organisation : null,
+        ]);
 
         try {
             ['events' => $events, 'anchors' => $anchors] = $exporter->export(

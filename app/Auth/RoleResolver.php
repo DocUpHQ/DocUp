@@ -7,7 +7,6 @@ declare(strict_types=1);
 
 namespace App\Auth;
 
-use App\Http\Middleware\RequireTokenCapability;
 use App\Models\Project;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
@@ -121,7 +120,7 @@ final class RoleResolver
      * refusing to let them mint a token carrying it was wrong, and it made the
      * publish API unusable by precisely the role that should use it. Phase 03
      * found that; the check now asks the right question, and
-     * {@see RequireTokenCapability} still re-checks the
+     * `App\Http\Middleware\RequireTokenCapability` still re-checks the
      * holder against the specific project on every request. Minting is broad;
      * acting is narrow.
      *
@@ -180,9 +179,11 @@ final class RoleResolver
      * assignments only when it is handed a project, which is correct for
      * "may they do X to this project" and wrong for "what are they".
      *
-     * 🛑 Here rather than in {@see MfaEnforcement}, because this class is the
-     * sole reader of `role_assignments` and an architecture test enforces it.
-     * A query written elsewhere would be a second permission resolver, and the
+     * 🛑 Here rather than in {@see MfaEnforcement}, because this class is
+     * where roles are resolved, and `ConfinedTablesTest` confines every read
+     * of `role_assignments` to the classes it names (Phase 45, RM-231: until
+     * then this sentence claimed a test that did not exist). A query written
+     * anywhere else would be a second permission resolver, and the
      * first thing it would get wrong is the installation scope's NULL
      * `scope_id` — which a `WHERE scope_id = ?` silently filters away, taking
      * the installation owner with it.

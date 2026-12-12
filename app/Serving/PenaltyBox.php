@@ -7,7 +7,6 @@ declare(strict_types=1);
 
 namespace App\Serving;
 
-use App\Http\Middleware\PenaltyBoxLimiter;
 use Illuminate\Support\Facades\Cache;
 
 /**
@@ -85,7 +84,7 @@ final readonly class PenaltyBox
      * for one source.
      *
      * A caller that needs the crossing has to ask {@see self::isPenalised()}
-     * first; {@see PenaltyBoxLimiter} does, and says why
+     * first; `App\Http\Middleware\PenaltyBoxLimiter` does, and says why
      * it costs nothing extra.
      *
      * @return bool whether a penalty was applied by this call
@@ -130,7 +129,7 @@ final readonly class PenaltyBox
             return null;
         }
 
-        $left = $until - time();
+        $left = $until - now()->getTimestamp();
 
         return $left > 0 ? $left : null;
     }
@@ -174,7 +173,9 @@ final readonly class PenaltyBox
         );
 
         Cache::put(self::PREFIX.'level:'.$key, $level, self::MEMORY_SECONDS);
-        Cache::put(self::PREFIX.'until:'.$key, time() + $seconds, $seconds);
+        // The application's clock rather than time(), so that a test can
+        // hold it still and step it (RM-166).
+        Cache::put(self::PREFIX.'until:'.$key, now()->getTimestamp() + $seconds, $seconds);
     }
 
     /**

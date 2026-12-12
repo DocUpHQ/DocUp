@@ -561,11 +561,20 @@ final readonly class SearchScopes
         return null;
     }
 
-    /** One version out of the snapshot, by raw id. */
+    /**
+     * One version out of the snapshot, by raw id, if search may answer from it.
+     *
+     * 🛑 Exposed on this mount **and servable** (Phase 45, RM-234). A version
+     * withdrawn from serving, deactivated or unpublished, keeps its index rows
+     * until the next pass sweeps them, and until Phase 45 search answered from
+     * them: results for pages serving would not answer. The rows carry the
+     * ceiling of the build that wrote them, so it was never a widening; search
+     * now answers for exactly what serving does.
+     */
     private function versionIn(SnapshotMount $mount, string $versionId): ?SnapshotVersion
     {
         foreach ($mount->project->versions as $version) {
-            if ($version->id === $versionId && $mount->exposes($version->slug)) {
+            if ($version->id === $versionId && $version->isServable() && $mount->exposes($version->slug)) {
                 return $version;
             }
         }

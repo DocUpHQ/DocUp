@@ -78,8 +78,54 @@ formats:
   # ref to be pinned "before any repository code executes", which a playbook
   # fetch bypasses entirely. Multi-source assembly is SPEC 8.7's, with its own
   # resolved plan; a playbook here must point at the local worktree.
+  #
+  # 🛑 SPEC 8.4.7's edit links, through Antora's own extension API (RM-244).
+  # Antora derives a page's edit URL from its content source's remote, and
+  # the repository `create_environment` makes has none. The extension sets
+  # each page's edit URL from the file Antora read, before anything is
+  # rendered; the playbook is not edited. `CI` above is what makes Antora's
+  # default UI show that URL rather than a `file://` link into the worktree.
+  #
+  # Only pages read from this checkout are touched: a page with no `abspath`
+  # came from elsewhere and keeps Antora's own URL. In SPEC 8.7.12's single
+  # pass the template is empty, because the checkouts under one root belong
+  # to several repositories, and the extension does nothing. `split`/`join`
+  # rather than `replace`, because a replacement string reads `$&` and `$1`
+  # as patterns and a path may hold a `$`.
   html:
-    - antora --to-dir "$DOCUP_OUTPUT/html" --stacktrace "$DOCUP_CONFIGURATION"
+    - |
+      cat > "$DOCUP_WORK_DIR/docup-edit-url.js" <<'DOCUP_EDIT_EOF'
+      'use strict'
+
+      const path = require('node:path')
+
+      module.exports.register = function () {
+        const template = process.env.DOCUP_EDIT_URL_TEMPLATE
+        const repository = process.env.DOCUP_REPOSITORY_PATH
+
+        if (!template || !repository) return
+
+        this.once('contentAggregated', ({ contentAggregate }) => {
+          for (const { files } of contentAggregate) {
+            for (const file of files) {
+              const absolute = file.src.abspath
+
+              if (!absolute) continue
+
+              const relative = path.relative(repository, absolute)
+
+              if (relative === '' || relative.startsWith('..') || path.isAbsolute(relative)) continue
+
+              file.src.editUrl = template.split('{path}').join(relative.split(path.sep).join('/'))
+            }
+          }
+        })
+      }
+      DOCUP_EDIT_EOF
+    - >-
+      antora --to-dir "$DOCUP_OUTPUT/html" --stacktrace
+      --extension "$DOCUP_WORK_DIR/docup-edit-url.js"
+      "$DOCUP_CONFIGURATION"
 
   # SPEC 8.4.5's `htmlzip`, identical in all seven presets because it does
   # not depend on the generator: it is the zip of the html tree this build

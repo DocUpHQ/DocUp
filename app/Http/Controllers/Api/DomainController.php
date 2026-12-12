@@ -76,6 +76,7 @@ final class DomainController
             $this->organisationFromToken($request),
             (string) $validated['host'],
             (string) ($validated['kind'] ?? 'custom'),
+            $this->actor($request),
         );
 
         return new JsonResponse([
@@ -99,7 +100,7 @@ final class DomainController
     {
         $resolved = $this->locate(Domain::class, $domain);
 
-        $tombstone = $this->domains->release($resolved);
+        $tombstone = $this->domains->release($resolved, $this->actor($request));
 
         return new JsonResponse([
             'data' => [

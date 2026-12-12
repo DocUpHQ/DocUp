@@ -59,6 +59,7 @@ final class DomainClaimController
         $claim = $this->domains->claimParent(
             $this->organisationFromToken($request),
             (string) $validated['apex'],
+            $this->actor($request),
         );
 
         return new JsonResponse(['data' => Presenter::domainClaim($claim)], 201);

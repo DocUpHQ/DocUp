@@ -85,7 +85,10 @@ final readonly class ToolchainPlan
              */
             sourceDir: BuildEnvironment::REPOSITORY_PATH,
             configuration: $this->configuration,
-            htmlContext: $this->htmlContext,
+
+            // §8.4.7 (RM-244): the checkouts belong to several repositories,
+            // so no single repository's links are right for all of them.
+            htmlContext: HtmlContext::none(),
             composition: $composition,
         );
     }
@@ -95,6 +98,7 @@ final readonly class ToolchainPlan
      *
      * @param  string  $sourcePath  the component's `source_path`, relative
      * @param  list<string>  $presentFiles  what the fetcher saw, relative to `source_path`
+     * @param  HtmlContext  $htmlContext  at the repository root; placed here, in the configuration's directory
      *
      * @throws ConfigRefused
      */
@@ -167,7 +171,18 @@ final readonly class ToolchainPlan
             semantics: $semantics,
             sourceDir: BuildEnvironment::REPOSITORY_PATH.($relative === '' ? '' : '/'.$relative),
             configuration: $configuration,
-            htmlContext: $htmlContext,
+
+            /*
+             * 🛑 §8.4.7 (RM-244): the configuration's directory, from the
+             * repository root. Placed here because this is the first point
+             * at which both halves are known: `source_path`, and the file
+             * the preset found above, which `.docup.yaml` usually leaves to
+             * inference. `build.commands` has no configuration, so its
+             * links start from the component's directory.
+             */
+            htmlContext: $htmlContext->inDirectory(
+                $relative.'/'.($configuration === null ? '' : dirname($configuration)),
+            ),
         );
     }
 

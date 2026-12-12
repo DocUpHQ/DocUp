@@ -54,6 +54,11 @@ arch()->preset()->php();
 arch()->preset()->security();
 
 arch()->preset()->laravel()
+    // 🛑 This list's reach is wider than its comments. Pest applies a preset's
+    // ignoring() to EVERY rule in the preset, not only to the rule a comment
+    // names. The rules this list would otherwise switch off are restated after
+    // the strict preset, and nothing is exempted from them there.
+    //
     // The preset expects enums under App\Enums. DocUp's enums for the §12.2
     // capability matrix live in App\Auth instead, deliberately: §9.4 raises
     // PHPStan to level 9 for app/Auth specifically, because a type error in
@@ -192,9 +197,9 @@ arch()->preset()->laravel()
         // re-pointed one edits the comment it already posted and a closed one
         // says the documentation is gone — three different things to say to a
         // provider, which a shared App\Enums would file as "a preview state".
-        // `PreviewRefused` carries a reason identifier that reaches a
-        // provider status check, so a shared App\Exceptions would import the
-        // preview namespace into a namespace everything else depends on.
+        // `PreviewRefused`'s §8.19.1 identifier is §8.20's reason vocabulary,
+        // so a shared App\Exceptions would import the preview namespace into
+        // a namespace everything else depends on.
         'App\Previews',
         // Phase 11, and the argument is unchanged for a seventh namespace.
         // `AutomationTrigger` and `AutomationAction` are §8.6.8's vocabulary
@@ -515,8 +520,6 @@ arch()->preset()->strict()
     // Each exemption names its reason, so a later reader can remove it
     // deliberately rather than wonder what it was protecting.
     ->ignoring([
-        // Laravel's generated providers predate our strict-types pass.
-        'App\Providers',
         /*
          * 🛑 Phase 42: the session manager overrides Illuminate's PROTECTED
          * `buildSession()` and `buildEncryptedSession()`, because that is the
@@ -630,6 +633,121 @@ arch()->preset()->strict()
         'App\Artifacts\LocalArtifactStore',
         'App\Artifacts\S3ArtifactStore',
     ]);
+
+/*
+| 🛑 Phase 45 (RM-88): the rules the two lists above must not switch off.
+|
+| The laravel list was written for where enums and exceptions live. Because
+| Pest applies it to every rule of the preset, it also stopped checking 36
+| namespaces for `dd()`, `env()` and `exit`, and for code reaching into
+| App\Http. Three domain classes did reach into App\Http, and nothing said so.
+| Each rule below is one the preset holds everywhere else, restated with
+| nothing exempted. Four of the preset's rules are not restated, because the
+| list exists for them:
+|
+|   - enums live in App\Enums, and nothing else is an enum;
+|   - exceptions live in App\Exceptions, and nothing else is Throwable;
+|   - App\Features holds Pennant feature classes with a resolve() method.
+|     DocUp's App\Features is §8.22.10's flag registry: two enums and the
+|     class that reads them;
+|   - everything in App\Notifications extends Notification. DocUp's holds the
+|     whole notification concern: audiences, events, suppressions and
+|     unsubscribe links beside the notifications themselves.
+|
+| The strict list exempts single classes, each for one named reason. The rules
+| none of those reasons touches come last, restated for every class in App.
+*/
+arch('no debug output, env() or exit in application code')
+    ->expect(['dd', 'ddd', 'dump', 'env', 'exit', 'ray'])
+    ->not->toBeUsed();
+
+arch('App\Http is used only by the HTTP layer and the providers')
+    ->expect('App\Http')
+    ->toOnlyBeUsedIn(['App\Http', 'App\Providers']);
+
+arch('nothing outside App\Models extends Model')
+    ->expect('App')
+    ->not->toExtend('Illuminate\Database\Eloquent\Model')
+    ->ignoring('App\Models');
+
+arch('nothing outside App\Http\Requests extends FormRequest')
+    ->expect('App')
+    ->not->toExtend('Illuminate\Foundation\Http\FormRequest')
+    ->ignoring('App\Http\Requests');
+
+arch('nothing outside App\Console\Commands extends Command')
+    ->expect('App')
+    ->not->toExtend(Command::class)
+    ->ignoring('App\Console\Commands');
+
+arch('nothing outside App\Mail extends Mailable')
+    ->expect('App')
+    ->not->toExtend('Illuminate\Mail\Mailable')
+    ->ignoring('App\Mail');
+
+arch('nothing outside App\Notifications extends Notification')
+    ->expect('App')
+    ->not->toExtend('Illuminate\Notifications\Notification')
+    ->ignoring('App\Notifications');
+
+arch('nothing outside App\Providers extends ServiceProvider')
+    ->expect('App')
+    ->not->toExtend('Illuminate\Support\ServiceProvider')
+    ->ignoring('App\Providers');
+
+arch('nothing outside App\Providers is named like a service provider')
+    ->expect('App')
+    ->not->toHaveSuffix('ServiceProvider')
+    ->ignoring('App\Providers');
+
+arch('nothing outside App\Http\Controllers is named like a controller')
+    ->expect('App')
+    ->not->toHaveSuffix('Controller')
+    ->ignoring('App\Http\Controllers');
+
+arch('no application code calls into a service provider')
+    ->expect('App\Providers')
+    ->not->toBeUsed();
+
+arch('every file in App declares strict types')
+    ->expect('App')
+    ->toUseStrictTypes();
+
+arch('nothing in App compares loosely')
+    ->expect('App')
+    ->toUseStrictEquality();
+
+arch('nothing sleeps but the five waits the strict list names')
+    ->expect(['sleep', 'usleep'])
+    ->not->toBeUsed()
+    ->ignoring([
+        'App\Builds\BuildPipeline',
+        'App\Console\Commands\RunnerCommand',
+        'App\Builds\Runner\Warden',
+        'App\Tls\Acme\AcmeClient',
+        'App\Search\Engines\MeilisearchEngine',
+        'App\Portability\RtdApiSource',
+    ]);
+
+arch('a class exempt from strict because it waits is held to the rest of strict')
+    ->expect([
+        'App\Builds\BuildPipeline',
+        'App\Console\Commands\RunnerCommand',
+        'App\Builds\Runner\Warden',
+        'App\Tls\Acme\AcmeClient',
+        'App\Search\Engines\MeilisearchEngine',
+        'App\Portability\RtdApiSource',
+    ])
+    ->toBeFinal()
+    ->not->toHaveProtectedMethods();
+
+arch('a class exempt from strict for a protected framework seam is still final')
+    ->expect([
+        'App\Session\SessionManager',
+        'App\Artifacts\LocalArtifactStore',
+        'App\Artifacts\S3ArtifactStore',
+    ])
+    ->toBeFinal();
 
 // 🛑 Restating these is the whole point of the exemption above: dropping a
 // namespace from a preset must not quietly stop checking the rules that still

@@ -32,6 +32,16 @@ final class ApiTokens
     public const MAXIMUM_LIFETIME_DAYS = 365;
 
     /**
+     * The request attribute an authenticated token is published under.
+     *
+     * Defined here rather than in the middleware that sets it, so that code
+     * outside the HTTP layer, such as `BuildAccess`, reads it without
+     * depending on `App\Http` (Phase 45, RM-88: the `laravel` preset's
+     * `App\Http` rule).
+     */
+    public const REQUEST_ATTRIBUTE = 'api_token';
+
+    /**
      * §8.13.6's optional CIDR binding, capped.
      *
      * 🛑 Every entry is compared on every request this token makes, and the

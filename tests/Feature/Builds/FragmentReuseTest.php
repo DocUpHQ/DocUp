@@ -11,6 +11,7 @@ use App\Auth\OrganisationContext;
 use App\Builds\BuildPipeline;
 use App\Builds\BuildTrigger;
 use App\Builds\Stage;
+use App\Composition\Components;
 use App\Models\Build;
 use App\Models\Component;
 use App\Models\Organisation;
@@ -32,8 +33,8 @@ use Tests\TestCase;
  * `plan_digest` includes the version id — and that path produces no build
  * row and no step rows to prove anything with.
  *
- * 🛑 **AMENDED (Phase 13, 2026-10-25): the two builds now use two
- * COMPONENTS, not two versions of one.**
+ * 🛑 **AMENDED (Phase 13, 2026-10-25): two versions of one component now
+ * share one build, so exercising the fragment cache needs two COMPONENTS.**
  *
  * Phase 13 implemented §8.7.9's content key, which is a stronger and
  * earlier short-circuit than the fragment cache and layers above it:
@@ -49,11 +50,19 @@ use Tests\TestCase;
  * Two versions of one project at one commit now share one build row, so
  * they stopped exercising the fragment cache — the test failed on exactly
  * that, asserting two build ids where there is now correctly one. Two
- * components over the same repository and source path keep the content
+ * components over the same repository and source path, under different
+ * modules (§10's `component_sources_unique` admits one component per
+ * module), keep the content
  * keys apart while the fragment digests match, which is both what this
  * criterion needs and the more realistic shape of §8.5.19's own example:
  * "a shared API repository feeding 40 projects" is 40 teams registering it,
  * and one team mounting it 40 times needs no build at all.
+ *
+ * **CORRECTED (Phase 45, 2026-12-12, RM-199).** Until Phase 45 this note
+ * said the builds "now use two COMPONENTS". The first test below kept two
+ * versions of one component and asserts the content-key result, and no
+ * test drove a run through a fragment hit. The second test is the
+ * two-component case this note describes.
  *
  * Runs in the `runner` container, because the first of the two builds is
  * real.
@@ -204,6 +213,98 @@ final class FragmentReuseTest extends TestCase
     }
 
     /**
+     * 🛑 §8.5.19 through a real pipeline run (Phase 45, RM-199): "A cache hit
+     * skips the environment and build stages entirely".
+     *
+     * Phase 09's criterion asks for this to be "proven by step rows". The
+     * second component reads the same repository at the same source path.
+     * It is attached under a second module, because §10 lets one repository
+     * path feed one component per module. Its content key differs, because
+     * §8.7.9's key covers the component.
+     * Its fragment digest matches, because §8.5.19's digest excludes the
+     * component. So it gets a build row of its own whose two expensive stages
+     * were satisfied from the first build. The other stages still run, because
+     * this version needs its own artifacts (§8.19.6).
+     */
+    public function test_a_second_component_over_the_same_source_skips_environment_and_build(): void
+    {
+        $this->requireRunner();
+
+        $connector = app(RepositoryConnector::class);
+
+        $repository = $connector->connect(
+            organisationId: $this->organisation->id,
+            url: self::REPOSITORY,
+            provider: Provider::GitHub,
+            providerRepoId: '20580498',
+        );
+
+        $repository->forceFill(['default_branch' => 'master'])->save();
+        $connector->attach($repository, $this->component, self::SOURCE_PATH);
+
+        $first = $this->buildInto($this->versionNamed('one'));
+
+        if (! $first instanceof Build || $first->state !== 'published') {
+            $this->reportOrSkip('the first build did not publish, so there is no fragment to reuse');
+        }
+
+        $other = Component::query()->create([
+            'key' => 'reuse-'.bin2hex(random_bytes(3)),
+            'name' => 'Reused again',
+            'min_access' => 'public',
+        ]);
+
+        /*
+         * 🛑 Under a module of its own, the way the API attaches it. §10's
+         * `component_sources_unique` key is (repository, path, module), so
+         * one path feeds one component per module. The build reads no
+         * module, which is why the fragment digest leaves it out and the
+         * bytes are the same.
+         */
+        app(Components::class)->attachSource($other, $repository, self::SOURCE_PATH, module: 'second');
+
+        $second = $this->buildInto($this->versionNamed('two'), $other);
+
+        $this->assertInstanceOf(Build::class, $second);
+        $this->assertNotSame(
+            bin2hex($first->id),
+            bin2hex($second->id),
+            'a second component has its own content key, so its own build row (§8.7.9)',
+        );
+        $this->assertSame('published', $second->state, 'the fragment-hit build did not publish');
+
+        $steps = DB::table('build_steps')
+            ->where('build_id', $second->id)
+            ->get(['stage', 'state', 'failure_identifier'])
+            ->keyBy('stage');
+
+        /*
+         * `build` first, because it is the stage that proves the hit. This
+         * fixture installs nothing, so without a hit `environment` is
+         * skipped anyway, as `skipped.nothing_to_install`. For that stage
+         * only the identifier tells a hit from a stage with nothing to do.
+         */
+        foreach ([Stage::Build, Stage::Environment] as $stage) {
+            $step = $steps->get($stage->value);
+
+            $this->assertNotNull($step, 'no step row for '.$stage->value);
+            $this->assertSame('skipped', $step->state, '🛑 §8.5.19: a fragment hit must skip '.$stage->value);
+            $this->assertSame('skipped.fragment_cache_hit', $step->failure_identifier, $stage->value.' was skipped for another reason');
+        }
+
+        foreach ([Stage::Collect, Stage::Store, Stage::Publish] as $stage) {
+            $this->assertSame(
+                'succeeded',
+                $steps->get($stage->value)?->state,
+                $stage->value.' must still run on a fragment hit: this version needs its own artifacts',
+            );
+        }
+
+        // The second record that has to agree with the step rows: the skip was a hit.
+        $this->assertDatabaseHas('build_fragments', ['build_id' => $second->id, 'was_hit' => true]);
+    }
+
+    /**
      * 🛑 The application zone, and nowhere else.
      *
      * The same guard {@see EndToEndBuildTest} uses and for the same reason:
@@ -251,12 +352,12 @@ final class FragmentReuseTest extends TestCase
         return $version;
     }
 
-    private function buildInto(ProjectVersion $version): ?Build
+    private function buildInto(ProjectVersion $version, ?Component $component = null): ?Build
     {
         $request = app(BuildTrigger::class)->record(
             version: $version,
             trigger: 'manual',
-            componentId: $this->component->id,
+            componentId: ($component ?? $this->component)->id,
         );
 
         return app(BuildPipeline::class)->run($request, waitSeconds: 180);

@@ -114,6 +114,14 @@ return Application::configure(basePath: dirname(__DIR__))
         channels: __DIR__.'/../routes/channels.php',
         health: '/up',
     )
+    /*
+     * Listeners are registered by hand in AppServiceProvider, each beside the
+     * reason it exists. Discovery registered every class in app/Listeners a
+     * second time, so each ran twice per event. That is harmless for a session
+     * stamp, but an audit listener run twice writes two rows for one change
+     * (§8.22.4).
+     */
+    ->withEvents(discover: false)
     ->withMiddleware(function (Middleware $middleware): void {
         /*
          * 🛑 SPEC 15.1's correlation identifier, GLOBAL and prepended.

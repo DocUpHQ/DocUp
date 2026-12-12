@@ -7,7 +7,10 @@ declare(strict_types=1);
 
 namespace App\Actions\Fortify;
 
+use App\Audit\ActorType;
+use App\Audit\Audit;
 use App\Models\User;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
@@ -33,8 +36,19 @@ final class UpdateUserPassword implements UpdatesUserPasswords
             'current_password.current_password' => __('The provided password does not match your current password.'),
         ])->validateWithBag('updatePassword');
 
-        $user->forceFill([
-            'password' => Hash::make($input['password']),
-        ])->save();
+        // §8.22.4: the new password and its audit event commit together, or neither does.
+        DB::transaction(static function () use ($user, $input): void {
+            $user->forceFill([
+                'password' => Hash::make($input['password']),
+            ])->save();
+
+            Audit::record(
+                action: 'user.password.changed',
+                actorType: ActorType::User,
+                actorId: $user->id,
+                subjectType: 'user',
+                subjectId: $user->id,
+            );
+        });
     }
 }

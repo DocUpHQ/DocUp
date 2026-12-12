@@ -158,6 +158,36 @@ final class SearchEndpointTest extends TestCase
         $this->assertStringStartsWith('/en/v-shut/', (string) $results[0]['href']);
     }
 
+    /**
+     * 🛑 A version withdrawn from serving leaves search at the same moment
+     * (Phase 45, RM-234, P40-F24).
+     *
+     * Its index rows stay until the sweeper reaches them, and until Phase 45
+     * search answered from them, with results for pages serving would not
+     * answer. The rows carried the old ceiling, so it was never a widening:
+     * it was search and serving disagreeing about what exists.
+     */
+    public function test_a_withdrawn_version_leaves_search_when_it_leaves_serving(): void
+    {
+        $open = $this->fixture->version('v-open');
+        $old = $this->fixture->version('v-old');
+
+        $this->fixture->publish($open, $this->page('openword', 'open'));
+        $this->fixture->publish($old, $this->page('oldword', 'old'));
+        // `stable` when the indexer ran, which is how its pages reached the index.
+        $this->fixture->channels(default: $open, stable: $old, latest: $open);
+
+        app(Indexer::class)->indexProject($this->fixture->project);
+
+        // The control: before it is withdrawn, the version is found.
+        $this->assertNotSame([], $this->resultsOf($this->search('oldword')), 'a published version is searchable');
+
+        $old->forceFill(['active' => false])->save();
+
+        $this->assertSame([], $this->resultsOf($this->search('oldword')), 'a deactivated version is not');
+        $this->assertNotSame([], $this->resultsOf($this->search('openword')), 'and the rest of the project still is');
+    }
+
     // ------------------------------------------------------------------- 2
 
     /**
@@ -270,6 +300,8 @@ final class SearchEndpointTest extends TestCase
      */
     public function test_five_hundred_queries_trip_the_penalty_box_and_return_429(): void
     {
+        $this->holdTheLimiterStill();
+
         $statuses = [];
         $retryAfter = null;
 
@@ -306,6 +338,35 @@ final class SearchEndpointTest extends TestCase
     }
 
     /**
+     * 🛑 Retry-After counts down by the application's clock, and the penalty lapses when it says.
+     *
+     * With the wall clock in the box, a held clock would still read the
+     * first penalty's full length here, and the countdown would be untestable.
+     */
+    public function test_retry_after_counts_down_and_the_penalty_lapses(): void
+    {
+        $this->holdTheLimiterStill();
+        $source = ['REMOTE_ADDR' => '198.51.100.10'];
+
+        for ($i = 0; $i < PenaltyBox::FREE_PER_MINUTE; $i++) {
+            $this->search('q'.$i, server: $source)->assertOk();
+        }
+
+        $this->assertSame(
+            (string) PenaltyBox::FIRST_PENALTY_SECONDS,
+            $this->search('q', server: $source)->assertStatus(429)->headers->get('Retry-After'),
+        );
+
+        $this->travel(PenaltyBox::FIRST_PENALTY_SECONDS - 15)->seconds();
+
+        $this->assertSame('15', $this->search('q', server: $source)->assertStatus(429)->headers->get('Retry-After'));
+
+        $this->travel(16)->seconds();
+
+        $this->search('q', server: $source)->assertOk();
+    }
+
+    /**
      * 🛑 The limiter reads the **reader's** address, which is Phase 30's second
      * finding asserted rather than described.
      *
@@ -323,6 +384,7 @@ final class SearchEndpointTest extends TestCase
      */
     public function test_the_limiter_keys_on_the_reader_address_and_not_the_edge(): void
     {
+        $this->holdTheLimiterStill();
         config(['docup.edge.trusted_proxies' => '127.0.0.1']);
 
         $edge = ['REMOTE_ADDR' => '127.0.0.1'];
@@ -366,11 +428,30 @@ final class SearchEndpointTest extends TestCase
          * recognise on sight.
          */
         $key = 'test-only-meili-key-'.bin2hex(random_bytes(8));
+        $url = 'http://meilisearch.invalid:7700';
+
+        /*
+         * On the real engine (the Meilisearch CI job runs this test) its own
+         * URL and key, so indexing reaches it and the assertions are about
+         * the credential the process actually holds. `url` is the key the
+         * transport reads: until Phase 45 (RM-146 D1-15) this set `host`,
+         * which nothing reads, and the test only ever ran on the default
+         * driver, which never contacts the engine.
+         */
+        $configuredKey = config('docup.search.meilisearch.key');
+        $configuredUrl = config('docup.search.meilisearch.url');
+
+        if (config('docup.search.driver') === 'meilisearch' && is_string($configuredKey) && is_string($configuredUrl)) {
+            [$key, $url] = [$configuredKey, $configuredUrl];
+        }
 
         config([
             'docup.search.meilisearch.key' => $key,
-            'docup.search.meilisearch.host' => 'http://meilisearch.invalid:7700',
+            'docup.search.meilisearch.url' => $url,
         ]);
+
+        $host = (string) parse_url($url, PHP_URL_HOST);
+        $this->assertNotSame('', $host);
 
         $open = $this->fixture->version('v-open');
         $this->fixture->publish($open, $this->page('openword', 'open'));
@@ -385,7 +466,7 @@ final class SearchEndpointTest extends TestCase
 
             $this->assertStringNotContainsString($key, $body, $path.' carries no engine key');
             $this->assertStringNotContainsString(
-                'meilisearch.invalid',
+                $host,
                 $body,
                 $path.' does not name the engine either — a reachable host is half a credential',
             );
@@ -489,6 +570,22 @@ final class SearchEndpointTest extends TestCase
     }
 
     // ----------------------------------------------------------- machinery
+
+    /**
+     * 🛑 Run the limiter on a store of this test's own, by a clock that does not move (RM-166).
+     *
+     * In the container the cache is Valkey (phpunit.xml says why), which
+     * every test and every process shares, and the window is sixty seconds
+     * of wall time. Five hundred real requests can outlast the window on a
+     * slow run, and another process can flush the store part way through.
+     * Either answers more than the free allowance, and the exact count fails
+     * for a reason that is not the limiter's.
+     */
+    private function holdTheLimiterStill(): void
+    {
+        config(['cache.default' => 'array']);
+        $this->freezeTime();
+    }
 
     /**
      * One real documentation request to the search endpoint.

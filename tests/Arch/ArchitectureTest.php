@@ -80,7 +80,31 @@ final class ArchitectureTest extends TestCase
     }
 
     /**
-     * Source with comments and string literals removed.
+     * The files the registry rules read: the product source, plus the
+     * deployment scripts beside it (Phase 45, RM-232).
+     *
+     * 🛑 `deploy/*.php` seeds the fixtures that the edge and access-walk
+     * verifications run against. Until Phase 45 those fixtures wrote
+     * `role_assignments` themselves, and no rule read them. A fixture that
+     * bypasses a registry builds a state the product never produces, so a
+     * verification against it proves less than it claims. Only the registry
+     * rules read this set: the other rules here are about the product's own
+     * code paths.
+     *
+     * @return list<string>
+     */
+    private function registryScanFiles(): array
+    {
+        return [...$this->sourceFiles(), ...(glob(base_path('deploy/*.php')) ?: [])];
+    }
+
+    /**
+     * Source with comments removed.
+     *
+     * String literals are kept, because the rules match table and column
+     * names, and those are strings. Until Phase 45 (RM-232) this line said
+     * that string literals were removed too, which the code below has never
+     * done.
      *
      * These tests analyse CODE. Twice now a version of this suite has failed on
      * its own documentation - a comment explaining the rule tripping the rule -
@@ -315,8 +339,13 @@ final class ArchitectureTest extends TestCase
             $source = $this->code($file);
 
             foreach ($forbidden as $needle) {
-                // Skip the comment that explains the rule.
-                if (str_contains($source, $needle) && ! str_contains($source, 'SPEC 4.4')) {
+                /*
+                 * No exemption (Phase 45, RM-157). `code()` already strips
+                 * the comments that explain this rule. Until Phase 45 a file
+                 * was also exempt if its code contained the string
+                 * "SPEC 4.4", which anyone could add to a gate.
+                 */
+                if (str_contains($source, $needle)) {
                     $offenders[] = basename($file).' => '.$needle;
                 }
             }
@@ -439,12 +468,26 @@ final class ArchitectureTest extends TestCase
         }
     }
 
-    /** SPEC 15.6: SPDX headers on first-party source. */
+    /**
+     * SPEC 15.6: SPDX headers on first-party source.
+     *
+     * The tests and the deployment scripts are first-party source too
+     * (Phase 45, RM-188). Until Phase 45 this rule read only `sourceFiles()`,
+     * and two test files had no header.
+     */
     public function test_first_party_source_carries_an_spdx_header(): void
     {
         $missing = [];
+        $files = $this->registryScanFiles();
 
-        foreach ($this->sourceFiles() as $file) {
+        /** @var \SplFileInfo $file */
+        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator(base_path('tests'))) as $file) {
+            if ($file->isFile() && $file->getExtension() === 'php') {
+                $files[] = $file->getPathname();
+            }
+        }
+
+        foreach ($files as $file) {
             $head = (string) file_get_contents($file, length: 400);
 
             if (! str_contains($head, 'SPDX-License-Identifier')) {
@@ -740,6 +783,125 @@ final class ArchitectureTest extends TestCase
     }
 
     /**
+     * 🛑 SPEC 4.3/7 and 8.9.1: one pure resolver (Phase 45, RM-157).
+     *
+     * SPEC 8.9.1: "Hostname and path resolution MUST be performed by **one
+     * pure resolver** taking a pre-loaded routing snapshot, with no database
+     * queries and no framework dependencies." Until Phase 45 no rule named
+     * it. Two failures are checked: a second class that answers the same
+     * three questions, and the one resolver reaching for the framework, which
+     * is how a pure function comes to need a database in its tests.
+     */
+    public function test_one_pure_resolver_answers_routes_mounts_and_files(): void
+    {
+        $offenders = [];
+
+        foreach ($this->sourceFiles() as $file) {
+            $relative = str_replace(DIRECTORY_SEPARATOR, '/', str_replace(base_path().DIRECTORY_SEPARATOR, '', $file));
+
+            if ($relative === 'app/Serving/Resolver.php') {
+                continue;
+            }
+
+            // Exact names: `resolveRouteBinding()` and `resolveMounts()` are other things.
+            if (preg_match('/function\s+(resolveRoute|resolveMount|resolveFile)\s*\(/', $this->code($file), $match) === 1) {
+                $offenders[] = $relative.' declares '.$match[1].'()';
+            }
+        }
+
+        $resolver = $this->code(base_path('app/Serving/Resolver.php'));
+
+        foreach (['Illuminate\\', 'DB::', 'Cache::', 'Storage::', 'Http::', 'config(', 'app(', 'now('] as $dependency) {
+            if (str_contains($resolver, $dependency)) {
+                $offenders[] = 'app/Serving/Resolver.php reaches for '.$dependency;
+            }
+        }
+
+        $this->assertSame([], $offenders, 'one pure resolver (SPEC 8.9.1): '.implode('; ', $offenders));
+    }
+
+    /**
+     * No alias can hide a name another rule looks for (Phase 45, RM-162,
+     * Q-15).
+     *
+     * Many rules in this file match source text, such as `Http::`, `DB::`,
+     * `EffectiveAccess` or `resolveFile(`. An alias defeats all of them at
+     * once: after `use Illuminate\Support\Facades\Http as Outbound;`, a rule
+     * that looks for `Http::` cannot see `Outbound::get()`.
+     *
+     * So every alias in the product is listed here, and a new one fails
+     * until it is added. Adding one is then a visible change to this test,
+     * and a reviewer can ask whether a rule depends on the name. None of the
+     * 21 below hides such a name: each resolves a clash between two classes
+     * with the same short name.
+     *
+     * `class_alias()` is refused outright, because it renames at run time,
+     * where no text rule can see it.
+     *
+     * Not done here: Q-15's other recommendation, `toOnlyBeUsedIn()` rules
+     * that resolve names the way PHP does. This rule closes the alias route
+     * only.
+     */
+    public function test_no_alias_can_hide_a_name_another_rule_looks_for(): void
+    {
+        $allowed = [
+            'app/Api/OpenApi.php' => ['Illuminate\Routing\Route'],
+            'app/Docs/CommandInventory.php' => ['Symfony\Component\Console\Command\Command'],
+            'app/Http/Controllers/Branding/BrandingAssetController.php' => ['Symfony\Component\HttpFoundation\Response'],
+            'app/Http/Controllers/Branding/ThemeFontController.php' => ['Symfony\Component\HttpFoundation\Response'],
+            'app/Http/Controllers/Branding/ThemeStylesheetController.php' => ['Symfony\Component\HttpFoundation\Response'],
+            'app/Http/Controllers/InvitationAcceptanceController.php' => ['Symfony\Component\HttpFoundation\Response'],
+            'app/Http/Controllers/Readers/LdapSignInController.php' => [
+                'Inertia\Response',
+                'Symfony\Component\HttpFoundation\Response',
+            ],
+            'app/Http/Controllers/Readers/PasswordSignInController.php' => [
+                'Inertia\Response',
+                'Symfony\Component\HttpFoundation\Response',
+            ],
+            'app/Logging/RedactSecrets.php' => ['Monolog\Logger'],
+            'app/Logging/StructuredLogs.php' => ['Monolog\Logger'],
+            'app/Models/User.php' => ['Illuminate\Foundation\Auth\User'],
+            'app/Notifications/Notifications.php' => ['Illuminate\Support\Facades\Notification'],
+            'app/Session/EncryptedStore.php' => ['Illuminate\Session\EncryptedStore'],
+            'app/Session/SessionManager.php' => ['Illuminate\Session\SessionManager'],
+            'app/Session/Store.php' => ['Illuminate\Session\Store'],
+            'routes/web.php' => [
+                'App\Http\Controllers\Api\Dashboard\ProjectController',
+                'App\Http\Controllers\Api\Dashboard\ProjectVersionController',
+                'App\Http\Controllers\Installation\IndexController',
+                'App\Http\Controllers\Api\Dashboard\OrganisationController',
+            ],
+        ];
+
+        $offenders = [];
+
+        foreach ($this->registryScanFiles() as $file) {
+            $relative = str_replace(DIRECTORY_SEPARATOR, '/', str_replace(base_path().DIRECTORY_SEPARATOR, '', $file));
+            $code = $this->code($file);
+
+            if (str_contains($code, 'class_alias(')) {
+                $offenders[] = $relative.' calls class_alias()';
+            }
+
+            // A group import's alias, as in `use A\{B as C};`.
+            if (preg_match('/^use\s+[\w\\\\]+\{[^}]*\bas\b/m', $code) === 1) {
+                $offenders[] = $relative.' aliases inside a group import';
+            }
+
+            preg_match_all('/^use\s+(?:function\s+|const\s+)?\\\\?([\w\\\\]+)\s+as\s+\w+\s*;/m', $code, $matches);
+
+            foreach ($matches[1] as $target) {
+                if (! in_array($target, $allowed[$relative] ?? [], true)) {
+                    $offenders[] = $relative.' aliases '.$target;
+                }
+            }
+        }
+
+        $this->assertSame([], $offenders, 'an alias hides a name from the text rules (Q-15): '.implode('; ', $offenders));
+    }
+
+    /**
      * 🛑 SPEC 4.3/2 and SPEC 8.9.8: documentation bytes never traverse PHP.
      *
      * Asserted as the absence of a file read on the serving path. The handoff
@@ -759,7 +921,19 @@ final class ArchitectureTest extends TestCase
         foreach ($this->sourceFiles() as $file) {
             $relative = str_replace(DIRECTORY_SEPARATOR, '/', str_replace(base_path().DIRECTORY_SEPARATOR, '', $file));
 
-            if (! str_starts_with($relative, 'app/Serving/')) {
+            /*
+             * The serving controllers as well as App\Serving (Phase 45,
+             * RM-157). Until Phase 45 only App\Serving was read, and the
+             * controllers are where a response is assembled.
+             * ChromeLoaderController serves DocUp's own loader script, a
+             * file from the release and not documentation, so it is allowed
+             * by path. The allowance cannot be claimed by wording.
+             */
+            if (! str_starts_with($relative, 'app/Serving/') && ! str_starts_with($relative, 'app/Http/Controllers/Serving/')) {
+                continue;
+            }
+
+            if ($relative === 'app/Http/Controllers/Serving/ChromeLoaderController.php') {
                 continue;
             }
 
@@ -781,6 +955,11 @@ final class ArchitectureTest extends TestCase
                 'fread',
                 'fopen',
                 'SplFileObject',
+                // Flysystem and Laravel's storage facade (Phase 45, RM-157).
+                // A bare `->get(` is not listed: it would flag every
+                // collection and query on the path.
+                'readStream(',
+                'Storage::',
             ] as $reader) {
                 if (str_contains($source, $reader)) {
                     $offenders[] = $relative.' uses '.$reader;
@@ -829,7 +1008,7 @@ final class ArchitectureTest extends TestCase
 
         $offenders = [];
 
-        foreach ($this->sourceFiles() as $file) {
+        foreach ($this->registryScanFiles() as $file) {
             $relative = str_replace(DIRECTORY_SEPARATOR, '/', str_replace(base_path().DIRECTORY_SEPARATOR, '', $file));
 
             /*
@@ -860,6 +1039,77 @@ final class ArchitectureTest extends TestCase
     }
 
     /**
+     * 🛑 SPEC 10.8: an epoch is also *set* only by the registry (Phase 45,
+     * RM-232).
+     *
+     * The test above reads increments. Phase 40 found the perf seed assigning
+     * `search_generation` directly, which that test cannot see. Assignment is
+     * the other way to move an epoch, and the only way to move one backwards.
+     *
+     * The rule judges writes to the three tables that own an epoch.
+     * `access_decisions` stores copies of epochs, and the API presents them,
+     * so a rule keyed on the column name alone would flag both. A value the
+     * registry builds, such as `Invalidation::servingEpochIncrement()`, counts
+     * as the registry's own write.
+     */
+    public function test_only_the_invalidation_registry_sets_an_epoch(): void
+    {
+        /** Each table that owns an epoch: its model, and its epoch columns. */
+        $owners = [
+            'projects' => ['Project', [
+                'routing_epoch', 'authz_epoch', 'identity_epoch', 'permission_epoch',
+                'search_generation', 'policy_generation', 'search_policy_generation',
+            ]],
+            'project_versions' => ['ProjectVersion', ['serving_epoch']],
+            'users' => ['User', ['permission_epoch']],
+        ];
+
+        $offenders = [];
+
+        foreach ($this->registryScanFiles() as $file) {
+            $relative = str_replace(DIRECTORY_SEPARATOR, '/', str_replace(base_path().DIRECTORY_SEPARATOR, '', $file));
+
+            if ($relative === 'app/Support/Invalidation.php' || str_starts_with($relative, 'database/migrations/')) {
+                continue;
+            }
+
+            $source = $this->code($file);
+
+            foreach ($owners as $table => [$model, $columns]) {
+                $class = preg_quote($model, '/');
+                $name = preg_quote($table, '/');
+
+                foreach ($columns as $column) {
+                    // The key, then any value the registry did not build. The
+                    // spaces sit inside the lookahead: outside it, `\s*` can
+                    // give back a space and let the lookahead pass on it.
+                    $set = '[\'"]'.preg_quote($column, '/').'[\'"]\s*=>(?!\s*\\\\?(?:App\\\\Support\\\\)?Invalidation::)';
+
+                    $patterns = [
+                        'through the query builder' => '/DB::table\(\s*[\'"]'.$name.'[\'"]\s*\)[^;]*?->\s*'
+                            .'(?:update\w*|insert\w*|upsert)\s*\([^;]*?'.$set.'/s',
+                        'through '.$model => '/\b'.$class.'::[^;]*?(?:create\w*|forceCreate\w*|insert\w*|upsert'
+                            .'|firstOrCreate|updateOrCreate|update\w*)\s*\([^;]*?'.$set.'/s',
+                        'on a model' => '/->\s*(?:forceFill|fill)\s*\(\s*\[[^;]*?'.$set.'/s',
+                    ];
+
+                    foreach ($patterns as $how => $pattern) {
+                        if (preg_match($pattern, $source) === 1) {
+                            $offenders[] = $relative.' sets '.$table.'.'.$column.' '.$how;
+                        }
+                    }
+                }
+            }
+        }
+
+        $this->assertSame(
+            [],
+            array_values(array_unique($offenders)),
+            'only App\Support\Invalidation may set an epoch (SPEC 10.8): '.implode('; ', array_unique($offenders)),
+        );
+    }
+
+    /**
      * 🛑 SPEC 8.12.21 and 10.8: `search_policy_generation` is written by the
      * registry alone (Phase 40, RM-50).
      *
@@ -875,7 +1125,7 @@ final class ArchitectureTest extends TestCase
     {
         $offenders = [];
 
-        foreach ($this->sourceFiles() as $file) {
+        foreach ($this->registryScanFiles() as $file) {
             $relative = str_replace(DIRECTORY_SEPARATOR, '/', str_replace(base_path().DIRECTORY_SEPARATOR, '', $file));
 
             if ($relative === 'app/Support/Invalidation.php' || str_starts_with($relative, 'database/migrations/')) {
@@ -931,7 +1181,7 @@ final class ArchitectureTest extends TestCase
 
         $offenders = [];
 
-        foreach ($this->sourceFiles() as $file) {
+        foreach ($this->registryScanFiles() as $file) {
             $relative = str_replace(DIRECTORY_SEPARATOR, '/', str_replace(base_path().DIRECTORY_SEPARATOR, '', $file));
 
             if (str_starts_with($relative, 'database/migrations/')) {
@@ -1112,7 +1362,7 @@ final class ArchitectureTest extends TestCase
         /*
          * 🛑 One allowlisted file, and the boundary it sits on the right side
          * of. SPEC 8.3.9's rule is about requests "derived from user-supplied
-         * configuration"; `doctor` opens a socket to two **hard-coded** hosts
+         * configuration"; `doctor`'s development-services check opens a socket to two **hard-coded** hosts
          * — `mailpit` and `phpmyadmin` — to assert SPEC 8.1.3, that neither is
          * reachable in production. No user input reaches it, there is no URL,
          * and it reads no bytes.
@@ -1123,7 +1373,7 @@ final class ArchitectureTest extends TestCase
          * destination can be influenced by anything a tenant controls - and if
          * it can, the answer is the egress client, not this list.
          */
-        $fixedHostLivenessProbe = ['app/Console/Commands/DoctorCommand.php'];
+        $fixedHostLivenessProbe = ['app/Console/Doctor/Checks/DevelopmentServicesCheck.php'];
 
         foreach ($this->sourceFiles() as $file) {
             $relative = str_replace(DIRECTORY_SEPARATOR, '/', str_replace(base_path().DIRECTORY_SEPARATOR, '', $file));
@@ -4006,6 +4256,47 @@ final class ArchitectureTest extends TestCase
                 ."App\\Support\\Refusal, so ApiController cannot map them and the endpoint that first \n"
                 ."calls them answers 500 for a refusal the service stated:\n  "
                 .implode("\n  ", $undeclared),
+        );
+    }
+
+    /**
+     * 🛑 SPEC 8.19.1, from the other side (RM-168): every `*Refused`
+     * throwable in `app/` declares `Refusal`.
+     *
+     * The rule above sees a refusal only once it publishes an identifier, so
+     * a refusal written without one was out of its sight. Fourteen were, each
+     * with its own reason field or none, and each would have answered 500
+     * from the first API endpoint to let it escape. The `Refused` suffix is
+     * the convention every refusal here follows, so the name is the trigger,
+     * and a new refusal cannot opt out by leaving `identifier()` off.
+     */
+    public function test_every_refused_throwable_declares_the_refusal_interface(): void
+    {
+        $undeclared = [];
+
+        foreach ($this->sourceFiles() as $file) {
+            if (! str_contains($file, DIRECTORY_SEPARATOR.'app'.DIRECTORY_SEPARATOR)) {
+                continue;
+            }
+
+            $code = $this->code($file);
+
+            if (preg_match('/\bclass\s+\w+Refused\s+extends\s+\\\\?[A-Za-z_][A-Za-z0-9_\\\\]*(Exception|Error)\b/', $code) !== 1) {
+                continue;
+            }
+
+            if (! str_contains($code, 'implements Refusal')) {
+                $undeclared[] = str_replace(base_path().DIRECTORY_SEPARATOR, '', $file);
+            }
+        }
+
+        sort($undeclared);
+
+        $this->assertSame(
+            [],
+            $undeclared,
+            "SPEC 8.19.1: these refusals do not declare App\\Support\\Refusal, so the API cannot map \n"
+                ."them to a stable identifier:\n  ".implode("\n  ", $undeclared),
         );
     }
 

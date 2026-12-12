@@ -78,12 +78,19 @@ final readonly class Composer
      *
      * @param  list<SourceSlot>  $slots  every contributing source, primary first
      * @param  DocupConfig  $primary  the primary component's configuration
+     * @param  array<string, string>  $refs  the ref each source was pinned at, keyed by
+     *                                       the hex of its source id, for its edit links
      *
      * @throws CompositionRefused when the preset cannot be composed, or the
      *                            composition it would need is incomplete
      */
-    public function compose(ToolchainPreset $preset, array $slots, DocupConfig $primary, string $uiBundle): GeneratedComposition
-    {
+    public function compose(
+        ToolchainPreset $preset,
+        array $slots,
+        DocupConfig $primary,
+        string $uiBundle,
+        array $refs = [],
+    ): GeneratedComposition {
         if ($preset->key !== 'antora') {
             throw CompositionRefused::of(
                 CompositionRejection::SinglePassUnsupportedToolchain,
@@ -92,7 +99,7 @@ final readonly class Composer
             );
         }
 
-        return $this->antora->generate($slots, $primary, $uiBundle);
+        return $this->antora->generate($slots, $primary, $uiBundle, $refs);
     }
 
     /** Whether a preset can be composed at all, for a check before a build row exists. */

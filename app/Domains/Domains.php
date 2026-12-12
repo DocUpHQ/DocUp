@@ -59,10 +59,11 @@ final readonly class Domains
      * publishes the record, and {@see self::verify()} is a separate act.
      *
      * @param  string  $organisationId  raw 16 bytes
+     * @param  string|null  $actorId  raw 16 bytes, or null when the system made the change
      *
      * @throws DomainRefused
      */
-    public function add(string $organisationId, string $host, string $kind = 'custom'): Domain
+    public function add(string $organisationId, string $host, string $kind = 'custom', ?string $actorId = null): Domain
     {
         $normalised = Hostname::normalise($host);
 
@@ -71,16 +72,19 @@ final readonly class Domains
 
         $domain = new Domain;
 
-        $domain->forceFill([
-            'id' => Uuid::v7(),
-            'organisation_id' => $organisationId,
-            'host' => $normalised,
-            'kind' => $kind === 'custom' && Hostname::looksLikeApex($normalised) ? 'apex' : $kind,
-            'state' => 'pending',
-            'verification_token' => Challenge::token(),
-        ])->save();
+        // §8.22.4: the row and the ledger row that audits it commit together.
+        DB::transaction(function () use ($domain, $organisationId, $normalised, $kind, $actorId): void {
+            $domain->forceFill([
+                'id' => Uuid::v7(),
+                'organisation_id' => $organisationId,
+                'host' => $normalised,
+                'kind' => $kind === 'custom' && Hostname::looksLikeApex($normalised) ? 'apex' : $kind,
+                'state' => 'pending',
+                'verification_token' => Challenge::token(),
+            ])->save();
 
-        $this->ledger->record($organisationId, $domain->id, $normalised, 'claimed', ['kind' => $domain->kind]);
+            $this->ledger->record($organisationId, $domain->id, $normalised, 'claimed', ['kind' => $domain->kind], $actorId);
+        });
 
         /*
          * §8.10.16 names **adding** among the operations that must take
@@ -109,9 +113,11 @@ final readonly class Domains
      * had ever called it. Renaming here keeps the gate narrow and reads better
      * against §8.10.4's own word, which is *proof*.
      *
+     * @param  string|null  $actorId  raw 16 bytes, or null when the system made the change
+     *
      * @throws DomainRefused when the proof is absent or the resolvers disagreed
      */
-    public function prove(Domain $domain, DomainVerifier $verifier): Domain
+    public function prove(Domain $domain, DomainVerifier $verifier, ?string $actorId = null): Domain
     {
         $result = $verifier->check($domain);
 
@@ -127,28 +133,31 @@ final readonly class Domains
         // and the index below is what actually decides it.
         $this->assertClaimable($domain->organisation_id, $domain->host, $domain->id);
 
-        try {
-            $domain->forceFill([
-                'state' => 'active',
-                'verification_method' => $result->method->value,
-                'verified_at' => now(),
-                'last_checked_at' => now(),
-                'check_failures' => 0,
-                'failing_since' => null,
-                'suspended_at' => null,
-                'next_check_at' => now()->addDay(),
-            ])->save();
-        } catch (UniqueConstraintViolationException) {
-            // 🛑 §8.10.5's index got there first: another organisation proved
-            // this hostname between the check above and this write.
-            throw DomainRefused::of(DomainRejection::HostClaimed, $domain->host);
-        }
+        // §8.22.4: the new state and the ledger rows that audit it commit together.
+        DB::transaction(function () use ($domain, $result, $actorId): void {
+            try {
+                $domain->forceFill([
+                    'state' => 'active',
+                    'verification_method' => $result->method->value,
+                    'verified_at' => now(),
+                    'last_checked_at' => now(),
+                    'check_failures' => 0,
+                    'failing_since' => null,
+                    'suspended_at' => null,
+                    'next_check_at' => now()->addDay(),
+                ])->save();
+            } catch (UniqueConstraintViolationException) {
+                // 🛑 §8.10.5's index got there first: another organisation proved
+                // this hostname between the check above and this write.
+                throw DomainRefused::of(DomainRejection::HostClaimed, $domain->host);
+            }
 
-        $this->ledger->record($domain->organisation_id, $domain->id, $domain->host, 'verified', [
-            'method' => $result->method->value,
-        ]);
+            $this->ledger->record($domain->organisation_id, $domain->id, $domain->host, 'verified', [
+                'method' => $result->method->value,
+            ], $actorId);
 
-        $this->ledger->record($domain->organisation_id, $domain->id, $domain->host, 'activated');
+            $this->ledger->record($domain->organisation_id, $domain->id, $domain->host, 'activated', [], $actorId);
+        });
 
         $this->bumpRouting($domain);
 
@@ -162,10 +171,12 @@ final readonly class Domains
      * may reclaim. Deleting the domain without the tombstone is the
      * cross-tenant takeover the requirement describes — the CNAME outlives
      * the row, and without a tombstone anybody may claim what it points at.
+     *
+     * @param  string|null  $actorId  raw 16 bytes, or null when the system made the change
      */
-    public function release(Domain $domain): DomainTombstone
+    public function release(Domain $domain, ?string $actorId = null): DomainTombstone
     {
-        return DB::transaction(function () use ($domain): DomainTombstone {
+        return DB::transaction(function () use ($domain, $actorId): DomainTombstone {
             $organisationId = $domain->organisation_id;
             $host = $domain->host;
 
@@ -201,7 +212,7 @@ final readonly class Domains
 
             $this->ledger->record($organisationId, null, $host, 'released', [
                 'expires_at' => $tombstone->expires_at?->toIso8601String(),
-            ]);
+            ], $actorId);
 
             $this->bumpRouting($domain);
 
@@ -221,10 +232,11 @@ final readonly class Domains
      * control of a hostname they merely watched.
      *
      * @param  string  $organisationId  raw 16 bytes
+     * @param  string|null  $actorId  raw 16 bytes, or null when the system made the change
      *
      * @throws DomainRefused
      */
-    public function reclaim(string $organisationId, string $host): Domain
+    public function reclaim(string $organisationId, string $host, ?string $actorId = null): Domain
     {
         $normalised = Hostname::normalise($host);
 
@@ -234,25 +246,29 @@ final readonly class Domains
             throw DomainRefused::of(DomainRejection::Tombstoned, $normalised);
         }
 
-        $domain = $this->add($organisationId, $normalised);
+        // §8.22.4: the domain, the spent tombstone and their ledger rows commit together.
+        return DB::transaction(function () use ($organisationId, $normalised, $tombstone, $actorId): Domain {
+            $domain = $this->add($organisationId, $normalised, actorId: $actorId);
 
-        if ($tombstone instanceof DomainTombstone) {
-            $this->acrossTenants(static fn () => $tombstone->delete());
+            if ($tombstone instanceof DomainTombstone) {
+                $this->acrossTenants(static fn () => $tombstone->delete());
 
-            $this->ledger->record($organisationId, $domain->id, $normalised, 'reclaimed');
-        }
+                $this->ledger->record($organisationId, $domain->id, $normalised, 'reclaimed', [], $actorId);
+            }
 
-        return $domain;
+            return $domain;
+        });
     }
 
     /**
      * Prove an organisation-level parent claim (§8.10.4).
      *
      * @param  string  $organisationId  raw 16 bytes
+     * @param  string|null  $actorId  raw 16 bytes, or null when the system made the change
      *
      * @throws DomainRefused
      */
-    public function claimParent(string $organisationId, string $apex): DomainClaim
+    public function claimParent(string $organisationId, string $apex, ?string $actorId = null): DomainClaim
     {
         $normalised = Hostname::normalise($apex);
 
@@ -260,38 +276,68 @@ final readonly class Domains
 
         $claim = new DomainClaim;
 
-        $claim->forceFill([
-            'id' => Uuid::v7(),
-            'organisation_id' => $organisationId,
-            'apex' => $normalised,
-            'token' => Challenge::token(),
-            'state' => 'pending',
-        ])->save();
+        // §8.22.4: the claim and its audit event commit together.
+        DB::transaction(static function () use ($claim, $organisationId, $normalised, $actorId): void {
+            $claim->forceFill([
+                'id' => Uuid::v7(),
+                'organisation_id' => $organisationId,
+                'apex' => $normalised,
+                'token' => Challenge::token(),
+                'state' => 'pending',
+            ])->save();
+
+            self::auditClaim('domain.parent_claimed', $claim, $actorId);
+        });
 
         return $claim;
     }
 
     /**
+     * @param  string|null  $actorId  raw 16 bytes, or null when the system made the change
+     *
      * @throws DomainRefused when the apex's TXT record is absent, or another
      *                       organisation proved it first
      */
-    public function proveParent(DomainClaim $claim, DomainVerifier $verifier): DomainClaim
+    public function proveParent(DomainClaim $claim, DomainVerifier $verifier, ?string $actorId = null): DomainClaim
     {
         if (! $verifier->checkClaim($claim)) {
             throw DomainRefused::of(DomainRejection::ProofMissing, Challenge::txtName($claim->apex));
         }
 
-        try {
-            $claim->forceFill([
-                'state' => 'verified',
-                'verified_at' => now(),
-                'last_checked_at' => now(),
-            ])->save();
-        } catch (UniqueConstraintViolationException) {
-            throw DomainRefused::of(DomainRejection::ParentClaimed, $claim->apex);
-        }
+        // §8.22.4: the proof and its audit event commit together.
+        DB::transaction(static function () use ($claim, $actorId): void {
+            try {
+                $claim->forceFill([
+                    'state' => 'verified',
+                    'verified_at' => now(),
+                    'last_checked_at' => now(),
+                ])->save();
+            } catch (UniqueConstraintViolationException) {
+                throw DomainRefused::of(DomainRejection::ParentClaimed, $claim->apex);
+            }
+
+            self::auditClaim('domain.parent_verified', $claim, $actorId);
+        });
 
         return $claim;
+    }
+
+    /**
+     * Record a parent claim's audit event. A parent claim has no `domain_events`
+     * row, so unlike a domain it is audited here and not through the ledger.
+     *
+     * @param  string|null  $actorId  raw 16 bytes, or null when the system made the change
+     */
+    private static function auditClaim(string $action, DomainClaim $claim, ?string $actorId): void
+    {
+        Audit::record(
+            action: $action,
+            actorType: $actorId === null ? ActorType::System : ActorType::User,
+            organisationId: $claim->organisation_id,
+            actorId: $actorId,
+            subjectType: 'domain_claim',
+            subjectId: $claim->id,
+        );
     }
 
     /**
@@ -641,6 +687,7 @@ final readonly class Domains
                     'to' => 'canonical',
                     'because' => 'the canonical mount was detached',
                 ],
+                $actorId,
             );
         }
     }

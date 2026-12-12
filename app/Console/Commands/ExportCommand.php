@@ -9,6 +9,7 @@ namespace App\Console\Commands;
 
 use App\Auth\OrganisationContext;
 use App\Models\Project;
+use App\Operations\OperatorAudit;
 use App\Portability\BundleExporter;
 use App\Portability\PortabilityRefused;
 use App\Portability\StaticExporter;
@@ -71,6 +72,13 @@ final class ExportCommand extends Command
 
             return self::FAILURE;
         }
+
+        // §8.22.4: recorded before anything is written.
+        OperatorAudit::record('installation.exported', 'projects', [
+            'format' => $this->option('static') === true ? 'static' : 'bundle',
+            'projects' => count($projects),
+            'include_private' => $this->option('include-private') === true,
+        ]);
 
         try {
             $result = $this->option('static') === true

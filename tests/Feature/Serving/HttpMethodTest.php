@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Serving;
 
+use App\Console\Commands\DoctorCommand;
+use App\Console\Doctor\Checks\DebugModeCheck;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Tests\TestCase;
 
@@ -212,19 +214,21 @@ final class HttpMethodTest extends TestCase
     /** 🛑 And the check that keeps it off, which is a failure and not a note. */
     public function test_doctor_fails_on_debug_mode_in_production(): void
     {
-        $this->assertStringContainsString(
-            'checkDebugMode',
-            (string) file_get_contents(base_path('app/Console/Commands/DoctorCommand.php')),
+        $this->assertContains(
+            DebugModeCheck::class,
+            (new \ReflectionClassConstant(DoctorCommand::class, 'CHECKS'))->getValue(),
             'the debug-mode check has been removed from doctor',
         );
 
-        $source = (string) file_get_contents(base_path('app/Console/Commands/DoctorCommand.php'));
-        $body = substr($source, (int) strpos($source, 'private function checkDebugMode'));
-        $body = substr($body, 0, (int) strpos($body, '
-    private function '));
+        $run = new \ReflectionMethod(DebugModeCheck::class, 'run');
+        $body = implode('', array_slice(
+            (array) file((string) $run->getFileName()),
+            $run->getStartLine() - 1,
+            $run->getEndLine() - $run->getStartLine() + 1,
+        ));
 
         $this->assertStringContainsString("environment('production')", $body);
-        $this->assertStringContainsString('recordFail', $body);
+        $this->assertStringContainsString('$report->fail(', $body);
         $this->assertStringContainsString('session', $body, 'the finding must say what it costs');
     }
 }

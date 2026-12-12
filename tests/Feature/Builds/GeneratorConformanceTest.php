@@ -19,6 +19,7 @@ use App\Builds\Toolchain\ToolchainPresets;
 use App\Composition\Navigation\NavFragment;
 use App\Config\ConfigParser;
 use App\Config\HtmlContext;
+use App\Config\ShellSemantics;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Serving\DownloadServingTest;
 use Tests\Support\GeneratorFixtures;
@@ -467,6 +468,191 @@ final class GeneratorConformanceTest extends TestCase
     }
 
     /**
+     * 🛑 §8.4.7: "The system MUST inject `html_context` equivalents so 'Edit
+     * this page' links work, **per component mount**" (RM-244).
+     *
+     * The assertion is on the rendered page: the link must name the page's
+     * real file in the repository, from a component two directories down,
+     * whose configuration the preset found rather than was told. Before
+     * RM-244 no preset read the context at all, and the path it carried
+     * ignored both of those.
+     *
+     * 🛑 The ref is hostile on purpose. `$HOME` survives as four literal
+     * characters only if every preset passes the context as quoted values
+     * and nothing re-reads it as shell. A preset that interpolated it into
+     * a command line would link to the build user's home directory.
+     *
+     * @param  string  $toolchain  the preset under test
+     * @param  array<string, string>  $files  the component, relative to `docs-site/`
+     * @param  string  $page  the rendered page, under `html/`
+     * @param  string  $link  the edit link that page must carry
+     */
+    #[DataProvider('editLinkFixtures')]
+    public function test_a_generator_links_each_page_to_its_source(
+        string $toolchain,
+        array $files,
+        string $page,
+        string $link,
+    ): void {
+        $archive = $this->buildAndExport(
+            $toolchain,
+            $files,
+            'docs-site',
+            HtmlContext::fromCloneUrl('https://github.com/docup/fixture.git', 'release/$HOME'),
+        );
+
+        try {
+            $html = $this->fileFromArchive($archive, 'html/'.$page);
+
+            $this->assertNotNull($html, $toolchain.' rendered no html/'.$page);
+            $this->assertStringContainsString(
+                'href="'.$link.'"',
+                $html,
+                $toolchain.' did not link html/'.$page.' to its source (§8.4.7)',
+            );
+        } finally {
+            @unlink($archive);
+        }
+    }
+
+    /**
+     * Each generator's configuration below the component's root, where the
+     * old path was wrong, and a docs directory the author named.
+     *
+     * @return iterable<string, array{string, array<string, string>, string, string}>
+     */
+    public static function editLinkFixtures(): iterable
+    {
+        // sphinx-rtd-theme, because it is the theme that renders Read the
+        // Docs' `html_context`; the image ships it (deploy/Dockerfile.sphinx).
+        // `-A` links to the theme's `blob` view, its default.
+        yield 'sphinx' => [
+            'sphinx',
+            [
+                '.docup.yaml' => "version: 2\ntoolchain: sphinx\n",
+                'docs/conf.py' => "project = 'Fixture'\nhtml_theme = 'sphinx_rtd_theme'\n",
+                'docs/index.rst' => "Fixture\n=======\n\nBuilt by DocUp.\n",
+            ],
+            'index.html',
+            'https://github.com/docup/fixture/blob/release/$HOME/docs-site/docs/index.rst',
+        ];
+
+        // The default theme, which always shows the link. `docs_dir` is
+        // inherited from a second file, as Material sites often split it.
+        yield 'mkdocs' => [
+            'mkdocs',
+            [
+                '.docup.yaml' => "version: 2\ntoolchain: mkdocs\nmkdocs:\n  fail_on_warning: true\n",
+                'base.yml' => "docs_dir: pages\n",
+                'mkdocs.yml' => "INHERIT: base.yml\nsite_name: Fixture\nedit_uri: edit/master/docs/\n",
+                'pages/index.md' => "# Fixture\n\nBuilt by DocUp.\n",
+            ],
+            'index.html',
+            'https://github.com/docup/fixture/edit/release/$HOME/docs-site/pages/index.md',
+        ];
+
+        yield 'mdbook' => [
+            'mdbook',
+            [
+                '.docup.yaml' => "version: 2\ntoolchain: mdbook\n",
+                'book.toml' => "[book]\ntitle = \"Fixture\"\nsrc = \"src\"\n",
+                'src/SUMMARY.md' => "# Summary\n\n- [Home](./index.md)\n",
+                'src/index.md' => "# Fixture\n\nBuilt by DocUp.\n",
+            ],
+            'index.html',
+            'https://github.com/docup/fixture/edit/release/$HOME/docs-site/src/index.md',
+        ];
+
+        // A UI of one layout, from a local directory, so that this case needs
+        // no network: the fixture above fetches Antora's default UI from
+        // gitlab.com. The layout prints `page.editUrl`, which is what the
+        // default UI links to when `CI` is set, as the preset sets it.
+        yield 'antora' => [
+            'antora',
+            [
+                '.docup.yaml' => "version: 2\ntoolchain: antora\n",
+                'antora-playbook.yml' => "site:\n  title: Fixture\n  start_page: fixture::index.adoc\n"
+                    ."content:\n  sources:\n    - url: .\n      start_path: docs\n"
+                    ."ui:\n  bundle:\n    url: ./ui/\n",
+                'ui/layouts/default.hbs' => '<!DOCTYPE html><html><body>{{{page.contents}}}'
+                    .'<a href="{{page.editUrl}}">Edit this Page</a></body></html>'."\n",
+                'docs/antora.yml' => "name: fixture\nversion: ~\n",
+                'docs/modules/ROOT/pages/index.adoc' => "= Fixture\n\nBuilt by DocUp.\n",
+            ],
+            'fixture/index.html',
+            'https://github.com/docup/fixture/edit/release/$HOME/docs-site/docs/modules/ROOT/pages/index.adoc',
+        ];
+
+        // The twelve-line fixture, which installs Docusaurus from npm, so
+        // only CI's sandbox job runs this case. The wrapper's handling of
+        // other shapes of configuration is checked offline, below.
+        yield 'docusaurus' => [
+            'docusaurus',
+            GeneratorFixtures::all()['docusaurus'],
+            'index.html',
+            'https://github.com/docup/fixture/edit/release/$HOME/docs-site/docs/intro.md',
+        ];
+    }
+
+    /**
+     * 🛑 §8.4.7 (RM-245): the configuration the Docusaurus preset writes,
+     * run offline against the shapes of configuration Docusaurus accepts.
+     *
+     * The Docusaurus case above installs from npm and shows one shape
+     * working end to end. This runs the preset's own wrapper in the node
+     * image with no network, against sites the harness builds: an object,
+     * a function and an async function, a transpiled default export, an ES
+     * module, a repository's own `editUrl`, Bitbucket's template, a page path
+     * holding `$&`, Docusaurus's own loader, and a configuration that
+     * throws while being rewritten.
+     */
+    public function test_the_docusaurus_wrapper_handles_each_shape_of_configuration(): void
+    {
+        $preset = ToolchainPresets::get('docusaurus');
+        $this->requireBuildImages([$this->imageReferenceFor($preset->image)]);
+
+        // The step that writes the wrapper, exactly as the preset has it.
+        $writes = $preset->formats['html'][0] ?? '';
+
+        $this->assertStringContainsString('docup-docusaurus.cjs', $writes);
+
+        $driver = new DockerRunnerDriver;
+        $buildId = bin2hex(random_bytes(16));
+        $volume = $driver->createWorkspace($buildId);
+
+        try {
+            $this->seedWorkspace(Workspace::pathFor($volume).'/source', [
+                'harness.js' => (string) file_get_contents(base_path('tests/Fixtures/docusaurus/edit-link-harness.js')),
+            ]);
+
+            $run = $driver->run(new RunSpecification(
+                buildId: $buildId,
+                stage: Stage::Build,
+                imageKey: $preset->image,
+                command: [],
+                environment: ['DOCUP_WORK_DIR' => ToolchainPlan::WORK_PATH],
+                volume: $volume,
+                workdir: BuildEnvironment::REPOSITORY_PATH,
+                timeoutSeconds: 120,
+                egress: SandboxPolicy::fromConfig()->egressFor(Stage::Build),
+                script: implode("\n", [
+                    '#!'.ShellSemantics::Strict->shell(),
+                    ShellSemantics::Strict->prologue(),
+                    'mkdir -p "$DOCUP_WORK_DIR"',
+                    rtrim($writes),
+                    'node '.BuildEnvironment::REPOSITORY_PATH.'/harness.js "$DOCUP_WORK_DIR/docup-docusaurus.cjs"',
+                ])."\n",
+                shell: ShellSemantics::Strict->shell(),
+            ));
+
+            $this->assertTrue($run->succeeded(), 'the wrapper harness failed: '.$this->tail($run->log));
+            $this->assertStringContainsString('all passed', $this->tail($run->log));
+        } finally {
+            $driver->destroyWorkspace($volume);
+        }
+    }
+
+    /**
      * @param  array<string, string>|null  $files  a fixture other than the toolchain's own
      * @param  list<string>  $alsoExpect  further paths the output archive must carry
      */
@@ -509,10 +695,16 @@ final class GeneratorConformanceTest extends TestCase
      * the spool and is the caller's to delete.
      *
      * @param  array<string, string>|null  $files  a fixture other than the toolchain's own
+     * @param  string  $sourcePath  the component's directory in the repository; `$files` are relative to it
+     * @param  HtmlContext|null  $htmlContext  §8.4.7's context, at the repository root
      * @return string the exported archive's path
      */
-    private function buildAndExport(string $toolchain, ?array $files = null): string
-    {
+    private function buildAndExport(
+        string $toolchain,
+        ?array $files = null,
+        string $sourcePath = '',
+        ?HtmlContext $htmlContext = null,
+    ): string {
         $preset = ToolchainPresets::get($toolchain);
         $image = $this->imageReferenceFor($preset->image);
 
@@ -524,13 +716,21 @@ final class GeneratorConformanceTest extends TestCase
         $volume = $driver->createWorkspace($buildId);
 
         try {
-            $this->seedWorkspace(Workspace::pathFor($volume).'/source', $files);
+            // Seeded from the checkout's root, so that every directory down
+            // to the component is handed to the build's user.
+            $seeded = [];
+
+            foreach ($files as $path => $contents) {
+                $seeded[ltrim($sourcePath.'/'.$path, '/')] = $contents;
+            }
+
+            $this->seedWorkspace(Workspace::pathFor($volume).'/source', $seeded);
 
             $plan = ToolchainPlan::resolve(
                 config: ConfigParser::parse($files['.docup.yaml'], '.docup.yaml'),
-                sourcePath: '',
+                sourcePath: $sourcePath,
                 presentFiles: array_keys($files),
-                htmlContext: HtmlContext::fromCloneUrl('https://github.com/docup/fixture.git', 'main'),
+                htmlContext: $htmlContext ?? HtmlContext::fromCloneUrl('https://github.com/docup/fixture.git', 'main'),
             );
 
             $this->assertSame($toolchain, $plan->preset->key);

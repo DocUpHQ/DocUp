@@ -43,13 +43,15 @@ final readonly class FragmentDigest
      * so without this a fix to the script renderer would never reach any
      * repository whose sources had not changed.
      *
-     * 🛑 **2 since Phase 13**, because `base_path` joined the inputs. Every
-     * fragment digested under version 1 was computed without it, so a
-     * version-1 entry could satisfy a lookup that now means something
-     * narrower — which is the stale-fragment failure above, arriving
-     * through the fix for it. One bump invalidates the lot, once.
+     * 🛑 Also bumped when an input joins the digest. An entry digested
+     * without it could satisfy a lookup that now means something narrower,
+     * which is the stale-fragment failure above arriving through the fix
+     * for it. One bump invalidates the lot, once.
+     *
+     * The unit tests' `OutputContractTest` fails when what DocUp writes into
+     * a build changes and this has not moved.
      */
-    public const FRAGMENT_VERSION = 2;
+    public const FRAGMENT_VERSION = 4;
 
     /**
      * @param  string  $sourceDigest  the pinned commit and the source path

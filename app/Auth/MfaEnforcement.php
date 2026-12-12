@@ -7,7 +7,6 @@ declare(strict_types=1);
 
 namespace App\Auth;
 
-use App\Http\Middleware\RequireMfaEnrolment;
 use App\Models\Organisation;
 use App\Models\User;
 
@@ -30,7 +29,7 @@ use App\Models\User;
  * 4. If all three, are they asking for something they must be allowed to reach
  *    anyway, so they can fix it?
  *
- * This class owns 1–3. {@see RequireMfaEnrolment} owns 4,
+ * This class owns 1–3. `App\Http\Middleware\RequireMfaEnrolment` owns 4,
  * because only the transport knows what was asked for.
  *
  * ## 🛑 The installation switch dominates
@@ -194,9 +193,10 @@ final readonly class MfaEnforcement
      * scope would filter the `organisations` read to the *current* tenant,
      * while the question is deliberately about every organisation this person
      * belongs to — they do not stop being an administrator of A while they are
-     * looking at B. So the ids come from {@see RoleResolver}, the sole reader of
-     * `role_assignments` (an architecture test enforces it), and the switch is
-     * read across the span the question needs.
+     * looking at B. So the ids come from {@see RoleResolver}, which resolves
+     * roles (`ConfinedTablesTest` confines reads of `role_assignments` to the
+     * classes it names), and the switch is read across the span the question
+     * needs.
      *
      * @return list<string> raw 16 bytes
      */

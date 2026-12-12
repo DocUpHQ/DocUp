@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Operations\MaintenanceMode;
+use App\Operations\OperatorAudit;
 use Illuminate\Console\Command;
 
 /**
@@ -50,6 +51,8 @@ final class MaintenanceCommand extends Command
             is_numeric($retryAfter) ? (int) $retryAfter : MaintenanceMode::DEFAULT_RETRY_AFTER,
         );
 
+        $this->audit('installation.maintenance.entered');
+
         if ($this->render($applied, true)) {
             return self::SUCCESS;
         }
@@ -72,6 +75,10 @@ final class MaintenanceCommand extends Command
     private function disable(MaintenanceMode $maintenance): int
     {
         $wasDown = $maintenance->disable();
+
+        if ($wasDown) {
+            $this->audit('installation.maintenance.left');
+        }
 
         if ($this->option('json') === true) {
             $this->line((string) json_encode([
@@ -150,5 +157,23 @@ final class MaintenanceCommand extends Command
         ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
 
         return true;
+    }
+
+    /**
+     * Record the switch, and warn rather than fail when the audit log cannot take it.
+     *
+     * 🛑 The one place §8.22.4 gives way. Maintenance mode is how an operator
+     * takes a broken installation offline, often because the database is the
+     * broken part, and a switch that refused to turn when the audit write
+     * failed would fail exactly when it is needed. The flag is already set or
+     * cleared by now; the warning says the audit log does not know.
+     */
+    private function audit(string $action): void
+    {
+        try {
+            OperatorAudit::record($action, 'installation');
+        } catch (\Throwable $failure) {
+            $this->components->warn('The audit event '.$action.' was not written: '.$failure->getMessage());
+        }
     }
 }

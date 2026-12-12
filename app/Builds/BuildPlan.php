@@ -48,8 +48,11 @@ final readonly class BuildPlan
      * change: every version's inputs are unchanged, so every rebuild is
      * refused, and the fix never reaches anybody's documentation. It is in the
      * digest for the same reason the image digest is in `env_digest`.
+     *
+     * The unit tests' `OutputContractTest` fails when what DocUp writes into
+     * a build changes and this has not moved.
      */
-    public const PIPELINE_VERSION = 1;
+    public const PIPELINE_VERSION = 3;
 
     /**
      * @param  string  $versionId  raw 16 bytes
@@ -105,6 +108,28 @@ final readonly class BuildPlan
         sort($pairs, SORT_STRING);
 
         return $pairs;
+    }
+
+    /**
+     * The ref each source was pinned at, keyed by the hex of its source id.
+     *
+     * 🛑 §8.4.7 in a single-pass build (RM-247): the composition gives each
+     * source its own edit links, and the ref in them must be the one this
+     * plan pinned. Keyed the way `AntoraPlaybook` looks a slot up, so the
+     * two halves agree on one encoding in one place rather than each
+     * choosing its own.
+     *
+     * @return array<string, string>
+     */
+    public function refsBySource(): array
+    {
+        $refs = [];
+
+        foreach ($this->sources as $source) {
+            $refs[bin2hex($source['source_id'])] = $source['ref'];
+        }
+
+        return $refs;
     }
 
     /**

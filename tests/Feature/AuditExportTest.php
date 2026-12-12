@@ -71,6 +71,33 @@ final class AuditExportTest extends TestCase
     }
 
     /**
+     * The event lines for these ids, in the order the export wrote them.
+     *
+     * The export covers the whole log, so it holds more than this test
+     * recorded:
+     * - its own `audit.exported` event, written before the first line
+     *   (§8.22.4), as the dashboard's download records itself;
+     *   `OperatorAuditTest` asserts that one;
+     * - whatever earlier tests committed. MySQL commits implicitly around
+     *   DDL, so a test that migrates, such as `UpgradePlanTest`, leaves its
+     *   rows behind.
+     *
+     * @param  list<array<string, mixed>>  $lines
+     * @param  list<string>  $ids  as `Audit::record()` returns them
+     * @return list<array<string, mixed>>
+     */
+    private function recorded(array $lines, array $ids): array
+    {
+        // The recorder returns the binary id, and the export writes it as text.
+        $wanted = array_map(static fn (string $id): string => Uuid::toText($id), $ids);
+
+        return array_values(array_filter(
+            $lines,
+            static fn (array $l): bool => $l['type'] === 'event' && in_array($l['id'], $wanted, true),
+        ));
+    }
+
+    /**
      * @param  array<string, mixed>  $options
      * @return list<array<string, mixed>>
      */
@@ -109,9 +136,9 @@ final class AuditExportTest extends TestCase
      */
     public function test_each_event_carries_the_fields_the_hash_covers(): void
     {
-        $this->record();
+        $id = $this->record();
 
-        $events = array_values(array_filter($this->export(), static fn (array $l): bool => $l['type'] === 'event'));
+        $events = $this->recorded($this->export(), [$id]);
 
         $this->assertCount(1, $events);
 
@@ -191,11 +218,9 @@ final class AuditExportTest extends TestCase
     /** Events come out in chain-then-sequence order, so a verifier can walk them. */
     public function test_events_are_ordered_by_chain_and_sequence(): void
     {
-        $this->record('a');
-        $this->record('b');
-        $this->record('c');
+        $ids = [$this->record('a'), $this->record('b'), $this->record('c')];
 
-        $events = array_values(array_filter($this->export(), static fn (array $l): bool => $l['type'] === 'event'));
+        $events = $this->recorded($this->export(), $ids);
 
         $this->assertSame([1, 2, 3], array_column($events, 'sequence'));
     }

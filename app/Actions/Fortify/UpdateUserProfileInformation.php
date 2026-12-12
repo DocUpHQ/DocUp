@@ -7,9 +7,12 @@ declare(strict_types=1);
 
 namespace App\Actions\Fortify;
 
+use App\Audit\ActorType;
+use App\Audit\Audit;
 use App\Auth\EmailChanges;
 use App\Auth\SessionStamps;
 use App\Models\User;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -91,7 +94,26 @@ final class UpdateUserProfileInformation implements UpdatesUserProfileInformatio
          * answers ({@see EmailChanges}). Until then the old address stays the
          * account's recovery channel.
          */
-        $user->forceFill(['name' => $input['name']])->save();
+        $renamed = (string) $user->name !== (string) $input['name'];
+
+        /*
+         * §8.22.4: a new name and its audit event commit together. The name
+         * stays out of the payload: §8.22.5 keeps personal data out of a
+         * hashed payload, which could never be erased.
+         */
+        DB::transaction(static function () use ($user, $input, $renamed): void {
+            $user->forceFill(['name' => $input['name']])->save();
+
+            if ($renamed) {
+                Audit::record(
+                    action: 'user.name.changed',
+                    actorType: ActorType::User,
+                    actorId: $user->id,
+                    subjectType: 'user',
+                    subjectId: $user->id,
+                );
+            }
+        });
 
         if ($changingEmail) {
             $this->changes->request($user, (string) $input['email']);

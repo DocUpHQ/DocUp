@@ -21,6 +21,12 @@ parameters:
         - routes
         - tests
 
+    # The two CI scripts tests/Feature/Assurance/GateScopeTest.php loads
+    # (Phase 45). They are scanned for their classes and not analysed: they
+    # are CI tooling, not product code.
+    scanFiles:
+        - .github/scripts/gate-scope.php
+        - .github/scripts/mutation-scope.php
     excludePaths:
         analyseAndScan:
             - bootstrap/cache

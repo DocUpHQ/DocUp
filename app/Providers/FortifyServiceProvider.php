@@ -10,6 +10,10 @@ namespace App\Providers;
 use App\Actions\Fortify\ResetUserPassword;
 use App\Actions\Fortify\UpdateUserPassword;
 use App\Actions\Fortify\UpdateUserProfileInformation;
+use App\Auth\TwoFactor\ConfirmTwoFactor;
+use App\Auth\TwoFactor\DisableTwoFactor;
+use App\Auth\TwoFactor\EnableTwoFactor;
+use App\Auth\TwoFactor\RegenerateRecoveryCodes;
 use App\Branding\CredentialPageBranding;
 use App\Http\Responses\StepUpConfirmedResponse;
 use App\Http\Responses\UniformPasswordResetLinkResponse;
@@ -23,6 +27,10 @@ use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
+use Laravel\Fortify\Actions\ConfirmTwoFactorAuthentication;
+use Laravel\Fortify\Actions\DisableTwoFactorAuthentication;
+use Laravel\Fortify\Actions\EnableTwoFactorAuthentication;
+use Laravel\Fortify\Actions\GenerateNewRecoveryCodes;
 use Laravel\Fortify\Actions\RedirectIfTwoFactorAuthenticatable;
 use Laravel\Fortify\Contracts\FailedPasswordResetLinkRequestResponse;
 use Laravel\Fortify\Contracts\PasswordConfirmedResponse;
@@ -81,6 +89,16 @@ final class FortifyServiceProvider extends ServiceProvider
         Fortify::updateUserPasswordsUsing(UpdateUserPassword::class);
         Fortify::resetUserPasswordsUsing(ResetUserPassword::class);
         Fortify::redirectUserForTwoFactorAuthenticationUsing(RedirectIfTwoFactorAuthenticatable::class);
+
+        /*
+         * §8.22.4: each two-factor change commits in one transaction with its
+         * audit event. Fortify's controllers take these actions by injection,
+         * so binding DocUp's subclasses is enough to wrap them.
+         */
+        $this->app->bind(EnableTwoFactorAuthentication::class, EnableTwoFactor::class);
+        $this->app->bind(ConfirmTwoFactorAuthentication::class, ConfirmTwoFactor::class);
+        $this->app->bind(DisableTwoFactorAuthentication::class, DisableTwoFactor::class);
+        $this->app->bind(GenerateNewRecoveryCodes::class, RegenerateRecoveryCodes::class);
 
         $this->registerViews();
         $this->registerRateLimiters();

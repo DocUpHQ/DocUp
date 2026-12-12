@@ -7,7 +7,10 @@ declare(strict_types=1);
 
 namespace App\Domains;
 
+use App\Audit\ActorType;
+use App\Audit\Audit;
 use App\Audit\CanonicalJson;
+use App\Audit\Exceptions\AuditKeyMissing;
 use App\Models\DomainEvent;
 use App\Support\Uuid;
 use Illuminate\Support\Facades\DB;
@@ -29,11 +32,22 @@ use Illuminate\Support\Facades\DB;
 final readonly class DomainLedger
 {
     /**
-     * Append one event.
+     * Append one event, and its §8.22.4 audit event in the same transaction.
+     *
+     * 🛑 Every row here is a change to who holds a hostname, so every row
+     * is also an audit event, `domain.<event>`. Writing both here keeps one
+     * call site for each: a domain change that reaches the ledger cannot
+     * miss the audit log. The audit event's subject is this row, which
+     * holds the hostname. §8.22.5 keeps the hostname out of the hashed
+     * audit payload. Callers make their domain write in the same
+     * transaction, so all three rows commit together or none does.
      *
      * @param  string  $organisationId  raw 16 bytes
      * @param  string|null  $domainId  raw 16 bytes, or null for a released host
      * @param  array<string, mixed>  $payload
+     * @param  string|null  $actorId  raw 16 bytes, or null when the system made the change
+     *
+     * @throws AuditKeyMissing when DOCUP_AUDIT_KEY is not configured
      */
     public function record(
         string $organisationId,
@@ -41,8 +55,9 @@ final readonly class DomainLedger
         string $host,
         string $event,
         array $payload = [],
+        ?string $actorId = null,
     ): DomainEvent {
-        return DB::transaction(function () use ($organisationId, $domainId, $host, $event, $payload): DomainEvent {
+        return DB::transaction(function () use ($organisationId, $domainId, $host, $event, $payload, $actorId): DomainEvent {
             /*
              * 🛑 Locked, because two concurrent writes reading the same tail
              * would both chain onto it and the second would orphan the first.
@@ -102,6 +117,16 @@ final readonly class DomainLedger
                 'previous_digest' => $previousDigest,
                 'occurred_at' => $occurredAt,
             ])->save();
+
+            Audit::record(
+                action: 'domain.'.$event,
+                actorType: $actorId === null ? ActorType::System : ActorType::User,
+                organisationId: $organisationId,
+                actorId: $actorId,
+                subjectType: 'domain_event',
+                subjectId: $row->id,
+                payload: $domainId === null ? [] : ['domain' => Uuid::toText($domainId)],
+            );
 
             return $row;
         });

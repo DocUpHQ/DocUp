@@ -859,6 +859,42 @@ final class CollectionServingTest extends TestCase
         $this->assertFalse($this->portalDomain()->shared_origin);
     }
 
+    /**
+     * 🛑 §8.9.10: attaching, re-hanging and detaching a member each move the
+     * routing epoch of every project on the parent's hostname, so nothing
+     * keyed on it (canonical locations, redirect sets) keeps the old URL
+     * (Phase 45, RM-235). Until Phase 45 none of the three did.
+     */
+    public function test_every_membership_change_moves_the_routing_epoch_of_the_hostname(): void
+    {
+        $parentId = $this->collection->parent_project_id;
+        $this->assertIsString($parentId);
+        $member = $this->project('guides-'.bin2hex(random_bytes(3)), AccessLevel::Public);
+
+        $epochs = static fn (): array => [
+            (int) Project::query()->whereKey($parentId)->value('routing_epoch'),
+            (int) Project::query()->whereKey($member->id)->value('routing_epoch'),
+        ];
+        $moved = function (array $before, string $what) use ($epochs): array {
+            $after = $epochs();
+            $this->assertGreaterThan($before[0], $after[0], $what.': the parent\'s epoch');
+            $this->assertGreaterThan($before[1], $after[1], $what.': the member\'s epoch');
+
+            return $after;
+        };
+
+        $before = $epochs();
+        // `guides`, because `api` is reserved under the `alias` convention.
+        $membership = $this->collections->attach($this->collection, $member, 'guides');
+        $before = $moved($before, 'attach');
+
+        $this->collections->changeConvention($this->collection, 'alias');
+        $before = $moved($before, 'a convention change');
+
+        $this->collections->detach($membership);
+        $moved($before, 'detach');
+    }
+
     // ---------------------------------------------------------------- helpers
 
     /** The parent's hostname, read fresh. */

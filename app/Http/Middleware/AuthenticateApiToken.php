@@ -33,7 +33,7 @@ use Symfony\Component\HttpFoundation\Response;
 final class AuthenticateApiToken
 {
     /** The request attribute the token is published under. */
-    public const ATTRIBUTE = 'api_token';
+    public const ATTRIBUTE = ApiTokens::REQUEST_ATTRIBUTE;
 
     public function __construct(
         private readonly ApiTokens $tokens,

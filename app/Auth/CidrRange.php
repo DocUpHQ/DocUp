@@ -9,7 +9,6 @@ namespace App\Auth;
 
 use App\Auth\Providers\Drivers\IpAllowlistDriver;
 use App\Egress\IpAddressClassifier;
-use App\Http\Middleware\OnlyFromLoopback;
 
 /**
  * 🛑 One address-range matcher, for everything in DocUp that compares a client
@@ -43,7 +42,7 @@ use App\Http\Middleware\OnlyFromLoopback;
  *   adding §8.13.6's token binding, and the corpus case is what stopped it.
  *
  *   An operator who needs both spellings lists both, which is exactly what
- *   {@see OnlyFromLoopback} does.
+ *   `App\Http\Middleware\OnlyFromLoopback` does.
  * - **Host bits must be zeroed.** `10.0.0.1/8` means `10.0.0.0/8`, and storing
  *   the operator's spelling while comparing against the network means the UI
  *   shows a range that is not the one in force.
