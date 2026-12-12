@@ -18,6 +18,7 @@ use App\Artifacts\ArtifactIngestor;
 use App\Artifacts\ContentTypes;
 use App\Auth\AccessLevel;
 use App\Auth\Providers\DegradedResponse;
+use App\Domains\Domains;
 use App\Http\Middleware\RejectNonCanonicalPath;
 use App\Metrics\Sli;
 use App\Metrics\Stopwatch;
@@ -157,6 +158,14 @@ final class DocumentController
 
         if ($route->kind === RouteKind::Redirect) {
             return $this->implicitRedirect($request, $snapshot, $route);
+        }
+
+        if ($route->kind === RouteKind::Rejected && $route->matchedRule === 'mount.redirect_mode') {
+            $canonicalised = $this->hostRedirect($request, $snapshot, $path);
+
+            if ($canonicalised !== null) {
+                return $canonicalised;
+            }
         }
 
         if ($route->kind === RouteKind::Rejected) {
@@ -938,6 +947,50 @@ final class DocumentController
     }
 
     /** §8.9.7's 302. Never cached: the target depends on a pointer that moves. */
+    /**
+     * 🛑 §10.5's `mode='redirect'`: §8.11.1's host canonicalisation, a 301 to
+     * the project's canonical mount with the path and query kept (Phase 43,
+     * RM-120 B-81).
+     *
+     * Before authorisation, because §8.11.1's fixed order puts host
+     * canonicalisation third, ahead of resolution and authorisation; and that
+     * is safe here for the reason the order is: the answer is the same for
+     * every path on the hostname — a page that exists, one that does not and
+     * a private one all get the same 301 to the same host — so it says
+     * nothing about what is behind it. The target then applies its own
+     * access decision.
+     *
+     * Null, and the concealed 404 the resolver's rejection already means, when
+     * the project has no canonical mount any more: a redirect to nowhere is
+     * worse than the 404, and {@see Domains::mount()} refuses to
+     * create one.
+     */
+    private function hostRedirect(Request $request, RoutingSnapshot $snapshot, string $path): ?Response
+    {
+        $match = $snapshot->matchFor($path);
+
+        if ($match === null || $match->mount->mode !== 'redirect') {
+            return null;
+        }
+
+        $project = $match->mount->project;
+        $location = $this->canonical->for($project->id, $project->routingEpoch);
+
+        if ($location === null) {
+            return null;
+        }
+
+        $prefix = trim($location->pathPrefix, '/');
+        $target = $location->origin.'/'.($prefix === '' ? '' : $prefix.'/').ltrim($match->remainder, '/');
+        $query = $request->getQueryString();
+
+        return $this->redirect(
+            $query === null || $query === '' ? $target : $target.'?'.$query,
+            'mount.redirect_mode',
+            301,
+        );
+    }
+
     private function redirect(string $to, string $rule, int $status = 302): Response
     {
         return response('', $status, [

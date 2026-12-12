@@ -32,6 +32,9 @@ use App\Http\Controllers\Projects\AccessPolicyRuleController;
 use App\Http\Controllers\Projects\AccessShareLinkController;
 use App\Http\Controllers\Projects\AnalyticsController;
 use App\Http\Controllers\Projects\SearchSettingsController;
+use App\Http\Controllers\Projects\ThemeAssetUploadController;
+use App\Http\Controllers\Projects\ThemeController;
+use App\Http\Controllers\Projects\ThemePublicationController;
 use App\Http\Controllers\ProjectVisibilityController;
 use App\Http\Controllers\Readers\HandoffController;
 use App\Http\Controllers\Readers\LdapSignInController;
@@ -444,6 +447,21 @@ Route::middleware(['auth', 'tenant'])
 
         Route::patch('projects/{project}/analytics', [AnalyticsController::class, 'update'])
             ->name('projects.analytics.update');
+
+        /*
+         * 🛑 §8.14.6's draft, preview and publish, and §8.14.11's upload, on
+         * the dashboard (Phase 43, RM-19 D1-01). The same services as API v3's
+         * theme routes, so a rule cannot hold on one surface and not the
+         * other; `ThemeController` gates every verb on `project.update`.
+         */
+        Route::get('projects/{project}/theme', [ThemeController::class, 'show'])
+            ->name('projects.theme');
+        Route::post('projects/{project}/theme', [ThemeController::class, 'store'])
+            ->name('projects.theme.draft');
+        Route::post('projects/{project}/theme/revisions/{revision}/publish', ThemePublicationController::class)
+            ->name('projects.theme.publish');
+        Route::post('projects/{project}/theme/assets', ThemeAssetUploadController::class)
+            ->name('projects.theme.assets');
 
         /*
          * 🛑 The Access screen (Phase 42, RM-2 C-01, RM-22 O-01): bindings with

@@ -71,6 +71,12 @@ function wait(seconds) {
         data-testid="analytics-link"
         >Analytics</a
       >
+      <a
+        class="text-blue-700 underline"
+        :href="`/o/${props.organisation.slug}/projects/${props.project.slug}/theme`"
+        data-testid="theme-link"
+        >Theme</a
+      >
     </nav>
 
     <dl class="mt-6 grid grid-cols-2 gap-2 text-sm">

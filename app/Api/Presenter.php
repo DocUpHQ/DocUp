@@ -11,6 +11,7 @@ use App\Access\SimulationAnswer;
 use App\Analytics\AnalyticsReports;
 use App\Auth\MfaEnforcement;
 use App\Branding\BrandingToken;
+use App\Branding\DeliveredTheme;
 use App\Domains\DnsInstructions;
 use App\Domains\HeaderPolicies;
 use App\Models\ApiToken;
@@ -36,6 +37,7 @@ use App\Models\RedirectRule;
 use App\Models\Repository;
 use App\Models\Team;
 use App\Models\TeamMember;
+use App\Models\ThemeAsset;
 use App\Models\ThemeRevision;
 use App\Models\User;
 use App\Models\WebhookDelivery;
@@ -992,6 +994,53 @@ final class Presenter
             'contrast_override' => $revision->contrast_override,
             'published_at' => $revision->published_at?->toJSON(),
             'created_at' => $revision->created_at?->toJSON(),
+        ];
+    }
+
+    /**
+     * §8.14.11's asset (Phase 43, RM-19 D1-01). `$removed` and `$deduplicated`
+     * are the upload's own answer and are omitted from a listing.
+     *
+     * @param  list<string>|null  $removed
+     * @return array<string, mixed>
+     */
+    public static function themeAsset(ThemeAsset $asset, ?array $removed = null, ?bool $deduplicated = null): array
+    {
+        $presented = [
+            'id' => Uuid::toText($asset->id),
+            'kind' => $asset->kind,
+            'label' => $asset->label,
+            'content_hash' => $asset->content_hash,
+            'media_type' => $asset->media_type,
+            'byte_size' => $asset->byte_size,
+            'width' => $asset->width,
+            'height' => $asset->height,
+            'created_at' => $asset->created_at?->toJSON(),
+        ];
+
+        if ($removed !== null) {
+            $presented['removed'] = $removed;
+        }
+
+        if ($deduplicated !== null) {
+            $presented['deduplicated'] = $deduplicated;
+        }
+
+        return $presented;
+    }
+
+    /**
+     * §8.14.6's preview of a revision on one version (Phase 43, RM-19 D1-01).
+     *
+     * @return array<string, mixed>
+     */
+    public static function themePreview(ThemeRevision $revision, ?ProjectVersion $version, DeliveredTheme $delivered): array
+    {
+        return [
+            'revision' => Uuid::toText($revision->id),
+            'state' => $revision->state,
+            'version' => $version?->slug,
+            'branding' => $delivered->toPayload(),
         ];
     }
 

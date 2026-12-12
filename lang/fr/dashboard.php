@@ -18,4 +18,14 @@ return [
         'sign_out' => 'Se déconnecter',
     ],
 
+    /*
+    | Phase 43 (RM-19 D1-01) : messages et erreurs de l'écran du thème.
+    */
+    'theme' => [
+        'not_json' => 'Les jetons doivent être un objet JSON de noms de jetons et de valeurs.',
+        'unreadable' => 'Le fichier envoyé n\'a pas pu être lu.',
+        'published' => 'La révision :number est en ligne. Les lecteurs la reçoivent au prochain chargement de page.',
+        'uploaded' => 'Enregistré sous :hash. Utilisez cette empreinte comme valeur d\'un jeton de ressource.',
+    ],
+
 ];

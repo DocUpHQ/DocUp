@@ -103,6 +103,8 @@ final class DomainMountController
             'exposure' => ['sometimes', 'string', 'max:32'],
             'version_scope' => ['sometimes', 'nullable', 'array'],
             'version_scope.*' => ['string', 'max:64'],
+            // §10.5's `mode='redirect'`: a 301 to the canonical mount (Phase 43, B-81).
+            'redirect' => ['sometimes', 'boolean'],
         ]);
 
         $project = $this->locate(Project::class, (string) $validated['project']);
@@ -119,6 +121,7 @@ final class DomainMountController
             exposure: (string) ($validated['exposure'] ?? 'inherit'),
             versionScope: $scope,
             actorId: $this->actor($request),
+            redirect: (bool) ($validated['redirect'] ?? false),
         );
 
         return new JsonResponse(['data' => Presenter::domainMount($mount)], 201);

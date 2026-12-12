@@ -19,4 +19,14 @@ return [
         'sign_out' => 'Sign out',
     ],
 
+    /*
+    | Phase 43 (RM-19 D1-01): the theme screen's flash messages and errors.
+    */
+    'theme' => [
+        'not_json' => 'The tokens must be a JSON object of token names and values.',
+        'unreadable' => 'The upload could not be read.',
+        'published' => 'Revision :number is live. Readers receive it on their next page load.',
+        'uploaded' => 'Stored as :hash. Use that hash as the value of an asset token.',
+    ],
+
 ];

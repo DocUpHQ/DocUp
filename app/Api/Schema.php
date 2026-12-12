@@ -301,6 +301,29 @@ final class Schema
             'published_at' => 'string',
             'created_at' => 'string',
         ],
+        // §8.14.11's asset, by the content hash an asset token names (Phase 43, RM-19).
+        'themeAsset' => [
+            'id' => 'string',
+            'kind' => 'string',
+            'label' => 'string',
+            'content_hash' => 'string',
+            'media_type' => 'string',
+            'byte_size' => 'integer',
+            'width' => 'integer',
+            'height' => 'integer',
+            'created_at' => 'string',
+            // Answered on upload only: what the sanitiser dropped, and whether
+            // the same bytes were already stored.
+            'removed' => 'array?',
+            'deduplicated' => 'boolean?',
+        ],
+        // §8.14.6's preview: the `branding` a reader of the version would receive (Phase 43, RM-19).
+        'themePreview' => [
+            'revision' => 'string',
+            'state' => 'string',
+            'version' => 'string',
+            'branding' => 'object',
+        ],
         'binding' => [
             'id' => 'string',
             'project_id' => 'string',
@@ -523,6 +546,9 @@ final class Schema
         'api.v3.projects.theme-revisions.publish' => 'themeRevision',
         'api.v3.projects.theme-revisions.show' => 'themeRevision',
         'api.v3.projects.theme-revisions.store' => 'themeRevision',
+        'api.v3.projects.theme-revisions.preview' => 'themePreview',
+        'api.v3.projects.theme-assets.index' => 'themeAsset[]',
+        'api.v3.projects.theme-assets.store' => 'themeAsset',
         'api.v3.audit-events.index' => 'auditEvent[]',
         'api.v3.branding-tokens.index' => 'brandingToken[]',
         'api.v3.projects.analytics.show' => 'analyticsReport',
