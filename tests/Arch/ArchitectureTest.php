@@ -4361,6 +4361,47 @@ final class ArchitectureTest extends TestCase
     }
 
     /**
+     * 🛑 SPEC 8.19.1, from the other side (RM-168): every `*Refused`
+     * throwable in `app/` declares `Refusal`.
+     *
+     * The rule above sees a refusal only once it publishes an identifier, so
+     * a refusal written without one was out of its sight. Fourteen were, each
+     * with its own reason field or none, and each would have answered 500
+     * from the first API endpoint to let it escape. The `Refused` suffix is
+     * the convention every refusal here follows, so the name is the trigger,
+     * and a new refusal cannot opt out by leaving `identifier()` off.
+     */
+    public function test_every_refused_throwable_declares_the_refusal_interface(): void
+    {
+        $undeclared = [];
+
+        foreach ($this->sourceFiles() as $file) {
+            if (! str_contains($file, DIRECTORY_SEPARATOR.'app'.DIRECTORY_SEPARATOR)) {
+                continue;
+            }
+
+            $code = $this->code($file);
+
+            if (preg_match('/\bclass\s+\w+Refused\s+extends\s+\\\\?[A-Za-z_][A-Za-z0-9_\\\\]*(Exception|Error)\b/', $code) !== 1) {
+                continue;
+            }
+
+            if (! str_contains($code, 'implements Refusal')) {
+                $undeclared[] = str_replace(base_path().DIRECTORY_SEPARATOR, '', $file);
+            }
+        }
+
+        sort($undeclared);
+
+        $this->assertSame(
+            [],
+            $undeclared,
+            "SPEC 8.19.1: these refusals do not declare App\\Support\\Refusal, so the API cannot map \n"
+                ."them to a stable identifier:\n  ".implode("\n  ", $undeclared),
+        );
+    }
+
+    /**
      * 🛑 §8.19.2: no API controller may mint or rotate a token without the
      * credential clamp.
      *

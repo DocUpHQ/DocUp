@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace App\Auth\Providers\Ldap;
 
+use App\Support\Refusal;
+
 /**
  * An LDAP exchange refused, carrying its reason as a {@see LdapRejection}.
  *
@@ -16,7 +18,7 @@ namespace App\Auth\Providers\Ldap;
  * empty body, so this string must never reach one. {@see LdapRejection::explain()}
  * is what an operator sees and it says nothing the directory told us.
  */
-final class LdapRefused extends \RuntimeException
+final class LdapRefused extends \RuntimeException implements Refusal
 {
     private function __construct(
         public readonly LdapRejection $rejection,
@@ -25,8 +27,22 @@ final class LdapRefused extends \RuntimeException
         parent::__construct($rejection->value.($detail === '' ? '' : ': '.$detail));
     }
 
+    /**
+     * Refuse a directory operation.
+     *
+     * @param  string  $detail  appended to the rejection's value as the message; empty adds nothing
+     */
     public static function of(LdapRejection $rejection, string $detail = ''): self
     {
         return new self($rejection, $detail);
+    }
+
+    /**
+     * §8.19.1's stable identifier: the rejection's own value, already
+     * namespaced `area.reason`.
+     */
+    public function identifier(): string
+    {
+        return $this->rejection->value;
     }
 }

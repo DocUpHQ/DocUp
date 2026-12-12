@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace App\Auth\Providers\Federation;
 
+use App\Support\Refusal;
+
 /**
  * §8.13.7's provisioning refused, in protocol-free terms.
  *
@@ -22,7 +24,7 @@ namespace App\Auth\Providers\Federation;
  * keeps free text out of the chain, and a subject, a display name and an
  * attribute value are all free text somebody else wrote.
  */
-final class ProvisioningRefused extends \RuntimeException
+final class ProvisioningRefused extends \RuntimeException implements Refusal
 {
     private function __construct(
         public readonly ProvisioningRejection $rejection,
@@ -31,8 +33,22 @@ final class ProvisioningRefused extends \RuntimeException
         parent::__construct($detail);
     }
 
+    /**
+     * Refuse a provisioning step.
+     *
+     * @param  string  $detail  the message, for the log; empty uses the rejection's value
+     */
     public static function of(ProvisioningRejection $rejection, string $detail = ''): self
     {
         return new self($rejection, $detail === '' ? $rejection->value : $detail);
+    }
+
+    /**
+     * §8.19.1's stable identifier: the rejection's own value, already
+     * namespaced `area.reason`.
+     */
+    public function identifier(): string
+    {
+        return $this->rejection->value;
     }
 }
