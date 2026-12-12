@@ -7,10 +7,8 @@ declare(strict_types=1);
 
 namespace App\Tls;
 
-use App\Auth\AccessLevel;
+use App\Domains\SharedOrigin;
 use App\Models\Domain;
-use App\Models\DomainMount;
-use App\Models\Project;
 
 /**
  * 🛑 §8.10.21's `passthrough` mode, and the one case it must refuse.
@@ -37,7 +35,7 @@ use App\Models\Project;
  *
  * So the boundary, documented as the requirement asks:
  *
- * | Project visibility | `passthrough` | Why |
+ * | What an anonymous reader gets (§12.3) | `passthrough` | Why |
  * |---|---|---|
  * | `public` | supported | Nothing to leak; every reader may see every byte. |
  * | `authenticated` | refused | A cache cannot tell one reader from another. |
@@ -73,29 +71,23 @@ final class PassthroughPolicy
     }
 
     /**
-     * The slugs of every project on this host that is not public.
+     * The slugs of every project on this host that refuses a reader with no
+     * credential anywhere it can be served.
+     *
+     * 🛑 Asked of §12.3's one function, not read from the `visibility`
+     * column (Phase 45, RM-236 P40-F26). The column is one of the kernel's
+     * inputs, not its answer. A project marked public with a `members`
+     * version, a narrowing mount exposure, a reader policy that turns
+     * anonymous readers away, or a restricted primary component, would
+     * otherwise pass this check and put a signed-in reader's page in a
+     * shared cache. {@see SharedOrigin::projectsRefusingAnonymousReaders()}
+     * asks the kernel the way the shared-origin check does, so the two
+     * cannot drift apart.
      *
      * @return list<string>
      */
     private static function nonPublicProjects(Domain $domain): array
     {
-        $projectIds = DomainMount::query()
-            ->where('domain_id', $domain->id)
-            ->pluck('project_id')
-            ->all();
-
-        if ($projectIds === []) {
-            return [];
-        }
-
-        $offenders = [];
-
-        foreach (Project::query()->whereIn('id', $projectIds)->get(['id', 'slug', 'visibility']) as $project) {
-            if ($project->visibility !== AccessLevel::Public) {
-                $offenders[] = (string) $project->slug;
-            }
-        }
-
-        return $offenders;
+        return SharedOrigin::projectsRefusingAnonymousReaders($domain);
     }
 }

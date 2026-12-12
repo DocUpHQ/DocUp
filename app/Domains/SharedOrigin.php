@@ -352,6 +352,104 @@ final class SharedOrigin
     }
 
     /**
+     * 🛑 The projects on this hostname that refuse a reader with no
+     * credential somewhere, asked as {@see self::assertOnePrivacyLevel()}
+     * asks (Phase 45, RM-236 P40-F26).
+     *
+     * §8.10.21's `passthrough` hands every response to a device outside the
+     * installation, so it is safe only where every byte the hostname can
+     * serve is one an anonymous reader may read. The `visibility` column is
+     * one input to that answer, not the answer.
+     *
+     * - A version can be narrower than its project.
+     * - A mount's exposure can narrow both.
+     * - A reader policy can turn anonymous readers away from a project the
+     *   column calls public (§8.12.19's zero-rule policy).
+     * - A restricted primary component refuses at the version root.
+     *
+     * Each of these would put a signed-in reader's page in a shared cache.
+     *
+     * A project whose row cannot be read counts as refusing, which is the
+     * direction that cannot let a private byte through.
+     *
+     * @return list<string> the slugs of the refusing projects, in no particular order
+     */
+    public static function projectsRefusingAnonymousReaders(Domain $domain): array
+    {
+        /** @var list<DomainMount> $mounts */
+        $mounts = DomainMount::query()->where('domain_id', $domain->id)->get()->all();
+
+        if ($mounts === []) {
+            return [];
+        }
+
+        $projects = self::projectsOf($mounts);
+        $gate = app(ReaderGate::class);
+        $manifests = app(ManifestReader::class);
+
+        /** @var array<string, true> $refusing */
+        $refusing = [];
+
+        foreach ($mounts as $mount) {
+            $project = $projects[$mount->project_id] ?? null;
+            $visibility = $project === null
+                ? AccessLevel::Restricted
+                : (AccessLevel::tryFrom($project['visibility']) ?? AccessLevel::Restricted);
+
+            if ($project === null || MountExposure::effective($visibility, $mount->mount_exposure) !== AccessLevel::Public) {
+                $refusing[$mount->project_id] = true;
+
+                continue;
+            }
+
+            foreach (self::versionsServedBy($domain, $mount) as $version) {
+                $admitted = $gate->anonymousMayRead(
+                    projectId: $mount->project_id,
+                    projectVisibility: $project['visibility'],
+                    versionVisibility: $version->visibility,
+                    mountExposure: $mount->mount_exposure,
+                    versionSlug: $version->slug,
+                    authzEpoch: $project['authz_epoch'],
+                    componentCeiling: $manifests->ceilingForPath(
+                        is_string($version->published_manifest_id) ? $version->published_manifest_id : null,
+                        '',
+                    ),
+                    language: $version->language,
+                );
+
+                if (! $admitted) {
+                    $refusing[$mount->project_id] = true;
+
+                    break;
+                }
+            }
+        }
+
+        if ($refusing === []) {
+            return [];
+        }
+
+        $slugs = [];
+
+        foreach (DB::table('projects')->whereIn('id', array_keys($refusing))->get(['id', 'slug']) as $row) {
+            $slugs[(string) $row->id] = (string) $row->slug;
+        }
+
+        $names = [];
+
+        foreach (array_keys($refusing) as $projectId) {
+            /*
+             * A refusing project whose row has gone still refuses, so it is
+             * named by its key, in hex because the key is binary, rather than
+             * dropped from the list.
+             */
+            $names[] = $slugs[(string) $projectId] ?? bin2hex((string) $projectId);
+        }
+
+        return $names;
+    }
+
+    /**
      * Each mounted project's visibility and authorisation epoch.
      *
      * Read from the table, as {@see self::assertOneOrganisation()} reads the
