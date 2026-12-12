@@ -11,15 +11,17 @@ use Tests\Support\CodeHealth;
 use Tests\TestCase;
 
 /**
- * 🛑 §17 Phase 45 (Q-08, Q-17): the code-health ratchet.
+ * 🛑 The code-health ratchet (Q-07, Q-08, Q-17).
  *
- * When this was written, seven methods ran past a hundred code lines, one class
- * past a thousand, and 778 public methods in 541 files had no PHPDoc, against
- * CLAUDE.md's rule of PHPDoc on every public method. Nothing stopped any of the
- * three from growing. Now:
+ * Four quantities may only fall: methods over a hundred code lines, classes over
+ * a thousand, public methods with no PHPDoc (CLAUDE.md's rule is PHPDoc on every
+ * public method), and phases of the build plan named in the tree. A phase is
+ * history, which belongs in a commit message; the reason for a rule belongs
+ * beside it, with the section it satisfies.
  *
- * - a method or class over its ceiling, or a file with an undocumented public
- *   method, fails unless `code-health-baseline.json` records it;
+ * - a method or class over its ceiling, a file with an undocumented public
+ *   method, or a file that names a phase, fails unless
+ *   `code-health-baseline.json` records it;
  * - a recorded entry may not grow;
  * - a recorded entry that shrank must be lowered, or removed, in the same
  *   change. Otherwise the room it freed could be spent again unseen.
@@ -36,6 +38,9 @@ final class CodeHealthTest extends TestCase
 
     /** @var array{methods: array<string, int>, classes: array<string, int>, undocumented: array<string, int>}|null */
     private static ?array $measured = null;
+
+    /** @var array<string, int>|null */
+    private static ?array $phases = null;
 
     public function test_no_method_is_longer_than_the_ceiling_or_its_recorded_length(): void
     {
@@ -58,24 +63,38 @@ final class CodeHealthTest extends TestCase
         $this->assertSame([], $problems, implode("\n", $problems));
     }
 
+    public function test_no_file_names_a_phase_more_often_than_recorded(): void
+    {
+        $problems = $this->drift(
+            'phase_history',
+            null,
+            'references to a phase',
+            ' Cite the section the rule satisfies; the history belongs in the commit message.',
+        );
+
+        $this->assertSame([], $problems, implode("\n", $problems));
+    }
+
     /**
      * Every way the measured tree and the baseline disagree, for one quantity.
      *
-     * @param  'methods'|'classes'|'undocumented'  $kind
+     * @param  'methods'|'classes'|'undocumented'|'phase_history'  $kind
      * @param  'method_code_lines_ceiling'|'class_code_lines_ceiling'|null  $ceilingKey  the baseline key holding the ceiling; null when it is zero
+     * @param  string  $remedy  what to do instead of recording a new entry
      * @return list<string>
      */
-    private function drift(string $kind, ?string $ceilingKey, string $unit): array
+    private function drift(string $kind, ?string $ceilingKey, string $unit, string $remedy = ''): array
     {
         $baseline = $this->baseline();
         $ceiling = $ceilingKey === null ? 0 : $baseline[$ceilingKey];
         $recorded = $baseline[$kind];
-        $measured = $this->measured()[$kind];
+        // A walk of every text file, kept apart from the parse of app/ so neither pays for the other.
+        $measured = $kind === 'phase_history' ? (self::$phases ??= CodeHealth::phaseHistory()) : $this->measured()[$kind];
         $problems = [];
 
         foreach ($measured as $name => $size) {
             if (! isset($recorded[$name])) {
-                $problems[] = "{$name}: {$size} {$unit}, over the ceiling of {$ceiling}. Bring it under; recording it in ".self::BASELINE.' is a narrowing the decrease check refuses.';
+                $problems[] = "{$name}: {$size} {$unit}, over the ceiling of {$ceiling}. Bring it under; recording it in ".self::BASELINE.' is a narrowing the decrease check refuses.'.$remedy;
             } elseif ($size > $recorded[$name]) {
                 $problems[] = "{$name}: grew from {$recorded[$name]} to {$size} {$unit}.";
             }
@@ -95,18 +114,18 @@ final class CodeHealthTest extends TestCase
     }
 
     /**
-     * @return array{method_code_lines_ceiling: int, class_code_lines_ceiling: int, methods: array<string, int>, classes: array<string, int>, undocumented: array<string, int>}
+     * @return array{method_code_lines_ceiling: int, class_code_lines_ceiling: int, methods: array<string, int>, classes: array<string, int>, undocumented: array<string, int>, phase_history: array<string, int>}
      */
     private function baseline(): array
     {
-        /** @var array{method_code_lines_ceiling: int, class_code_lines_ceiling: int, methods: array<string, int>, classes: array<string, int>, undocumented: array<string, int>} $baseline */
+        /** @var array{method_code_lines_ceiling: int, class_code_lines_ceiling: int, methods: array<string, int>, classes: array<string, int>, undocumented: array<string, int>, phase_history: array<string, int>} $baseline */
         $baseline = json_decode((string) file_get_contents(base_path(self::BASELINE)), true, flags: JSON_THROW_ON_ERROR);
 
         return $baseline;
     }
 
     /**
-     * The tree's measurements, taken once for all three tests: a measurement parses every file in app/.
+     * The parsed measurements, taken once for the three tests that read them: a measurement parses every file in app/.
      *
      * @return array{methods: array<string, int>, classes: array<string, int>, undocumented: array<string, int>}
      */

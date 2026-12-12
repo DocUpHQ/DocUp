@@ -322,7 +322,7 @@ refuses() {
 
 # --------------------------------------------------------------------- run
 
-# 🛑 Sourceable (Phase 42): `deploy/verify-access-walk.sh` reuses the browser
+# 🛑 Sourceable: `deploy/verify-access-walk.sh` reuses the browser
 # above — the jar, `hop`, `sign_in` — for §17's second Phase 42 criterion, and a
 # second copy of a cookie jar is a second place for its per-origin rule to drift.
 # Executed directly, this file runs its own criterion exactly as before.

@@ -52,7 +52,7 @@ final class StampAuthenticatedSession
         /*
          * 🛑 §8.13.3's "permission epoch compared on every request" needs
          * something to compare against, and the identifier issued here is the
-         * one the epoch describes (Phase 40, RM-79). Stamped after
+         * one the epoch describes (RM-79). Stamped after
          * `regenerate()`, so it belongs to the new identifier rather than to
          * the one a fixation attack might have planted.
          */

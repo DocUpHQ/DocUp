@@ -131,7 +131,7 @@ return [
 
             /*
              * The floor under how many test files defend corpus cases
-             * (Phase 45, Q-03). The list is computed by the `corpus` job, and
+             * (Q-03). The list is computed by the `corpus` job, and
              * an empty list would run the whole suite and pass. Until Phase
              * 45 this number was written in the workflow, where the decrease
              * check could not see it.
@@ -139,7 +139,7 @@ return [
             'corpus_min_drivers' => 20,
 
             /*
-             * 🛑 SPEC 9.4's mutation gate, and what it covers (Phase 45, Q-02).
+             * 🛑 SPEC 9.4's mutation gate, and what it covers (Q-02).
              *
              * `mutation_groups` are measured on every run, whatever a pull
              * request touches. Each group is one CI job, and its tests are the
@@ -372,7 +372,7 @@ return [
 
         /*
         | SPEC 8.12.2: "Third-party drivers MUST be installable without
-        | migrations" (Phase 42, RM-133 C-13). A package registers its driver
+        | migrations" (RM-133 C-13). A package registers its driver
         | class here - from its service provider, with
         |   config()->push('docup.auth.drivers', VendorDriver::class);
         | - and `DriverRegistry` admits it only if it is sound: an

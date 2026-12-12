@@ -104,7 +104,7 @@ final class Phase02ExitCriteriaTest extends TestCase
         ]);
 
         /*
-         * An organisation role. AMENDED (Phase 42, RM-189): this journey used
+         * An organisation role. AMENDED (RM-189): this journey used
          * to invite a `project_maintainer` at organisation scope, a project
          * role outside the scope {@see Role::scope()} gives it, which the
          * service now refuses. `org_member` still reaches every project in

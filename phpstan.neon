@@ -4,9 +4,8 @@
 # SPEC 9.4 baseline gate: Larastan level 8 repo-wide, level 9 in the serving,
 # authentication, artifact and configuration namespaces.
 #
-# The strict paths do not all exist yet - they arrive in Phases 04, 06 and 21.
-# They are listed from Phase 01 so that the higher bar applies the moment the
-# first file lands in one, instead of being remembered later.
+# A strict path is listed before its first file exists, so that the higher bar
+# applies the moment one lands instead of being remembered later.
 
 includes:
     - vendor/larastan/larastan/extension.neon
@@ -21,8 +20,8 @@ parameters:
         - routes
         - tests
 
-    # The two CI scripts tests/Feature/Assurance/GateScopeTest.php loads
-    # (Phase 45). They are scanned for their classes and not analysed: they
+    # The two CI scripts tests/Feature/Assurance/GateScopeTest.php loads.
+    # They are scanned for their classes and not analysed: they
     # are CI tooling, not product code.
     scanFiles:
         - .github/scripts/gate-scope.php

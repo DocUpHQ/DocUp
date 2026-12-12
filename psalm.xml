@@ -110,7 +110,7 @@
         <UnusedClass errorLevel="suppress" />
         <PossiblyUnusedMethod errorLevel="suppress" />
         <!--
-            Added from a real run rather than from memory (Phase 37).
+            Added from a real run rather than from memory.
 
             The first version of this list was written from knowledge of
             Psalm's catalogue and missed 42 classes, so the first run reported

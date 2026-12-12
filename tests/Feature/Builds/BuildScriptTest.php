@@ -212,7 +212,7 @@ final class BuildScriptTest extends TestCase
 
     /**
      * 🛑 §8.5.20: "A dependency or package cache MUST NOT be shared
-     * *writably* between builds" (Phase 45, RM-115).
+     * *writably* between builds" (RM-115).
      *
      * Read from the argv that every build container is started with. Each
      * writable mount must be this build's own workspace, and two builds must

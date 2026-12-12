@@ -131,7 +131,7 @@ final readonly class AuthStartController
         $viaProvider = null;
 
         /*
-         * 🛑 `ldap` and `password` too (Phase 43, RM-25 O-04). Their pages
+         * 🛑 `ldap` and `password` too (RM-25 O-04). Their pages
          * existed — LDAP's since Phase 26b — but this list named only the two
          * drivers with an identity provider to visit, so a reader of an LDAP-
          * or password-protected project who followed the sign-in link was

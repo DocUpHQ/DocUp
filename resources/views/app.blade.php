@@ -7,7 +7,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title inertia>{{ config('app.name', 'DocUp') }}</title>
     {{--
-        🛑 §8.14.16 (Phase 38, D1-02): the response's CSP nonce, for the styles
+        🛑 §8.14.16 (D1-02): the response's CSP nonce, for the styles
         Inertia injects at runtime (its progress bar and error dialog). In the
         `nonce` attribute rather than `content`, so the browser hides its value
         from anything that reads attributes; script reads the `.nonce` property.

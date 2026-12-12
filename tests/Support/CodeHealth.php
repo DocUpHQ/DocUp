@@ -13,9 +13,9 @@ use PhpParser\NodeFinder;
 use PhpParser\ParserFactory;
 
 /**
- * Measures the three quantities the code-health ratchet holds down (§17 Phase
- * 45, Q-08 and Q-17): long methods, large classes, and public methods without
- * PHPDoc.
+ * Measures the quantities the code-health ratchet holds down (Q-07, Q-08 and
+ * Q-17): long methods, large classes, public methods without PHPDoc, and
+ * phases of the build plan named in the tree.
  *
  * Length is counted in CODE lines: a line holding nothing but a comment or
  * whitespace counts for nothing. This codebase puts the reason beside the rule,
@@ -32,6 +32,25 @@ use PhpParser\ParserFactory;
  */
 final class CodeHealth
 {
+    /** A phase of §17's plan named in prose: the word, a space, and its number with an optional letter suffix. */
+    private const string PHASE = '/\bPhases? \d+[a-z]?\b/';
+
+    /** The directories measured for phase history, beside the files at the root. */
+    private const array ROOTS = ['.github', 'app', 'bootstrap', 'config', 'database', 'deploy', 'docs', 'lang', 'resources', 'routes', 'tests'];
+
+    /** Directories `.gitignore` ignores wherever they appear. */
+    private const array IGNORED_NAMES = ['.git', '.pnpm-store', 'node_modules', 'vendor'];
+
+    /** Directories `.gitignore` ignores under the measured roots. Two of them hold private keys. */
+    private const array IGNORED_DIRECTORIES = ['bootstrap/cache/', 'bootstrap/ssr/', 'deploy/keycloak-tls/', 'deploy/openldap-tls/', 'tests/Fixtures/AbuseCorpus/_generated/'];
+
+    /**
+     * Files `.gitignore` ignores, the construction files among them, and the
+     * generated lock files. 🛑 Key material and environment files are never
+     * opened, whatever they might hold.
+     */
+    private const string IGNORED_FILES = '/^(?:\.env(?!\.example$).*|.*\.(?:pem|key|crt|p12|pfx|sqlite|sqlite-journal|swp|swo|tsbuildinfo|scratch)|CLAUDE(?:\.local)?\.md|.*\.local\.md|TODO\.local.*|scratch\..*|.*-probe\.php|auth\.json|composer\.lock|package-lock\.json|\.phpunit\.result\.cache|\.phpstan\.cache|\.php-cs-fixer\.cache|\.pint\.cache|\.aider.*|Homestead\.(?:json|yaml)|(?:pnpm|npm)-debug\.log.*|yarn-error\.log|infection\.log|\.DS_Store|Thumbs\.db|desktop\.ini|core(?:\..*)?|.*\.stackdump)$/';
+
     /**
      * Every method over the method ceiling, every class over the class
      * ceiling, and every file with an undocumented public method.
@@ -92,6 +111,94 @@ final class CodeHealth
         ksort($undocumented);
 
         return ['methods' => $methods, 'classes' => $classes, 'undocumented' => $undocumented];
+    }
+
+    /**
+     * How many times each file names a phase of the build plan, for every file that does.
+     *
+     * A phase is the order the product was built in, which is history: it
+     * belongs in a commit message, and the reason for a rule belongs beside the
+     * rule with the section it satisfies (Q-07). Every text file in the tree
+     * counts, so a phase named in configuration, a script or a published page
+     * counts as much as one in a comment.
+     *
+     * The walk mirrors `.gitignore`, because the app container has no git to
+     * ask: it skips what git ignores under the measured roots, and never opens
+     * key material or an environment file.
+     *
+     * @return array<string, int> keyed by path from the project root
+     */
+    public static function phaseHistory(): array
+    {
+        $counts = [];
+
+        foreach (self::trackedText() as $path) {
+            $found = preg_match_all(self::PHASE, (string) file_get_contents(base_path($path)));
+
+            if ($found > 0) {
+                $counts[$path] = $found;
+            }
+        }
+
+        ksort($counts);
+
+        return $counts;
+    }
+
+    /**
+     * The text files git would track under the measured roots, relative to the project root.
+     *
+     * @return list<string>
+     */
+    private static function trackedText(): array
+    {
+        $root = rtrim(str_replace('\\', '/', base_path()), '/').'/';
+        $files = [];
+
+        foreach (new \DirectoryIterator($root) as $entry) {
+            if ($entry->isFile() && self::readable($entry->getFilename(), $entry->getPathname())) {
+                $files[] = $entry->getFilename();
+            }
+        }
+
+        foreach (self::ROOTS as $directory) {
+            $walk = new \RecursiveIteratorIterator(new \RecursiveCallbackFilterIterator(
+                new \RecursiveDirectoryIterator($root.$directory, \FilesystemIterator::SKIP_DOTS),
+                static function (\SplFileInfo $file) use ($root): bool {
+                    $path = substr(str_replace('\\', '/', $file->getPathname()), strlen($root));
+
+                    if ($file->isDir()) {
+                        return ! in_array($file->getFilename(), self::IGNORED_NAMES, true)
+                            && ! in_array($path.'/', self::IGNORED_DIRECTORIES, true);
+                    }
+
+                    return self::readable($file->getFilename(), $file->getPathname());
+                },
+            ));
+
+            /** @var \SplFileInfo $file */
+            foreach ($walk as $file) {
+                $files[] = substr(str_replace('\\', '/', $file->getPathname()), strlen($root));
+            }
+        }
+
+        sort($files);
+
+        return $files;
+    }
+
+    /**
+     * Whether a file is one to read: not ignored, not secret, and text.
+     */
+    private static function readable(string $name, string $path): bool
+    {
+        if (preg_match(self::IGNORED_FILES, $name) === 1) {
+            return false;
+        }
+
+        $head = (string) file_get_contents($path, length: 8000);
+
+        return ! str_contains($head, "\0");
     }
 
     /**

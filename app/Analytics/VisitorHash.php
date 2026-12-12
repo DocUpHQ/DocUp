@@ -48,7 +48,7 @@ use Illuminate\Http\Request;
  * still names a single network card.
  *
  * So: IPv4 keeps 24 bits and IPv6 keeps 64, discarding the whole interface
- * identifier. §8.17.2 is amended in place to say so (Phase 31, 2026-12-06),
+ * identifier. §8.17.2 is amended in place to say so (2026-12-06),
  * because implementing more than a requirement says is still a divergence from
  * it, and a reader of the specification is entitled to find the behaviour the
  * product has.

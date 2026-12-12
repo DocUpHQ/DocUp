@@ -19,7 +19,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 /**
- * 🛑 §8.14.6's preview, on one version (Phase 43, RM-19 D1-01).
+ * 🛑 §8.14.6's preview, on one version (RM-19 D1-01).
  *
  * > "Theme revisions MUST support **draft and preview before publish**."
  *

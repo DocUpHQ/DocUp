@@ -80,7 +80,7 @@ final class ResolveOrganisation
          * installation owner is a member of every organisation without needing
          * a row per tenant.
          *
-         * 🛑 **AMENDED (Phase 26a).** It also includes a role held at
+         * 🛑 **AMENDED.** It also includes a role held at
          * **project** scope, and the first version of this check could not see
          * one: {@see RoleResolver::rolesFor()} includes project-scope
          * assignments only when it is handed a project, and this call passes

@@ -359,7 +359,7 @@ RE;
     /**
      * §8.2.10's kill switch (§8.12.13, §8.13.5).
      *
-     * 🛑 Both epochs, inside the same transaction (§10.8, Phase 21).
+     * 🛑 Both epochs, inside the same transaction (§10.8).
      *
      * §10.8 lists "visibility change" among the four things that bump
      * `authz_epoch`, and §8.12.13 calls a change to this column "an
@@ -383,7 +383,7 @@ RE;
     public function setVisibility(Project $project, AccessLevel $level, ?string $actorId = null): Project
     {
         /*
-         * 🛑 §8.1.5 (Phase 38, A-01): while `DOCUP_UNSAFE_SINGLE_ORIGIN` is set
+         * 🛑 §8.1.5 (A-01): while `DOCUP_UNSAFE_SINGLE_ORIGIN` is set
          * no project may be made anything but public. The dashboard and the API
          * both write through here, so this is the one place to refuse it.
          */

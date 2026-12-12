@@ -391,7 +391,7 @@ final readonly class Collections
 
     /**
      * 🛑 §8.9.10's epoch, for every project mounted on the collection's
-     * hostname (Phase 45, RM-235).
+     * hostname (RM-235).
      *
      * A membership change is a mount change, one of §10.8's four triggers:
      * it adds, moves or removes a member's URL. Everything keyed on

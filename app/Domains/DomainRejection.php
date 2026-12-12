@@ -88,7 +88,7 @@ enum DomainRejection: string
     /**
      * 🛑 §8.10.20: a shared origin needs "one privacy level across those
      * mounts", compared on what a reader gets rather than on the configured
-     * exposure (Phase 40, L-09). The identifier predates the correction and
+     * exposure (L-09). The identifier predates the correction and
      * is kept, because §8.1.11's contract already carries it.
      */
     case SharedOriginExposureMismatch = 'domain.shared_origin_exposure_mismatch';
@@ -96,7 +96,7 @@ enum DomainRejection: string
     /**
      * 🛑 §8.1.5: under `DOCUP_UNSAFE_SINGLE_ORIGIN` shared-origin domain mounts
      * are disabled, so a second mount on one hostname is refused (Phase 38,
-     * A-01), whether it is a domain mount or a collection member (Phase 40).
+     * A-01), whether it is a domain mount or a collection member.
      */
     case SharedOriginDisabled = 'domain.shared_origin_disabled';
 
@@ -175,7 +175,7 @@ enum DomainRejection: string
 
     /**
      * §10.5's `mode='redirect'` asked for a project with no canonical mount
-     * (Phase 43, RM-120 B-81). The redirect's target IS the canonical mount,
+     * (RM-120 B-81). The redirect's target IS the canonical mount,
      * so without one every request to the hostname would have nowhere to go.
      */
     case RedirectWithoutCanonical = 'domain.redirect_without_canonical';

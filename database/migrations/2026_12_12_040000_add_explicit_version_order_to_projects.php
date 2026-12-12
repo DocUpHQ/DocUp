@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * 🛑 §8.6.5's "explicit custom order" (Phase 43, RM-111 A-12).
+ * 🛑 §8.6.5's "explicit custom order" (RM-111 A-12).
  *
  * The comparator column gains `custom`, and the order it means is stored on
  * the project as a list of version slugs, newest first. On the project rather

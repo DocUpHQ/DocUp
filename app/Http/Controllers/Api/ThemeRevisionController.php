@@ -21,7 +21,7 @@ use Illuminate\Http\Request;
 
 /**
  * §8.19.1's "theme revisions" at project scope: list, draft, read and publish
- * (Phase 42, RM-26 O-05).
+ * (RM-26 O-05).
  *
  * 🛑 **Every rule lives in {@see ThemeRevisions}.** A draft is validated when
  * it is saved (§8.14.6) and publication is refused below 3:1 unless an

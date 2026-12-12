@@ -112,7 +112,7 @@ final class Presenter
             /*
              * §8.6.9's scheme, which decides how many segments of §7.3's
              * grammar this project's URLs carry. Readable because it is
-             * settable at creation and nowhere else (Phase 34): a client that
+             * settable at creation and nowhere else: a client that
              * can send a field and not read it back has no way to check it
              * landed, and for this field "did it land" is the difference
              * between `/install.html` and `/en/latest/install.html`.
@@ -799,7 +799,7 @@ final class Presenter
     }
 
     /**
-     * §8.12.2's authentication binding (Phase 42).
+     * §8.12.2's authentication binding.
      *
      * 🛑 No secret, sealed or otherwise: `has_secrets` says only that some are
      * set. `verified_at` is §8.12.19's human test login, the half of
@@ -912,7 +912,7 @@ final class Presenter
     }
 
     /**
-     * §8.17's reports for one project and window (Phase 42), assembled by the
+     * §8.17's reports for one project and window, assembled by the
      * controller from {@see AnalyticsReports}. The report's
      * own arrays pass through: their shapes are that class's documented
      * return types, and the k-anonymity threshold has already been applied.
@@ -994,7 +994,7 @@ final class Presenter
     }
 
     /**
-     * §8.14.6's theme revision (Phase 42). The contrast report is summarised
+     * §8.14.6's theme revision. The contrast report is summarised
      * by its verdict; the full report is the dashboard's to draw.
      *
      * @return array<string, mixed>
@@ -1019,7 +1019,7 @@ final class Presenter
     }
 
     /**
-     * §8.14.11's asset (Phase 43, RM-19 D1-01). `$removed` and `$deduplicated`
+     * §8.14.11's asset (RM-19 D1-01). `$removed` and `$deduplicated`
      * are the upload's own answer and are omitted from a listing.
      *
      * @param  list<string>|null  $removed
@@ -1051,7 +1051,7 @@ final class Presenter
     }
 
     /**
-     * §8.14.6's preview of a revision on one version (Phase 43, RM-19 D1-01).
+     * §8.14.6's preview of a revision on one version (RM-19 D1-01).
      *
      * @return array<string, mixed>
      */

@@ -214,7 +214,7 @@ enum UnsafeMode: string
          * No configuration repository means no framework: a pure unit test of
          * the access kernel, which builds an {@see \App\Access\AccessRequest}
          * without booting the application, and the request reads this flag
-         * (Phase 38, A-01). Nothing is configured there, so every hatch reads
+         * (A-01). Nothing is configured there, so every hatch reads
          * closed, the direction an unreadable value already fails in.
          */
         if (! Container::getInstance()->bound('config')) {

@@ -402,7 +402,7 @@ final class DocumentController
         $this->stopwatch->record(Sli::Resolution, (hrtime(true) - $began) / 1_000_000_000);
 
         /*
-         * 🛑 §8.8.6's soft landing (Phase 43, RM-44 B-21): for five minutes
+         * 🛑 §8.8.6's soft landing (RM-44 B-21): for five minutes
          * after a flip, a path the new build does not have resolves against
          * the previous one, so a page loaded a second before the publish can
          * still fetch the renamed assets it links to. Consulted only on a
@@ -1497,7 +1497,7 @@ final class DocumentController
         }
 
         /*
-         * 🛑 AMENDED (Phase 43, 2026-12-12, RM-20 D1-06): a 403 carries a
+         * 🛑 AMENDED (2026-12-12, RM-20 D1-06): a 403 carries a
          * page, and it is the **same** page for every client class. §9.5.3
          * requires a reader-facing 403 in the documentation's language, and
          * §8.12.24's "the same `deny_status` and the same empty body" exists

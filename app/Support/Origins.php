@@ -108,7 +108,7 @@ final class Origins
     }
 
     /**
-     * Whether a host is a loopback name (Phase 38, S2-03).
+     * Whether a host is a loopback name (S2-03).
      *
      * RFC 6761 reserves `localhost` and every name under it for the loopback,
      * so a page served there reaches only the machine it runs on. That is the

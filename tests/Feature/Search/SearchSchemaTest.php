@@ -81,7 +81,7 @@ final class SearchSchemaTest extends TestCase
      * 🛑 §9.1.3 and ADR 0004: `FTS_DOC_ID` is InnoDB's, hidden, and undeclared.
      *
      * > §8.16.11: "~~The table MUST declare that column explicitly rather than
-     * > rely on the hidden one.~~ **FAILED (Phase 00, 2026-10-19)** — declaring
+     * > rely on the hidden one.~~ **FAILED (2026-10-19)** — declaring
      * > `FTS_DOC_ID` while a FULLTEXT index exists makes bulk `INSERT … SELECT`
      * > fail with `ERROR 182 (HY000) Invalid InnoDB FTS Doc ID`."
      *

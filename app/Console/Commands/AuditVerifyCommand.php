@@ -251,7 +251,7 @@ final class AuditVerifyCommand extends Command
              * 🛑 §20.3's retention removes a chain's oldest events, so a chain
              * may legitimately start above 1. It is accepted only when a
              * retained checkpoint names exactly the sequence and the hash
-             * this first survivor links back to (Phase 38, D2-03). Then the
+             * this first survivor links back to (D2-03). Then the
              * link is checked against the checkpoint instead of against a row
              * that no longer exists. Any other missing prefix is reported as
              * a gap, as it always was.

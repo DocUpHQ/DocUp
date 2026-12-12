@@ -42,7 +42,7 @@ use Illuminate\Support\Facades\DB;
  * 🛑 **And so a membership change is a privilege change.** §8.13.3 regenerates
  * the dashboard session identifier "on privilege change", so every write to
  * `team_members` here bumps the member's `permission_epoch` in the same
- * transaction (Phase 40, RM-79). Only the people's counters move, never a
+ * transaction (RM-79). Only the people's counters move, never a
  * project's: §12.3 reads no team, so no reader's level depends on one.
  */
 final class Teams

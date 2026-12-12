@@ -13,7 +13,7 @@ use PHPUnit\Framework\TestCase;
 /**
  * §8.6.6: a version slug comes from "one stated, deterministic function"
  * with a documented permitted set, collision suffix, maximum length and
- * empty-name rule (Phase 45, RM-115).
+ * empty-name rule (RM-115).
  *
  * Until Phase 45 the suffix, the 80-character cap and the empty-name rule
  * had no test. The expected values come from the rules in VersionSlug's own

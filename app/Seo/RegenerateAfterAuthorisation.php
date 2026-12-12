@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * 🛑 §8.12.21's generated files, rebuilt when the authorised view changes
- * (Phase 40, RM-243).
+ * (RM-243).
  *
  * `sitemap.xml`, `llms.txt` and `llms-full.txt` are built from what an
  * anonymous reader may read. Until Phase 40 only a publish rebuilt them, so a

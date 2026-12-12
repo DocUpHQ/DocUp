@@ -539,7 +539,7 @@ final class RoutingSnapshotLoader
      * The cache key for a host's snapshot.
      *
      * Not used by {@see self::load()} itself, and no caller caches a snapshot
-     * today: §8.9.10 is AMENDED (Phase 43, 2026-12-12, RM-116 B-25) to an
+     * today: §8.9.10 is AMENDED (2026-12-12, RM-116 B-25) to an
      * uncached resolution, the snapshot loaded per request. The epoch is
      * inside the snapshot being loaded, so a snapshot cached under a key
      * derived from its own contents could never be invalidated; a cache that

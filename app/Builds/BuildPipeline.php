@@ -405,7 +405,7 @@ final class BuildPipeline
              * the preset. Before the fragment digest below, because the
              * composition is an input to the build's output and a digest
              * that did not cover it would serve one composition's bytes
-             * for another's — the §8.5.19 mistake Phase 13 found with
+             * for another's — the §8.5.19 mistake once made with
              * `$DOCUP_BASE_PATH`, in a new place.
              */
             if ($slots !== []) {
@@ -493,7 +493,9 @@ final class BuildPipeline
             }
         });
 
-        // One component in Phase 06; §8.7's composition is Phase 13-15.
+        // Nothing to compose inside one build: `mount` mode composes the
+        // version when it publishes (§8.7), and `single_pass` composed
+        // before the build stage.
         $recorder->skip($steps[Stage::Compose->value], 'skipped.single_component');
 
         $outcome = $this->stage(
@@ -514,7 +516,7 @@ final class BuildPipeline
         $recorder->succeed($steps[Stage::Publish->value]);
         $this->narrate('publish: ok');
 
-        // §8.16's index arrives in Phase 29.
+        // §8.16's index is built after this build, by the search indexer.
         $recorder->skip($steps[Stage::Index->value], 'skipped.search_index_phase_29');
 
         $this->stage($recorder, $steps, Stage::Finalise, function () use ($build, $outcome): void {
@@ -1031,11 +1033,9 @@ final class BuildPipeline
         /*
          * 🛑 `orderedSources()` is a list of `sourceId:sha` STRINGS for the
          * plan digest, not the rows — so the commit is read from `sources`
-         * directly. Phase 13 has exactly one source per build (§17 defers
-         * more than one component per version to P14); when P14 lifts that,
-         * this becomes the ordered set and the key covers all of them,
-         * which is why it is taken from the plan rather than from the
-         * `component_sources` row.
+         * directly. A `mount` build has exactly one source; a composed
+         * build's key is `ComposedContentKey`'s, above. The commit comes
+         * from the plan because the plan is what pinned it.
          */
         $commit = $plan->sources[0]['commit_sha'] ?? null;
 
@@ -1281,8 +1281,8 @@ final class BuildPipeline
      * Antora's default UI bundle, from configuration rather than a literal.
      *
      * 🛑 A remote URL, fetched during the build stage through §8.5.9's
-     * CONNECT proxy — which is what the Phase 09 Antora fixture already
-     * does and why gitlab.com is on the allowlist. It is configuration
+     * CONNECT proxy — which is what the Antora fixture does, and why
+     * gitlab.com is on the allowlist. It is configuration
      * because an operator running an air-gapped installation has to be
      * able to point it at their own mirror, and a literal in a generated
      * playbook would make that a code change.
@@ -1726,7 +1726,7 @@ final class BuildPipeline
      *
      * §8.4.2 lists `search.{ranking,ignore}` among the keys a
      * `.readthedocs.yaml` carries verbatim, and §8.16.3 makes them the source
-     * of the "−10…+10 per-page rank" and the exclusion list. Phase 29's indexer
+     * of the "−10…+10 per-page rank" and the exclusion list. The indexer
      * runs long after this build — on a schedule, or when another project
      * mounts the same component — so it cannot ask the repository: §8.21.6's
      * direct uploads have none, and a branch that has moved on would silently
@@ -1823,9 +1823,9 @@ final class BuildPipeline
      * §8.5.6's `environment` stage: install what the build needs.
      *
      * 🛑 Skipped rather than run empty when there is nothing to install.
-     * Phase 06 recorded `skipped.toolchain_prebaked` here and that was
-     * honest; a preset with no install step and a repository with no
-     * `python.install` and no hooks is still that case, and a container
+     * `skipped.toolchain_prebaked` is the honest record: a preset with no
+     * install step and a repository with no `python.install` and no hooks
+     * has nothing to install, and a container
      * started to run `true` is a second of every build spent proving it.
      *
      * @param  array<string, BuildStep>  $steps
@@ -2043,9 +2043,8 @@ final class BuildPipeline
 
             /*
              * 🛑 Still a KEY into §8.5.14's allowlist, and still never a
-             * reference. Phase 06 hard-coded `mkdocs`; the preset now
-             * chooses, and `ToolchainPresets` only loads from the shipped
-             * directory — so "a new generator is a data file" (§11.4) has
+             * reference. The preset chooses, and `ToolchainPresets` only loads
+             * from the shipped directory — so "a new generator is a data file" (§11.4) has
              * not become "a new image is a YAML value".
              */
             imageKey: $toolchain->preset->image,
@@ -2063,11 +2062,9 @@ final class BuildPipeline
             timeoutSeconds: Stage::Build->timeoutSeconds(),
 
             /*
-             * §8.5.9's allowlist, which Phase 07 built. Phase 06 gave the
-             * generator no network at all because an allowlist that did not
-             * exist must not be approximated by leaving the network open;
-             * now it exists, the generator gets the mode the operator
-             * declared, and `none` remains a supported — stricter — choice.
+             * §8.5.9's allowlist: the generator gets the egress mode the
+             * operator declared, and `none` remains a supported — stricter —
+             * choice.
              */
             egress: $this->policy->egressFor(Stage::Build, $untrusted),
             exportPath: BuildEnvironment::OUTPUT_PATH,

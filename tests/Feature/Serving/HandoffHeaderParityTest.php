@@ -347,7 +347,7 @@ final class HandoffHeaderParityTest extends TestCase
 
     /**
      * 🛑 §8.9.8: the handoff location is externally unreachable, and under
-     * `nginx-accel` that rests on one directive (Phase 45, RM-102 L-12).
+     * `nginx-accel` that rests on one directive (RM-102 L-12).
      *
      * Without `internal;` every artifact is served to anyone who can name a
      * build id and a path, with no access decision at all — and until Phase

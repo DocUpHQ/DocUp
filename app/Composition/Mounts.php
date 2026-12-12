@@ -141,7 +141,7 @@ final readonly class Mounts
              * scope already hides another organisation's component from a
              * scoped caller; this is the second control, on the write path
              * itself, for a caller that spans every organisation, such as a
-             * console command or a job (Phase 45, RM-233). Not found, as
+             * console command or a job (RM-233). Not found, as
              * the scope would answer, so the refusal reveals nothing about
              * another organisation.
              */

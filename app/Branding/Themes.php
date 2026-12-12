@@ -83,14 +83,14 @@ final readonly class Themes
     }
 
     /**
-     * 🛑 §8.14.13's e-mail slots for one target (Phase 43, RM-56 D1-04): per
+     * 🛑 §8.14.13's e-mail slots for one target (RM-56 D1-04): per
      * slot, the most specific published rung that sets it — project over
      * organisation over installation — as the token cascade reads a token.
      *
      * Read for every send rather than stored on the notification, so a slot
      * published after an event was queued is the one its mail carries, and
      * under `DOCUP_UNSAFE_SINGLE_ORIGIN` only the installation's own slots are
-     * read, as only its own tokens are (Phase 38, A-01).
+     * read, as only its own tokens are (A-01).
      */
     public function emailSlots(ThemeTarget $target): EmailSlots
     {
@@ -144,7 +144,7 @@ final readonly class Themes
         ];
 
         /*
-         * 🛑 §8.1.5's "disable tenant custom CSS" (Phase 38, A-01). A theme is
+         * 🛑 §8.1.5's "disable tenant custom CSS" (A-01). A theme is
          * CSS a tenant controls, compiled from tokens; under
          * `DOCUP_UNSAFE_SINGLE_ORIGIN` only the installation's own rung is
          * read, so no organisation, project, version or mount theme reaches

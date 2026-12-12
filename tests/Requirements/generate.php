@@ -7,7 +7,7 @@ declare(strict_types=1);
 
 /*
  * Prints the 🛑 requirements of §8, one number per line, from the
- * specification at the path given (Phase 45, RM-154 L-05).
+ * specification at the path given (RM-154 L-05).
  *
  *     php tests/Requirements/generate.php _docs/01-CORE-SPECIFICATION.md > tests/Requirements/stop-requirements.txt
  *

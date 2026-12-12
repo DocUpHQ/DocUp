@@ -382,7 +382,7 @@ jobs:
           php artisan migrate --force
           php artisan docup:classify --check
 
-  # 🛑 §17 (Phase 37) and §9.3.1: the ASVS 5.0.0 conformance matrix is a GATE,
+  # 🛑 §17 and §9.3.1: the ASVS 5.0.0 conformance matrix is a GATE,
   # not a release artefact.
   #
   # The exit criterion is that every applicable requirement maps to a passing
@@ -438,7 +438,7 @@ jobs:
           test -s /tmp/asvs.json
           ./vendor/bin/pest tests/Feature/Docs/AssurancePageTest.php
 
-  # 🛑 §17 (Phase 37): "The abuse corpus and the sandbox-escape suite gate CI."
+  # 🛑 §17: "The abuse corpus and the sandbox-escape suite gate CI."
   # Its own job rather than a line inside the baseline run, because attribution
   # is the point: when a 3,000-test suite goes red, "the corpus case defending
   # §8.5.9 stopped passing" is a different piece of news from "something is
@@ -534,7 +534,7 @@ jobs:
           # list, and `pest` with no arguments runs the whole suite and
           # passes. A gate whose failure mode is "silently measured nothing"
           # is worse than no gate.
-          # The floor is committed configuration (Phase 45, Q-03), so the
+          # The floor is committed configuration (Q-03), so the
           # `thresholds` job fails when it is lowered.
           floor="$(
             php -r 'require "vendor/autoload.php";
@@ -1729,7 +1729,7 @@ jobs:
             -e DB_DATABASE=docup_test -e DOCUP_SEARCH_E2E=1 -e NO_COLOR=1 app \
             ./vendor/bin/pest tests/Feature/Search/EngineContractTest.php --colors=never
 
-      # D1-15 (Phase 45, RM-146): on the default driver nothing reads the
+      # D1-15 (RM-146): on the default driver nothing reads the
       # engine's URL, so "no response names the engine" can only fail here.
       - name: SPEC 8.16.6's credential, on the real engine
         run: |

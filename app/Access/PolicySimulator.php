@@ -160,7 +160,7 @@ final readonly class PolicySimulator
             surface: $surface,
             /*
              * 🛑 The ceiling serving applies, matched the way serving matches
-             * it (B-02, Phase 40). The simulator passed none until then, and
+             * it (B-02). The simulator passed none until then, and
              * told an operator "allowed" for a page in a `restricted`
              * component that every real request was refused.
              */

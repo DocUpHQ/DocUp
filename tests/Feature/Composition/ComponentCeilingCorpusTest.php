@@ -123,20 +123,20 @@ final class ComponentCeilingCorpusTest extends TestCase
             /*
              * Search refuses by leaving a version out of the reader's scope
              * rather than with a status, so the corpus names that observable
-             * too (B-02, Phase 40).
+             * too (B-02).
              */
             'absent_from_search_scope',
             /* And the reason the gate reports when the ceiling is the conjunct
              * that refused, in case a later case asserts on it directly. */
             AccessReason::ComponentMinAccess->value,
             /* §8.7.8's refusal, which is a write-time answer rather than a
-             * reader's: the API's 422 carries it (Phase 40, B-03). */
+             * reader's: the API's 422 carries it (B-03). */
             CompositionRejection::GrantMissing->value,
             /* An upload into a component another project mounts, refused
-             * before the ingest (Phase 40, RM-211). */
+             * before the ingest (RM-211). */
             CompositionRejection::UploadIntoSharedComponent->value,
             /* §12.3's re-confirmation of the path rules a mount change
-             * re-scopes (Phase 40, C-19). */
+             * re-scopes (C-19). */
             CompositionRejection::PathRulesNeedReconfirmation->value,
         ];
 

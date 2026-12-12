@@ -46,7 +46,7 @@ FROM dunglas/frankenphp:1-php8.5
 #   opcache    production throughput
 #   redis      Valkey is mandatory (SPEC 11.1)
 #   pcov       coverage measurement (SPEC 8.9.1, SPEC 9.4)
-#   ldap       SPEC 8.12.4's `ldap` driver (Phase 26b)
+#   ldap       SPEC 8.12.4's `ldap` driver
 #
 # 🛑 `ldap` is in the IMAGE and a composer `suggest`, which is not a
 # contradiction. SPEC 11.2's original plan was `directorytree/ldaprecord` as a

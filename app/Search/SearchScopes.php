@@ -524,7 +524,7 @@ final readonly class SearchScopes
                     'language' => is_string($row->language) ? $row->language : 'en',
                     'scope' => is_string($row->scope) ? $row->scope : '',
                     /*
-                     * 🛑 Never null (B-02, Phase 40). A stored null used to
+                     * 🛑 Never null (B-02). A stored null used to
                      * reach the kernel as "no ceiling", and the one thing it
                      * could mean was a scope written before the indexer read
                      * the ceiling from the published manifest. Unknown is
@@ -564,7 +564,7 @@ final readonly class SearchScopes
     /**
      * One version out of the snapshot, by raw id, if search may answer from it.
      *
-     * 🛑 Exposed on this mount **and servable** (Phase 45, RM-234). A version
+     * 🛑 Exposed on this mount **and servable** (RM-234). A version
      * withdrawn from serving, deactivated or unpublished, keeps its index rows
      * until the next pass sweeps them, and until Phase 45 search answered from
      * them: results for pages serving would not answer. The rows carry the

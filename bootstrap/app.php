@@ -163,7 +163,7 @@ return Application::configure(basePath: dirname(__DIR__))
              */
             DashboardSecurityHeaders::class,
             /*
-             * 🛑 §8.9.5's literal host check (Phase 38, S2-02), on the
+             * 🛑 §8.9.5's literal host check (S2-02), on the
              * dashboard group and the API group and nowhere else. Inside the
              * headers, so its refusal carries them; ahead of everything else,
              * so a request for the dashboard on any other host is refused
@@ -195,7 +195,7 @@ return Application::configure(basePath: dirname(__DIR__))
             // §8.13.3: on the whole group, because an idle or expired session
             // must end on ANY request, not only the routes someone remembered.
             EnforceSessionLifetime::class,
-            // §8.13.3's privilege-change regeneration (Phase 40, RM-79): the
+            // §8.13.3's privilege-change regeneration (RM-79): the
             // permission epoch "compared on every request", so the whole group
             // for the same reason. After the lifetime check, because an
             // expired session is ended rather than given a new identifier.
@@ -238,9 +238,9 @@ return Application::configure(basePath: dirname(__DIR__))
              * with the dashboard. Documentation reads do not pass through here.
              */
             'docup.maintenance' => DashboardMaintenance::class,
-            // §8.9.5 (Phase 38, S2-02): routes/api.php names it second.
+            // §8.9.5 (S2-02): routes/api.php names it second.
             'docup.dashboard_host' => RequireDashboardHost::class,
-            // §8.14.16 (Phase 38, D1-02, S2-21): routes/api.php names it first.
+            // §8.14.16 (D1-02, S2-21): routes/api.php names it first.
             'docup.security_headers' => DashboardSecurityHeaders::class,
             'tenant' => ResolveOrganisation::class,
             'stepup' => RequireRecentAuthentication::class,

@@ -538,7 +538,7 @@ final class DecisionTable
             '| reader | '.implode('; ', array_column(self::READERS, 'means')).' |',
             '| surface | '.implode(', ', array_map(static fn (AccessSurface $surface): string => '`'.$surface->value.'`', $axes['surface'])).' |',
             '',
-            '§17\'s Phase 21 exit criterion is the '.count(self::phase21()).' cases below: a public project '
+            'The '.count(self::phase21()).' cases below are a public project '
                 .'with no reader policy, no mount override and no component. "private" means the version is at `members`.',
             '',
             '| # | version | listed | reader | surface | result | status | publicly cacheable | rule | reason |',
@@ -665,7 +665,7 @@ final class DecisionTable
          *
          * Under a policy, the leaf the rule credits. With no policy row no
          * rule names a leaf, so the one credited is the strongest the reader
-         * holds (Phase 22).
+         * holds.
          */
         $satisfiedBy = $rules['row'] ? $ruleLeaf : self::strongestHeld(AccessLeaf::strongestFirst(), $holds['leaves']);
 

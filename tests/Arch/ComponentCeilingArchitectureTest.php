@@ -14,7 +14,7 @@ use App\Access\ReaderGate;
 use PHPUnit\Framework\TestCase;
 
 /**
- * 🛑 §8.7.7's ceiling is a required input of the access kernel (B-02, Phase 40).
+ * 🛑 §8.7.7's ceiling is a required input of the access kernel (B-02).
  *
  * > "The kernel cannot be called without a component ceiling: the argument is
  * > non-nullable, and Larastan level 9 rejects a call that omits it."
@@ -64,7 +64,7 @@ final class ComponentCeilingArchitectureTest extends TestCase
 
     /**
      * 🛑 The batch entry points §8.12.9's derived surfaces decide their links
-     * through (C-02, Phase 40).
+     * through (C-02).
      *
      * A sitemap, a search answer or a navigation tree lists pages from more
      * than one component, so it cannot pass one ceiling: it passes the

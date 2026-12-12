@@ -120,7 +120,7 @@ final readonly class NotFoundChain
 
     /**
      * 🛑 §8.14.7's tenant 404 content for a project and version, cached
-     * (Phase 43, RM-57 D1-05).
+     * (RM-57 D1-05).
      *
      * Cached for five minutes, and that bound is the whole design: this page
      * is what a 404 flood receives (§9.3.5), so resolving a theme per miss

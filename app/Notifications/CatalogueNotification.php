@@ -123,7 +123,7 @@ final class CatalogueNotification extends Notification
 
     /**
      * 🛑 §8.14.13's slots for this mail's project, and the values its
-     * placeholders may name (Phase 43, RM-56 D1-04).
+     * placeholders may name (RM-56 D1-04).
      *
      * Until Phase 43 a tenant's slots were validated and stored and then
      * never read: every mail was this class's fixed text. The values are

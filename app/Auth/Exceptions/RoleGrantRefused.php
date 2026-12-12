@@ -12,7 +12,7 @@ use App\Support\Refusal;
 
 /**
  * A role grant or revocation refused, with the sentence an operator reads
- * (Phase 42, RM-131).
+ * (RM-131).
  */
 final class RoleGrantRefused extends \RuntimeException implements Refusal
 {

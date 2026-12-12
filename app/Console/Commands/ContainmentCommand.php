@@ -155,7 +155,7 @@ final class ContainmentCommand extends Command
 
         /*
          * 🛑 And a request that got no answer from the application proves
-         * nothing either way (Phase 40, C-06). This passed until then, so an
+         * nothing either way (C-06). This passed until then, so an
          * edge that was down recorded a pass — the script's own comment said
          * "an unreachable edge proves nothing and must not look green", and its
          * `--status=0` was read here as a refusal. The start-up probe makes it

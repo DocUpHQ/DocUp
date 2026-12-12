@@ -95,7 +95,7 @@ final class Schema
             'visibility' => 'string',
             'merge_policy' => 'string',
             'versioning_scheme' => 'string',
-            // §8.15's reader-chrome settings and §8.6.5's ordering (Phase 43).
+            // §8.15's reader-chrome settings and §8.6.5's ordering.
             'reader_chrome' => 'object',
             'version_ordering' => 'object',
             // §8.15.4's per-project chrome warning, on the dashboard's own
@@ -304,7 +304,7 @@ final class Schema
             'published_at' => 'string',
             'created_at' => 'string',
         ],
-        // §8.14.11's asset, by the content hash an asset token names (Phase 43, RM-19).
+        // §8.14.11's asset, by the content hash an asset token names (RM-19).
         'themeAsset' => [
             'id' => 'string',
             'kind' => 'string',
@@ -320,7 +320,7 @@ final class Schema
             'removed' => 'array?',
             'deduplicated' => 'boolean?',
         ],
-        // §8.14.6's preview: the `branding` a reader of the version would receive (Phase 43, RM-19).
+        // §8.14.6's preview: the `branding` a reader of the version would receive (RM-19).
         'themePreview' => [
             'revision' => 'string',
             'state' => 'string',
@@ -718,11 +718,11 @@ final class Schema
     public const array EXTRAS = [
         'api.v3.tokens.index' => ['capabilities', 'mintable', 'scopes', 'limits'],
         'api.v3.tokens.store' => ['token'],
-        // §8.12.19: the provider URL a person opens to finish the test login (Phase 42).
+        // §8.12.19: the provider URL a person opens to finish the test login.
         'api.v3.projects.bindings.test-login' => ['test_login'],
-        // §8.22.1: the cursor for the next page of the chain (Phase 42).
+        // §8.22.1: the cursor for the next page of the chain.
         'api.v3.audit-events.index' => ['next_after'],
-        // §8.12.14: the share credential's secret, answered once (Phase 42).
+        // §8.12.14: the share credential's secret, answered once.
         'api.v3.projects.share-credentials.store' => ['secret'],
         'api.v3.tokens.rotate' => ['token'],
         /*

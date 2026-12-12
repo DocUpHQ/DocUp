@@ -103,7 +103,7 @@ final class DomainMountController
             'exposure' => ['sometimes', 'string', 'max:32'],
             'version_scope' => ['sometimes', 'nullable', 'array'],
             'version_scope.*' => ['string', 'max:64'],
-            // §10.5's `mode='redirect'`: a 301 to the canonical mount (Phase 43, B-81).
+            // §10.5's `mode='redirect'`: a 301 to the canonical mount (B-81).
             'redirect' => ['sometimes', 'boolean'],
         ]);
 

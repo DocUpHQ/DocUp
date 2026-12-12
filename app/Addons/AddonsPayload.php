@@ -149,7 +149,7 @@ final readonly class AddonsPayload
 
             /*
              * 🛑 §9.5.3: the chrome's own words, in the documentation's
-             * language (Phase 43, RM-20 D1-06). Additive under §8.1.11, so
+             * language (RM-20 D1-06). Additive under §8.1.11, so
              * the envelope's version does not move; a consumer that ignores
              * the key keeps the runtime's English.
              */

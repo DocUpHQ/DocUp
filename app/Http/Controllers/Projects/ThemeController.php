@@ -27,7 +27,7 @@ use Inertia\Inertia;
 use Inertia\Response;
 
 /**
- * 🛑 The dashboard's theme screen (Phase 43, RM-19 D1-01): §8.14.6's draft,
+ * 🛑 The dashboard's theme screen (RM-19 D1-01): §8.14.6's draft,
  * preview and publish, and §8.14.11's upload, for one project.
  *
  * Until Phase 43 the whole branding service layer had no caller outside the

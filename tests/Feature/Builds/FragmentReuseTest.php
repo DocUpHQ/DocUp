@@ -33,7 +33,7 @@ use Tests\TestCase;
  * `plan_digest` includes the version id — and that path produces no build
  * row and no step rows to prove anything with.
  *
- * 🛑 **AMENDED (Phase 13, 2026-10-25): two versions of one component now
+ * 🛑 **AMENDED (2026-10-25): two versions of one component now
  * share one build, so exercising the fragment cache needs two COMPONENTS.**
  *
  * Phase 13 implemented §8.7.9's content key, which is a stronger and
@@ -58,7 +58,7 @@ use Tests\TestCase;
  * "a shared API repository feeding 40 projects" is 40 teams registering it,
  * and one team mounting it 40 times needs no build at all.
  *
- * **CORRECTED (Phase 45, 2026-12-12, RM-199).** Until Phase 45 this note
+ * **CORRECTED (2026-12-12, RM-199).** Until Phase 45 this note
  * said the builds "now use two COMPONENTS". The first test below kept two
  * versions of one component and asserts the content-key result, and no
  * test drove a run through a fragment hit. The second test is the
@@ -213,7 +213,7 @@ final class FragmentReuseTest extends TestCase
     }
 
     /**
-     * 🛑 §8.5.19 through a real pipeline run (Phase 45, RM-199): "A cache hit
+     * 🛑 §8.5.19 through a real pipeline run (RM-199): "A cache hit
      * skips the environment and build stages entirely".
      *
      * Phase 09's criterion asks for this to be "proven by step rows". The

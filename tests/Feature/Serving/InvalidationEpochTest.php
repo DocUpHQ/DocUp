@@ -114,7 +114,7 @@ final class InvalidationEpochTest extends TestCase
     /**
      * 🛑 The bound is 0, and this is why: nothing caches a resolution.
      *
-     * AMENDED (Phase 43, 2026-12-12, RM-116 B-25): this test used to prove
+     * AMENDED (2026-12-12, RM-116 B-25): this test used to prove
      * that a bump changed `RouteOutcome::cacheKey()` — a key nothing on the
      * request path ever wrote, so it proved a property of a cache that did not
      * exist. §8.9.10 is amended to what is built: the routing snapshot is
@@ -282,7 +282,7 @@ final class InvalidationEpochTest extends TestCase
      * 🛑 §10.8 requires every epoch to declare all five properties. Asserted
      * here so an epoch added later cannot be half-declared.
      *
-     * 🛑 **Eight, named (Phase 40, RM-50).** Phase 30 added
+     * 🛑 **Eight, named (RM-50).** Phase 30 added
      * `search_policy_generation` to §10.8's table, and this test went on
      * counting seven because it counted the enum, not the table. The list is
      * now §10.8's rows in their order, so a row added to one and not the other
@@ -385,7 +385,7 @@ final class InvalidationEpochTest extends TestCase
     // ------------------------------- search_policy_generation, fail closed
 
     /**
-     * 🛑 §10.8's proving test for `search_policy_generation` (Phase 40, RM-50).
+     * 🛑 §10.8's proving test for `search_policy_generation` (RM-50).
      *
      * Its bound is "fail closed", and what proves it is a write that does
      * **not** adopt the current value. A reindex records the

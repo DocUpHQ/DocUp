@@ -20,7 +20,7 @@ use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 /**
- * 🛑 §8.14.13's e-mail slots, applied (Phase 43, RM-56 D1-04).
+ * 🛑 §8.14.13's e-mail slots, applied (RM-56 D1-04).
  *
  * Until Phase 43 a tenant's slots were validated on save and then never read:
  * every mail was the catalogue's fixed text, and the slot tests proved the

@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 The DocUp contributors
 # SPDX-License-Identifier: Apache-2.0
 #
-# 🛑 The parallel plain-MkDocs build (SPEC 17, Phase 17).
+# 🛑 The parallel plain-MkDocs build.
 #
 # The same three guides that DocUp composes into one site from three
 # repositories, built by `mkdocs build` with no DocUp involved at all:
@@ -18,8 +18,7 @@
 #
 # The nav below is flat on purpose. DocUp's composed site arranges the same
 # pages by topic through SPEC 8.7.6's layout tree, which is a project-side
-# construct this file deliberately has no equivalent of — the difference
-# between the two is itself part of what Phase 17 is dogfooding.
+# construct this file deliberately has no equivalent of.
 
 site_name: DocUp
 site_description: A self-hosted documentation portal

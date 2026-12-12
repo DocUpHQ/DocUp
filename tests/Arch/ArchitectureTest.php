@@ -81,7 +81,7 @@ final class ArchitectureTest extends TestCase
 
     /**
      * The files the registry rules read: the product source, plus the
-     * deployment scripts beside it (Phase 45, RM-232).
+     * deployment scripts beside it (RM-232).
      *
      * 🛑 `deploy/*.php` seeds the fixtures that the edge and access-walk
      * verifications run against. Until Phase 45 those fixtures wrote
@@ -188,7 +188,7 @@ final class ArchitectureTest extends TestCase
     }
 
     /**
-     * 🛑 SPEC 8.22.1 (Phase 38, D2-03): one issuer of `DROP PARTITION`, and it
+     * 🛑 SPEC 8.22.1 (D2-03): one issuer of `DROP PARTITION`, and it
      * issues it as the maintenance principal.
      *
      * Dropping a partition of `audit_events` deletes history without a row
@@ -340,7 +340,7 @@ final class ArchitectureTest extends TestCase
 
             foreach ($forbidden as $needle) {
                 /*
-                 * No exemption (Phase 45, RM-157). `code()` already strips
+                 * No exemption (RM-157). `code()` already strips
                  * the comments that explain this rule. Until Phase 45 a file
                  * was also exempt if its code contained the string
                  * "SPEC 4.4", which anyone could add to a gate.
@@ -472,7 +472,7 @@ final class ArchitectureTest extends TestCase
      * SPEC 15.6: SPDX headers on first-party source.
      *
      * The tests and the deployment scripts are first-party source too
-     * (Phase 45, RM-188). Until Phase 45 this rule read only `sourceFiles()`,
+     * (RM-188). Until Phase 45 this rule read only `sourceFiles()`,
      * and two test files had no header.
      */
     public function test_first_party_source_carries_an_spdx_header(): void
@@ -783,7 +783,7 @@ final class ArchitectureTest extends TestCase
     }
 
     /**
-     * 🛑 SPEC 4.3/7 and 8.9.1: one pure resolver (Phase 45, RM-157).
+     * 🛑 SPEC 4.3/7 and 8.9.1: one pure resolver (RM-157).
      *
      * SPEC 8.9.1: "Hostname and path resolution MUST be performed by **one
      * pure resolver** taking a pre-loaded routing snapshot, with no database
@@ -955,7 +955,7 @@ final class ArchitectureTest extends TestCase
                 'fread',
                 'fopen',
                 'SplFileObject',
-                // Flysystem and Laravel's storage facade (Phase 45, RM-157).
+                // Flysystem and Laravel's storage facade (RM-157).
                 // A bare `->get(` is not listed: it would flag every
                 // collection and query on the path.
                 'readStream(',
@@ -1111,7 +1111,7 @@ final class ArchitectureTest extends TestCase
 
     /**
      * 🛑 SPEC 8.12.21 and 10.8: `search_policy_generation` is written by the
-     * registry alone (Phase 40, RM-50).
+     * registry alone (RM-50).
      *
      * It is never incremented, so the test above cannot see it: a reindex
      * **sets** it, to the `policy_generation` the indexer read before it
@@ -1152,7 +1152,7 @@ final class ArchitectureTest extends TestCase
 
     /**
      * 🛑 SPEC 8.13.3 and 10.8: a role or a team membership changes in one
-     * class each, and that class bumps `permission_epoch` (Phase 40, RM-79).
+     * class each, and that class bumps `permission_epoch` (RM-79).
      *
      * SPEC 8.13.3 regenerates the dashboard session "on privilege change, with
      * a permission epoch compared on every request", and a reader's `members`

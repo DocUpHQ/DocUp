@@ -404,7 +404,7 @@ final readonly class AddonsController
                 surface: AccessSurface::Addons,
                 /*
                  * 🛑 The version root's component, because the root is the
-                 * path being asked about (B-02, Phase 40). Until then this
+                 * path being asked about (B-02). Until then this
                  * call passed no ceiling, so a version whose primary component
                  * is `restricted` was listed to readers it refuses page by page.
                  */

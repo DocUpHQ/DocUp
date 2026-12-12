@@ -36,7 +36,7 @@ use Tests\Support\OidcTokens;
 use Tests\TestCase;
 
 /**
- * 🛑 §8.12.19's human test login for an OIDC binding (Phase 42, RM-2 C-01).
+ * 🛑 §8.12.19's human test login for an OIDC binding (RM-2 C-01).
  *
  * `verifying → active` needs a passed probe **and** a human test login, and
  * until Phase 42 nothing could record the second. These tests drive the

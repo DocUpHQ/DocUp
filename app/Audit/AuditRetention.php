@@ -20,7 +20,7 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * 🛑 §20.3's audit-log retention, as §8.22.1's maintenance principal
- * (Phase 38, D2-03).
+ * (D2-03).
  *
  * > §20.3: `audit_events` — 400 days by default, never below 365.
  * > `audit_anchors` — "same as events … Anchors outlive nothing they anchor".
@@ -47,7 +47,7 @@ use Illuminate\Support\Facades\DB;
  * drop with no checkpoint would leave a permanent, unexplainable gap.
  *
  * It also records the anchor cutoff it applied (`anchors_before`). The
- * independent digest (§8.22.1, Phase 35) is append-only and keeps every
+ * independent digest (§8.22.1) is append-only and keeps every
  * anchor ever made, so after anchor retention the verifier needs the same
  * kind of chained record to tell a retired anchor from a deleted one.
  *

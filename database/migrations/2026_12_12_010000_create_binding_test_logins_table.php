@@ -11,7 +11,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * 🛑 §8.12.19's human test login, for OIDC (Phase 42, RM-2 C-01).
+ * 🛑 §8.12.19's human test login, for OIDC (RM-2 C-01).
  *
  * `verifying → active` has always required a passed probe **and** a human test
  * login, and nothing could record the second: the state machine refused the

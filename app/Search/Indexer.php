@@ -184,7 +184,7 @@ final class Indexer
                 /*
                  * 🛑 §8.7.7's ceiling as the **published manifest** carries it,
                  * read through the one method the serving path reads it with
-                 * (B-02, Phase 40). This used to read the live
+                 * (B-02). This used to read the live
                  * `component_mounts` row and index no ceiling at all when the
                  * row was gone, though the manifest still served that mount
                  * under its ceiling: search then answered for a mount on four

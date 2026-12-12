@@ -51,7 +51,7 @@ use Illuminate\Support\Facades\Log;
  * is not an alert: it is the record that lets `docup:audit:verify` tell a
  * retired prefix from deleted history.
  *
- * ## 🛑 The maintenance principal's job (§8.22.1, Phase 38)
+ * ## 🛑 The maintenance principal's job (§8.22.1)
  *
  * Every statement here that changes a table runs as {@see MaintenancePrincipal},
  * and compose gives that account's credentials to the scheduler alone. The job

@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Schema;
 
 /**
  * 🛑 §8.2.9's "optional dual approval" for the role-inheritance opt-out
- * (Phase 42, RM-77 A-13).
+ * (RM-77 A-13).
  *
  * > "Projects MUST be able to opt out of organisation-level role inheritance
  * > by a single audited flag, with optional dual approval."

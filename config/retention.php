@@ -143,7 +143,7 @@ return [
          * the shortest distance between a configuration mistake and a
          * notifiable one.
          *
-         * `security_events` is the table §8.22.2 names (Phase 40, C-10). It
+         * `security_events` is the table §8.22.2 names (C-10). It
          * is not yet the only one holding raw addresses: Laravel's own
          * `sessions` table has `ip_address` and `user_agent` columns, which the
          * §8.22.7 register classifies `personal` under THIS retention class, so
@@ -248,7 +248,7 @@ return [
             'max' => null,
             'variable' => 'DOCUP_BUILD_ARTIFACT_COPIES',
             'tables' => [],
-            // ~~reaped inline when a version publishes, not on a schedule: the count is per version and only that version's publish knows it~~ FAILED (Phase 36, 2026-12-08): nothing ever called the reaper on publish, and a publish CANNOT do this job - SPEC 8.8.9 requires a build to be observed unreferenced TWICE at two separate times, and a publish is one moment. Owned by the two-phase collector, which SPEC 8.8.9 always required
+            // ~~reaped inline when a version publishes, not on a schedule: the count is per version and only that version's publish knows it~~ FAILED (2026-12-08): nothing ever called the reaper on publish, and a publish CANNOT do this job - SPEC 8.8.9 requires a build to be observed unreferenced TWICE at two separate times, and a publish is one moment. Owned by the two-phase collector, which SPEC 8.8.9 always required
             'owner' => 'docup:purge',
             'note' => 'plus anything referenced by a manifest or a pin, which is never swept; counted per (version, component), because three copies of one component is not three copies of a composed version',
         ],
