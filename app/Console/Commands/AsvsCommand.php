@@ -527,6 +527,27 @@ final class AsvsCommand extends Command
         /** @var array<string, string> $chapters */
         $chapters = $this->chapterNames();
 
+        $contents = implode("\n", [
+            ...$this->preamble($matrix, $target),
+            ...$this->coverage($counts, $chapters),
+            ...$this->sections($rows, $chapters),
+        ]);
+
+        file_put_contents(base_path(self::PAGE), $contents);
+
+        return strlen($contents);
+    }
+
+    /**
+     * The page's opening: what the target is, what each disposition means,
+     * and why a compensating control is the reader's to accept.
+     *
+     * @param  array<string, mixed>  $matrix
+     * @param  list<string>  $target
+     * @return list<string>
+     */
+    private function preamble(array $matrix, array $target): array
+    {
         $out = [];
 
         $out[] = '# The ASVS 5.0.0 conformance matrix';
@@ -563,6 +584,21 @@ final class AsvsCommand extends Command
         $out[] = '[published standard](https://github.com/OWASP/ASVS); each row carries its own';
         $out[] = "one-line claim in DocUp's words instead, which is what makes it reviewable.";
         $out[] = '';
+
+        return $out;
+    }
+
+    /**
+     * The coverage table: one row per chapter, then the totals.
+     *
+     * @param  array<string, array<string, int>>  $counts
+     * @param  array<string, string>  $chapters
+     * @return list<string>
+     */
+    private function coverage(array $counts, array $chapters): array
+    {
+        $out = [];
+
         $out[] = '## Coverage';
         $out[] = '';
         $out[] = '| Chapter | Requirements | Tested | Compensating | Not applicable |';
@@ -596,6 +632,20 @@ final class AsvsCommand extends Command
 
         $out[] = '';
 
+        return $out;
+    }
+
+    /**
+     * Every row, under its chapter's heading.
+     *
+     * @param  array<string, array<string, mixed>>  $rows
+     * @param  array<string, string>  $chapters
+     * @return list<string>
+     */
+    private function sections(array $rows, array $chapters): array
+    {
+        $out = [];
+
         /*
          * 🛑 Sorted by identifier for the page, not left in the matrix's
          * insertion order.
@@ -625,54 +675,66 @@ final class AsvsCommand extends Command
                 $out[] = '';
             }
 
-            $out[] = '### '.$id;
-            $out[] = '';
-            $out[] = '**'.$this->label((string) $row['disposition']).'** · Level '
-                .(string) ($row['level'] ?? '?');
-            $out[] = '';
-            $out[] = $this->flatten((string) $row['claim']);
-            $out[] = '';
-
-            if (is_string($row['control'] ?? null)) {
-                $out[] = '**The control instead.** '.$this->flatten((string) $row['control']);
-                $out[] = '';
-                $out[] = '*Accepted '.(string) $row['accepted_on'].' in '
-                    .(string) $row['accepted_in'].'.*';
-                $out[] = '';
-            }
-
-            if (is_string($row['reason'] ?? null)) {
-                $out[] = '**Why it does not apply.** '.$this->flatten((string) $row['reason']);
-                $out[] = '';
-            }
-
-            if (is_string($row['note'] ?? null)) {
-                $out[] = '**Note.** '.$this->flatten((string) $row['note']);
-                $out[] = '';
-            }
-
-            /** @var list<string> $tests */
-            $tests = $row['tests'] ?? [];
-
-            if ($tests !== []) {
-                $out[] = '<details><summary>Evidence ('.count($tests).')</summary>';
-                $out[] = '';
-
-                foreach ($tests as $citation) {
-                    $out[] = '- `'.$citation.'`';
-                }
-
-                $out[] = '';
-                $out[] = '</details>';
-                $out[] = '';
-            }
+            array_push($out, ...$this->rowSection($id, $row));
         }
 
-        $contents = implode("\n", $out);
+        return $out;
+    }
 
-        file_put_contents(base_path(self::PAGE), $contents);
+    /**
+     * One requirement's section: its disposition and level, its claim, and
+     * whichever of the control, the reason, the note and the evidence it has.
+     *
+     * @param  array<string, mixed>  $row
+     * @return list<string>
+     */
+    private function rowSection(string $id, array $row): array
+    {
+        $out = [];
 
-        return strlen($contents);
+        $out[] = '### '.$id;
+        $out[] = '';
+        $out[] = '**'.$this->label((string) $row['disposition']).'** · Level '
+            .(string) ($row['level'] ?? '?');
+        $out[] = '';
+        $out[] = $this->flatten((string) $row['claim']);
+        $out[] = '';
+
+        if (is_string($row['control'] ?? null)) {
+            $out[] = '**The control instead.** '.$this->flatten((string) $row['control']);
+            $out[] = '';
+            $out[] = '*Accepted '.(string) $row['accepted_on'].' in '
+                .(string) $row['accepted_in'].'.*';
+            $out[] = '';
+        }
+
+        if (is_string($row['reason'] ?? null)) {
+            $out[] = '**Why it does not apply.** '.$this->flatten((string) $row['reason']);
+            $out[] = '';
+        }
+
+        if (is_string($row['note'] ?? null)) {
+            $out[] = '**Note.** '.$this->flatten((string) $row['note']);
+            $out[] = '';
+        }
+
+        /** @var list<string> $tests */
+        $tests = $row['tests'] ?? [];
+
+        if ($tests !== []) {
+            $out[] = '<details><summary>Evidence ('.count($tests).')</summary>';
+            $out[] = '';
+
+            foreach ($tests as $citation) {
+                $out[] = '- `'.$citation.'`';
+            }
+
+            $out[] = '';
+            $out[] = '</details>';
+            $out[] = '';
+        }
+
+        return $out;
     }
 
     /**

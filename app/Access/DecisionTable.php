@@ -420,7 +420,7 @@ final class DecisionTable
                 foreach (['anonymous', 'non-member', 'member'] as $reader) {
                     foreach ($axes['surface'] as $surface) {
                         $cases[] = self::build(
-                            self::number(AccessLevel::Public->value, 'none', self::INHERIT, self::NO_COMPONENT, $version, $listed, $reader, $surface),
+                            self::numberOf(AccessLevel::Public->value, 'none', self::INHERIT, self::NO_COMPONENT, $version, $listed, $reader, $surface),
                             AccessLevel::Public->value,
                             'none',
                             self::INHERIT,
@@ -778,11 +778,17 @@ final class DecisionTable
 
     /**
      * A case's number: its position in {@see self::cases()}' order, read as a
-     * mixed-radix number over the axes.
+     * mixed-radix number over the axes. The published table cites cases by
+     * this number, so a reader of the operator guide can find the one a
+     * combination is.
+     *
+     * A value no axis has is refused by name. Read as a position, `false`
+     * would be case 1's, and a combination the table does not have would be
+     * numbered as if it were the first.
      *
      * @throws \InvalidArgumentException for an axis value the table does not have
      */
-    private static function number(
+    public static function numberOf(
         string $project,
         string $policy,
         string $mount,

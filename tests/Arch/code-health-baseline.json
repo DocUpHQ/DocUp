@@ -1,13 +1,7 @@
 {
     "method_code_lines_ceiling": 100,
     "class_code_lines_ceiling": 1000,
-    "methods": {
-        "App\\Artifacts\\Publisher::flip": 105,
-        "App\\Auth\\Role::capabilities": 102,
-        "App\\Branding\\TokenRegistry::core": 326,
-        "App\\Console\\Commands\\AsvsCommand::publish": 103,
-        "App\\Serving\\RoutingSnapshotLoader::mountsFor": 143
-    },
+    "methods": {},
     "classes": {},
     "undocumented": {
         "app/Access/BreakGlass.php": 1,

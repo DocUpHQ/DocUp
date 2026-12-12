@@ -38,6 +38,7 @@ use App\Models\VersionPointerEvent;
 use App\Seo\GeneratedArtifacts;
 use App\Support\Invalidation;
 use App\Support\Uuid;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -141,17 +142,14 @@ final class Publisher
         $component = $this->degenerateComponentFor($version, $actorId, $fromComponentSource);
 
         /*
-         * Read here, where the project is already proven to exist —
-         * degenerateComponentFor() refuses a version without one. Passing it
-         * down rather than re-reading it in recordBuild() keeps that proof in
-         * one place; the alternative was a null guard in a method that cannot
-         * see the check and would therefore carry an unreachable branch.
+         * Through projectOf(), which degenerateComponentFor() has already
+         * called, so the refusal of a deleted project is reached there and
+         * this call only returns it. Passing it down rather than re-reading
+         * it in recordBuild() keeps that proof in one place; the alternative
+         * was a null guard in a method that cannot see the check and would
+         * therefore carry an unreachable branch.
          */
-        $project = $version->project;
-
-        if (! $project instanceof Project) {
-            throw new \RuntimeException('A version without a project cannot be published.');
-        }
+        $project = $this->projectOf($version);
 
         $chromeMode = $project->chrome_mode;
 
@@ -400,7 +398,7 @@ final class Publisher
 
         return $this->flip(
             version: $version,
-            build: $this->buildBehind($target),
+            build: $this->buildBehind($target->id),
             expectedManifestId: $current,
             reason: 'rollback',
             actorId: $actorId,
@@ -540,6 +538,26 @@ final class Publisher
     }
 
     /**
+     * The project a version belongs to. A soft-deleted project is not one: a
+     * build that finishes after its project was deleted publishes nothing.
+     *
+     * One check for the two methods that need the project, so the refusal is
+     * written once and reached by the first of them to ask.
+     *
+     * @throws \RuntimeException when the project has been deleted
+     */
+    private function projectOf(ProjectVersion $version): Project
+    {
+        $project = $version->project;
+
+        if (! $project instanceof Project) {
+            throw new \RuntimeException('A version without a project cannot be published.');
+        }
+
+        return $project;
+    }
+
+    /**
      * The one component Phase 03 gives a project, created on first publish.
      *
      * §17: "P03 creates exactly one degenerate component per project with a
@@ -563,11 +581,7 @@ final class Publisher
      */
     private function degenerateComponentFor(ProjectVersion $version, ?string $actorId, bool $fromComponentSource): Component
     {
-        $project = $version->project;
-
-        if (! $project instanceof Project) {
-            throw new \RuntimeException('A version without a project cannot be published.');
-        }
+        $project = $this->projectOf($version);
 
         /*
          * 🛑 Phase 13: an EXPLICIT mount wins, and the degenerate component
@@ -1125,108 +1139,7 @@ final class Publisher
                 );
             }
 
-            $build?->forceFill(['state' => 'published', 'finished_at' => now()])->save();
-
-            /*
-             * 🛑 §10.8: a version pointer change bumps the **routing** epoch
-             * too. `serving_epoch` already moved, inside the compare-and-swap
-             * above; this is the other half.
-             *
-             * `routing_epoch` is "0 (in key)" because it is part of the
-             * resolution cache key, so a bump addresses different keys and no
-             * stale entry exists to be read — §8.9.10's own words: "A failed CDN
-             * purge then degrades to stale public HTML for `max-age`, never to
-             * wrong routing."
-             *
-             * Only in this branch, the one that moved the pointer. A build that
-             * lost the compare-and-swap changed nothing, and bumping an epoch
-             * for it would flush every reader's resolution cache to reflect a
-             * flip that did not happen.
-             */
-            Invalidation::bumpRouting(
-                projectId: $locked->project_id,
-                cause: 'version pointer change',
-                organisationId: $locked->organisation_id,
-                actorId: $actorId,
-            );
-
-            /*
-             * §8.8.8's other half: an automatic publication is recorded too,
-             * so §18.25's assumption stays falsifiable whichever way
-             * operators use the gate.
-             */
-            if ($plan instanceof CompositionPlan) {
-                if ($approved instanceof DriftEvent) {
-                    // The approval is spent: it names the revision it let
-                    // through, so the next change needs its own.
-                    $this->drift->settle($approved, $target->id);
-                } elseif ($expectedManifestId !== null) {
-                    /*
-                     * 🛑 Only a publication that REPLACED something can
-                     * have drifted. A first publication has nothing to
-                     * compare against, so every mount would read as
-                     * changed-from-nothing — a row that says only "this
-                     * version was published", which `version_pointer_events`
-                     * already says and says better.
-                     */
-                    $changes = $this->drift->changes($locked, $plan);
-
-                    if ($changes !== []) {
-                        $this->drift->record($locked, $changes, 'auto', $target->id, $actorId);
-                    }
-                }
-            }
-
-            $event = new VersionPointerEvent;
-            $event->forceFill([
-                'organisation_id' => $locked->organisation_id,
-                'project_version_id' => $locked->id,
-                'from_manifest_id' => $expectedManifestId,
-                'to_manifest_id' => $target->id,
-                'from_build_id' => $expectedManifestId === null
-                    ? null
-                    : $this->buildBehind($this->manifestById($expectedManifestId))?->id,
-                'to_build_id' => $build?->id,
-                'reason' => $reason,
-                'actor_id' => $actorId,
-            ])->save();
-
-            Audit::record(
-                action: $reason === 'rollback' ? 'version.rolled_back' : 'version.published',
-                actorType: $actorId === null ? ActorType::System : ActorType::User,
-                organisationId: $locked->organisation_id,
-                actorId: $actorId,
-                subjectType: 'project_version',
-                subjectId: $locked->id,
-                // 🛑 §8.22.5: identifiers only. No slugs, no file names, no
-                // actor labels — the chain hashes what is here, and anything
-                // erasure must later tombstone cannot be inside a hash.
-                payload: [
-                    'manifest_revision' => $target->revision,
-                    'from_manifest' => $expectedManifestId === null ? null : Uuid::toText($expectedManifestId),
-                    'to_manifest' => Uuid::toText($target->id),
-                    'build' => $build === null ? null : Uuid::toText($build->id),
-                ],
-            );
-
-            /*
-             * 🛑 §8.11.6: `robots.txt`, `sitemap.xml`, `llms.txt` and
-             * `llms-full.txt` are "written **at pointer flip**", and this is
-             * the pointer flip — the one branch that moved it.
-             *
-             * After the epoch bump and inside the same transaction as the
-             * flip, so a reader can never see the new pointer with the old
-             * sitemap. §8.11.6's store is deliberately separate from the
-             * build tree (§8.8.1's write-once is untouched), which is what
-             * makes writing here safe: nothing immutable is being altered.
-             *
-             * 🛑 Failure here does **not** fail the publish. A sitemap is a
-             * courtesy to a crawler; the documentation is the product. A
-             * publish refused because a generated file could not be written
-             * would be a reader losing a page over a robot's convenience, so
-             * the error is reported and the flip stands.
-             */
-            $this->regenerateSeoArtefacts($locked);
+            $this->recordFlip($locked, $build, $target, $expectedManifestId, $reason, $actorId, $plan, $approved);
 
             return new PublishOutcome(
                 published: true,
@@ -1235,6 +1148,132 @@ final class Publisher
                 previousManifestId: $expectedManifestId,
             );
         });
+    }
+
+    /**
+     * What a flip that moved the pointer records, inside its transaction:
+     * the build's state, the routing epoch, the drift record, the pointer
+     * event, the audit entry and §8.11.6's generated files.
+     *
+     * Only for the flip that won the compare-and-swap. One that lost changed
+     * nothing, and none of this may describe it.
+     *
+     * @param  string|null  $expectedManifestId  the manifest the pointer moved from
+     * @param  CompositionPlan|null  $plan  null for a rollback, which supplies its target
+     * @param  DriftEvent|null  $approved  the approval this flip spends, if any
+     */
+    private function recordFlip(
+        ProjectVersion $locked,
+        ?Build $build,
+        ProjectVersionManifest $target,
+        ?string $expectedManifestId,
+        string $reason,
+        ?string $actorId,
+        ?CompositionPlan $plan,
+        ?DriftEvent $approved,
+    ): void {
+        $build?->forceFill(['state' => 'published', 'finished_at' => now()])->save();
+
+        /*
+         * 🛑 §10.8: a version pointer change bumps the **routing** epoch
+         * too. `serving_epoch` already moved, inside the compare-and-swap
+         * above; this is the other half.
+         *
+         * `routing_epoch` is "0 (in key)" because it is part of the
+         * resolution cache key, so a bump addresses different keys and no
+         * stale entry exists to be read — §8.9.10's own words: "A failed CDN
+         * purge then degrades to stale public HTML for `max-age`, never to
+         * wrong routing."
+         *
+         * Only in this branch, the one that moved the pointer. A build that
+         * lost the compare-and-swap changed nothing, and bumping an epoch
+         * for it would flush every reader's resolution cache to reflect a
+         * flip that did not happen.
+         */
+        Invalidation::bumpRouting(
+            projectId: $locked->project_id,
+            cause: 'version pointer change',
+            organisationId: $locked->organisation_id,
+            actorId: $actorId,
+        );
+
+        /*
+         * §8.8.8's other half: an automatic publication is recorded too,
+         * so §18.25's assumption stays falsifiable whichever way
+         * operators use the gate.
+         */
+        if ($plan instanceof CompositionPlan) {
+            if ($approved instanceof DriftEvent) {
+                // The approval is spent: it names the revision it let
+                // through, so the next change needs its own.
+                $this->drift->settle($approved, $target->id);
+            } elseif ($expectedManifestId !== null) {
+                /*
+                 * 🛑 Only a publication that REPLACED something can
+                 * have drifted. A first publication has nothing to
+                 * compare against, so every mount would read as
+                 * changed-from-nothing — a row that says only "this
+                 * version was published", which `version_pointer_events`
+                 * already says and says better.
+                 */
+                $changes = $this->drift->changes($locked, $plan);
+
+                if ($changes !== []) {
+                    $this->drift->record($locked, $changes, 'auto', $target->id, $actorId);
+                }
+            }
+        }
+
+        $event = new VersionPointerEvent;
+        $event->forceFill([
+            'organisation_id' => $locked->organisation_id,
+            'project_version_id' => $locked->id,
+            'from_manifest_id' => $expectedManifestId,
+            'to_manifest_id' => $target->id,
+            'from_build_id' => $expectedManifestId === null
+                ? null
+                : $this->buildBehind($expectedManifestId)?->id,
+            'to_build_id' => $build?->id,
+            'reason' => $reason,
+            'actor_id' => $actorId,
+        ])->save();
+
+        Audit::record(
+            action: $reason === 'rollback' ? 'version.rolled_back' : 'version.published',
+            actorType: $actorId === null ? ActorType::System : ActorType::User,
+            organisationId: $locked->organisation_id,
+            actorId: $actorId,
+            subjectType: 'project_version',
+            subjectId: $locked->id,
+            // 🛑 §8.22.5: identifiers only. No slugs, no file names, no
+            // actor labels — the chain hashes what is here, and anything
+            // erasure must later tombstone cannot be inside a hash.
+            payload: [
+                'manifest_revision' => $target->revision,
+                'from_manifest' => $expectedManifestId === null ? null : Uuid::toText($expectedManifestId),
+                'to_manifest' => Uuid::toText($target->id),
+                'build' => $build === null ? null : Uuid::toText($build->id),
+            ],
+        );
+
+        /*
+         * 🛑 §8.11.6: `robots.txt`, `sitemap.xml`, `llms.txt` and
+         * `llms-full.txt` are "written **at pointer flip**", and this is
+         * the pointer flip — the one branch that moved it.
+         *
+         * After the epoch bump and inside the same transaction as the
+         * flip, so a reader can never see the new pointer with the old
+         * sitemap. §8.11.6's store is deliberately separate from the
+         * build tree (§8.8.1's write-once is untouched), which is what
+         * makes writing here safe: nothing immutable is being altered.
+         *
+         * 🛑 Failure here does **not** fail the publish. A sitemap is a
+         * courtesy to a crawler; the documentation is the product. A
+         * publish refused because a generated file could not be written
+         * would be a reader losing a page over a robot's convenience, so
+         * the error is reported and the flip stands.
+         */
+        $this->regenerateSeoArtefacts($locked);
     }
 
     /**
@@ -1518,27 +1557,22 @@ final class Publisher
      * a bad release, `previous_manifest_id` names the bad release — rolling back
      * to it would be rolling forward.
      *
+     * The current revision is read in the same statement. A manifest is
+     * never deleted on its own (§10.4), so the only way it can be missing is
+     * its version's deletion, and then the comparison with NULL selects no
+     * row: the same answer as a version with one revision, from one query.
+     *
      * @param  string  $manifestId  raw 16 bytes
      */
     private function revisionBefore(ProjectVersion $version, string $manifestId): ?ProjectVersionManifest
     {
-        $current = $this->manifestById($manifestId);
-
-        if ($current === null) {
-            return null;
-        }
-
         return ProjectVersionManifest::query()
             ->where('project_version_id', $version->id)
-            ->where('revision', '<', $current->revision)
+            ->where('revision', '<', function (Builder $current) use ($manifestId): void {
+                $current->select('revision')->from('project_version_manifests')->where('id', $manifestId);
+            })
             ->orderByDesc('revision')
             ->first();
-    }
-
-    /** @param  string  $manifestId  raw 16 bytes */
-    private function manifestById(string $manifestId): ?ProjectVersionManifest
-    {
-        return ProjectVersionManifest::query()->whereKey($manifestId)->first();
     }
 
     /**
@@ -1549,14 +1583,16 @@ final class Publisher
      * sweep can remove a build whose artifacts have aged out. A pointer event
      * that cannot name a build id is still a true record of a manifest flip,
      * which is the thing §8.8.3 makes authoritative.
+     *
+     * Asked by manifest id, because the link row is keyed on it and the
+     * manifest itself is never needed: reading it first only added a query
+     * and a null case no caller could reach.
+     *
+     * @param  string  $manifestId  raw 16 bytes
      */
-    private function buildBehind(?ProjectVersionManifest $manifest): ?Build
+    private function buildBehind(string $manifestId): ?Build
     {
-        if ($manifest === null) {
-            return null;
-        }
-
-        $link = ManifestBuild::query()->where('manifest_id', $manifest->id)->first();
+        $link = ManifestBuild::query()->where('manifest_id', $manifestId)->first();
 
         return $link === null ? null : Build::query()->whereKey($link->build_id)->first();
     }

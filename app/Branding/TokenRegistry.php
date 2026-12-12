@@ -319,7 +319,28 @@ final class TokenRegistry
     private static function core(): array
     {
         return [
-            // ── Identity ─────────────────────────────────────────────────────
+            ...self::identity(),
+            ...self::surfaces(),
+            ...self::text(),
+            ...self::brandAndState(),
+            ...self::code(),
+            ...self::typography(),
+            ...self::shapeAndSpace(),
+            ...self::layoutAndChrome(),
+            ...self::schemeAndBehaviour(),
+            ...self::security(),
+        ];
+    }
+
+    /**
+     * Identity: the wordmark, the light and dark logos, the favicon and the
+     * social card.
+     *
+     * @return list<BrandingToken>
+     */
+    private static function identity(): array
+    {
+        return [
             new BrandingToken(
                 name: 'brand.name',
                 type: TokenType::Text,
@@ -360,8 +381,18 @@ final class TokenRegistry
                 purpose: 'The Open Graph and social card image (§8.14.7).',
                 assetKind: 'social_card',
             ),
+        ];
+    }
 
-            // ── Surfaces ─────────────────────────────────────────────────────
+    /**
+     * Surfaces: the page, raised and sunken surfaces, the two borders and the
+     * focus ring.
+     *
+     * @return list<BrandingToken>
+     */
+    private static function surfaces(): array
+    {
+        return [
             new BrandingToken(
                 name: 'color.surface.page',
                 type: TokenType::Colour,
@@ -418,8 +449,17 @@ final class TokenRegistry
                 dark: '#79b8ff',
                 purpose: '🛑 The focus indicator. §9.5’s WCAG 2.2 AA posture makes this a requirement, not a preference.',
             ),
+        ];
+    }
 
-            // ── Text ─────────────────────────────────────────────────────────
+    /**
+     * Text: the primary, secondary and inverse text colours, and links.
+     *
+     * @return list<BrandingToken>
+     */
+    private static function text(): array
+    {
+        return [
             new BrandingToken(
                 name: 'color.text.primary',
                 type: TokenType::Colour,
@@ -452,8 +492,18 @@ final class TokenRegistry
                 dark: '#79b8ff',
                 purpose: 'Links in chrome.',
             ),
+        ];
+    }
 
-            // ── Brand and state ──────────────────────────────────────────────
+    /**
+     * Brand and state: the brand colour, the text on it and the accent; then
+     * success, warning and danger.
+     *
+     * @return list<BrandingToken>
+     */
+    private static function brandAndState(): array
+    {
+        return [
             new BrandingToken(
                 name: 'color.brand.primary',
                 type: TokenType::Colour,
@@ -502,8 +552,17 @@ final class TokenRegistry
                 dark: '#ff8f85',
                 purpose: 'A failed build, a refusal.',
             ),
+        ];
+    }
 
-            // ── Code ─────────────────────────────────────────────────────────
+    /**
+     * Code: the code block's surface and text.
+     *
+     * @return list<BrandingToken>
+     */
+    private static function code(): array
+    {
+        return [
             new BrandingToken(
                 name: 'color.code.surface',
                 type: TokenType::Colour,
@@ -520,8 +579,18 @@ final class TokenRegistry
                 dark: '#e7eaf0',
                 purpose: 'Monospace text on `color.code.surface`.',
             ),
+        ];
+    }
 
-            // ── Typography ───────────────────────────────────────────────────
+    /**
+     * Typography: the body, heading and monospace families, the root size, the
+     * heading weight and the body's line height.
+     *
+     * @return list<BrandingToken>
+     */
+    private static function typography(): array
+    {
+        return [
             new BrandingToken(
                 name: 'font.body',
                 type: TokenType::FontStack,
@@ -570,8 +639,18 @@ final class TokenRegistry
                 minimum: 1.0,
                 maximum: 2.5,
             ),
+        ];
+    }
 
-            // ── Shape and space ──────────────────────────────────────────────
+    /**
+     * Shape and space: the two corner radii, the spacing unit and the border
+     * width.
+     *
+     * @return list<BrandingToken>
+     */
+    private static function shapeAndSpace(): array
+    {
+        return [
             new BrandingToken(
                 name: 'radius.small',
                 type: TokenType::Length,
@@ -608,8 +687,18 @@ final class TokenRegistry
                 minimum: 0,
                 maximum: 8,
             ),
+        ];
+    }
 
-            // ── Layout and chrome ────────────────────────────────────────────
+    /**
+     * Layout and chrome: the content and sidebar widths, and how the header,
+     * sidebar and footer sit.
+     *
+     * @return list<BrandingToken>
+     */
+    private static function layoutAndChrome(): array
+    {
+        return [
             new BrandingToken(
                 name: 'layout.content.width',
                 type: TokenType::Length,
@@ -669,8 +758,18 @@ final class TokenRegistry
              * "roughly 45". The forty-sixth token has to earn its place against
              * that, and this one could not.
              */
+        ];
+    }
 
-            // ── Scheme and behaviour ─────────────────────────────────────────
+    /**
+     * Scheme and behaviour: the default colour scheme and its toggle, motion,
+     * and the version banner.
+     *
+     * @return list<BrandingToken>
+     */
+    private static function schemeAndBehaviour(): array
+    {
+        return [
             new BrandingToken(
                 name: 'scheme.default',
                 type: TokenType::Option,
@@ -712,8 +811,17 @@ final class TokenRegistry
                 purpose: 'Which state colour the banner takes.',
                 options: ['notice', 'warning', 'danger'],
             ),
+        ];
+    }
 
-            // ── Security ─────────────────────────────────────────────────────
+    /**
+     * Security: who may frame a project's pages.
+     *
+     * @return list<BrandingToken>
+     */
+    private static function security(): array
+    {
+        return [
             new BrandingToken(
                 name: 'security.frame-ancestors',
                 type: TokenType::OriginList,
