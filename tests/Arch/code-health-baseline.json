@@ -4,8 +4,6 @@
     "methods": {
         "App\\Artifacts\\Publisher::flip": 105,
         "App\\Auth\\Role::capabilities": 102,
-        "App\\Branding\\TokenRegistry::core": 326,
-        "App\\Console\\Commands\\AsvsCommand::publish": 103,
         "App\\Serving\\RoutingSnapshotLoader::mountsFor": 143
     },
     "classes": {},
