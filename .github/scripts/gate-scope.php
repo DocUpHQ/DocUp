@@ -111,6 +111,22 @@ final class GateScope
          */
         $measures['arch.exemptions'] = [self::EXEMPTIONS, self::archRules($presets)];
 
+        /*
+         * The code-health ratchet (Phase 45, Q-08 and Q-17): its ceilings and
+         * the totals of what it records over them. A recorded entry may only
+         * fall, so a total that rose means an entry was added or raised.
+         */
+        $health = json_decode($read('tests/Arch/code-health-baseline.json') ?? 'null', true);
+        $measures['health.ratchet'] = [self::FLOOR, is_array($health) ? 1 : 0];
+
+        if (is_array($health)) {
+            $measures['health.method_code_lines_ceiling'] = [self::CEILING, is_int($health['method_code_lines_ceiling'] ?? null) ? $health['method_code_lines_ceiling'] : PHP_INT_MAX];
+            $measures['health.class_code_lines_ceiling'] = [self::CEILING, is_int($health['class_code_lines_ceiling'] ?? null) ? $health['class_code_lines_ceiling'] : PHP_INT_MAX];
+            $measures['health.long_methods'] = [self::CEILING, self::total($health['methods'] ?? null)];
+            $measures['health.large_classes'] = [self::CEILING, self::total($health['classes'] ?? null)];
+            $measures['health.undocumented'] = [self::CEILING, self::total($health['undocumented'] ?? null)];
+        }
+
         // Exemptions written into the code itself.
         $measures['app.phpstan-ignore'] = [self::CEILING, $count('@phpstan-ignore')];
         $measures['app.pest-mutate-ignore'] = [self::CEILING, $count('@pest-mutate-ignore')];
@@ -454,6 +470,21 @@ final class GateScope
         }
 
         return $entries;
+    }
+
+    /**
+     * The sum of a recorded map's values. An entry that is not an integer
+     * counts as the largest one there is, so corrupting an entry cannot hide it.
+     */
+    private static function total(mixed $entries): int
+    {
+        $total = 0;
+
+        foreach (is_array($entries) ? $entries : [] as $value) {
+            $total = is_int($value) && $value >= 0 && $total <= PHP_INT_MAX - $value ? $total + $value : PHP_INT_MAX;
+        }
+
+        return $total;
     }
 
     /**

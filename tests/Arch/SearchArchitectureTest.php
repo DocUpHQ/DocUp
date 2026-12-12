@@ -144,7 +144,7 @@ final class SearchArchitectureTest extends TestCase
             // never on a reader's behalf.
             'app/Console/Commands/SearchIndexCommand.php',
             'app/Console/Commands/SearchRetentionCommand.php',
-            'app/Console/Commands/DoctorCommand.php',
+            'app/Console/Doctor/Checks/SearchCheck.php',
             'app/Http/Controllers/Projects/SearchSettingsController.php',
         ];
 
