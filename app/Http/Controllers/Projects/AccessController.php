@@ -12,7 +12,7 @@ use App\Access\ReaderPolicies;
 use App\Api\Presenter;
 use App\Auth\Providers\Bindings;
 use App\Auth\Providers\ReaderCredentials;
-use App\Concerns\AuthorisesAccessConfiguration;
+use App\Http\Controllers\Projects\Concerns\AuthorisesAccessConfiguration;
 use App\Models\Project;
 use Illuminate\Http\Request;
 use Inertia\Inertia;

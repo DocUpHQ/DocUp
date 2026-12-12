@@ -9,8 +9,8 @@ namespace App\Http\Controllers\Projects;
 
 use App\Auth\Providers\BindingRefused;
 use App\Auth\Providers\ReaderCredentials;
-use App\Concerns\AuthorisesAccessConfiguration;
 use App\Domains\DefaultSubdomain;
+use App\Http\Controllers\Projects\Concerns\AuthorisesAccessConfiguration;
 use App\Http\Middleware\ConvertShareLink;
 use App\Models\Project;
 use App\Support\Uuid;

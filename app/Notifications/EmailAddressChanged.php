@@ -32,8 +32,10 @@ final class EmailAddressChanged extends Notification
 
     public function toMail(object $notifiable): MailMessage
     {
+        $installation = config('app.name');
+
         return (new MailMessage)
-            ->subject((string) __('auth.email_changed.subject', ['installation' => config('app.name')]))
+            ->subject((string) __('auth.email_changed.subject', ['installation' => is_string($installation) ? $installation : 'DocUp']))
             ->line((string) __('auth.email_changed.line', ['address' => $this->newAddress]))
             ->line((string) __('auth.email_changed.not_you'));
     }

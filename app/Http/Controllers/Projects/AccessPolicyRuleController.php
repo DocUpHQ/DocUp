@@ -9,7 +9,7 @@ namespace App\Http\Controllers\Projects;
 
 use App\Access\PolicyRefused;
 use App\Access\ReaderPolicies;
-use App\Concerns\AuthorisesAccessConfiguration;
+use App\Http\Controllers\Projects\Concerns\AuthorisesAccessConfiguration;
 use App\Models\Project;
 use App\Support\Uuid;
 use Illuminate\Http\RedirectResponse;

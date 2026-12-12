@@ -10,7 +10,7 @@ namespace App\Console\Commands;
 use App\Access\ReaderPolicies;
 use App\Api\Presenter;
 use App\Auth\OrganisationContext;
-use App\Concerns\ResolvesCliSubjects;
+use App\Console\Concerns\ResolvesCliSubjects;
 use Illuminate\Console\Command;
 
 /**

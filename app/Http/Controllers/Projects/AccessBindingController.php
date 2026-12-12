@@ -10,7 +10,7 @@ namespace App\Http\Controllers\Projects;
 use App\Auth\Providers\BindingRefused;
 use App\Auth\Providers\Bindings;
 use App\Auth\Providers\BindingState;
-use App\Concerns\AuthorisesAccessConfiguration;
+use App\Http\Controllers\Projects\Concerns\AuthorisesAccessConfiguration;
 use App\Models\Project;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;

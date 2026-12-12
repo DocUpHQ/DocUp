@@ -11,7 +11,7 @@ use App\Auth\OrganisationContext;
 use App\Auth\Providers\BindingRefused;
 use App\Auth\Providers\Bindings;
 use App\Auth\Providers\BindingState;
-use App\Concerns\ResolvesCliSubjects;
+use App\Console\Concerns\ResolvesCliSubjects;
 use App\Support\Uuid;
 use Illuminate\Console\Command;
 

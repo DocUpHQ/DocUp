@@ -29,8 +29,10 @@ final class ConfirmNewEmailAddress extends Notification
 
     public function toMail(object $notifiable): MailMessage
     {
+        $installation = config('app.name');
+
         return (new MailMessage)
-            ->subject((string) __('auth.email_change.subject', ['installation' => config('app.name')]))
+            ->subject((string) __('auth.email_change.subject', ['installation' => is_string($installation) ? $installation : 'DocUp']))
             ->line((string) __('auth.email_change.line'))
             ->action((string) __('auth.email_change.action'), $this->url)
             ->line((string) __('auth.email_change.expires', ['minutes' => EmailChanges::MINUTES]));

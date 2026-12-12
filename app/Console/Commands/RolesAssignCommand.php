@@ -12,7 +12,7 @@ use App\Auth\OrganisationContext;
 use App\Auth\Role;
 use App\Auth\RoleGrants;
 use App\Auth\SeparationOfDuty;
-use App\Concerns\ResolvesCliSubjects;
+use App\Console\Concerns\ResolvesCliSubjects;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\User;

@@ -5,7 +5,7 @@
 
 declare(strict_types=1);
 
-namespace App\Concerns;
+namespace App\Console\Concerns;
 
 use App\Auth\OrganisationContext;
 use App\Models\Organisation;

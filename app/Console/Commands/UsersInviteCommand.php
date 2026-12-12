@@ -12,7 +12,7 @@ use App\Auth\Invitations;
 use App\Auth\OrganisationContext;
 use App\Auth\Role;
 use App\Auth\Scope;
-use App\Concerns\ResolvesCliSubjects;
+use App\Console\Concerns\ResolvesCliSubjects;
 use App\Models\User;
 use Illuminate\Console\Command;
 

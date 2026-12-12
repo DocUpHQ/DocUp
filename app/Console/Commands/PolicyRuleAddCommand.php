@@ -11,7 +11,7 @@ use App\Access\PolicyRefused;
 use App\Access\ReaderPolicies;
 use App\Api\Presenter;
 use App\Auth\OrganisationContext;
-use App\Concerns\ResolvesCliSubjects;
+use App\Console\Concerns\ResolvesCliSubjects;
 use App\Support\Uuid;
 use Illuminate\Console\Command;
 
