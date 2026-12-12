@@ -32,6 +32,8 @@ use App\Auth\OrganisationContext;
 use App\Auth\Providers\Bindings;
 use App\Auth\Providers\BindingState;
 use App\Auth\Role;
+use App\Auth\RoleAssignments;
+use App\Auth\Scope;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
@@ -250,18 +252,21 @@ $walker = User::query()->create([
     'password' => $walkPassword,
 ]);
 
-DB::table('role_assignments')->insert([
-    'id' => Uuid::v7(),
-    'organisation_id' => $organisation->id,
-    'subject_type' => 'user',
-    'subject_id' => $walker->id,
-    'scope_type' => 'organisation',
-    'scope_id' => $organisation->id,
-    'role' => Role::OrgAdmin->value,
-    'source' => 'manual',
-    'created_at' => now(),
-    'updated_at' => now(),
-]);
+/*
+ * 🛑 Through the one writer of `role_assignments` (Phase 45, RM-232). It bumps
+ * `permission_epoch` the way every real grant does (§10.8). This fixture used
+ * to insert the row itself, which left the epoch unmoved, a state that no
+ * real grant produces. The verification below would then have been run
+ * against that state.
+ */
+$app->make(RoleAssignments::class)->grant(
+    user: $walker,
+    role: Role::OrgAdmin,
+    scope: Scope::Organisation,
+    scopeId: $organisation->id,
+    organisationId: $organisation->id,
+    source: 'manual',
+);
 
 [, $walkToken] = $app->make(ApiTokens::class)->mint(
     user: $walker,

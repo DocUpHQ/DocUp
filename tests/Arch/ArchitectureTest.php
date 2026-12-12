@@ -80,7 +80,31 @@ final class ArchitectureTest extends TestCase
     }
 
     /**
-     * Source with comments and string literals removed.
+     * The files the registry rules read: the product source, plus the
+     * deployment scripts beside it (Phase 45, RM-232).
+     *
+     * 🛑 `deploy/*.php` seeds the fixtures that the edge and access-walk
+     * verifications run against. Until Phase 45 those fixtures wrote
+     * `role_assignments` themselves, and no rule read them. A fixture that
+     * bypasses a registry builds a state the product never produces, so a
+     * verification against it proves less than it claims. Only the registry
+     * rules read this set: the other rules here are about the product's own
+     * code paths.
+     *
+     * @return list<string>
+     */
+    private function registryScanFiles(): array
+    {
+        return [...$this->sourceFiles(), ...(glob(base_path('deploy/*.php')) ?: [])];
+    }
+
+    /**
+     * Source with comments removed.
+     *
+     * String literals are kept, because the rules match table and column
+     * names, and those are strings. Until Phase 45 (RM-232) this line said
+     * that string literals were removed too, which the code below has never
+     * done.
      *
      * These tests analyse CODE. Twice now a version of this suite has failed on
      * its own documentation - a comment explaining the rule tripping the rule -
@@ -829,7 +853,7 @@ final class ArchitectureTest extends TestCase
 
         $offenders = [];
 
-        foreach ($this->sourceFiles() as $file) {
+        foreach ($this->registryScanFiles() as $file) {
             $relative = str_replace(DIRECTORY_SEPARATOR, '/', str_replace(base_path().DIRECTORY_SEPARATOR, '', $file));
 
             /*
@@ -860,6 +884,77 @@ final class ArchitectureTest extends TestCase
     }
 
     /**
+     * 🛑 SPEC 10.8: an epoch is also *set* only by the registry (Phase 45,
+     * RM-232).
+     *
+     * The test above reads increments. Phase 40 found the perf seed assigning
+     * `search_generation` directly, which that test cannot see. Assignment is
+     * the other way to move an epoch, and the only way to move one backwards.
+     *
+     * The rule judges writes to the three tables that own an epoch.
+     * `access_decisions` stores copies of epochs, and the API presents them,
+     * so a rule keyed on the column name alone would flag both. A value the
+     * registry builds, such as `Invalidation::servingEpochIncrement()`, counts
+     * as the registry's own write.
+     */
+    public function test_only_the_invalidation_registry_sets_an_epoch(): void
+    {
+        /** Each table that owns an epoch: its model, and its epoch columns. */
+        $owners = [
+            'projects' => ['Project', [
+                'routing_epoch', 'authz_epoch', 'identity_epoch', 'permission_epoch',
+                'search_generation', 'policy_generation', 'search_policy_generation',
+            ]],
+            'project_versions' => ['ProjectVersion', ['serving_epoch']],
+            'users' => ['User', ['permission_epoch']],
+        ];
+
+        $offenders = [];
+
+        foreach ($this->registryScanFiles() as $file) {
+            $relative = str_replace(DIRECTORY_SEPARATOR, '/', str_replace(base_path().DIRECTORY_SEPARATOR, '', $file));
+
+            if ($relative === 'app/Support/Invalidation.php' || str_starts_with($relative, 'database/migrations/')) {
+                continue;
+            }
+
+            $source = $this->code($file);
+
+            foreach ($owners as $table => [$model, $columns]) {
+                $class = preg_quote($model, '/');
+                $name = preg_quote($table, '/');
+
+                foreach ($columns as $column) {
+                    // The key, then any value the registry did not build. The
+                    // spaces sit inside the lookahead: outside it, `\s*` can
+                    // give back a space and let the lookahead pass on it.
+                    $set = '[\'"]'.preg_quote($column, '/').'[\'"]\s*=>(?!\s*\\\\?(?:App\\\\Support\\\\)?Invalidation::)';
+
+                    $patterns = [
+                        'through the query builder' => '/DB::table\(\s*[\'"]'.$name.'[\'"]\s*\)[^;]*?->\s*'
+                            .'(?:update\w*|insert\w*|upsert)\s*\([^;]*?'.$set.'/s',
+                        'through '.$model => '/\b'.$class.'::[^;]*?(?:create\w*|forceCreate\w*|insert\w*|upsert'
+                            .'|firstOrCreate|updateOrCreate|update\w*)\s*\([^;]*?'.$set.'/s',
+                        'on a model' => '/->\s*(?:forceFill|fill)\s*\(\s*\[[^;]*?'.$set.'/s',
+                    ];
+
+                    foreach ($patterns as $how => $pattern) {
+                        if (preg_match($pattern, $source) === 1) {
+                            $offenders[] = $relative.' sets '.$table.'.'.$column.' '.$how;
+                        }
+                    }
+                }
+            }
+        }
+
+        $this->assertSame(
+            [],
+            array_values(array_unique($offenders)),
+            'only App\Support\Invalidation may set an epoch (SPEC 10.8): '.implode('; ', array_unique($offenders)),
+        );
+    }
+
+    /**
      * 🛑 SPEC 8.12.21 and 10.8: `search_policy_generation` is written by the
      * registry alone (Phase 40, RM-50).
      *
@@ -875,7 +970,7 @@ final class ArchitectureTest extends TestCase
     {
         $offenders = [];
 
-        foreach ($this->sourceFiles() as $file) {
+        foreach ($this->registryScanFiles() as $file) {
             $relative = str_replace(DIRECTORY_SEPARATOR, '/', str_replace(base_path().DIRECTORY_SEPARATOR, '', $file));
 
             if ($relative === 'app/Support/Invalidation.php' || str_starts_with($relative, 'database/migrations/')) {
@@ -931,7 +1026,7 @@ final class ArchitectureTest extends TestCase
 
         $offenders = [];
 
-        foreach ($this->sourceFiles() as $file) {
+        foreach ($this->registryScanFiles() as $file) {
             $relative = str_replace(DIRECTORY_SEPARATOR, '/', str_replace(base_path().DIRECTORY_SEPARATOR, '', $file));
 
             if (str_starts_with($relative, 'database/migrations/')) {
