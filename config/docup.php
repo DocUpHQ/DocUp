@@ -105,17 +105,13 @@ return [
     | instead of fixing the code.
     */
     'gates' => [
-        'baseline' => [
-            'phpstan_level' => 8,
-            'phpstan_level_strict_paths' => 9,
-            'strict_paths' => [
-                'app/Serving',
-                'app/Auth',
-                'app/Artifacts',
-                'app/Config',
-            ],
-            'pest_presets' => ['php', 'security', 'laravel', 'strict'],
-        ],
+        /*
+         * The baseline gates are configured where their tools read them:
+         * `phpstan.neon`, `phpstan-strict.neon` and `tests/Arch/PresetsTest.php`.
+         * The `thresholds` job reads them there (`.github/scripts/gate-scope.php`).
+         * Until Phase 45 (Q-03) a second copy lived here. Nothing read it, and
+         * its four strict paths had drifted from the 36 that PHPStan applied.
+         */
         'security_critical' => [
             'mutation_min_score' => 75,
             'requires_threat_model_delta' => true,
@@ -132,6 +128,111 @@ return [
              * only in the commit that adds the cases.
              */
             'corpus_min_cases' => 460,
+
+            /*
+             * The floor under how many test files defend corpus cases
+             * (Phase 45, Q-03). The list is computed by the `corpus` job, and
+             * an empty list would run the whole suite and pass. Until Phase
+             * 45 this number was written in the workflow, where the decrease
+             * check could not see it.
+             */
+            'corpus_min_drivers' => 20,
+
+            /*
+             * 🛑 SPEC 9.4's mutation gate, and what it covers (Phase 45, Q-02).
+             *
+             * `mutation_groups` are measured on every run, whatever a pull
+             * request touches. Each group is one CI job, and its tests are the
+             * ones that exercise its classes. The core deciders are here
+             * because a surviving mutant in any of them is a disclosure rather
+             * than a wrong answer: who may read (`EffectiveAccess`), what a
+             * path means (`Resolver`), whether a reader's grant is genuine
+             * (`GrantVerifier`), whether an IdP's assertion is genuine (the SAML
+             * validator and signature verifier), and what an artifact may
+             * contain (`ArtifactIngestor`).
+             *
+             * `mutation_namespaces` are SPEC 9.4's security-critical areas.
+             * Any other class a change touches in them is measured too, by
+             * `.github/scripts/mutation-scope.php`.
+             *
+             * 🛑 `mutation_max_uncovered` is how many mutants may go unrun
+             * because no test reaches their line. It is 0. Until Phase 45 the
+             * job passed `--covered-only`, which drops those mutants from the
+             * score, so a line no test reached could never lower it.
+             *
+             * The `thresholds` job fails when a group loses a class or a test,
+             * a namespace goes, or the uncovered allowance rises.
+             */
+            'mutation_max_uncovered' => 0,
+            'mutation_namespaces' => [
+                'App\Access',
+                'App\Artifacts',
+                'App\Auth',
+                'App\Builds',
+                'App\Composition',
+                'App\Domains',
+                'App\Egress',
+                'App\Http\Controllers\Edge',
+                'App\Http\Controllers\Readers',
+                'App\Http\Controllers\Serving',
+                'App\Readers',
+                'App\Search',
+                'App\Serving',
+                'App\Session',
+                'App\Tls',
+            ],
+            'mutation_groups' => [
+                // Phases 26b to 29: pure decision logic over untrusted input.
+                'pure deciders' => [
+                    'classes' => [
+                        'App\Auth\CidrRange',
+                        'App\Branding\ContrastGate',
+                        'App\Artifacts\ChromeInjector',
+                        'App\Search\QueryParser',
+                        'App\Search\SearchRanking',
+                        'App\Search\SearchGenerations',
+                    ],
+                    'tests' => [
+                        'tests/Feature/InvitationAndTokenTest.php',
+                        'tests/Feature/Providers/ProviderCorpusTest.php',
+                        'tests/Unit/Branding',
+                        'tests/Unit/Artifacts/ChromeInjectorTest.php',
+                        'tests/Feature/Addons/AddonsCorpusTest.php',
+                        'tests/Unit/Search',
+                        'tests/Feature/Search/SearchCorpusTest.php',
+                        'tests/Feature/Search/ExitCriteriaTest.php',
+                    ],
+                ],
+                'access' => [
+                    'classes' => ['App\Access\EffectiveAccess'],
+                    'tests' => ['tests/Unit/Access', 'tests/Feature/Access'],
+                ],
+                'resolver' => [
+                    'classes' => ['App\Serving\Resolver'],
+                    'tests' => [
+                        'tests/Feature/Serving/ResolverTest.php',
+                        'tests/Feature/Serving/CanonicalPathTest.php',
+                        'tests/Feature/Serving/ComponentCeilingServingTest.php',
+                        'tests/Feature/Versions/VersionRoutingTest.php',
+                        'tests/Feature/Collections/CollectionServingTest.php',
+                    ],
+                ],
+                'grants' => [
+                    'classes' => ['App\Readers\Grants\GrantVerifier'],
+                    'tests' => ['tests/Feature/Readers/GrantTest.php'],
+                ],
+                'saml' => [
+                    'classes' => [
+                        'App\Auth\Providers\Saml\ResponseValidator',
+                        'App\Auth\Providers\Saml\SignatureVerifier',
+                    ],
+                    'tests' => ['tests/Feature/Saml'],
+                ],
+                'ingestor' => [
+                    'classes' => ['App\Artifacts\ArtifactIngestor'],
+                    'tests' => ['tests/Feature/Artifacts'],
+                ],
+            ],
         ],
         'release' => [
             'requires_asvs_matrix' => true,
