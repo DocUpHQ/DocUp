@@ -46,6 +46,8 @@ use App\Auth\ApiTokens;
 use App\Auth\Capability;
 use App\Auth\OrganisationContext;
 use App\Auth\Role;
+use App\Auth\RoleAssignments;
+use App\Auth\Scope;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
@@ -80,18 +82,21 @@ $user = User::query()->create([
     'password' => bin2hex(random_bytes(16)),
 ]);
 
-DB::table('role_assignments')->insert([
-    'id' => Uuid::v7(),
-    'organisation_id' => $organisation->id,
-    'subject_type' => 'user',
-    'subject_id' => $user->id,
-    'scope_type' => 'organisation',
-    'scope_id' => $organisation->id,
-    'role' => Role::OrgAdmin->value,
-    'source' => 'manual',
-    'created_at' => now(),
-    'updated_at' => now(),
-]);
+/*
+ * 🛑 Through the one writer of `role_assignments` (Phase 45, RM-232). It bumps
+ * `permission_epoch` the way every real grant does (§10.8). This fixture used
+ * to insert the row itself, which left the epoch unmoved, a state that no
+ * real grant produces. The verification below would then have been run
+ * against that state.
+ */
+app(RoleAssignments::class)->grant(
+    user: $user,
+    role: Role::OrgAdmin,
+    scope: Scope::Organisation,
+    scopeId: $organisation->id,
+    organisationId: $organisation->id,
+    source: 'manual',
+);
 
 $context->for($organisation->id);
 
