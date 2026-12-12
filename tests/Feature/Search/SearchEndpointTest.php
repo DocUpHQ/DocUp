@@ -158,6 +158,36 @@ final class SearchEndpointTest extends TestCase
         $this->assertStringStartsWith('/en/v-shut/', (string) $results[0]['href']);
     }
 
+    /**
+     * 🛑 A version withdrawn from serving leaves search at the same moment
+     * (Phase 45, RM-234, P40-F24).
+     *
+     * Its index rows stay until the sweeper reaches them, and until Phase 45
+     * search answered from them, with results for pages serving would not
+     * answer. The rows carried the old ceiling, so it was never a widening:
+     * it was search and serving disagreeing about what exists.
+     */
+    public function test_a_withdrawn_version_leaves_search_when_it_leaves_serving(): void
+    {
+        $open = $this->fixture->version('v-open');
+        $old = $this->fixture->version('v-old');
+
+        $this->fixture->publish($open, $this->page('openword', 'open'));
+        $this->fixture->publish($old, $this->page('oldword', 'old'));
+        // `stable` when the indexer ran, which is how its pages reached the index.
+        $this->fixture->channels(default: $open, stable: $old, latest: $open);
+
+        app(Indexer::class)->indexProject($this->fixture->project);
+
+        // The control: before it is withdrawn, the version is found.
+        $this->assertNotSame([], $this->resultsOf($this->search('oldword')), 'a published version is searchable');
+
+        $old->forceFill(['active' => false])->save();
+
+        $this->assertSame([], $this->resultsOf($this->search('oldword')), 'a deactivated version is not');
+        $this->assertNotSame([], $this->resultsOf($this->search('openword')), 'and the rest of the project still is');
+    }
+
     // ------------------------------------------------------------------- 2
 
     /**
