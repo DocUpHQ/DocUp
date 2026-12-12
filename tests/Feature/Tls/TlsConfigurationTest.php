@@ -13,6 +13,7 @@ use App\Models\Domain;
 use App\Models\DomainMount;
 use App\Models\Organisation;
 use App\Models\Project;
+use App\Models\ProjectVersion;
 use App\Support\Uuid;
 use App\Tls\CertificateRefused;
 use App\Tls\CertificateRejection;
@@ -348,6 +349,37 @@ final class TlsConfigurationTest extends TestCase
         }
     }
 
+    /**
+     * 🛑 §8.10.21 decided by what a reader actually gets, not by the
+     * `visibility` column (Phase 45, RM-236 P40-F26).
+     *
+     * A project marked public can still refuse an anonymous reader. Here
+     * its one version is `members`, which is §12.3's version conjunct. A
+     * caching device in front of that hostname would hold a signed-in
+     * reader's page for the next reader, which is exactly what the
+     * refusal exists to prevent. The column said `public`, so the old
+     * check permitted it.
+     */
+    public function test_passthrough_is_refused_where_an_anonymous_reader_is_refused(): void
+    {
+        $domain = $this->domain('lb.'.bin2hex(random_bytes(4)).'.example');
+        $project = $this->project(AccessLevel::Public);
+        $this->mount($domain, $project);
+        $version = $this->version($project, 'latest');
+
+        $this->assertTrue(PassthroughPolicy::usable($domain), 'control: a public version on a public project may terminate elsewhere');
+
+        $version->forceFill(['visibility' => AccessLevel::Members])->save();
+
+        try {
+            PassthroughPolicy::assertUsable($domain);
+            $this->fail('passthrough was permitted on a hostname whose only version refuses an anonymous reader');
+        } catch (CertificateRefused $refused) {
+            $this->assertSame(CertificateRejection::PassthroughNotPublic, $refused->rejection);
+            $this->assertStringContainsString($project->slug, $refused->getMessage());
+        }
+    }
+
     private function domain(string $host): Domain
     {
         $domain = new Domain;
@@ -371,6 +403,26 @@ final class TlsConfigurationTest extends TestCase
             'name' => 'Manual',
             'visibility' => $visibility->value,
         ]);
+    }
+
+    private function version(Project $project, string $slug): ProjectVersion
+    {
+        $version = new ProjectVersion;
+
+        $version->forceFill([
+            'id' => Uuid::v7(),
+            'organisation_id' => $this->organisation->id,
+            'project_id' => $project->id,
+            'slug' => $slug,
+            'kind' => 'channel',
+            'language' => 'en',
+            'active' => true,
+            'listed' => true,
+            'published' => false,
+            'visibility' => $project->visibility->value,
+        ])->save();
+
+        return $version;
     }
 
     private function mount(Domain $domain, Project $project, string $prefix = ''): void
