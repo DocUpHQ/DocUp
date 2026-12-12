@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Assurance;
 
+use Illuminate\Process\Factory;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Yaml\Yaml;
 
@@ -28,14 +29,22 @@ use Symfony\Component\Yaml\Yaml;
  * than silently producing an empty analysis.
  *
  * The rest of the assertions guard decisions that are committed configuration
- * rather than preference: that the stack does not run per change, that
- * Scorecard never gates, and that every action is pinned to a commit SHA.
+ * rather than preference: that the stack runs per change only for what it
+ * guards, that Scorecard never gates, and that every action is pinned to a
+ * commit SHA.
+ *
+ * Since Phase 39 (CI-04) they also guard that the stack runs at all. Until
+ * then nothing had ever started it, and the schedule GitHub disables after
+ * sixty idle days would have stopped it without a word.
  */
 final class ScannerStackTest extends TestCase
 {
     private const string WORKFLOW = __DIR__.'/../../../.github/workflows/scanners.yml';
 
     private const string GATE = __DIR__.'/../../../.github/workflows/gate.yml';
+
+    /** The repository the schedule watchdog is run against: any name will do. */
+    private const string REPOSITORY = 'octo/docs';
 
     /**
      * 🛑 §18.28: the CodeQL matrix names no PHP, and never will.
@@ -76,25 +85,29 @@ final class ScannerStackTest extends TestCase
 
     /**
      * 🛑 The whole stack specified by §9.4 is present, including the two that
-     * cover what CodeQL cannot.
+     * cover what CodeQL cannot, and the job that keeps its schedule alive.
      *
-     * The count is asserted alongside the names: a job silently dropped during
-     * a tidy-up is exactly the sort of change that passes review, and the
-     * release gate would then be quieter rather than failing.
+     * The exact set is asserted rather than a subset: a job silently dropped
+     * during a tidy-up is exactly the sort of change that passes review, and
+     * the release gate would then be quieter rather than failing.
      */
     public function test_every_specified_scanner_has_a_job(): void
     {
         /** @var array{jobs: array<string, mixed>} $workflow */
         $workflow = Yaml::parseFile(self::WORKFLOW);
 
-        foreach ([
+        $expected = [
             'codeql' => 'the front end and the workflows',
             'semgrep' => 'the pattern-based PHP coverage',
             'psalm-taint' => 'the only whole-program PHP data-flow analysis',
             'trivy-repository' => 'dependencies, configuration and secrets',
             'trivy-images' => 'both shipped images',
             'scorecard' => 'the tracked supply-chain trend',
-        ] as $job => $what) {
+            'schedule-watch' => 'the warning before GitHub disables the schedule (CI-04)',
+            'notify' => 'the issue a failure nobody is watching opens (CI-05)',
+        ];
+
+        foreach ($expected as $job => $what) {
             $this->assertArrayHasKey(
                 $job,
                 $workflow['jobs'],
@@ -102,20 +115,28 @@ final class ScannerStackTest extends TestCase
             );
         }
 
-        $this->assertCount(6, $workflow['jobs']);
+        $this->assertEqualsCanonicalizing(array_keys($expected), array_keys($workflow['jobs']));
     }
 
     /**
-     * 🛑 The stack does NOT run on every push, and that is committed
-     * configuration rather than a preference.
+     * 🛑 The stack runs per change only for what it guards (§9.4; Phase 39,
+     * CI-04).
      *
-     * §9.4 puts it in the release-gate tier and the project's working rules
-     * say it outright: the scanner stack is a stage- and release-gate
-     * activity, never per change. A twenty-minute whole-program taint
-     * analysis on every commit is one developers learn to ignore, and an
-     * ignored scanner's green tick is believed.
+     * §9.4 keeps it off the per-change path, and the reason stands: a
+     * twenty-minute whole-program taint analysis on every commit is one
+     * developers learn to ignore, and an ignored scanner's green tick is
+     * believed. But until Phase 39 that meant no pull request ran it at all,
+     * so none of its jobs had ever executed and a broken scanner, a stale
+     * baseline or a vulnerable base image reached `main` unproven.
+     *
+     * So a pull request runs it when it changes the stack's own configuration
+     * or a supply-chain input only this stack reads, and no other pull request
+     * does. Application code stays off the list. The file also says that a
+     * path-filtered workflow can never be a required check, because the next
+     * person to want one would otherwise find out from a merge that waits
+     * forever.
      */
-    public function test_the_stack_does_not_run_on_every_push(): void
+    public function test_the_stack_runs_per_change_only_for_what_it_guards(): void
     {
         /** @var array{on: array<string, mixed>} $workflow */
         $workflow = Yaml::parseFile(self::WORKFLOW);
@@ -152,11 +173,262 @@ final class ScannerStackTest extends TestCase
             $this->assertSame(['v*'], $push['tags'] ?? null);
         }
 
-        $this->assertArrayNotHasKey(
+        $this->assertArrayHasKey(
             'pull_request',
             $triggers,
-            'the scanner stack now runs on every pull request; see §9.4 and the file header',
+            'no pull request runs the scanner stack, so a change to a scanner, a baseline or a base '
+            .'image reaches main without the stack ever having run on it (CI-04)',
         );
+
+        /** @var array{paths?: list<string>, paths-ignore?: list<string>} $pullRequest */
+        $pullRequest = (array) $triggers['pull_request'];
+
+        $paths = $pullRequest['paths'] ?? [];
+
+        $this->assertNotSame([], $paths, 'the pull request trigger has no path filter, so every pull request runs the whole stack (§9.4)');
+        $this->assertArrayNotHasKey('paths-ignore', $pullRequest, 'a paths-ignore list admits every path nobody thought to exclude');
+
+        foreach ([
+            '.github/workflows/**',
+            '.trivyignore.yaml',
+            'composer.lock',
+            'deploy/**',
+            'package-lock.json',
+            'psalm-baseline.xml',
+            'psalm.xml',
+        ] as $guarded) {
+            $this->assertContains($guarded, $paths, '`'.$guarded.'` is read by the stack and nothing else, and a change to it no longer runs the stack');
+        }
+
+        foreach ($paths as $path) {
+            $this->assertDoesNotMatchRegularExpression(
+                '#^(\*|app/|bootstrap/|config/|database/|lang/|public/|resources/|routes/|tests/)#',
+                $path,
+                '`'.$path.'` puts application code on the per-change path, which §9.4 keeps the '
+                .'whole-program analyses off',
+            );
+        }
+
+        $source = (string) file_get_contents(self::WORKFLOW);
+
+        $this->assertStringContainsString(
+            'A path-filtered workflow can never be a REQUIRED status check',
+            $source,
+            'the trigger no longer says why none of these jobs can be made a required check',
+        );
+    }
+
+    /**
+     * A newer push to a pull request cancels that pull request's older run,
+     * and nothing else is ever cancelled.
+     *
+     * Until Phase 39 every run cancelled its predecessor on the same ref, so a
+     * manual run on `main` would have cancelled the scheduled run beside it,
+     * and a cancelled scan fails nothing and reports nothing.
+     */
+    public function test_only_a_superseded_pull_request_run_is_cancelled(): void
+    {
+        /** @var array{concurrency: array{cancel-in-progress?: mixed}} $workflow */
+        $workflow = Yaml::parseFile(self::WORKFLOW);
+
+        $this->assertSame(
+            "\${{ github.event_name == 'pull_request' }}",
+            $workflow['concurrency']['cancel-in-progress'] ?? null,
+            'a scheduled, tagged or manual scan can be cancelled by another run on its ref',
+        );
+    }
+
+    /**
+     * The Semgrep job runs JavaScript actions inside an Alpine container,
+     * which the Actions runner supports on x64 only.
+     *
+     * The runner switches to its musl build of Node for an Alpine job
+     * container on x64 and refuses outright on arm64. The workflow comment
+     * says so; this holds the label it depends on, because "move the scanners
+     * to the cheaper arm runners" is a plausible tidy-up that would break the
+     * job before it scanned anything.
+     */
+    public function test_the_semgrep_container_runs_on_an_x64_runner(): void
+    {
+        /** @var array{jobs: array{semgrep: array{runs-on: string, container?: array{image?: string}}}} $workflow */
+        $workflow = Yaml::parseFile(self::WORKFLOW);
+
+        $semgrep = $workflow['jobs']['semgrep'];
+
+        $this->assertArrayHasKey('container', $semgrep);
+        $this->assertSame(
+            'ubuntu-latest',
+            $semgrep['runs-on'],
+            'the Semgrep job left the x64 runner; JavaScript actions do not run in an Alpine container on arm64',
+        );
+    }
+
+    /**
+     * Every SARIF scan reports the severities it names, and no others.
+     *
+     * trivy-action unsets `TRIVY_SEVERITY` for SARIF output unless
+     * `limit-severities-for-sarif` is true (its `entrypoint.sh`, v0.36.0), so
+     * before Phase 39 the `severity:` lines on the SARIF steps did nothing and
+     * every LOW and UNKNOWN reached the security tab.
+     */
+    public function test_every_sarif_scan_reports_the_severities_it_names(): void
+    {
+        $checked = 0;
+
+        foreach (self::steps() as $where => $step) {
+            if (! str_starts_with((string) ($step['uses'] ?? ''), 'aquasecurity/trivy-action@')) {
+                continue;
+            }
+
+            /** @var array<string, mixed> $with */
+            $with = (array) ($step['with'] ?? []);
+
+            if (($with['format'] ?? null) !== 'sarif' || ! isset($with['severity'])) {
+                continue;
+            }
+
+            $checked++;
+
+            $this->assertTrue(
+                $with['limit-severities-for-sarif'] ?? false,
+                $where.' names a severity the action ignores for SARIF output',
+            );
+        }
+
+        $this->assertGreaterThanOrEqual(2, $checked, 'the walk found no SARIF scans, so it is reading the wrong steps');
+    }
+
+    /**
+     * 🛑 No `${{ }}` expression is expanded into a script.
+     *
+     * The rule `release.yml` follows since Phase 39 (CI-09): a value reaches
+     * a shell through `env:`, where it is data, never by expansion into the
+     * script, where it is code. The values in this file are its own today;
+     * the rule exists so that stays harmless when one of them is not.
+     */
+    public function test_no_expression_is_expanded_into_a_script(): void
+    {
+        $scripts = 0;
+
+        foreach (self::steps() as $where => $step) {
+            if (! isset($step['run'])) {
+                continue;
+            }
+
+            $scripts++;
+
+            $this->assertStringNotContainsString(
+                '${{',
+                (string) $step['run'],
+                $where.' expands an expression into its script; pass it through `env:`',
+            );
+        }
+
+        $this->assertGreaterThan(3, $scripts, 'the walk found almost no scripts, so it is reading the wrong steps');
+    }
+
+    /**
+     * The taint analysis has what it needs to finish (CI-04).
+     *
+     * Its install step carries Composer's token, for the rate limit that
+     * failed four consecutive gate runs in Phase 26a. And nothing caps its
+     * memory: Psalm lifts `memory_limit` to unlimited unless told
+     * `--use-ini-defaults`, and measured on this codebase it peaks near 1 GB
+     * on a 16 GB runner, so a cap could only fail a run that would finish.
+     */
+    public function test_the_taint_analysis_has_what_it_needs_to_finish(): void
+    {
+        $install = [];
+        $analyse = '';
+
+        foreach (self::steps('psalm-taint') as $step) {
+            $run = (string) ($step['run'] ?? '');
+
+            if (str_contains($run, 'composer install')) {
+                $install = $step;
+            }
+
+            if (str_contains($run, '--taint-analysis')) {
+                $analyse = $run;
+            }
+        }
+
+        $this->assertNotSame([], $install, 'the taint job installs no dependencies');
+        $this->assertNotSame('', $analyse, 'the taint job runs no taint analysis');
+
+        $this->assertArrayHasKey(
+            'COMPOSER_AUTH',
+            (array) ($install['env'] ?? []),
+            "the taint job installs without Composer's token, which is how Phase 26a's runs failed",
+        );
+
+        $this->assertStringNotContainsString('--use-ini-defaults', $analyse, "Psalm is held to php.ini's memory limit");
+        $this->assertStringNotContainsString('--memory-limit', $analyse, "Psalm's memory is capped below what the runner has");
+    }
+
+    /**
+     * 🛑 The schedule cannot lapse unseen (CI-04).
+     *
+     * GitHub disables a public repository's scheduled workflows after sixty
+     * days without activity, and a disabled schedule fails nothing. The
+     * watchdog runs inside that schedule, holds `issues: write` and nothing
+     * more, and runs no third-party code: it is a script and the `gh` already
+     * on the runner.
+     */
+    public function test_the_schedule_watchdog_is_scheduled_and_least_privilege(): void
+    {
+        /** @var array{jobs: array{schedule-watch: array{if?: string, permissions?: array<string, string>, steps: list<array<string, mixed>>}}} $workflow */
+        $workflow = Yaml::parseFile(self::WORKFLOW);
+
+        $watch = $workflow['jobs']['schedule-watch'];
+
+        $this->assertSame(
+            "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'",
+            $watch['if'] ?? null,
+            'the watchdog runs where nobody is relying on the schedule, or does not run on it',
+        );
+
+        $this->assertSame(['contents' => 'read', 'issues' => 'write'], $watch['permissions'] ?? null);
+
+        foreach ($watch['steps'] as $step) {
+            $this->assertArrayNotHasKey('uses', $step, 'the watchdog runs an action; it needs only a script');
+        }
+    }
+
+    /** A default branch with recent commits raises nothing. */
+    public function test_an_active_default_branch_raises_nothing(): void
+    {
+        [$exit, $output, $calls] = $this->runScheduleWatch(days: 10, openIssue: '');
+
+        $this->assertSame(0, $exit, $output);
+        $this->assertStringContainsString('is 10 days old', $output);
+        $this->assertStringNotContainsString('issue', $calls, 'an active repository was warned about');
+    }
+
+    /**
+     * 🛑 Forty-five quiet days open an issue, two weekly runs before the
+     * sixty-day cutoff.
+     */
+    public function test_a_quiet_default_branch_opens_an_issue_before_the_cutoff(): void
+    {
+        [$exit, $output, $calls] = $this->runScheduleWatch(days: 45, openIssue: '');
+
+        $this->assertSame(0, $exit, $output);
+        $this->assertMatchesRegularExpression(
+            '#^issue create --repo '.preg_quote(self::REPOSITORY, '#').' .*--label scanners-schedule .*for 45 days#m',
+            $calls,
+            'forty-five quiet days opened no labelled issue',
+        );
+    }
+
+    /** A later warning comments on the open issue rather than opening another. */
+    public function test_a_second_warning_comments_on_the_open_issue(): void
+    {
+        [$exit, $output, $calls] = $this->runScheduleWatch(days: 52, openIssue: '7');
+
+        $this->assertSame(0, $exit, $output);
+        $this->assertStringContainsString('issue comment 7 --repo '.self::REPOSITORY, $calls);
+        $this->assertStringNotContainsString('issue create', $calls);
     }
 
     /**
@@ -171,12 +443,28 @@ final class ScannerStackTest extends TestCase
         /** @var array{jobs: array{scorecard: array<string, mixed>}} $workflow */
         $workflow = Yaml::parseFile(self::WORKFLOW);
 
-        /** @var array{steps: list<array<string, mixed>>} $scorecard */
+        /** @var array{steps: list<array<string, mixed>>, permissions?: array<string, string>, if?: string} $scorecard */
         $scorecard = $workflow['jobs']['scorecard'];
 
         $source = (string) file_get_contents(self::WORKFLOW);
 
         $this->assertStringContainsString('TREND, NOT A GATE', $source);
+
+        // It scores the repository's settings and history, which no pull
+        // request changes, so a pull request does not run it (CI-04).
+        $this->assertSame(
+            "github.event_name != 'pull_request'",
+            $scorecard['if'] ?? null,
+            'Scorecard runs on pull requests, adding a check that says nothing about the change',
+        );
+
+        /*
+         * 🛑 No signing identity while nothing is published (Phase 39, CI-16).
+         * Scorecard needs `id-token: write` only to publish its result to the
+         * OpenSSF API, and `publish_results` is false, so the permission was a
+         * credential the job could mint and never used.
+         */
+        $this->assertArrayNotHasKey('id-token', $scorecard['permissions'] ?? [], 'Scorecard can mint an identity token it does not use');
 
         foreach ($scorecard['steps'] as $step) {
             /** @var array{with?: array<string, mixed>, run?: string} $step */
@@ -203,10 +491,9 @@ final class ScannerStackTest extends TestCase
      * A tag is a moving pointer that whoever controls the action repository
      * can move, so `@v5` on an action with write access to the security
      * events of this repository is a supply-chain dependency on somebody
-     * else's release discipline. This is asserted on the scanner workflow
-     * because that is the one §9.3.6's requirement is newly met in; `gate.yml`
-     * and `release.yml` are still on tags and that is recorded as owed rather
-     * than claimed fixed here.
+     * else's release discipline. Phase 37 asserted it here, on the scanner
+     * workflow only; since Phase 39 WorkflowSupplyChainTest asserts it for
+     * every workflow, and this stays as the scanner stack's own record.
      */
     public function test_every_action_in_the_scanner_stack_is_pinned_to_a_sha(): void
     {
@@ -276,12 +563,16 @@ final class ScannerStackTest extends TestCase
     }
 
     /**
-     * 🛑 A CRITICAL vulnerability in shipped bytes blocks a tag.
+     * 🛑 A CRITICAL vulnerability in shipped bytes blocks a tag, whatever the
+     * committed baseline accepts.
      *
-     * This is the one place in the stack where a finding fails the build, and
-     * the ordering is deliberate: the SARIF upload happens FIRST, so a blocked
-     * release also says what blocked it. A job that failed before uploading
-     * would block the tag and hide the reason.
+     * Until Phase 39 this was the one place in the stack where a finding
+     * failed the build. Since CI-05 every scanner gates against a baseline,
+     * and this step is the one no acceptance can quiet: it passes no ignore
+     * file and points Trivy's default one at /dev/null (ScannerGateTest holds
+     * the rest of that). The ordering is deliberate too: the SARIF upload
+     * happens FIRST, so a blocked release also says what blocked it. A job
+     * that failed before uploading would block the tag and hide the reason.
      */
     public function test_a_critical_in_a_shipped_image_blocks_a_tag(): void
     {
@@ -291,24 +582,30 @@ final class ScannerStackTest extends TestCase
         $steps = $workflow['jobs']['trivy-images']['steps'];
 
         $uploadIndex = null;
-        $blockIndex = null;
+        $blockers = [];
 
         foreach ($steps as $index => $step) {
-            /** @var array{uses?: string, with?: array<string, mixed>, if?: string} $step */
+            /** @var array{uses?: string, with?: array<string, mixed>, env?: array<string, string>, if?: string} $step */
             if (str_contains((string) ($step['uses'] ?? ''), 'upload-sarif')) {
                 $uploadIndex = $index;
             }
 
-            if (($step['with']['exit-code'] ?? null) === '1') {
-                $blockIndex = $index;
-
-                $this->assertSame('CRITICAL', $step['with']['severity'] ?? null);
-                $this->assertStringContainsString('refs/tags/v', (string) ($step['if'] ?? ''));
+            if (str_contains((string) ($step['if'] ?? ''), 'refs/tags/v')) {
+                $blockers[$index] = $step;
             }
         }
 
         $this->assertNotNull($uploadIndex, 'the image scan no longer uploads its findings');
-        $this->assertNotNull($blockIndex, 'a CRITICAL in shipped bytes no longer blocks a tag');
+        $this->assertCount(1, $blockers, 'a CRITICAL in shipped bytes no longer blocks a tag');
+
+        $blockIndex = (int) array_key_first($blockers);
+        $with = (array) ($blockers[$blockIndex]['with'] ?? []);
+        $env = (array) ($blockers[$blockIndex]['env'] ?? []);
+
+        $this->assertSame('1', $with['exit-code'] ?? null, 'the tag blocker reports and lets the tag through');
+        $this->assertSame('CRITICAL', $with['severity'] ?? null);
+        $this->assertArrayNotHasKey('trivyignores', $with, 'an acceptance can now quiet the tag blocker');
+        $this->assertSame('/dev/null', $env['TRIVY_IGNOREFILE'] ?? null, "the tag blocker reads Trivy's default ignore file");
 
         $this->assertLessThan(
             $blockIndex,
@@ -319,24 +616,26 @@ final class ScannerStackTest extends TestCase
     }
 
     /**
-     * Both shipped images are scanned, not just the default one.
+     * Both application images are scanned, not just the default one.
      *
      * 🛑 An installation on the nginx profile runs the FPM image, so a
      * vulnerability present only there would be invisible to a stack that
      * scanned one image and called it done — the same reasoning that made the
-     * `expose_php` fix touch both Dockerfiles.
+     * `expose_php` fix touch both Dockerfiles. Every other image an
+     * installation runs is scanned too since CI-10, and ImageSupplyChainTest
+     * holds the whole list to the Dockerfiles in `deploy/`.
      */
-    public function test_both_shipped_images_are_scanned(): void
+    public function test_both_application_images_are_scanned(): void
     {
         /** @var array{jobs: array{'trivy-images': array{strategy: array{matrix: array{include: list<array{dockerfile: string}>}}}}} $workflow */
         $workflow = Yaml::parseFile(self::WORKFLOW);
 
         $images = $workflow['jobs']['trivy-images']['strategy']['matrix']['include'];
+        $scanned = array_column($images, 'dockerfile');
 
-        $this->assertSame(
-            ['deploy/Dockerfile', 'deploy/Dockerfile.fpm'],
-            array_column($images, 'dockerfile'),
-        );
+        foreach (['deploy/Dockerfile', 'deploy/Dockerfile.fpm'] as $application) {
+            $this->assertContains($application, $scanned, "{$application} is not scanned");
+        }
 
         foreach ($images as $image) {
             $this->assertFileExists(__DIR__.'/../../../'.$image['dockerfile']);
@@ -488,6 +787,95 @@ final class ScannerStackTest extends TestCase
                 '`'.$check.'` is no longer in the per-change gate; if it moved into the scanner '
                 .'stack it now runs weekly instead of on every push',
             );
+        }
+    }
+
+    /**
+     * Every step of the workflow, or of one job, keyed by where it is.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    private static function steps(?string $only = null): array
+    {
+        /** @var array{jobs: array<string, array{steps?: list<array<string, mixed>>}>} $workflow */
+        $workflow = Yaml::parseFile(self::WORKFLOW);
+
+        $steps = [];
+
+        foreach ($workflow['jobs'] as $job => $definition) {
+            if ($only !== null && $job !== $only) {
+                continue;
+            }
+
+            foreach ($definition['steps'] ?? [] as $index => $step) {
+                $steps["job `{$job}` step {$index}"] = $step;
+            }
+        }
+
+        return $steps;
+    }
+
+    /**
+     * Runs the watchdog's own script against a stand-in `gh` whose default
+     * branch was last committed to `$days` days ago.
+     *
+     * The script is the one in the workflow, so the test checks what the
+     * runner would execute rather than what the script looks like.
+     *
+     * @return array{0: int, 1: string, 2: string} the exit code, the output, and every `gh` call
+     */
+    private function runScheduleWatch(int $days, string $openIssue): array
+    {
+        /** @var array{jobs: array{schedule-watch: array{steps: list<array{run?: string, env?: array<string, string>}>}}} $workflow */
+        $workflow = Yaml::parseFile(self::WORKFLOW);
+
+        $step = $workflow['jobs']['schedule-watch']['steps'][0];
+
+        $dir = sys_get_temp_dir().'/docup-schedule-watch-'.bin2hex(random_bytes(6));
+        mkdir($dir);
+
+        try {
+            // An hour past the whole days, so the age rounds down to exactly
+            // $days however long the run takes.
+            file_put_contents($dir.'/last', gmdate('Y-m-d\TH:i:s\Z', time() - $days * 86400 - 3600));
+            file_put_contents($dir.'/open', $openIssue);
+            file_put_contents($dir.'/calls', '');
+
+            $repository = self::REPOSITORY;
+
+            file_put_contents($dir.'/gh', <<<SH
+                #!/usr/bin/env bash
+                printf '%s\\n' "\$*" >> '{$dir}/calls'
+                case "\$*" in
+                  'api repos/{$repository} --jq .default_branch')                     echo main ;;
+                  'api repos/{$repository}/commits/main --jq .commit.committer.date') cat '{$dir}/last' ;;
+                  'label create '*|'issue comment '*|'issue create '*)                 ;;
+                  'issue list '*)                                                      cat '{$dir}/open' ;;
+                  *) echo "unexpected gh \$*" >&2; exit 2 ;;
+                esac
+                SH);
+            chmod($dir.'/gh', 0o755);
+
+            $result = (new Factory)
+                ->env([
+                    'GITHUB_REPOSITORY' => $repository,
+                    'GH_TOKEN' => 'not-a-token',
+                    'WARN_AFTER_DAYS' => (string) ($step['env']['WARN_AFTER_DAYS'] ?? ''),
+                    'PATH' => $dir.':'.(string) getenv('PATH'),
+                ])
+                ->run(['bash', '-c', (string) ($step['run'] ?? '')]);
+
+            return [
+                (int) $result->exitCode(),
+                $result->output().$result->errorOutput(),
+                (string) file_get_contents($dir.'/calls'),
+            ];
+        } finally {
+            foreach (glob($dir.'/*') ?: [] as $file) {
+                unlink($file);
+            }
+
+            rmdir($dir);
         }
     }
 }

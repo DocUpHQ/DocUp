@@ -687,8 +687,12 @@ final class Presenter
     {
         $apex = config('docup.origins.docs');
 
+        // Read as a typed array, not cast. Psalm's Laravel plugin types a
+        // config() value from the analysing machine's own environment, so
+        // with DOCUP_INGRESS_ADDRESSES empty, as in CI, the cast read as an
+        // empty array and failed the taint run (Phase 39, CI-05).
         /** @var list<string> $addresses */
-        $addresses = array_values(array_map('strval', (array) config('domains.ingress_addresses', [])));
+        $addresses = array_values(array_map('strval', config()->array('domains.ingress_addresses', [])));
 
         $instructions = DnsInstructions::for(
             $domain,

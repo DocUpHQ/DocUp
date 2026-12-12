@@ -1,0 +1,227 @@
+# SPDX-FileCopyrightText: 2026 The DocUp contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# 🛑 What the Trivy gates in `.github/workflows/scanners.yml` accept, and until
+# when (§9.4, §17 Phase 39, CI-05). A finding not accepted here fails the
+# repository scan and the image scans, on a pull request and on the weekly run.
+#
+# Every entry carries all three of these, and ScannerGateTest fails without
+# them:
+#
+#   id          the vulnerability, misconfiguration or secret rule accepted;
+#   statement   why, in a sentence a reviewer can disagree with;
+#   expired_at  when the acceptance lapses, at most 90 days ahead. From that
+#               day Trivy reports the finding again, so an acceptance is
+#               decided again rather than inherited.
+#
+# Scope an entry with `paths` (a file in the repository or in the image) or,
+# for a vulnerability, `purls`, unless the finding really is everywhere.
+# Otherwise accepting it in one place accepts it in all of them.
+#
+# 🛑 Never as a plain `.trivyignore`. Trivy reads that file without being
+# asked, so it would also quiet the scan that blocks a tag on a fixable
+# CRITICAL, which no acceptance may do. ScannerGateTest fails if one exists.
+#
+# The format is Trivy's YAML ignore file ("Filtering" in Trivy's guide,
+# docs/guide/configuration/filtering.md). Trivy calls it experimental, and the
+# version that reads it is pinned in the workflow.
+
+vulnerabilities:
+  # Found by the stack's first run (Phase 39, run 48678841255); the rest of
+  # what it found is fixed, not accepted.
+  - id: CVE-2025-47273
+    purls:
+      - pkg:pypi/setuptools@70.3.0
+    statement: >-
+      Reported in the MkDocs and Sphinx images from pip's vendored-package
+      SBOM (pip/_vendor/bom.cdx.json). pip vendors setuptools 70.3.0 only
+      for pkg_resources and drops the rest (pip's pyproject.toml, its
+      vendoring drop list), so setuptools/package_index.py, where the
+      PackageIndex.download path traversal is, is not in either image.
+      pip 26.3, 26.3.1 and pip's main branch (read 2026-12-11) all vendor
+      70.3.0; a pip that vendors a fixed one ends this.
+    expired_at: 2027-03-10
+  - id: CVE-2023-32700
+    purls:
+      - pkg:apk/alpine/texlive@2026.0-r0
+      - pkg:apk/alpine/libsynctex@2026.0-r0
+    statement: >-
+      A false positive from Alpine's texlive version scheme, in the Sphinx
+      image. Alpine's secdb records the fix as 20230506.66984-r0 (TeX Live
+      2023, r66984); since 3.23 Alpine numbers texlive by TeX Live year
+      (2025.2, 2026.0), which sorts below 20230506, so 2026.0-r0, TeX Live
+      2026 and three years past the fix, reads as unfixed. A texlive
+      rebuild (r1) raises it again, to be checked again.
+    expired_at: 2027-03-10
+
+  # npm's own tar, in the node build image: 22 advisories, one statement,
+  # written once and repeated by YAML alias. Each lapses on 2027-01-31,
+  # sooner than the rest, because npm's move to tar 8 is in progress.
+  - id: CVE-2026-140118
+    purls:
+      - pkg:npm/tar@7.5.22
+    statement: &npm-tar >-
+      npm's own bundled tar 7.5.22, in the node build image. No released npm
+      replaces it: 10.9.11, 11.21.3 and 12.2.3, the newest of each line
+      (2026-11-18), all bundle tar 7.5.22, and the fixes are in tar 8, which
+      npm has not adopted (npm/cli#10404). In this image npm unpacks only
+      what a repository's own manifest names, inside the §8.5 sandbox, where
+      that repository's own install scripts already run as the same user
+      with the same mounts (resources/toolchains/docusaurus.yaml runs npm ci
+      with scripts), so a hostile tarball gains nothing they do not have.
+    expired_at: 2027-01-31
+  - id: CVE-2026-140119
+    purls:
+      - pkg:npm/tar@7.5.22
+    statement: *npm-tar
+    expired_at: 2027-01-31
+  - id: CVE-2026-140229
+    purls:
+      - pkg:npm/tar@7.5.22
+    statement: *npm-tar
+    expired_at: 2027-01-31
+  - id: CVE-2026-140230
+    purls:
+      - pkg:npm/tar@7.5.22
+    statement: *npm-tar
+    expired_at: 2027-01-31
+  - id: CVE-2026-140231
+    purls:
+      - pkg:npm/tar@7.5.22
+    statement: *npm-tar
+    expired_at: 2027-01-31
+  - id: CVE-2026-140234
+    purls:
+      - pkg:npm/tar@7.5.22
+    statement: *npm-tar
+    expired_at: 2027-01-31
+  - id: CVE-2026-140235
+    purls:
+      - pkg:npm/tar@7.5.22
+    statement: *npm-tar
+    expired_at: 2027-01-31
+  - id: CVE-2026-140236
+    purls:
+      - pkg:npm/tar@7.5.22
+    statement: *npm-tar
+    expired_at: 2027-01-31
+  - id: CVE-2026-140238
+    purls:
+      - pkg:npm/tar@7.5.22
+    statement: *npm-tar
+    expired_at: 2027-01-31
+  - id: CVE-2026-140239
+    purls:
+      - pkg:npm/tar@7.5.22
+    statement: *npm-tar
+    expired_at: 2027-01-31
+  - id: CVE-2026-140240
+    purls:
+      - pkg:npm/tar@7.5.22
+    statement: *npm-tar
+    expired_at: 2027-01-31
+  - id: CVE-2026-140241
+    purls:
+      - pkg:npm/tar@7.5.22
+    statement: *npm-tar
+    expired_at: 2027-01-31
+  - id: CVE-2026-140242
+    purls:
+      - pkg:npm/tar@7.5.22
+    statement: *npm-tar
+    expired_at: 2027-01-31
+  - id: CVE-2026-140244
+    purls:
+      - pkg:npm/tar@7.5.22
+    statement: *npm-tar
+    expired_at: 2027-01-31
+  - id: CVE-2026-140245
+    purls:
+      - pkg:npm/tar@7.5.22
+    statement: *npm-tar
+    expired_at: 2027-01-31
+  - id: CVE-2026-140246
+    purls:
+      - pkg:npm/tar@7.5.22
+    statement: *npm-tar
+    expired_at: 2027-01-31
+  - id: CVE-2026-140247
+    purls:
+      - pkg:npm/tar@7.5.22
+    statement: *npm-tar
+    expired_at: 2027-01-31
+  - id: CVE-2026-140248
+    purls:
+      - pkg:npm/tar@7.5.22
+    statement: *npm-tar
+    expired_at: 2027-01-31
+  - id: CVE-2026-140249
+    purls:
+      - pkg:npm/tar@7.5.22
+    statement: *npm-tar
+    expired_at: 2027-01-31
+  - id: CVE-2026-140250
+    purls:
+      - pkg:npm/tar@7.5.22
+    statement: *npm-tar
+    expired_at: 2027-01-31
+  - id: CVE-2026-140251
+    purls:
+      - pkg:npm/tar@7.5.22
+    statement: *npm-tar
+    expired_at: 2027-01-31
+  - id: CVE-2026-140252
+    purls:
+      - pkg:npm/tar@7.5.22
+    statement: *npm-tar
+    expired_at: 2027-01-31
+
+misconfigurations:
+  # Found by the stack's first run (Phase 39, run 48678841255). Each lapses
+  # with hadolint's exception for the runner (workflow-lint.yml, SPEC §19
+  # decision 48), so the two are decided again together.
+  - id: DS-0002
+    paths:
+      - deploy/Dockerfile
+      - deploy/Dockerfile.fpm
+    statement: >-
+      The application images run PHP as root: FrankenPHP serves as root,
+      and so does php-fpm's master. RM-29 (S2-04, Phase 41) moves every
+      PHP process to an unprivileged user; until then this is a known,
+      tracked finding, not an accepted design.
+    expired_at: 2027-03-10
+  - id: DS-0002
+    paths:
+      - deploy/Dockerfile.runner
+    statement: >-
+      The runner drives the host's Docker socket, which is root on the host
+      whatever the container's user. RM-29 (S2-04, Phase 41) gives it an
+      image of its own with a non-root user.
+    expired_at: 2027-03-10
+  - id: DS-0001
+    paths:
+      - deploy/Dockerfile.runner
+    statement: >-
+      `docup-app:latest` is compose's local name for the application image,
+      on no registry, built from a base pinned by digest. RM-29 (S2-04,
+      Phase 41) replaces it with an image of the runner's own.
+    expired_at: 2027-03-10
+  - id: DS-0002
+    paths:
+      - deploy/Dockerfile.warden
+    statement: >-
+      The warden loads the sandbox's nftables rules, which needs
+      CAP_NET_ADMIN; the runner grants it to this container alone, with no
+      other capability and only the internal sandbox network (§8.5.9). A
+      non-root warden needs nft to carry that capability as a file
+      capability, which has not been tried; RM-208 tracks it.
+    expired_at: 2027-03-10
+  - id: DS-0002
+    paths:
+      - deploy/Dockerfile.openldap
+    statement: >-
+      A test fixture for Phase 26b's LDAP exit criterion. No installation
+      builds or runs it, and the image scans leave it out for that reason.
+    expired_at: 2027-03-10
+
+secrets: []

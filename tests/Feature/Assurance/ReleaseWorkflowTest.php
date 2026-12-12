@@ -1,0 +1,289 @@
+<?php
+
+// SPDX-FileCopyrightText: 2026 The DocUp contributors
+// SPDX-License-Identifier: Apache-2.0
+
+declare(strict_types=1);
+
+namespace Tests\Feature\Assurance;
+
+use Illuminate\Process\Factory;
+use PHPUnit\Framework\TestCase;
+use Symfony\Component\Yaml\Yaml;
+
+/**
+ * 🛑 §15.6, §9.4, §17 Phase 39 (CI-03, CI-08, CI-09): a release waits for the
+ * gate, the job that can sign does nothing else, and what it signs verifies
+ * only as this workflow's.
+ *
+ * Until Phase 39 a `v*` tag started `gate`, `scanners` and `release` as three
+ * independent workflows, and `release` published a signed, non-draft release
+ * in about forty seconds, long before the gate's thirteen minutes or the image
+ * scan could fail. One job held `contents: write` and `id-token: write`, ran
+ * `composer install` with its plugins active, and interpolated the dispatch
+ * input into shell. These assertions are the shape that replaced it.
+ */
+final class ReleaseWorkflowTest extends TestCase
+{
+    private const string RELEASE = __DIR__.'/../../../.github/workflows/release.yml';
+
+    /** 🛑 CI-03: nothing is published until the gate, the restore drill and the image scan pass. */
+    public function test_publishing_needs_the_gate_and_the_image_scan(): void
+    {
+        $jobs = self::jobs();
+
+        $this->assertSame('./.github/workflows/gate.yml', $jobs['gate']['uses'] ?? null, 'the release does not run the gate');
+
+        // The image scan is the release's own job rather than a call into
+        // scanners.yml: that workflow uploads SARIF, which needs
+        // `security-events: write`, and here only `publish` may write.
+        /** @var array{include: list<array{dockerfile: string}>} $matrix */
+        $matrix = $jobs['images']['strategy']['matrix'];
+        $scanned = array_column($matrix['include'], 'dockerfile');
+
+        // Both application images at least. Every other image an installation
+        // runs is scanned too since CI-10, and ImageSupplyChainTest holds the
+        // whole list to the Dockerfiles in deploy/.
+        foreach (['deploy/Dockerfile', 'deploy/Dockerfile.fpm'] as $application) {
+            $this->assertContains($application, $scanned, 'the release does not scan both application images');
+        }
+
+        /** @var list<array{uses?: string, with?: array<string, string>}> $steps */
+        $steps = $jobs['images']['steps'];
+        $blocking = array_values(array_filter(
+            $steps,
+            static fn (array $s): bool => str_starts_with($s['uses'] ?? '', 'aquasecurity/trivy-action@')
+                && ($s['with']['exit-code'] ?? '') === '1'
+                && ($s['with']['severity'] ?? '') === 'CRITICAL',
+        ));
+        $this->assertCount(1, $blocking, 'no image scan fails the release on a CRITICAL finding');
+
+        $needs = (array) ($jobs['publish']['needs'] ?? []);
+
+        foreach (['gate', 'images', 'build'] as $required) {
+            $this->assertContains($required, $needs, "publishing does not wait for {$required}");
+        }
+    }
+
+    /** 🛑 CI-07, CI-09: only the publishing job can write or sign. */
+    public function test_only_the_publishing_job_holds_write_or_signing_permission(): void
+    {
+        foreach (self::jobs() as $name => $job) {
+            /** @var array<string, string> $permissions */
+            $permissions = (array) ($job['permissions'] ?? []);
+
+            $writes = array_keys(array_filter($permissions, static fn (string $level): bool => $level === 'write'));
+
+            if ($name === 'publish') {
+                sort($writes);
+                $this->assertSame(['contents', 'id-token'], $writes, 'the publishing job holds more than it needs');
+
+                continue;
+            }
+
+            $this->assertSame([], $writes, "job `{$name}` holds a write permission");
+        }
+    }
+
+    /** 🛑 CI-03: the release is created as a draft and promoted only once its assets are attached. */
+    public function test_the_release_is_a_draft_until_promoted(): void
+    {
+        $script = self::script('publish');
+
+        $this->assertStringContainsString('--draft', $script, 'the release is created already public');
+        $this->assertStringContainsString('--draft=false', $script, 'the draft is never promoted');
+    }
+
+    /**
+     * 🛑 CI-09: no expression is expanded into a privileged shell script, and a
+     * dispatch builds only an existing tag that matches the version pattern.
+     */
+    public function test_no_expression_reaches_a_privileged_shell(): void
+    {
+        $this->assertStringNotContainsString('${{', self::script('publish'), 'an expression is expanded into the publishing shell');
+        $this->assertStringNotContainsString('${{', self::script('build'), 'an expression is expanded into the build shell');
+
+        $build = self::script('build');
+        $this->assertStringContainsString('^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$', $build, 'the tag is not validated before use');
+    }
+
+    /**
+     * 🛑 CI-09: the tag check refuses anything that is not exactly a release
+     * tag, run as the runner runs it. Its first version used `grep`, which
+     * matches line by line: `v1.2.3`, a newline and anything at all passed,
+     * and the rest was written into `$GITHUB_OUTPUT` as further outputs. A
+     * ref name cannot hold a newline; a dispatch input can.
+     */
+    public function test_the_tag_check_refuses_anything_but_a_release_tag(): void
+    {
+        $script = '';
+
+        /** @var list<array{id?: string, run?: string}> $steps */
+        $steps = self::jobs()['build']['steps'];
+
+        foreach ($steps as $step) {
+            if (($step['id'] ?? null) === 'version') {
+                $script = $step['run'] ?? '';
+            }
+        }
+
+        $this->assertNotSame('', $script, 'the build job has no version step');
+
+        foreach (['v0.0.1' => '0.0.1', 'v1.2.3-rc.1' => '1.2.3-rc.1'] as $tag => $version) {
+            [$exit, $outputs] = self::runVersionStep($script, $tag);
+
+            $this->assertSame(0, $exit, 'the tag check refused '.json_encode($tag));
+            $this->assertSame("tag={$tag}\nversion={$version}", trim($outputs));
+        }
+
+        $refused = ['main', 'v1.2', 'refs/heads/v1.2.3', 'v1.2.3;id', 'v1.2.3$(id)', "v1.2.3\nversion=0.0.0", "v1.2.3\r::warning::forged"];
+
+        foreach ($refused as $tag) {
+            [$exit, $outputs] = self::runVersionStep($script, $tag);
+
+            $this->assertSame(1, $exit, 'the tag check accepted '.json_encode($tag));
+            $this->assertSame('', $outputs, 'a refused tag still wrote outputs: '.json_encode($outputs));
+        }
+    }
+
+    /** 🛑 CI-09: a dispatch checks out a tag, never an arbitrary ref such as a fork's pull request. */
+    public function test_a_dispatch_checks_out_only_a_tag(): void
+    {
+        /** @var list<array{uses?: string, with?: array<string, string>}> $steps */
+        $steps = self::jobs()['build']['steps'];
+
+        $checkout = array_values(array_filter($steps, static fn (array $s): bool => str_starts_with($s['uses'] ?? '', 'actions/checkout@')));
+
+        $this->assertCount(1, $checkout);
+        $this->assertStringStartsWith('refs/tags/', $checkout[0]['with']['ref'] ?? '', 'the build checks out something other than a tag');
+    }
+
+    /**
+     * 🛑 CI-08: every verification names one signer, this workflow on a tag
+     * pushed to it. Until Phase 39 a pattern over the repository accepted a
+     * certificate from any workflow on any ref, a feature branch included,
+     * and `VERIFYING.md` told operators to use the same pattern.
+     */
+    public function test_verification_names_exactly_one_signer(): void
+    {
+        $this->assertStringNotContainsString(
+            '--certificate-identity-regexp',
+            (string) file_get_contents(self::RELEASE),
+            'a pattern accepts more than one signer',
+        );
+
+        $publish = self::script('publish');
+        $this->assertStringContainsString('identity="https://github.com/${GITHUB_WORKFLOW_REF}"', $publish);
+
+        // The run's own verifications and the ones VERIFYING.md hands to an
+        // operator, every one of them.
+        $commands = array_slice(explode('cosign verify-blob', $publish), 1);
+        $this->assertGreaterThanOrEqual(4, count($commands));
+
+        foreach ($commands as $segment) {
+            $command = self::command($segment);
+
+            $this->assertStringContainsString('--certificate-identity ', $command);
+            $this->assertStringContainsString('--certificate-github-workflow-trigger push', $command);
+        }
+    }
+
+    /**
+     * 🛑 CI-08: each SBOM is attested against the source archive, which the
+     * build job makes before any dependency's code runs there, and which the
+     * publishing job refuses to sign if its bytes changed on the way.
+     */
+    public function test_the_attestations_are_about_an_archive_nothing_could_alter(): void
+    {
+        $publish = self::script('publish');
+
+        $attestations = array_slice(explode('cosign attest-blob', $publish), 1);
+        $this->assertCount(1, $attestations, 'one attest-blob command, in a loop over both SBOMs');
+        $this->assertStringEndsWith('"$archive"', trim(self::command($attestations[0])), 'an attestation is about something other than the source archive');
+
+        /** @var list<array{uses?: string, run?: string}> $steps */
+        $steps = self::jobs()['build']['steps'];
+
+        $archivedAt = null;
+        $dependencyCodeAt = null;
+
+        foreach ($steps as $index => $step) {
+            $run = $step['run'] ?? '';
+
+            if ($archivedAt === null && str_contains($run, 'git archive')) {
+                $archivedAt = $index;
+            }
+
+            if ($dependencyCodeAt === null && (str_starts_with($step['uses'] ?? '', 'shivammathur/setup-php@') || str_contains($run, 'composer '))) {
+                $dependencyCodeAt = $index;
+            }
+        }
+
+        $this->assertNotNull($archivedAt, 'the build job makes no source archive');
+        $this->assertNotNull($dependencyCodeAt);
+        $this->assertLessThan($dependencyCodeAt, $archivedAt, 'the archive is made after dependency code has run beside it');
+
+        /** @var array<string, string> $env */
+        $env = self::jobs()['publish']['env'] ?? [];
+        $this->assertSame('${{ needs.build.outputs.archive-sha256 }}', $env['ARCHIVE_SHA256'] ?? null);
+
+        $checkedAt = strpos($publish, '"$ARCHIVE_SHA256"');
+        $this->assertNotFalse($checkedAt, 'the publishing job signs an archive it never compared');
+        $this->assertLessThan((int) strpos($publish, 'cosign sign-blob'), $checkedAt, 'the archive is compared after it is signed');
+    }
+
+    /**
+     * Runs the version step with `$tag` as the requested ref.
+     *
+     * @return array{0: int, 1: string} the exit code, and what the step wrote to `$GITHUB_OUTPUT`
+     */
+    private static function runVersionStep(string $script, string $tag): array
+    {
+        $file = (string) tempnam(sys_get_temp_dir(), 'docup-output-');
+
+        try {
+            $result = (new Factory)
+                ->env(['REQUESTED' => $tag, 'GITHUB_OUTPUT' => $file])
+                ->run(['bash', '-c', $script]);
+
+            return [(int) $result->exitCode(), (string) file_get_contents($file)];
+        } finally {
+            if (is_file($file)) {
+                unlink($file);
+            }
+        }
+    }
+
+    /** One shell command with its continuation lines, from the text after its name. */
+    private static function command(string $segment): string
+    {
+        $lines = [];
+
+        foreach (explode("\n", $segment) as $line) {
+            $lines[] = $line;
+
+            if (! str_ends_with(rtrim($line), '\\')) {
+                break;
+            }
+        }
+
+        return implode("\n", $lines);
+    }
+
+    /** @return array<string, array<string, mixed>> */
+    private static function jobs(): array
+    {
+        /** @var array{jobs: array<string, array<string, mixed>>} $workflow */
+        $workflow = Yaml::parseFile(self::RELEASE);
+
+        return $workflow['jobs'];
+    }
+
+    private static function script(string $job): string
+    {
+        /** @var list<array{run?: string}> $steps */
+        $steps = self::jobs()[$job]['steps'] ?? [];
+
+        return implode("\n", array_map(static fn (array $step): string => $step['run'] ?? '', $steps));
+    }
+}

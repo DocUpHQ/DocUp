@@ -14,25 +14,27 @@
 
 name: gate
 
-# 🛑 Tags run the whole gate, not just the release workflow (§15.2, §17).
+# 🛑 A release runs the whole gate, and waits for it (§15.2, §17).
 #
 # Phase 36's exit criterion is that the restore drill "proves it on every
-# RELEASE". It did not. The drill lives in this file, which ran on `main` and
-# on pull requests; `release.yml` triggers on `v*` tags and contains no drill.
-# A tag can be pushed at any commit, and this branch alone has had three gate
-# runs cancelled by a later push — so a release could be cut from a commit
-# whose gate never finished, with nothing having restored its backup format.
+# RELEASE". Phase 37 added a `v*` trigger here so that a tag ran the gate, and
+# the 2026-12-10 review found that was not enough (CI-03): `release.yml` also
+# triggered on the tag, ran beside this workflow rather than after it, and
+# could publish a signed release in forty seconds while the drill was still
+# restoring.
 #
-# Adding the tag trigger here means the commit being released is the commit the
-# full gate ran against: the restore drill, the private-asset containment
-# self-test, the build-network isolation self-test, the suite, the scanners.
-# The release workflow then adds provenance on top rather than standing alone.
+# Since Phase 39 the release CALLS this workflow (`workflow_call`) and its
+# publishing job needs it, so the commit being released is the commit the full
+# gate passed on: the restore drill, the private-asset containment self-test,
+# the build-network isolation self-test, the suite. The `v*` trigger is gone
+# from here deliberately. A tag would otherwise run this twice in one
+# concurrency group, and the run cancelled could be the release's.
 on:
   push:
     branches: [main]
-    tags: ['v*']
   pull_request:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -48,15 +50,17 @@ permissions:
 # this repository, expiring with the job, and already the token
 # `actions/checkout` used — so this grants nothing that was not already granted.
 #
-# 🛑 At workflow level because there are three `composer install` sites and a
-# per-step version is a list somebody forgets to extend — the same argument the
-# MFA middleware carries for being on the whole web group. The containerised
-# site needs it passed through explicitly; see that step.
+# 🛑 On the install steps only, not the workflow (Phase 39, CI-16). It was
+# workflow-wide until then, "because a per-step version is a list somebody
+# forgets to extend", and so every step of every job held the token: `npm ci`
+# with its lifecycle scripts, and the pull request's own test code. A test
+# keeps the list now instead: WorkflowSupplyChainTest fails if a step that
+# runs `composer install` on the runner lacks it, or if any other step, job
+# or workflow has it. The containerised site passes it through explicitly;
+# see that step.
 env:
-  COMPOSER_AUTH: '{"github-oauth":{"github.com":"${{ secrets.GITHUB_TOKEN }}"}}'
-
-  # 🛑 AND the parallelism, which is what actually fixes it. The token above was
-  # the first diagnosis and it was wrong: authentication raises the REQUEST
+  # 🛑 The parallelism, which is what actually fixes it. The token was the
+  # first diagnosis and it was wrong: authentication raises the REQUEST
   # quota, and the next run failed the same way with 87 dropped downloads in one
   # job — `curl error 56 Connection died` eighty-one times and `curl error 28`
   # six times. Many packages failing at once, not a sequence of refusals.
@@ -78,15 +82,33 @@ concurrency:
 
 jobs:
 
+  # 🛑 On both PHP versions DocUp is held to (Phase 39, CI-19). ADR 0007 makes
+  # 8.4 the floor, as composer.json's `php` constraint states, and the images
+  # an operator runs ship 8.5 (deploy/Dockerfile, deploy/Dockerfile.fpm). Until
+  # Phase 39 this ran on 8.4 alone, so the suite never ran on the version that
+  # is deployed. The integration jobs still run inside the images, on 8.5
+  # only, and the other runner jobs on the floor only; this is the job that
+  # runs the whole suite on both. GateIntegrityTest holds the matrix to those
+  # two sources.
+  #
+  # Each leg is a whole gate rather than the suite alone: Larastan reads the
+  # running PHP's version unless told otherwise, so its findings can differ
+  # too. `fail-fast: false`, so a failure on one version still reports the
+  # other. The check names are `baseline gate (8.4)` and `baseline gate (8.5)`,
+  # and those are what the ruleset on `main` must require (CI-01).
   baseline:
-    name: baseline gate
+    name: baseline gate (${{ matrix.php }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.4', '8.5']
 
     services:
       mysql:
         # SPEC 11.1: MySQL 8.4 LTS. 8.0 reached end of life in April 2026.
-        image: mysql:8.4
+        image: mysql:8.4@sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378
         env:
           MYSQL_ROOT_PASSWORD: docup-root
           MYSQL_DATABASE: docup_test
@@ -98,14 +120,17 @@ jobs:
           --health-interval=5s --health-timeout=5s --health-retries=20
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       - name: Set up PHP
-        uses: shivammathur/setup-php@v2
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           # ADR 0007: the floor is 8.4.1. Dom\HTMLDocument is a language-level
-          # requirement of the section extractor and is absent in 8.3.
-          php-version: '8.4'
+          # requirement of the section extractor and is absent in 8.3. The
+          # other leg is the 8.5 the images ship; see the job's comment.
+          php-version: ${{ matrix.php }}
           # curl is explicit from Phase 05: the SPEC 8.3.9 egress client owns
           # its own cURL handle rather than inheriting Guzzle's defaults, so
           # ext-curl is a composer requirement and not an incidental.
@@ -137,6 +162,8 @@ jobs:
         run: cp .env.example .env
 
       - name: Install dependencies
+        env:
+          COMPOSER_AUTH: '{"github-oauth":{"github.com":"${{ secrets.GITHUB_TOKEN }}"}}'
         run: composer install --no-interaction --prefer-dist --no-progress
 
       - name: Code style (Pint)
@@ -159,7 +186,7 @@ jobs:
       # it means a broken front-end build fails the gate instead of shipping.
       # Nothing else in CI compiles the front end.
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24'
           cache: npm
@@ -280,55 +307,110 @@ jobs:
           echo "::error title=Test failures::${encoded}"
           exit 1
 
+      # 🛑 §9.3.6 says `--abandoned=fail`, and until Phase 39 this said
+      # `report` (CI-13): an abandoned dependency, which nobody will patch
+      # when its next advisory lands, was printed and passed, while the
+      # scheduled audit in `audit.yml` already used `fail`. Composer 2.10 and
+      # later also fail this step on a version flagged as malware, and refuse
+      # to install one: `config.policy` in composer.json states both rather
+      # than leaving them to Composer's defaults (SupplyChainPolicyTest).
       - name: Dependency audit
-        run: composer audit --locked --abandoned=report
+        run: composer audit --locked --abandoned=fail
 
-  # 🛑 Exit criterion: a LOWERED gate threshold turns CI red. CODEOWNERS makes
-  # a human read the change; this makes the machine refuse it. Two independent
-  # controls, because the failure mode is a phase under time pressure lowering
-  # the bar instead of fixing the code, and that phase is reviewing its own PR.
+  # 🛑 Exit criterion: a LOWERED gate threshold turns CI red. This job is the
+  # one control on the thresholds, because the failure mode is a phase under
+  # time pressure lowering the bar instead of fixing the code, and that phase
+  # is reviewing its own PR. CODEOWNERS cannot be a second control while there
+  # is one maintainer (SPEC 9.4, amended in Phase 39).
+  #
+  # Floors must not fall and ceilings must not rise (Phase 39, CI-14). Until
+  # then it compared four numbers, and an ignored PHPStan error, a suppressed
+  # Psalm finding or a skipped test lowered the bar without moving any of
+  # them; config/docup.php now carries a ceiling on each, which
+  # GateCeilingsTest holds equal to what the tree contains. What this job
+  # cannot see, GateIntegrityTest holds on every run: that the gate's jobs and
+  # steps are all still here, and that none of them was made unable to fail.
+  #
+  # 🛑 The limit, plainly: on a pull request this job, and those tests, run as
+  # the pull request wrote them, so one PR can lower a gate and edit the
+  # check. What stops that PR is the ruleset on `main` requiring these checks
+  # by name and refusing a bypass (CI-01). A PR that edits this job or those
+  # tests is the one to read line by line.
   thresholds:
     name: gate thresholds did not decrease
     runs-on: ubuntu-latest
     if: github.event_name == 'pull_request'
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Compare thresholds against the base branch
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
-          base="${{ github.event.pull_request.base.sha }}"
+          : "${BASE:?the pull request has no base commit}"
 
-          extract() {
-            # phpstan level, and the numeric gate thresholds from config/docup.php
-            {
-              git show "$1:phpstan.neon"        2>/dev/null | sed -n 's/^ *level: *\([0-9]*\).*/phpstan_level=\1/p'
-              git show "$1:phpstan-strict.neon" 2>/dev/null | sed -n 's/^ *level: *\([0-9]*\).*/phpstan_strict_level=\1/p'
-              git show "$1:config/docup.php"    2>/dev/null | sed -n "s/.*'mutation_min_score' *=> *\([0-9]*\).*/mutation_min_score=\1/p"
-              git show "$1:config/docup.php"    2>/dev/null | sed -n "s/.*'corpus_min_cases' *=> *\([0-9]*\).*/corpus_min_cases=\1/p"
-            } | sort
+          # A file absent at one end reads as no numbers, so a removed file
+          # is a removed number below rather than an error that hides why.
+          show() {
+            if git cat-file -e "$1:$2" 2>/dev/null; then
+              git show "$1:$2"
+            fi
           }
 
-          extract "$base" > /tmp/before.txt
-          extract HEAD     > /tmp/after.txt
+          # Each gate number at one revision, as floor_<name>=<n> or
+          # ceiling_<name>=<n>. A value that is not a plain integer alone on
+          # its line is not read at all, so it shows up as removed.
+          numbers() {
+            {
+              show "$1" phpstan.neon        | sed -n 's/^ *level: *\([0-9][0-9]*\) *$/floor_phpstan_level=\1/p'
+              show "$1" phpstan-strict.neon | sed -n 's/^ *level: *\([0-9][0-9]*\) *$/floor_phpstan_strict_level=\1/p'
+              for key in mutation_min_score corpus_min_cases; do
+                show "$1" config/docup.php | sed -n "s/^ *'${key}' => \([0-9][0-9]*\),\$/floor_${key}=\1/p"
+              done
+              for key in phpstan_ignores psalm_suppressions psalm_taint_baseline test_skips; do
+                show "$1" config/docup.php | sed -n "s/^ *'${key}' => \([0-9][0-9]*\),\$/ceiling_${key}=\1/p"
+              done
+            } | LC_ALL=C sort
+          }
 
-          echo "--- base ---";  cat /tmp/before.txt
-          echo "--- head ---";  cat /tmp/after.txt
+          before="$(mktemp)"
+          after="$(mktemp)"
+          numbers "$BASE" > "$before"
+          numbers HEAD > "$after"
+
+          echo "--- base ---"; cat "$before"
+          echo "--- head ---"; cat "$after"
 
           failed=0
-          while IFS='=' read -r key before; do
-            after=$(sed -n "s/^${key}=//p" /tmp/after.txt | head -1)
-            if [ -z "$after" ]; then
-              echo "::error::gate threshold [$key] was REMOVED (was $before)"
+
+          # A number stated twice could be compared against either copy.
+          for side in "$before" "$after"; do
+            for key in $(cut -d= -f1 "$side" | uniq -d); do
+              echo "::error::gate number [$key] is stated more than once"
               failed=1
-            elif [ "$after" -lt "$before" ]; then
-              echo "::error::gate threshold [$key] DECREASED: $before -> $after (SPEC 9.4)"
+            done
+          done
+
+          # A number new at HEAD has nothing to compare against; it is held
+          # from the next pull request on.
+          while IFS='=' read -r key was; do
+            now="$(sed -n "s/^${key}=//p" "$after" | head -1)"
+            if [ -z "$now" ]; then
+              echo "::error::gate number [$key] was REMOVED, or is no longer a plain integer (was $was)"
+              failed=1
+            elif [[ $key == floor_* ]] && [ "$now" -lt "$was" ]; then
+              echo "::error::gate floor [$key] DECREASED: $was -> $now (SPEC 9.4)"
+              failed=1
+            elif [[ $key == ceiling_* ]] && [ "$now" -gt "$was" ]; then
+              echo "::error::gate ceiling [$key] INCREASED: $was -> $now (SPEC 9.4)"
               failed=1
             fi
-          done < /tmp/before.txt
+          done < "$before"
 
           exit "$failed"
 
@@ -341,7 +423,7 @@ jobs:
 
     services:
       mysql:
-        image: mysql:8.4
+        image: mysql:8.4@sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378
         env:
           MYSQL_ROOT_PASSWORD: docup-root
           MYSQL_DATABASE: docup_test
@@ -353,9 +435,11 @@ jobs:
           --health-interval=5s --health-timeout=5s --health-retries=20
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
-      - uses: shivammathur/setup-php@v2
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: '8.4'
           # curl is explicit from Phase 05: the SPEC 8.3.9 egress client owns
@@ -372,7 +456,10 @@ jobs:
       - name: Provide an environment file before anything boots the app
         run: cp .env.example .env
 
-      - run: composer install --no-interaction --prefer-dist --no-progress
+      - name: Install dependencies
+        env:
+          COMPOSER_AUTH: '{"github-oauth":{"github.com":"${{ secrets.GITHUB_TOKEN }}"}}'
+        run: composer install --no-interaction --prefer-dist --no-progress
 
       - name: Migrate and check column coverage
         env:
@@ -403,9 +490,11 @@ jobs:
     timeout-minutes: 10
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
-      - uses: shivammathur/setup-php@v2
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: '8.4'
           extensions: pdo_mysql, intl, zip, gd, bcmath, sodium, pcntl, curl
@@ -415,7 +504,10 @@ jobs:
       - name: Provide an environment file before anything boots the app
         run: cp .env.example .env
 
-      - run: composer install --no-interaction --prefer-dist --no-progress
+      - name: Install dependencies
+        env:
+          COMPOSER_AUTH: '{"github-oauth":{"github.com":"${{ secrets.GITHUB_TOKEN }}"}}'
+        run: composer install --no-interaction --prefer-dist --no-progress
 
       - name: Every targeted requirement maps to evidence
         run: |
@@ -461,7 +553,7 @@ jobs:
 
     services:
       mysql:
-        image: mysql:8.4
+        image: mysql:8.4@sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378
         env:
           MYSQL_ROOT_PASSWORD: docup-root
           MYSQL_DATABASE: docup_test
@@ -473,16 +565,18 @@ jobs:
           --health-interval=5s --health-timeout=5s --health-retries=20
 
       valkey:
-        image: valkey/valkey:8-alpine
+        image: valkey/valkey:8-alpine@sha256:bed06242130285d540e3ab29a3a4128b72a05aeef0753d89320d5c1bd9a3998f
         ports: ['6379:6379']
         options: >-
           --health-cmd="valkey-cli ping"
           --health-interval=5s --health-timeout=5s --health-retries=20
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
-      - uses: shivammathur/setup-php@v2
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: '8.4'
           extensions: pdo_mysql, intl, zip, gd, bcmath, sodium, pcntl, curl
@@ -502,7 +596,10 @@ jobs:
       - name: Provide an environment file before anything boots the app
         run: cp .env.example .env
 
-      - run: composer install --no-interaction --prefer-dist --no-progress
+      - name: Install dependencies
+        env:
+          COMPOSER_AUTH: '{"github-oauth":{"github.com":"${{ secrets.GITHUB_TOKEN }}"}}'
+        run: composer install --no-interaction --prefer-dist --no-progress
 
       - name: Run every test that defends a corpus case
         env:
@@ -556,15 +653,17 @@ jobs:
     if: github.event_name == 'pull_request'
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Check sign-off on each commit
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          base="${{ github.event.pull_request.base.sha }}"
-          head="${{ github.event.pull_request.head.sha }}"
 
           # Trailers are read with git's own parser rather than a grep over the
           # message. The first version of this check used
@@ -574,16 +673,31 @@ jobs:
           # two identities. git knows what a trailer is; grep does not.
           lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 
+          # 🛑 CI-17: a commit's subject, author and trailers are written by
+          # whoever opened the pull request, and the runner reads any output
+          # line that starts with `::`, after leading spaces, as a workflow
+          # command. A trailer value is a line of its own, and the runner also
+          # ends a line at a bare carriage return, so a crafted value could emit
+          # its own `::error` or `::stop-commands::`. Every such value is put on
+          # one line first, with the encoding the test-failure annotation above
+          # uses: `%` first, or the others are encoded twice. SignOffCheckTest
+          # runs this script against hostile values.
+          oneline() {
+            printf '%s' "$1" \
+              | sed -e 's/%/%25/g' -e 's/\r/%0D/g' \
+              | sed -e ':a' -e 'N' -e '$!ba' -e 's/\n/%0A/g'
+          }
+
           failed=0
           while read -r sha; do
             [ -n "$sha" ] || continue
             author="$(git show -s --format='%an <%ae>' "$sha")"
-            subject="$(git show -s --format='%s' "$sha")"
+            subject="$(oneline "$(git show -s --format='%s' "$sha")")"
             trailers="$(git show -s --format='%(trailers:key=Signed-off-by,valueonly=true)' "$sha")"
 
             if [ -z "${trailers//[[:space:]]/}" ]; then
               echo "::error::missing Signed-off-by: $sha ($subject)"
-              echo "          fix with: git rebase --signoff ${base}"
+              echo "          fix with: git rebase --signoff ${BASE}"
               failed=1
               continue
             fi
@@ -602,11 +716,11 @@ jobs:
 
             if [ "$matched" -eq 0 ]; then
               echo "::error::sign-off does not match the author of $sha ($subject)"
-              echo "          author:    $author"
-              echo "          signed by: $trailers"
+              echo "          author:    $(oneline "$author")"
+              echo "          signed by: $(oneline "$trailers")"
               failed=1
             fi
-          done <<< "$(git rev-list --no-merges "${base}..${head}")"
+          done <<< "$(git rev-list --no-merges "${BASE}..${HEAD}")"
 
           if [ "$failed" -eq 0 ]; then
             echo "all commits signed off (DCO, §15.6)"
@@ -652,48 +766,56 @@ jobs:
             services: db cache app edge
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       - name: Compose an environment
         run: |
           set -euo pipefail
           cp .env.example .env
 
-          # Written directly rather than with `artisan key:generate`, which
-          # needs a bootable application and the application needs the key.
-          printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)" >> .env
-          printf 'APP_ENV=local\n' >> .env
+          {
+            # Written directly rather than with `artisan key:generate`, which
+            # needs a bootable application and the application needs the key.
+            printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)"
+            printf 'APP_ENV=local\n'
 
-          # 🛑 SPEC 8.22.1 refuses to start without this, and the fixture script
-          # mints an API token, which writes an audit entry. .env.example ships it
-          # EMPTY on purpose -- a committed default audit key is a key an attacker
-          # also has, and whoever holds it can forge a chain that verifies -- so
-          # every environment has to generate its own. A throwaway one is correct
-          # here: the run is destroyed with the runner, and nothing verifies a
-          # chain across runs.
-          printf 'DOCUP_AUDIT_KEY=%s\n' "$(openssl rand -hex 32)" >> .env
-          printf 'DOCUP_EDGE_DRIVER=%s\n' '${{ matrix.driver }}' >> .env
+            # 🛑 SPEC 8.22.1 refuses to start without this, and the fixture
+            # script mints an API token, which writes an audit entry.
+            # .env.example ships it EMPTY on purpose -- a committed default
+            # audit key is a key an attacker also has, and whoever holds it can
+            # forge a chain that verifies -- so every environment has to
+            # generate its own. A throwaway one is correct here: the run is
+            # destroyed with the runner, and nothing verifies a chain across
+            # runs.
+            printf 'DOCUP_AUDIT_KEY=%s\n' "$(openssl rand -hex 32)"
+            printf 'DOCUP_EDGE_DRIVER=%s\n' '${{ matrix.driver }}'
 
-          # The hosts the script sends as `Host:`. They never resolve and do not
-          # need to: every request goes to localhost with an explicit header,
-          # which is also what SPEC 8.9.4 says a project must be resolved from.
-          printf 'DOCUP_APP_HOST=docup.localhost\n' >> .env
-          printf 'DOCUP_DOCS_APEX=docup-docs.localhost\n' >> .env
-          printf 'DOCUP_PREVIEW_APEX=docup-previews.localhost\n' >> .env
-          printf 'DOCUP_ASSET_HOST=assets.docup-docs.localhost\n' >> .env
+            # The hosts the script sends as `Host:`. They never resolve and do
+            # not need to: every request goes to localhost with an explicit
+            # header, which is also what SPEC 8.9.4 says a project must be
+            # resolved from.
+            printf 'DOCUP_APP_HOST=docup.localhost\n'
+            printf 'DOCUP_DOCS_APEX=docup-docs.localhost\n'
+            printf 'DOCUP_PREVIEW_APEX=docup-previews.localhost\n'
+            printf 'DOCUP_ASSET_HOST=assets.docup-docs.localhost\n'
+          } >> .env
 
       - name: Build the image
         run: docker compose -f '${{ matrix.compose }}' build app
 
       # 🛑 `-e COMPOSER_AUTH` because this one runs INSIDE the container, and
       # `docker compose run` passes no host environment through on its own. The
-      # workflow-level variable would be silently absent here, which is the
-      # shape of fix that looks applied and is not — this job is where the
-      # zipball timeouts actually hit.
+      # step's variable would be silently absent there, which is the shape of
+      # fix that looks applied and is not — this job is where the zipball
+      # timeouts actually hit.
       #
       # A runtime environment variable, never a build argument: it must not
       # reach an image layer.
       - name: Install dependencies
+        env:
+          COMPOSER_AUTH: '{"github-oauth":{"github.com":"${{ secrets.GITHUB_TOKEN }}"}}'
         run: |
           docker compose -f '${{ matrix.compose }}' run --rm --no-deps \
             -e COMPOSER_AUTH -e COMPOSER_MAX_PARALLEL_HTTP app \
@@ -795,7 +917,7 @@ jobs:
 
     services:
       mysql:
-        image: mysql:8.4
+        image: mysql:8.4@sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378
         env:
           MYSQL_ROOT_PASSWORD: docup-root
           MYSQL_DATABASE: docup_test
@@ -823,10 +945,12 @@ jobs:
       DOCUP_CGROUP_ROOT: /sys/fs/cgroup
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       - name: Set up PHP
-        uses: shivammathur/setup-php@v2
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: '8.4'
           extensions: pdo_mysql, intl, zip, gd, bcmath, sodium, pcntl, curl
@@ -838,6 +962,8 @@ jobs:
         run: cp .env.example .env
 
       - name: Install dependencies
+        env:
+          COMPOSER_AUTH: '{"github-oauth":{"github.com":"${{ secrets.GITHUB_TOKEN }}"}}'
         run: composer install --no-interaction --prefer-dist --no-progress
 
       - name: Prepare the application
@@ -865,7 +991,16 @@ jobs:
           docker build -q -t docup/build-node:1   -f deploy/Dockerfile.node   .
           docker build -q -t docup/build-mdbook:1 -f deploy/Dockerfile.mdbook .
 
-          docker pull -q busybox:stable
+          # 🛑 busybox:stable, pinned by digest (Phase 39, CI-10). The
+          # runner's workspace export and its isolation self-test run
+          # `busybox:stable` by that name, so the pinned image is tagged with
+          # it: `docker run` uses a local tag and pulls nothing, and a moved
+          # upstream tag cannot change what this job tests. Refresh the
+          # digest by hand with `docker buildx imagetools inspect
+          # busybox:stable`; Dependabot does not read a `run:` script.
+          busybox='busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662'
+          docker pull -q "$busybox"
+          docker tag "$busybox" busybox:stable
 
       # 🛑 §8.5.14: "the default image — which carries a LaTeX distribution
       # for PDF output — MUST stay under a stated compressed-size ceiling,
@@ -1018,6 +1153,19 @@ jobs:
           # be load-bearing too, and a list that is complete cannot be
           # incomplete by omission. They are echoed below so a red log
           # shows the environment rather than inviting an inference.
+          #
+          # 🛑 And the list was incomplete by omission (Phase 39, CI-14).
+          # DOCUP_E2E and NO_COLOR are set on this step, not the job, and
+          # were not passed, so DOCUP_E2E stopped at `sudo` and the tests
+          # never saw it. The run before the fix skipped none of the 191,
+          # but a sandbox broken enough to skip them would have passed this
+          # job. GateIntegrityTest now holds that an E2E flag set on a step
+          # reaches each `sudo env` that runs the suite.
+          #
+          # `$argv` below is PHP's, so the single quotes that keep it from the
+          # shell are the point; ShellCheck cannot tell PHP from a forgotten
+          # double quote (SC2016, Phase 39, CI-12).
+          # shellcheck disable=SC2016
           php -r 'printf("%s: DB_HOST=%s DOCUP_CGROUP_ROOT=%s".PHP_EOL, $argv[1], getenv("DB_HOST") ?: "(unset)", getenv("DOCUP_CGROUP_ROOT") ?: "(unset)");' -- 'before sudo'
           sudo env "PATH=$PATH" "DB_HOST=${DB_HOST}" "DOCUP_CGROUP_ROOT=${DOCUP_CGROUP_ROOT}" \
             php -r 'printf("%s: DB_HOST=%s DOCUP_CGROUP_ROOT=%s".PHP_EOL, $argv[1], getenv("DB_HOST") ?: "(unset)", getenv("DOCUP_CGROUP_ROOT") ?: "(unset)");' -- ' after sudo'
@@ -1031,6 +1179,8 @@ jobs:
             "DOCUP_BUILD_ISOLATION=${DOCUP_BUILD_ISOLATION}" \
             "DOCUP_SANDBOX_EGRESS=${DOCUP_SANDBOX_EGRESS}" \
             "DOCUP_CGROUP_ROOT=${DOCUP_CGROUP_ROOT}" \
+            "DOCUP_E2E=${DOCUP_E2E}" \
+            "NO_COLOR=${NO_COLOR}" \
             ./vendor/bin/pest \
             tests/Feature/Builds \
             --colors=never 2>&1 | tee /tmp/sandbox.log
@@ -1077,7 +1227,7 @@ jobs:
 
     services:
       mysql:
-        image: mysql:8.4
+        image: mysql:8.4@sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378
         env:
           MYSQL_ROOT_PASSWORD: docup-root
           MYSQL_DATABASE: docup_test
@@ -1094,10 +1244,12 @@ jobs:
       NO_COLOR: '1'
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       - name: Set up PHP
-        uses: shivammathur/setup-php@v2
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: '8.4'
           extensions: pdo_mysql, intl, zip, gd, bcmath, sodium, pcntl, redis, ldap
@@ -1111,6 +1263,8 @@ jobs:
         run: cp .env.example .env
 
       - name: Install dependencies
+        env:
+          COMPOSER_AUTH: '{"github-oauth":{"github.com":"${{ secrets.GITHUB_TOKEN }}"}}'
         run: composer install --no-interaction --prefer-dist --no-progress
 
       - name: Prepare the application
@@ -1142,6 +1296,10 @@ jobs:
         run: |
           set -o pipefail
 
+          # `$app` is PHP's, so the single quotes that keep it from the shell
+          # are the point; ShellCheck cannot tell PHP from a forgotten double
+          # quote (SC2016, Phase 39, CI-12).
+          # shellcheck disable=SC2016
           min="$(
             php -r 'require "vendor/autoload.php";
               $app = require "bootstrap/app.php";
@@ -1261,19 +1419,23 @@ jobs:
     timeout-minutes: 20
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       - name: Compose an environment
         run: |
           set -euo pipefail
           cp .env.example .env
-          printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)" >> .env
-          printf 'APP_ENV=local\n' >> .env
-          printf 'DOCUP_AUDIT_KEY=%s\n' "$(openssl rand -hex 32)" >> .env
-          printf 'DOCUP_APP_HOST=docup.localhost\n' >> .env
-          printf 'DOCUP_DOCS_APEX=docup-docs.localhost\n' >> .env
-          printf 'DOCUP_PREVIEW_APEX=docup-previews.localhost\n' >> .env
-          printf 'DOCUP_ASSET_HOST=assets.docup-docs.localhost\n' >> .env
+          {
+            printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)"
+            printf 'APP_ENV=local\n'
+            printf 'DOCUP_AUDIT_KEY=%s\n' "$(openssl rand -hex 32)"
+            printf 'DOCUP_APP_HOST=docup.localhost\n'
+            printf 'DOCUP_DOCS_APEX=docup-docs.localhost\n'
+            printf 'DOCUP_PREVIEW_APEX=docup-previews.localhost\n'
+            printf 'DOCUP_ASSET_HOST=assets.docup-docs.localhost\n'
+          } >> .env
 
       # 🛑 BEFORE the stack comes up. The certificate is a bind mount and the
       # entrypoint refuses to start without it — slapd reads
@@ -1389,19 +1551,23 @@ jobs:
     timeout-minutes: 25
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       - name: Compose an environment
         run: |
           set -euo pipefail
           cp .env.example .env
-          printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)" >> .env
-          printf 'APP_ENV=local\n' >> .env
-          printf 'DOCUP_AUDIT_KEY=%s\n' "$(openssl rand -hex 32)" >> .env
-          printf 'DOCUP_APP_HOST=docup.localhost\n' >> .env
-          printf 'DOCUP_DOCS_APEX=docup-docs.localhost\n' >> .env
-          printf 'DOCUP_PREVIEW_APEX=docup-previews.localhost\n' >> .env
-          printf 'DOCUP_ASSET_HOST=assets.docup-docs.localhost\n' >> .env
+          {
+            printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)"
+            printf 'APP_ENV=local\n'
+            printf 'DOCUP_AUDIT_KEY=%s\n' "$(openssl rand -hex 32)"
+            printf 'DOCUP_APP_HOST=docup.localhost\n'
+            printf 'DOCUP_DOCS_APEX=docup-docs.localhost\n'
+            printf 'DOCUP_PREVIEW_APEX=docup-previews.localhost\n'
+            printf 'DOCUP_ASSET_HOST=assets.docup-docs.localhost\n'
+          } >> .env
 
       # 🛑 BEFORE the stack comes up. The certificate is a bind mount, so
       # Keycloak needs it to exist at start-up — a container that starts without
@@ -1558,19 +1724,23 @@ jobs:
     timeout-minutes: 20
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       - name: Compose an environment
         run: |
           set -euo pipefail
           cp .env.example .env
-          printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)" >> .env
-          printf 'APP_ENV=local\n' >> .env
-          printf 'DOCUP_AUDIT_KEY=%s\n' "$(openssl rand -hex 32)" >> .env
-          printf 'DOCUP_APP_HOST=docup.localhost\n' >> .env
-          printf 'DOCUP_DOCS_APEX=docup-docs.localhost\n' >> .env
-          printf 'DOCUP_PREVIEW_APEX=docup-previews.localhost\n' >> .env
-          printf 'DOCUP_ASSET_HOST=assets.docup-docs.localhost\n' >> .env
+          {
+            printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)"
+            printf 'APP_ENV=local\n'
+            printf 'DOCUP_AUDIT_KEY=%s\n' "$(openssl rand -hex 32)"
+            printf 'DOCUP_APP_HOST=docup.localhost\n'
+            printf 'DOCUP_DOCS_APEX=docup-docs.localhost\n'
+            printf 'DOCUP_PREVIEW_APEX=docup-previews.localhost\n'
+            printf 'DOCUP_ASSET_HOST=assets.docup-docs.localhost\n'
+          } >> .env
 
       - name: Build the image
         run: docker compose -f compose.yaml -f compose.meilisearch.yaml build app
@@ -1655,19 +1825,23 @@ jobs:
     timeout-minutes: 25
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       - name: Compose an environment
         run: |
           set -euo pipefail
           cp .env.example .env
-          printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)" >> .env
-          printf 'APP_ENV=local\n' >> .env
-          printf 'DOCUP_AUDIT_KEY=%s\n' "$(openssl rand -hex 32)" >> .env
-          printf 'DOCUP_APP_HOST=docup.localhost\n' >> .env
-          printf 'DOCUP_DOCS_APEX=docup-docs.localhost\n' >> .env
-          printf 'DOCUP_PREVIEW_APEX=docup-previews.localhost\n' >> .env
-          printf 'DOCUP_ASSET_HOST=assets.docup-docs.localhost\n' >> .env
+          {
+            printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)"
+            printf 'APP_ENV=local\n'
+            printf 'DOCUP_AUDIT_KEY=%s\n' "$(openssl rand -hex 32)"
+            printf 'DOCUP_APP_HOST=docup.localhost\n'
+            printf 'DOCUP_DOCS_APEX=docup-docs.localhost\n'
+            printf 'DOCUP_PREVIEW_APEX=docup-previews.localhost\n'
+            printf 'DOCUP_ASSET_HOST=assets.docup-docs.localhost\n'
+          } >> .env
 
       - name: Build the image
         run: docker compose -f compose.yaml -f compose.tls.yaml build app
@@ -1879,7 +2053,7 @@ jobs:
 
     services:
       mysql:
-        image: mysql:8.4
+        image: mysql:8.4@sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378
         env:
           MYSQL_ROOT_PASSWORD: docup-root
           MYSQL_DATABASE: docup_test
@@ -1891,9 +2065,11 @@ jobs:
           --health-interval=5s --health-timeout=5s --health-retries=20
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
-      - uses: shivammathur/setup-php@v2
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: '8.4'
           extensions: pdo_mysql, intl, zip, gd, bcmath, sodium, pcntl, curl
@@ -1903,7 +2079,10 @@ jobs:
       - name: Provide an environment file before anything boots the app
         run: cp .env.example .env
 
-      - run: composer install --no-interaction --prefer-dist --no-progress
+      - name: Install dependencies
+        env:
+          COMPOSER_AUTH: '{"github-oauth":{"github.com":"${{ secrets.GITHUB_TOKEN }}"}}'
+        run: composer install --no-interaction --prefer-dist --no-progress
 
       - name: A second schema for the restore to land in
         run: |

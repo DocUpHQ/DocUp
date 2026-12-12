@@ -1,0 +1,200 @@
+# SPDX-FileCopyrightText: 2026 The DocUp contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# 🛑 §9.3.6, §17 Phase 39 (CI-12): a pull request's workflows, Dockerfiles
+# and dependencies are checked before it merges, and a finding fails it.
+#
+#   actionlint         every workflow parses, its expressions type-check, and
+#                      every `run:` script passes ShellCheck.
+#   zizmor             security audits of the workflows and dependabot.yml:
+#                      injection, credentials, pinning, permissions, triggers.
+#   hadolint           every Dockerfile, with ShellCheck over each RUN line.
+#   dependency review  no dependency with a published advisory comes in
+#                      through the pull request.
+#
+# Why no `paths:` filter: a workflow that does not run cannot be a required
+# check. When a filter skips the workflow, a check required from it stays
+# pending, and the pull request cannot merge. Each job here takes seconds,
+# so running all four on every pull request costs less than the gap a
+# filter would leave.
+#
+# Why the linters run from images and not from actions: each runs from its
+# release image, pinned by digest, and its own code never sees the job's
+# token. zizmor is the exception: it is given the read-only token, because
+# its online audits are the ones that check a pinned SHA really belongs to
+# the action it claims to be.
+#
+# Why no configuration file: actionlint, zizmor and hadolint can each read
+# one from the repository, and one could quietly switch a finding off. None
+# exists, and zizmor and hadolint are run so that none would be read, and so
+# that inline ignore comments are not obeyed. Accepting a finding is a
+# change to this file, where it is visible as a change to the gate.
+name: workflow lint
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: workflow-lint-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  actionlint:
+    name: actionlint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Lint the workflows
+        run: |
+          set -euo pipefail
+          # The output quotes this pull request's own workflow lines. The
+          # runner reads a line that starts with `::` as a workflow command,
+          # so commands are off while the linter prints (CI-17).
+          token="$(openssl rand -hex 16)"
+          echo "::stop-commands::${token}"
+          status=0
+          docker run --rm --network none \
+            -v "$PWD:/repo:ro" -w /repo \
+            rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 \
+            -no-color \
+            || status=$?
+          echo "::${token}::"
+          exit "$status"
+
+  zizmor:
+    name: zizmor
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      # --min-severity=medium: low and informational findings are style.
+      # Every audit at medium or above is a way the workflows can be made to
+      # do something they should not.
+      # --no-config and --no-ignores: no zizmor.yml and no `# zizmor:
+      # ignore` comment can switch a finding off.
+      # --strict-collection: a workflow zizmor cannot parse fails the run,
+      # rather than being skipped with a warning and never audited.
+      # zizmor exits 13 or 14 when it reports a medium or high finding.
+      - name: Audit the workflows and dependabot.yml
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          token="$(openssl rand -hex 16)"
+          echo "::stop-commands::${token}"
+          status=0
+          docker run --rm -e GH_TOKEN \
+            -v "$PWD:/repo:ro" -w /repo \
+            ghcr.io/zizmorcore/zizmor:1.33.1@sha256:ecd3ffe6158de1322e05a044ed43749bee12b1dccb7e1a7859bc6ac4b2a1c516 \
+            --min-severity=medium --no-config --no-ignores --strict-collection \
+            --format=plain --color=never . \
+            || status=$?
+          echo "::${token}::"
+          exit "$status"
+
+  hadolint:
+    name: hadolint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      # The default failure threshold, info, is kept. Info covers ShellCheck's
+      # SC2015: `A && B || C`, which in a RUN line lets a failed install
+      # build an image anyway.
+      # --disable-ignore-pragma: no `# hadolint ignore=` comment is obeyed.
+      # The working directory is `/`, not the checkout, so no .hadolint.yaml
+      # in the pull request is read.
+      # 🛑 Three rules are accepted, here and nowhere else (SPEC §19, decided
+      # in Phase 39), and WorkflowLintTest pins the list:
+      #   DL3018, DL3008  apk and apt package versions are not pinned. What is
+      #                   pinned is the image: each base by digest (CI-10),
+      #                   and each build image by digest where it runs
+      #                   (§8.5.14). Alpine and Debian drop a version once it
+      #                   is superseded, so a pinned package breaks the next
+      #                   build after every security update, and Dependabot
+      #                   cannot move it. apk and apt check the distribution's
+      #                   signatures, and Trivy scans what was installed.
+      #                   Byte reproducibility is not claimed (§4.2).
+      #   DL3059          consecutive RUN lines: layer count is a size and
+      #                   cache trade-off, not a defect.
+      # 🛑 And one exception, for one file, until a date (SPEC §19, decision
+      # 48): deploy/Dockerfile.runner builds FROM `docup-app:latest` (DL3007)
+      # and runs as root to drive the host's Docker socket (DL3002). Both
+      # findings are real. RM-29 (S2-04, Phase 41) owns the fix: an image of
+      # the runner's own, with a non-root user. That file is linted in a run
+      # of its own, so the two rules are switched off nowhere else. On
+      # 2027-03-10 the exception lapses and the file is linted with the rest,
+      # whether or not Phase 41 has landed: keeping it is then a change
+      # somebody has to write, no more than 90 days ahead, and WorkflowLintTest
+      # refuses a later date.
+      - name: Lint every Dockerfile
+        run: |
+          set -euo pipefail
+          # Every tracked Dockerfile, found rather than listed, so a new one
+          # is linted the day it lands.
+          mapfile -d '' -t files < <(git ls-files -z -- '*Dockerfile' '*Dockerfile.*' '*.dockerfile')
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "::error::no Dockerfile found, and a lint of nothing passes"
+            exit 1
+          fi
+          excepted=deploy/Dockerfile.runner
+          if [ "$(date -u +%Y%m%d)" -ge 20270310 ]; then
+            excepted=
+          fi
+          lint=()
+          for file in "${files[@]}"; do
+            [ "$file" = "$excepted" ] || lint+=("$file")
+          done
+          token="$(openssl rand -hex 16)"
+          echo "::stop-commands::${token}"
+          status=0
+          docker run --rm --network none \
+            -v "$PWD:/repo:ro" \
+            ghcr.io/hadolint/hadolint:v2.16.1@sha256:e34c5043282e5d76212d5aff8e0cf002fb9348d6ccf19bd487b4a4675a16ff6d \
+            hadolint --no-color --disable-ignore-pragma \
+              --ignore DL3008 --ignore DL3018 --ignore DL3059 \
+              "${lint[@]/#//repo/}" \
+            || status=$?
+          # A missing file fails this run too, so the exception goes when the
+          # file does.
+          if [ -n "$excepted" ]; then
+            docker run --rm --network none \
+              -v "$PWD:/repo:ro" \
+              ghcr.io/hadolint/hadolint:v2.16.1@sha256:e34c5043282e5d76212d5aff8e0cf002fb9348d6ccf19bd487b4a4675a16ff6d \
+              hadolint --no-color --disable-ignore-pragma \
+                --ignore DL3008 --ignore DL3018 --ignore DL3059 \
+                --ignore DL3002 --ignore DL3007 \
+                "/repo/${excepted}" \
+              || status=$?
+          fi
+          echo "::${token}::"
+          exit "$status"
+
+  dependency-review:
+    name: dependency review
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # Compares the dependency graph at the base and the head through the
+      # API, so it needs no checkout. The graph covers composer.lock,
+      # package-lock.json and the actions the workflows use.
+      # Any severity, in every scope: the audit workflow's reasoning,
+      # because development dependencies build what ships and run in CI.
+      - name: Review the dependencies this pull request adds or changes
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: low
+          fail-on-scopes: runtime, development, unknown

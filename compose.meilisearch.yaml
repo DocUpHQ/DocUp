@@ -48,7 +48,10 @@ services:
     #
     # Resolved 2026-11-10; `docker inspect --format '{{index .RepoDigests 0}}'`
     # after a pull is how to update it.
-    image: getmeili/meilisearch@sha256:bed3fb650e62da53145777204891159242f6ea4ce69e215b36223af4aa64a0ae
+    # `v1.13.3` is the tag that resolved to this digest on 2026-12-10 (Phase 39,
+    # CI-10). It names the version; the digest still decides what runs, and
+    # Dependabot leaves this fixture alone (.github/dependabot.yml).
+    image: getmeili/meilisearch:v1.13.3@sha256:bed3fb650e62da53145777204891159242f6ea4ce69e215b36223af4aa64a0ae
 
     environment:
       # 🛑 A fixture key, and it says so in its own value.

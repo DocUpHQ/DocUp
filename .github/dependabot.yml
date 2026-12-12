@@ -1,0 +1,134 @@
+# SPDX-FileCopyrightText: 2026 The DocUp contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# 🛑 §9.3.6, §17 Phase 39 (CI-06, CI-07): every ecosystem DocUp ships or runs
+# is watched, so a fix upstream becomes a pull request here without anyone
+# having to look for it.
+#
+# Until Phase 39 nothing did. The 2026-12-10 review found no update automation
+# at all, and closing Phase 38 found the lock file shipping seven advisories
+# published the day before (#207). The scheduled audit in `audit.yml` is the
+# other half: Dependabot proposes, the audit fails loudly when nobody merged.
+#
+# Weekly and grouped, so the queue stays small enough to be read. Security
+# updates are not grouped and not held to the schedule: GitHub raises those as
+# soon as an advisory is published, independently of this file, once the
+# repository's Dependabot security updates are on.
+#
+# 🛑 A week's cooldown on every entry (Phase 39, CI-12). A version is
+# proposed only once it has been public for seven days, so a compromised
+# release that is caught and withdrawn within the week never reaches a pull
+# request here. §9.3.6 gives Composer and npm a release cooldown of their own;
+# this applies the same idea to every ecosystem Dependabot watches. It holds
+# back version updates only: security updates ignore it.
+#
+# Not covered here, deliberately, and owned elsewhere:
+# - packages the builder images install inline (`pip install`, `npm install -g`
+#   in `deploy/Dockerfile.*`). No manifest names them, so Dependabot cannot see
+#   them; the image scan (CI-10) is what watches those.
+# - image digests in `.github/workflows/`. GitHub documents Dependabot updating
+#   a workflow's `uses:` references, and says nothing of `container:` or
+#   `services:` images, so until a pull request shows otherwise those digests
+#   are refreshed by hand.
+version: 2
+
+updates:
+  - package-ecosystem: composer
+    directory: /
+    schedule:
+      interval: weekly
+    # A week: see the head of this file.
+    cooldown:
+      default-days: 7
+    groups:
+      composer-minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    # A week: see the head of this file.
+    cooldown:
+      default-days: 7
+    groups:
+      npm-minor-and-patch:
+        update-types: [minor, patch]
+
+  # Antora, as deploy/Dockerfile.node installs it: a manifest and lock of its
+  # own, so the node image's tree has a pull request like the application's
+  # (CI-10). npm itself is installed inline in that image and stays with the
+  # image scan, as the head of this file says. One group, so the CLI and the
+  # site generator move together, as Antora releases them.
+  - package-ecosystem: npm
+    directory: /deploy/node
+    schedule:
+      interval: weekly
+    # A week: see the head of this file.
+    cooldown:
+      default-days: 7
+    groups:
+      antora:
+        patterns: ['@antora/*']
+
+  # Every Dockerfile in `deploy/`. The fetcher takes any file whose name
+  # contains "dockerfile", whatever its suffix (dependabot-core,
+  # docker/lib/dependabot/docker/file_fetcher.rb, read 2026-12-10). Each base
+  # image is pinned as `tag@sha256:…` (CI-10), so a moved tag arrives as a new
+  # digest and a newer tag as a new tag, both in a diff somebody reads.
+  # Dependabot reads `FROM` lines and nothing else, which is why Composer is a
+  # stage of its own rather than a `COPY --from=composer:2`.
+  # `Dockerfile.runner` builds FROM the local `docup-app` image, which no
+  # registry holds, so it is ignored by name rather than left to fail a lookup
+  # on every run.
+  - package-ecosystem: docker
+    directory: /deploy
+    schedule:
+      interval: weekly
+    # A week: see the head of this file.
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: docup-app
+
+  # All eight compose files. The fetcher takes every root file matching
+  # `(docker-)?compose(-\w+)?(\.[\w-]+)?\.ya?ml` (dependabot-core,
+  # docker/lib/dependabot/docker_compose/file_fetcher.rb, read 2026-12-10).
+  # Phase 39's exit criterion, a Dependabot pull request per ecosystem, is what
+  # shows the rest.
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+    # A week: see the head of this file.
+    cooldown:
+      default-days: 7
+    # Dependabot names an image without its registry, so `quay.io/keycloak/
+    # keycloak` is `keycloak/keycloak` here.
+    ignore:
+      # Built from `deploy/Dockerfile.openldap` and never pulled: no registry
+      # holds it. A proposal for this name could only be for a stranger's
+      # image published under it.
+      - dependency-name: docup/openldap-fixture
+      # Test fixtures held at the version their evidence was measured against.
+      # Each compose file says which version and why. Moving one means
+      # measuring again, not updating a dependency, and a digest-only pin would
+      # be refreshed from `latest`, which hides a new version inside a digest
+      # diff.
+      - dependency-name: keycloak/keycloak
+      - dependency-name: getmeili/meilisearch
+      - dependency-name: letsencrypt/pebble
+
+  # The pins in `.github/workflows/` (CI-07). Dependabot keeps the SHA and
+  # rewrites the version comment beside it, which is the form
+  # WorkflowSupplyChainTest requires.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    # A week: see the head of this file.
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ['*']

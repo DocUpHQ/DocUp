@@ -18,11 +18,18 @@
 # This image is in the egress zone and the sandbox zone, and in no other:
 # it is the only thing a build container may send a packet to (§8.5.9).
 
-FROM alpine:3.21
+# The tag names the line and the digest the bytes (Phase 39, CI-10; §9.3.6);
+# deploy/Dockerfile says why. Resolved on 2026-12-10.
+FROM alpine:3.21@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab
 
+# `apk upgrade` first, for the reason deploy/Dockerfile.fetch gives: no newer
+# 3.21 image is coming, so busybox's fix for CVE-2026-140044 reaches this one
+# only from the 3.21 repository (Phase 39, CI-10; §9.3.6).
+#
 # `squid` alone: no ssl helpers, no auth helpers, no cachemgr CGI. Each of
 # those is a listener or a credential path this proxy has no use for.
-RUN apk add --no-cache squid \
+RUN apk upgrade --no-cache \
+    && apk add --no-cache squid \
     && rm -rf /etc/squid/squid.conf /var/cache/squid/*
 
 COPY deploy/proxy-entrypoint.sh /usr/local/bin/docup-proxy
@@ -31,14 +38,23 @@ COPY deploy/egress-allowlist.conf /etc/docup/egress-allowlist.conf
 
 # The entrypoint renders the configuration at start-up, so the directory it
 # writes into has to belong to the unprivileged user the proxy runs as —
-# otherwise `USER squid` below turns into a start-up failure that reads like
+# otherwise `USER 31:31` below turns into a start-up failure that reads like
 # a squid bug rather than a permission.
+#
+# 31:31 is the id Alpine's squid package gives its user (squid.pre-install:
+# `addgroup -S -g 31`, `adduser -S -u 31`). The package ignores a failure to
+# create the user, so the build checks the id rather than assuming it, and a
+# package that ever moves it fails here instead of running as someone else.
 RUN chmod 0755 /usr/local/bin/docup-proxy /usr/local/bin/docup-proxy-healthcheck \
-    && chown -R squid:squid /etc/squid /var/cache/squid /var/log/squid
+    && chown -R squid:squid /etc/squid /var/cache/squid /var/log/squid \
+    && test "$(id -u squid):$(id -g squid)" = "31:31"
 
 # Squid drops to this user itself; declaring it means the process is never
-# root even for the moment before it does.
-USER squid
+# root even for the moment before it does. By number, not name (hadolint
+# DL3066, Phase 39): a name means something only inside this image, and a
+# host or an orchestrator checking that the process is not root can read a
+# number without it.
+USER 31:31
 
 EXPOSE 3128
 

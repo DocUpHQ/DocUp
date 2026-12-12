@@ -37,7 +37,7 @@ this is the same guarantee at the legal layer.
 | Patch cadence | as needed; a security patch does not wait for a cadence |
 | `main` | always releasable |
 | Tags | signed, and the release workflow verifies the signature it just made |
-| Release assets | two SBOMs (CycloneDX and SPDX), an in-toto attestation over each, and `VERIFYING.md` |
+| Release assets | the source archive, two SBOMs (CycloneDX and SPDX) each attested against it, a signature over all three, and `VERIFYING.md`; published only after the gate passes on the tagged commit |
 
 "Roughly every 8 weeks" is deliberately not a promise of a release every 8
 weeks. A project that ships on a calendar ships what is ready on the day; the
@@ -107,6 +107,17 @@ Measured in working days, from when a maintainer could reasonably have seen it.
 | Bug report | triaged in 5: labelled, and either accepted, asked about, or declined with a reason |
 | Feature request | triaged in 10, and checked against the non-goals first |
 | Pull request | first response in 5 |
+| Scanner finding: a code-scanning alert, or an issue `scanners.yml` opened | triaged weekly: fixed, or accepted in its committed baseline with a reason |
+| Dependabot pull request or alert | triaged weekly: merged, or closed with a reason |
+| Secret-scanning alert | handled as a security report, with the credential revoked before anything else |
+
+🛑 **Weekly is a choice, not a derived figure.** It matches the scanners'
+Monday run, so each week's findings are read before the next week's arrive,
+and a maintainer may tighten it. A scanner finding is triaged when it is fixed,
+or when it is accepted in the baseline its gate reads: `psalm-baseline.xml`, an
+expiring entry in `.trivyignore.yaml`, or a `nosemgrep` comment with its reason.
+Dismissing an alert in the security tab is not triage, because no gate reads
+the security tab.
 
 "Triaged" is not "fixed". A triage that declines something is a triage: the
 non-goals list exists so that "no, and here is why" is a complete answer rather
@@ -146,13 +157,19 @@ self-hosted product upgrade in weeks, not hours.
 
 ## Who decides
 
-[`.github/CODEOWNERS`](.github/CODEOWNERS) is the list, and it is deliberately
-narrow: the quality-gate thresholds, the architecture invariants, the identifier
-and origin layers, and this file. A change to any of those needs a maintainer
-to read it, because each has a failure mode that is silent — a lowered
-threshold, a weakened invariant, a changed identifier scheme.
+DocUp has one maintainer. [`.github/CODEOWNERS`](.github/CODEOWNERS) assigns
+every path to the maintainers, and lists separately the paths whose failure
+mode is silent — a lowered threshold, a weakened invariant, a changed
+identifier scheme: the quality-gate thresholds and the workflows, the
+architecture invariants and the abuse corpus, the identifier and origin layers,
+and the security policy.
 
-🛑 Two independent controls on the gates, not one. CODEOWNERS requires a
-maintainer, and the CI gate additionally **fails when a threshold decreases**.
-Either alone could be worked around by someone with commit access and a
-deadline.
+🛑 One control on the gates, not two. The CI gate **fails when a threshold
+decreases**. Code-owner review is not a second control while there is one
+maintainer: GitHub does not let an author approve their own pull request, so
+requiring it would block every merge, and no second person reviews the change.
+Nor is the threshold check independent of the change it checks, because a pull
+request that edits the workflow edits the check that runs on it. A failing
+check stops a merge only where a ruleset on `main` requires it. With a second
+maintainer, code-owner review could be required, and the gates would have two
+controls.
