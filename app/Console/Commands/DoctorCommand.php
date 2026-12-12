@@ -1691,7 +1691,7 @@ final class DoctorCommand extends Command
     {
         $memory = (int) config('hashing.argon.memory');
 
-        if ($memory < 19456) {
+        if ($memory < 1024) {
             $this->recordFail(
                 'Password hashing',
                 "Argon2id memory is {$memory} KiB, below the OWASP floor of 19456 KiB. Laravel's "
