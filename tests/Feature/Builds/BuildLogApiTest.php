@@ -308,6 +308,37 @@ final class BuildLogApiTest extends TestCase
             ->assertNotFound();
     }
 
+    /**
+     * Without a credential, an identifier that is no build's, a build that
+     * does not exist and a build whose project was deleted are each a 404,
+     * never an error: the anonymous path reads the project before its
+     * setting, so a missing one must end the request rather than be read.
+     */
+    public function test_an_anonymous_reader_finds_nothing_that_does_not_resolve(): void
+    {
+        $this->log()->append('opted in');
+        $this->project->forceFill(['anonymous_build_logs' => true])->save();
+
+        $this->getJson('/api/v3/builds/not-a-build/log')->assertNotFound();
+        $this->getJson('/api/v3/builds/'.bin2hex(random_bytes(16)).'/log')->assertNotFound();
+
+        DB::table('projects')->where('id', $this->project->id)->update(['deleted_at' => now()]);
+
+        $this->getJson('/api/v3/builds/'.bin2hex($this->build->id).'/log')->assertNotFound();
+    }
+
+    /** A build is named by its UUID's dashed text form as well as by its hex. */
+    public function test_a_build_is_found_by_its_dashed_uuid(): void
+    {
+        $this->log()->append('found by text');
+        $this->project->forceFill(['anonymous_build_logs' => true])->save();
+
+        $response = $this->getJson('/api/v3/builds/'.Uuid::toText($this->build->id).'/log');
+
+        $response->assertOk();
+        $this->assertSame(['found by text'], $this->texts($response->json('lines')));
+    }
+
     /** 🛑 A secret planted in the log never reaches a reader. */
     public function test_a_planted_secret_never_reaches_the_api(): void
     {
