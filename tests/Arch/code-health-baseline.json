@@ -30,7 +30,6 @@
         "app/Analytics/AnalyticsRetention.php": 1,
         "app/Analytics/BotFilter.php": 1,
         "app/Analytics/VisitorHash.php": 1,
-        "app/Artifacts/ArtifactIngestor.php": 2,
         "app/Artifacts/ArtifactReaper.php": 1,
         "app/Artifacts/ChromeInjector.php": 2,
         "app/Artifacts/CrossReferences.php": 2,

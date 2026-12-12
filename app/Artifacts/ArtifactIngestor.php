@@ -155,6 +155,13 @@ final class ArtifactIngestor
     /** §8.8.2's limit on one path component. */
     private const MAX_SEGMENT_BYTES = 255;
 
+    /**
+     * @param  ArtifactStore  $store  where an accepted tree is written, keyed by
+     *                                build id alone (§10.3)
+     * @param  IngestCaps  $caps  §8.8.2's limits, as configured
+     * @param  ChromeInjector  $chrome  §8.15.1's injection, applied to each
+     *                                  document small enough to take it
+     */
     public function __construct(
         private readonly ArtifactStore $store,
         private readonly IngestCaps $caps,
@@ -239,13 +246,7 @@ final class ArtifactIngestor
                 throw IngestRejected::because(RejectionCode::DuplicateEntry, $entry->name);
             }
 
-            if ($entry->declaredSize > $this->caps->fileBytes) {
-                throw IngestRejected::because(
-                    RejectionCode::FileSizeExceeded,
-                    $entry->name,
-                    $entry->declaredSize.' declared bytes, cap is '.$this->caps->fileBytes,
-                );
-            }
+            $this->assertFileWithin($entry, $entry->declaredSize, 'declared');
 
             if ($entry->compressionRatio() > $this->caps->compressionRatio) {
                 throw IngestRejected::because(
@@ -257,12 +258,7 @@ final class ArtifactIngestor
 
             $declaredTotal += $entry->declaredSize;
 
-            if ($declaredTotal > $this->caps->totalBytes) {
-                throw IngestRejected::because(
-                    RejectionCode::TotalSizeExceeded,
-                    detail: 'declared total exceeds '.$this->caps->totalBytes.' bytes',
-                );
-            }
+            $this->assertTotalWithin($declaredTotal, 'declared');
 
             $paths[$path] = $entry;
 
@@ -294,7 +290,9 @@ final class ArtifactIngestor
     {
         $archiveBytes = $reader->archiveBytes();
 
-        if ($archiveBytes <= 0 || $declaredTotal === 0) {
+        // An archive of unknown size has no ratio to measure. An empty tree
+        // needs no case of its own: 0:1 is under every cap.
+        if ($archiveBytes <= 0) {
             return;
         }
 
@@ -366,10 +364,6 @@ final class ArtifactIngestor
 
         if (str_starts_with($path, './')) {
             $path = substr($path, 2);
-        }
-
-        if ($path === '') {
-            throw IngestRejected::because(RejectionCode::UnreadableArchive, $name, 'entry names only slashes');
         }
 
         if (strlen($path) > self::MAX_PATH_BYTES) {
@@ -444,10 +438,8 @@ final class ArtifactIngestor
             throw IngestRejected::because(RejectionCode::MissingHtmlIndex, detail: 'no html/index.html');
         }
 
-        foreach ([...self::SINGLE_FILE_FORMATS, ...self::METADATA_FORMATS] as $format) {
-            $count = $counts[$format] ?? 0;
-
-            if ($count > 1) {
+        foreach ($counts as $format => $count) {
+            if ($count > 1 && in_array($format, [...self::SINGLE_FILE_FORMATS, ...self::METADATA_FORMATS], true)) {
                 throw IngestRejected::because(
                     RejectionCode::multipleFilesFor($format),
                     detail: "found {$count} files",
@@ -502,17 +494,6 @@ final class ArtifactIngestor
     }
 
     /**
-     * The one stored path an offline format may occupy.
-     *
-     * §10.3's storage layout writes it out:
-     * `builds/<build_uuid>/{pdf,epub,htmlzip}/document.<ext>`.
-     *
-     * 🛑 `htmlzip` stores `.zip`, not `.htmlzip`. The directory names the
-     * format and the leaf names the media type, and they are different things:
-     * `application/zip` is what the extension allowlist knows and what a
-     * reader's operating system will open.
-     */
-    /**
      * The one stored path a single-file format may occupy, or null.
      *
      * §8.7.6's `nav` joins §8.4.5's three for the same reason they are
@@ -522,10 +503,6 @@ final class ArtifactIngestor
      */
     private function canonicalLeafFor(?string $format): ?string
     {
-        if ($format === null) {
-            return null;
-        }
-
         if (in_array($format, self::SINGLE_FILE_FORMATS, true)) {
             return self::offlineLeafFor($format);
         }
@@ -533,6 +510,20 @@ final class ArtifactIngestor
         return $format === 'nav' ? self::NAV_LEAF : null;
     }
 
+    /**
+     * The one stored path an offline format may occupy.
+     *
+     * §10.3's storage layout writes it out:
+     * `builds/<build_uuid>/{pdf,epub,htmlzip}/document.<ext>`.
+     *
+     * 🛑 `htmlzip` stores `.zip`, not `.htmlzip`. The directory names the
+     * format and the leaf names the media type, and they are different things:
+     * `application/zip` is what the extension allowlist knows and what a
+     * reader's operating system will open.
+     *
+     * @param  string  $format  one of `pdf`, `epub` or `htmlzip`
+     * @return string the path below the build's root, e.g. `pdf/document.pdf`
+     */
     public static function offlineLeafFor(string $format): string
     {
         return $format.'/document.'.match ($format) {
@@ -611,12 +602,7 @@ final class ArtifactIngestor
              * attacker-supplied — and the cap is a cap on what lands on the
              * disk, so the injected size is the one that counts.
              */
-            if ($actualTotal > $this->caps->totalBytes) {
-                throw IngestRejected::because(
-                    RejectionCode::TotalSizeExceeded,
-                    detail: $actualTotal.' stored bytes exceeds '.$this->caps->totalBytes,
-                );
-            }
+            $this->assertTotalWithin($actualTotal, 'stored');
 
             $manifest->add($path, $digest, $bytes);
 
@@ -684,17 +670,14 @@ final class ArtifactIngestor
             return null;
         }
 
-        $stream = $reader->stream($entry);
-
-        try {
-            $raw = (string) stream_get_contents($stream, self::NOTFOUND_SCAN_BYTES + 1);
-        } finally {
-            if (is_resource($stream)) {
-                fclose($stream);
-            }
-        }
-
-        return RootAbsoluteReferences::in($raw);
+        return self::reading(
+            $reader,
+            $entry,
+            /** @param  resource  $stream */
+            static fn ($stream): bool => RootAbsoluteReferences::in(
+                (string) stream_get_contents($stream, self::NOTFOUND_SCAN_BYTES),
+            ),
+        );
     }
 
     /**
@@ -728,17 +711,7 @@ final class ArtifactIngestor
 
         if (! $compressed && ! ChromeInjector::handles($path)) {
             // Not a document. Stream, hash, store the stream.
-            $stream = $reader->stream($entry);
-
-            try {
-                [$digest, $bytes] = $this->drain($stream, $entry);
-            } finally {
-                if (is_resource($stream)) {
-                    fclose($stream);
-                }
-            }
-
-            return [$digest, $bytes, null];
+            return [...$this->drain($reader, $entry), null];
         }
 
         /*
@@ -748,41 +721,21 @@ final class ArtifactIngestor
          * still raises the warning.
          */
         if ($entry->declaredSize > $this->maxInjectableBytes()) {
-            $stream = $reader->stream($entry);
-
-            try {
-                [$digest, $bytes] = $this->drain($stream, $entry);
-            } finally {
-                if (is_resource($stream)) {
-                    fclose($stream);
-                }
-            }
-
             $coverage->record($path, InjectionOutcome::RefusedTooLarge);
 
-            return [$digest, $bytes, null];
+            return [...$this->drain($reader, $entry), null];
         }
 
-        $stream = $reader->stream($entry);
+        $raw = self::reading(
+            $reader,
+            $entry,
+            /** @param  resource  $stream */
+            static fn ($stream): string => (string) stream_get_contents($stream),
+        );
 
-        try {
-            $raw = (string) stream_get_contents($stream);
-        } finally {
-            if (is_resource($stream)) {
-                fclose($stream);
-            }
-        }
-
-        if (strlen($raw) !== $entry->declaredSize) {
-            // The same lying-header check drain() performs. Repeated here
-            // because this branch does not go through drain(), and pass one's
-            // cap checks mean nothing if the real sizes may differ.
-            throw IngestRejected::because(
-                RejectionCode::UnreadableArchive,
-                $entry->name,
-                "header declares {$entry->declaredSize} bytes, stream yielded ".strlen($raw),
-            );
-        }
+        // The lying-header check drain() performs, made again because this
+        // branch reads the stream itself rather than through drain().
+        self::assertDeclaredSize($entry, strlen($raw));
 
         $stored = $compressed
             ? $this->injectCompressed($raw, $path, $buildIdText, $coverage, $references)
@@ -918,33 +871,20 @@ final class ArtifactIngestor
      * the storing pass, from the bytes that actually land, because injection
      * changes them and §8.4.18's manifest must describe what is stored.
      *
+     * No running total is kept. {@see self::drain()} refuses an entry whose
+     * stream yields anything but its declared size, so once every entry has
+     * drained, the real total IS the declared total pass one already held to
+     * the cap. The total that can still grow is the stored one, after
+     * injection, and {@see self::extract()} checks that.
+     *
      * @param  array<string, ArchiveEntry>  $paths  sorted
      *
      * @throws IngestRejected
      */
     private function measure(ArchiveReader $reader, array $paths): void
     {
-        $actualTotal = 0;
-
         foreach ($paths as $entry) {
-            $stream = $reader->stream($entry);
-
-            try {
-                [, $bytes] = $this->drain($stream, $entry);
-            } finally {
-                if (is_resource($stream)) {
-                    fclose($stream);
-                }
-            }
-
-            $actualTotal += $bytes;
-
-            if ($actualTotal > $this->caps->totalBytes) {
-                throw IngestRejected::because(
-                    RejectionCode::TotalSizeExceeded,
-                    detail: $actualTotal.' actual bytes exceeds '.$this->caps->totalBytes,
-                );
-            }
+            $this->drain($reader, $entry);
         }
     }
 
@@ -958,45 +898,125 @@ final class ArtifactIngestor
      * than stored with a corrected size — there is no reason to trust the rest
      * of an archive that lied about this.
      *
-     * @param  resource  $stream
+     * The per-file cap is applied as the bytes arrive, so a stream that
+     * outruns its header is stopped within one chunk of the cap rather than
+     * read to its end.
+     *
      * @return array{0: string, 1: int} lowercase hex digest, byte count
      *
      * @throws IngestRejected
      */
-    private function drain($stream, ArchiveEntry $entry): array
+    private function drain(ArchiveReader $reader, ArchiveEntry $entry): array
     {
-        $context = hash_init('sha256');
-        $bytes = 0;
+        return self::reading(
+            $reader,
+            $entry,
+            /** @param  resource  $stream */
+            function ($stream) use ($entry): array {
+                $context = hash_init('sha256');
+                $bytes = 0;
 
-        while (! feof($stream)) {
-            $chunk = fread($stream, 262_144);
+                // An empty read ends it as surely as the end of the stream
+                // does: a stream that stalls short of its end stops here
+                // instead of spinning, and the size check below refuses
+                // whatever it fell short by.
+                while (($chunk = fread($stream, 262_144)) !== false && $chunk !== '') {
+                    $bytes += strlen($chunk);
 
-            if ($chunk === false || $chunk === '') {
-                break;
+                    $this->assertFileWithin($entry, $bytes, 'actual');
+
+                    hash_update($context, $chunk);
+                }
+
+                self::assertDeclaredSize($entry, $bytes);
+
+                return [hash_final($context), $bytes];
+            },
+        );
+    }
+
+    /**
+     * Run `$read` over an entry's stream, and close the stream whatever
+     * `$read` does.
+     *
+     * One place, because the ingest reads an entry five ways and each must
+     * release its handle: a refused tree would otherwise hold the reader's
+     * temporary file open until the request ends.
+     *
+     * @template T
+     *
+     * @param  callable(resource): T  $read
+     * @return T
+     *
+     * @throws IngestRejected
+     */
+    private static function reading(ArchiveReader $reader, ArchiveEntry $entry, callable $read): mixed
+    {
+        $stream = $reader->stream($entry);
+
+        try {
+            return $read($stream);
+        } finally {
+            if (is_resource($stream)) {
+                fclose($stream);
             }
-
-            $bytes += strlen($chunk);
-
-            if ($bytes > $this->caps->fileBytes) {
-                throw IngestRejected::because(
-                    RejectionCode::FileSizeExceeded,
-                    $entry->name,
-                    'actual bytes exceed '.$this->caps->fileBytes,
-                );
-            }
-
-            hash_update($context, $chunk);
         }
+    }
 
-        if ($bytes !== $entry->declaredSize) {
+    /**
+     * 🛑 §8.8.2's per-file cap, on the size a header declares and again on
+     * the bytes its stream yields. One rule, so one place it can be wrong.
+     *
+     * @param  string  $measured  `declared` or `actual`, for the refusal
+     *
+     * @throws IngestRejected
+     */
+    private function assertFileWithin(ArchiveEntry $entry, int $bytes, string $measured): void
+    {
+        if ($bytes > $this->caps->fileBytes) {
+            throw IngestRejected::because(
+                RejectionCode::FileSizeExceeded,
+                $entry->name,
+                "{$bytes} {$measured} bytes, cap is {$this->caps->fileBytes}",
+            );
+        }
+    }
+
+    /**
+     * 🛑 §8.8.2's total cap, on the declared sizes and again on the bytes
+     * stored once the chrome is injected, which is the one total that can
+     * outgrow what was declared.
+     *
+     * @param  string  $measured  `declared` or `stored`, for the refusal
+     *
+     * @throws IngestRejected
+     */
+    private function assertTotalWithin(int $total, string $measured): void
+    {
+        if ($total > $this->caps->totalBytes) {
+            throw IngestRejected::because(
+                RejectionCode::TotalSizeExceeded,
+                detail: "{$total} {$measured} bytes exceeds {$this->caps->totalBytes}",
+            );
+        }
+    }
+
+    /**
+     * 🛑 A header that lies about its size is refused. Pass one checked the
+     * caps against the declared sizes, so they hold only while those are the
+     * real ones.
+     *
+     * @throws IngestRejected
+     */
+    private static function assertDeclaredSize(ArchiveEntry $entry, int $actual): void
+    {
+        if ($actual !== $entry->declaredSize) {
             throw IngestRejected::because(
                 RejectionCode::UnreadableArchive,
                 $entry->name,
-                "header declares {$entry->declaredSize} bytes, stream yielded {$bytes}",
+                "header declares {$entry->declaredSize} bytes, stream yielded {$actual}",
             );
         }
-
-        return [hash_final($context), $bytes];
     }
 
     /**
