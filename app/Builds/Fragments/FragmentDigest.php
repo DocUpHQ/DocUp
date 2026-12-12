@@ -51,7 +51,7 @@ final readonly class FragmentDigest
      * The unit tests' `OutputContractTest` fails when what DocUp writes into
      * a build changes and this has not moved.
      */
-    public const FRAGMENT_VERSION = 3;
+    public const FRAGMENT_VERSION = 4;
 
     /**
      * @param  string  $sourceDigest  the pinned commit and the source path

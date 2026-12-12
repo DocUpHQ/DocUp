@@ -19,6 +19,7 @@ use App\Builds\Toolchain\ToolchainPresets;
 use App\Composition\Navigation\NavFragment;
 use App\Config\ConfigParser;
 use App\Config\HtmlContext;
+use App\Config\ShellSemantics;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Serving\DownloadServingTest;
 use Tests\Support\GeneratorFixtures;
@@ -581,6 +582,74 @@ final class GeneratorConformanceTest extends TestCase
             'fixture/index.html',
             'https://github.com/docup/fixture/edit/release/$HOME/docs-site/docs/modules/ROOT/pages/index.adoc',
         ];
+
+        // The twelve-line fixture, which installs Docusaurus from npm, so
+        // only CI's sandbox job runs this case. The wrapper's handling of
+        // other shapes of configuration is checked offline, below.
+        yield 'docusaurus' => [
+            'docusaurus',
+            GeneratorFixtures::all()['docusaurus'],
+            'index.html',
+            'https://github.com/docup/fixture/edit/release/$HOME/docs-site/docs/intro.md',
+        ];
+    }
+
+    /**
+     * 🛑 §8.4.7 (RM-245): the configuration the Docusaurus preset writes,
+     * run offline against the shapes of configuration Docusaurus accepts.
+     *
+     * The Docusaurus case above installs from npm and shows one shape
+     * working end to end. This runs the preset's own wrapper in the node
+     * image with no network, against sites the harness builds: an object,
+     * a function and an async function, a transpiled default export, an ES
+     * module, a repository's own `editUrl`, Bitbucket's template, a page path
+     * holding `$&`, Docusaurus's own loader, and a configuration that
+     * throws while being rewritten.
+     */
+    public function test_the_docusaurus_wrapper_handles_each_shape_of_configuration(): void
+    {
+        $preset = ToolchainPresets::get('docusaurus');
+        $this->requireBuildImages([$this->imageReferenceFor($preset->image)]);
+
+        // The step that writes the wrapper, exactly as the preset has it.
+        $writes = $preset->formats['html'][0] ?? '';
+
+        $this->assertStringContainsString('docup-docusaurus.cjs', $writes);
+
+        $driver = new DockerRunnerDriver;
+        $buildId = bin2hex(random_bytes(16));
+        $volume = $driver->createWorkspace($buildId);
+
+        try {
+            $this->seedWorkspace(Workspace::pathFor($volume).'/source', [
+                'harness.js' => (string) file_get_contents(base_path('tests/Fixtures/docusaurus/edit-link-harness.js')),
+            ]);
+
+            $run = $driver->run(new RunSpecification(
+                buildId: $buildId,
+                stage: Stage::Build,
+                imageKey: $preset->image,
+                command: [],
+                environment: ['DOCUP_WORK_DIR' => ToolchainPlan::WORK_PATH],
+                volume: $volume,
+                workdir: BuildEnvironment::REPOSITORY_PATH,
+                timeoutSeconds: 120,
+                egress: SandboxPolicy::fromConfig()->egressFor(Stage::Build),
+                script: implode("\n", [
+                    '#!'.ShellSemantics::Strict->shell(),
+                    ShellSemantics::Strict->prologue(),
+                    'mkdir -p "$DOCUP_WORK_DIR"',
+                    rtrim($writes),
+                    'node '.BuildEnvironment::REPOSITORY_PATH.'/harness.js "$DOCUP_WORK_DIR/docup-docusaurus.cjs"',
+                ])."\n",
+                shell: ShellSemantics::Strict->shell(),
+            ));
+
+            $this->assertTrue($run->succeeded(), 'the wrapper harness failed: '.$this->tail($run->log));
+            $this->assertStringContainsString('all passed', $this->tail($run->log));
+        } finally {
+            $driver->destroyWorkspace($volume);
+        }
     }
 
     /**
