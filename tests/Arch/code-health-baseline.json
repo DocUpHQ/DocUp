@@ -3,7 +3,6 @@
     "class_code_lines_ceiling": 1000,
     "methods": {
         "App\\Artifacts\\Publisher::flip": 105,
-        "App\\Auth\\Role::capabilities": 102,
         "App\\Serving\\RoutingSnapshotLoader::mountsFor": 143
     },
     "classes": {},
