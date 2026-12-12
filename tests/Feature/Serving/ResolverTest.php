@@ -14,7 +14,6 @@ use App\Serving\MountMatch;
 use App\Serving\RejectionReason;
 use App\Serving\Resolver;
 use App\Serving\RouteKind;
-use App\Serving\RouteOutcome;
 use App\Serving\RoutingSnapshot;
 use App\Serving\SnapshotMount;
 use App\Serving\SnapshotProject;
@@ -846,40 +845,11 @@ final class ResolverTest extends TestCase
     }
 
     // ----------------------------------------------------------- the cache key
-
-    /**
-     * 🛑 §8.9.10: `res:{routing_epoch}:{host}:{sha1(path)}`, with the epoch in
-     * the key rather than purged.
-     *
-     * Maximum tolerated staleness for this epoch is 0 (§10.8), and putting it in
-     * the key is what achieves 0: a bumped epoch addresses different keys, so
-     * there is no window in which a stale entry can be read.
-     */
-    public function test_the_cache_key_carries_the_epoch(): void
-    {
-        $before = RouteOutcome::cacheKey(7, 'alpha.docs.example.com', '/en/latest/guide.html');
-        $after = RouteOutcome::cacheKey(8, 'alpha.docs.example.com', '/en/latest/guide.html');
-
-        $this->assertSame(
-            'res:7:alpha.docs.example.com:'.hash('sha256', '/en/latest/guide.html'),
-            $before,
-        );
-
-        $this->assertNotSame($before, $after, 'a bumped epoch must address a different key');
-    }
-
-    public function test_the_cache_key_separates_hosts_and_paths(): void
-    {
-        $this->assertNotSame(
-            RouteOutcome::cacheKey(7, 'a.docs.example.com', '/x'),
-            RouteOutcome::cacheKey(7, 'b.docs.example.com', '/x'),
-        );
-
-        $this->assertNotSame(
-            RouteOutcome::cacheKey(7, 'a.docs.example.com', '/x'),
-            RouteOutcome::cacheKey(7, 'a.docs.example.com', '/y'),
-        );
-    }
+    //
+    // None. §8.9.10 is AMENDED (Phase 43, 2026-12-12, RM-116 B-25): no
+    // resolution cache was ever wired, so the key these tests checked had no
+    // writer and is removed. The bound-0 property it stood for is proved
+    // against the real mechanism in InvalidationEpochTest.
 
     // --------------------------------------------------------- the soft landing
 

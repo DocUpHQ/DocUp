@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Collections;
 
+use App\Addons\BannerKind;
 use App\Artifacts\Publisher;
 use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
@@ -612,7 +613,17 @@ final class CollectionServingTest extends TestCase
         $flat = (string) json_encode($payload->json(), JSON_UNESCAPED_SLASHES);
 
         $this->assertStringNotContainsString($private, $flat, '🛑 the payload offered a members-only page');
-        $this->assertStringNotContainsString('page_untranslated', $flat);
+
+        /*
+         * The banner is looked for among the notifications, by kind. Since
+         * Phase 43 (RM-20 D1-06) every payload carries the chrome's sentence
+         * templates, keyed `banner_page_untranslated` among others, so a search
+         * of the whole payload for the word finds the dictionary, not a banner.
+         */
+        $notifications = $payload->json('notifications');
+
+        $this->assertIsArray($notifications);
+        $this->assertNotContains(BannerKind::PageUntranslated->value, array_column($notifications, 'kind'));
     }
 
     /**
