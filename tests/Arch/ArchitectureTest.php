@@ -463,12 +463,26 @@ final class ArchitectureTest extends TestCase
         }
     }
 
-    /** SPEC 15.6: SPDX headers on first-party source. */
+    /**
+     * SPEC 15.6: SPDX headers on first-party source.
+     *
+     * The tests and the deployment scripts are first-party source too
+     * (Phase 45, RM-188). Until Phase 45 this rule read only `sourceFiles()`,
+     * and two test files had no header.
+     */
     public function test_first_party_source_carries_an_spdx_header(): void
     {
         $missing = [];
+        $files = $this->registryScanFiles();
 
-        foreach ($this->sourceFiles() as $file) {
+        /** @var \SplFileInfo $file */
+        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator(base_path('tests'))) as $file) {
+            if ($file->isFile() && $file->getExtension() === 'php') {
+                $files[] = $file->getPathname();
+            }
+        }
+
+        foreach ($files as $file) {
             $head = (string) file_get_contents($file, length: 400);
 
             if (! str_contains($head, 'SPDX-License-Identifier')) {
