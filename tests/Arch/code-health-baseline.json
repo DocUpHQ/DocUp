@@ -956,7 +956,7 @@
         "config/artifacts.php": 1,
         "config/builds.php": 5,
         "config/cors.php": 1,
-        "config/docup.php": 14,
+        "config/docup.php": 13,
         "config/egress.php": 3,
         "config/fortify.php": 2,
         "config/hashing.php": 1,

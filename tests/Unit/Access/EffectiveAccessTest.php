@@ -661,6 +661,63 @@ final class EffectiveAccessTest extends TestCase
     }
 
     /**
+     * 🛑 §8.1.5: under single-origin mode every request is decided as the
+     * public's, so what the public may read is served to everyone.
+     */
+    public function test_single_origin_serves_what_the_public_may_read(): void
+    {
+        $decision = EffectiveAccess::decide($this->request(
+            reader: ReaderContext::member('reader-1'),
+            publicOnly: true,
+        ));
+
+        $this->assertTrue($decision->allowed);
+        $this->assertSame(AccessReason::Allowed, $decision->reason);
+    }
+
+    /**
+     * 🛑 §8.1.5: and anything else is refused with its own reason and the
+     * project's deny status, whatever the reader presented. The reader here
+     * is a member, who would be allowed on the same request without the
+     * flag; that is the credential the mode cannot protect.
+     */
+    public function test_single_origin_refuses_what_only_a_credential_would_open(): void
+    {
+        $members = fn (bool $publicOnly): AccessRequest => $this->request(
+            projectVisibility: AccessLevel::Members,
+            versionVisibility: AccessLevel::Members,
+            reader: ReaderContext::member('reader-1'),
+            denyStatus: 404,
+            publicOnly: $publicOnly,
+        );
+
+        $this->assertTrue(EffectiveAccess::decide($members(false))->allowed, 'the member is allowed without the flag');
+
+        $decision = EffectiveAccess::decide($members(true));
+
+        $this->assertFalse($decision->allowed);
+        $this->assertSame(AccessReason::SingleOrigin, $decision->reason);
+        $this->assertSame(404, $decision->status);
+        $this->assertSame(AccessLevel::Members, $decision->required);
+    }
+
+    /**
+     * 🛑 §8.12.19 still holds in single-origin mode: a degraded binding is an
+     * outage and is reported as one, not as a refusal of private content.
+     */
+    public function test_single_origin_reports_a_degraded_binding_as_the_outage(): void
+    {
+        $decision = EffectiveAccess::decide($this->request(
+            bindingDegraded: true,
+            publicOnly: true,
+        ));
+
+        $this->assertFalse($decision->allowed);
+        $this->assertSame(AccessReason::BindingDegraded, $decision->reason);
+        $this->assertSame(503, $decision->status);
+    }
+
+    /**
      * 🛑 A shadow rule is recorded and never enforced, in both directions.
      *
      * It must not allow, and — the easier one to get wrong — it must not
@@ -764,6 +821,7 @@ final class EffectiveAccessTest extends TestCase
         int $searchGeneration = 0,
         bool $existencePublic = false,
         bool $bindingDegraded = false,
+        bool $publicOnly = false,
     ): AccessRequest {
         return new AccessRequest(
             projectId: str_repeat("\x22", 16),
@@ -784,6 +842,7 @@ final class EffectiveAccessTest extends TestCase
             searchGeneration: $searchGeneration,
             existencePublic: $existencePublic,
             bindingDegraded: $bindingDegraded,
+            publicOnly: $publicOnly,
         );
     }
 

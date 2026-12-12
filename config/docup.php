@@ -156,9 +156,13 @@ return [
              * `.github/scripts/mutation-scope.php`.
              *
              * 🛑 `mutation_max_uncovered` is how many mutants may go unrun
-             * because no test reaches their line. It is 0. Until Phase 45 the
-             * job passed `--covered-only`, which drops those mutants from the
-             * score, so a line no test reached could never lower it.
+             * because no test reaches their line. It is 0. The job once passed
+             * `--covered-only`, which drops those mutants from the score, so a
+             * line no test reached could never lower it. A mutant on a
+             * constant, an enum case or a property default is not counted
+             * here, because no coverage driver records those lines; the score
+             * still counts it as not killed
+             * (`.github/scripts/mutation-uncovered.php`).
              *
              * The `thresholds` job fails when a group loses a class or a test,
              * a namespace goes, or the uncovered allowance rises.
@@ -193,6 +197,7 @@ return [
                         'App\Search\SearchGenerations',
                     ],
                     'tests' => [
+                        'tests/Unit/Auth/CidrRangeTest.php',
                         'tests/Feature/InvitationAndTokenTest.php',
                         'tests/Feature/Providers/ProviderCorpusTest.php',
                         'tests/Unit/Branding',
@@ -201,6 +206,7 @@ return [
                         'tests/Unit/Search',
                         'tests/Feature/Search/SearchCorpusTest.php',
                         'tests/Feature/Search/ExitCriteriaTest.php',
+                        'tests/Feature/Search/SearchGenerationsTest.php',
                     ],
                 ],
                 'access' => [

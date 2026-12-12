@@ -345,7 +345,21 @@ final class TlsConfigurationTest extends TestCase
             $this->fail('passthrough was permitted on a hostname serving a members-only project');
         } catch (CertificateRefused $refused) {
             $this->assertSame(CertificateRejection::PassthroughNotPublic, $refused->rejection);
-            $this->assertStringContainsString($private->slug, $refused->getMessage());
+            $this->assertSame("certificate.passthrough_not_public: {$domain->host} serves {$private->slug}, which is not public", $refused->getMessage());
+        }
+
+        // Every refusing project is named, not only the first.
+        $restricted = $this->project(AccessLevel::Restricted);
+        $this->mount($domain, $restricted, '/restricted');
+
+        try {
+            PassthroughPolicy::assertUsable($domain);
+            $this->fail('passthrough was permitted on a hostname serving two private projects');
+        } catch (CertificateRefused $refused) {
+            $this->assertContains($refused->getMessage(), [
+                "certificate.passthrough_not_public: {$domain->host} serves {$private->slug}, {$restricted->slug}, which are not public",
+                "certificate.passthrough_not_public: {$domain->host} serves {$restricted->slug}, {$private->slug}, which are not public",
+            ]);
         }
     }
 

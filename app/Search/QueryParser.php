@@ -187,11 +187,9 @@ final readonly class QueryParser
      */
     private function words(string $text): array
     {
-        $words = preg_split('/\s+/u', trim($text));
-
-        if (! is_array($words)) {
-            return [];
-        }
+        // `parse()` has already emptied a query that is not valid UTF-8, so
+        // `preg_split` cannot fail here. The `?: []` is for its signature.
+        $words = preg_split('/\s+/u', trim($text)) ?: [];
 
         return array_values(array_filter($words, static fn (string $w): bool => $w !== ''));
     }

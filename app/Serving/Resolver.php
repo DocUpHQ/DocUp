@@ -154,7 +154,8 @@ final class Resolver
             return $this->resolveVersion($mount, '', $path);
         }
 
-        if ($project->urlPrefix !== null && $project->urlPrefix !== '') {
+        // An empty prefix is no prefix: `strip()` returns the path unchanged.
+        if ($project->urlPrefix !== null) {
             $afterPrefix = $this->strip($afterMount, $project->urlPrefix);
 
             if ($afterPrefix === null) {
