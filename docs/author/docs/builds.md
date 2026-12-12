@@ -85,16 +85,21 @@ repository's root. So a component kept in `docs-site/` links each page to
 | MkDocs | `repo_url` and `edit_uri_template`, in a configuration that inherits yours | untouched |
 | mdBook | `output.html.git-repository-url` and `edit-url-template`, through mdBook's environment overrides | untouched |
 | Antora | each page's edit URL, through an Antora extension | untouched |
-| Docusaurus, Starlight, VitePress | the variables below, for your configuration to read | yours |
+| Docusaurus | `editUrl` on the docs and blog, in a configuration that loads yours | untouched |
+| Starlight, VitePress | the variables below, for your configuration to read | yours |
 
 These values win over the same keys in your own configuration, because they
 describe the source this build was made from. Themes decide whether to show
 the link: sphinx-rtd-theme and MkDocs' default theme always do, and Material
 for MkDocs does once you enable its `content.action.edit` feature.
 
-Docusaurus, Starlight and VitePress keep their configuration in code, and
-DocUp does not rewrite your code before running it. Read the variables
-instead:
+For Docusaurus, DocUp builds with a configuration that loads yours, as
+Docusaurus would, and sets `editUrl` on the classic preset's docs and blog
+and on any docs or blog plugin you list. If that fails, the build goes on
+without the links, and its log says why.
+
+Starlight and VitePress keep their configuration in code, and DocUp does not
+rewrite your code before running it. Read the variables instead:
 
 | Variable | Example |
 |---|---|
@@ -104,15 +109,9 @@ instead:
 | `DOCUP_CONF_PATH` | `/docs-site/` |
 
 Each is empty when the clone URL does not name an owner and a repository, so
-guard on it:
-
-```js
-// docusaurus.config.js: Docusaurus passes paths from the site's directory.
-const template = process.env.DOCUP_CONF_EDIT_URL_TEMPLATE;
-const editUrl = template
-  ? ({versionDocsDirPath, docPath}) => template.replace('{path}', () => `${versionDocsDirPath}/${docPath}`)
-  : undefined;
-```
+set a link only when the variable is set. Fill `{path}` in a template rather
+than appending a path to `DOCUP_VCS_URL`: Bitbucket's template continues
+after `{path}` with `?mode=edit`.
 
 ## Reading the log
 
