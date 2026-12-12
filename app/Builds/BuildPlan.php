@@ -108,6 +108,28 @@ final readonly class BuildPlan
     }
 
     /**
+     * The ref each source was pinned at, keyed by the hex of its source id.
+     *
+     * 🛑 §8.4.7 in a single-pass build (RM-247): the composition gives each
+     * source its own edit links, and the ref in them must be the one this
+     * plan pinned. Keyed the way `AntoraPlaybook` looks a slot up, so the
+     * two halves agree on one encoding in one place rather than each
+     * choosing its own.
+     *
+     * @return array<string, string>
+     */
+    public function refsBySource(): array
+    {
+        $refs = [];
+
+        foreach ($this->sources as $source) {
+            $refs[bin2hex($source['source_id'])] = $source['ref'];
+        }
+
+        return $refs;
+    }
+
+    /**
      * Does this plan produce the same build as one already published?
      *
      * 🛑 Compared on the digest alone. Comparing field by field would invite a

@@ -7,12 +7,14 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Composition;
 
+use App\Builds\BuildPlan;
 use App\Builds\Toolchain\ToolchainPresets;
 use App\Composition\CompositionRefused;
 use App\Composition\CompositionRejection;
 use App\Composition\SinglePass\AntoraPlaybook;
 use App\Composition\SinglePass\Composer;
 use App\Composition\SinglePass\GeneratedComposition;
+use App\Composition\SinglePass\SourceSlot;
 use App\Config\ConfigParser;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Yaml\Yaml;
@@ -211,6 +213,56 @@ final class SinglePassCompositionUnitTest extends TestCase
         // 🛑 Fixed dates, so the commit — and therefore Antora's output —
         // is the same on every build of the same sources (§18.13).
         $this->assertStringContainsString('SOURCE_DATE_EPOCH', $prepare);
+    }
+
+    /**
+     * 🛑 §8.4.7 per source (RM-247): each content source names its own
+     * repository at the ref it was pinned at, and a source with no pinned ref
+     * gets no link rather than a broken one.
+     *
+     * The refs come from a {@see BuildPlan}, as the pipeline's do, so the
+     * plan and the generator are held to one key for a source.
+     */
+    public function test_each_source_links_to_its_own_repository_at_its_pinned_ref(): void
+    {
+        $handbook = SlotFactory::make('handbook', 'docs', true);
+        $glossary = SlotFactory::make('glossary', 'docs', false);
+        $reference = SlotFactory::make('reference', '', false);
+
+        /** @var array{content: array{sources: list<array<string, string>>}} $playbook */
+        $playbook = Yaml::parse((new AntoraPlaybook)->generate(
+            [$handbook, $glossary, $reference],
+            ConfigParser::parse("version: 2\ntoolchain: antora\nantora:\n  start_page: handbook::index.adoc\n", '.docup.yaml'),
+            'https://example.invalid/ui.zip',
+            (new BuildPlan(
+                versionId: random_bytes(16),
+                sources: [$this->pinned($handbook, 'main'), $this->pinned($glossary, 'release/$HOME')],
+                configDigest: '',
+                envDigest: '',
+            ))->refsBySource(),
+        )->contents);
+
+        [$first, $second, $third] = $playbook['content']['sources'];
+
+        $this->assertSame('https://github.com/docup/handbook/edit/main/{path}', $first['edit_url'] ?? null);
+        $this->assertSame('https://github.com/docup/glossary/edit/release/$HOME/{path}', $second['edit_url'] ?? null);
+        $this->assertArrayNotHasKey('edit_url', $third, 'no pinned ref, no link');
+    }
+
+    /**
+     * One source as the pipeline pins it.
+     *
+     * @return array{source_id: string, repository_id: string, ref: string, commit_sha: string, source_path: string}
+     */
+    private function pinned(SourceSlot $slot, string $ref): array
+    {
+        return [
+            'source_id' => $slot->source->id,
+            'repository_id' => $slot->repository->id,
+            'ref' => $ref,
+            'commit_sha' => str_repeat('a', 40),
+            'source_path' => $slot->source->source_path,
+        ];
     }
 
     /** @return array<string, mixed> */

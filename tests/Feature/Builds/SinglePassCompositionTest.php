@@ -16,6 +16,7 @@ use App\Builds\Sandbox\SandboxPolicy;
 use App\Builds\Stage;
 use App\Builds\Toolchain\ToolchainPlan;
 use App\Builds\Toolchain\ToolchainPresets;
+use App\Composition\SinglePass\GeneratedComposition;
 use App\Config\ConfigParser;
 use App\Config\HtmlContext;
 use Tests\Feature\Composition\SinglePassPlanTest;
@@ -165,15 +166,56 @@ final class SinglePassCompositionTest extends TestCase
         }
     }
 
+    /**
+     * 🛑 §8.4.7 and §8.7.12 (RM-247): each source's pages link to their own
+     * repository, at the ref that source was pinned at.
+     *
+     * The handbook and the glossary are pinned at different refs, and the
+     * reference at none. A shared link would send the glossary's readers to
+     * the handbook's repository, which is why the build's own context is
+     * empty in this mode and each source carries its own.
+     */
+    public function test_each_source_links_to_its_own_repository(): void
+    {
+        $fixture = SinglePassFixture::withALocalUi();
+
+        $archive = $this->composeAndBuild($fixture, SinglePassFixture::composition(
+            array_keys($fixture['sources']),
+            $fixture['config'],
+            SinglePassFixture::LOCAL_UI,
+            ['handbook' => 'main', 'glossary' => 'release/$HOME'],
+        ));
+
+        try {
+            $this->assertStringContainsString(
+                'href="https://github.com/docup/handbook/edit/main/docs/modules/ROOT/pages/index.adoc"',
+                (string) $this->fileFromArchive($archive, 'html/handbook/index.html'),
+            );
+            $this->assertStringContainsString(
+                'href="https://github.com/docup/glossary/edit/release/$HOME/docs/modules/ROOT/pages/terms.adoc"',
+                (string) $this->fileFromArchive($archive, 'html/glossary/terms.html'),
+                '🛑 the glossary links to its own repository and ref, not the primary\'s',
+            );
+            $this->assertStringNotContainsString(
+                'https://github.com/',
+                (string) $this->fileFromArchive($archive, 'html/reference/index.html'),
+                'a source with no pinned ref links to no repository rather than another one',
+            );
+        } finally {
+            @unlink($archive);
+        }
+    }
+
     // ---------------------------------------------------------------- harness
 
     /**
      * Generate the playbook from the plan, then run the real stages.
      *
      * @param  array{sources: array<string, array<string, string>>, primary: string, config: string}  $fixture
+     * @param  GeneratedComposition|null  $composition  the default is what the pipeline writes for these slots
      * @return string the exported archive's path
      */
-    private function composeAndBuild(array $fixture): string
+    private function composeAndBuild(array $fixture, ?GeneratedComposition $composition = null): string
     {
         $preset = ToolchainPresets::get('antora');
         $this->requireBuildImages([$this->imageReferenceFor($preset->image)]);
@@ -196,7 +238,7 @@ final class SinglePassCompositionTest extends TestCase
                 sourcePath: '',
                 presentFiles: ['antora-playbook.yml'],
                 htmlContext: HtmlContext::fromCloneUrl('https://github.com/docup/fixture.git', 'main'),
-            )->composedWith(SinglePassFixture::composition($slots, $fixture['config']));
+            )->composedWith($composition ?? SinglePassFixture::composition($slots, $fixture['config']));
 
             $this->assertSame('antora', $plan->preset->key);
 
