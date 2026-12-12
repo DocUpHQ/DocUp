@@ -84,7 +84,10 @@ final class GateScopeTest extends TestCase
         $this->assertSame(1, $manifest['health.ratchet']['value']);
         $this->assertSame(100, $manifest['health.method_code_lines_ceiling']['value']);
         $this->assertSame(1000, $manifest['health.class_code_lines_ceiling']['value']);
-        $this->assertGreaterThan(0, $manifest['health.undocumented']['value']);
+        // Empty maps since RM-90 and RM-164: read as 0, where a missing map reads as unbounded.
+        $this->assertSame(0, $manifest['health.long_methods']['value'], 'no method is recorded over the ceiling');
+        $this->assertSame(0, $manifest['health.large_classes']['value'], 'no class is recorded over the ceiling');
+        $this->assertSame(0, $manifest['health.undocumented']['value'], 'no public method is recorded without PHPDoc');
         $this->assertLessThan(PHP_INT_MAX, $manifest['health.phase_history']['value'], 'the phase-history map was not read');
 
         $exemptions = $this->members($manifest, 'arch.exemptions');
@@ -141,6 +144,9 @@ final class GateScopeTest extends TestCase
             'an undocumented method recorded' => [self::HEALTH, fn (string $t): string => self::withBaseline($t, fn (array $b): array => array_replace_recursive($b, ['undocumented' => ['app/Planted.php' => 1]])), '[health.undocumented] increased'],
             'a phase reference recorded' => [self::HEALTH, fn (string $t): string => self::withBaseline($t, fn (array $b): array => array_replace_recursive($b, ['phase_history' => ['app/Planted.php' => 1]])), '[health.phase_history] increased'],
             'the phase-history map deleted' => [self::HEALTH, fn (string $t): string => self::withBaseline($t, fn (array $b): array => array_diff_key($b, ['phase_history' => true])), '[health.phase_history] increased'],
+            'the long-method map deleted' => [self::HEALTH, fn (string $t): string => self::withBaseline($t, fn (array $b): array => array_diff_key($b, ['methods' => true])), '[health.long_methods] increased'],
+            'the large-class map deleted' => [self::HEALTH, fn (string $t): string => self::withBaseline($t, fn (array $b): array => array_diff_key($b, ['classes' => true])), '[health.large_classes] increased'],
+            'the undocumented map deleted' => [self::HEALTH, fn (string $t): string => self::withBaseline($t, fn (array $b): array => array_diff_key($b, ['undocumented' => true])), '[health.undocumented] increased'],
             'a preset no longer applied' => ['tests/Arch/PresetsTest.php', fn (string $t): string => str_replace('arch()->preset()->security();', '', $t), '[arch.exemptions] lost the rule preset security'],
         ];
     }

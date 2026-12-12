@@ -123,10 +123,10 @@ final class GateScope
         if (is_array($health)) {
             $measures['health.method_code_lines_ceiling'] = [self::CEILING, is_int($health['method_code_lines_ceiling'] ?? null) ? $health['method_code_lines_ceiling'] : PHP_INT_MAX];
             $measures['health.class_code_lines_ceiling'] = [self::CEILING, is_int($health['class_code_lines_ceiling'] ?? null) ? $health['class_code_lines_ceiling'] : PHP_INT_MAX];
-            $measures['health.long_methods'] = [self::CEILING, self::total($health['methods'] ?? null)];
-            $measures['health.large_classes'] = [self::CEILING, self::total($health['classes'] ?? null)];
-            $measures['health.undocumented'] = [self::CEILING, self::total($health['undocumented'] ?? null)];
-            $measures['health.phase_history'] = [self::CEILING, is_array($health['phase_history'] ?? null) ? self::total($health['phase_history']) : PHP_INT_MAX];
+            $measures['health.long_methods'] = [self::CEILING, self::recorded($health['methods'] ?? null)];
+            $measures['health.large_classes'] = [self::CEILING, self::recorded($health['classes'] ?? null)];
+            $measures['health.undocumented'] = [self::CEILING, self::recorded($health['undocumented'] ?? null)];
+            $measures['health.phase_history'] = [self::CEILING, self::recorded($health['phase_history'] ?? null)];
         }
 
         // Exemptions written into the code itself.
@@ -474,6 +474,16 @@ final class GateScope
         }
 
         return $entries;
+    }
+
+    /**
+     * A code-health map's total, or the largest number there is when the map
+     * is missing. An empty map is the strictest state, nothing over the
+     * ceiling, so a deleted map must not read as one.
+     */
+    private static function recorded(mixed $map): int
+    {
+        return is_array($map) ? self::total($map) : PHP_INT_MAX;
     }
 
     /**
