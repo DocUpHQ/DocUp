@@ -7,7 +7,9 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Operations;
 
-use App\Console\Commands\DoctorCommand;
+use App\Console\Doctor\Checks\ApplicationKeyCheck;
+use App\Console\Doctor\Checks\CompiledAssetsCheck;
+use App\Console\Doctor\DoctorCheck;
 use App\Providers\AppServiceProvider;
 use App\Support\Origins;
 use Illuminate\Foundation\Application;
@@ -73,7 +75,7 @@ final class FirstRunCorpusTest extends TestCase
          * from the method's source, which is the only way to see it without
          * deleting the manifest out from under a parallel suite run.
          */
-        $source = $this->methodSource('checkCompiledAssets');
+        $source = $this->checkSource(CompiledAssetsCheck::class);
         $this->assertStringContainsString('npm ci && npm run build', $source);
         $this->assertStringContainsString('blank', $source);
 
@@ -128,7 +130,7 @@ final class FirstRunCorpusTest extends TestCase
         $check = $this->doctorCheck('Application key');
         $this->assertNotNull($check, 'the corpus commits to this check existing');
 
-        $source = $this->methodSource('checkApplicationKey');
+        $source = $this->checkSource(ApplicationKeyCheck::class);
 
         // The remedy, and 🛑 the anti-remedy, which is the whole point: an
         // operator told to restart would see no change and conclude the
@@ -314,9 +316,16 @@ final class FirstRunCorpusTest extends TestCase
         return null;
     }
 
-    private function methodSource(string $method): string
+    /**
+     * The source of one doctor check's run() method.
+     *
+     * @param  class-string<DoctorCheck>  $check
+     *
+     * @throws \ReflectionException when the check has no run() method
+     */
+    private function checkSource(string $check): string
     {
-        $reflected = new \ReflectionMethod(DoctorCommand::class, $method);
+        $reflected = new \ReflectionMethod($check, 'run');
         $file = (string) $reflected->getFileName();
         $lines = (array) file($file);
 

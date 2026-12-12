@@ -1362,7 +1362,7 @@ final class ArchitectureTest extends TestCase
         /*
          * 🛑 One allowlisted file, and the boundary it sits on the right side
          * of. SPEC 8.3.9's rule is about requests "derived from user-supplied
-         * configuration"; `doctor` opens a socket to two **hard-coded** hosts
+         * configuration"; `doctor`'s development-services check opens a socket to two **hard-coded** hosts
          * — `mailpit` and `phpmyadmin` — to assert SPEC 8.1.3, that neither is
          * reachable in production. No user input reaches it, there is no URL,
          * and it reads no bytes.
@@ -1373,7 +1373,7 @@ final class ArchitectureTest extends TestCase
          * destination can be influenced by anything a tenant controls - and if
          * it can, the answer is the egress client, not this list.
          */
-        $fixedHostLivenessProbe = ['app/Console/Commands/DoctorCommand.php'];
+        $fixedHostLivenessProbe = ['app/Console/Doctor/Checks/DevelopmentServicesCheck.php'];
 
         foreach ($this->sourceFiles() as $file) {
             $relative = str_replace(DIRECTORY_SEPARATOR, '/', str_replace(base_path().DIRECTORY_SEPARATOR, '', $file));

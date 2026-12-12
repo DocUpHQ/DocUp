@@ -10,9 +10,7 @@
         "App\\Http\\Controllers\\Serving\\DocumentController::__invoke": 159,
         "App\\Serving\\RoutingSnapshotLoader::mountsFor": 143
     },
-    "classes": {
-        "App\\Console\\Commands\\DoctorCommand": 1168
-    },
+    "classes": {},
     "undocumented": {
         "app/Access/BreakGlass.php": 1,
         "app/Access/BreakGlassRefused.php": 1,
@@ -190,7 +188,6 @@
         "app/Console/Commands/ClassifyCommand.php": 1,
         "app/Console/Commands/ContainmentCommand.php": 1,
         "app/Console/Commands/DeliverWebhooksCommand.php": 1,
-        "app/Console/Commands/DoctorCommand.php": 1,
         "app/Console/Commands/DogfoodCommand.php": 2,
         "app/Console/Commands/DsarExportCommand.php": 1,
         "app/Console/Commands/EraseCommand.php": 1,
