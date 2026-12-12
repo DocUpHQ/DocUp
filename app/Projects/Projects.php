@@ -13,8 +13,12 @@ use App\Auth\AccessLevel;
 use App\Collections\CollectionAlias;
 use App\Models\DomainMount;
 use App\Models\Project;
+use App\Models\ProjectVersion;
 use App\Support\Invalidation;
 use App\Unsafe\UnsafeMode;
+use App\Versions\ChannelResolver;
+use App\Versions\DefaultVersionPointer;
+use App\Versions\VersionComparator;
 use App\Versions\VersioningScheme;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
@@ -125,6 +129,142 @@ final class Projects
     }
 
     /**
+     * The fields {@see self::update()} may change. Not `slug`, not
+     * `visibility`: see there.
+     */
+    public const array UPDATABLE = [
+        'name',
+        'description',
+        'chrome_mode',
+        'notify_old_version',
+        'notify_development_version',
+        'notify_pull_request',
+        'addons_search_takeover',
+        'addons_search_selector',
+        'version_comparator',
+        'pin_channels_to_top',
+        'version_order',
+    ];
+
+    /** §8.15.7's three modes. */
+    public const array CHROME_MODES = ['injected', 'api_only', 'off'];
+
+    /**
+     * 🛑 §8.15.12's takeover selector, by a conservative grammar: a list of
+     * compound selectors of type, `#id`, `.class` and `[attr]` or
+     * `[attr=value]` parts, joined by descendant, `>`, `+` or `~`. No
+     * pseudo-class, no escape, no backslash, nothing a `querySelector` would
+     * read as anything but a plain match. The runtime hands this string to
+     * `querySelectorAll` on a reader's page, so what an operator can type
+     * here is exactly what the page can be made to match, and a grammar this
+     * narrow keeps that to elements.
+     */
+    public const string SELECTOR_GRAMMAR = '/\A'.self::SELECTOR_COMPOUND
+        .'(?:(?:\s*[>+~,]\s*|\s+)'.self::SELECTOR_COMPOUND.')*\z/';
+
+    /**
+     * One compound selector, never empty: the lookahead is what keeps a bare
+     * combinator from matching. A nowdoc, so the pattern reads as written.
+     */
+    private const string SELECTOR_COMPOUND = <<<'RE'
+(?=[A-Za-z*#.\[])(?:[A-Za-z][A-Za-z0-9-]*|\*)?(?:[#.][A-Za-z_-][A-Za-z0-9_-]*|\[[A-Za-z_-][A-Za-z0-9_-]*(?:=(?:'[^'"\\<>\[\]]*'|"[^'"\\<>\[\]]*"|[A-Za-z0-9_-]+))?\])*
+RE;
+
+    /**
+     * One setting, checked and in the form it is stored.
+     *
+     * @throws ProjectRefused
+     */
+    private static function settingValue(Project $project, string $field, mixed $value): mixed
+    {
+        $refuse = static fn (string $detail): ProjectRefused => ProjectRefused::of(ProjectRejection::SettingRefused, $field.': '.$detail);
+
+        return match ($field) {
+            'name' => is_string($value) ? $value : throw $refuse('a string'),
+            'description' => $value === null || is_string($value) ? $value : throw $refuse('a string or null'),
+            'chrome_mode' => is_string($value) && in_array($value, self::CHROME_MODES, true)
+                ? $value
+                : throw $refuse('one of '.implode(', ', self::CHROME_MODES)),
+            'notify_old_version', 'notify_development_version', 'notify_pull_request',
+            'addons_search_takeover', 'pin_channels_to_top' => is_bool($value) ? $value : throw $refuse('a boolean'),
+            'addons_search_selector' => self::selector($value, $refuse),
+            'version_comparator' => is_string($value) && VersionComparator::tryFrom($value) !== null
+                ? $value
+                : throw $refuse('one of '.implode(', ', array_map(
+                    static fn (VersionComparator $comparator): string => $comparator->value,
+                    VersionComparator::cases(),
+                ))),
+            'version_order' => self::versionOrder($project, $value) ?? throw $refuse('a list of this project\'s version slugs'),
+            default => throw $refuse('not a setting'),
+        };
+    }
+
+    /**
+     * The selector, trimmed; null for none (the documented default applies).
+     *
+     * @param  \Closure(string): ProjectRefused  $refuse
+     *
+     * @throws ProjectRefused outside the grammar
+     */
+    private static function selector(mixed $value, \Closure $refuse): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+
+        if (! is_string($value) || strlen($value) > 200) {
+            throw $refuse('a selector of at most 200 characters');
+        }
+
+        $trimmed = trim($value);
+
+        if ($trimmed === '') {
+            return null;
+        }
+
+        if (preg_match(self::SELECTOR_GRAMMAR, $trimmed) !== 1) {
+            throw $refuse('a selector of type, #id, .class and [attr] parts only');
+        }
+
+        return $trimmed;
+    }
+
+    /**
+     * The order as stored JSON, or null when it names anything that is not a
+     * slug of this project. 🛑 A slug the project does not have is refused
+     * rather than kept: an order naming another project's version, or a
+     * typo, would otherwise sit in the list and silently mean nothing.
+     */
+    private static function versionOrder(Project $project, mixed $value): ?string
+    {
+        if (! is_array($value) || ! array_is_list($value) || count($value) > 500) {
+            return null;
+        }
+
+        foreach ($value as $slug) {
+            if (! is_string($slug)) {
+                return null;
+            }
+        }
+
+        /** @var list<string> $value */
+        $slugs = array_values(array_unique($value));
+
+        $known = ProjectVersion::query()
+            ->where('project_id', $project->id)
+            ->whereIn('slug', $slugs === [] ? [''] : $slugs)
+            ->distinct()
+            ->pluck('slug')
+            ->all();
+
+        if (count($known) !== count($slugs)) {
+            return null;
+        }
+
+        return json_encode($slugs, JSON_THROW_ON_ERROR);
+    }
+
+    /**
      * Change a project's descriptive fields.
      *
      * 🛑 Deliberately cannot change `visibility` or `slug`. Visibility is
@@ -133,22 +273,33 @@ final class Projects
      * resolving, so renaming one is a redirect decision rather than an edit
      * (§8.21.2 holds the Read-the-Docs compatibility case for it).
      *
-     * @param  array{name?: string, description?: string|null}  $changes
+     * Phase 43 adds §8.15's per-project reader-chrome settings (RM-55 D1-03)
+     * and §8.6.5's ordering (RM-111 A-12), which until then had no writer at
+     * all: `chrome_mode`, the three banner toggles, the search takeover and
+     * its selector, the comparator, the pin toggle and the explicit order.
+     * Each is checked HERE rather than in an endpoint, so the API and the
+     * dashboard meet the same refusal.
+     *
+     * @param  array<string, mixed>  $changes
+     *
+     * @throws ProjectRefused `project.setting_refused` for a value outside its vocabulary
      */
     public function update(Project $project, array $changes, ?string $actorId = null): Project
     {
         $applied = [];
 
-        foreach (['name', 'description'] as $field) {
+        foreach (self::UPDATABLE as $field) {
             if (! array_key_exists($field, $changes)) {
                 continue;
             }
 
-            if ($project->getAttribute($field) === $changes[$field]) {
+            $value = self::settingValue($project, $field, $changes[$field]);
+
+            if ($project->getAttribute($field) === $value) {
                 continue;
             }
 
-            $project->setAttribute($field, $changes[$field]);
+            $project->setAttribute($field, $value);
             $applied[] = $field;
         }
 
@@ -175,6 +326,31 @@ final class Projects
                  */
                 payload: ['fields' => $applied],
             );
+
+            /*
+             * 🛑 §8.6.4: `stable` is derived by the same order the flyout
+             * shows, and stored, because the serving path reads the stored
+             * pointer (§8.9.7, §8.11.5). An order or comparator change that
+             * did not re-derive it would leave `stable` and the flyout
+             * disagreeing until the next sync — the exact split §8.6.4
+             * exists to forbid. The default pointer follows, as it does on
+             * every pointer change, and routing is bumped because both are
+             * read on the serving path.
+             */
+            if (array_intersect($applied, ['version_comparator', 'version_order']) !== []) {
+                /** @var list<ProjectVersion> $versions */
+                $versions = array_values(ProjectVersion::query()->where('project_id', $project->id)->get()->all());
+
+                $channels = (new ChannelResolver)->reconcile($project, $versions);
+                (new DefaultVersionPointer)->reconcile($project, $versions, $channels, $actorId);
+
+                Invalidation::bumpRouting(
+                    projectId: (string) $project->id,
+                    cause: 'version order change',
+                    organisationId: (string) $project->organisation_id,
+                    actorId: $actorId,
+                );
+            }
 
             return $project;
         });

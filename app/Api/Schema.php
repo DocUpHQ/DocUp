@@ -95,6 +95,9 @@ final class Schema
             'visibility' => 'string',
             'merge_policy' => 'string',
             'versioning_scheme' => 'string',
+            // §8.15's reader-chrome settings and §8.6.5's ordering (Phase 43).
+            'reader_chrome' => 'object',
+            'version_ordering' => 'object',
             // §8.15.4's per-project chrome warning, on the dashboard's own
             // reads only: a health probe does not belong behind every
             // automated listing.

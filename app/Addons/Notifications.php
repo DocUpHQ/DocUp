@@ -11,6 +11,7 @@ use App\Serving\HostKind;
 use App\Serving\SnapshotVersion;
 use App\Serving\TranslationNotice;
 use App\Serving\VersionUrl;
+use App\Versions\ExplicitVersionOrder;
 use App\Versions\VersionComparator;
 
 /**
@@ -77,7 +78,11 @@ final readonly class Notifications
          */
         $comparator = VersionComparator::fromStored($context->project->version_comparator);
 
-        if ($comparator->compare($this->sortKey($context, $version), $this->sortKey($context, $default)) >= 0) {
+        // 🛑 §8.6.5's explicit order first, as the flyout and `stable` use it (A-12).
+        $newer = ExplicitVersionOrder::of($context->project)?->compare($version->slug, $default->slug)
+            ?? $comparator->compare($this->sortKey($context, $version), $this->sortKey($context, $default));
+
+        if ($newer >= 0) {
             return null;
         }
 

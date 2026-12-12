@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Branding;
 
+use App\Branding\Email\EmailSlots;
 use App\Models\DomainMount;
 use App\Models\ThemeAssignment;
 use App\Models\ThemeRevision;
@@ -79,6 +80,42 @@ final readonly class Themes
     public function preview(ThemeTarget $target, ThemeRevision $draft): ResolvedTheme
     {
         return ThemeCascade::resolve($this->layers($target, $draft, self::levelOf($draft)));
+    }
+
+    /**
+     * 🛑 §8.14.13's e-mail slots for one target (Phase 43, RM-56 D1-04): per
+     * slot, the most specific published rung that sets it — project over
+     * organisation over installation — as the token cascade reads a token.
+     *
+     * Read for every send rather than stored on the notification, so a slot
+     * published after an event was queued is the one its mail carries, and
+     * under `DOCUP_UNSAFE_SINGLE_ORIGIN` only the installation's own slots are
+     * read, as only its own tokens are (Phase 38, A-01).
+     */
+    public function emailSlots(ThemeTarget $target): EmailSlots
+    {
+        $tenantRungs = ! UnsafeMode::SingleOrigin->isOn();
+        $merged = [];
+
+        foreach ([
+            [CascadeLevel::Installation, null],
+            [CascadeLevel::Organisation, $target->organisationId],
+            [CascadeLevel::Project, $target->projectId],
+        ] as [$level, $scopeId]) {
+            if ($level !== CascadeLevel::Installation && ($scopeId === null || ! $tenantRungs)) {
+                continue;
+            }
+
+            $stored = $this->published($level, $scopeId)?->email;
+
+            foreach (is_array($stored) ? $stored : [] as $slot => $markdown) {
+                if (is_string($slot) && is_string($markdown) && $markdown !== '') {
+                    $merged[$slot] = $markdown;
+                }
+            }
+        }
+
+        return EmailSlots::fromStorage($merged);
     }
 
     /**

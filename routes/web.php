@@ -31,6 +31,7 @@ use App\Http\Controllers\Projects\AccessPolicyController;
 use App\Http\Controllers\Projects\AccessPolicyRuleController;
 use App\Http\Controllers\Projects\AccessShareLinkController;
 use App\Http\Controllers\Projects\AnalyticsController;
+use App\Http\Controllers\Projects\ReaderChromeController;
 use App\Http\Controllers\Projects\SearchSettingsController;
 use App\Http\Controllers\Projects\ThemeAssetUploadController;
 use App\Http\Controllers\Projects\ThemeController;
@@ -454,6 +455,16 @@ Route::middleware(['auth', 'tenant'])
          * theme routes, so a rule cannot hold on one surface and not the
          * other; `ThemeController` gates every verb on `project.update`.
          */
+        /*
+         * §8.15's reader-chrome settings and §8.6.5's version order (Phase 43,
+         * RM-55 D1-03, RM-111 A-12), through Projects::update() as API v3's
+         * project update is.
+         */
+        Route::get('projects/{project}/reader-chrome', [ReaderChromeController::class, 'show'])
+            ->name('projects.reader-chrome');
+        Route::patch('projects/{project}/reader-chrome', [ReaderChromeController::class, 'update'])
+            ->name('projects.reader-chrome.update');
+
         Route::get('projects/{project}/theme', [ThemeController::class, 'show'])
             ->name('projects.theme');
         Route::post('projects/{project}/theme', [ThemeController::class, 'store'])

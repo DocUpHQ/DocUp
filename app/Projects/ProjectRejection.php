@@ -50,4 +50,12 @@ enum ProjectRejection: string
      * silently got `public` would believe the project private.
      */
     case PublicOnly = 'project.public_only';
+
+    /**
+     * A reader-chrome or version-order setting outside its vocabulary
+     * (Phase 43, RM-55 D1-03, RM-111 A-12): an unknown `chrome_mode` or
+     * comparator, a takeover selector outside the conservative grammar, or a
+     * version order that is not a list of this project's slugs.
+     */
+    case SettingRefused = 'project.setting_refused';
 }

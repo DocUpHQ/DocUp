@@ -28,4 +28,11 @@ return [
         'uploaded' => 'Enregistré sous :hash. Utilisez cette empreinte comme valeur d\'un jeton de ressource.',
     ],
 
+    /*
+    | Phase 43 (RM-55 D1-03, RM-111 A-12) : l'écran des réglages de l'habillage lecteur.
+    */
+    'reader_chrome' => [
+        'saved' => 'Enregistré. Les lecteurs voient le changement au prochain chargement de page.',
+    ],
+
 ];

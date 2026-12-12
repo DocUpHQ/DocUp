@@ -71,9 +71,13 @@ final readonly class VersionOrder
     {
         $comparator = VersionComparator::fromStored($project->version_comparator);
 
-        usort($versions, static function (ProjectVersion $a, ProjectVersion $b) use ($comparator): int {
+        // 🛑 §8.6.5's explicit order first, when the project has one (A-12).
+        $explicit = ExplicitVersionOrder::of($project);
+
+        usort($versions, static function (ProjectVersion $a, ProjectVersion $b) use ($comparator, $explicit): int {
             // Newest first, so the comparator's ascending result is inverted.
-            $order = $comparator->compare((string) ($b->ref_name ?? $b->slug), (string) ($a->ref_name ?? $a->slug));
+            $order = $explicit?->compare((string) $b->slug, (string) $a->slug)
+                ?? $comparator->compare((string) ($b->ref_name ?? $b->slug), (string) ($a->ref_name ?? $a->slug));
 
             // 🛑 A total order, always. Two versions the comparator calls
             // equal — `v1.0` as a branch and `v1.0` as a tag, say — would

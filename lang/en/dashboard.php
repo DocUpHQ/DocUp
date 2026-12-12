@@ -29,4 +29,11 @@ return [
         'uploaded' => 'Stored as :hash. Use that hash as the value of an asset token.',
     ],
 
+    /*
+    | Phase 43 (RM-55 D1-03, RM-111 A-12): the reader-chrome settings screen.
+    */
+    'reader_chrome' => [
+        'saved' => 'Saved. Readers see the change on their next page load.',
+    ],
+
 ];

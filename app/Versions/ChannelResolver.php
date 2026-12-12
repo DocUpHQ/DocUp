@@ -63,15 +63,18 @@ final readonly class ChannelResolver
             return $literal;
         }
 
+        // 🛑 §8.6.4: the same order as the flyout, explicit order included (A-12).
+        $explicit = ExplicitVersionOrder::of($project);
+
         // (3) the highest TAG, prereleases excluded.
-        $fromTags = $this->highestOf($comparator, $candidates, RefKind::Tag, excludePrereleases: true);
+        $fromTags = $this->highestOf($comparator, $candidates, RefKind::Tag, excludePrereleases: true, explicit: $explicit);
 
         if ($fromTags instanceof ProjectVersion) {
             return $fromTags;
         }
 
         // (4) the highest BRANCH, by the same comparator.
-        $fromBranches = $this->highestOf($comparator, $candidates, RefKind::Branch, excludePrereleases: true);
+        $fromBranches = $this->highestOf($comparator, $candidates, RefKind::Branch, excludePrereleases: true, explicit: $explicit);
 
         if ($fromBranches instanceof ProjectVersion) {
             return $fromBranches;
@@ -302,12 +305,33 @@ final readonly class ChannelResolver
         array $candidates,
         RefKind $kind,
         bool $excludePrereleases,
+        ?ExplicitVersionOrder $explicit = null,
     ): ?ProjectVersion {
         $byRef = [];
 
         foreach ($candidates as $version) {
             if ($version->ref_kind === $kind->value && is_string($version->ref_name)) {
                 $byRef[$version->ref_name] = $version;
+            }
+        }
+
+        /*
+         * 🛑 §8.6.5's explicit order, when there is one: the listed version
+         * nearest the top wins, prereleases still excluded by the comparator's
+         * reading of the ref. Only when the list names none of them does the
+         * comparator decide, which is the order the flyout shows them in too.
+         */
+        if ($explicit !== null) {
+            $listed = array_values(array_filter(
+                $byRef,
+                static fn (ProjectVersion $version): bool => $explicit->lists((string) $version->slug)
+                    && ! ($excludePrereleases && $comparator->isPrerelease((string) $version->ref_name)),
+            ));
+
+            usort($listed, static fn (ProjectVersion $a, ProjectVersion $b): int => (int) $explicit->compare((string) $b->slug, (string) $a->slug));
+
+            if ($listed !== []) {
+                return $listed[0];
             }
         }
 

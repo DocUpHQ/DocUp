@@ -43,6 +43,8 @@ use App\Models\User;
 use App\Models\WebhookDelivery;
 use App\Models\WebhookEndpoint;
 use App\Support\Uuid;
+use App\Versions\ExplicitVersionOrder;
+use App\Versions\VersionComparator;
 use App\Versions\VersioningScheme;
 use Carbon\CarbonImmutable;
 
@@ -116,6 +118,25 @@ final class Presenter
              * between `/install.html` and `/en/latest/install.html`.
              */
             'versioning_scheme' => VersioningScheme::of($project->getAttribute('versioning_scheme'))->value,
+            /*
+             * §8.15's reader-chrome settings and §8.6.5's ordering (Phase 43,
+             * RM-55 D1-03, RM-111 A-12), readable for the reason the scheme
+             * is: they are now writable, and a write a client cannot read back
+             * is one it cannot check.
+             */
+            'reader_chrome' => [
+                'mode' => (string) $project->getAttribute('chrome_mode'),
+                'notify_old_version' => (bool) $project->notify_old_version,
+                'notify_development_version' => (bool) $project->notify_development_version,
+                'notify_pull_request' => (bool) $project->notify_pull_request,
+                'search_takeover' => (bool) $project->addons_search_takeover,
+                'search_selector' => $project->getAttribute('addons_search_selector'),
+            ],
+            'version_ordering' => [
+                'comparator' => VersionComparator::fromStored($project->version_comparator)->value,
+                'pin_channels_to_top' => (bool) $project->pin_channels_to_top,
+                'order' => ExplicitVersionOrder::slugsOf($project->getAttribute('version_order')),
+            ],
             'created_at' => $project->created_at?->toJSON(),
         ];
     }

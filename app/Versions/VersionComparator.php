@@ -52,6 +52,15 @@ enum VersionComparator: string
     /** Byte order. For projects whose refs are not versions at all. */
     case Alphabetical = 'alphabetical';
 
+    /**
+     * §8.6.5's "explicit custom order" (Phase 43, RM-111 A-12). The order is
+     * the project's `version_order`, applied by {@see ExplicitVersionOrder};
+     * this case is what ranks the versions the list does not name, and it
+     * ranks them as semver does, so an unlisted release still sorts sensibly
+     * below the curated ones and §8.6.4's prerelease rule still holds.
+     */
+    case Custom = 'custom';
+
     /** 🛑 The safe read of a stored value, as every enum here does it. */
     public static function fromStored(?string $value): self
     {
@@ -180,7 +189,7 @@ enum VersionComparator: string
         $text = preg_replace('/^[vV](?=\d)/', '', trim($ref)) ?? $ref;
 
         return match ($this) {
-            self::Semver => $this->parseSemver($text),
+            self::Semver, self::Custom => $this->parseSemver($text),
             self::Pep440 => $this->parsePep440($text),
             self::Calver => $this->parseCalver($text),
             self::Alphabetical => null,
