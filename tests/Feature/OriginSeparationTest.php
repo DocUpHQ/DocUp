@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Providers\AppServiceProvider;
 use App\Support\Origins;
 use Tests\TestCase;
 
@@ -104,5 +105,27 @@ final class OriginSeparationTest extends TestCase
         // `localhost` and bare container names appear in development.
         $this->assertSame('localhost', Origins::registrable('localhost'));
         $this->assertSame('db', Origins::registrable('db'));
+    }
+
+    /**
+     * 🛑 §8.1.4 at boot, not only in `Origins::assert` (Phase 45, RM-102
+     * L-12). The tests above pin the assertion; this one fails if the service
+     * provider stops calling it, which is the regression the P01 exit
+     * criterion — "the app aborts boot when origins share a registrable
+     * domain" — exists to catch. `SandboxPolicyTest` does the same for
+     * §8.5.11.
+     */
+    public function test_the_service_provider_refuses_to_boot_on_colliding_origins(): void
+    {
+        config([
+            'docup.origins.app' => 'https://docup.example.com',
+            'docup.origins.docs' => 'https://docs.example.com',
+            'docup.origins.preview' => null,
+        ]);
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessageMatches('/share the registrable domain "example\.com"/');
+
+        (new AppServiceProvider($this->app))->boot();
     }
 }

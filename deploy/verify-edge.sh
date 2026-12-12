@@ -148,6 +148,32 @@ done
 
 printf '\n'
 
+# ------------------------------------- SPEC 8.9.8: the handoff is internal ----
+#
+# 🛑 Phase 45 (RM-102 L-12). The handoff location serves artifact bytes with no
+# access decision, so it must answer internal redirects and nothing else.
+# Requested directly, a real artifact of the PRIVATE build must not be 200: on
+# nginx that is the `internal;` directive, on Caddy it is `file_server` living
+# only inside the X-Accel-Redirect handler. Before Phase 45 nothing requested
+# /_internal/ at all, so deleting `internal;` left this script green. The id is
+# the last publish's, which the loop above sends to the private host.
+PRIVATE_BUILD="$(tr -d '\n' < /tmp/edge-publish.json | sed -n 's/.*"build":{"id":"\([0-9a-fA-F-]*\)".*/\1/p')"
+
+if [ -z "$PRIVATE_BUILD" ]; then
+    fail 'the private publish named no build id, so /_internal/ could not be probed'
+else
+    curl -sS --path-as-is -D /tmp/edge-internal.h -o /dev/null \
+        -H "Host: ${HOST}" "${BASE}/_internal/builds/${PRIVATE_BUILD}/html/index.html"
+
+    if grep -qiE '^HTTP/[0-9.]+ 200' /tmp/edge-internal.h; then
+        fail '/_internal/ served a private artifact to a direct request: the handoff location is public'
+    else
+        pass "/_internal/ refuses a direct request for a real artifact ($(head -1 /tmp/edge-internal.h | tr -d '\r'))"
+    fi
+fi
+
+printf '\n'
+
 # ------------------------------------------------- a public document, 200 ----
 req "$HOST" "$PUBLIC_PATH" /tmp/edge-public.h
 
