@@ -22,6 +22,7 @@ use App\Domains\Domains;
 use App\Http\Middleware\RejectNonCanonicalPath;
 use App\Metrics\Sli;
 use App\Metrics\Stopwatch;
+use App\Readers\EstablishedReader;
 use App\Readers\ReaderResolver;
 use App\Redirects\RedirectEngine;
 use App\Redirects\Redirects;
@@ -340,21 +341,10 @@ final class DocumentController
          * only catches paths that name nothing.
          */
         $rules = $this->redirects->setFor((string) $mount->project->id, $mount->project->routingEpoch);
+        $redirect = $this->forcedRedirect($rules, $mount, $version, $route->language, $relative);
 
-        $forced = $this->engine->follow(
-            $rules,
-            $relative,
-            $route->language,
-            $version->slug,
-            forced: true,
-        );
-
-        if ($forced !== null) {
-            return $this->redirect(
-                $this->absoluteTarget($mount, $forced->to),
-                'redirect.'.$forced->rule,
-                $forced->status,
-            );
+        if ($redirect !== null) {
+            return $redirect;
         }
 
         /*
@@ -474,6 +464,64 @@ final class DocumentController
             );
         }
 
+        return $this->deliver($request, $snapshot, $route, $mount, $version, $reader, $decision, $file, $buildId, $softLanding);
+    }
+
+    /**
+     * The redirect a forced rule answers this path with, or null when no
+     * forced rule matches it.
+     *
+     * @param  string  $language  the language the route resolved, empty when the project has none
+     * @param  string  $relative  the path within the version, which is what the rules match
+     */
+    private function forcedRedirect(
+        RedirectSet $rules,
+        SnapshotMount $mount,
+        SnapshotVersion $version,
+        string $language,
+        string $relative,
+    ): ?Response {
+        $forced = $this->engine->follow(
+            $rules,
+            $relative,
+            $language,
+            $version->slug,
+            forced: true,
+        );
+
+        if ($forced === null) {
+            return null;
+        }
+
+        return $this->redirect(
+            $this->absoluteTarget($mount, $forced->to),
+            'redirect.'.$forced->rule,
+            $forced->status,
+        );
+    }
+
+    /**
+     * Answer with a file the reader may see: the encoding negotiated, its
+     * validator, the cache directives, the reader's grant and the edge
+     * handoff.
+     *
+     * @param  SnapshotMount  $mount  the mount the route resolved
+     * @param  SnapshotVersion  $version  the version the route resolved, published
+     * @param  string  $buildId  the build that holds the file
+     * @param  bool  $softLanding  the file came from the previous build's window, so no cache may keep it
+     */
+    private function deliver(
+        Request $request,
+        RoutingSnapshot $snapshot,
+        RouteOutcome $route,
+        SnapshotMount $mount,
+        SnapshotVersion $version,
+        EstablishedReader $reader,
+        AccessDecision $decision,
+        FileOutcome $file,
+        string $buildId,
+        bool $softLanding,
+    ): Response {
         $entry = $file->entry;
 
         if ($file->key === null || $file->etag() === null || $entry === null) {
