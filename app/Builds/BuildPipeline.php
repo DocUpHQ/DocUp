@@ -1565,13 +1565,9 @@ final class BuildPipeline
             config: $config,
             sourcePath: $plan->sources[0]['source_path'],
             presentFiles: $this->filesFrom($fetch),
-            htmlContext: HtmlContext::fromCloneUrl(
-                $repository->clone_url,
-                $plan->sources[0]['ref'],
-                dirname('/'.ltrim((string) $config->generatorConfiguration(
-                    $config->declaredToolchain() ?? 'mkdocs',
-                ), '/')),
-            ),
+            // §8.4.7: placed in the configuration's directory by the plan,
+            // which is the only side that knows where the configuration is.
+            htmlContext: HtmlContext::fromCloneUrl($repository->clone_url, $plan->sources[0]['ref']),
             semantics: ShellSemantics::fromStored($component?->shell_semantics),
         );
 
