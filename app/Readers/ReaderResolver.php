@@ -17,7 +17,6 @@ use App\Auth\Providers\EdgeAssertion;
 use App\Auth\Providers\Ldap\DirectoryGroups;
 use App\Auth\Providers\ProviderResolver;
 use App\Auth\Providers\ReaderPresentation;
-use App\Http\Controllers\Readers;
 use App\Readers\Grants\GrantMinter;
 use App\Readers\Grants\GrantVerifier;
 use App\Serving\SnapshotProject;
@@ -329,7 +328,7 @@ final readonly class ReaderResolver
      * drivers it drives are read-only today (no rate-limit slot, no use count,
      * no audit row), which is what makes it safe for a simulation to run the
      * real thing. A driver that later wants to record something must record it
-     * at its own call site in {@see Readers} and not
+     * at its own call site in `App\Http\Controllers\Readers` and not
      * here, or every simulation becomes a write.
      *
      * @param  SessionRecord|null  $session  null for a reader with no session,

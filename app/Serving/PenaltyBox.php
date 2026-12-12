@@ -7,7 +7,6 @@ declare(strict_types=1);
 
 namespace App\Serving;
 
-use App\Http\Middleware\PenaltyBoxLimiter;
 use Illuminate\Support\Facades\Cache;
 
 /**
@@ -85,7 +84,7 @@ final readonly class PenaltyBox
      * for one source.
      *
      * A caller that needs the crossing has to ask {@see self::isPenalised()}
-     * first; {@see PenaltyBoxLimiter} does, and says why
+     * first; `App\Http\Middleware\PenaltyBoxLimiter` does, and says why
      * it costs nothing extra.
      *
      * @return bool whether a penalty was applied by this call

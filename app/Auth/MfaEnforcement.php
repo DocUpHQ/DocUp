@@ -7,7 +7,6 @@ declare(strict_types=1);
 
 namespace App\Auth;
 
-use App\Http\Middleware\RequireMfaEnrolment;
 use App\Models\Organisation;
 use App\Models\User;
 
@@ -30,7 +29,7 @@ use App\Models\User;
  * 4. If all three, are they asking for something they must be allowed to reach
  *    anyway, so they can fix it?
  *
- * This class owns 1–3. {@see RequireMfaEnrolment} owns 4,
+ * This class owns 1–3. `App\Http\Middleware\RequireMfaEnrolment` owns 4,
  * because only the transport knows what was asked for.
  *
  * ## 🛑 The installation switch dominates

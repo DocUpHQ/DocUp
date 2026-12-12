@@ -26,6 +26,9 @@ use Tests\TestCase;
 final class GateScopeTest extends TestCase
 {
     /** The core deciders SPEC 17 Phase 45 names, which every run measures. */
+    /** One restated preset rule, verbatim, as tests/Arch/PresetsTest.php writes it. */
+    private const string HTTP_RULE = "arch('App\\Http is used only by the HTTP layer and the providers')\n    ->expect('App\\Http')\n    ->toOnlyBeUsedIn(['App\\Http', 'App\\Providers']);\n";
+
     private const array DECIDERS = [
         'App\Access\EffectiveAccess',
         'App\Serving\Resolver',
@@ -57,7 +60,11 @@ final class GateScopeTest extends TestCase
         $this->assertSame(9, $manifest['phpstan-strict.level']['value']);
         $this->assertContains('app/Serving', $this->members($manifest, 'phpstan-strict.paths'));
         $this->assertContains('app/Auth', $this->members($manifest, 'phpstan-strict.paths'));
-        $this->assertSame(['laravel', 'php', 'security', 'strict'], $manifest['arch.presets']['value']);
+
+        foreach (['laravel', 'php', 'security', 'strict'] as $preset) {
+            $this->assertContains("preset {$preset}", $this->members($manifest, 'arch.exemptions'));
+        }
+
         $this->assertSame(75, $manifest['gates.mutation_min_score']['value']);
         $this->assertSame(0, $manifest['gates.mutation_max_uncovered']['value']);
 
@@ -69,7 +76,10 @@ final class GateScopeTest extends TestCase
         $this->assertSame(1, $manifest['workflow.mutation_diff_scope']['value']);
         $this->assertSame(1, $manifest['workflow.mutation_uncovered_check']['value']);
         $this->assertSame(0, $manifest['workflow.mutation_narrowing_flags']['value'], 'nothing may narrow the mutation run');
-        $this->assertGreaterThan(0, $manifest['arch.ignoring']['value']);
+        $exemptions = $this->members($manifest, 'arch.exemptions');
+        $this->assertContains('preset laravel ignores App\Auth', $exemptions);
+        $this->assertContains('no debug output, env() or exit in application code', $exemptions);
+        $this->assertNotContains('preset strict ignores App\Providers', $exemptions, 'RM-88 removed this exemption');
     }
 
     public function test_an_unchanged_or_stricter_head_passes(): void
@@ -81,6 +91,8 @@ final class GateScopeTest extends TestCase
         $stricter = $this->manifest([
             'config/docup.php' => fn (string $text): string => str_replace("'mutation_min_score' => 75", "'mutation_min_score' => 80", $text),
             'phpstan-strict.neon' => fn (string $text): string => str_replace("    paths:\n", "    paths:\n        - app/Previews\n", $text),
+            // A rule first written at the head narrows nothing, whatever it ignores.
+            'tests/Arch/PresetsTest.php' => fn (string $text): string => $text."\narch('a rule new at the head')\n    ->expect('App')\n    ->not->toExtend('Illuminate\\Queue\\Worker')\n    ->ignoring('App\\Builds');\n",
         ]);
 
         $this->assertSame([], \GateScope::compare($base, $stricter));
@@ -107,8 +119,10 @@ final class GateScopeTest extends TestCase
             'the uncovered check removed' => ['.github/workflows/gate.yml', fn (string $t): string => str_replace('mutation_max_uncovered', 'mutation_max_uncounted', $t), '[workflow.mutation_uncovered_check] decreased: 1 -> 0'],
             'the diff scope removed' => ['.github/workflows/gate.yml', fn (string $t): string => str_replace('mutation-scope.php', 'mutation-fixed.php', $t), '[workflow.mutation_diff_scope] decreased: 1 -> 0'],
             'a job allowed to fail' => ['.github/workflows/gate.yml', fn (string $t): string => str_replace('    name: mutation score (', "    continue-on-error: true\n    name: mutation score (", $t), '[workflow.continue_on_error] increased: 0 -> 1'],
-            'a namespace exempted from a preset' => ['tests/Arch/PresetsTest.php', fn (string $t): string => str_replace("        'App\\Providers',\n", "        'App\\Providers',\n        'App\\Serving',\n", $t), 'arch.ignoring'],
-            'a preset no longer applied' => ['tests/Arch/PresetsTest.php', fn (string $t): string => str_replace('arch()->preset()->security();', '', $t), '[arch.presets] lost security'],
+            'a namespace exempted from a preset' => ['tests/Arch/PresetsTest.php', fn (string $t): string => str_replace("        'App\\Session\\SessionManager',\n", "        'App\\Session\\SessionManager',\n        'App\\Serving',\n", $t), '[arch.exemptions] gained preset strict ignores App\Serving'],
+            'a restated rule deleted' => ['tests/Arch/PresetsTest.php', fn (string $t): string => str_replace(self::HTTP_RULE, '', $t), '[arch.exemptions] lost the rule App\Http is used only by the HTTP layer and the providers'],
+            'a restated rule given an exemption' => ['tests/Arch/PresetsTest.php', fn (string $t): string => str_replace(self::HTTP_RULE, str_replace(");\n", ")\n    ->ignoring('App\\Builds');\n", self::HTTP_RULE), $t), '[arch.exemptions] gained App\Http is used only by the HTTP layer and the providers ignores App\Builds'],
+            'a preset no longer applied' => ['tests/Arch/PresetsTest.php', fn (string $t): string => str_replace('arch()->preset()->security();', '', $t), '[arch.exemptions] lost the rule preset security'],
         ];
     }
 

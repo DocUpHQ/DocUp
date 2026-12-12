@@ -80,7 +80,7 @@ final class MutationScope
             throw new RuntimeException('docup.gates.security_critical.mutation_groups is empty');
         }
 
-        $namespaces = array_map(strval(...), is_array($critical['mutation_namespaces'] ?? null) ? $critical['mutation_namespaces'] : []);
+        $namespaces = array_values(array_map(strval(...), is_array($critical['mutation_namespaces'] ?? null) ? $critical['mutation_namespaces'] : []));
 
         /** @var array<string, array{classes: list<string>, tests: list<string>}> $areas */
         $areas = [];

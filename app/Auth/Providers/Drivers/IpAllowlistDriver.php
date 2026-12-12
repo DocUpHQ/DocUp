@@ -16,7 +16,6 @@ use App\Auth\Providers\BindingRefused;
 use App\Auth\Providers\BindingRejection;
 use App\Auth\Providers\ProbeResult;
 use App\Auth\Providers\ReaderPresentation;
-use App\Http\Middleware\OnlyFromLoopback;
 
 /**
  * 🛑 §8.12.17's `ip_allowlist`, and the whole reason §8.12.7 exists:
@@ -189,7 +188,7 @@ final class IpAllowlistDriver implements AuthComponent
      * every one of them. {@see CidrRange}'s class note has the argument.
      *
      * Kept as a named method on this driver, delegating to the one matcher,
-     * because {@see OnlyFromLoopback} and this phase's
+     * because `App\Http\Middleware\OnlyFromLoopback` and this phase's
      * token binding both call it and §8.12.17's gate is the reason it exists.
      * The implementation moved to {@see CidrRange} in Phase 26b, when §8.13.6's
      * CIDR-bound API token needed the same comparison: the three subtleties

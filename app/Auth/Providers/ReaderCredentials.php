@@ -10,7 +10,6 @@ namespace App\Auth\Providers;
 use App\Access\CredentialScope;
 use App\Audit\ActorType;
 use App\Audit\Audit;
-use App\Http\Middleware\ConvertShareLink;
 use App\Models\Project;
 use App\Support\SecretToken;
 use App\Support\Uuid;
@@ -81,7 +80,7 @@ final readonly class ReaderCredentials
      * The query parameter a share link arrives in (§8.12.16). Named here, with
      * the credentials it carries, so the commands and screens that print a
      * link and the middleware that reads one share a single spelling; see
-     * {@see ConvertShareLink} for why it is not `token`.
+     * `App\Http\Middleware\ConvertShareLink` for why it is not `token`.
      */
     public const string SHARE_PARAMETER = 'docup_share';
 

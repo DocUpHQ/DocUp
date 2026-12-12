@@ -18,9 +18,6 @@ use App\Branding\ApiOnlyChrome;
 use App\Branding\DeliveredTheme;
 use App\Branding\ThemeDelivery;
 use App\Branding\ThemeTarget;
-use App\Http\Controllers\Serving\DownloadController;
-use App\Http\Controllers\Serving\SearchController;
-use App\Http\Middleware\PenaltyBoxLimiter;
 use App\Models\Build;
 use App\Search\SearchContract;
 use App\Search\SearchGenerations;
@@ -245,8 +242,8 @@ final readonly class AddonsPayload
      * length: the endpoint did not exist, and §9.3.5 attaches a penalty-box
      * limiter to search, so shipping one without the other would have been the
      * control-that-does-nothing failure Phase 26b named. Both exist now —
-     * {@see SearchController} and
-     * {@see PenaltyBoxLimiter} — so the flag can tell the
+     * `App\Http\Controllers\Serving\SearchController` and
+     * `App\Http\Middleware\PenaltyBoxLimiter` — so the flag can tell the
      * truth.
      *
      * 🛑 **And the truth is per project, not per installation.** The value is
@@ -590,7 +587,7 @@ final readonly class AddonsPayload
      * The offline formats the published build emitted (§8.15.11).
      *
      * Asked of the file manifest rather than of `build_outputs`, because that is
-     * what {@see DownloadController} asks — and a
+     * what `App\Http\Controllers\Serving\DownloadController` asks — and a
      * flyout offering a download the downloads endpoint would 404 is worse than
      * one offering none.
      *

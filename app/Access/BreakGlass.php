@@ -14,7 +14,6 @@ use App\Auth\MfaEnforcement;
 use App\Auth\Role;
 use App\Auth\RoleResolver;
 use App\Auth\SessionStamps;
-use App\Http\Middleware\RequireRecentAuthentication;
 use App\Models\BreakGlassGrant;
 use App\Models\Project;
 use App\Models\User;
@@ -37,7 +36,7 @@ use Illuminate\Support\Facades\DB;
  * Five requirements in one sentence, and the reason they are all enforced here
  * rather than in a controller is the one {@see ApiTokens} gives for
  * minting: a second activation path is a second place to forget one of them.
- * The route also carries {@see RequireRecentAuthentication}, which is defence
+ * The route also carries `App\Http\Middleware\RequireRecentAuthentication`, which is defence
  * in depth and better UX — it redirects to the confirmation page rather than
  * throwing — but the service does not trust it.
  *
@@ -357,7 +356,7 @@ final readonly class BreakGlass
         $confirmedAt = $this->session->get(SessionStamps::CONFIRMED_AT);
 
         $fresh = is_int($confirmedAt)
-            && $now - $confirmedAt < RequireRecentAuthentication::SENSITIVE_MINUTES * 60;
+            && $now - $confirmedAt < SessionStamps::SENSITIVE_MINUTES * 60;
 
         if (! $fresh) {
             $this->refuse($actor, BreakGlassRejection::StepUpRequired);

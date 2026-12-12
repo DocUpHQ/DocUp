@@ -9,7 +9,6 @@ namespace App\Auth\Providers;
 
 use App\Auth\Providers\Drivers\HeaderTrustDriver;
 use App\Auth\Providers\Drivers\MtlsDriver;
-use App\Http\Middleware\TrustEdgeProxies;
 use Illuminate\Http\Request;
 
 /**
@@ -42,7 +41,7 @@ use Illuminate\Http\Request;
  *
  * ## 🛑 Why `*` is not good enough for these two drivers
  *
- * {@see TrustEdgeProxies} accepts `*` — "trust the address directly in front"
+ * `App\Http\Middleware\TrustEdgeProxies` accepts `*` — "trust the address directly in front"
  * — and for §8.12.17's `ip_allowlist` that is a reasonable convenience: the
  * worst outcome is a gate that narrows nothing. Here the worst outcome is
  * *anybody asserting any identity*, because with `*` every peer is the address
@@ -133,7 +132,7 @@ final readonly class EdgeAssertion
      * Read what the terminator asserted, or nothing at all.
      *
      * 🛑 `isFromTrustedProxy()` is Symfony's own test of `REMOTE_ADDR` against
-     * the list {@see TrustEdgeProxies} set earlier in the same request, so this
+     * the list `App\Http\Middleware\TrustEdgeProxies` set earlier in the same request, so this
      * cannot disagree with the address `$request->ip()` resolved. Before Phase
      * 26b nothing set that list, which is the finding the middleware records.
      */
