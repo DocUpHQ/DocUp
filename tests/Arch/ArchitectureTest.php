@@ -321,6 +321,80 @@ final class ArchitectureTest extends TestCase
     }
 
     /**
+     * 🛑 SPEC 8.22.13 as a ratchet (Phase 46, RM-150 D2-18): "All timestamps
+     * MUST be stored UTC as `DATETIME(3)`, never `TIMESTAMP`."
+     *
+     * 243 columns follow the rule. These 42 do not, because ten migrations
+     * used Laravel's `timestamps()` and `timestamp()` rather than the
+     * `datetime(..., 3)` every other migration uses. Two of the ten are the
+     * framework's own (`failed_jobs`, `password_reset_tokens`). Nothing
+     * checked the rule before this test, which is how they accumulated.
+     * Converting them is a migration of its own, and SPEC 8.22.13's
+     * amendment records that it is owed. Until then this list may only
+     * shrink: a new `TIMESTAMP` column fails here, and so does a converted
+     * one left on the list, so the list cannot go stale.
+     */
+    public function test_no_timestamp_column_beyond_the_owed_list(): void
+    {
+        $owed = [
+            'analytics_salts.created_at',
+            'broken_links.created_at',
+            'broken_links.updated_at',
+            'data_class_annotations.created_at',
+            'data_class_annotations.updated_at',
+            'erasure_requests.created_at',
+            'erasure_requests.updated_at',
+            'failed_jobs.failed_at',
+            'feature_flag_overrides.created_at',
+            'feature_flag_overrides.updated_at',
+            'notification_digest_items.created_at',
+            'notification_digest_items.sent_at',
+            'notification_digest_items.updated_at',
+            'notification_subscriptions.created_at',
+            'notification_subscriptions.updated_at',
+            'notification_suppressions.created_at',
+            'notification_suppressions.expires_at',
+            'notification_suppressions.updated_at',
+            'page_feedback.created_at',
+            'page_feedback.updated_at',
+            'page_views.created_at',
+            'page_views.updated_at',
+            'password_reset_tokens.created_at',
+            'schema_releases.created_at',
+            'schema_releases.finished_at',
+            'schema_releases.started_at',
+            'schema_releases.updated_at',
+            'search_queries.created_at',
+            'search_queries.updated_at',
+            'theme_assets.created_at',
+            'theme_assets.updated_at',
+            'theme_assignments.created_at',
+            'theme_assignments.updated_at',
+            'theme_revisions.created_at',
+            'theme_revisions.published_at',
+            'theme_revisions.updated_at',
+            'token_definitions.created_at',
+            'token_definitions.updated_at',
+            'users.created_at',
+            'users.email_verified_at',
+            'users.two_factor_confirmed_at',
+            'users.updated_at',
+        ];
+        $columns = [];
+
+        foreach (DB::select("SELECT TABLE_NAME AS t, COLUMN_NAME AS c FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND DATA_TYPE = 'timestamp' ORDER BY t, c") as $row) {
+            $vars = get_object_vars($row);
+            $columns[] = (string) ($vars['t'] ?? '').'.'.(string) ($vars['c'] ?? '');
+        }
+
+        $this->assertSame(
+            $owed,
+            $columns,
+            'SPEC 8.22.13: use $table->datetime(\'...\', 3), never timestamp(). A converted column leaves this list.',
+        );
+    }
+
+    /**
      * 🛑 SPEC 4.4 / 11.4: there is no open core. EntitlementResolver is
      * precisely the hook an open-core pivot would use, so it must not exist,
      * and no feature may be gated by a licence check.
