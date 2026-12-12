@@ -48,8 +48,11 @@ final readonly class BuildPlan
      * change: every version's inputs are unchanged, so every rebuild is
      * refused, and the fix never reaches anybody's documentation. It is in the
      * digest for the same reason the image digest is in `env_digest`.
+     *
+     * The unit tests' `OutputContractTest` fails when what DocUp writes into
+     * a build changes and this has not moved.
      */
-    public const PIPELINE_VERSION = 1;
+    public const PIPELINE_VERSION = 2;
 
     /**
      * @param  string  $versionId  raw 16 bytes
