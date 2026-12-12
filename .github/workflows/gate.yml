@@ -297,50 +297,39 @@ jobs:
   # a human read the change; this makes the machine refuse it. Two independent
   # controls, because the failure mode is a phase under time pressure lowering
   # the bar instead of fixing the code, and that phase is reviewing its own PR.
+  # 🛑 SPEC 9.4: "a CI check that fails when a threshold decreases".
+  #
+  # Until Phase 45 (Q-03) this compared four numbers, and a gate could be
+  # weakened without touching any of them, which is cheaper than lowering a
+  # threshold. Examples: deleting a namespace from the level-9 paths, adding an
+  # `ignoreErrors` entry, exempting a namespace from an architecture preset,
+  # dropping a class from the mutation run, or letting uncovered mutants out of
+  # its score. `.github/scripts/gate-scope.php` reads what every gate covers at
+  # both revisions. Floors must not fall, exemption counts must not rise, and
+  # lists of paths, classes and presets must not lose an entry.
+  #
+  # On a push it compares with the commit the push replaced, so a direct push
+  # is held to the same rule as a pull request.
   thresholds:
     name: gate thresholds did not decrease
     runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000')
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
-      - name: Compare thresholds against the base branch
-        run: |
-          set -euo pipefail
-          base="${{ github.event.pull_request.base.sha }}"
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          coverage: none
 
-          extract() {
-            # phpstan level, and the numeric gate thresholds from config/docup.php
-            {
-              git show "$1:phpstan.neon"        2>/dev/null | sed -n 's/^ *level: *\([0-9]*\).*/phpstan_level=\1/p'
-              git show "$1:phpstan-strict.neon" 2>/dev/null | sed -n 's/^ *level: *\([0-9]*\).*/phpstan_strict_level=\1/p'
-              git show "$1:config/docup.php"    2>/dev/null | sed -n "s/.*'mutation_min_score' *=> *\([0-9]*\).*/mutation_min_score=\1/p"
-              git show "$1:config/docup.php"    2>/dev/null | sed -n "s/.*'corpus_min_cases' *=> *\([0-9]*\).*/corpus_min_cases=\1/p"
-            } | sort
-          }
-
-          extract "$base" > /tmp/before.txt
-          extract HEAD     > /tmp/after.txt
-
-          echo "--- base ---";  cat /tmp/before.txt
-          echo "--- head ---";  cat /tmp/after.txt
-
-          failed=0
-          while IFS='=' read -r key before; do
-            after=$(sed -n "s/^${key}=//p" /tmp/after.txt | head -1)
-            if [ -z "$after" ]; then
-              echo "::error::gate threshold [$key] was REMOVED (was $before)"
-              failed=1
-            elif [ "$after" -lt "$before" ]; then
-              echo "::error::gate threshold [$key] DECREASED: $before -> $after (SPEC 9.4)"
-              failed=1
-            fi
-          done < /tmp/before.txt
-
-          exit "$failed"
+      - name: Compare every gate's scope against the base
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: php .github/scripts/gate-scope.php compare "$BASE" HEAD
 
   # 🛑 SPEC 8.22.7: CI fails when an unclassified column is introduced. This is
   # what makes the erasure and export promises provable rather than asserted.
@@ -545,8 +534,22 @@ jobs:
           # list, and `pest` with no arguments runs the whole suite and
           # passes. A gate whose failure mode is "silently measured nothing"
           # is worse than no gate.
-          if [ "${#drivers[@]}" -lt 20 ]; then
-            echo "::error::only ${#drivers[@]} corpus drivers found; there were 38 at Phase 37"
+          # The floor is committed configuration (Phase 45, Q-03), so the
+          # `thresholds` job fails when it is lowered.
+          floor="$(
+            php -r 'require "vendor/autoload.php";
+              $app = require "bootstrap/app.php";
+              $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+              echo (int) config("docup.gates.security_critical.corpus_min_drivers");'
+          )"
+
+          if [ -z "$floor" ] || [ "$floor" -lt 1 ]; then
+            echo "::error::could not read docup.gates.security_critical.corpus_min_drivers"
+            exit 1
+          fi
+
+          if [ "${#drivers[@]}" -lt "$floor" ]; then
+            echo "::error::only ${#drivers[@]} corpus drivers found, under the floor of ${floor}; there were 38 at Phase 37"
             exit 1
           fi
 
@@ -1103,35 +1106,63 @@ jobs:
           docker ps -a --filter label=docup.owner=build-runner || true
 
   # ---------------------------------------------------------------------------
-  # 🛑 SPEC 9.4's mutation score, which this repository has owed since Phase 04.
+  # 🛑 SPEC 9.4's mutation score:
   #
   # > "**Security-critical phases:** additionally a mutation score ≥75% on
   # > changed domain code"
   #
-  # The build log carried it as "needs Infection, which is not installed" for
-  # eight phases. That reason went out of date: the project is on
-  # `pestphp/pest ^5`, and Pest 5 has mutation testing built in. The threshold
-  # has been committed in `config/docup.php` the whole time, and the
-  # `thresholds` job already fails when it decreases -- so the configuration,
-  # the check and the tool were all present and only the step was missing.
+  # Until Phase 45 (Q-02) the scope was six classes named in this file, so a
+  # change to `EffectiveAccess`, the `Resolver` or the ingestor was never
+  # measured. `mutation-scope` now builds the plan from `config/docup.php`:
   #
-  # 🛑 Its own job, and for a reason the other integration jobs share: it needs
+  #   - every permanent group, the core deciders among them, on every run;
+  #   - one `changed` group: each class the diff touches in a security-critical
+  #     namespace, with the tests that name it and its area's test folders.
+  #
+  # Each group is one job of the matrix below, so the groups run side by side
+  # instead of one after another.
+  #
+  # 🛑 Uncovered mutants count. Until Phase 45 the run dropped them from the
+  # score, and a mutant on a line no test reaches is exactly what this gate
+  # exists to find. Its last step fails when more are reported than
+  # `mutation_max_uncovered` allows, which is 0.
+  #
+  # Its own jobs, and for a reason the other integration jobs share: they need
   # `coverage: pcov`, which the baseline gate deliberately sets to `none`
-  # because coverage instrumentation slows every test in the suite. A failure
-  # here should also name the gate rather than the suite.
-  #
-  # 🛑 The class list is DELIBERATELY SHORT and is meant to grow. A first step
-  # that covered every namespace would either take an hour or go red on code
-  # nobody is changing, and neither teaches a phase anything. It starts with
-  # the one class Phase 26b added that is pure decision logic over untrusted
-  # input -- the CIDR matcher behind an API token's address binding, whose
-  # wrong answer is either an admitted stranger or a locked-out operator.
-  # A later phase adds its own classes beside it; the threshold is shared.
+  # because coverage instrumentation slows every test in the suite.
   # ---------------------------------------------------------------------------
-  mutation:
-    name: mutation score on changed domain code
+  mutation-scope:
+    name: mutation scope from the diff
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.scope.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          coverage: none
+
+      - name: The classes to mutate
+        id: scope
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: php .github/scripts/mutation-scope.php "$BASE" HEAD
+
+  mutation:
+    name: mutation score (${{ matrix.group.name }})
+    needs: mutation-scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(needs.mutation-scope.outputs.matrix) }}
 
     services:
       mysql:
@@ -1197,6 +1228,9 @@ jobs:
       # flag, and the plugin appends its own `--coverage-php` when the flag is
       # absent.
       - name: SPEC 9.4's mutation score
+        env:
+          CLASSES: ${{ matrix.group.classes }}
+          TESTS: ${{ matrix.group.tests }}
         run: |
           set -o pipefail
 
@@ -1213,76 +1247,48 @@ jobs:
           fi
 
           echo "minimum mutation score: ${min}%"
+          echo "classes: ${CLASSES}"
+          echo "tests: ${TESTS}"
 
-          # 🛑 ONE `--class` WITH A COMMA-SEPARATED LIST, not two flags.
-          #
-          # Pest's `--class` does NOT accumulate: a second occurrence REPLACES
-          # the first, silently. Measured while adding Phase 27's target —
-          # `--class='App\Auth\CidrRange' --class='App\Branding\ContrastGate'`
-          # reported 70 mutations, exactly ContrastGate's own count, so the
-          # CidrRange half of this gate would have stopped being measured while
-          # the job carried on passing. The comma form reports 175.
-          #
-          # 🛑 Each phase that is security-critical under SPEC 9.4 adds its
-          # own class and its covering tests here. Phase 27's is
-          # `App\Branding\ContrastGate`: SPEC 8.14.5's refusal below 3:1 is the
-          # control the whole phase turns on, it is pure arithmetic, and a
-          # surviving mutation in it is a theme shipped below the floor with a
-          # passing report. Measured at 81.4% on its own and 82.9% with
-          # CidrRange.
-          #
-          # 🛑 Phase 28's is `App\Artifacts\ChromeInjector`. SPEC 8.15.3's
-          # insertion point is the control that phase turns on, and a surviving
-          # mutation in it is a CORRUPTED DOCUMENT WITH A PASSING COVERAGE
-          # RECORD — which is not hypothetical: the abuse corpus found exactly
-          # that defect by hand, twice, in the search the requirement specifies.
-          #
-          # Measuring it first reported 63.25% and found three real gaps rather
-          # than confirming coverage: nothing asserted the ORDER of SPEC 8.15.1's
-          # two tags or that there are exactly two, nothing asserted the
-          # navigational-stub exemption's two bounds, and nothing asserted which
-          # characters may follow `<script` or `</head`. All three are
-          # behavioural rules that had no test.
-          # tests/Unit/Artifacts/ChromeInjectorTest.php closes them; the class
-          # now measures 82.9% on its own, and all three together 82.9%.
-          #
-          # 🛑 Phase 29 adds three, and they are the three places where a
-          # surviving mutation is a DISCLOSURE rather than a wrong answer:
-          #
-          #   App\Search\QueryParser      — SPEC 8.16.12 forbids a client filter
-          #                                 expression "in any form", and this is the
-          #                                 only place a reader's string is read. A
-          #                                 surviving mutation in the slug narrowing
-          #                                 or the scope-prefix handling is a scope a
-          #                                 reader supplied reaching a driver.
-          #   App\Search\SearchRanking     — SPEC 8.16.3's ranking AND SPEC 8.16.3's
-          #                                 `search.ignore`. A surviving mutation in
-          #                                 the ignore matching indexes a page an
-          #                                 author excluded, which is the one half of
-          #                                 this class that is not merely relevance.
-          #   App\Search\SearchGenerations — SPEC 8.12.21's gate, which is two
-          #                                 integers and a `<`. A surviving mutation
-          #                                 that made a stale index look current
-          #                                 serves documents the new policy refuses,
-          #                                 and SPEC 10.8 gives the epoch "fail
-          #                                 closed" precisely because the other
-          #                                 direction is a disclosure.
-          #
-          # All three are pure: no I/O for a surviving mutation to hide behind.
+          read -r -a tests <<< "$TESTS"
+
+          # 🛑 ONE `--class` WITH A COMMA-SEPARATED LIST, not one flag per
+          # class. Pest's `--class` does NOT accumulate: a second occurrence
+          # REPLACES the first, silently. Measured in Phase 27: two flags
+          # reported 70 mutations, exactly the second class's own count, and
+          # the comma form reported 175.
           ./vendor/bin/pest \
             --mutate \
-            --covered-only \
             --min="$min" \
-            --class='App\Auth\CidrRange,App\Branding\ContrastGate,App\Artifacts\ChromeInjector,App\Search\QueryParser,App\Search\SearchRanking,App\Search\SearchGenerations' \
-            tests/Feature/InvitationAndTokenTest.php \
-            tests/Feature/Providers/ProviderCorpusTest.php \
-            tests/Unit/Branding \
-            tests/Unit/Artifacts/ChromeInjectorTest.php \
-            tests/Feature/Addons/AddonsCorpusTest.php \
-            tests/Unit/Search \
-            tests/Feature/Search/SearchCorpusTest.php \
-            tests/Feature/Search/ExitCriteriaTest.php \
+            --class="$CLASSES" \
+            "${tests[@]}" \
             --colors=never 2>&1 | tee /tmp/mutation.log
+
+      # Runs after a failed score too, so one run reports both problems.
+      - name: No uncovered mutant
+        if: ${{ !cancelled() }}
+        run: |
+          if [ ! -s /tmp/mutation.log ]; then
+            echo "::error::the mutation run left no log"
+            exit 1
+          fi
+
+          max="$(
+            php -r 'require "vendor/autoload.php";
+              $app = require "bootstrap/app.php";
+              $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+              echo (int) config("docup.gates.security_critical.mutation_max_uncovered");'
+          )"
+
+          uncovered="$(grep -c ' UNCOVERED ' /tmp/mutation.log || true)"
+          uncovered="${uncovered:-0}"
+
+          echo "uncovered mutants: ${uncovered}, allowed: ${max:-0}"
+
+          if [ "$uncovered" -gt "${max:-0}" ]; then
+            grep ' UNCOVERED ' /tmp/mutation.log | sed 's/^ */::error::uncovered mutant: /'
+            exit 1
+          fi
 
       - name: The score, on failure
         if: failure()
