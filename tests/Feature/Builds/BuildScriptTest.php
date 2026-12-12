@@ -210,6 +210,53 @@ final class BuildScriptTest extends TestCase
         $this->assertSame([], preg_grep('#/workspace/\.docup#', $argv));
     }
 
+    /**
+     * 🛑 §8.5.20: "A dependency or package cache MUST NOT be shared
+     * *writably* between builds" (Phase 45, RM-115).
+     *
+     * Read from the argv that every build container is started with. Each
+     * writable mount must be this build's own workspace, and two builds must
+     * never share one. A tmpfs belongs to the container that mounts it, so it
+     * cannot be shared. A named volume, or a writable bind to anywhere else,
+     * would be the shared cache this requirement forbids.
+     */
+    public function test_no_build_container_mounts_anything_writable_another_build_could_share(): void
+    {
+        $writable = [];
+
+        foreach (['docup-build-one', 'docup-build-two'] as $volume) {
+            foreach ([[null, null], ["echo built\n", '/srv/scripts/'.$volume]] as [$script, $directory]) {
+                $argv = (new ArgvTemplate)->render($this->spec($volume, $script), 'img', '/tmp/env', SandboxPlacement::isolated(), $directory);
+
+                $this->assertSame([], array_values(array_intersect($argv, ['-v', '--volume', '--volumes-from'])), 'a volume flag can share a cache');
+
+                foreach ($argv as $index => $argument) {
+                    if ($argument !== '--mount') {
+                        continue;
+                    }
+
+                    $mount = (string) ($argv[$index + 1] ?? '');
+
+                    $this->assertStringStartsWith('type=bind,', $mount, 'a named volume outlives the build that wrote it');
+
+                    if (str_ends_with($mount, ',readonly')) {
+                        continue;
+                    }
+
+                    $this->assertSame(
+                        'type=bind,source='.Workspace::pathFor($volume).',target=/workspace',
+                        $mount,
+                        '🛑 §8.5.20: the only writable mount is this build\'s own workspace',
+                    );
+
+                    $writable[$volume] = $mount;
+                }
+            }
+        }
+
+        $this->assertCount(2, array_unique($writable), '🛑 §8.5.20: two builds share a writable mount');
+    }
+
     public function test_a_script_and_its_directory_come_together_or_not_at_all(): void
     {
         $template = new ArgvTemplate;
