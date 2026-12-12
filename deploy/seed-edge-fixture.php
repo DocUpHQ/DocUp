@@ -211,6 +211,15 @@ $archive = docup_tar(sys_get_temp_dir().'/docup-edge-'.$suffix.'.tar', [
         .'<link rel="stylesheet" href="assets/site.css">'
         ."</body></html>\n",
     'html/assets/site.css' => "body{color:#222}\n",
+    /*
+     * SPEC 8.11.5's build-supplied page (Phase 43, ADR 0014). Inline styles and
+     * no root-absolute reference, so the ingestor records `false` and the
+     * chain may serve it at any depth; verify-edge.sh asks for a missing page
+     * and expects this marker with a 404.
+     */
+    'html/404.html' => "<!doctype html><html><head><title>Missing</title>\n"
+        .'<style>body{color:#222}</style></head>'
+        .'<body><p>EDGE-BUILD-404-MARKER</p></body></html>'."\n",
 ]);
 
 /**

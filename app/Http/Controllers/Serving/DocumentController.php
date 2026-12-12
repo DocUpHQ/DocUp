@@ -14,7 +14,9 @@ use App\Access\ReaderContext;
 use App\Access\ReaderGate;
 use App\Analytics\AnalyticsRecorder;
 use App\Analytics\AnalyticsTarget;
+use App\Artifacts\ArtifactIngestor;
 use App\Artifacts\ContentTypes;
+use App\Auth\AccessLevel;
 use App\Auth\Providers\DegradedResponse;
 use App\Http\Middleware\RejectNonCanonicalPath;
 use App\Metrics\Sli;
@@ -25,12 +27,15 @@ use App\Redirects\Redirects;
 use App\Redirects\RedirectSet;
 use App\Redirects\RedirectTarget;
 use App\Serving\ArtifactHandoff;
+use App\Serving\CacheDirectives;
 use App\Serving\CachePolicy;
 use App\Serving\CanonicalLocations;
 use App\Serving\DocumentationPolicy;
 use App\Serving\FileKind;
+use App\Serving\FileOutcome;
 use App\Serving\Hreflang;
 use App\Serving\ManifestReader;
+use App\Serving\MountMatch;
 use App\Serving\Negotiation;
 use App\Serving\NotFoundChain;
 use App\Serving\PublicExistence;
@@ -377,6 +382,7 @@ final class DocumentController
                 $decision,
                 RejectionReason::MountNotFound,
                 'component.no_match',
+                fn (): ?string => $this->buildNotFoundPage($mount, $mounts, $match),
             );
         }
 
@@ -392,8 +398,28 @@ final class DocumentController
          * every existing mount".
          */
         $began = hrtime(true);
-        $file = $this->resolver->resolveFile($this->manifests->files($match->buildId), $match);
+        $buildId = $match->buildId;
+        $file = $this->resolver->resolveFile($this->manifests->files($buildId), $match);
         $this->stopwatch->record(Sli::Resolution, (hrtime(true) - $began) / 1_000_000_000);
+
+        /*
+         * 🛑 §8.8.6's soft landing (Phase 43, RM-44 B-21): for five minutes
+         * after a flip, a path the new build does not have resolves against
+         * the previous one, so a page loaded a second before the publish can
+         * still fetch the renamed assets it links to. Consulted only on a
+         * miss, so the new build always wins, and before the unforced rules
+         * and the 404 chain, because it is part of §8.11.1's existence probe.
+         */
+        $softLanding = false;
+
+        if ($file->kind === FileKind::Rejected) {
+            $landed = $this->softLanding($version, $route->remainder);
+
+            if ($landed !== null) {
+                [$match, $file, $buildId] = $landed;
+                $softLanding = true;
+            }
+        }
 
         if ($file->kind === FileKind::Directory) {
             // §8.9.7's slash form, rebuilt as an absolute path so the redirect
@@ -435,6 +461,7 @@ final class DocumentController
                 $decision,
                 $file->reason ?? RejectionReason::FileNotFound,
                 'file.no_match',
+                fn (): ?string => $this->buildNotFoundPage($mount, $mounts, $match),
             );
         }
 
@@ -451,7 +478,7 @@ final class DocumentController
          * the validator from the digest of what is served. A shared validator
          * would let a cache answer a client that never asked for gzip.
          */
-        $files = $this->manifests->files($match->buildId);
+        $files = $this->manifests->files($buildId);
 
         [$servedKey, $encoding] = Negotiation::choose(
             $files,
@@ -463,7 +490,7 @@ final class DocumentController
 
         // §8.8.1's prefix is built by the artifact store and nowhere else; the
         // manifest path is the rest of the key.
-        $storageKey = $this->manifests->storageKeyFor($match->buildId, $servedKey);
+        $storageKey = $this->manifests->storageKeyFor($buildId, $servedKey);
 
         /*
          * 🛑 §8.9.9: "`304` MUST be answerable from the manifest digest before
@@ -472,7 +499,12 @@ final class DocumentController
          * a cheap revalidation and the edge opening a file to compute an ETag it
          * was about to be told.
          */
-        $directives = CachePolicy::decide(
+        /*
+         * A soft-landing response is never stored. The window closes within
+         * minutes, and a cached copy of the old build's file would outlive it
+         * and later shadow whatever the new build puts at that path.
+         */
+        $directives = $softLanding ? CacheDirectives::private() : CachePolicy::decide(
             projectIsPublic: $mount->project->visibility === 'public',
             versionIsPublic: $version->visibility === 'public',
             /*
@@ -498,7 +530,7 @@ final class DocumentController
                 mountId: Uuid::toText($mount->id),
                 projectId: Uuid::toText($mount->project->id),
                 versionId: Uuid::toText($version->id),
-                buildId: $match->buildId,
+                buildId: $buildId,
             ),
         );
 
@@ -1016,6 +1048,7 @@ final class DocumentController
         AccessDecision $decision,
         RejectionReason $reason,
         string $rule,
+        ?\Closure $buildPage = null,
     ): Response {
         $match = $this->engine->follow($rules, $relative, $language, $version->slug, forced: false);
 
@@ -1027,7 +1060,93 @@ final class DocumentController
             );
         }
 
-        return $this->refuse($request, $reason, $rule, $mount, $version, $decision->rulePubliclyCacheable, $language);
+        return $this->refuse($request, $reason, $rule, $mount, $version, $decision->rulePubliclyCacheable, $language, $buildPage);
+    }
+
+    /**
+     * The previous build's answer for a path, inside §8.8.6's window.
+     *
+     * 🛑 Only where the previous manifest gives the path the SAME component
+     * ceiling as the current one. The gate was asked once, with the current
+     * manifest's ceiling, and one request records one decision (§20.3); serving
+     * a file the old build placed under a stricter ceiling on that decision
+     * would expose it. Where the ceilings differ the asset is not soft-landed
+     * and the reader gets the ordinary miss.
+     *
+     * Only a file, never a directory redirect: a redirect into the old build's
+     * layout would outlive the window in a reader's history.
+     *
+     * @return array{0: MountMatch, 1: FileOutcome, 2: string}|null the match, the file and its build id
+     */
+    private function softLanding(SnapshotVersion $version, string $remainder): ?array
+    {
+        $previous = $version->softLandingManifestId(now()->getTimestamp());
+
+        if ($previous === null) {
+            return null;
+        }
+
+        $current = $this->manifests->ceilingForPath($version->publishedManifestId, $remainder)->level();
+
+        if ($this->manifests->ceilingForPath($previous, $remainder)->level() !== $current) {
+            return null;
+        }
+
+        $match = $this->resolver->resolveMount($this->manifests->mounts($previous), $remainder);
+
+        if ($match === null || $match->buildId === null) {
+            return null;
+        }
+
+        $file = $this->resolver->resolveFile($this->manifests->files($match->buildId), $match);
+
+        return $file->kind === FileKind::File ? [$match, $file, $match->buildId] : null;
+    }
+
+    /**
+     * 🛑 §8.11.5's build-supplied links — "the matched mount's `404.html` →
+     * the primary mount's" — as a storage key, or null for DocUp's own page.
+     *
+     * Each is skipped when {@see NotFoundChain::mayServeBuildPage()} says
+     * its root-absolute references would resolve somewhere else, which is
+     * ADR 0003's whole point. The default version's page, the chain's next
+     * link, is not consulted yet: it needs a second version's manifest on
+     * the 404 path, and §9.3.5 makes that the path a flood receives.
+     *
+     * 🛑 The primary mount's page only when its ceiling is `public`. The
+     * gate checked the ceiling of the mount that MATCHED this path (§8.7.7);
+     * the primary may be stricter, and its 404 page is its content.
+     *
+     * Reads only the version manifest already in hand and the build's file
+     * manifest, both cached: no query.
+     *
+     * @param  list<array{mount_path: string, build_id: string|null, is_primary: bool, min_access: string, notfound_root_absolute?: bool|null}>  $mounts
+     */
+    private function buildNotFoundPage(SnapshotMount $mount, array $mounts, ?MountMatch $match): ?string
+    {
+        $candidates = [];
+
+        foreach ($mounts as $entry) {
+            if ($match !== null && $entry['mount_path'] === $match->mountPath) {
+                array_unshift($candidates, $entry);
+            } elseif ($entry['is_primary'] && $entry['min_access'] === AccessLevel::Public->value) {
+                $candidates[] = $entry;
+            }
+        }
+
+        foreach ($candidates as $entry) {
+            $buildId = $entry['build_id'];
+
+            if ($buildId === null
+                || ! NotFoundChain::mayServeBuildPage($mount->pathPrefix, $entry['mount_path'], $entry['notfound_root_absolute'] ?? null)
+                || ! isset($this->manifests->files($buildId)[ArtifactIngestor::NOTFOUND_PAGE])) {
+                continue;
+            }
+
+            return $this->manifests->storageKeyFor($buildId, ArtifactIngestor::NOTFOUND_PAGE);
+        }
+
+        return null;
     }
 
     /**
@@ -1074,6 +1193,9 @@ final class DocumentController
      *
      * @param  bool  $rulePubliclyCacheable  §9.3.2's third input, from the
      *                                       decision that admitted the reader
+     * @param  (\Closure(): ?string)|null  $buildPage  §8.11.5's build-supplied
+     *                                                 links, asked only when the
+     *                                                 answer is a public 404
      */
     private function refuse(
         Request $request,
@@ -1083,6 +1205,7 @@ final class DocumentController
         ?SnapshotVersion $version = null,
         bool $rulePubliclyCacheable = false,
         ?string $language = null,
+        ?\Closure $buildPage = null,
     ): Response {
         /*
          * 🛑 §8.17.7's "404/`Referer` broken-link reports", recorded here
@@ -1165,10 +1288,22 @@ final class DocumentController
          * otherwise the reader gets DocUp's page rather than a
          * stylesheet-less copy of the project's.
          *
-         * The build page itself is handed off by the edge in a later
-         * phase; what is implemented here is the decision and the
-         * fallback, which is the half that can be wrong silently.
-         *
+         * The build page is handed off like any artifact — its bytes are
+         * documentation (§4.3/2) — with the miss's 404 kept by the edge
+         * (ADR 0014, Phase 43 RM-49 B-60). Only here, inside a scope whose
+         * existence is public: anywhere else the absence was concealed
+         * above, and a project's own page would name the project.
+         */
+        $page = $buildPage instanceof \Closure ? $buildPage() : null;
+
+        if (is_string($page)) {
+            return $this->handoff->respondNotFound($page, [
+                ...$headers,
+                'Content-Type' => 'text/html; charset=utf-8',
+            ]);
+        }
+
+        /*
          * In the documentation's language (§9.5.3, Phase 43 RM-20 D1-06):
          * the route resolved, so the language is the version's own.
          */

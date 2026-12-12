@@ -44,6 +44,12 @@ final class IngestResult
         public readonly string $contentSha256,
         public readonly InjectionCoverage $coverage,
         public readonly CrossReferences $references = new CrossReferences,
+        /**
+         * §8.11.5: whether `html/404.html` references anything by a
+         * root-absolute path. Null when there is no such page, or when it was
+         * too large to read; the serving path reads null as true.
+         */
+        public readonly ?bool $notFoundRootAbsolute = null,
     ) {}
 
     /**

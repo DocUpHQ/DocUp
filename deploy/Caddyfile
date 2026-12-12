@@ -129,6 +129,32 @@
 	}
 
 	intercept {
+		# SPEC 8.11.5's build-supplied 404.html (ADR 0014): see the :80 block.
+		@accel404 {
+			status 404
+			header X-Accel-Redirect *
+		}
+		handle_response @accel404 {
+			route {
+				rewrite * {resp.header.X-Accel-Redirect}
+				uri strip_prefix /_internal
+				root * /var/lib/docup/artifacts
+				request_header -If-None-Match
+				request_header -If-Modified-Since
+				request_header -If-Range
+				request_header -Range
+				header -X-Accel-Redirect
+				header -X-Powered-By
+				header -ETag
+				header -Last-Modified
+				header -Accept-Ranges
+				header X-Content-Type-Options nosniff
+				header >Vary {resp.header.Vary}
+				file_server {
+					status 404
+				}
+			}
+		}
 		@accel header X-Accel-Redirect *
 		handle_response @accel {
 			route {
@@ -180,6 +206,49 @@
 	# Both cost real time in Phase 00. Do not "simplify" either away.
 	# -----------------------------------------------------------------------
 	intercept {
+		# -------------------------------------------------------------------
+		# SPEC 8.11.5's build-supplied 404.html (Phase 43, ADR 0014).
+		#
+		# The application answers a miss it may serve the project's own page
+		# for with status 404 AND the handoff header. Matched first, because
+		# handle_response blocks are tried in order and `@accel` below would
+		# otherwise take it and serve the page as a 200 - a soft 404.
+		#
+		# 🛑 `file_server { status 404 }` overrides whatever status the file
+		# server chose, so the conditional and range headers go first: a
+		# matching If-None-Match would otherwise become a BODILESS 404 and a
+		# Range a partial one. Measured on this image (Caddy via FrankenPHP):
+		# with them removed, both answer 404 with the whole page.
+		#
+		# ETag, Last-Modified and Accept-Ranges are removed because they
+		# describe a resource this response is not.
+		# -------------------------------------------------------------------
+		@accel404 {
+			status 404
+			header X-Accel-Redirect *
+		}
+		handle_response @accel404 {
+			route {
+				rewrite * {resp.header.X-Accel-Redirect}
+				uri strip_prefix /_internal
+				root * /var/lib/docup/artifacts
+				request_header -If-None-Match
+				request_header -If-Modified-Since
+				request_header -If-Range
+				request_header -Range
+				header -X-Accel-Redirect
+				header -X-Powered-By
+				header -ETag
+				header -Last-Modified
+				header -Accept-Ranges
+				header X-Content-Type-Options nosniff
+				header >Vary {resp.header.Vary}
+				file_server {
+					status 404
+				}
+			}
+		}
+
 		@accel header X-Accel-Redirect *
 		handle_response @accel {
 			route {

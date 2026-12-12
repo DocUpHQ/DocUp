@@ -105,7 +105,7 @@ final class ManifestReader
      * fail-closed default has one home.
      *
      * @param  string  $manifestId  raw 16 bytes
-     * @return list<array{mount_path: string, build_id: string|null, is_primary: bool, min_access: string}>
+     * @return list<array{mount_path: string, build_id: string|null, is_primary: bool, min_access: string, notfound_root_absolute?: bool|null}>
      */
     public function mounts(string $manifestId): array
     {
@@ -270,11 +270,11 @@ final class ManifestReader
      * small read" is how they go.
      *
      * @param  string  $manifestId  raw 16 bytes
-     * @return array{mounts: list<array{mount_path: string, build_id: string|null, is_primary: bool, min_access: string}>, shadow_redirects: array<string, string>}
+     * @return array{mounts: list<array{mount_path: string, build_id: string|null, is_primary: bool, min_access: string, notfound_root_absolute?: bool|null}>, shadow_redirects: array<string, string>}
      */
     private function composition(string $manifestId): array
     {
-        /** @var array{mounts: list<array{mount_path: string, build_id: string|null, is_primary: bool, min_access: string}>, shadow_redirects: array<string, string>} */
+        /** @var array{mounts: list<array{mount_path: string, build_id: string|null, is_primary: bool, min_access: string, notfound_root_absolute?: bool|null}>, shadow_redirects: array<string, string>} */
         return Cache::rememberForever(
             // 🛑 The shape version first, so an entry written before
             // `min_access` was restored is unaddressable. See
@@ -357,7 +357,7 @@ final class ManifestReader
 
     /**
      * @param  string  $manifestId  raw 16 bytes
-     * @return list<array{mount_path: string, build_id: string|null, is_primary: bool, min_access: string}>
+     * @return list<array{mount_path: string, build_id: string|null, is_primary: bool, min_access: string, notfound_root_absolute?: bool|null}>
      */
     private function loadMounts(string $manifestId): array
     {
@@ -438,6 +438,16 @@ final class ManifestReader
                 'min_access' => is_string($ceiling) && AccessLevel::tryFrom($ceiling) instanceof AccessLevel
                     ? $ceiling
                     : AccessLevel::Restricted->value,
+
+                /*
+                 * §8.11.5. Absent or not a boolean is "unknown", and the
+                 * chain reads unknown as root-absolute: every manifest
+                 * written before Phase 43 lands here, and none of them may
+                 * have their 404 pages served at a prefix on a guess.
+                 */
+                'notfound_root_absolute' => is_bool($mount['notfound_root_absolute'] ?? null)
+                    ? $mount['notfound_root_absolute']
+                    : null,
             ];
         }
 
