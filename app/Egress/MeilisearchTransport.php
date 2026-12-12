@@ -266,8 +266,23 @@ final readonly class MeilisearchTransport implements SearchTransport
      */
     private function origin(): ?string
     {
-        $configured = config('docup.search.meilisearch.url');
+        return self::originOf(config('docup.search.meilisearch.url'));
+    }
 
+    /**
+     * The origin a configured engine URL names: its scheme, host and port,
+     * and nothing else. A path, a query or credentials written into the
+     * setting are not sent anywhere.
+     *
+     * Public, and a function of its argument alone, because a mistake here
+     * is visible only as the wrong engine contacted, which no test can watch
+     * from outside without a listener on every port.
+     *
+     * @param  mixed  $configured  `docup.search.meilisearch.url`
+     * @return string|null null for anything but an http or https URL with a host
+     */
+    public static function originOf(mixed $configured): ?string
+    {
         /* A blank URL parses to no host and is refused below with the rest. */
         if (! is_string($configured)) {
             return null;
@@ -299,11 +314,21 @@ final readonly class MeilisearchTransport implements SearchTransport
         return is_string($key) && trim($key) !== '' ? trim($key) : null;
     }
 
-    /** The per-request timeout, clamped to something a reader can wait for. */
     private function timeout(): int
     {
-        $configured = config('docup.search.meilisearch.timeout_seconds');
+        return self::timeoutOf(config('docup.search.meilisearch.timeout_seconds'));
+    }
 
+    /**
+     * The per-request timeout a configured value asks for, clamped to what a
+     * reader can wait for. Public, and a function of its argument alone, so
+     * that its bounds are tested without waiting them out.
+     *
+     * @param  mixed  $configured  `docup.search.meilisearch.timeout_seconds`
+     * @return int seconds, 1 to 30; 5 when the setting names no number
+     */
+    public static function timeoutOf(mixed $configured): int
+    {
         $seconds = is_numeric($configured) ? (int) $configured : 5;
 
         return max(1, min(30, $seconds));
