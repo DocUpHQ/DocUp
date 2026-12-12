@@ -19,9 +19,13 @@ declare(strict_types=1);
 |
 | Every measure has a direction:
 |
-|   floor    a number that must not go down (a level, a minimum score);
-|   ceiling  a count of exemptions that must not go up;
-|   members  a list that must not lose an entry (paths, classes, presets).
+|   floor       a number that must not go down (a level, a minimum score);
+|   ceiling     a count of exemptions that must not go up;
+|   members     a list that must not lose an entry (paths, classes, presets);
+|   exemptions  architecture rules and what each ignores: a rule must not
+|               disappear, and a rule that already existed must not ignore
+|               anything new. A rule first written at the head narrows nothing,
+|               whatever it ignores.
 |
 | `compare` fails on any measure that moved the wrong way, or that the head
 | no longer has. A measure the base does not have yet is new, and passes.
@@ -41,6 +45,11 @@ final class GateScope
     public const string CEILING = 'ceiling';
 
     public const string MEMBERS = 'members';
+
+    public const string EXEMPTIONS = 'exemptions';
+
+    /** Joins a rule to one thing it ignores, in an exemptions measure. */
+    public const string IGNORES = ' ignores ';
 
     /**
      * Every measure, read through two callables so a test can supply files.
@@ -92,9 +101,15 @@ final class GateScope
         $measures['gates.mutation_namespaces'] = [self::MEMBERS, array_map(strval(...), is_array($critical['mutation_namespaces'] ?? null) ? $critical['mutation_namespaces'] : [])];
 
         $presets = $read('tests/Arch/PresetsTest.php') ?? '';
-        preg_match_all('/preset\(\)->(\w+)\(/', $presets, $named);
-        $measures['arch.presets'] = [self::MEMBERS, $named[1]];
-        $measures['arch.ignoring'] = [self::CEILING, self::ignoringEntries($presets)];
+        /*
+         * Every rule in the file and what each ignores. A preset is a rule,
+         * `preset laravel`, so dropping one loses it. Phase 45 (RM-88)
+         * replaced a count of all `ignoring()` entries: restating a preset's
+         * rule, such as "nothing outside App\Models extends Model", brings
+         * that rule's own exemption with it. A count rose for a stricter file
+         * and could not tell that from a preset exempting a namespace.
+         */
+        $measures['arch.exemptions'] = [self::EXEMPTIONS, self::archRules($presets)];
 
         // Exemptions written into the code itself.
         $measures['app.phpstan-ignore'] = [self::CEILING, $count('@phpstan-ignore')];
@@ -108,8 +123,8 @@ final class GateScope
         $measures['workflow.mutation_runs'] = [self::FLOOR, str_contains($mutation, '--mutate') ? 1 : 0];
         $measures['workflow.mutation_diff_scope'] = [self::FLOOR, str_contains($workflow, 'mutation-scope.php') ? 1 : 0];
         $measures['workflow.mutation_uncovered_check'] = [self::FLOOR, str_contains($mutation, 'mutation_max_uncovered') ? 1 : 0];
-        $measures['workflow.mutation_narrowing_flags'] = [self::CEILING, preg_match_all('/--(?:covered-only|except|ignore)\b/', $mutation)];
-        $measures['workflow.continue_on_error'] = [self::CEILING, preg_match_all('/continue-on-error:\s*true/', $workflow)];
+        $measures['workflow.mutation_narrowing_flags'] = [self::CEILING, (int) preg_match_all('/--(?:covered-only|except|ignore)\b/', $mutation)];
+        $measures['workflow.continue_on_error'] = [self::CEILING, (int) preg_match_all('/continue-on-error:\s*true/', $workflow)];
 
         $out = [];
 
@@ -151,6 +166,22 @@ final class GateScope
 
                 if ($lost !== []) {
                     $problems[] = "[{$name}] lost ".implode(', ', $lost);
+                }
+            } elseif ($measure['kind'] === self::EXEMPTIONS && is_array($was) && is_array($now)) {
+                $rules = array_values(array_filter($was, static fn (string $entry): bool => ! str_contains($entry, self::IGNORES)));
+                $lost = array_values(array_diff($rules, $now));
+                $gained = array_values(array_filter(
+                    array_diff($now, $was),
+                    static fn (string $entry): bool => str_contains($entry, self::IGNORES)
+                        && in_array(explode(self::IGNORES, $entry, 2)[0], $rules, true),
+                ));
+
+                if ($lost !== []) {
+                    $problems[] = "[{$name}] lost the rule ".implode(', the rule ', $lost);
+                }
+
+                if ($gained !== []) {
+                    $problems[] = "[{$name}] gained ".implode(', ', $gained);
                 }
             } elseif ($measure['kind'] === self::FLOOR && is_int($was) && is_int($now) && $now < $was) {
                 $problems[] = "[{$name}] decreased: {$was} -> {$now}";
@@ -338,37 +369,87 @@ final class GateScope
     }
 
     /**
-     * Every entry inside an `->ignoring([...])` list.
+     * Every top-level `arch()` rule in a test file, and what each ignores.
+     *
+     * A rule is named by its description when it has one, `arch('name')`;
+     * by `preset <name>` when it applies a preset; otherwise by its own text
+     * without the ignoring() call, which changes whenever the rule does.
+     * Each rule is listed alone, and once more per ignored entry as
+     * `rule ignores entry`. An entry is a string, a `::class` name or a
+     * variable inside ignoring(...).
+     *
+     * @return list<string>
      */
-    private static function ignoringEntries(string $php): int
+    private static function archRules(string $php): array
     {
         $tokens = array_values(array_filter(
             token_get_all($php),
-            static fn (array|string $token): bool => ! is_array($token) || ! in_array($token[0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true),
+            static fn (array|string $token): bool => ! is_array($token) || ! in_array($token[0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT, T_OPEN_TAG], true),
         ));
-        $entries = 0;
+        $text = static fn (array|string $token): string => is_array($token) ? $token[1] : $token;
+        $string = static fn (string $literal): string => strtr(substr($literal, 1, -1), ['\\\\' => '\\', "\\'" => "'"]);
+        $entries = [];
 
         foreach ($tokens as $i => $token) {
-            if (! is_array($token) || $token[0] !== T_STRING || $token[1] !== 'ignoring' || ($tokens[$i + 1] ?? null) !== '(') {
+            $before = $tokens[$i - 1] ?? ';';
+
+            if (! is_array($token) || $token[0] !== T_STRING || $token[1] !== 'arch'
+                || ($tokens[$i + 1] ?? null) !== '('
+                || (is_array($before) && in_array($before[0], [T_OBJECT_OPERATOR, T_NULLSAFE_OBJECT_OPERATOR, T_DOUBLE_COLON, T_FUNCTION], true))) {
                 continue;
             }
 
             $depth = 0;
+            $ignoring = null;
+            $shape = '';
+            $ignored = [];
 
-            for ($j = $i + 1; isset($tokens[$j]); $j++) {
+            for ($j = $i; isset($tokens[$j]); $j++) {
                 $t = $tokens[$j];
+
+                if ($t === ';' && $depth === 0) {
+                    break;
+                }
 
                 if ($t === '(' || $t === '[') {
                     $depth++;
                 } elseif ($t === ')' || $t === ']') {
                     $depth--;
 
-                    if ($depth === 0) {
-                        break;
+                    if ($ignoring !== null && $depth < $ignoring) {
+                        $ignoring = null;
+
+                        continue;
                     }
-                } elseif (is_array($t) && in_array($t[0], [T_CONSTANT_ENCAPSED_STRING, T_CLASS], true)) {
-                    $entries++;
+                } elseif ($ignoring === null && is_array($t) && $t[0] === T_STRING && $t[1] === 'ignoring' && ($tokens[$j + 1] ?? null) === '(') {
+                    $ignoring = $depth + 1;
+                    $shape = substr($shape, 0, -2);
+
+                    continue;
                 }
+
+                if ($ignoring === null) {
+                    $shape .= $text($t);
+                } elseif (is_array($t) && $t[0] === T_CONSTANT_ENCAPSED_STRING) {
+                    $ignored[] = $string($t[1]);
+                } elseif (is_array($t) && $t[0] === T_CLASS && is_array($tokens[$j - 2] ?? null)) {
+                    $ignored[] = ltrim($tokens[$j - 2][1], '\\');
+                } elseif (is_array($t) && $t[0] === T_VARIABLE) {
+                    $ignored[] = $t[1];
+                }
+            }
+
+            $described = $tokens[$i + 2] ?? null;
+            $rule = match (true) {
+                is_array($described) && $described[0] === T_CONSTANT_ENCAPSED_STRING => $string($described[1]),
+                (bool) preg_match('/^arch\(\)->preset\(\)->(\w+)\(\)/', $shape, $preset) => 'preset '.$preset[1],
+                default => $shape,
+            };
+
+            $entries[] = $rule;
+
+            foreach ($ignored as $entry) {
+                $entries[] = $rule.self::IGNORES.$entry;
             }
         }
 

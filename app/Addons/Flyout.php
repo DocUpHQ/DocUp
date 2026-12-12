@@ -8,7 +8,6 @@ declare(strict_types=1);
 namespace App\Addons;
 
 use App\Access\AccessSurface;
-use App\Http\Controllers\Serving\DownloadController;
 use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Serving\OfflineFormat;
@@ -140,7 +139,7 @@ final readonly class Flyout
      *
      * 🛑 And the URL is built from §7.3's `/_/downloads/{language}/{version}/
      * {format}` shape **whatever the project's versioning scheme is**, because
-     * that is what {@see DownloadController}
+     * that is what `App\Http\Controllers\Serving\DownloadController`
      * answers on — including `single_version`, where a documentation URL
      * carries neither segment.
      *

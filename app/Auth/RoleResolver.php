@@ -7,7 +7,6 @@ declare(strict_types=1);
 
 namespace App\Auth;
 
-use App\Http\Middleware\RequireTokenCapability;
 use App\Models\Project;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
@@ -121,7 +120,7 @@ final class RoleResolver
      * refusing to let them mint a token carrying it was wrong, and it made the
      * publish API unusable by precisely the role that should use it. Phase 03
      * found that; the check now asks the right question, and
-     * {@see RequireTokenCapability} still re-checks the
+     * `App\Http\Middleware\RequireTokenCapability` still re-checks the
      * holder against the specific project on every request. Minting is broad;
      * acting is narrow.
      *

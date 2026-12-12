@@ -7,9 +7,9 @@ declare(strict_types=1);
 
 namespace App\Builds;
 
+use App\Auth\ApiTokens;
 use App\Auth\OrganisationContext;
 use App\Auth\Scope;
-use App\Http\Middleware\AuthenticateApiToken;
 use App\Models\ApiToken;
 use App\Models\Build;
 use App\Models\Project;
@@ -51,7 +51,7 @@ final class BuildAccess
             return null;
         }
 
-        $token = $request->attributes->get(AuthenticateApiToken::ATTRIBUTE);
+        $token = $request->attributes->get(ApiTokens::REQUEST_ATTRIBUTE);
 
         if ($token instanceof ApiToken) {
             /*

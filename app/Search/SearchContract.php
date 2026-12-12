@@ -9,7 +9,6 @@ namespace App\Search;
 
 use App\Addons\AddonsContract;
 use App\Artifacts\ChromeInjector;
-use App\Http\Middleware\RequireTokenCapability;
 
 /**
  * 🛑 §8.16.10's reader-facing search endpoint, and its envelope.
@@ -57,7 +56,7 @@ final class SearchContract
      *
      * 🛑 The project is a **route segment** and not a query parameter, which is
      * the whole of how this endpoint is authorised. `token.can:project.view`
-     * ({@see RequireTokenCapability}) resolves
+     * (`App\Http\Middleware\RequireTokenCapability`) resolves
      * `{project}` from the route and checks both that the token grants the
      * capability and that its holder genuinely holds a role conferring it *on
      * that project*. A `?project=` parameter would have been read after the

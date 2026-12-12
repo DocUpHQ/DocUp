@@ -8,7 +8,6 @@ declare(strict_types=1);
 namespace App\Readers;
 
 use App\Auth\OrganisationContext;
-use App\Http\Controllers\Health\SelfTestController;
 use App\Metrics\SwallowedErrors;
 use App\Metrics\SwallowSite;
 use App\Serving\ManifestReader;
@@ -41,7 +40,7 @@ use Illuminate\Support\Facades\Storage;
  * `containment` service on every start of the stack, through the app
  * container's own edge, and CI against both edge drivers. Until Phase 40
  * (C-06) this paragraph said "at start-up" while nothing in the deployment ran
- * it there. {@see SelfTestController} reports the verdict at §8.1.10's
+ * it there. `App\Http\Controllers\Health\SelfTestController` reports the verdict at §8.1.10's
  * `/_/health/self-test`, and `docup:doctor` fails on a missing or failed one.
  *
  * ## 🛑 Why a missing verdict is not a pass
