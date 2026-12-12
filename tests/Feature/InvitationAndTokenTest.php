@@ -20,11 +20,13 @@ use App\Http\Middleware\OnlyFromLoopback;
 use App\Models\ApiToken;
 use App\Models\Invitation;
 use App\Models\Organisation;
+use App\Models\Project;
 use App\Models\User;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Tests\Support\AbuseCorpus;
 use Tests\TestCase;
 
 /**
@@ -127,17 +129,19 @@ final class InvitationAndTokenTest extends TestCase
     {
         $invitee = $this->user('invitee');
 
+        // An organisation role at organisation scope (RM-189): a project
+        // writer "at organisation scope" is what the service now refuses.
         [, $code] = app(Invitations::class)->issue(
             $this->organisation,
             $invitee->email,
-            Role::ProjectWriter,
+            Role::OrgAuditor,
             $this->admin,
             Scope::Organisation,
         );
 
         $assignment = app(Invitations::class)->accept($code, $invitee);
 
-        $this->assertSame(Role::ProjectWriter, $assignment->role);
+        $this->assertSame(Role::OrgAuditor, $assignment->role);
         // §10.1: the source lets §8.13.7 reconciliation tell which rows it owns,
         // so an invite-sourced grant is not stripped by IdP reconciliation.
         $this->assertSame('invite', $assignment->source);
@@ -312,11 +316,74 @@ final class InvitationAndTokenTest extends TestCase
     {
         $invitee = $this->user('invitee');
 
-        [$writer] = app(Invitations::class)->issue($this->organisation, $invitee->email, Role::ProjectWriter, $this->admin);
+        $project = Project::query()->create([
+            'organisation_id' => $this->organisation->id,
+            'slug' => 'p-'.bin2hex(random_bytes(3)),
+            'name' => 'A project',
+            'visibility' => 'public',
+        ]);
+
+        // At the scope the role belongs to (RM-189); it was issued at
+        // organisation scope, which the service now refuses.
+        [$writer] = app(Invitations::class)->issue($this->organisation, $invitee->email, Role::ProjectWriter, $this->admin, Scope::Project, $project->id);
         [$admin] = app(Invitations::class)->issue($this->organisation, $invitee->email, Role::OrgAdmin, $this->admin);
 
         $this->assertFalse($writer->forcesMfaEnrolment());
         $this->assertTrue($admin->forcesMfaEnrolment());
+    }
+
+    /** RM-189 (S1-15): a role is invited only at the scope it belongs to. */
+    public function test_a_role_cannot_be_invited_outside_its_own_scope(): void
+    {
+        $this->expectException(InvitationRejected::class);
+
+        app(Invitations::class)->issue($this->organisation, $this->user('invitee')->email, Role::ProjectWriter, $this->admin);
+    }
+
+    /** RM-189 (S1-15): inviting is granting, so the inviter needs the right to grant. */
+    public function test_a_member_without_the_right_to_grant_cannot_invite(): void
+    {
+        $this->assertSame('refused, nothing written', AbuseCorpus::expect('authz-028'));
+
+        $member = $this->user('member');
+
+        DB::table('role_assignments')->insert([
+            'id' => Uuid::v7(),
+            'organisation_id' => $this->organisation->id,
+            'subject_type' => 'user',
+            'subject_id' => $member->id,
+            'scope_type' => 'organisation',
+            'scope_id' => $this->organisation->id,
+            'role' => Role::OrgMember->value,
+            'source' => 'manual',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        try {
+            app(Invitations::class)->issue($this->organisation, $this->user('invitee')->email, Role::OrgAdmin, $member);
+            $this->fail('🛑 an org_member invited someone as org_admin');
+        } catch (InvitationRejected) {
+            $this->assertSame(0, Invitation::query()->where('invited_by', $member->id)->count());
+        }
+    }
+
+    /** RM-189 (S1-15): and a role on another organisation's project grants nothing. */
+    public function test_a_project_role_cannot_be_invited_onto_another_organisations_project(): void
+    {
+        $elsewhere = Organisation::query()->create(['name' => 'Elsewhere', 'slug' => 'elsewhere-'.bin2hex(random_bytes(4))]);
+        $this->context->for($elsewhere->id);
+        $foreign = Project::query()->create([
+            'organisation_id' => $elsewhere->id,
+            'slug' => 'p-'.bin2hex(random_bytes(3)),
+            'name' => 'Not ours',
+            'visibility' => 'public',
+        ]);
+        $this->context->for($this->organisation->id);
+
+        $this->expectException(InvitationRejected::class);
+
+        app(Invitations::class)->issue($this->organisation, $this->user('invitee')->email, Role::ProjectWriter, $this->admin, Scope::Project, $foreign->id);
     }
 
     // ---------------------------------------------------------------- tokens

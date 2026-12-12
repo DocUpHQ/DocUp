@@ -51,6 +51,30 @@ return [
         'intro' => 'We will email you a link to choose a new password.',
         'email' => 'Email address',
         'submit' => 'Send reset link',
+        // RM-67: the one answer, whether or not the address has an account.
+        'sent' => 'If that address belongs to an account, a link to reset its password is on its way.',
+    ],
+
+    'profile' => [
+        'email_needs_step_up' => 'Confirm your password again before changing your e-mail address.',
+    ],
+
+    // RM-66: sent to the NEW address, which must answer before it counts.
+    'email_change' => [
+        'subject' => 'Confirm your new e-mail address for :installation',
+        'line' => 'Someone signed in to your account asked to use this address for it.',
+        'action' => 'Confirm this address',
+        'expires' => 'The link works once, for :minutes minutes, and only while you are signed in. If you did not ask for this, ignore it: nothing changes.',
+        'requested' => 'Check your new address: your e-mail address changes when you follow the link we sent there.',
+        'done' => 'Your e-mail address has changed.',
+        'invalid' => 'That link is not valid. Ask for the change again from your profile.',
+    ],
+
+    // RM-66: sent to the OLD address when an account's e-mail address changes.
+    'email_changed' => [
+        'subject' => 'The e-mail address on your :installation account changed',
+        'line' => 'The e-mail address on your account is now :address.',
+        'not_you' => 'If you did not make this change, contact your administrator now: whoever holds that address can reset your password.',
     ],
 
     'reset' => [

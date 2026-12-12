@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\Dashboard\OrganisationController as ApiOrganisation
 use App\Http\Controllers\Api\Dashboard\ProjectController as ApiProjectController;
 use App\Http\Controllers\Api\Dashboard\ProjectVersionController as ApiProjectVersionController;
 use App\Http\Controllers\BreakGlassController;
+use App\Http\Controllers\ConfirmEmailChangeController;
 use App\Http\Controllers\DashboardHomeController;
 use App\Http\Controllers\Health\LiveController;
 use App\Http\Controllers\Health\ReadyController;
@@ -142,6 +143,15 @@ Route::get('/', function (Request $request) {
 | organisations they can open, each linking to its projects.
 */
 Route::get('dashboard', DashboardHomeController::class)->middleware('auth')->name('dashboard');
+
+/*
+| RM-66 (S1-04): the link sent to a new e-mail address. Signed in, as the
+| person who asked; the code is single-use and lives an hour (EmailChanges).
+*/
+Route::get('user/email/confirm/{code}', ConfirmEmailChangeController::class)
+    ->middleware('auth')
+    ->where('code', '[A-Za-z0-9_\\-]+')
+    ->name('user.email.confirm');
 
 /*
 | 🛑 The dashboard host's `robots.txt`: `Disallow: /`.

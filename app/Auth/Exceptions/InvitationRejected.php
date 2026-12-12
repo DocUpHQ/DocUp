@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Auth\Exceptions;
 
+use App\Auth\Role;
 use App\Auth\Scope;
 use App\Models\Invitation;
 
@@ -43,6 +44,20 @@ final class InvitationRejected extends \RuntimeException
         };
 
         return new self("That invitation {$reason}.");
+    }
+
+    /** RM-189: a role is granted only at the scope it belongs to. */
+    public static function roleOutsideItsScope(Role $role, Scope $scope): self
+    {
+        return new self(
+            "The [{$role->value}] role is granted at [{$role->scope()->value}] scope, not [{$scope->value}]."
+        );
+    }
+
+    /** RM-189: inviting someone with a role is granting it. */
+    public static function inviterMayNotGrant(Role $role): self
+    {
+        return new self("You may not grant the [{$role->value}] role here.");
     }
 
     public static function scopeNeedsSubject(Scope $scope): self

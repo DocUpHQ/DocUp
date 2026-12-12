@@ -86,6 +86,23 @@ abstract class TestCase extends BaseTestCase
     {
         parent::actingAs($user, $guard);
 
-        return $this->withSession(SessionStamps::fresh());
+        $this->withSession(SessionStamps::fresh());
+
+        /*
+         * And without the password hash `AuthenticateSession` (RM-105) keeps
+         * for the account signed in before. A real sign-in follows a sign-out,
+         * which invalidates the session; a test that switches people with a
+         * second `actingAs()` keeps it, and the new person would be signed out
+         * on their first request for not having the old person's password.
+         *
+         * After `withSession()`, not before: starting the session reloads what
+         * the previous request saved, hash included, over anything forgotten
+         * earlier.
+         */
+        foreach (array_keys((array) config('auth.guards')) as $name) {
+            $this->app['session']->forget('password_hash_'.$name);
+        }
+
+        return $this;
     }
 }

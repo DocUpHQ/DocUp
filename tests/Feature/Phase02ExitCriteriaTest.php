@@ -103,10 +103,17 @@ final class Phase02ExitCriteriaTest extends TestCase
             'password' => 'x',
         ]);
 
+        /*
+         * An organisation role. AMENDED (Phase 42, RM-189): this journey used
+         * to invite a `project_maintainer` at organisation scope, a project
+         * role outside the scope {@see Role::scope()} gives it, which the
+         * service now refuses. `org_member` still reaches every project in
+         * the organisation, which is what the journey goes on to show.
+         */
         [$invitation, $code] = app(Invitations::class)->issue(
             $organisation,
             $newcomer->email,
-            Role::ProjectMaintainer,
+            Role::OrgMember,
             $owner,
         );
 
@@ -115,7 +122,7 @@ final class Phase02ExitCriteriaTest extends TestCase
         // --- assign a role (by accepting) --------------------------------
         $assignment = app(Invitations::class)->accept($code, $newcomer);
 
-        $this->assertSame(Role::ProjectMaintainer, $assignment->role);
+        $this->assertSame(Role::OrgMember, $assignment->role);
         $this->assertTrue(
             app(RoleResolver::class)->allows($newcomer, Capability::ProjectView, null, $organisation->id),
         );

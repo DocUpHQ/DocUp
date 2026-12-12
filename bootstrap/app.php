@@ -19,6 +19,7 @@ use App\Http\Middleware\RequireRecentAuthentication;
 use App\Http\Middleware\RequireTokenCapability;
 use App\Http\Middleware\ResolveOrganisation;
 use App\Http\Middleware\SetLocale;
+use App\Http\Middleware\ThrottlePasswordResets;
 use App\Http\Middleware\TrustEdgeProxies;
 use App\Support\Refusal;
 use Illuminate\Foundation\Application;
@@ -28,6 +29,7 @@ use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Middleware\SubstituteBindings;
+use Illuminate\Session\Middleware\AuthenticateSession;
 use Illuminate\Support\Facades\Route;
 
 return Application::configure(basePath: dirname(__DIR__))
@@ -202,6 +204,16 @@ return Application::configure(basePath: dirname(__DIR__))
             // documentation-origin route: §8.12.1 keeps the two principal
             // populations disjoint, so a reader is never `$request->user()`.
             RequireMfaEnrolment::class,
+            // 🛑 RM-105 (S1-06): a changed password ends every OTHER session.
+            // Laravel's own check: the session carries a keyed hash of the
+            // password, and a session whose hash no longer matches is signed
+            // out on its next request, whatever the session driver. The
+            // request that changes the password re-stamps its own session
+            // afterwards, so the person who changed it stays signed in.
+            AuthenticateSession::class,
+            // RM-67 (S1-05): a per-address limit on the reset endpoints, by
+            // route name so that `route:cache` cannot drop it.
+            ThrottlePasswordResets::class,
         ]);
 
         // 🛑 An alias, not appended globally. Declaring the §8.2.1 tenancy

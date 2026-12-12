@@ -32,7 +32,7 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final class RequireRecentAuthentication
 {
-    public const SENSITIVE_MINUTES = 5;
+    public const SENSITIVE_MINUTES = SessionStamps::SENSITIVE_MINUTES;
 
     public const ROUTINE_MINUTES = 15;
 
@@ -82,11 +82,7 @@ final class RequireRecentAuthentication
         }
 
         $window = $this->windowFor($for);
-        $confirmedAt = $request->session()->get(SessionStamps::CONFIRMED_AT);
-
-        // Fail closed: no stamp means not confirmed, never "assume the login
-        // counted". The login flow stamps it explicitly.
-        $fresh = is_int($confirmedAt) && now()->getTimestamp() - $confirmedAt < $window * 60;
+        $fresh = SessionStamps::confirmedWithin($request->session(), $window);
 
         if (! $fresh) {
             if ($request->expectsJson()) {
@@ -106,8 +102,14 @@ final class RequireRecentAuthentication
                 ], 403);
             }
 
-            return redirect()->route('password.confirm')
-                ->with('intended', $request->fullUrl());
+            // RM-68: where to come back to after confirming, in the session key
+            // `redirect()->intended()` reads. It was flashed as `intended`,
+            // which nothing read, so a confirmation landed on the dashboard
+            // home. Only a GET can be replayed by a redirect; anything else
+            // returns to the page the form was on.
+            redirect()->setIntendedUrl($request->isMethod('GET') ? $request->fullUrl() : url()->previous());
+
+            return redirect()->route('password.confirm');
         }
 
         return $next($request);

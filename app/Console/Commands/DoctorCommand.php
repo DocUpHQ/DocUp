@@ -39,6 +39,7 @@ use App\Retention\RetentionClass;
 use App\Search\SearchDriver;
 use App\Search\SearchEngine;
 use App\Search\SearchRetention;
+use App\Serving\IgnoredForwarding;
 use App\Support\Origins;
 use App\Unsafe\UnsafeMode;
 use App\Unsafe\UnsafeModes;
@@ -104,6 +105,7 @@ final class DoctorCommand extends Command
         $this->checkClockSkew();
         $this->checkUnsafeModes();
         $this->checkDebugMode();
+        $this->checkForwardedClients();
         $this->checkFeatureFlags();
         $this->checkTelemetry();
         $this->checkDatabase();
@@ -1157,6 +1159,31 @@ final class DoctorCommand extends Command
             .($reachable === [] ? 'APP_ENV is production' : implode(', ', $reachable)).'). Every error page '
             .'will carry the stack trace, the request and all of its headers - including the requester\'s '
             .'Cookie, which is their session. Set APP_DEBUG=false and restart.',
+            $ref,
+        );
+    }
+
+    /**
+     * RM-172 (S1-14): a proxy in front of the application whose forwarded
+     * client address is being ignored.
+     */
+    private function checkForwardedClients(): void
+    {
+        $ref = 'SPEC 8.12.23';
+        $peer = IgnoredForwarding::seenFrom();
+
+        if ($peer === null) {
+            $this->recordPass('Client addresses', 'no proxy has forwarded a client address that was ignored in the last day', $ref);
+
+            return;
+        }
+
+        $this->recordFail(
+            'Client addresses',
+            'a proxy at '.$peer.' is forwarding client addresses and DOCUP_TRUSTED_PROXIES trusts nothing, so every '
+            .'visitor looks like '.$peer.'. Every per-client limit is then one bucket for everybody: five wrong '
+            .'guesses from a stranger close a password-protected project to all of its readers for fifteen minutes. '
+            .'Set DOCUP_TRUSTED_PROXIES to that proxy\'s address (or `*` if the application is reachable only through it).',
             $ref,
         );
     }

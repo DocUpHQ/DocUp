@@ -12,6 +12,7 @@ use App\Audit\Audit;
 use App\Auth\Exceptions\InvitationRejected;
 use App\Models\Invitation;
 use App\Models\Organisation;
+use App\Models\Project;
 use App\Models\RoleAssignment;
 use App\Models\User;
 use App\Support\SecretToken;
@@ -40,6 +41,7 @@ final class Invitations
      */
     public function __construct(
         private readonly RoleAssignments $assignments = new RoleAssignments,
+        private readonly RoleResolver $roles = new RoleResolver,
     ) {}
 
     /**
@@ -65,6 +67,21 @@ final class Invitations
 
         if ($scope->requiresSubjectId() && $scopeId === null) {
             throw InvitationRejected::scopeNeedsSubject($scope);
+        }
+
+        /*
+         * 🛑 RM-189 (S1-15): checked here, inside the service, before any HTTP
+         * surface reaches it. An invitation is a role grant waiting for an
+         * address, so it needs what a grant needs: the role at the scope it
+         * belongs to (a `project_writer` "at organisation scope" is a grant no
+         * screen could ever explain), and an inviter who may make that grant.
+         */
+        if ($role->scope() !== $scope) {
+            throw InvitationRejected::roleOutsideItsScope($role, $scope);
+        }
+
+        if (! $this->mayGrant($invitedBy, $organisation, $scope, $scopeId)) {
+            throw InvitationRejected::inviterMayNotGrant($role);
         }
 
         $code = SecretToken::generate('docup_inv');
@@ -135,6 +152,17 @@ final class Invitations
 
         return DB::transaction(function () use ($invitation, $user): RoleAssignment {
             /*
+             * 🛑 RM-189: re-read under a row lock. Two acceptances of one code
+             * racing past the check above would each grant the role; the
+             * second now waits, then finds the invitation accepted.
+             */
+            $invitation = Invitation::query()->whereKey($invitation->id)->lockForUpdate()->first();
+
+            if (! $invitation instanceof Invitation || ! $invitation->isOpen()) {
+                throw $invitation instanceof Invitation ? InvitationRejected::notOpen($invitation) : InvitationRejected::unknownCode();
+            }
+
+            /*
              * Through the table's one writer, so the grant bumps
              * `permission_epoch` (Phase 40, RM-79): the newcomer's readers are
              * re-decided on their next request, as a revoke would be.
@@ -191,5 +219,32 @@ final class Invitations
                 subjectId: $invitation->id,
             );
         });
+    }
+
+    /**
+     * Whether the inviter may grant a role at this scope (RM-189).
+     *
+     * The capability that assigns roles at the scope, and at organisation
+     * scope the one that admits members too: an invitation does both.
+     */
+    private function mayGrant(User $inviter, Organisation $organisation, Scope $scope, ?string $scopeId): bool
+    {
+        return match ($scope) {
+            Scope::Installation => $this->roles->allows($inviter, Capability::InstallationUserManage),
+            Scope::Organisation => $this->roles->allows($inviter, Capability::OrganisationMemberInvite, organisationId: $organisation->id)
+                && $this->roles->allows($inviter, Capability::OrganisationRoleAssign, organisationId: $organisation->id),
+            Scope::Project => $this->mayGrantOnProject($inviter, $organisation, $scopeId),
+            // No role belongs to a collection yet (§8.2.5), so nothing is
+            // grantable there; the scope check above refuses first anyway.
+            Scope::Collection => false,
+        };
+    }
+
+    /** The project must be the organisation's own: a foreign id grants nothing. */
+    private function mayGrantOnProject(User $inviter, Organisation $organisation, ?string $projectId): bool
+    {
+        $project = Project::query()->whereKey($projectId)->where('organisation_id', $organisation->id)->first();
+
+        return $project instanceof Project && $this->roles->allows($inviter, Capability::ProjectRoleAssign, $project);
     }
 }
