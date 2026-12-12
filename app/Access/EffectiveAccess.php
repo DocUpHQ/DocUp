@@ -134,6 +134,15 @@ final class EffectiveAccess
          * authorisation facts that are known to be out of date, so no decision
          * made from it can be trusted — including an allow that the live rows
          * would also have produced.
+         *
+         * 🛑 With its own status, as `BindingDegraded` has, so the refusal
+         * keeps its reason. Without one, {@see self::denied()} turned it into
+         * an `authentication_required` challenge for every anonymous reader
+         * of a project whose existence is public, which is most of them. The
+         * decision record then named the wrong cause, and §8.12.23 permits a
+         * 401 only where "only its content requires authentication". Signing
+         * in cannot bring a stale index up to date. 503 is the truth here:
+         * search is off until the reindex lands.
          */
         if ($request->surface->requiresCurrentSearchGeneration()
             && $request->searchGeneration < $request->policyGeneration) {
@@ -142,6 +151,7 @@ final class EffectiveAccess
                 AccessReason::SearchGenerationStale,
                 $request->projectVisibility,
                 $request->reader->level,
+                status: 503,
             );
         }
 
