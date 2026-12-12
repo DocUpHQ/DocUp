@@ -300,6 +300,8 @@ final class SearchEndpointTest extends TestCase
      */
     public function test_five_hundred_queries_trip_the_penalty_box_and_return_429(): void
     {
+        $this->holdTheLimiterStill();
+
         $statuses = [];
         $retryAfter = null;
 
@@ -336,6 +338,35 @@ final class SearchEndpointTest extends TestCase
     }
 
     /**
+     * 🛑 Retry-After counts down by the application's clock, and the penalty lapses when it says.
+     *
+     * With the wall clock in the box, a held clock would still read the
+     * first penalty's full length here, and the countdown would be untestable.
+     */
+    public function test_retry_after_counts_down_and_the_penalty_lapses(): void
+    {
+        $this->holdTheLimiterStill();
+        $source = ['REMOTE_ADDR' => '198.51.100.10'];
+
+        for ($i = 0; $i < PenaltyBox::FREE_PER_MINUTE; $i++) {
+            $this->search('q'.$i, server: $source)->assertOk();
+        }
+
+        $this->assertSame(
+            (string) PenaltyBox::FIRST_PENALTY_SECONDS,
+            $this->search('q', server: $source)->assertStatus(429)->headers->get('Retry-After'),
+        );
+
+        $this->travel(PenaltyBox::FIRST_PENALTY_SECONDS - 15)->seconds();
+
+        $this->assertSame('15', $this->search('q', server: $source)->assertStatus(429)->headers->get('Retry-After'));
+
+        $this->travel(16)->seconds();
+
+        $this->search('q', server: $source)->assertOk();
+    }
+
+    /**
      * 🛑 The limiter reads the **reader's** address, which is Phase 30's second
      * finding asserted rather than described.
      *
@@ -353,6 +384,7 @@ final class SearchEndpointTest extends TestCase
      */
     public function test_the_limiter_keys_on_the_reader_address_and_not_the_edge(): void
     {
+        $this->holdTheLimiterStill();
         config(['docup.edge.trusted_proxies' => '127.0.0.1']);
 
         $edge = ['REMOTE_ADDR' => '127.0.0.1'];
@@ -538,6 +570,22 @@ final class SearchEndpointTest extends TestCase
     }
 
     // ----------------------------------------------------------- machinery
+
+    /**
+     * 🛑 Run the limiter on a store of this test's own, by a clock that does not move (RM-166).
+     *
+     * In the container the cache is Valkey (phpunit.xml says why), which
+     * every test and every process shares, and the window is sixty seconds
+     * of wall time. Five hundred real requests can outlast the window on a
+     * slow run, and another process can flush the store part way through.
+     * Either answers more than the free allowance, and the exact count fails
+     * for a reason that is not the limiter's.
+     */
+    private function holdTheLimiterStill(): void
+    {
+        config(['cache.default' => 'array']);
+        $this->freezeTime();
+    }
 
     /**
      * One real documentation request to the search endpoint.

@@ -116,10 +116,20 @@ final class PartitionsTest extends TestCase
      * If this fails, a fresh installation needs partition maintenance the
      * moment it finishes installing — which also means `doctor` warns on a
      * brand-new install, and an operator learns on day one to ignore it.
+     *
+     * Each table is laid out afresh first, as its migration does. The live
+     * layout dates from whenever this database was migrated or a test last
+     * restored it, and `access_decisions` is partitioned by day, so a layout
+     * made yesterday is a day short today. This test used to fail on the
+     * first run of a day and pass on the re-run (RM-166). That the
+     * migrations lay their tables out this way is `ArchitectureTest`'s
+     * `a partitioning migration reads the shared layout`.
      */
     public function test_a_fresh_layout_matches_what_maintenance_expects(): void
     {
         foreach (PartitionedTable::all() as $table) {
+            $this->layout($table, $this->partitions->initialPartitions($table));
+
             $survey = $this->partitions->survey($table);
 
             $this->assertTrue($survey['partitioned'], $table->table().' should be partitioned');
