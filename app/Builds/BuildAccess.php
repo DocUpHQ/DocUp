@@ -68,6 +68,21 @@ final class BuildAccess
             }
 
             /*
+             * 🛑 A build whose version or project was deleted is not found,
+             * and that is decided before scope is asked about. reaches()
+             * reads a null project as a route that names none, which an
+             * organisation's token reaches, so the missing project passed
+             * through would serve a deleted project's builds by id. Every
+             * other project-addressed route answers 404 here too: see
+             * {@see \App\Http\Middleware\RequireTokenCapability}.
+             */
+            $project = $build->projectVersion?->project;
+
+            if (! $project instanceof Project) {
+                return null;
+            }
+
+            /*
              * 🛑 §8.13.6's token scope, and the reason it is repeated here
              * rather than left to {@see \App\Http\Middleware\RequireTokenCapability}:
              * these two routes carry `api.token:optional` and **no** capability
@@ -83,7 +98,7 @@ final class BuildAccess
              * narrowed token probing build ids would otherwise learn which ones
              * exist in projects it cannot read.
              */
-            if (! $token->reaches(Scope::Project, $build->projectVersion?->project)) {
+            if (! $token->reaches(Scope::Project, $project)) {
                 return null;
             }
 
