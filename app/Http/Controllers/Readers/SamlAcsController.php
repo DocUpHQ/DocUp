@@ -21,10 +21,8 @@ use App\Auth\Providers\Saml\SamlRefused;
 use App\Auth\Providers\Saml\SamlRejection;
 use App\Models\Domain;
 use App\Models\Project;
-use App\Readers\HandoffRefused;
-use App\Readers\ReaderHandoff;
 use App\Readers\ReaderRejection;
-use Illuminate\Http\RedirectResponse;
+use App\Readers\ReaderSso;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -73,7 +71,7 @@ final readonly class SamlAcsController
         private SamlExchange $exchange,
         private ResponseValidator $validator,
         private ReaderProvisioning $provisioning,
-        private ReaderHandoff $handoff,
+        private ReaderSso $sso,
         private OrganisationContext $context,
     ) {}
 
@@ -211,43 +209,21 @@ final readonly class SamlAcsController
             return ReaderRejection::notFound();
         }
 
-        [$domain, $project] = $this->context->acrossAllOrganisations(
-            static fn (): array => [
-                Domain::query()->whereKey($exchange['domain_id'])->first(),
-                Project::query()->whereKey($exchange['project_id'])->first(),
-            ],
+        $url = $this->sso->handOff(
+            identity: $identity,
+            domainId: $exchange['domain_id'],
+            projectId: $exchange['project_id'],
+            challenge: $exchange['handoff_challenge'],
+            returnPath: $exchange['return_path'],
         );
 
-        if (! $domain instanceof Domain || ! $project instanceof Project) {
-            return ReaderRejection::notFound();
-        }
-
-        try {
-            /*
-             * 🛑 §8.12.10's handoff code, for the identity rather than a user.
-             * The challenge is the one the documentation origin stored in its
-             * own `__Host-` cookie, so the code is redeemable only by the
-             * browser that began the flow — which is what makes this redirect
-             * safe to put in a URL.
-             */
-            $minted = $this->handoff->mint(
-                subject: $identity,
-                domain: $domain,
-                project: $project,
-                challenge: $exchange['handoff_challenge'],
-                returnPath: $exchange['return_path'],
-            );
-        } catch (HandoffRefused) {
+        if ($url === null) {
             return ReaderRejection::notFound();
         }
 
         SamlAudit::succeeded($binding, $identity->id);
 
-        return (new RedirectResponse($minted['url']))->withHeaders([
-            'Cache-Control' => 'private, no-store',
-            'Referrer-Policy' => 'no-referrer',
-            'X-Robots-Tag' => 'noindex, nofollow',
-        ]);
+        return ReaderSso::redirect($url);
     }
 
     /**

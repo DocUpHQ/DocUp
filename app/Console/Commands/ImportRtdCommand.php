@@ -8,11 +8,11 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Auth\OrganisationContext;
+use App\Console\Concerns\ReportsImports;
 use App\Egress\HardenedEgressClient;
 use App\Models\Organisation;
 use App\Models\User;
 use App\Portability\ImportOptions;
-use App\Portability\ImportReport;
 use App\Portability\PortabilityRefused;
 use App\Portability\RtdApiSource;
 use App\Portability\RtdArchiveSource;
@@ -53,6 +53,8 @@ use Illuminate\Console\Command;
  */
 final class ImportRtdCommand extends Command
 {
+    use ReportsImports;
+
     protected $signature = 'docup:import:rtd
         {slug : The Read the Docs project slug}
         {--organisation= : The DocUp organisation slug to import into}
@@ -75,7 +77,7 @@ final class ImportRtdCommand extends Command
 
         $context->spanAllOrganisations();
 
-        $organisation = $this->organisation();
+        $organisation = $this->importOrganisation();
 
         if (! $organisation instanceof Organisation) {
             return self::FAILURE;
@@ -100,92 +102,7 @@ final class ImportRtdCommand extends Command
             return self::FAILURE;
         }
 
-        return $this->render($report);
-    }
-
-    /**
-     * 🛑 Exit 1 when anything needs a decision, even on a clean dry run.
-     *
-     * A migration is scripted, and a script reads the exit code rather than
-     * the terminal. §8.21.1's four irreducible gaps — an address the API does
-     * not publish, a domain it does not list, a redirect §8.11.2 has no
-     * equivalent for, a slug §8.6.6 reserves — all surface as findings, and a
-     * zero exit beside them would let a wrapper script conclude the project
-     * had crossed whole.
-     */
-    private function render(ImportReport $report): int
-    {
-        if ($this->option('json') === true) {
-            $this->line((string) json_encode($report->toArray(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
-
-            return $report->hasFindings() ? self::FAILURE : self::SUCCESS;
-        }
-
-        $this->line($report->dryRun
-            ? '<fg=yellow>DRY RUN</> — nothing was written. Re-run with --commit.'
-            : '<fg=green>COMMITTED</>');
-
-        $this->line('source: '.$report->source);
-
-        foreach ($report->projects() as $facts) {
-            $this->line(sprintf(
-                '  %s → %s (%s, %d versions, default %s)',
-                is_string($facts['rtd'] ?? null) ? $facts['rtd'] : '?',
-                is_string($facts['project'] ?? null) ? $facts['project'] : '?',
-                is_string($facts['versioning_scheme'] ?? null) ? $facts['versioning_scheme'] : '?',
-                is_int($facts['versions'] ?? null) ? $facts['versions'] : 0,
-                is_string($facts['default_version'] ?? null) ? $facts['default_version'] : '—',
-            ));
-        }
-
-        foreach ($report->collections() as $member) {
-            $this->line('  /projects/'.$member['alias'].'/ → '.$member['project']);
-        }
-
-        foreach ($report->findings() as $finding) {
-            $this->line('  <fg=yellow>needs you</> '.$finding['subject'].': '.$finding['detail']);
-        }
-
-        return $report->hasFindings() ? self::FAILURE : self::SUCCESS;
-    }
-
-    /** The organisation named by `--organisation`, or the only one there is. */
-    private function organisation(): ?Organisation
-    {
-        $slug = $this->option('organisation');
-
-        if (is_string($slug) && $slug !== '') {
-            $organisation = Organisation::query()->where('slug', $slug)->first();
-
-            if (! $organisation instanceof Organisation) {
-                $this->error('No organisation with slug "'.$slug.'".');
-
-                return null;
-            }
-
-            return $organisation;
-        }
-
-        $all = Organisation::query()->limit(2)->get();
-
-        if ($all->count() === 1) {
-            $only = $all->first();
-
-            return $only instanceof Organisation ? $only : null;
-        }
-
-        /*
-         * 🛑 Never a default when there is more than one. §8.2.1's context
-         * throws rather than guessing a tenant, and an importer that picked
-         * the first row would write somebody else's project into somebody
-         * else's organisation — the one mistake in this command that cannot
-         * be undone by deleting a project.
-         */
-        $this->error($all->isEmpty()
-            ? 'No organisations exist yet. Create one first.'
-            : 'More than one organisation exists; name one with --organisation.');
-
-        return null;
+        return $this->renderImport($report, $this->describeProject(...));
     }
 
     /** @throws PortabilityRefused */
@@ -277,5 +194,23 @@ final class ImportRtdCommand extends Command
             array_map(static fn (mixed $value): string => is_string($value) ? trim($value) : '', $values),
             static fn (string $value): bool => $value !== '',
         ));
+    }
+
+    /**
+     * One project's line in the report: the Read the Docs slug, what it
+     * became, its versioning scheme, its versions and its default.
+     *
+     * @param  array<string, mixed>  $facts
+     */
+    private function describeProject(array $facts): string
+    {
+        return sprintf(
+            '%s → %s (%s, %d versions, default %s)',
+            is_string($facts['rtd'] ?? null) ? $facts['rtd'] : '?',
+            is_string($facts['project'] ?? null) ? $facts['project'] : '?',
+            is_string($facts['versioning_scheme'] ?? null) ? $facts['versioning_scheme'] : '?',
+            is_int($facts['versions'] ?? null) ? $facts['versions'] : 0,
+            is_string($facts['default_version'] ?? null) ? $facts['default_version'] : '—',
+        );
     }
 }

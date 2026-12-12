@@ -7,19 +7,14 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Readers;
 
-use App\Auth\OrganisationContext;
-use App\Auth\Providers\Bindings;
 use App\Auth\Providers\Oidc\AuthorisationRequest;
 use App\Auth\Providers\Oidc\Discovery;
 use App\Auth\Providers\Oidc\OidcAudit;
 use App\Auth\Providers\Oidc\OidcExchange;
 use App\Auth\Providers\Oidc\OidcRefused;
 use App\Models\Domain;
-use App\Readers\ReaderHandoff;
 use App\Readers\ReaderRejection;
-use App\Serving\RoutingSnapshotLoader;
-use App\Support\Uuid;
-use Illuminate\Http\RedirectResponse;
+use App\Readers\ReaderSso;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -42,90 +37,29 @@ use Symfony\Component\HttpFoundation\Response;
  *
  * ## What travels, and what does not
  *
- * The reader brings a `domain`, a `challenge` and a `return`. None of the three
- * is trusted as given:
- *
- * - `domain` is an id looked up in `domains`, and a row that cannot serve is a
- *   404 — so the return address is the verified host, never the parameter;
- * - `challenge` is §8.12.10's S256 value, stored and only ever compared;
- * - `return` is normalised by {@see ReaderHandoff::safeReturnPath()} before it
- *   is written, so a stored path cannot later be replayed as an origin.
+ * The reader brings a `domain`, a `challenge` and a `return`, and
+ * {@see ReaderSso::start()} trusts none of the three as given. It is shared
+ * with {@see SamlStartController}, so the two protocols cannot drift apart.
  *
  * Everything else — `state`, `nonce`, the PKCE verifier — DocUp generates.
  */
 final readonly class OidcStartController
 {
     public function __construct(
-        private RoutingSnapshotLoader $snapshots,
-        private Bindings $bindings,
+        private ReaderSso $sso,
         private Discovery $discovery,
         private OidcExchange $exchange,
-        private OrganisationContext $context,
     ) {}
 
     public function __invoke(Request $request): Response
     {
-        $domainId = Uuid::tryToBytes((string) $request->query('domain', ''));
-        $challenge = (string) $request->query('challenge', '');
-        $returnPath = ReaderHandoff::safeReturnPath((string) $request->query('return', '/'));
+        $start = $this->sso->start($request, 'oidc');
 
-        if ($domainId === null) {
+        if ($start === null) {
             return ReaderRejection::notFound();
         }
 
-        /*
-         * 🛑 The challenge is checked here as well as by `ReaderHandoff::mint()`,
-         * because a malformed one would be stored now and refused at the far
-         * end of a full round trip through an identity provider — which the
-         * reader would experience as "signing in does not work" with nothing
-         * to go on.
-         */
-        if (preg_match('/^[A-Za-z0-9_-]{43}$/', $challenge) !== 1) {
-            return ReaderRejection::notFound();
-        }
-
-        $domain = $this->context->acrossAllOrganisations(
-            static fn (): ?Domain => Domain::query()->whereKey($domainId)->first(),
-        );
-
-        if (! $domain instanceof Domain) {
-            return ReaderRejection::notFound();
-        }
-
-        $snapshot = $this->snapshots->load($domain->host);
-
-        if (! $snapshot->servable) {
-            return ReaderRejection::notFound();
-        }
-
-        $match = $snapshot->matchFor($returnPath);
-
-        if ($match === null) {
-            return ReaderRejection::notFound();
-        }
-
-        $project = $match->mount->project;
-
-        /*
-         * 🛑 The binding is resolved through §8.12.3, not named by the reader.
-         *
-         * A `binding` parameter would be an open invitation: a reader could
-         * point the flow at another project's provider and have DocUp conduct a
-         * login against it. Which provider guards this project is a fact about
-         * the project, so it is read from the project.
-         */
-        $binding = null;
-
-        foreach ($this->bindings->contextsFor($project->id, $project->organisationId, $project->authzEpoch) as $candidate) {
-            if ($candidate->type === 'oidc' && $candidate->isUsable()) {
-                $binding = $candidate;
-                break;
-            }
-        }
-
-        if ($binding === null) {
-            return ReaderRejection::notFound();
-        }
+        $binding = $start->binding;
 
         $issuer = $binding->string('issuer');
         $clientId = $binding->string('client_id');
@@ -138,12 +72,12 @@ final readonly class OidcStartController
             $metadata = $this->discovery->metadataFor($binding->id, $issuer);
 
             $opened = $this->exchange->open(
-                organisationId: (string) $domain->organisation_id,
+                organisationId: $start->organisationId,
                 bindingId: $binding->id,
-                domainId: $domainId,
-                projectId: $project->id,
-                handoffChallenge: $challenge,
-                returnPath: $returnPath,
+                domainId: $start->domainId,
+                projectId: $start->projectId,
+                handoffChallenge: $start->challenge,
+                returnPath: $start->returnPath,
             );
 
             $url = AuthorisationRequest::url(
@@ -167,22 +101,11 @@ final readonly class OidcStartController
              * reader learning which part of it failed tells them about the
              * installation's internals.
              */
-            OidcAudit::refused($refused, $binding, (string) $domain->organisation_id);
+            OidcAudit::refused($refused, $binding, $start->organisationId);
 
             return ReaderRejection::notFound();
         }
 
-        return (new RedirectResponse($url))->withHeaders([
-            /*
-             * 🛑 `no-store`, because the URL carries a one-use `state` and a
-             * `nonce`. A cached 302 would send a second reader into the first
-             * one's exchange — which the single-use latch would refuse, so the
-             * failure is a confusing login rather than a breach, but it is
-             * still a redirect nobody should be able to replay.
-             */
-            'Cache-Control' => 'private, no-store',
-            'Referrer-Policy' => 'no-referrer',
-            'X-Robots-Tag' => 'noindex, nofollow',
-        ]);
+        return ReaderSso::redirect($url);
     }
 }

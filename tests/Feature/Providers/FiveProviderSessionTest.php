@@ -20,6 +20,7 @@ use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Models\User;
+use App\Readers\ReaderSso;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
@@ -382,6 +383,86 @@ final class FiveProviderSessionTest extends TestCase
         $this->assertCount(4, $bindings, 'four guarded projects plus one public one');
     }
 
+    /**
+     * 🛑 §8.12.18 and §8.12.23 (RM-168): both protocols' starts share one
+     * preamble, `ReaderSso::start()`, and each refuses with the same 404,
+     * before any exchange row is written, what the server cannot vouch for.
+     *
+     * The protocol cases are the ones a shared preamble could get wrong. The
+     * binding is the project's, so a SAML start for the OIDC-guarded project
+     * finds no SAML binding and conducts no login, and the reverse.
+     */
+    public function test_a_start_refuses_what_it_cannot_vouch_for(): void
+    {
+        $oidc = $this->startQuery('oidc');
+        $saml = $this->startQuery('saml');
+        $before = $this->exchangeRows();
+
+        $refused = [
+            'a SAML start for the OIDC-guarded project' => ['/_/auth/saml/start', $oidc],
+            'an OIDC start for the SAML-guarded project' => ['/_/auth/oidc/start', $saml],
+            'a malformed challenge' => ['/_/auth/oidc/start', ['challenge' => 'too-short'] + $oidc],
+            'a domain that does not exist' => ['/_/auth/saml/start', ['domain' => '0190a6b2-0000-7000-8000-000000000000'] + $saml],
+            'a domain that is not an id' => ['/_/auth/oidc/start', ['domain' => $this->sites['oidc']['host']] + $oidc],
+        ];
+
+        foreach ($refused as $case => [$path, $query]) {
+            $this->assertSame(404, $this->visit($this->dashboard(), $path, $query)->getStatusCode(), '🛑 '.$case);
+        }
+
+        $this->assertSame($before, $this->exchangeRows(), '🛑 a refused start writes no exchange');
+
+        /*
+         * 🛑 And beneath each protocol's configuration check. A binding of
+         * the wrong type lacks `issuer` or `sso_url`, so the controllers
+         * would refuse it anyway and the cases above cannot tell whether
+         * the shared preamble filtered by type. This asks it directly.
+         */
+        $sso = $this->app->make(ReaderSso::class);
+
+        $this->assertNull($sso->start(Request::create('/', 'GET', $oidc), 'saml'), '🛑 the OIDC project has no SAML binding');
+        $this->assertNull($sso->start(Request::create('/', 'GET', $saml), 'oidc'), '🛑 the SAML project has no OIDC binding');
+        $this->assertNotNull($sso->start(Request::create('/', 'GET', $oidc), 'oidc'), 'the control');
+
+        $this->assertSame(302, $this->visit($this->dashboard(), '/_/auth/oidc/start', $oidc)->getStatusCode(), 'the control');
+    }
+
+    /**
+     * The query a documentation origin sends its reader to the dashboard with.
+     *
+     * @return array<string, string>
+     */
+    private function startQuery(string $site): array
+    {
+        $begin = $this->visit($this->sites[$site]['host'], '/_/auth/start', ['return' => '/en/v1/']);
+
+        $this->assertSame(302, $begin->getStatusCode());
+
+        return self::queryOf((string) $begin->headers->get('Location'));
+    }
+
+    private function exchangeRows(): int
+    {
+        return $this->context->acrossAllOrganisations(
+            static fn (): int => DB::table('oidc_authorisation_requests')->count() + DB::table('saml_auth_requests')->count(),
+        );
+    }
+
+    /**
+     * 🛑 Each leg's redirect carries a single-use value: `state` and `nonce`,
+     * `RelayState`, or a handoff code. A stored 302 could be replayed, so it
+     * is never stored. Both protocols answer through `ReaderSso::redirect()`
+     * since RM-168, and this holds all four legs to it.
+     *
+     * @param  TestResponse<Response>  $redirect
+     */
+    private function assertUnreplayable(TestResponse $redirect, string $leg): void
+    {
+        $this->assertStringContainsString('no-store', (string) $redirect->headers->get('Cache-Control'), $leg);
+        $this->assertSame('no-referrer', $redirect->headers->get('Referrer-Policy'), $leg);
+        $this->assertStringContainsString('noindex', (string) $redirect->headers->get('X-Robots-Tag'), $leg);
+    }
+
     // ------------------------------------------------------- the two logins
 
     /** The whole OIDC flow, through the jar, as a browser would walk it. */
@@ -400,6 +481,7 @@ final class FiveProviderSessionTest extends TestCase
         $redirect = $this->visit($this->dashboard(), '/_/auth/oidc/start', self::queryOf($startUrl));
 
         $this->assertSame(302, $redirect->getStatusCode());
+        $this->assertUnreplayable($redirect, 'the OIDC start');
 
         $sent = self::queryOf((string) $redirect->headers->get('Location'));
 
@@ -427,6 +509,7 @@ final class FiveProviderSessionTest extends TestCase
         ]);
 
         $this->assertSame(302, $callback->getStatusCode());
+        $this->assertUnreplayable($callback, 'the OIDC callback');
 
         $this->redeem($host, (string) $callback->headers->get('Location'));
     }
@@ -464,6 +547,7 @@ final class FiveProviderSessionTest extends TestCase
         $redirect = $this->visit($this->dashboard(), '/_/auth/saml/start', self::queryOf($startUrl));
 
         $this->assertSame(302, $redirect->getStatusCode());
+        $this->assertUnreplayable($redirect, 'the SAML start');
 
         $toProvider = (string) $redirect->headers->get('Location');
 
@@ -500,6 +584,7 @@ final class FiveProviderSessionTest extends TestCase
         ]);
 
         $this->assertSame(302, $acs->getStatusCode(), 'the ACS should redirect to the documentation origin');
+        $this->assertUnreplayable($acs, 'the SAML ACS');
 
         $this->redeem($host, (string) $acs->headers->get('Location'));
     }
