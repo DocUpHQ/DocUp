@@ -51,7 +51,7 @@ for a capability nobody asked for."
 > so a contributing repository cannot redirect sources or add a fourth
 > repository."
 
-🛑 **This table is generated from `App\Composition\SinglePass\Composer::PRECEDENCE`.**
+🛑 **This table is generated from `App\Composition\SinglePass\Composer::precedence()`.**
 It is a **closed** table: every shipped preset has an entry, and a preset with no
 generator is **refused** rather than built. That is the whole of the mode's safety
 argument in one place — a toolchain DocUp cannot write the source list for is a

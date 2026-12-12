@@ -27,6 +27,8 @@ use App\Models\User;
 use App\Support\Uuid;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -629,6 +631,257 @@ final class MountPolicyTest extends TestCase
     }
 
     // ---------------------------------------------------------------- helpers
+
+    /**
+     * Each refusal names exactly what it refused. The detail is what an
+     * operator reads to know what to change, and what an API client shows.
+     */
+    public function test_each_refusal_names_exactly_what_it_refused(): void
+    {
+        $version = $this->version(AccessLevel::Public, AccessLevel::Public);
+        $members = $this->makeComponent(AccessLevel::Members);
+        $granted = $this->makeComponent(AccessLevel::Public, ownerTeamId: $this->team('Platform')->id);
+        $stranger = $this->userIn($this->team('Marketing'));
+        $guide = $this->makeComponent(AccessLevel::Public);
+        $third = $this->makeComponent(AccessLevel::Public);
+
+        $this->mounts->attach($version, $this->makeComponent(AccessLevel::Public));
+        $this->mounts->attach($version, $guide, 'guide', isPrimary: false);
+
+        $refusals = [
+            'ceiling' => [
+                fn () => $this->mounts->attach($version, $members, 'members', isPrimary: false),
+                $members->key.' requires members and this version is effectively public',
+            ],
+            'grant' => [
+                fn () => $this->mounts->attach($version, $granted, 'granted', isPrimary: false, actorId: $stranger->id),
+                'no component_grants row lets this actor mount '.$granted->key,
+            ],
+            'twice' => [
+                fn () => $this->mounts->attach($version, $guide, 'again', isPrimary: false),
+                $guide->key.' is already mounted at "guide"',
+            ],
+            'taken' => [
+                fn () => $this->mounts->attach($version, $third, 'guide', isPrimary: false),
+                '"guide" is taken',
+            ],
+            'shadows' => [
+                fn () => $this->mounts->attach($version, $third, 'guide/api', isPrimary: false),
+                '"guide/api" and "guide" shadow one another',
+            ],
+            'not canonical' => [
+                fn () => $this->mounts->attach($version, $third, 'Guide', isPrimary: false),
+                '"Guide" is not a canonical mount path',
+            ],
+        ];
+
+        foreach ($refusals as $case => [$attempt, $detail]) {
+            try {
+                $attempt();
+                $this->fail($case.' was not refused');
+            } catch (CompositionRefused $refused) {
+                $this->assertSame($detail, $refused->detail, $case);
+            }
+        }
+    }
+
+    /**
+     * §8.7.3 and §8.7.7 again at publication. The primary must be at the
+     * root, and every mount still within the version's ceiling as the
+     * component rows are now. A mount whose component row is gone is passed
+     * over: it serves nothing, so it exposes nothing.
+     */
+    public function test_publication_names_the_primary_out_of_place_and_a_ceiling_tightened_since(): void
+    {
+        $elsewhere = $this->version(AccessLevel::Public, AccessLevel::Public);
+        $this->mounts->attach($elsewhere, $this->makeComponent(AccessLevel::Public), 'docs');
+
+        try {
+            $this->mounts->assertPublishable($elsewhere);
+            $this->fail('§8.7.3: a primary away from the root was published');
+        } catch (CompositionRefused $refused) {
+            $this->assertSame(CompositionRejection::PrimaryMountNotAtRoot, $refused->rejection);
+            $this->assertSame('the primary mount is at "docs"', $refused->detail);
+        }
+
+        $version = $this->version(AccessLevel::Public, AccessLevel::Public);
+        $root = $this->mounts->attach($version, $this->makeComponent(AccessLevel::Public));
+        $gone = $this->makeComponent(AccessLevel::Public);
+        $this->mounts->attach($version, $gone, 'gone', isPrimary: false);
+        $tightened = $this->makeComponent(AccessLevel::Public);
+        $this->mounts->attach($version, $tightened, 'later', isPrimary: false);
+
+        $this->assertSame([true, true], [$root->is_primary, $root->is_required], 'a mount is the required primary unless it says otherwise');
+        $this->mounts->assertPublishable($version);
+
+        DB::statement('SET FOREIGN_KEY_CHECKS = 0');
+
+        try {
+            DB::table('components')->where('id', $gone->id)->delete();
+        } finally {
+            DB::statement('SET FOREIGN_KEY_CHECKS = 1');
+        }
+
+        Component::query()->whereKey($tightened->id)->update(['min_access' => AccessLevel::Members->value]);
+
+        try {
+            $this->mounts->assertPublishable($version);
+            $this->fail('🛑 §8.7.7: a mount past its ceiling was published');
+        } catch (CompositionRefused $refused) {
+            $this->assertSame(CompositionRejection::CeilingExceeded, $refused->rejection);
+            $this->assertSame($tightened->key.' requires members and this version is effectively public', $refused->detail);
+        }
+    }
+
+    /**
+     * §8.22.4: a mount and a detach are audited with who acted and what the
+     * mount was, and the row holds every choice the caller made.
+     */
+    public function test_a_mount_and_a_detach_are_recorded_as_they_were_made(): void
+    {
+        $owners = $this->team('Platform');
+        $actor = $this->userIn($owners);
+        $version = $this->version(AccessLevel::Public, AccessLevel::Public);
+        $this->mounts->attach($version, $this->makeComponent(AccessLevel::Public));
+        $component = $this->makeComponent(AccessLevel::Public, ownerTeamId: $owners->id);
+
+        $mount = $this->mounts->attach(
+            $version,
+            $component,
+            'api',
+            isPrimary: false,
+            isRequired: false,
+            baseUrlMode: 'injected',
+            actorId: $actor->id,
+            shadowingOverride: true,
+        );
+
+        $row = DB::table('component_mounts')->where('id', $mount->id)->first();
+        $this->assertNotNull($row);
+        $this->assertSame(
+            ['injected', 0, 0, 1, 'public'],
+            [$row->base_url_mode, (int) $row->is_required, (int) $row->is_primary, (int) $row->shadowing_override, $row->min_access_snapshot],
+        );
+
+        $this->assertSame(
+            [['user', [
+                'component' => $component->key,
+                'min_access' => 'public',
+                'mount_path' => 'api',
+                'project_version' => Uuid::toText($version->id),
+                'selector_kind' => 'latest_success',
+                'shadowing_override' => true,
+            ]]],
+            $this->auditOf('component.mounted', $mount->id),
+        );
+
+        $this->mounts->detach($mount, $actor->id);
+
+        $this->assertSame(
+            [['user', ['component' => Uuid::toText($component->id)]]],
+            $this->auditOf('component.unmounted', $mount->id),
+        );
+
+        // Nobody acting is the system acting.
+        $system = $this->mounts->attach($version, $this->makeComponent(AccessLevel::Public), 'sys', isPrimary: false);
+        $this->mounts->detach($system);
+        $this->assertSame('system', $this->auditOf('component.mounted', $system->id)[0][0] ?? null);
+        $this->assertSame('system', $this->auditOf('component.unmounted', $system->id)[0][0] ?? null);
+    }
+
+    /** A mount whose version row is gone has no path rules to re-scope, and still detaches. */
+    public function test_a_mount_whose_version_is_gone_still_detaches(): void
+    {
+        $version = $this->version(AccessLevel::Public, AccessLevel::Public);
+        $mount = $this->mounts->attach($version, $this->makeComponent(AccessLevel::Public));
+
+        DB::statement('SET FOREIGN_KEY_CHECKS = 0');
+
+        try {
+            DB::table('project_versions')->where('id', $version->id)->delete();
+        } finally {
+            DB::statement('SET FOREIGN_KEY_CHECKS = 1');
+        }
+
+        $this->mounts->detach(ComponentMount::query()->whereKey($mount->id)->firstOrFail());
+
+        $this->assertSame(0, ComponentMount::query()->whereKey($mount->id)->count());
+    }
+
+    /**
+     * §8.7.3's three indexes, when the checks before them were raced: each
+     * refusal is named by the index that fired. The race is staged by
+     * writing the rival row as the insert begins.
+     */
+    public function test_a_raced_mount_is_refused_by_the_index_that_fired(): void
+    {
+        $cases = [
+            'the same component' => [true, 'rival-path', false, CompositionRejection::ComponentAlreadyMounted],
+            'a second primary' => [false, 'rival-path', true, CompositionRejection::PrimaryMountExists],
+            'the same path' => [false, '', false, CompositionRejection::MountPathTaken],
+        ];
+
+        foreach ($cases as $case => [$sameComponent, $rivalPath, $rivalPrimary, $rejection]) {
+            $version = $this->version(AccessLevel::Public, AccessLevel::Public);
+            $component = $this->makeComponent(AccessLevel::Public);
+            $rival = $sameComponent ? $component : $this->makeComponent(AccessLevel::Public);
+
+            // A fresh flag per case: the last case's listener holds the old one
+            // by reference, and must stay spent.
+            unset($raced);
+            $raced = false;
+
+            Event::listen('eloquent.creating: '.ComponentMount::class, function () use (&$raced, $version, $rival, $rivalPath, $rivalPrimary): void {
+                if ($raced) {
+                    return;
+                }
+
+                $raced = true;
+
+                (new ComponentMount)->forceFill([
+                    'id' => Uuid::v7(),
+                    'organisation_id' => $version->organisation_id,
+                    'project_version_id' => $version->id,
+                    'component_id' => $rival->id,
+                    'mount_path' => $rivalPath,
+                    'selector_kind' => 'latest_success',
+                    'is_required' => true,
+                    'is_primary' => $rivalPrimary,
+                    'shadowing_override' => false,
+                    'min_access_snapshot' => 'public',
+                ])->save();
+            });
+
+            try {
+                $this->mounts->attach($version, $component);
+                $this->fail($case.' was not refused');
+            } catch (CompositionRefused $refused) {
+                $this->assertTrue($raced, $case);
+                $this->assertSame($rejection, $refused->rejection, $case);
+                $this->assertSame('refused by the database index', $refused->detail, $case);
+            }
+        }
+    }
+
+    /**
+     * Each audit entry for one action on one subject, as its actor type and
+     * its payload with the keys in order.
+     *
+     * @return list<array{string, array<string, mixed>}>
+     */
+    private function auditOf(string $action, string $subjectId): array
+    {
+        $entries = [];
+
+        foreach (DB::table('audit_events')->where('action', $action)->where('subject_id', $subjectId)->get() as $row) {
+            $payload = json_decode((string) $row->payload, true);
+            $payload = is_array($payload) ? $payload : [];
+            ksort($payload);
+            $entries[] = [(string) $row->actor_type, $payload];
+        }
+
+        return $entries;
+    }
 
     private function makeComponent(AccessLevel $minAccess, ?string $ownerTeamId = null): Component
     {
