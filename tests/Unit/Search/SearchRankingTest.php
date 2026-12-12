@@ -105,6 +105,18 @@ final class SearchRankingTest extends TestCase
      * has already refused a malformed document; what reaches here is a
      * well-formed document saying something unreasonable.
      */
+    /**
+     * 🛑 A `ranking:` written as a list has integer keys, which are not
+     * patterns. Each is skipped, and the patterns after it still apply.
+     */
+    public function test_a_ranking_key_that_is_not_a_pattern_is_skipped(): void
+    {
+        $ranking = SearchRanking::fromConfig(['ranking' => [0 => 5, 'api/*' => 3, 1 => -2]]);
+
+        $this->assertSame(3, $ranking->rankFor('api/index.html'));
+        $this->assertSame(0, $ranking->rankFor('guide/index.html'));
+    }
+
     public function test_a_non_integer_rank_is_ignored(): void
     {
         $ranking = SearchRanking::fromConfig([

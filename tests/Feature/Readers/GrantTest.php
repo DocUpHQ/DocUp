@@ -401,6 +401,109 @@ final class GrantTest extends TestCase
     }
 
     /**
+     * A header that is not base64, or decodes to something other than an
+     * object, names no key, and the token is refused before any key is read.
+     */
+    public function test_a_header_that_is_not_an_object_is_refused(): void
+    {
+        [, $payload, $signature] = explode('.', $this->mint());
+
+        foreach (['!!!!', '', GrantKeys::base64Url('null'), GrantKeys::base64Url('"kid"'), GrantKeys::base64Url('[]')] as $header) {
+            $this->assertNull(
+                $this->verifier->grantFor($header.'.'.$payload.'.'.$signature, $this->domainA, 7),
+                'header '.$header,
+            );
+        }
+    }
+
+    /**
+     * 🛑 The claim parser builds a grant only from a complete, well-typed
+     * claim set: each claim it needs, removed or mistyped alone, refuses the
+     * whole grant.
+     *
+     * It is reached only through a token this installation signed, so this
+     * is a minter and a verifier from different releases disagreeing, and
+     * the answer is a refusal rather than a grant with a gap in it.
+     */
+    public function test_each_required_claim_missing_or_mistyped_refuses_the_grant(): void
+    {
+        $claims = $this->claims();
+        $this->assertNotNull(GrantVerifier::fromClaims($claims), 'the complete set parses');
+
+        $broken = [
+            'no session' => ['sub', null],
+            'a session that is not a UUID' => ['sub', 'session'],
+            'no audience' => ['aud', null],
+            'no project' => ['pid', null],
+            'no version' => ['vid', null],
+            'a version slug that is not text' => ['vsl', 7],
+            'no surface' => ['sfc', null],
+            'an unknown surface' => ['sfc', 'satellite'],
+            'no epoch' => ['ep', null],
+            'an epoch that is not a number' => ['ep', 'seven'],
+            'no issue time' => ['iat', null],
+            'no expiry' => ['exp', 'soon'],
+            'no level' => ['lvl', null],
+            'an unknown level' => ['lvl', 'superuser'],
+            'a level that is not text' => ['lvl', 3],
+        ];
+
+        foreach ($broken as $case => [$claim, $value]) {
+            $mutated = $claims;
+
+            if ($value === null) {
+                unset($mutated[$claim]);
+            } else {
+                $mutated[$claim] = $value;
+            }
+
+            $this->assertNull(GrantVerifier::fromClaims($mutated), $case);
+        }
+    }
+
+    /**
+     * The claims a grant carries come back as the grant's fields: numbers
+     * that arrive as numeric text are read as numbers, and the optional
+     * claims are kept when present.
+     */
+    public function test_the_claims_come_back_as_the_grants_fields(): void
+    {
+        $rule = Uuid::v7();
+        $issued = time();
+        $claims = [
+            ...$this->claims(),
+            'ep' => '9',
+            'iat' => (string) $issued,
+            'exp' => (string) ($issued + 300),
+            'lf' => AccessLeaf::Share->value,
+            'pfx' => '/guide',
+            'rid' => Uuid::toText($rule),
+        ];
+
+        $grant = GrantVerifier::fromClaims($claims);
+
+        $this->assertNotNull($grant);
+        $this->assertSame($this->session->id, $grant->sessionId);
+        $this->assertSame($this->domainA, $grant->domainId);
+        $this->assertSame($this->versionId, $grant->versionId);
+        $this->assertSame('latest', $grant->versionSlug);
+        $this->assertSame(9, $grant->combinedEpoch);
+        $this->assertSame($issued, $grant->issuedAt);
+        $this->assertSame($issued + 300, $grant->expiresAt);
+        $this->assertSame(AccessSurface::Proxy, $grant->surface);
+        $this->assertSame(AccessLevel::Members, $grant->level);
+        $this->assertSame(AccessLeaf::Share, $grant->satisfiedBy);
+        $this->assertSame('/guide', $grant->pathPrefix);
+        $this->assertSame($rule, $grant->ruleId);
+
+        $bare = GrantVerifier::fromClaims($this->claims());
+        $this->assertNotNull($bare);
+        $this->assertNull($bare->pathPrefix);
+        $this->assertNull($bare->ruleId);
+        $this->assertNull($bare->satisfiedBy);
+    }
+
+    /**
      * 🛑 §8.12.23's case (a) needs "a credential was presented and rejected" to
      * be distinguishable from "no credential", so the weaker question exists.
      */
@@ -661,6 +764,27 @@ final class GrantTest extends TestCase
     }
 
     // ---------------------------------------------------------------- fixtures
+
+    /**
+     * A complete claim set for this test's session, domain and version.
+     *
+     * @return array<string, mixed>
+     */
+    private function claims(): array
+    {
+        return [
+            'aud' => Uuid::toText($this->domainA),
+            'sub' => Uuid::toText($this->session->id),
+            'pid' => Uuid::toText($this->session->projectId),
+            'vid' => Uuid::toText($this->versionId),
+            'vsl' => 'latest',
+            'ep' => 7,
+            'iat' => time(),
+            'exp' => time() + 300,
+            'sfc' => 'proxy',
+            'lvl' => 'members',
+        ];
+    }
 
     private function mint(
         int $authzEpoch = 4,

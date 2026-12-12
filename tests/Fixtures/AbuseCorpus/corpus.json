@@ -383,6 +383,14 @@
       "note": "P03: header declares 4096 bytes for a 32-byte member; if declared may differ from actual, pass one checked nothing"
     },
     {
+      "id": "archive-025",
+      "category": "archive",
+      "defends": "8.8.2",
+      "builder": "sparse_member",
+      "expect": "contract.compression_ratio_exceeded",
+      "note": "a 3 KB tar whose header declares a 1 MiB member; a tar member reports 1:1, so only the whole-archive ratio sees it"
+    },
+    {
       "id": "redirect-001",
       "category": "redirect",
       "defends": "8.11.3",

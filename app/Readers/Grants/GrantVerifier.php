@@ -97,13 +97,10 @@ final readonly class GrantVerifier
     ): ?Grant {
         $now ??= time();
 
+        // A token that does not verify and a verified claim set that does not
+        // parse are refused alike.
         $claims = $this->decode($token);
-
-        if ($claims === null) {
-            return null;
-        }
-
-        $grant = self::fromClaims($claims);
+        $grant = $claims === null ? null : self::fromClaims($claims);
 
         if ($grant === null) {
             return null;

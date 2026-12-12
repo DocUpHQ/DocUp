@@ -179,11 +179,9 @@ final readonly class CidrRange
         $network = self::maskTo($packed, $bits);
         $printable = @inet_ntop($network);
 
-        if ($printable === false) {
-            return null;
-        }
-
-        return [
+        // A masked four- or sixteen-byte address always prints, so the false
+        // is the function's signature rather than a range that reaches here.
+        return $printable === false ? null : [
             'packed' => $network,
             'bits' => $bits,
             'canonical' => $printable.'/'.$bits,
