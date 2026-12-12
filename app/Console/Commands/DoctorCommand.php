@@ -1782,6 +1782,11 @@ final class DoctorCommand extends Command
         }
 
         if ($admitted === []) {
+            // Reported either way, so the number of checks `doctor` prints —
+            // which the README states and FirstRunTest asserts — does not
+            // depend on what a test or an installation happens to register.
+            $this->recordPass('Third-party drivers', 'none registered: only the shipped drivers are in use.', 'SPEC 8.12.2');
+
             return;
         }
 
