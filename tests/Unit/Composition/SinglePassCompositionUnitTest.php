@@ -167,6 +167,37 @@ final class SinglePassCompositionUnitTest extends TestCase
         }
     }
 
+    /**
+     * 🛑 §8.7.12's `mkdocs.yml` `!include` variant, by name (Phase 45, RM-200 P15).
+     *
+     * "A contributing repository's own `antora-playbook.yml` or `mkdocs.yml`
+     * `!include` cannot add a fourth source or redirect an existing one."
+     * For MkDocs the guarantee is a refusal, not a generator.
+     * `mkdocs-monorepo-plugin` composes through `!include`, which reads a
+     * path out of the included file. A contributor's `mkdocs.yml` could
+     * therefore name any directory as a source, so DocUp does not compose
+     * MkDocs in a single pass at all. This test pins that, and pins that
+     * the reason an operator reads names the vector.
+     */
+    public function test_mkdocs_include_cannot_add_or_redirect_a_source_because_it_is_refused(): void
+    {
+        try {
+            (new Composer)->compose(
+                ToolchainPresets::get('mkdocs'),
+                [SlotFactory::make('handbook', '', true), SlotFactory::make('glossary', '', false)],
+                ConfigParser::parse("version: 2\ntoolchain: mkdocs\n", '.docup.yaml'),
+                'https://example.invalid/ui.zip',
+            );
+
+            $this->fail('🛑 MkDocs was composed in a single pass, where a contributor\'s !include could name a source (§8.7.12)');
+        } catch (CompositionRefused $refused) {
+            $this->assertSame(CompositionRejection::SinglePassUnsupportedToolchain, $refused->rejection);
+            $this->assertStringContainsString('!include', $refused->getMessage());
+        }
+
+        $this->assertFalse((new Composer)->supports(ToolchainPresets::get('mkdocs')));
+    }
+
     /** One throwaway git repository per slot, because Antora reads repositories. */
     public function test_each_slot_is_prepared_as_its_own_repository(): void
     {
