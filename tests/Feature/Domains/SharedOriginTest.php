@@ -27,7 +27,7 @@ use Tests\TestCase;
 
 /**
  * 🛑 §8.10.20's "one privacy level across those mounts", as a reader gets it
- * (Phase 40, L-09).
+ * (L-09).
  *
  * > "A hostname carrying more than one domain mount MUST set a derived
  * > `shared_origin` flag requiring one organisation, one authentication

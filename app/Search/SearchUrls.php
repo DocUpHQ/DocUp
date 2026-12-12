@@ -34,7 +34,7 @@ use App\Serving\ManifestReader;
  * search results pointing at the old path, and the link would 404 while the
  * page existed.
  *
- * ## 🛑 Why the URL is origin-relative, federation included (Phase 30)
+ * ## 🛑 Why the URL is origin-relative, federation included
  *
  * A documentation search answers on the documentation host, so `/en/latest/…`
  * is complete and correct, and it is what §8.15's chrome runtime can follow

@@ -106,7 +106,7 @@ enum BindingRejection: string
 
     /**
      * 🛑 §8.1.5: under `DOCUP_UNSAFE_SINGLE_ORIGIN` private-document sharing is
-     * disabled, so no share link or reader token is issued (Phase 38, A-01).
+     * disabled, so no share link or reader token is issued (A-01).
      * Nothing would honour one: every request is decided as the public's.
      */
     case SharingDisabled = 'credential.sharing_disabled';

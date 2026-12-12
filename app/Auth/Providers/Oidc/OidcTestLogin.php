@@ -19,7 +19,7 @@ use App\Support\Uuid;
 use Illuminate\Support\Facades\DB;
 
 /**
- * 🛑 §8.12.19's human test login, for an OIDC binding (Phase 42, RM-2 C-01).
+ * 🛑 §8.12.19's human test login, for an OIDC binding (RM-2 C-01).
  *
  * > "`verifying → active` requires a passed probe **and** a human test login."
  *

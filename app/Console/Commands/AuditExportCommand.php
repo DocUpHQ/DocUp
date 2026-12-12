@@ -35,7 +35,7 @@ use Illuminate\Support\Carbon;
  * capability check because it has no authenticated actor — running it requires
  * shell access to the application container, which is a strictly higher bar.
  * The capability governs the dashboard download, which writes through the
- * same {@see AuditExporter} (Phase 42, RM-131).
+ * same {@see AuditExporter} (RM-131).
  */
 final class AuditExportCommand extends Command
 {

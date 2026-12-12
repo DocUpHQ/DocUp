@@ -448,7 +448,7 @@ final readonly class ReaderHandoff
     /**
      * A credential page on the dashboard host, for a driver whose reader types
      * a secret into DocUp itself — `ldap` or `password` — rather than visiting
-     * an identity provider (Phase 43, RM-25 O-04).
+     * an identity provider (RM-25 O-04).
      *
      * 🛑 The same three parameters, and the same host, as
      * {@see self::providerStartUrl()}: the page resolves the binding from the

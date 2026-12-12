@@ -178,7 +178,7 @@ final class FirstRunCorpusTest extends TestCase
     }
 
     /**
-     * 🛑 `firstrun-005` (Phase 38, S2-03): the README copies `.env.example` and
+     * 🛑 `firstrun-005` (S2-03): the README copies `.env.example` and
      * edits only the hosts, so what that file ships is what a public
      * installation runs with. It shipped `APP_ENV=local` and `APP_DEBUG=true`,
      * and the doctor passed debug mode anywhere outside production.

@@ -108,7 +108,7 @@ enum BreakGlassRejection: string
 
     /**
      * 🛑 Somebody other than the holder, and not an installation owner, tried
-     * to close a window (C-17, Phase 40).
+     * to close a window (C-17).
      *
      * Closing narrows access, which is why it takes no step-up; it is still
      * not every signed-in member's to do. An owner's window ended mid-incident

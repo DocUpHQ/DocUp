@@ -14,7 +14,7 @@ use App\Auth\AccessLevel;
  * the component that answers a path, or an explicit statement that no
  * component does.
  *
- * 🛑 A type, not `?AccessLevel`, and the reason is the whole of B-02 (Phase 40).
+ * 🛑 A type, not `?AccessLevel`, and the reason is the whole of B-02.
  * For nineteen phases the ceiling was an optional, nullable argument, and null
  * meant two different things: "no component answers this path" and "the caller
  * never passed it". The kernel could not tell them apart, so it skipped the

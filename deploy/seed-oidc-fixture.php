@@ -253,7 +253,7 @@ $walker = User::query()->create([
 ]);
 
 /*
- * 🛑 Through the one writer of `role_assignments` (Phase 45, RM-232). It bumps
+ * 🛑 Through the one writer of `role_assignments` (RM-232). It bumps
  * `permission_epoch` the way every real grant does (§10.8). This fixture used
  * to insert the row itself, which left the epoch unmoved, a state that no
  * real grant produces. The verification below would then have been run

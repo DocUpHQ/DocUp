@@ -35,7 +35,7 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
  * Authentication itself is Phase 02 (SPEC 8.13). Phase 01 gives the table and
  * the model so the first administrator can exist before sign-in does.
  *
- * 🛑 **`TwoFactorAuthenticatable` is not decoration (Phase 26a).** Phase 02
+ * 🛑 **`TwoFactorAuthenticatable` is not decoration.** Phase 02
  * enabled `Features::twoFactorAuthentication()`, published the columns and
  * wired the challenge view — and left the trait off, which made the whole
  * feature unreachable:

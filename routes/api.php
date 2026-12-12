@@ -97,7 +97,7 @@ Route::prefix('api/v3')
      * request costs no token lookup, and so a 503 does not depend on a
      * credential table that may itself be mid-migration.
      *
-     * 🛑 `docup.dashboard_host` before it (Phase 38, S2-02): §8.9.5's literal
+     * 🛑 `docup.dashboard_host` before it (S2-02): §8.9.5's literal
      * host check. The API answers on the dashboard origin only, and a request
      * on any other host is refused before maintenance mode or a token is
      * consulted.
@@ -162,7 +162,7 @@ Route::prefix('api/v3')
             ->name('api.v3.builds.cancel');
 
         /*
-         * 🛑 §8.16.10's "public search API" (Phase 30).
+         * 🛑 §8.16.10's "public search API".
          *
          * Inside the **credentialed** group, unlike the build-log endpoint
          * below. A build id is globally unique, so an anonymous caller naming
@@ -187,7 +187,7 @@ Route::prefix('api/v3')
             ->name('api.v3.search');
         /*
         |----------------------------------------------------------------------
-        | §8.19.1's resource floor (Phase 33)
+        | §8.19.1's resource floor
         |----------------------------------------------------------------------
         | 🛑 Every route here names its capability, and the pairing is tested
         | rather than reviewed. `TokenScopeTest` walks this table and fails if a
@@ -250,7 +250,7 @@ Route::prefix('api/v3')
             ->name('api.v3.projects.visibility');
 
         /*
-         * §8.19.1's access families (Phase 42, RM-2, RM-26): a project's
+         * §8.19.1's access families (RM-2, RM-26): a project's
          * authentication bindings, its reader policy and its share
          * credentials. 🛑 Every write needs `project.visibility.update`, the
          * capability that already decides who may change who can read the
@@ -342,7 +342,7 @@ Route::prefix('api/v3')
             ->name('api.v3.branding-tokens.index');
 
         /*
-         * §8.19.1's theme revisions, at project scope (Phase 42, RM-26).
+         * §8.19.1's theme revisions, at project scope (RM-26).
          * Writes need `project.update`: a project's theme is its admin's.
          */
         Route::get('projects/{project}/theme-revisions', [ThemeRevisionController::class, 'index'])

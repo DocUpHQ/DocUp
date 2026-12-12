@@ -145,7 +145,7 @@ final readonly class RoleGrants
 
     /**
      * 🛑 The first `org_admin` of an organisation nobody belongs to yet, by
-     * the person who created it (Phase 42, RM-22).
+     * the person who created it (RM-22).
      *
      * {@see self::assign()} cannot do this: an organisation-scope grant needs
      * an organisation role, and the creator holds installation roles, which

@@ -80,7 +80,7 @@ final class ProjectVisibilityController
             );
         } catch (ProjectRefused $refused) {
             /*
-             * §8.1.5's single-origin refusal (Phase 38, A-01), shown on the
+             * §8.1.5's single-origin refusal (A-01), shown on the
              * field. The person asking already knows the project; what they
              * need is the reason the level they chose is unavailable.
              */

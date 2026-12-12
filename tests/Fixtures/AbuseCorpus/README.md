@@ -36,7 +36,7 @@ time pressure (§9.4).
 Run `python saml/build_saml.py` to materialise the XML fixtures into `_generated/`, which is
 git-ignored.
 
-### 🛑 The archive builders are PHP, not Python (Phase 03)
+### 🛑 The archive builders are PHP, not Python
 
 `archives/build_archives.py` was written in Phase 00 and **cannot run where it matters**:
 neither the application container nor CI has a Python interpreter, so a corpus that depended

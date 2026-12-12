@@ -123,7 +123,7 @@ final readonly class Bindings
                 }
 
                 /*
-                 * 🛑 §8.12.4 on the read path too (Phase 38, L-08). A row the
+                 * 🛑 §8.12.4 on the read path too (L-08). A row the
                  * write path refuses, such as an organisation-scope `ldap`
                  * binding written before Phase 38 or by hand, is not used. It
                  * would otherwise outrank the installation's own binding of the
@@ -415,7 +415,7 @@ final readonly class Bindings
         Audit::record(
             action: 'authz.binding.test_login',
             actorType: ActorType::User,
-            // On the binding's organisation's chain (Phase 42): it was on the
+            // On the binding's organisation's chain: it was on the
             // installation's, where the organisation's auditor cannot see it.
             organisationId: is_string($organisationId) ? $organisationId : null,
             actorId: $userId,

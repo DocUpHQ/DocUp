@@ -670,7 +670,7 @@ final class ComponentCeilingServingTest extends TestCase
     // ------------------------------------------------- B-02: every caller supplies it
 
     /**
-     * 🛑 B-02 (Phase 40): the policy simulator asks with the ceiling serving
+     * 🛑 B-02: the policy simulator asks with the ceiling serving
      * applies.
      *
      * It passed none until Phase 40, so for a page in a `restricted` component

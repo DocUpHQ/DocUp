@@ -28,8 +28,8 @@ final class PublishOutcome
      * @param  ProjectVersionManifest|null  $manifest  null in two cases, and both
      *                                                 mean no revision was minted: §8.8.7's approval gate
      *                                                 refused to publish a `manual` version whose
-     *                                                 composition had drifted (Phase 14), or §8.8.5's pin
-     *                                                 refused an automatic publish (Phase 40). Nothing was
+     *                                                 composition had drifted, or §8.8.5's pin
+     *                                                 refused an automatic publish. Nothing was
      *                                                 written and nothing changed, which is exactly what
      *                                                 "no manifest" should mean.
      * @param  string|null  $previousManifestId  raw 16 bytes; what was being served

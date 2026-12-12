@@ -20,7 +20,7 @@ use Tests\Support\AbuseCorpus;
 use Tests\TestCase;
 
 /**
- * §8.19.1's three access families over the API (Phase 42, RM-2 C-01, RM-26):
+ * §8.19.1's three access families over the API (RM-2 C-01, RM-26):
  * a project's authentication bindings, its reader policy and its share
  * credentials.
  *

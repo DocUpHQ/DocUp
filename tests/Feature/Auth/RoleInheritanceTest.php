@@ -21,7 +21,7 @@ use Tests\TestCase;
 
 /**
  * 🛑 §8.2.9's inheritance opt-out, reachable and with its optional second
- * approver (Phase 42, RM-77 A-13).
+ * approver (RM-77 A-13).
  *
  * > "Projects MUST be able to opt out of organisation-level role inheritance
  * > by a single audited flag, with optional dual approval."

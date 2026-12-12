@@ -19,7 +19,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * 🛑 §8.13.2's audit export, in the dashboard, for the security
- * administrator and nobody else (Phase 42, RM-131 C-11).
+ * administrator and nobody else (RM-131 C-11).
  *
  * `installation.audit.export` had been in the capability matrix since
  * Phase 02 and gated nothing: the only export was `docup:audit:export` on

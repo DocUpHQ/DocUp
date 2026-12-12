@@ -21,7 +21,7 @@ use Inertia\Testing\AssertableInertia;
 use Tests\TestCase;
 
 /**
- * The project's Access screen (Phase 42, RM-2 C-01, RM-22 O-01): the
+ * The project's Access screen (RM-2 C-01, RM-22 O-01): the
  * dashboard's way to configure bindings, the reader policy and share links,
  * onto the same services as the API and the CLI.
  *

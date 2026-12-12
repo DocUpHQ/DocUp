@@ -173,7 +173,7 @@ final readonly class ReaderResolver
         }
 
         /*
-         * 🛑 §8.1.5 (Phase 38, A-01): under `DOCUP_UNSAFE_SINGLE_ORIGIN` no
+         * 🛑 §8.1.5 (A-01): under `DOCUP_UNSAFE_SINGLE_ORIGIN` no
          * grant is minted. Every decision is the public's, so a grant would
          * record a session the decision ignored, for the edge to honour later.
          */

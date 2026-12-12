@@ -15,7 +15,7 @@ use Illuminate\Console\Command;
 
 /**
  * `docup:share-links:list` — a project's share links and reader tokens,
- * revoked ones included, never with a secret (Phase 42, RM-22).
+ * revoked ones included, never with a secret (RM-22).
  */
 final class ShareLinkListCommand extends Command
 {

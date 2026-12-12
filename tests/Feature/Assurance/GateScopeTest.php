@@ -82,6 +82,7 @@ final class GateScopeTest extends TestCase
         $this->assertSame(100, $manifest['health.method_code_lines_ceiling']['value']);
         $this->assertSame(1000, $manifest['health.class_code_lines_ceiling']['value']);
         $this->assertGreaterThan(0, $manifest['health.undocumented']['value']);
+        $this->assertLessThan(PHP_INT_MAX, $manifest['health.phase_history']['value'], 'the phase-history map was not read');
 
         $exemptions = $this->members($manifest, 'arch.exemptions');
         $this->assertContains('preset laravel ignores App\Auth', $exemptions);
@@ -134,6 +135,8 @@ final class GateScopeTest extends TestCase
             'a long method recorded' => [self::HEALTH, fn (string $t): string => self::withBaseline($t, fn (array $b): array => array_replace_recursive($b, ['methods' => ['App\Planted::run' => 150]])), '[health.long_methods] increased'],
             'a large class recorded' => [self::HEALTH, fn (string $t): string => self::withBaseline($t, fn (array $b): array => array_replace_recursive($b, ['classes' => ['App\Planted' => 1500]])), '[health.large_classes] increased'],
             'an undocumented method recorded' => [self::HEALTH, fn (string $t): string => self::withBaseline($t, fn (array $b): array => array_replace_recursive($b, ['undocumented' => ['app/Planted.php' => 1]])), '[health.undocumented] increased'],
+            'a phase reference recorded' => [self::HEALTH, fn (string $t): string => self::withBaseline($t, fn (array $b): array => array_replace_recursive($b, ['phase_history' => ['app/Planted.php' => 1]])), '[health.phase_history] increased'],
+            'the phase-history map deleted' => [self::HEALTH, fn (string $t): string => self::withBaseline($t, fn (array $b): array => array_diff_key($b, ['phase_history' => true])), '[health.phase_history] increased'],
             'a preset no longer applied' => ['tests/Arch/PresetsTest.php', fn (string $t): string => str_replace('arch()->preset()->security();', '', $t), '[arch.exemptions] lost the rule preset security'],
         ];
     }

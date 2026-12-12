@@ -22,7 +22,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Validation\Rule;
 
 /**
- * §8.14.11's asset upload at project scope (Phase 43, RM-19 D1-01).
+ * §8.14.11's asset upload at project scope (RM-19 D1-01).
  *
  * 🛑 **Every rule lives in {@see AssetIntake}**: the byte cap before parsing,
  * the content sniff, the re-encode or the SVG sanitiser, and the content

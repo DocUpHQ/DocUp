@@ -846,7 +846,7 @@ final class ResolverTest extends TestCase
 
     // ----------------------------------------------------------- the cache key
     //
-    // None. §8.9.10 is AMENDED (Phase 43, 2026-12-12, RM-116 B-25): no
+    // None. §8.9.10 is AMENDED (2026-12-12, RM-116 B-25): no
     // resolution cache was ever wired, so the key these tests checked had no
     // writer and is removed. The bound-0 property it stood for is proved
     // against the real mechanism in InvalidationEpochTest.

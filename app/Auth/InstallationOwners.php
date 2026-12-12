@@ -69,7 +69,7 @@ final class InstallationOwners
      * have to agree about.
      *
      * 🛑 Written through {@see RoleAssignments}, the table's one writer, so the
-     * grant bumps `permission_epoch` like any other (Phase 40, RM-79). An
+     * grant bumps `permission_epoch` like any other (RM-79). An
      * installation role reaches every project, so every project's grants are
      * re-decided on their next request.
      *

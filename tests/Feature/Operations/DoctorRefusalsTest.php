@@ -16,7 +16,7 @@ use Tests\Feature\Analytics\DoctorTest;
 use Tests\TestCase;
 
 /**
- * 🛑 `docup:doctor`'s refusals, each made to refuse (Phase 45, RM-102 L-12).
+ * 🛑 `docup:doctor`'s refusals, each made to refuse (RM-102 L-12).
  *
  * The review matched every failure the doctor can record against the suite
  * and found most of them named in no test: the check existed and was correct,
@@ -83,7 +83,7 @@ final class DoctorRefusalsTest extends TestCase
     }
 
     /**
-     * 🛑 §8.16.1's "doctor warning at the threshold" (Phase 45, RM-115).
+     * 🛑 §8.16.1's "doctor warning at the threshold" (RM-115).
      *
      * The row compares the engine's own section count with the configured
      * threshold, so this test reads that count and sets the threshold on

@@ -621,7 +621,7 @@ final class OpenApiTest extends TestCase
             'digest' => 'weekly',
         ], $token);
 
-        // ---- the access families (Phase 42): a binding, a policy and a rule, a share link
+        // ---- the access families: a binding, a policy and a rule, a share link
 
         $binding = $this->created('api.v3.projects.bindings.store', '/api/v3/projects/'.$project.'/bindings', [
             'type' => 'shared_link',
@@ -652,7 +652,7 @@ final class OpenApiTest extends TestCase
             '/api/v3/projects/'.$project.'/theme-revisions/'.$themeRevision.'/publish',
         ));
 
-        // §8.14.11's upload (Phase 43): multipart, so not through created().
+        // §8.14.11's upload: multipart, so not through created().
         $this->assertResponse('api.v3.projects.theme-assets.store', 'POST', $this->withToken($token)->post(
             '/api/v3/projects/'.$project.'/theme-assets',
             [

@@ -60,7 +60,7 @@ final readonly class MeilisearchTransport implements SearchTransport
 
     /**
      * 🛑 §13.4: the community endpoints this installation calls, and nothing
-     * else (Phase 45, RM-155 L-07).
+     * else (RM-155 L-07).
      *
      * Meilisearch is dual-licensed `MIT AND BUSL-1.1`, and sharding (set up
      * through `/network`), S3-streaming snapshots (taken through `/snapshots`)

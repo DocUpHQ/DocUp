@@ -100,7 +100,7 @@ final class BreakGlassTest extends TestCase
         parent::tearDown();
     }
 
-    // ----------------------------------------- C-17 (Phase 40): the design notes
+    // ----------------------------------------- C-17: the design notes
 
     /**
      * 🛑 §8.12.20's "behind MFA" is asked of the SESSION (C-17, §9.4's

@@ -15,7 +15,7 @@ use Illuminate\Console\Command;
 
 /**
  * `docup:policy:show` — a project's reader policy and its rules, in
- * evaluation order (Phase 42, RM-22).
+ * evaluation order (RM-22).
  */
 final class PolicyShowCommand extends Command
 {

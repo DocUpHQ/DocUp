@@ -35,7 +35,7 @@ final readonly class RedirectEngine
      * exhausts the cap with a rule still matching and 404s rather than
      * serving the hop. Said here because "four" reads as four rewrites.
      *
-     * 🛑 **AMENDED IN PLACE (Phase 34, 2026-12-07) — this is no longer the
+     * 🛑 **AMENDED IN PLACE (2026-12-07) — this is no longer the
      * loop guard.** A single rule whose target fell under its own pattern used
      * to be cited here as the case the cap exists for, and `follow()` now
      * fires each rule at most once instead: the fired set grows strictly over

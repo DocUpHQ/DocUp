@@ -159,7 +159,7 @@ final readonly class AuthCallbackController
             domainId: $snapshot->domainId,
             subject: $subject,
             // The snapshot's own sum, so this record and the grants minted
-            // later use one definition of the combined epoch (Phase 40, RM-79).
+            // later use one definition of the combined epoch (RM-79).
             combinedEpoch: $match->mount->project->combinedEpoch(),
         );
 

@@ -18,7 +18,7 @@ use Tests\TestCase;
 /**
  * 🛑 §8.12.3: the binding that bears on a project is the most specific of
  * its type — project over organisation over installation — and a binding of
- * one type never shadows another (Phase 45, RM-197).
+ * one type never shadows another (RM-197).
  *
  * The review found the resolution in {@see Bindings::forProject()} tested only
  * for types coexisting; nothing showed a same-type project binding displacing

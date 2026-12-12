@@ -263,7 +263,7 @@ final class RetentionSweep
         if ($doomed !== [] && ! $dryRun) {
             /*
              * 🛑 As the maintenance principal, not as this application
-             * (§8.22.1, Phase 38). The application's database user holds no
+             * (§8.22.1). The application's database user holds no
              * ALTER or DROP any more, so this statement cannot run on its
              * connection. That is the point: the same privilege would let it
              * drop the audit log's triggers. `docup:purge` runs in the

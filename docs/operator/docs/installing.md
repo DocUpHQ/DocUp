@@ -36,8 +36,7 @@ session cookie to whoever made the request fail.
     `$DB_ROOT_PASSWORD` from the host shell — and `DB_ROOT_PASSWORD` was not
     in `.env.example`, only a default inside `compose.yaml` — so on a clean
     host it expanded to nothing and the command failed with an authentication
-    error that looked like a broken database. Found in Phase 36 by following
-    the README verbatim, which is what "verbatim" is for.
+    error that looked like a broken database.
 
     Safe to run twice: both scripts are idempotent.
 
@@ -47,7 +46,7 @@ session cookie to whoever made the request fail.
     export the same value as `DB_MAINTENANCE_PASSWORD` in the shell that runs
     `docker compose up`. Compose gives it to the scheduler alone. Do not put it
     in `.env`: every PHP container mounts the project directory, `.env`
-    included, until Phase 41 stops mounting the source.
+    included.
 
 It cannot be done for you, and it cannot be done by the application. Both
 available mechanisms need privileges the application must never hold:
@@ -68,9 +67,8 @@ What the two buy together. The triggers stop `UPDATE` and `DELETE`, which is
 how a log gets quietly rewritten. The second script stops `ALTER TABLE … DROP
 PARTITION`, `TRUNCATE`, `DROP TABLE` and `DROP TRIGGER`, which is how a log is
 removed without a trigger ever firing, and how the triggers themselves would
-go. Before Phase 38 the application's account held all four. Every one of
-these statements now fails, as the application's account, with MySQL's own
-permission error (1142).
+go. Every one of these statements fails, as the application's account, with
+MySQL's own permission error (1142).
 
 It waits for the schema. The image applies `deploy/mysql/init/` to an empty
 schema on first initialisation, and `docup:install` then migrates as the
@@ -87,8 +85,7 @@ audit partition or delete an anchor.
 
 What it does not buy. The maintenance and root passwords are still readable
 from inside the app container if you keep them in `.env`, because every PHP
-container mounts the project directory. Separating them in the image is
-Phase 41's work.
+container mounts the project directory.
 
 ## `docup:doctor`
 

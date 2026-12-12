@@ -12,7 +12,7 @@ use App\Models\Project;
 
 /**
  * A project's latest builds for the dashboard, with §8.5.23's queue position
- * and estimated wait (Phase 42, RM-110 A-11).
+ * and estimated wait (RM-110 A-11).
  *
  * > §8.5.23: "a queued build MUST show its queue position and an estimated
  * > start time, in the UI and the API".

@@ -191,7 +191,7 @@ final class SharedOrigin
     }
 
     /**
-     * 🛑 §8.1.5's "disable shared-origin domain mounts" (Phase 38, A-01).
+     * 🛑 §8.1.5's "disable shared-origin domain mounts" (A-01).
      *
      * Here rather than in {@see Domains::mount()}, where Phase 38 put it,
      * because a collection member is a second mount on its parent's hostname

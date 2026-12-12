@@ -1,6 +1,6 @@
 # Enterprise directories, edge identity and token lifecycle
 
-This page covers the four things Phase 26b added: the `ldap` driver, the two
+This page covers four things: the `ldap` driver, the two
 edge-asserted drivers `mtls` and `header_trust`, API token families with
 mandatory expiry and overlap rotation, and the break-glass override.
 
@@ -303,7 +303,7 @@ at the end of its 15 minutes.
 There is no screen for break-glass in this release. It is opened with a `POST`
 to `/o/{organisation}/projects/{project}/break-glass` carrying a `reason`, and
 closed with a `DELETE` to `/o/{organisation}/break-glass/{grant}`, from a
-signed-in dashboard session. The screen is Phase 42's.
+signed-in dashboard session.
 
 🛑 Break-glass cannot override an outage. A degraded binding still returns its
 503 and a stale search index still short-circuits, because break-glass is

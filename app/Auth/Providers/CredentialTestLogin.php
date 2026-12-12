@@ -13,7 +13,7 @@ use App\Models\User;
 /**
  * 🛑 §8.12.19's human test login for the drivers a person signs in to by
  * presenting something they hold: a share link, a reader token, a password
- * (Phase 42, RM-2 C-01).
+ * (RM-2 C-01).
  *
  * > "`verifying → active` requires a passed probe **and** a human test login."
  *

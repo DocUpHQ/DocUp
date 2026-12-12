@@ -182,7 +182,7 @@ final class Invitations
 
             /*
              * Through the table's one writer, so the grant bumps
-             * `permission_epoch` (Phase 40, RM-79): the newcomer's readers are
+             * `permission_epoch` (RM-79): the newcomer's readers are
              * re-decided on their next request, as a revoke would be.
              */
             $assignment = $this->assignments->grant(

@@ -174,7 +174,7 @@ final readonly class ThemeDelivery
 
     /**
      * 🛑 §8.14.7's 404 content for one target, without compiling a stylesheet
-     * (Phase 43, RM-57 D1-05).
+     * (RM-57 D1-05).
      *
      * The reader's 404 page is the response a flood receives (§9.3.5), so
      * the caller caches this; it resolves the cascade and reads the chrome

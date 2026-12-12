@@ -60,7 +60,7 @@ final readonly class PublicReadability
      * @param  ComponentCeiling  $componentCeiling  🛑 §8.7.7's ceiling of the
      *                                              component whose files the
      *                                              caller would export. Required
-     *                                              (B-02, Phase 40): an export
+     *                                              (B-02): an export
      *                                              is every page at once, so a
      *                                              `restricted` primary
      *                                              component on a public

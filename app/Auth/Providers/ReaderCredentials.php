@@ -110,7 +110,7 @@ final readonly class ReaderCredentials
         ?string $actorId = null,
     ): array {
         /*
-         * 🛑 §8.1.5's "disable private-document sharing" (Phase 38, A-01).
+         * 🛑 §8.1.5's "disable private-document sharing" (A-01).
          * First, because under the flag there is no kind of reader credential
          * this method could usefully issue.
          */

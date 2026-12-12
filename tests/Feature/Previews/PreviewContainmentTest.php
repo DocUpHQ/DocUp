@@ -232,7 +232,7 @@ final class PreviewContainmentTest extends TestCase
 
     /**
      * 🛑 §8.10.3: one canonical mount per project, and the schema itself
-     * refuses a second (Phase 45, RM-124).
+     * refuses a second (RM-124).
      *
      * `setUp()`'s note relies on `domain_mounts_canonical_unique`, and until
      * Phase 45 no test inserted a second canonical mount to see it refused.

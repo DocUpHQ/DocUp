@@ -185,7 +185,7 @@ final class ReaderProviderTest extends TestCase
         $this->assertNotFound($outside);
 
         /*
-         * 🛑 §8.22.2's row names what decided (D2-08, Phase 40): the binding
+         * 🛑 §8.22.2's row names what decided (D2-08): the binding
          * the reader presented and the policy generation the refusal was made
          * under. Before Phase 40 neither was stored, so in the log this
          * refusal of a reader holding a credential read exactly like an

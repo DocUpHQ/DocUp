@@ -402,7 +402,7 @@ final class PerfSeedCommand extends Command
          * 🛑 The policy each project is under, read before any section is
          * written. That is the order Invalidation::advanceSearchGeneration()
          * requires of an indexer, and the seed follows it like any other
-         * writer (Phase 45, RM-232).
+         * writer (RM-232).
          */
         $policies = DB::table('projects')->whereIn('id', $projects)->pluck('policy_generation', 'id')->all();
 
@@ -475,7 +475,7 @@ final class PerfSeedCommand extends Command
 
         /*
          * 🛑 Generation 1 becomes live only now, after every section exists,
-         * and only through the registry (Phase 45, RM-232).
+         * and only through the registry (RM-232).
          * Until Phase 45 this seed set `search_generation` itself, before
          * writing any section, and the architecture rule that reads epoch
          * increments could not see an assignment.
@@ -502,7 +502,7 @@ final class PerfSeedCommand extends Command
      * every search returns empty - fast, and measuring the guard clause rather
      * than the query. The rows are written at generation 1, and the caller
      * advances each project returned here to generation 1 once its sections
-     * exist (Phase 45, RM-232).
+     * exist (RM-232).
      *
      * `search_policy_generation` is set to the `policy_generation` read before
      * the sections were written, because §8.12.21 disables a project's search

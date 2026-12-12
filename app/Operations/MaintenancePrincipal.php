@@ -12,7 +12,7 @@ use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Facades\DB;
 
 /**
- * 🛑 §8.22.1's separate, scheduled maintenance principal (Phase 38, D2-03).
+ * 🛑 §8.22.1's separate, scheduled maintenance principal (D2-03).
  *
  * > "the application's database user holds INSERT and SELECT on
  * > `audit_events` and nothing else, so partition management and retention

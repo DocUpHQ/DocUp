@@ -9,7 +9,7 @@ namespace Tests\Support;
 
 /**
  * 🛑 One route for every end-to-end skip: a skip under `DOCUP_E2E=1` is a
- * failure (Phase 45, RM-87 Q-04).
+ * failure (RM-87 Q-04).
  *
  * The TLS tests' own comments said the flag "turns a skip into a failure",
  * and none of them read it: each called `markTestSkipped` unconditionally,

@@ -78,7 +78,7 @@ final readonly class ReaderGate
      *                                              {@see ComponentCeiling::none()}
      *                                              when no component answers
      *                                              the path. Required, with no
-     *                                              default (B-02, Phase 40): a
+     *                                              default (B-02): a
      *                                              caller that forgets it is a
      *                                              Larastan error and then a
      *                                              PHP one, never a decision

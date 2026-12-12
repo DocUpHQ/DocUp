@@ -331,7 +331,7 @@ final class ReaderAuthorisationTest extends TestCase
      * is -- including `provider-013` in the abuse corpus, which fixes how a
      * `::ffff:` spelling is treated. The two halves meet in the serving path,
      * and {@see self::test_a_real_request_from_outside_the_allowlist_404s_with_a_live_session()}
-     * drives that with a real client address (C-16, Phase 40).
+     * drives that with a real client address (C-16).
      */
     public function test_a_reader_outside_the_ip_allowlist_is_refused_with_a_valid_session(): void
     {
@@ -444,7 +444,7 @@ final class ReaderAuthorisationTest extends TestCase
 
     /**
      * 🛑 The same exit criterion over HTTP, where its two halves actually meet
-     * (C-16, Phase 40).
+     * (C-16).
      *
      * The test above proves the DECISION when the `{gate}` leaf is unsatisfied.
      * It cannot prove that a real request from outside the range leaves the

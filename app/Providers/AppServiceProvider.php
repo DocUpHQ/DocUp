@@ -53,7 +53,7 @@ final class AppServiceProvider extends ServiceProvider
     {
         /*
          * 🛑 The session manager that keeps binary strings through JSON
-         * session serialization (Phase 42). Without it the signed-in person's
+         * session serialization. Without it the signed-in person's
          * raw 16-byte key came back corrupted on the request after sign-in,
          * and nobody could use the dashboard. {@see \App\Session\BinarySafeJson} has the
          * whole story. Rebinding `session` reaches every consumer, because
@@ -366,7 +366,7 @@ final class AppServiceProvider extends ServiceProvider
      * Close the framework defaults SPEC 9.3.8 names as landmines.
      *
      * The host allowlist is RequireDashboardHost, on the dashboard and API
-     * groups (Phase 38, S2-02), not Laravel's global TrustHosts; what belongs
+     * groups (S2-02), not Laravel's global TrustHosts; what belongs
      * here is everything expressible as a runtime default. Argon2id parameters
      * are raised in config/hashing.php, because Laravel's default of m=1024 is
      * roughly 19x below the OWASP floor of 19456 KiB (SPEC 8.12.16).
@@ -374,7 +374,7 @@ final class AppServiceProvider extends ServiceProvider
     private function hardenFrameworkDefaults(): void
     {
         /*
-         * Not on a `.localhost` dashboard (Phase 38, S2-03). `.env.example` now
+         * Not on a `.localhost` dashboard (S2-03). `.env.example` now
          * ships production, and the README's trial serves plain HTTP on
          * `http://docup.localhost:8080`: forcing the scheme there would point
          * every generated link and asset at TLS on a port that does not speak

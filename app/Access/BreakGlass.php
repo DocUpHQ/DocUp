@@ -129,7 +129,7 @@ final readonly class BreakGlass
         $grant = DB::transaction(function () use ($actor, $project, $reason, $now): BreakGlassGrant|BreakGlassRejection {
             /*
              * 🛑 §8.12.20's "3/hour" is counted under this actor's row lock,
-             * in the transaction that inserts the grant (C-17, Phase 40).
+             * in the transaction that inserts the grant (C-17).
              *
              * Counted before the transaction, as it was until Phase 40, two
              * concurrent requests from one owner could both read two grants
@@ -330,7 +330,7 @@ final readonly class BreakGlass
         }
 
         /*
-         * 🛑 And this session used it (C-17, Phase 40). Enrolment is a fact
+         * 🛑 And this session used it (C-17). Enrolment is a fact
          * about the account; §8.12.20's "behind MFA" is about the person at
          * the keyboard. Read from the session, like step-up below, so a
          * caller cannot vouch for it.

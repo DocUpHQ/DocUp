@@ -190,7 +190,7 @@ final class ResourceApiTest extends TestCase
 
         /*
          * §8.7.8: "Mounting is not implicitly organisation-wide", and a
-         * component no team owns is no exception (Phase 40, B-03). So the
+         * component no team owns is no exception (B-03). So the
          * script makes a team, joins it and grants the team the component
          * before it mounts it.
          */

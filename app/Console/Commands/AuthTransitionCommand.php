@@ -17,7 +17,7 @@ use Illuminate\Console\Command;
 
 /**
  * `docup:auth:transition` — move a binding through §8.12.6's state machine
- * (Phase 42, RM-2, RM-22).
+ * (RM-2, RM-22).
  *
  * 🛑 The machine is {@see Bindings::transition()}'s, unchanged: `verifying →
  * active` is refused without a passed probe and a human test login, and this

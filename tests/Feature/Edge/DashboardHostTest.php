@@ -20,7 +20,7 @@ use Tests\TestCase;
 
 /**
  * 🛑 §8.9.5: the dashboard and the API answer on the dashboard origin only, and
- * the host is compared as a literal (Phase 38, S2-02).
+ * the host is compared as a literal (S2-02).
  *
  * Laravel's `TrustHosts` was global, unanchored and trusted every subdomain of
  * `APP_URL`, so look-alike hosts were trusted, and in production it judged the

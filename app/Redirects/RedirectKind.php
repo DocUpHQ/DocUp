@@ -50,7 +50,7 @@ enum RedirectKind: string
      * carried. One rule covers `/en/v1/`, `/en/v2/` and `/ja/latest/`, and
      * goes on covering `/en/v3/` the day it exists.
      *
-     * 🛑 **CORRECTED IN PLACE (Phase 34, 2026-12-07).** ~~This is the type
+     * 🛑 **CORRECTED IN PLACE (2026-12-07).** ~~This is the type
      * Read the Docs has no equivalent of~~ — it is not. Read the Docs' *Page*
      * redirect is exactly this type: its own documentation says "Page
      * Redirects let you redirect a page across all versions of your

@@ -23,7 +23,7 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * §8.12.16's password credential, exchanged once for a reader session
- * (Phase 43, RM-51 C-05).
+ * (RM-51 C-05).
  *
  * Before this class a `password` binding was satisfied by a `docup_password`
  * parameter read on every request, so a browser reader had to put the shared

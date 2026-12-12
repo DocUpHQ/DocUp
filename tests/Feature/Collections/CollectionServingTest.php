@@ -863,7 +863,7 @@ final class CollectionServingTest extends TestCase
      * 🛑 §8.9.10: attaching, re-hanging and detaching a member each move the
      * routing epoch of every project on the parent's hostname, so nothing
      * keyed on it (canonical locations, redirect sets) keeps the old URL
-     * (Phase 45, RM-235). Until Phase 45 none of the three did.
+     * (RM-235). Until Phase 45 none of the three did.
      */
     public function test_every_membership_change_moves_the_routing_epoch_of_the_hostname(): void
     {

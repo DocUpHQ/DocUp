@@ -39,7 +39,7 @@ use Illuminate\Support\Facades\DB;
  *   cascades. Worth stating because the absence of a constraint looks like an
  *   oversight until you know it is the requirement.
  * - **Domains released into quarantine, certificates revoked, search
- *   documents purged** (Phase 42, RM-77 A-13). The subsystems arrived in
+ *   documents purged** (RM-77 A-13). The subsystems arrived in
  *   Phases 03, 10 and 29 and this class was never taught about them, so a
  *   deleted project's hostname stayed mounted, its certificate stayed in
  *   service and its pages stayed searchable until the 30-day hard purge — and

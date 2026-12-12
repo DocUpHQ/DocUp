@@ -7,11 +7,11 @@ declare(strict_types=1);
 
 /*
 |------------------------------------------------------------------------------
-| What every quality gate covers, read at one revision (SPEC 9.4, Phase 45 Q-03)
+| What every quality gate covers, read at one revision (SPEC 9.4, Q-03)
 |------------------------------------------------------------------------------
-| SPEC 9.4: "a CI check that fails when a threshold decreases". Until Phase 45
-| that check compared four numbers. A gate can be weakened without changing
-| any number: delete a namespace from the level-9 paths, add an
+| SPEC 9.4: "a CI check that fails when a threshold decreases". Comparing the
+| numbers is not enough, because a gate can be weakened without changing any
+| number: delete a namespace from the level-9 paths, add an
 | `ignoreErrors` entry, exempt a namespace from an architecture preset, drop
 | a class from the mutation run, let uncovered mutants out of the score, or
 | mark a job `continue-on-error`. Each of those is cheaper than lowering a
@@ -103,18 +103,19 @@ final class GateScope
         $presets = $read('tests/Arch/PresetsTest.php') ?? '';
         /*
          * Every rule in the file and what each ignores. A preset is a rule,
-         * `preset laravel`, so dropping one loses it. Phase 45 (RM-88)
-         * replaced a count of all `ignoring()` entries: restating a preset's
-         * rule, such as "nothing outside App\Models extends Model", brings
-         * that rule's own exemption with it. A count rose for a stricter file
-         * and could not tell that from a preset exempting a namespace.
+         * `preset laravel`, so dropping one loses it. Not a count of all
+         * `ignoring()` entries (RM-88): restating a preset's rule, such as
+         * "nothing outside App\Models extends Model", brings that rule's own
+         * exemption with it, so a count rises for a stricter file and cannot
+         * tell that from a preset exempting a namespace.
          */
         $measures['arch.exemptions'] = [self::EXEMPTIONS, self::archRules($presets)];
 
         /*
-         * The code-health ratchet (Phase 45, Q-08 and Q-17): its ceilings and
+         * The code-health ratchet (Q-07, Q-08 and Q-17): its ceilings and
          * the totals of what it records over them. A recorded entry may only
-         * fall, so a total that rose means an entry was added or raised.
+         * fall, so a total that rose means an entry was added or raised. A
+         * missing map counts as unbounded, so deleting one is a raise.
          */
         $health = json_decode($read('tests/Arch/code-health-baseline.json') ?? 'null', true);
         $measures['health.ratchet'] = [self::FLOOR, is_array($health) ? 1 : 0];
@@ -125,6 +126,7 @@ final class GateScope
             $measures['health.long_methods'] = [self::CEILING, self::total($health['methods'] ?? null)];
             $measures['health.large_classes'] = [self::CEILING, self::total($health['classes'] ?? null)];
             $measures['health.undocumented'] = [self::CEILING, self::total($health['undocumented'] ?? null)];
+            $measures['health.phase_history'] = [self::CEILING, is_array($health['phase_history'] ?? null) ? self::total($health['phase_history']) : PHP_INT_MAX];
         }
 
         // Exemptions written into the code itself.

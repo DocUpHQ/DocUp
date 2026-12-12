@@ -397,7 +397,7 @@ final readonly class ReaderSessions
             /*
              * A provider-authenticated reader (P23).
              *
-             * 🛑 **AMENDED (Phase 26b).** P23's note here read: "`authenticated`
+             * 🛑 **AMENDED.** P23's note here read: "`authenticated`
              * and never more: §12.3's `members` rung is about this
              * installation's own role assignments, and a reader vouched for by
              * somebody else's directory holds none of them." Half of that is

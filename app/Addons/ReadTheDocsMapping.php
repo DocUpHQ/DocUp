@@ -45,11 +45,11 @@ use App\Docs\GeneratedBlocks;
  * - **Covered** — DocUp has no token for it because the value is not a tenant's
  *   to set. Chrome's internal structure is §8.15.5's closed shadow root and
  *   §8.14.1's registry is deliberately closed at ~45 tokens: §8.14.1 budgets
- *   the count, and Phase 27 dropped a forty-sixth rather than let the registry
- *   grow by accretion. A `--readthedocs-search-footer-code-border-color` has no
+ *   the count, so the registry does not grow by accretion. A
+ *   `--readthedocs-search-footer-code-border-color` has no
  *   counterpart because DocUp does not offer one, which is the answer.
  * - **Absent** — the feature itself is not built yet, so there is nothing to
- *   map. Search is Phase 29's and Phase 30's.
+ *   map.
  *
  * Stating which of the three applies is what makes this a translation rather
  * than a wish list.
@@ -164,8 +164,8 @@ final readonly class ReadTheDocsMapping
             self::covered(
                 '--readthedocs-search-filters-border-color',
                 'Search',
-                'Search filters are Phase 30\'s and are not a styled surface of their own '
-                .'in DocUp\'s chrome.',
+                'DocUp\'s search filters are not a styled surface of their own in its '
+                .'chrome.',
             ),
             self::covered(
                 '--readthedocs-search-footer-background-color',
@@ -182,9 +182,8 @@ final readonly class ReadTheDocsMapping
      * The mapping as a Markdown table, for the operator documentation.
      *
      * 🛑 Generated rather than written, through the same {@see GeneratedBlocks}
-     * mechanism §8.7.13's mode matrix and §8.14.1's token table use. §17's
-     * Phase 17 entry records what the alternative cost: a hand-written table
-     * beside the data it describes is two sources of truth, and the one in the
+     * mechanism §8.7.13's mode matrix and §8.14.1's token table use. A
+     * hand-written table beside the data it describes is two sources of truth, and the one in the
      * documentation is the one that goes stale.
      */
     public static function toMarkdown(): string
@@ -222,8 +221,8 @@ final readonly class ReadTheDocsMapping
      *
      * 🛑 A mapping that pointed at a token the registry does not define would
      * be documentation telling a migrating team to set something that does
-     * nothing — the same failure §8.14.16's token had before Phase 28, arrived
-     * at from the documentation side.
+     * nothing — the failure §8.14.16's token once had, arrived at from the
+     * documentation side.
      *
      * @return list<string>
      */

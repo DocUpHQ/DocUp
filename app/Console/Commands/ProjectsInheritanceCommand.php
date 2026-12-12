@@ -17,7 +17,7 @@ use Illuminate\Console\Command;
 
 /**
  * `docup:projects:inheritance` — §8.2.9's opt-out from organisation role
- * inheritance, and its second approval (Phase 42, RM-77 A-13).
+ * inheritance, and its second approval (RM-77 A-13).
  *
  * `off` removes every organisation-scope role from the project, the
  * organisation's administrators included; `on` restores them. When the

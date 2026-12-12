@@ -21,7 +21,7 @@ use Tests\Support\AbuseCorpus;
 use Tests\TestCase;
 
 /**
- * 🛑 §8.9.6's ordering, measured on every documentation group (Phase 40, S2-17).
+ * 🛑 §8.9.6's ordering, measured on every documentation group (S2-17).
  *
  * > §8.9.6: "Any request path not **byte-identical to its own canonical
  * > normalisation** MUST be rejected with 400, **before any cache lookup or

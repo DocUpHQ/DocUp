@@ -33,14 +33,14 @@ use Illuminate\Console\Command;
  *   is a security surface an operator has to be able to read.
  * - **Spent handoff codes**, deleted. One row per sign-in, dead after thirty
  *   seconds, and no fact §8.22's chain does not already hold.
- * - **Long-expired reader credentials**, deleted (Phase 23). §8.12.16's share
+ * - **Long-expired reader credentials**, deleted. §8.12.16's share
  *   links and reader tokens are refused the moment they expire — the check is
  *   on the request that presents them — so this is retention, not
  *   authorisation. The thirty-day delay before deletion is deliberate: an
  *   operator asked "who had access to this and when did it lapse" needs the row
  *   to answer, and §8.22's chain holds the issue and the revoke but not the
  *   scope.
- * - 🛑 **Abandoned provider exchanges**, deleted (Phase 25). An `oidc` or
+ * - 🛑 **Abandoned provider exchanges**, deleted. An `oidc` or
  *   `saml` login writes one row before the reader leaves for the identity
  *   provider, and a reader who closes the tab leaves it behind — so the two
  *   tables grow by one row per *abandoned* login and never shrink.

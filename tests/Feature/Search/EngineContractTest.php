@@ -240,7 +240,7 @@ final class EngineContractTest extends TestCase
 
     /**
      * 🛑 §8.12.9: "search […] filtered" — a page a path rule refuses this
-     * reader is not one of their results, on every driver (C-02, Phase 40).
+     * reader is not one of their results, on every driver (C-02).
      *
      * Search decided each version once, at its root, and a rule written with
      * `path_patterns` never matches the root: a reader the proxy refused

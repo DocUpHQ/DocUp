@@ -31,7 +31,7 @@
 # own host, so there is no digest in any registry to attach anything to. The
 # blob pair is the same in-toto envelope, the same Sigstore bundle and the same
 # keyless certificate, carried in a file instead of a registry. §17's exit
-# criterion named the OCI command and was amended in place (§1.1, Phase 36).
+# criterion named the OCI command and was amended in place (§1.1).
 #
 # 🛑 The verify steps are not ceremony. A signing step that silently produced
 # an unverifiable signature would leave the release looking signed, which is

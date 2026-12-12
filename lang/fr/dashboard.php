@@ -19,7 +19,7 @@ return [
     ],
 
     /*
-    | Phase 43 (RM-19 D1-01) : messages et erreurs de l'écran du thème.
+    | Messages et erreurs de l'écran du thème (RM-19 D1-01).
     */
     'theme' => [
         'not_json' => 'Les jetons doivent être un objet JSON de noms de jetons et de valeurs.',
@@ -29,7 +29,7 @@ return [
     ],
 
     /*
-    | Phase 43 (RM-55 D1-03, RM-111 A-12) : l'écran des réglages de l'habillage lecteur.
+    | L'écran des réglages de l'habillage lecteur (RM-55 D1-03, RM-111 A-12).
     */
     'reader_chrome' => [
         'saved' => 'Enregistré. Les lecteurs voient le changement au prochain chargement de page.',

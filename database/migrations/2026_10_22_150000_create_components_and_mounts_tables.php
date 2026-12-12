@@ -92,7 +92,7 @@ return new class extends Migration
             $table->uuidForeign('component_id');
 
             /*
-             * '' for the degenerate single-component case (§17, Phase 03).
+             * '' for the degenerate single-component case (§17).
              *
              * §9.1.5: the unique index is over a hash, not the text. A 255-byte
              * utf8mb4 column is 1020 bytes, and combined with the version key in

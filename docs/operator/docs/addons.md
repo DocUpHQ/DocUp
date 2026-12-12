@@ -308,7 +308,7 @@ does not have has no counterpart.
 | `--readthedocs-search-result-section-highlight-color` | Search | `color.brand.accent` | The matched term. §8.14.5 judges the accent against both surfaces, so a highlight is legible by the same gate that judges everything else. |
 | `--readthedocs-search-result-section-border-color` | Search | `color.border.subtle` | Between results. |
 | `--readthedocs-search-backdrop-color` | Search | `color.surface.sunken` | DocUp derives the backdrop from the sunken surface at reduced opacity. |
-| `--readthedocs-search-filters-border-color` | Search | *no equivalent* | Search filters are Phase 30's and are not a styled surface of their own in DocUp's chrome. |
+| `--readthedocs-search-filters-border-color` | Search | *no equivalent* | DocUp's search filters are not a styled surface of their own in its chrome. |
 | `--readthedocs-search-footer-background-color` | Search | *no equivalent* | DocUp's search modal has no footer: the keyboard hints §8.15.8 requires are announced through the live region rather than printed in a bar. |
 | `--readthedocs-search-footer-code-background-color` | Search | *no equivalent* | See the row above — no footer, so no key legend to style. |
 | `--readthedocs-search-footer-code-border-color` | Search | *no equivalent* | See the row above. |
