@@ -234,20 +234,6 @@ final class ProjectVersion extends Model
     }
 
     /**
-     * Whether an automatic publish is currently blocked (§8.8.5).
-     *
-     * 🛑 A pin blocks **automatic** republication only. A human with the
-     * capability can still publish deliberately — the pin records a decision,
-     * it is not a lock — but the next successful build must not quietly
-     * republish the thing somebody just rolled back. That would be the worst
-     * available response to someone deciding a release was bad.
-     */
-    public function blocksAutomaticPublish(): bool
-    {
-        return $this->pinned || $this->publish_mode === 'manual';
-    }
-
-    /**
      * Resolve a route parameter by slug **or** by UUID.
      *
      * 🛑 §8.2.2 wants "the UI, the API **and** direct identifier access" all to

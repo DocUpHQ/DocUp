@@ -1001,7 +1001,9 @@ final class Publisher
              * 🛑 §8.8.5's pin: "blocks automatic republication until a human
              * unpins". Checked here, under the lock, because nothing else
              * did — `ProjectVersion::blocksAutomaticPublish()` described the
-             * rule and had no caller, so the next webhook build republished
+             * rule and had no caller (removed in Phase 46, RM-237, because
+             * it also counted `manual`, which is not this rule), so the next
+             * webhook build republished
              * the very thing a rollback had just withdrawn. It is also what
              * holds §8.7.7's withdrawal ({@see self::unpublish()}) in place.
              *
@@ -1009,10 +1011,10 @@ final class Publisher
              * reuse, a chrome re-ingest. A person publishing deliberately is
              * not blocked — the pin records a decision, it is not a lock — and
              * a rollback, which supplies its target, is the human act the
-             * pin exists to protect. `pinned` alone rather than
-             * `blocksAutomaticPublish()`, because a `manual` version is
-             * §8.8.7's gate's business below, and that gate stops only a
-             * change in composition.
+             * pin exists to protect. `pinned` alone, and not `pinned` or
+             * `manual`, because a `manual` version is §8.8.7's gate's
+             * business below, and that gate stops only a change in
+             * composition.
              *
              * Not a flip, so nothing is minted and nothing moves; the build
              * settles as `success_unpublished`, as it does at the gate.

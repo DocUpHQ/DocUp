@@ -16,6 +16,7 @@ use App\Auth\Tenancy;
 use App\Auth\TenancyPosture;
 use App\Concerns\BelongsToOrganisation;
 use App\Concerns\HasUuidKey;
+use App\Readers\PasswordReaders;
 use App\Readers\ReaderSessions;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
@@ -95,10 +96,15 @@ final class ReaderIdentity extends Model
     use HasUuidKey;
 
     /**
-     * 🛑 Everything. A reader identity is written by exactly one class
-     * ({@see ReaderSessions}) through explicit `forceFill`, so
-     * there is no mass-assignment path at all — which is the shape §8.12.1
+     * 🛑 Everything. A reader identity is written only through explicit
+     * `forceFill`, by the three classes that establish or re-confirm a
+     * reader: {@see ReaderProvisioning}
+     * (OIDC and SAML), {@see PasswordReaders} (the password
+     * driver) and {@see LdapAuthenticator}. So
+     * there is no mass-assignment path at all, which is the shape §8.12.1
      * wants for a population an external directory supplies the keys for.
+     * (Until Phase 46, RM-237, this named {@see ReaderSessions} as the one
+     * writer; it only reads the table.)
      *
      * @var list<string>
      */

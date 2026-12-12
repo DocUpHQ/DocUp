@@ -27,6 +27,7 @@ use App\Serving\CanonicalPath;
 use App\Source\SourceRejection;
 use App\Versions\VersioningScheme;
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Tests\Support\CookieTable;
 use Tests\Support\WebhookSurface;
@@ -263,25 +264,31 @@ final class ArchitectureTest extends TestCase
         $offenders = [];
 
         foreach ($this->migrations() as $file) {
-            $source = $this->code($file);
-
-            // Laravel spells an auto-incrementing column id(), increments(),
-            // bigIncrements() and friends. uuidKey() is ours and is not one.
-            if (! preg_match('/\$table->(id|increments|bigIncrements|smallIncrements|mediumIncrements|tinyIncrements)\s*\(/', $source)) {
-                continue;
-            }
-
-            $isAllowed = false;
-
-            foreach ($allowed as $table) {
-                if (str_contains($source, "'{$table}'")) {
-                    $isAllowed = true;
-                    break;
+            /*
+             * 🛑 Per table, not per file (Phase 46, RM-147 D1-16). This used to
+             * pass any file whose text named an allowlisted table anywhere, so
+             * a migration creating `jobs` and one more table with `id()`
+             * passed. Each `Schema::create()` or `Schema::table()` call is now
+             * read up to the next one, and the table it names is what the
+             * allowlist judges; a name that is not a literal is judged as
+             * `?`, which no allowlist entry matches.
+             */
+            foreach (preg_split('/(?=Schema::(?:create|table)\()/', $this->code($file)) ?: [] as $segment) {
+                if (! str_starts_with($segment, 'Schema::')) {
+                    continue;
                 }
-            }
 
-            if (! $isAllowed) {
-                $offenders[] = basename($file);
+                // Laravel spells an auto-incrementing column id(), increments(),
+                // bigIncrements() and friends. uuidKey() is ours and is not one.
+                if (! preg_match('/\$table->(id|increments|bigIncrements|smallIncrements|mediumIncrements|tinyIncrements)\s*\(/', $segment)) {
+                    continue;
+                }
+
+                $table = preg_match("/^Schema::(?:create|table)\\(\\s*'([A-Za-z0-9_]+)'/", $segment, $named) === 1 ? $named[1] : '?';
+
+                if (! in_array($table, $allowed, true)) {
+                    $offenders[] = basename($file).': '.$table;
+                }
             }
         }
 
@@ -291,6 +298,26 @@ final class ArchitectureTest extends TestCase
             'auto-incrementing keys outside the allowlist (SPEC 9.1.3). Use $table->uuidKey(). Offenders: '
             .implode(', ', $offenders),
         );
+    }
+
+    /**
+     * 🛑 SPEC 9.1.3 against the schema MySQL built, not the migrations' text
+     * (Phase 46, RM-147 D1-16).
+     *
+     * The scan above reads what the migrations say. This reads the columns
+     * themselves, so it also sees the one table no migration file creates:
+     * Laravel's own `migrations` ledger. The framework's three tables keep
+     * the keys the framework reads; DocUp's data model has exactly one.
+     */
+    public function test_the_live_schema_auto_increments_only_the_allowlisted_tables(): void
+    {
+        $tables = [];
+
+        foreach (DB::select("SELECT DISTINCT TABLE_NAME AS t FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND EXTRA LIKE '%auto_increment%' ORDER BY t") as $row) {
+            $tables[] = (string) (get_object_vars($row)['t'] ?? '');
+        }
+
+        $this->assertSame(['failed_jobs', 'jobs', 'migrations', 'search_documents'], $tables);
     }
 
     /**
