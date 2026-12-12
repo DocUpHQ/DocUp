@@ -26,6 +26,7 @@ use App\Readers\ReaderSessions;
 use App\Support\Epoch;
 use App\Support\Invalidation;
 use App\Support\Uuid;
+use App\Unsafe\UnsafeMode;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -507,6 +508,33 @@ final class ReaderSessionTest extends TestCase
      * Also §10.8's proving test for `permission_epoch`
      * ({@see Epoch::provenBy()}).
      */
+    /**
+     * 🛑 §8.1.5 (A-01): under single-origin mode no grant is minted, even
+     * for a signed-in reader on a page the public may read. Every decision
+     * there is the public's, so a grant would record a session the decision
+     * ignored, for the edge to honour later.
+     */
+    public function test_single_origin_mode_mints_no_grant_for_a_signed_in_reader(): void
+    {
+        $this->actingAs($this->member);
+        $session = array_intersect_key($this->signIn($this->alphaOne), [ReaderCookies::SESSION => true]);
+        $this->assertNotSame([], $session, 'the sign-in left a session');
+
+        $this->alphaVersion->forceFill(['visibility' => 'public'])->save();
+        Invalidation::bumpAuthz(projectId: $this->alpha->id, cause: 'visibility change', organisationId: $this->organisation->id);
+        Cache::flush();
+
+        $control = $this->read($this->alphaOne, $session);
+        $control->assertOk();
+        $this->assertArrayHasKey(ReaderCookies::GRANT, self::cookiesOf($control), 'the control: a session on a public page is granted');
+
+        config()->set(UnsafeMode::SingleOrigin->configKey(), true);
+
+        $read = $this->read($this->alphaOne, $session);
+        $read->assertOk();
+        $this->assertArrayNotHasKey(ReaderCookies::GRANT, self::cookiesOf($read), '🛑 no grant under single-origin mode');
+    }
+
     public function test_a_dashboard_role_revoked_mid_session_denies_on_the_next_request(): void
     {
         $this->actingAs($this->member);

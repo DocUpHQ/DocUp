@@ -550,6 +550,49 @@ final class TwoRealmLoginTest extends TestCase
      * hand-off with the same 404, and the login is not recorded as a success.
      * A hand-off would mint a grant for a project that no longer exists.
      */
+    /**
+     * 🛑 §8.12.19: a binding disabled while the reader was at the identity
+     * provider admits nobody, and one whose issuer or client id was removed
+     * cannot check the token it is handed. Each is refused and audited.
+     */
+    public function test_a_binding_changed_mid_login_is_refused(): void
+    {
+        $realm = $this->realms['acme'];
+        $changes = [
+            'disabled' => static function (string $bindingId): void {
+                app(Bindings::class)->transition($bindingId, BindingState::Disabled);
+            },
+            'its issuer removed' => static function (string $bindingId): void {
+                $config = json_decode((string) DB::table('auth_provider_bindings')->where('id', $bindingId)->value('config'), true);
+                unset($config['issuer']);
+                DB::table('auth_provider_bindings')->where('id', $bindingId)->update(['config' => (string) json_encode($config)]);
+            },
+        ];
+
+        foreach ($changes as $case => $change) {
+            $started = $this->start('acme');
+            $this->stubTokenEndpoint(
+                $realm,
+                $realm['provider']->idToken($realm['issuer'], 'client-acme', $started['nonce']),
+            );
+
+            $change($realm['binding']);
+            Cache::flush();
+
+            $this->assertSame(
+                404,
+                $this->visit($this->dashboard(), '/_/auth/oidc/callback', ['code' => 'the-code', 'state' => $started['state']])->getStatusCode(),
+                $case,
+            );
+            $this->assertAudited([OidcRejection::ConfigInvalid]);
+            $this->assertSame(0, $this->succeededLogins(), $case.': not a successful login');
+
+            if ($case === 'disabled') {
+                $this->reactivate($realm['binding']);
+            }
+        }
+    }
+
     public function test_a_project_deleted_mid_login_is_refused_the_hand_off(): void
     {
         $realm = $this->realms['acme'];
@@ -572,6 +615,17 @@ final class TwoRealmLoginTest extends TestCase
     // ------------------------------------------------------------ the flow
 
     /** This organisation's audited successful reader logins. */
+    /** Brings a disabled binding back the way an operator would: verified again, then active. */
+    private function reactivate(string $bindingId): void
+    {
+        $bindings = app(Bindings::class);
+        $bindings->transition($bindingId, BindingState::Verifying);
+        $bindings->probe($bindingId);
+        $bindings->recordTestLogin($bindingId, $this->operator->id);
+        $bindings->transition($bindingId, BindingState::Active);
+        Cache::flush();
+    }
+
     private function succeededLogins(): int
     {
         return DB::table('audit_events')
