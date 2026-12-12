@@ -197,9 +197,9 @@ arch()->preset()->laravel()
         // re-pointed one edits the comment it already posted and a closed one
         // says the documentation is gone — three different things to say to a
         // provider, which a shared App\Enums would file as "a preview state".
-        // `PreviewRefused` carries a reason identifier that reaches a
-        // provider status check, so a shared App\Exceptions would import the
-        // preview namespace into a namespace everything else depends on.
+        // `PreviewRefused`'s §8.19.1 identifier is §8.20's reason vocabulary,
+        // so a shared App\Exceptions would import the preview namespace into
+        // a namespace everything else depends on.
         'App\Previews',
         // Phase 11, and the argument is unchanged for a seventh namespace.
         // `AutomationTrigger` and `AutomationAction` are §8.6.8's vocabulary

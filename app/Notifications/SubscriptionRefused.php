@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace App\Notifications;
 
+use App\Support\Refusal;
+
 /**
  * A §8.18.4 preference the application will not store.
  *
@@ -14,10 +16,21 @@ namespace App\Notifications;
  * returns it verbatim as `error`, and a client that branches on it must not
  * have to parse an English sentence that a later phase rewords.
  */
-final class SubscriptionRefused extends \RuntimeException
+final class SubscriptionRefused extends \RuntimeException implements Refusal
 {
+    /**
+     * @param  string  $reasonCode  the stable `area.reason` code, which is also the message
+     */
     public function __construct(public readonly string $reasonCode)
     {
         parent::__construct($reasonCode);
+    }
+
+    /**
+     * The reason code the API already answers with (§8.19.1), unchanged.
+     */
+    public function identifier(): string
+    {
+        return $this->reasonCode;
     }
 }
