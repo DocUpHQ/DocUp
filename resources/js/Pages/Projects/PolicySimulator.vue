@@ -275,7 +275,10 @@ function ask() {
           <dd class="col-span-2">
             {{ answer.identity_label
             }}<template v-if="answer.identity_groups.length">
-              — groups: {{ answer.identity_groups.join(', ') }}</template
+              — groups: {{ answer.identity_groups.join(', ')
+              }}<span v-if="answer.identity_groups_lapsed" class="text-amber-700">
+                (lapsed: no directory has confirmed them recently, so they do not count)</span
+              ></template
             >
           </dd>
         </template>

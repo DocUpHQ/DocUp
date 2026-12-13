@@ -335,12 +335,15 @@ final readonly class ReaderResolver
      * @param  SessionRecord|null  $session  null for a reader with no session,
      *                                       which is the anonymous and
      *                                       credential-only cases both
+     * @param  int|null  $now  unix seconds; null for now. The simulator passes
+     *                         the instant it simulates (RM-217)
      */
     public function establishAs(
         ?SessionRecord $session,
         SnapshotProject $project,
         ReaderPresentation $presented,
         bool $credentialRejected,
+        ?int $now = null,
     ): EstablishedReader {
         /*
          * 🛑 **Phase 23: the bindings run even when a session resolved.**
@@ -356,7 +359,7 @@ final readonly class ReaderResolver
          * So the session supplies the **floor** — `members`, which no driver
          * can reach on its own — and the providers add leaves on top.
          */
-        $sessionContext = $session === null ? null : $this->sessions->contextFor($session);
+        $sessionContext = $session === null ? null : $this->sessions->contextFor($session, null, $now);
 
         /*
          * 🛑 §8.12.20's break-glass window, resolved here because this is

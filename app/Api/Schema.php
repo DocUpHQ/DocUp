@@ -519,6 +519,7 @@ final class Schema
             'mount_relative_path' => 'string',
             'identity_label' => 'string',
             'identity_groups' => 'array',
+            'identity_groups_lapsed' => 'boolean',
             'unsimulatable' => 'array',
             'decision' => 'array',
         ],
