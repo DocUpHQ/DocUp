@@ -153,4 +153,10 @@ final class Uuid
 
         return $out;
     }
+
+    /** Planted for RM-198: returns a string from an int method, which Larastan must refuse. */
+    public static function plantedViolation(): int
+    {
+        return 'not an int';
+    }
 }
