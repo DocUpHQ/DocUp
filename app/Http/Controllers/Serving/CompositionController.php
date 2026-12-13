@@ -19,6 +19,7 @@ use App\Models\Build;
 use App\Readers\EstablishedReader;
 use App\Readers\ReaderResolver;
 use App\Serving\ManifestReader;
+use App\Serving\PublicExistence;
 use App\Serving\RoutingSnapshot;
 use App\Serving\RoutingSnapshotLoader;
 use App\Serving\SnapshotMount;
@@ -327,8 +328,10 @@ final class CompositionController
      *
      * 🛑 An empty list only for a reader that version admits. Anybody else gets
      * the version's own refusal, so `/_/composition` tells a reader who may not
-     * read a private project nothing its pages would not. With no default
-     * version there is nothing published to decide by, which is a 404.
+     * read a private project nothing its pages would not. Where the version's
+     * existence is private, that refusal is this endpoint's own absence, the
+     * answer an unknown host gets. With no default version there is nothing
+     * published to decide by, which is a 404.
      *
      * @param  array<string, EstablishedReader>  $readers  by project id, as established above
      */
@@ -352,7 +355,26 @@ final class CompositionController
             reader: $reader->context,
         );
 
-        return $decision->allowed ? $this->document([]) : $this->refused($decision);
+        if ($decision->allowed) {
+            return $this->document([]);
+        }
+
+        /*
+         * 🛑 A refusal of a name whose existence is private is this endpoint's
+         * own absence, byte for byte (S2-08, §8.2.2, §8.12.23), as the document
+         * path's is its built-in 404 and `/_/addons`' is its unknown-host
+         * payload. The test is that path's, {@see PublicExistence::of()}.
+         *
+         * The refusal used to be answered as it is below: an empty 404 that
+         * named `access.version_visibility`. An unknown host gets the JSON
+         * `not_found`, so the difference told an anonymous caller which
+         * private project slugs exist under the documentation apex (RM-260).
+         */
+        if ($decision->status === 404 && ! PublicExistence::of($mount, $version)) {
+            return $this->notFound();
+        }
+
+        return $this->refused($decision);
     }
 
     /**

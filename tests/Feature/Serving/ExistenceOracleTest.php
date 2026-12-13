@@ -489,6 +489,37 @@ final class ExistenceOracleTest extends TestCase
     }
 
     /**
+     * 🛑 `/_/composition` is a third door onto the same names (RM-260).
+     *
+     * RM-254 gave the endpoint the default version's own refusal, decided by
+     * the reader gate, but answered it as a refusal whatever the version's
+     * existence: an empty 404 naming `access.version_visibility`, where an
+     * unknown host gets the endpoint's JSON `not_found`. That difference named
+     * every private project slug under the documentation apex. A project set
+     * to 403 is held to it too, because an anonymous caller is given 404
+     * there by the gate, and the concealment must not depend on which.
+     */
+    public function test_the_composition_endpoint_answers_an_unknown_host_and_a_private_one_alike(): void
+    {
+        $this->assertIndistinguishable(
+            $this->read($this->unknownHost, '/_/composition'),
+            $this->read($this->privateHost, '/_/composition'),
+            AbuseCorpus::expect('authz-028'),
+            'the composition oracle',
+        );
+
+        DB::table('projects')->where('id', $this->privateProjectId)->update(['deny_status' => '403']);
+        Cache::flush();
+
+        $this->assertIndistinguishable(
+            $this->read($this->unknownHost, '/_/composition'),
+            $this->read($this->privateHost, '/_/composition'),
+            AbuseCorpus::expect('authz-028'),
+            'the composition deny-status oracle',
+        );
+    }
+
+    /**
      * The fix conceals; it does not refuse what is public. A public version
      * still gets its payload with the decision it was given, and a public
      * project with nothing published still gets the branded-404 payload.

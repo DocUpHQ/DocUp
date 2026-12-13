@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Serving;
 
+use App\Access\ReaderGate;
 use App\Artifacts\ArtifactIngestor;
 use App\Artifacts\Publisher;
 use App\Auth\AccessLevel;
@@ -287,6 +288,41 @@ final class CompositionServingTest extends TestCase
             $this->assertNotNull($component['build'], 'and the build that produced it');
             $this->assertNotNull($component['built_at'], 'and when that build finished');
         }
+
+        /*
+         * §8.7.16: the endpoint reports what the published manifest recorded,
+         * field for field. Each value is compared with the stored row rather
+         * than only checked for presence, because a field that reported null,
+         * or another component's value, would still be present.
+         */
+        $manifest = DB::table('project_version_manifests')
+            ->where('id', $this->version->fresh()?->published_manifest_id)
+            ->first(['revision', 'mounts_json', 'created_at']);
+
+        $this->assertNotNull($manifest);
+        $this->assertSame('en', $version['language']);
+        $this->assertSame($manifest->revision, $version['manifest_revision']);
+        $this->assertSame((string) $manifest->created_at, (string) $version['published_at']);
+
+        /** @var array{mounts: list<array<string, mixed>>} $stored */
+        $stored = json_decode((string) $manifest->mounts_json, true);
+        $byKey = array_column($stored['mounts'], null, 'component_key');
+
+        foreach ($version['components'] as $component) {
+            $recorded = $byKey[$component['component']];
+
+            $this->assertSame($recorded['is_primary'], $component['is_primary']);
+            $this->assertSame($recorded['selector_kind'], $component['selector']);
+            $this->assertSame($recorded['resolution'], $component['resolution']);
+            $this->assertSame($recorded['resolved_ref'], $component['ref']);
+            $this->assertNotNull($component['selector'], 'the fixture records a selector, so a dropped one would show');
+            $this->assertNotNull($component['resolution'], 'and a resolution');
+            $this->assertNotNull($component['ref'], 'and a ref');
+        }
+
+        $primaries = array_column($version['components'], 'is_primary', 'component');
+        $this->assertTrue($primaries[$this->parts['handbook']->key], 'the handbook is the primary');
+        $this->assertFalse($primaries[$this->parts['glossary']->key], 'and the glossary is not');
     }
 
     /**
@@ -315,6 +351,20 @@ final class CompositionServingTest extends TestCase
         foreach ($this->parts as $component) {
             $this->assertStringNotContainsString($component->key, (string) $response->getContent());
         }
+
+        /*
+         * 🛑 The version's existence is private, so its refusal is this
+         * endpoint's own absence, as the page's is the built-in 404 (RM-260).
+         * It names no rule and no decision: either would say that something
+         * here was refused rather than not found. ExistenceOracleTest compares
+         * the whole response with an unknown host's.
+         */
+        $response->assertJson(['error' => 'not_found'])->assertHeader('X-Content-Type-Options', 'nosniff');
+        $this->assertTrue($response->headers->hasCacheControlDirective('no-store'));
+        $this->assertTrue($response->headers->hasCacheControlDirective('private'));
+        $this->assertNull($response->headers->get(RejectNonCanonicalPath::RESOLVER_HEADER));
+        $this->assertNull($response->headers->get(ReaderGate::DECISION_HEADER));
+        $this->assertNull($response->headers->get('WWW-Authenticate'));
     }
 
     /**
@@ -331,9 +381,14 @@ final class CompositionServingTest extends TestCase
         DB::table('domains')->where('id', $this->domainId)->update(['state' => 'suspended']);
         Cache::flush();
 
-        $this->getExactly("http://{$this->host}/_/composition")
+        $absent = $this->getExactly("http://{$this->host}/_/composition")
             ->assertNotFound()
-            ->assertJson(['error' => 'not_found']);
+            ->assertJson(['error' => 'not_found'])
+            ->assertHeader('X-Content-Type-Options', 'nosniff');
+
+        // §9.3.2: nothing under `/_/` but the theme files is publicly cacheable.
+        $this->assertTrue($absent->headers->hasCacheControlDirective('no-store'));
+        $this->assertTrue($absent->headers->hasCacheControlDirective('private'));
     }
 
     /**
