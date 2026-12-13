@@ -345,6 +345,12 @@ final class BreakGlassTest extends TestCase
      */
     public function test_the_project_page_offers_the_control_to_an_owner_only(): void
     {
+        /*
+         * The page's shell, not the built front end: the abuse-corpus job runs
+         * this file with no `npm run build`, and the props are what is tested.
+         */
+        $this->withoutVite();
+
         $grant = app(BreakGlass::class)->open($this->owner, $this->project, $this->reason());
         $member = $this->userWith(Role::OrgAdmin, mfa: true);
 
