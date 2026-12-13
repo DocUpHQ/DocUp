@@ -12,10 +12,15 @@ use App\Artifacts\Publisher;
 use App\Auth\OrganisationContext;
 use App\Auth\Providers\Bindings;
 use App\Auth\Providers\BindingState;
+use App\Auth\Role;
 use App\Http\Middleware\RejectNonCanonicalPath;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
+use App\Models\User;
+use App\Readers\Grants\Grant;
+use App\Readers\ReaderCookies;
+use App\Readers\ReaderSessions;
 use App\Redirects\RedirectKind;
 use App\Redirects\Redirects;
 use App\Serving\ArtifactHandoff;
@@ -66,6 +71,8 @@ final class DocumentServingTest extends TestCase
 
     private string $host;
 
+    private string $domainId;
+
     private string $fixtures;
 
     /**
@@ -84,11 +91,12 @@ final class DocumentServingTest extends TestCase
      * the input.
      *
      * @param  array<string, string>  $headers
+     * @param  array<string, string>  $cookies
      * @return TestResponse<Response>
      */
-    private function getExactly(string $url, array $headers = []): TestResponse
+    private function getExactly(string $url, array $headers = [], array $cookies = []): TestResponse
     {
-        $request = Request::create($url, 'GET');
+        $request = Request::create($url, 'GET', cookies: $cookies);
 
         foreach ($headers as $name => $value) {
             $request->headers->set($name, $value);
@@ -401,6 +409,106 @@ final class DocumentServingTest extends TestCase
             $second->headers->has('X-Accel-Redirect'),
             'a 304 must be answered before the handoff, not after it',
         );
+
+        /*
+         * 🛑 And the 304 carries the 200's directives (RM-263). A 304 updates
+         * the headers a cache stored with the 200 (RFC 9111 §4.3.4), so one
+         * that dropped them would leave the cache with nothing from this
+         * answer to go on.
+         */
+        foreach (['Cache-Control', 'CDN-Cache-Control', 'Vary'] as $name) {
+            $this->assertSame($first->headers->get($name), $second->headers->get($name), $name);
+        }
+    }
+
+    /**
+     * 🛑 A private document's 304 is as private as its 200 (§8.9.9, §9.3.2;
+     * RM-263).
+     *
+     * §8.9.9 makes the 304 the common answer to a repeat reader, and a 304
+     * updates the headers a cache stored. A 304 that lost `private`,
+     * `no-store` or `Vary: Cookie` is a private document a shared cache may
+     * start keeping. The member is served first, so the 304 is a revalidation
+     * the reader is entitled to, not a refusal.
+     */
+    public function test_a_private_documents_304_is_private_on_both_axes(): void
+    {
+        $this->publish();
+
+        $this->context->for($this->organisation->id);
+        $this->project->forceFill(['visibility' => 'members'])->save();
+        $this->context->forget();
+
+        $cookies = $this->asMember();
+
+        $first = $this->getExactly("http://{$this->host}/en/latest/", [], $cookies);
+
+        $first->assertOk();
+
+        $second = $this->getExactly(
+            "http://{$this->host}/en/latest/",
+            ['If-None-Match' => (string) $first->headers->get('ETag')],
+            $cookies,
+        );
+
+        $second->assertStatus(304);
+
+        foreach (['Cache-Control', 'CDN-Cache-Control'] as $axis) {
+            $value = (string) $second->headers->get($axis);
+
+            $this->assertStringContainsString('private', $value, $axis);
+            $this->assertStringContainsString('no-store', $value, $axis);
+            $this->assertStringNotContainsString('public', $value, $axis);
+        }
+
+        $this->assertStringContainsString('Cookie', (string) $second->headers->get('Vary'));
+        $this->assertFalse($second->headers->has('Cache-Tag'), 'a private 304 names no tag a purge would reach');
+    }
+
+    /**
+     * A reader session for an organisation member, as the sign-in flow would
+     * establish it on this project's default subdomain.
+     *
+     * @return array<string, string>
+     */
+    private function asMember(): array
+    {
+        $this->context->for($this->organisation->id);
+
+        $project = Project::query()->findOrFail($this->project->id);
+        $user = User::query()->create([
+            'name' => 'Member',
+            'email' => 'm-'.bin2hex(random_bytes(5)).'@example.com',
+            'password' => 'x',
+        ]);
+
+        DB::table('role_assignments')->insert([
+            'id' => Uuid::v7(),
+            'organisation_id' => $this->organisation->id,
+            'subject_type' => 'user',
+            'subject_id' => $user->id,
+            'scope_type' => 'organisation',
+            'scope_id' => $this->organisation->id,
+            'role' => Role::OrgMember->value,
+            'source' => 'manual',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $established = app(ReaderSessions::class)->establish(
+            project: $project,
+            domainId: $this->domainId,
+            subject: $user,
+            combinedEpoch: Grant::combinedEpoch(
+                (int) $project->authz_epoch,
+                (int) $project->identity_epoch,
+                (int) $project->permission_epoch,
+            ),
+        );
+
+        $this->context->forget();
+
+        return [ReaderCookies::SESSION => (string) $established['handle']];
     }
 
     public function test_a_wildcard_if_none_match_answers_304(): void
@@ -985,7 +1093,7 @@ final class DocumentServingTest extends TestCase
      */
     private function giveTheProjectADefaultSubdomain(string $slug): void
     {
-        $domainId = Uuid::v7();
+        $domainId = $this->domainId = Uuid::v7();
 
         DB::table('domains')->insert([
             'id' => $domainId,
