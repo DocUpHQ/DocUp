@@ -178,9 +178,18 @@ final readonly class CidrRange
         $network = self::maskTo($packed, $bits);
         $printable = @inet_ntop($network);
 
-        // A masked four- or sixteen-byte address always prints, so the false
-        // is the function's signature rather than a range that reaches here.
-        return $printable === false ? null : [
+        /*
+         * A masked four- or sixteen-byte address always prints, so a false
+         * here would be a broken invariant, not an operator's bad range: it
+         * is thrown, not read as "no range". A `null` here read the same as
+         * "no range" and could not be told apart from it by any test, so
+         * it was a mutant no test could kill (§9.4).
+         */
+        if (! is_string($printable)) {
+            throw new \LogicException('inet_ntop() refused a masked address');
+        }
+
+        return [
             'packed' => $network,
             'bits' => $bits,
             'canonical' => $printable.'/'.$bits,
