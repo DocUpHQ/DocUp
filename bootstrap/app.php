@@ -228,6 +228,17 @@ return Application::configure(basePath: dirname(__DIR__))
             ThrottlePasswordResets::class,
         ]);
 
+        /*
+         * 🛑 §8.9.5: `allowSameSite: false`, stated rather than defaulted
+         * (RM-46, B-23). The documentation origin and the dashboard's are
+         * siblings under one site (§8.9.2), and a documentation page runs
+         * whatever script its author wrote. With same-site allowed, that
+         * script could POST to the dashboard and pass on `Sec-Fetch-Site`
+         * alone, with no token. Laravel's default is the same today. A
+         * framework upgrade can change a default; it does not edit this.
+         */
+        $middleware->preventRequestForgery(originOnly: false, allowSameSite: false);
+
         // 🛑 An alias, not appended globally. Declaring the §8.2.1 tenancy
         // context on every request would mean guessing a tenant for routes
         // that have none — login, the health check — and a guessed tenant is

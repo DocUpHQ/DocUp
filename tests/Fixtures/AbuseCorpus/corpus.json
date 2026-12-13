@@ -3959,6 +3959,14 @@
       "input": "a repository whose tree holds docs/café.md, a name with a double quote and one with a backslash, fetched for a build pinned to a commit while the branch moves",
       "expect": "pin-check-still-runs",
       "note": "RM-97 (S2-07, CWE-116/354), Phase 41. The fetcher wrote its result as hand-built JSON and git C-quotes non-ASCII names, so docs/caf\\303\\251.md made the file invalid; the runner read that as no facts, which skipped the planned-versus-fetched commit check and the author's configuration file. Expected: the result stays valid JSON (quoted names are left out of the preset file list), and a fetch whose result has no commit fails as infra.fetch_result_unreadable."
+    },
+    {
+      "id": "header-008",
+      "category": "header",
+      "defends": "8.9.5",
+      "input": "X-DocUp-Project: victim, X-Accel-Redirect: /etc/passwd, X-Forwarded-Host: evil.example and X-Client-Cert: forged, sent to the DEFAULT edge (Caddy) rather than nginx",
+      "expect": "stripped-before-php",
+      "note": "RM-95 (S2-05) and RM-46 (B-23), Phase 41. header-002 was defended on nginx only; the default Caddy edge had no request_header directive, so all four reached PHP (measured on a running Caddy from the app image). Expected: both listeners import one strip snippet before any handler, and every X-DocUp-* name in the product is stripped by both edges except the four exempt pending the §8.9.5 amendment."
     }
   ]
 }
