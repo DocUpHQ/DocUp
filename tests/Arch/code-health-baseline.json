@@ -177,7 +177,7 @@
         "deploy/seed-oidc-fixture.php": 2,
         "deploy/tls-test-setup.sh": 1,
         "deploy/verify-access-walk.sh": 3,
-        "deploy/verify-edge.sh": 9,
+        "deploy/verify-edge.sh": 7,
         "deploy/verify-oidc.sh": 3,
         "phpunit.xml": 6,
         "resources/assurance/penetration-test.md": 8,
