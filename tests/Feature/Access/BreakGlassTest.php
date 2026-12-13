@@ -36,6 +36,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Session;
+use Inertia\Testing\AssertableInertia;
 use Laravel\Fortify\Events\TwoFactorAuthenticationConfirmed;
 use PragmaRX\Google2FA\Google2FA;
 use Tests\Support\AbuseCorpus;
@@ -333,6 +334,65 @@ final class BreakGlassTest extends TestCase
             ->assertOk();
 
         $this->assertNotNull(BreakGlassGrant::query()->withoutGlobalScopes()->findOrFail($grant->id)->closed_at);
+    }
+
+    /**
+     * 🛑 RM-239: the control is on the project page, for installation owners
+     * and nobody else, and it shows the windows already open.
+     *
+     * An owner in an incident used to have to call the route by hand, with a
+     * CSRF token and a step-up, at the moment they could least afford to.
+     */
+    public function test_the_project_page_offers_the_control_to_an_owner_only(): void
+    {
+        $grant = app(BreakGlass::class)->open($this->owner, $this->project, $this->reason());
+        $member = $this->userWith(Role::OrgAdmin, mfa: true);
+
+        $this->context->forget();
+
+        $page = '/o/'.$this->organisation->slug.'/projects/'.$this->project->slug;
+
+        $this->actingAs($this->owner)
+            ->withSession($this->signedInSession())
+            ->get($page)
+            ->assertOk()
+            ->assertInertia(fn (AssertableInertia $view) => $view
+                ->component('Projects/Show')
+                ->where('breakGlass.window_minutes', BreakGlass::WINDOW_MINUTES)
+                ->where('breakGlass.min_reason', BreakGlass::MIN_REASON)
+                ->where('breakGlass.opened_this_hour', 1)
+                ->has('breakGlass.open', 1)
+                ->where('breakGlass.open.0.uuid', (string) $grant->uuid)
+                ->where('breakGlass.open.0.mine', true)
+                ->where('breakGlass.open.0.reason', $this->reason()));
+
+        $this->actingAs($member)
+            ->withSession($this->signedInSession())
+            ->get($page)
+            ->assertOk()
+            ->assertInertia(fn (AssertableInertia $view) => $view
+                ->component('Projects/Show')
+                ->where('breakGlass', null));
+    }
+
+    /**
+     * RM-239: a refusal through the dashboard carries its identifier beside
+     * its message, as the JSON client's does, so the page can say which
+     * precondition failed.
+     */
+    public function test_a_refusal_through_the_dashboard_carries_its_reason(): void
+    {
+        $this->context->forget();
+        Session::forget(SessionStamps::SECOND_FACTOR_AT);
+
+        $this->actingAs($this->owner)
+            ->withSession($this->signedInSession(secondFactor: false))
+            ->from('/o/'.$this->organisation->slug.'/projects/'.$this->project->slug)
+            ->post($this->openUrl(), ['reason' => $this->reason()])
+            ->assertRedirect()
+            ->assertSessionHasErrors(['refusal' => BreakGlassRejection::SecondFactorNotProven->value]);
+
+        $this->assertSame(0, DB::table('break_glass_grants')->where('user_id', $this->owner->id)->count());
     }
 
     // -------------------------------------------- §8.12.20's five preconditions
