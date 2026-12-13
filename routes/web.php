@@ -603,7 +603,15 @@ Route::middleware(['auth', 'tenant'])
 | Both verbs, because RFC 8058's one-click `List-Unsubscribe-Post` makes a POST
 | while a plain click makes a GET, and a header that advertises an endpoint
 | which then refuses the method is worse than no header.
+|
+| 🛑 And no CSRF check (RM-170, S1-03). A mailbox provider's one-click POST
+| carries no token, so the `web` group's check answered every one of them 419
+| and the advertised endpoint refused the method after all. The token defends
+| an action a third party can trigger in the user's session; this one needs no
+| session, and the signature is the authorisation, as the ACS's assertion is.
+| Named on the route, never through an `except` pattern list that grows.
 */
 Route::match(['get', 'post'], '_/notifications/unsubscribe/{user}/{event?}', UnsubscribeController::class)
     ->middleware('signed')
+    ->withoutMiddleware(PreventRequestForgery::class)
     ->name('notifications.unsubscribe');
