@@ -307,12 +307,11 @@ final readonly class MysqlFulltextEngine implements SearchEngine
             return [];
         }
 
+        /*
+         * A scope that is not empty has at least one key, so the `IN` list
+         * below always has a pair.
+         */
         $keys = array_slice($scope->documentKeys(), 0, self::MAX_SCOPE_KEYS);
-
-        if ($keys === []) {
-            return [];
-        }
-
         $pairs = array_fill(0, count($keys), '(?, ?)');
 
         /*
