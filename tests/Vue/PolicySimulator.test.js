@@ -70,4 +70,28 @@ describe('PolicySimulator', () => {
 
     expect(page.el.querySelector('[data-testid="verdict"]').textContent).toContain(words)
   })
+
+  // RM-217: groups a directory no longer vouches for are shown as lapsed, as
+  // the server says, beside the verdict that does not count them.
+  it.each([
+    [true, true],
+    [false, false],
+  ])('marks the groups lapsed only when the server does (%s)', async (lapsed, shown) => {
+    page = await mount(PolicySimulator, {
+      ...base,
+      answer: {
+        summary: 'decided',
+        resolved: true,
+        decision: decision({ allowed: false, established: 'authenticated' }),
+        identity_label: 'Dana',
+        identity_groups: ['engineering'],
+        identity_groups_lapsed: lapsed,
+        unsimulatable: [],
+      },
+    })
+
+    const text = page.el.querySelector('[data-testid="answer"]').textContent
+    expect(text).toContain('engineering')
+    expect(text.includes('lapsed')).toBe(shown)
+  })
 })

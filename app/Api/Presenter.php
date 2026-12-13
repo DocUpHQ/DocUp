@@ -767,6 +767,7 @@ final class Presenter
             'mount_relative_path' => $answer->mountRelativePath,
             'identity_label' => $answer->identityLabel,
             'identity_groups' => $answer->identityGroups,
+            'identity_groups_lapsed' => $answer->identityGroupsLapsed,
             'unsimulatable' => array_map(
                 static fn ($leaf): string => $leaf->value,
                 $answer->unsimulatable,

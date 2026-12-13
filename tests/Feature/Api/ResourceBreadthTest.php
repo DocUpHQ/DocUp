@@ -490,6 +490,13 @@ final class ResourceBreadthTest extends TestCase
     {
         [, $token] = $this->tenant();
 
+        /* RM-218: on create too, where it used to reach the ENUM and come back as a 500. */
+        $this->withToken($token)
+            ->postJson('/api/v3/collections', ['slug' => 'other', 'name' => 'Other', 'prefix_convention' => 'docs'])
+            ->assertStatus(422)
+            ->assertJsonPath('error', 'collection.convention_unknown');
+        $this->assertDatabaseMissing('collections', ['slug' => 'other']);
+
         $collection = $this->withToken($token)
             ->postJson('/api/v3/collections', ['slug' => 'suite', 'name' => 'The Suite'])
             ->assertCreated()

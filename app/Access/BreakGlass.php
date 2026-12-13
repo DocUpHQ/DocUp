@@ -304,6 +304,39 @@ final readonly class BreakGlass
         return is_string($id) ? $id : null;
     }
 
+    /**
+     * Whether to offer this person the control at all (RM-239).
+     *
+     * Only the first of {@see self::open()}'s preconditions, and only for the
+     * dashboard's sake: the page offers the control to installation owners and
+     * to nobody else. It decides nothing. {@see self::open()} still checks all
+     * five, and a refusal there is what the page shows.
+     */
+    public function mayOffer(User $actor): bool
+    {
+        return in_array(Role::InstallationOwner, $this->roles->rolesAnywhere($actor), true);
+    }
+
+    /**
+     * The windows open on a project now, newest first, for the dashboard
+     * (RM-239): an owner in an incident needs to see what is already open, and
+     * close it, without calling the route by hand.
+     *
+     * @return list<BreakGlassGrant>
+     */
+    public function openOn(Project $project, ?int $now = null): array
+    {
+        $now ??= time();
+
+        return array_values(BreakGlassGrant::query()
+            ->where('project_id', $project->id)
+            ->whereNull('closed_at')
+            ->where('expires_at', '>', date('Y-m-d H:i:s.v', $now))
+            ->orderByDesc('opened_at')
+            ->get()
+            ->all());
+    }
+
     /** How many windows this person has opened in the last hour. */
     public function openedInTheLastHour(User $actor, ?int $now = null): int
     {
@@ -324,7 +357,7 @@ final readonly class BreakGlass
          * `rolesAnywhere` with no organisation, which resolves installation
          * scope — an installation owner's assignment is not organisation-bound.
          */
-        if (! in_array(Role::InstallationOwner, $this->roles->rolesAnywhere($actor), true)) {
+        if (! $this->mayOffer($actor)) {
             $this->refuse($actor, BreakGlassRejection::NotAnInstallationOwner);
         }
     }

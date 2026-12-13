@@ -7,12 +7,15 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Access\BreakGlass;
 use App\Auth\Capability;
 use App\Builds\RecentBuilds;
 use App\Composition\CompositionSummary;
 use App\Http\Middleware\ResolveOrganisation;
+use App\Models\BreakGlassGrant;
 use App\Models\Organisation;
 use App\Models\Project;
+use App\Models\User;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -32,6 +35,9 @@ use Inertia\Response;
  */
 final class ProjectController
 {
+    /** @param  BreakGlass  $breakGlass  what the project page offers an installation owner (RM-239) */
+    public function __construct(private readonly BreakGlass $breakGlass) {}
+
     /** The organisation's projects, by slug (§8.2.1). */
     public function index(Request $request): Response
     {
@@ -113,6 +119,48 @@ final class ProjectController
             // §8.5.23's queue position and estimated start, in the UI as well
             // as the API (RM-110), from the object the API serialises.
             'builds' => (new RecentBuilds)->forProject($project),
+
+            // §8.12.20's break-glass control (RM-239), for installation owners only.
+            'breakGlass' => $this->breakGlassFor($request->user(), $project),
         ]);
+    }
+
+    /**
+     * What the project page needs to offer §8.12.20's break-glass override.
+     *
+     * Null for anybody who is not an installation owner, so the control is
+     * not offered to someone the service would only refuse. For an owner:
+     * the bounds the form must meet, how many of this hour's activations are
+     * spent, and the windows open on this project with who opened them, so an
+     * owner in an incident can see and close them without calling the route
+     * by hand. The decision is still {@see BreakGlass::open()}'s, and a refusal
+     * comes back as the form's error with its identifier.
+     *
+     * @return array{window_minutes: int, min_reason: int, max_reason: int, max_per_hour: int, opened_this_hour: int, open: list<array{uuid: string, opened_by: string, mine: bool, reason: string, opened_at: string, expires_at: string}>}|null
+     */
+    private function breakGlassFor(?User $actor, Project $project): ?array
+    {
+        if (! $actor instanceof User || ! $this->breakGlass->mayOffer($actor)) {
+            return null;
+        }
+
+        return [
+            'window_minutes' => BreakGlass::WINDOW_MINUTES,
+            'min_reason' => BreakGlass::MIN_REASON,
+            'max_reason' => BreakGlass::MAX_REASON,
+            'max_per_hour' => BreakGlass::MAX_PER_HOUR,
+            'opened_this_hour' => $this->breakGlass->openedInTheLastHour($actor),
+            'open' => array_map(
+                static fn (BreakGlassGrant $grant): array => [
+                    'uuid' => (string) $grant->uuid,
+                    'opened_by' => $grant->user instanceof User ? $grant->user->name : 'a former owner',
+                    'mine' => $grant->user_id === $actor->id,
+                    'reason' => $grant->reason,
+                    'opened_at' => $grant->opened_at->toIso8601String(),
+                    'expires_at' => $grant->expires_at->toIso8601String(),
+                ],
+                $this->breakGlass->openOn($project),
+            ),
+        ];
     }
 }
