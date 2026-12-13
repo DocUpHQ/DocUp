@@ -65,15 +65,17 @@ across more sources than per-source limiting can reach, and you need the edge.
 ### 2. Know which address you are rate-limiting
 
 🛑 **Get this wrong and you will block your own load balancer, or nobody at
-all.** DocUp derives the client address from `DOCUP_TRUSTED_PROXIES`, and the
-four possible settings behave differently:
+all.** DocUp derives the client address from `DOCUP_TRUSTED_PROXIES`, which takes one
+of two forms:
 
 | `DOCUP_TRUSTED_PROXIES` | Trusts | `X-Forwarded-For` |
 |---|---|---|
 | empty (the default) | nothing | **ignored**; the client address is the direct peer |
-| `*` | the address directly in front | its right-most value is used |
-| `private` | any RFC1918 address | used, through any number of private hops |
-| a CIDR list | exactly those ranges | used, through those hops only |
+| addresses and CIDRs, comma-separated | exactly those | used, through those hops only |
+
+🛑 `*`, `private` and a `/0` are **refused at boot** (§8.9.5). In the shipped
+Caddy topology the application is itself the edge and its ports are published,
+so a wildcard would trust the client and let anyone choose their own address.
 
 Only `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Port` are ever
 read. `CF-Connecting-IP`, `True-Client-IP`, `X-Real-IP` and the rest are **not
@@ -83,8 +85,7 @@ rewrite `X-Forwarded-For` instead.
 🛑 If this is empty and you are behind a proxy, every request appears to come
 from the proxy, so per-source limiting groups the whole internet into one
 bucket and the penalty box holds off *everybody* the moment it trips. Fix this
-before you tune anything else, and name the CIDR rather than using `*` unless
-the application port is genuinely unreachable except through the proxy.
+before you tune anything else, by naming the proxy's own address or CIDR.
 
 ### 3. Push the defence to the edge, in this order
 

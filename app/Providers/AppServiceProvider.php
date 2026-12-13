@@ -15,6 +15,7 @@ use App\Domains\DomainVerifier;
 use App\Egress\MeilisearchTransport;
 use App\Features\Features;
 use App\Http\Middleware\AuthenticateApiToken;
+use App\Http\TrustedProxies;
 use App\Listeners\StampAuthenticatedSession;
 use App\Listeners\StampSecondFactor;
 use App\Logging\RequestId;
@@ -189,6 +190,7 @@ final class AppServiceProvider extends ServiceProvider
         Event::listen(MessageSending::class, AttachUnsubscribeHeader::class);
 
         $this->assertOriginSeparation();
+        $this->refuseLooseProxyTrust();
         $this->refuseDebugOnAReachableOrigin();
         $this->hardenFrameworkDefaults();
         $this->defineRateLimiters();
@@ -279,6 +281,25 @@ final class AppServiceProvider extends ServiceProvider
                 Limit::perMinute(600)->by('webhook-ip:'.(string) $request->ip()),
             ];
         });
+    }
+
+    /**
+     * 🛑 §8.9.5: refuse to boot unless the trusted proxies are explicit
+     * addresses or CIDRs (RM-107, S2-13).
+     *
+     * On every boot, artisan included, so `DOCUP_TRUSTED_PROXIES=*` is found
+     * by the operator who set it, at deploy time, rather than by a client
+     * that sets its own `X-Forwarded-For`.
+     *
+     * @throws \RuntimeException when the setting is a wildcard or malformed
+     */
+    private function refuseLooseProxyTrust(): void
+    {
+        try {
+            TrustedProxies::parse(config('docup.edge.trusted_proxies'));
+        } catch (\InvalidArgumentException $refused) {
+            throw new \RuntimeException($refused->getMessage(), 0, $refused);
+        }
     }
 
     /**
