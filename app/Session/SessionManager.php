@@ -21,6 +21,21 @@ use Illuminate\Session\SessionManager as IlluminateSessionManager;
 final class SessionManager extends IlluminateSessionManager
 {
     /**
+     * The database driver, without the raw address and user agent (RM-216).
+     *
+     * @return \Illuminate\Session\Store
+     */
+    protected function createDatabaseDriver()
+    {
+        return $this->buildSession(new AddresslessDatabaseSessionHandler(
+            $this->getDatabaseConnection(),
+            (string) $this->config->get('session.table'),
+            (int) $this->config->get('session.lifetime'),
+            $this->container,
+        ));
+    }
+
+    /**
      * @param  \SessionHandlerInterface  $handler
      * @return Store|EncryptedStore
      */

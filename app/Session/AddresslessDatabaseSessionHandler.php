@@ -1,0 +1,34 @@
+<?php
+
+// SPDX-FileCopyrightText: 2026 The DocUp contributors
+// SPDX-License-Identifier: Apache-2.0
+
+declare(strict_types=1);
+
+namespace App\Session;
+
+use Illuminate\Session\DatabaseSessionHandler;
+
+/**
+ * 🛑 §8.22.2: the session store keeps no raw IP address or user agent
+ * (RM-216, P40-F6).
+ *
+ * Laravel's handler writes both on every save. §8.22.2 allows raw values in
+ * `security_events` alone, and nothing in DocUp reads them from `sessions`.
+ * Authorisation uses the session's own timestamps, and the address-bound
+ * checks read the request. So the handler writes neither. The columns stay,
+ * nullable, because the table is the framework's.
+ */
+final class AddresslessDatabaseSessionHandler extends DatabaseSessionHandler
+{
+    /**
+     * Adds nothing: no address and no user agent reach the row.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return $this
+     */
+    protected function addRequestInformation(&$payload)
+    {
+        return $this;
+    }
+}
