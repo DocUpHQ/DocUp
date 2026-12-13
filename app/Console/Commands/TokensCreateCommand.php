@@ -17,10 +17,10 @@ use Illuminate\Console\Command;
 use Illuminate\Support\Carbon;
 
 /**
- * `docup:tokens:create` — mint an API token for a person (§8.13.6; Phase 42,
+ * `docup:tokens:create` — mint an API token for a person (§8.13.6;
  * O-01, RM-22).
  *
- * Until Phase 42 a token could be minted only with a token, so a new
+ * Without this command a token could be minted only with a token, so a new
  * installation could never get its first one by supported means. 🛑 The
  * mint is {@see ApiTokens::mint()}'s, unchanged: the token never exceeds the
  * person it belongs to, never carries an installation-administrative

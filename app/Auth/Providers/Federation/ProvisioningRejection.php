@@ -13,9 +13,8 @@ namespace App\Auth\Providers\Federation;
  * `ReaderProvisioning` is the **one** implementation of §8.13.7 — "JIT
  * provisioning MUST be per binding … reconciled — added *and* removed — on
  * every login" — and it has to be, because a second one would be a second
- * answer to whether a departed employee still has access. Phase 24 built it
- * inside `App\Auth\Providers\Oidc` because OIDC was the only caller; Phase 25
- * adds SAML, and a class two protocols share cannot raise one protocol's
+ * answer to whether a departed employee still has access. OIDC and SAML both
+ * call it, and a class two protocols share cannot raise one protocol's
  * exception.
  *
  * ## 🛑 Why this enum is not simply `OidcRejection`'s cases renamed
@@ -31,9 +30,7 @@ namespace App\Auth\Providers\Federation;
  * from inside the reconciliation and keeps the `federation.` prefix. That is
  * deliberate: it is a fact about a **mapping row being wrong**, true whoever
  * logged in and whichever protocol they used, so naming a protocol in it would
- * make an operator think the protocol was relevant to the fix. It is also why
- * the prefix changed from Phase 24's `oidc.dashboard_role_not_permitted` —
- * recorded in the build log, and nothing asserted the old string.
+ * make an operator think the protocol was relevant to the fix.
  */
 enum ProvisioningRejection: string
 {

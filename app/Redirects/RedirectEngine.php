@@ -81,7 +81,7 @@ final readonly class RedirectEngine
 
         /*
          * 🛑 **Each rule fires at most once per request**, and this is the
-         * whole of §8.11.3 as amended in Phase 34.
+         * whole of §8.11.3, as amended.
          *
          * A prefix or version-agnostic rule whose target falls **under its own
          * pattern** is the commonest section move there is — `/api/:splat` →
@@ -91,13 +91,12 @@ final readonly class RedirectEngine
          * rewrite into `/api/v1/v1/v1/…`, four hops, and then a 404: a loop
          * the engine manufactured and then refused.
          *
-         * Phase 34 found it from the other end, as a Read the Docs import
-         * whose most ordinary redirect stopped resolving. §8.11.3's hop cap is
-         * for a chain across **different** rules, A→B→C, and that is untouched
-         * — as is the revisited-path check below, which is what catches two
-         * regex rules feeding each other. What is excluded is only the rule
-         * that has already acted, and a rule that has acted has already moved
-         * the path.
+         * A Read the Docs import shows it from the other end, as its most
+         * ordinary redirect failing to resolve. §8.11.3's hop cap is for a chain
+         * across **different** rules, A→B→C, and that is untouched — as is the
+         * revisited-path check below, which is what catches two regex rules
+         * feeding each other. What is excluded is only the rule that has already
+         * acted, and a rule that has acted has already moved the path.
          *
          * Firing once is correct for all six kinds rather than a carve-out for
          * two: `exact` cannot match its own target (`SelfRedirect` refuses
@@ -268,7 +267,7 @@ final readonly class RedirectEngine
      * version segment has nothing to re-attach and is left alone, rather
      * than being redirected to a path missing its prefix.
      *
-     * 🛑 **`:splat` since Phase 34, and §8.11.2 is amended in place to say
+     * 🛑 **`:splat`, and §8.11.2 is amended in place to say
      * so.** Read the Docs' *Page* redirect is this type, and its own
      * documentation gives a trailing wildcard as the recommended way to move
      * a directory: `/api/*` → `/api/v1/:splat`, applying to every version.

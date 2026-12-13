@@ -18,8 +18,8 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 /**
- * §8.19.1's "analytics": a project's §8.17 reports over the API (Phase 42,
- * RM-26 O-05).
+ * §8.19.1's "analytics": a project's §8.17 reports over the API
+ * (RM-26 O-05).
  *
  * 🛑 **Read-only, and `project.update`.** The same report the dashboard's
  * analytics page shows, under the same capability and for the same reason

@@ -59,8 +59,8 @@ final class BuildController extends Controller
             ],
             /*
              * 🛑 §8.15.3's build warning: "Per-build injection coverage MUST be
-             * recorded and reported as a build warning with samples." Phase 03
-             * recorded it; this reports it. Stubs are excluded from the warning
+             * recorded and reported as a build warning with samples." The build
+             * records it; this reports it. Stubs are excluded from the warning
              * and present in the record — ADR 0002's finding, applied where the
              * record is read as well as where it is written.
              */

@@ -20,7 +20,7 @@ use Inertia\Response;
 
 /**
  * The project's Access screen: bindings, reader policy and share links on one
- * page (§8.12; Phase 42, RM-2 C-01, RM-22 O-01).
+ * page (§8.12; RM-2 C-01, RM-22 O-01).
  *
  * Every write it offers goes to a small controller beside this one, and each
  * of those calls the same service the API and the CLI call — so the three

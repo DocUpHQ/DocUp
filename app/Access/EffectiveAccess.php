@@ -69,10 +69,9 @@ final class EffectiveAccess
          * 🛑 §8.1.5, before anything else: under `DOCUP_UNSAFE_SINGLE_ORIGIN`
          * the installation MUST "mechanically force every project public".
          *
-         * Until Phase 38 nothing read the flag here (A-01), so a single-origin
-         * installation went on serving private documentation behind reader
-         * credentials that §8.1.4 says it cannot protect, while the banner said
-         * every project was public. Now every request is decided as the public's
+         * Without this, a single-origin installation would serve private documentation
+         * behind reader credentials that §8.1.4 says it cannot protect, while the banner
+         * says every project is public (A-01). So every request is decided as the public's
          * own: the reader, and any credential, session, link or break-glass
          * window it carries, is replaced by the anonymous reader. What the
          * public may read is served to everyone. Anything else is refused with
@@ -126,9 +125,8 @@ final class EffectiveAccess
          * live index was built under lags the project's current
          * `policy_generation`" — the value arriving as `$searchGeneration` is
          * `projects.search_policy_generation`, not the reindex counter the
-         * parameter is named after. §8.12.21 was amended in Phase 30
-         * (2026-12-05) because the original wording named two counters that are
-         * not on the same scale; see {@see AccessRequest}.
+         * parameter is named after; the two are not on the same scale (§8.12.21, and
+         * see {@see AccessRequest}).
          *
          * Before the lattice for the same reason: the index is a copy of
          * authorisation facts that are known to be out of date, so no decision
@@ -344,8 +342,8 @@ final class EffectiveAccess
          */
         if ($satisfiedBy !== null && $satisfiedBy->carriesScope()) {
             /*
-             * 🛑 `scopeFor($satisfiedBy)`, not `->scope`. Phase 23 made it
-             * possible for one reader to present two scoped credentials — a
+             * 🛑 `scopeFor($satisfiedBy)`, not `->scope`. One reader may present two
+             * scoped credentials — a
              * share link and a bearer token — and §12.3's conditional is on the
              * **satisfying** leaf, so the scope has to be looked up by it. The
              * single field read a scope the transport happened to store, which
@@ -372,13 +370,11 @@ final class EffectiveAccess
          * on a scoped credential alone:
          * {@see \App\Auth\Providers\ProviderOutcome::toReaderContext()}
          * raises any identity-bearing leaf, `share` and `bearer` included, to
-         * `authenticated`. Until Phase 38, a share link issued for
-         * `v2/guide/onboarding/` on an `authenticated` project with no policy
-         * read every version, path and mount of it, and so did anyone it was
-         * forwarded to. Phase 38 closed that for a project with no policy and
-         * left it open under a rule that allows `{public}`, which is how an
-         * operator says "let the lattice decide" (P40-F31): the same link
-         * read every `authenticated` version there.
+         * `authenticated`. Unchecked, a share link issued for `v2/guide/onboarding/`
+         * on an `authenticated` project would read every version, path and mount of it,
+         * and so would anyone it was forwarded to, whether the project has no policy or
+         * a rule that allows `{public}`, which is how an operator says "let the lattice
+         * decide" (P40-F31).
          *
          * Not where a rule naming the resource established `restricted`: that
          * level is the rule's, earned by the leaf it credited, and the reader's
@@ -416,11 +412,9 @@ final class EffectiveAccess
              * therefore the strongest leaf they actually hold, which is
              * `public` for an anonymous reader and `binding` for a member.
              *
-             * 🛑 This used to read `AccessLeaf::Public` unconditionally, and it
-             * was correct for as long as every reader was anonymous — Phase 21
-             * could construct no other kind. {@see ReaderContext::strongestLeaf()}
-             * records what it started reporting the moment Phase 22 gave a
-             * member a session.
+             * 🛑 Not `AccessLeaf::Public` unconditionally: that is right only while every
+             * reader is anonymous. {@see ReaderContext::strongestLeaf()} records what it
+             * reports once a member has a session.
              */
             /*
              * 🛑 And where the admission rested on a scoped credential, that

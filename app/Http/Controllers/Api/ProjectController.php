@@ -114,8 +114,8 @@ final class ProjectController
 
     /**
      * Change a project's descriptive fields (§8.2), its reader-chrome
-     * settings (§8.15, Phase 43 D1-03) and its version ordering (§8.6.5,
-     * Phase 43 A-12).
+     * settings (§8.15, D1-03) and its version ordering (§8.6.5,
+     * A-12).
      *
      * Shapes only here; the vocabularies, the selector grammar and the
      * order's slugs are checked by {@see Projects::update()}, so the

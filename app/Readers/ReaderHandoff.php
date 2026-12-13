@@ -69,7 +69,7 @@ final readonly class ReaderHandoff
      * the failure this bounds is a browser that accepts the redirect and
      * discards the cookie, which produces an infinite 302 loop with no error
      * anywhere. §18.10 is the unverified assumption behind that risk, and this
-     * is half of why Phase 22 does not depend on it.
+     * is half of why the handoff does not depend on it.
      */
     public const int MAX_ATTEMPTS = 2;
 
@@ -420,15 +420,14 @@ final readonly class ReaderHandoff
      *
      * Here rather than in the controller so every one of these URLs is built by
      * the class that owns the handoff's shape. A second place that assembled
-     * one would be a second place to forget the scheme — which Phase 22 did
-     * forget once, producing a schemeless `Location` a browser read as a path.
+     * one would be a second place to forget the scheme, producing a schemeless
+     * `Location` a browser reads as a path.
      *
      * 🛑 **The driver comes from an allowlist, not from the binding's string.**
      * `auth_provider_bindings.type` is a free column precisely so third-party
      * drivers need no migration (§8.12.2), so interpolating it into a path
-     * would let a driver name decide a URL. Phase 24 avoided the question by
-     * hard-coding `oidc`; Phase 25 needs two, and an allowlist is how it stays
-     * a choice between known legs rather than a template.
+     * would let a driver name decide a URL. An allowlist keeps it a choice
+     * between known legs rather than a template.
      *
      * @param  'oidc'|'saml'  $driver
      */

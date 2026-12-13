@@ -15,12 +15,11 @@ use Illuminate\Support\Facades\DB;
 /**
  * Who hears about a project's builds (§8.18.2, §8.5.17).
  *
- * 🛑 **This is a floor, not the notification system.** §8.18.1's event
- * catalogue, per-user subscriptions, digests and unsubscribe handling are
- * Phase 33's; §17 asks Phase 08 only for "build-failure email" and for
- * the governor to "email the owner". Resolving that against the role
- * assignments that already exist is the smallest thing that is actually
- * true, and it will be replaced wholesale rather than extended.
+ * 🛑 **Who a project's owners are, not how they are told.** §8.18.1's event
+ * catalogue, per-user subscriptions, digests and unsubscribe handling are the
+ * notification system's; §17 asks Phase 08 for "build-failure email" and for the
+ * governor to "email the owner", and resolving the owner against the role
+ * assignments that already exist is the smallest thing that is true.
  *
  * 🛑 **Administrative roles only.** Mailing every member of an
  * organisation about one broken branch is how people learn to filter a

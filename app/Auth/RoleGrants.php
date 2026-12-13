@@ -18,12 +18,12 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * 🛑 Granting and revoking a role directly, by a person whose authority is
- * checked (Phase 42, RM-131 C-11 and RM-22 O-01).
+ * checked (RM-131 C-11 and RM-22 O-01).
  *
- * Until Phase 42 a role could reach a person only by invitation or by the
- * installer, so an installation could not hand `installation_security_admin`
- * to a second person, which is the one move §8.13.2's separation of duty
- * needs. This is the supported route, and it carries the same authority rule
+ * Without it a role reaches a person only by invitation or by the installer, so
+ * an installation cannot hand `installation_security_admin` to a second person,
+ * which is the one move §8.13.2's separation of duty needs. This is the
+ * supported route, and it carries the same authority rule
  * an invitation does: the grantor must hold the capability that governs the
  * role's scope — `installation.user.manage`, `organisation.role.assign`, or
  * `project.role.assign` — so running a command on the host is not a role.

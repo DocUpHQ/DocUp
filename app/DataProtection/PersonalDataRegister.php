@@ -19,8 +19,8 @@ use App\Models\DocsSession;
  * automated column-coverage test. This is what makes erasure coverage
  * *provable* rather than asserted."
  *
- * Phase 01 built the register — `data_class_annotations` plus `docup:classify
- * --check` — so the schema half of that clause has held since. This file is
+ * The register — `data_class_annotations` plus `docup:classify --check` — is
+ * the schema half of that clause. This file is
  * the other half: the register says a column holds personal data, and this
  * says what happens to it. `ColumnCoverageTest` joins the two and fails when a
  * column appears in one and not the other.

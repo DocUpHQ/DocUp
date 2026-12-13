@@ -22,8 +22,8 @@ namespace App\Auth;
  *
  * §12.2 also says plugins contribute capabilities. They cannot contribute enum
  * cases, so when plugins arrive this enum becomes the *core* contribution to a
- * registry rather than the whole set. That is a deliberate deferral: Phase 02
- * has no plugin system, and a registry with one contributor is harder to read
+ * registry rather than the whole set. That is a deliberate deferral: no plugin
+ * contributes capabilities, and a registry with one contributor is harder to read
  * than an enum without being more capable. The seam is {@see Role::capabilities()},
  * which is already the only thing that maps roles to capabilities.
  *
@@ -75,11 +75,9 @@ enum Capability: string
      * organisation settings" is not "connect a git remote", and an operator
      * reading the matrix would have no way to grant one without the other.
      *
-     * 🛑 They arrive in Phase 33 and not earlier for the reason Phase 02 gave
-     * for not inventing {@see self::ProjectVersionPublish}: §4.3 forbids a
-     * capability before the thing it governs is reachable. Until this phase
-     * nothing outside a test could connect a repository, register a component
-     * or add a domain — the services existed and had no caller.
+     * 🛑 §4.3 forbids a capability before the thing it governs is reachable, and
+     * these govern connecting a repository, registering a component and adding a
+     * domain, which the API reaches (§8.19.1).
      */
     case OrganisationRepositoryManage = 'organisation.repository.manage';
 
@@ -139,8 +137,7 @@ enum Capability: string
      * So this is its own capability for the reason
      * {@see self::ProjectVisibilityUpdate} is: the two actions have different
      * blast radii and conflating them would make the narrower role the wider
-     * one. §4.3 forbids inventing a capability before the thing it governs
-     * exists, which is why it arrives in Phase 26a and not in Phase 02.
+     * one.
      */
     case ProjectPolicySimulate = 'project.policy.simulate';
 
@@ -156,11 +153,6 @@ enum Capability: string
 
     /**
      * Publish an artifact tree to a project version (§8.8.4, §8.21.6).
-     *
-     * 🛑 This is the capability Phase 02 deliberately did not invent. Its note
-     * on `project_writer` reads: "publishing, versions and builds arrive in
-     * Phase 03 and later, and §4.3 forbids inventing a capability before the
-     * thing it governs exists". It exists now, so this does.
      *
      * Publishing is the writer's job, which is what finally distinguishes
      * `project_writer` from `project_reader`.

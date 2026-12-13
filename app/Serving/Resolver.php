@@ -475,7 +475,7 @@ final class Resolver
      * The canonical path of a version root, for a redirect target.
      *
      * 🛑 Delegated to {@see VersionUrl} rather than built here, and the
-     * delegation is what keeps §17.4's freeze meaningful. Phase 16 needs the
+     * delegation is what keeps §17.4's freeze meaningful. Other code needs the
      * same construction outside the resolver — a language switcher and
      * §8.11.6's `hreflang` alternates are lists of URLs for documents nobody
      * requested — and the only way to have those without a second statement

@@ -42,13 +42,13 @@ use Laravel\Fortify\Fortify;
  *
  * 🛑 **Fortify owns `/login` and `/user/confirm-password`, not routes/web.php.**
  *
- * Phase 01 registered its own `/login`, and Fortify registers one too. Both
- * were live at once, both named `login`, so `route('login')` resolved to
- * whichever was registered last — and the §8.13.3 and §8.13.5 middleware both
- * redirect by name. The same collision existed on `password.confirm`, which
- * step-up redirects to. Duplicate route names do not error in Laravel; they
- * just make the destination a matter of registration order, which is the worst
- * kind of bug to have in an authentication path.
+ * A `/login` of the application's own beside Fortify's would put two
+ * routes named `login` live at once, so `route('login')` would resolve to
+ * whichever was registered last — and the §8.13.3 and §8.13.5 middleware
+ * both redirect by name. `password.confirm`, which step-up redirects to,
+ * has the same exposure. Duplicate route names do not error in Laravel;
+ * they just make the destination a matter of registration order, which is
+ * the worst kind of bug to have in an authentication path.
  *
  * So the routes are Fortify's and the *views* are ours, supplied through the
  * callbacks below. Fortify keeps the POST handlers — the password check, the

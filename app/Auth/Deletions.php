@@ -39,13 +39,11 @@ use Illuminate\Support\Facades\DB;
  *   cascades. Worth stating because the absence of a constraint looks like an
  *   oversight until you know it is the requirement.
  * - **Domains released into quarantine, certificates revoked, search
- *   documents purged** (RM-77 A-13). The subsystems arrived in
- *   Phases 03, 10 and 29 and this class was never taught about them, so a
- *   deleted project's hostname stayed mounted, its certificate stayed in
- *   service and its pages stayed searchable until the 30-day hard purge — and
- *   then the hostname was freed with no §8.10.9 tombstone, which is the
- *   cross-tenant takeover that requirement exists to stop. See
- *   {@see self::withdraw()}.
+ *   documents purged** (RM-77 A-13). Otherwise a deleted project's
+ *   hostname stays mounted, its certificate stays in service and its pages
+ *   stay searchable until the 30-day hard purge — and then the hostname is
+ *   freed with no §8.10.9 tombstone, which is the cross-tenant takeover that
+ *   requirement exists to stop. See {@see self::withdraw()}.
  * - **Artifacts garbage-collected** after the hard purge, not before: the
  *   project's versions still name their manifests during the recovery window,
  *   which is what makes a restore a restore. The purge cascades the versions

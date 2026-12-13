@@ -57,7 +57,7 @@ final readonly class ReaderPresentation
          * 🛑 Which binding vouched for the session's reader, raw 16 bytes,
          * or null for a dashboard member's session (and for no session).
          *
-         * Added in Phase 24 because `oidc` and `portal_session` are both
+         * Here because `oidc` and `portal_session` are both
          * `{binding}` leaves established by a session, and §12.3 lets a rule
          * name one binding specifically — so "a reader with a session" is not a
          * fine enough fact. Without this, a project with a portal and an IdP
@@ -70,7 +70,7 @@ final readonly class ReaderPresentation
          * 🛑 §8.12.4's "facts only the TLS terminator can establish", as one
          * named object rather than as four more fields.
          *
-         * Added in Phase 26b for `mtls` and `header_trust`, which are the two
+         * For `mtls` and `header_trust`, which are the two
          * drivers whose identity is established somewhere else and *told* to
          * DocUp. It is one field because the class note above says a fifth
          * takes a reviewer and a reason, and the reason is better stated once
@@ -99,8 +99,8 @@ final readonly class ReaderPresentation
      * the remote address; resolving a session handle to a subject and a binding
      * takes a database read that the transport has no business doing twice.
      *
-     * Added in Phase 26a, when §8.12.25's simulator needed to supply the
-     * credential half from an operator's choice and let the identity half be
+     * For §8.12.25's simulator, which supplies the credential half from an
+     * operator's choice and lets the identity half be
      * derived from a stored identity exactly as a live request derives it. A
      * simulator that constructed the whole presentation would have had to know
      * which subject a session yields, which is precisely the knowledge

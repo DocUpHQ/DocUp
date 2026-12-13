@@ -19,7 +19,7 @@ namespace App\Egress;
  * exists for exactly one reason: the redirect and byte-cap controls have to be
  * proven against a **running** HTTP server, and the only server a test suite
  * can stand up is on loopback — which the address policy correctly refuses.
- * Phase 04 was taught this the hard way (§18.18): a control asserted only
+ * §18.18 records why: a control asserted only
  * against its own configuration is a control nobody has run. Standing one
  * control down to exercise another, in a test, with the production wiring
  * asserted separately, is not the same thing as shipping it off.
@@ -129,16 +129,15 @@ final readonly class EgressOptions
      * 🛑 An **empty** list means unrestricted, which is what `config/egress.php`
      * documents and ships.
      *
-     * The first version of this method read `in_array($port, [])`, which is
-     * false — so the shipped configuration denied every port while its own
-     * comment said it restricted none. Nothing caught it in Phase 05 because
-     * every test supplied an explicit port list, and it surfaced in Phase 06
-     * the first time real code called the client with the real config: every
-     * outbound request refused with `egress.port_not_allowed` on port 443.
+     * Not `in_array($port, [])`, which is false: the shipped configuration
+     * would deny every port while its own comment said it restricted none, and
+     * every outbound request would be refused with `egress.port_not_allowed`
+     * on port 443. Tests that supply an explicit port list cannot see that;
+     * only the real configuration shows it.
      *
      * The lesson is the §18.18 one again, from the other side: a control was
      * tested only against configurations the tests invented, never against
-     * the one that ships. `EgressConfigurationTest` now exercises the shipped
+     * the one that ships. `EgressConfigurationTest` exercises the shipped
      * values through the resolved object.
      */
     public function permitsPort(int $port): bool

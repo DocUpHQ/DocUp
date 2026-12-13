@@ -14,7 +14,7 @@ use Illuminate\Console\Command;
 
 /**
  * `docup:share-links:revoke` — revoke a share link or reader token now
- * (§8.12.16; Phase 42, RM-22). The row stays, revoked, so the record keeps
+ * (§8.12.16; RM-22). The row stays, revoked, so the record keeps
  * what was issued and when it stopped working.
  */
 final class ShareLinkRevokeCommand extends Command

@@ -71,8 +71,7 @@ final readonly class SamlAudit
             /*
              * The reason in its own field as well as in the action, so an
              * auditor filtering `reason_code` across providers finds SAML's
-             * refusals beside OIDC's — which is what `OidcAudit` anticipated
-             * when it said "when Phase 25 adds them".
+             * refusals beside OIDC's.
              */
             reasonCode: $refused->rejection->value,
             payload: [

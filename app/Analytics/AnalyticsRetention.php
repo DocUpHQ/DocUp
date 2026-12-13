@@ -69,7 +69,7 @@ final readonly class AnalyticsRetention
     /**
      * §20.3's minimum for the `page_views` and `search_queries` classes.
      *
-     * 🛑 Documentation, not the figure in force. Since Phase 35 the bounds
+     * 🛑 Documentation, not the figure in force. The bounds
      * and the default live in `config/retention.php`, which §8.22.8 makes the
      * one configuration block, and `RetentionRegistryTest` asserts this
      * constant still equals what that block says. Kept rather than deleted
@@ -88,7 +88,7 @@ final readonly class AnalyticsRetention
      * operator can predict is the one they would have had without setting the
      * variable - not MIN_DAYS, which would quietly destroy their data.
      *
-     * 🛑 Since Phase 35 the fallback itself lives in `config/retention.php`;
+     * 🛑 The fallback itself lives in `config/retention.php`;
      * see MIN_DAYS for what this constant is now for.
      */
     public const int DEFAULT_DAYS = 90;
@@ -118,9 +118,8 @@ final readonly class AnalyticsRetention
     public function __construct(
         private DailySalt $salts,
         /*
-         * 🛑 §8.22.8's one configuration block. Before Phase 35 this class
-         * read `config('analytics.retention_days')` and carried its own
-         * bounds, which made it the second place a §20.3 number lived.
+         * 🛑 §8.22.8's one configuration block. Reading a key of its own and carrying
+         * its own bounds would make this class a second place a §20.3 number lives.
          */
         private Retention $retention,
     ) {}
@@ -162,8 +161,7 @@ final readonly class AnalyticsRetention
          * figure, so an installation that never set the new variable sweeps
          * exactly as it did before — but an operator who wants pageview
          * rollups for two years and query strings for a quarter is asking
-         * for something reasonable, and before Phase 35 one number answered
-         * both.
+         * for something reasonable, which one number for both could not give.
          */
         $queryBoundary = $today->subDays($queryDays - 1)->toDateString();
 

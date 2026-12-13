@@ -27,7 +27,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * for would have moved, and the thing rollback returned to would not be the
  * thing that was previously served.
  *
- * Phase 03 writes the degenerate case §17 names: one component, one primary
+ * A single-component project writes the degenerate case §17 names: one component, one primary
  * mount at `mount_path=''`. The shape is the real one from the start, because
  * §8.8.3 applies "from the first phase that serves anything" and a later move
  * from a build pointer to a manifest pointer is the un-retrofittable change
@@ -78,8 +78,7 @@ final class ProjectVersionManifest extends Model
      * invariant into an operator deployment step. This one is reachable only
      * through Eloquent, and `ConfinedTablesTest` keeps every update that would
      * go around it (query builder, raw SQL, an Eloquent mass update) out of
-     * the tree. Until Phase 45 (RM-231) this sentence named a test that did
-     * not exist.
+     * the tree (RM-231).
      */
     protected static function booted(): void
     {

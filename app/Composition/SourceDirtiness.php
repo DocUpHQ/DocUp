@@ -19,7 +19,7 @@ use App\Webhooks\PushEvent;
  * monorepo's three components each own a subtree, and "did my subtree
  * change?" is a fact about `component_sources.source_path` — which is what
  * lets one push rebuild exactly the components it changed however many
- * projects consume them. Phase 11's `BuildSkipRule` asks a different and
+ * projects consume them. `BuildSkipRule` asks a different and
  * complementary question, "does this project want to build at all?", and
  * both run.
  *

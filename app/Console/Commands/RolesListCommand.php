@@ -16,7 +16,7 @@ use Illuminate\Console\Command;
 
 /**
  * `docup:roles:list` — who holds which role, where, and how it was granted
- * (§8.13.1; Phase 42, RM-131). §8.19.7 asks for `--json` on every read
+ * (§8.13.1; RM-131). §8.19.7 asks for `--json` on every read
  * command.
  *
  * The listing ends with §8.13.2's separation-of-duty line, the same fact the

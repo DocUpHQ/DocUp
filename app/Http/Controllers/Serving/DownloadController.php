@@ -112,9 +112,8 @@ final class DownloadController extends Controller
         }
 
         /*
-         * One domain mount per download host is the shape Phase 04 built and
-         * Phase 13 generalises. The empty prefix is the project at the host
-         * root, which is every project until a path-prefixed mount exists.
+         * `/_/downloads/` sits at the host root, so it is answered for the mount at
+         * the empty prefix: the project at the host root.
          */
         $mountMatch = $snapshot->matchFor('/');
 
@@ -207,9 +206,9 @@ final class DownloadController extends Controller
 
         /*
          * 🛑 §8.7.19: "only the **primary** component mount MAY emit `pdf`,
-         * `epub` and `htmlzip`." Until Phase 13 a version has one mount and it
-         * is the primary one, but reading `is_primary` rather than taking the
-         * first entry is what makes the rule hold when that stops being true —
+         * `epub` and `htmlzip`." Reading `is_primary` rather than taking the
+         * first entry is what makes the rule hold for a version with several
+         * mounts —
          * and §8.7.19 exists precisely so the ambiguity "cannot recur".
          */
         $buildId = $this->primaryBuildFor((string) $resolved->publishedManifestId);
@@ -348,7 +347,7 @@ final class DownloadController extends Controller
      * 🛑 No former-slug 301 here, unlike §8.6.6's document path. A download
      * client is `curl` in a script as often as it is a browser, and a 301 on
      * a binary download is followed by some clients and silently dropped by
-     * others. The slug history exists and Phase 13 may use it; for now a
+     * others. The slug history exists, but a
      * renamed version's old download URL 404s, which is honest, rather than
      * redirecting into something half of callers will not follow.
      */

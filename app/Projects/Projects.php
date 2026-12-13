@@ -26,12 +26,10 @@ use Illuminate\Support\Facades\DB;
 /**
  * Creating, renaming, re-scoping and deleting projects (§8.2).
  *
- * 🛑 **This class exists because nothing created a project.** Before Phase 33
- * the only `Project` rows in the product came from factories: the dashboard had
- * `index` and `show`, and §8.19.1's API had the publish endpoints and no
- * resource surface. So the invariants a project write has to honour — the slug
- * grammar, the per-organisation uniqueness, §8.12.13's epoch bump on a
- * visibility change — lived either nowhere or in one web controller.
+ * 🛑 **The one writer of a project.** The invariants a project write has
+ * to honour — the slug grammar, the per-organisation uniqueness,
+ * §8.12.13's epoch bump on a visibility change — live here rather than in
+ * a web controller, so the dashboard and §8.19.1's API meet the same ones.
  *
  * 🛑 {@see self::setVisibility()} was **moved** here out of
  * `ProjectVisibilityController` rather than copied, and that is the whole point
@@ -55,13 +53,12 @@ final class Projects
      * decision, not an edit, exactly as {@see self::update()} says of the
      * slug. A project being created has no URLs to keep.
      *
-     * Phase 34 added it because nothing in `app/` had ever written the column:
-     * `RoutingSnapshotLoader` selects it and five files branch on it, and
-     * every project ever created took the migration's default. Read the Docs
-     * has the same three schemes, so an imported single-version project whose
-     * documentation serves at `/install.html` needed the column set or every
-     * one of its URLs would have 404ed behind a `/en/latest/` prefix it never
-     * had.
+     * The column's writer. `RoutingSnapshotLoader` selects it and five files
+     * branch on it, and without a writer every project takes the migration's
+     * default. Read the Docs has the same three schemes, so an imported
+     * single-version project whose documentation serves at `/install.html`
+     * needs the column set, or every one of its URLs would 404 behind a
+     * `/en/latest/` prefix it never had.
      *
      * @throws ProjectRefused
      */
@@ -77,8 +74,8 @@ final class Projects
         $this->assertSlugUsable($slug);
 
         /*
-         * 🛑 §8.1.5's "mechanically force every project public" (Phase 38,
-         * A-01), at creation. Forced rather than refused, unlike
+         * 🛑 §8.1.5's "mechanically force every project public" (A-01),
+         * at creation. Forced rather than refused, unlike
          * {@see self::setVisibility()}: the default here is `members`, so a
          * refusal would refuse every project created without a visibility, and
          * the audit row below records the level the project was created with.
@@ -273,10 +270,10 @@ RE;
      * resolving, so renaming one is a redirect decision rather than an edit
      * (§8.21.2 holds the Read-the-Docs compatibility case for it).
      *
-     * Phase 43 adds §8.15's per-project reader-chrome settings (RM-55 D1-03)
-     * and §8.6.5's ordering (RM-111 A-12), which until then had no writer at
-     * all: `chrome_mode`, the three banner toggles, the search takeover and
-     * its selector, the comparator, the pin toggle and the explicit order.
+     * §8.15's per-project reader-chrome settings (RM-55 D1-03) and §8.6.5's
+     * ordering (RM-111 A-12) are written here and nowhere else: `chrome_mode`,
+     * the three banner toggles, the search takeover and its selector, the
+     * comparator, the pin toggle and the explicit order.
      * Each is checked HERE rather than in an endpoint, so the API and the
      * dashboard meet the same refusal.
      *

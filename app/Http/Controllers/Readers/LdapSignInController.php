@@ -174,9 +174,7 @@ final readonly class LdapSignInController
          *
          * 🛑 The branding is the **installation's**, from
          * {@see CredentialPageBranding::resolve()} — which takes no arguments,
-         * so this controller has nothing tenant-scoped it could pass. Phase 26b
-         * wrote this page to the rule before the mechanism existed and recorded
-         * it as owed; this is the mechanism, and
+         * so this controller has nothing tenant-scoped it could pass, and
          * `CredentialBrandingRefusalTest` asserts the whole response body
          * carries no tenant string whichever domain the reader arrived from.
          */

@@ -14,8 +14,8 @@ use App\Support\Refusal;
  *
  * 🛑 **Caught and translated, never allowed to escape to a reader.** Each
  * protocol's callback maps the rejection onto its own vocabulary — so an OIDC
- * login still audits `oidc.provisioning_disabled.refused` exactly as Phase 24
- * shipped it, and a SAML login audits `saml.provisioning_disabled.refused`.
+ * login audits `oidc.provisioning_disabled.refused`
+ * and a SAML login audits `saml.provisioning_disabled.refused`.
  * A `ProvisioningRefused` reaching a response would mean a protocol gained a
  * caller and forgot its translation, which is the shape the architecture test
  * looks for.

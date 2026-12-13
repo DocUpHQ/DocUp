@@ -514,7 +514,7 @@ final class AuditVerifyCommand extends Command
      * retires anchors with the events they anchor. An entry missing from the
      * database is excused only when its own chain carries a checkpoint whose
      * anchor cutoff is after the entry's day. Any other missing anchor is
-     * still the deletion Phase 35 built the digest to catch.
+     * still the deletion the digest exists to catch.
      *
      * @param  string  $reference  `chainhex:Y-m-d`, as {@see AnchorDigest} keys it
      */
@@ -550,8 +550,8 @@ final class AuditVerifyCommand extends Command
 
     // Named recordFailure(), NOT fail(): Illuminate\Console\Command declares a
     // public fail(), so a private override is a fatal error at class-load time.
-    // Phase 01 hit this in DoctorCommand and the build log records it; this is
-    // the second time, which is why the reason now sits beside the name.
+    // The mistake has been made twice, which is why the reason sits beside the
+    // name.
     private function recordFailure(string $chainKey, ?string $eventId, ?int $sequence, string $kind, string $detail): void
     {
         $this->failures[] = [

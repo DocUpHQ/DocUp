@@ -27,8 +27,8 @@ enum MappingKind: string
     /**
      * DocUp has no token for it, deliberately.
      *
-     * §8.14.1 budgets the registry at roughly forty-five tokens and Phase 27
-     * dropped a forty-sixth rather than let it grow by accretion. A property
+     * §8.14.1 budgets the registry at roughly forty-five tokens, so it does not grow
+     * by accretion. A property
      * styling a surface DocUp's chrome does not have is a property with no
      * counterpart, and saying so is the answer.
      */

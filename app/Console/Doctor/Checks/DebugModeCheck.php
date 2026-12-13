@@ -15,7 +15,7 @@ use App\Support\Origins;
 /**
  * 🛑 Debug mode in production (ASVS 5.0.0 V13.4.2).
  *
- * Found in Phase 37 by probing a running edge, and the cost is not a
+ * Found by probing a running edge, and the cost is not a
  * stack trace. Laravel's debug exception renderer dumps the trace, the
  * request line and **every inbound header** into the response body - so
  * on a production installation with debug left on, any error page carries
@@ -28,10 +28,8 @@ use App\Support\Origins;
  *
  * 🛑 A failure rather than a warning. §20.4's unsafe-mode registry would
  * have been the natural home, but every entry there is a DocUp variable
- * with a DocUp default, and `APP_DEBUG` is Laravel's. Until Phase 38 this
- * passed anything outside production and `.env.example` shipped debug on,
- * so the documented install passed it with debug on (S2-03). It now fails
- * in production, and anywhere an origin is not a `.localhost` name;
+ * with a DocUp default, and `APP_DEBUG` is Laravel's. It fails in
+ * production, and anywhere an origin is not a `.localhost` name (S2-03);
  * {@see Origins::assertDebugIsLocal()} refuses the same state at boot.
  */
 final class DebugModeCheck implements DoctorCheck
@@ -47,11 +45,10 @@ final class DebugModeCheck implements DoctorCheck
         }
 
         /*
-         * 🛑 Phase 38 (S2-03): judged by the origins, not only by APP_ENV. The
-         * shipped `.env.example` had `APP_ENV=local` and `APP_DEBUG=true`, the
-         * documented install copies it, and this check used to pass anything
-         * outside production, so a public installation built from the README
-         * passed it with debug on. Debug mode is for a `.localhost`
+         * 🛑 Judged by the origins, not only by APP_ENV (S2-03). The documented
+         * install copies `.env.example`, so a check that passed anything outside
+         * production would pass a public installation built from the README with
+         * `APP_ENV=local` and debug on. Debug mode is for a `.localhost`
          * installation, which only its own machine can reach; anywhere else it
          * fails, whatever APP_ENV says.
          */

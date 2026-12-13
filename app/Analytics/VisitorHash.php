@@ -58,7 +58,7 @@ use Illuminate\Http\Request;
  * `$request->ip()` behind the edge returns the edge container's address unless
  * the proxy headers have been resolved. On the documentation origin that does
  * not happen by default, because §8.1.4 gives that origin no middleware group —
- * which is exactly the defect Phase 30 found in §8.12.17's `ip_allowlist` gate,
+ * which is the defect §8.12.17's `ip_allowlist` gate once had,
  * where the consequence was that an operator allowlisted the address from their
  * logs and the gate was then satisfied for every reader on the internet.
  *

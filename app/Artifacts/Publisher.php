@@ -205,7 +205,7 @@ final class Publisher
          * `mount_path=''` — MUST be enforced at publish time, which fails
          * closed when either does not hold."
          *
-         * After `recordBuild()`, so the degenerate mount Phase 03 creates
+         * After `recordBuild()`, so the degenerate mount created
          * for an uncomposed version exists by now and a first publish is
          * not refused for lacking a mount it was about to be given. Before
          * `flip()`, so a version that genuinely cannot be composed never
@@ -566,13 +566,12 @@ final class Publisher
     }
 
     /**
-     * The one component Phase 03 gives a project, created on first publish.
+     * A project's one degenerate component, created on first publish.
      *
      * §17: "P03 creates exactly one degenerate component per project with a
      * single primary mount at `mount_path=''`, and P13 adds the write-side
-     * behaviour that makes components first-class." Created lazily, because
-     * Phase 03 has no component management surface and doing it at project
-     * creation would have put a Phase 03 concern inside Phase 02's code.
+     * behaviour that makes components first-class." Created lazily, on the first
+     * publish that needs it, so that creating a project knows nothing of components.
      *
      * 🛑 `min_access` is snapshotted onto the mount (§8.7.7) and re-checked
      * after mount match at serve time, so a later widening of the component
@@ -592,16 +591,12 @@ final class Publisher
         $project = $this->projectOf($version);
 
         /*
-         * 🛑 Phase 13: an EXPLICIT mount wins, and the degenerate component
+         * 🛑 An EXPLICIT mount wins, and the degenerate component
          * is only created when there is none.
          *
-         * §17 gives Phase 03 "exactly one degenerate component per project"
-         * and Phase 13 "the write-side behaviour that makes components
-         * first-class" — so from here on a version may already have been
-         * composed by `App\Composition\Mounts`, and creating a second
-         * component beside that mount would violate §8.7.3's
-         * `UNIQUE (project_version_id, mount_path_hash)` on the root. It
-         * did, which is how this was found.
+         * A version may already have been composed by `App\Composition\Mounts`, and
+         * creating a second component beside that mount would violate §8.7.3's
+         * `UNIQUE (project_version_id, mount_path_hash)` on the root.
          *
          * Read as a question about the VERSION rather than about the
          * project, because that is what §8.7.2 scopes a mount to: two
@@ -713,11 +708,10 @@ final class Publisher
      * mount of a component selects from its builds — so writing it publishes
      * into every project that mounts it.
      *
-     * A grant lets a project mount a component, which is to read it. Before
-     * Phase 40 it let the project write it too: a project that mounted
-     * another's component, or an organisation-owned one shared with others,
-     * wrote with one upload what every other consumer, and the owner,
-     * published on its next selection. Writing is now allowed to the three
+     * A grant lets a project mount a component, which is to read it, and never to
+     * write it: a project that mounted another's component, or an organisation-owned
+     * one shared with others, would write with one upload what every other consumer,
+     * and the owner, published on its next selection. Writing is allowed to the three
      * parties who already decide what the component's consumers see:
      *
      * - its home project (`canonical_project_id`): an upload that creates a
@@ -842,7 +836,7 @@ final class Publisher
     ): Build {
         return DB::transaction(function () use ($version, $component, $buildId, $result, $chromeMode): Build {
             /*
-             * 🛑 Find-or-new, added in Phase 06, and the reason is §8.21.6:
+             * 🛑 Find-or-new, and the reason is §8.21.6:
              * "The built-in runner MUST be implemented as the first consumer
              * of this path, not a privileged special case."
              *
@@ -864,7 +858,7 @@ final class Publisher
                 'component_id' => $component->id,
                 // Kept when the pipeline already chose one. Unique per
                 // build either way: §8.7.9's cross-project content key needs
-                // the fragment digests of §8.5.19, which arrive in Phase 09.
+                // the fragment digests of §8.5.19, which an upload does not carry.
                 'content_key' => $build->content_key ?? $this->contentKeyForUpload($buildId),
                 'state' => 'running',
                 'file_count' => $result->fileCount,
@@ -960,9 +954,9 @@ final class Publisher
      * write-once so the second could not reuse the first's prefix anyway.
      *
      * The runner computes a real content key from source commit, configuration,
-     * toolchain and `env_digest` when it arrives in Phase 06 — and §8.21.6 makes
-     * it "the first consumer of this path, not a privileged special case", so it
-     * supplies that key rather than this method being changed to guess one.
+     * toolchain and `env_digest`, and §8.21.6 makes it "the first consumer of this
+     * path, not a privileged special case", so it supplies that key rather than this
+     * method guessing one.
      */
     /** A configuration value that must be a string, or null. */
     private function configuredString(string $key): ?string
@@ -1306,7 +1300,7 @@ final class Publisher
     /**
      * Create the next immutable manifest revision for a version (§8.8.3).
      *
-     * Phase 03's degenerate case: one component, one primary mount at
+     * The degenerate case: one component, one primary mount at
      * `mount_path=''`. The *shape* is the real one — a list of mounts, each
      * naming the build that serves it — because §8.8.3 applies "from the first
      * phase that serves anything" and widening a degenerate manifest later is a
@@ -1375,7 +1369,7 @@ final class Publisher
         $revision = 1 + (is_numeric($highest) ? (int) $highest : 0);
 
         /*
-         * 🛑 Phase 14: the composition is **resolved**, not assumed.
+         * 🛑 The composition is **resolved**, not assumed.
          *
          * Until this phase every mount pointed at the build that had just
          * finished, which was true because a version had one mount. With
@@ -1477,7 +1471,7 @@ final class Publisher
         /*
          * A version with no mounts at all still records the build it
          * published, which is the degenerate case a direct upload reaches
-         * before Phase 03's mount exists. Guarded on `$recorded` so the
+         * before its degenerate mount exists. Guarded on `$recorded` so the
          * composed case does not write a duplicate.
          */
         if ($build instanceof Build && ! isset($recorded[$build->component_id])) {

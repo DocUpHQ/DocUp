@@ -49,12 +49,11 @@ use Illuminate\Support\Carbon;
  *   as "authorised for nothing" and is indistinguishable from a reader who has
  *   simply not been granted anything yet.
  *
- * 🛑 **No rows exist in Phase 22.** A reader identity is produced by an
- * `auth_provider_bindings` driver, and bindings are P23's first deliverable
- * (§17). P22's sessions are all `user_id` sessions — dashboard members who
- * completed §8.12.10's handoff. The table and the model ship now because
- * `docs_sessions` references them and because the disjointness is a schema
- * property that has to be true before the first provider arrives, not after.
+ * 🛑 A reader identity is produced by an `auth_provider_bindings` driver;
+ * a dashboard member who completed §8.12.10's handoff has a `user_id`
+ * session instead. `docs_sessions` references both, and the disjointness is
+ * a schema property, true before the first provider arrives rather than
+ * after.
  *
  * @property-read string $id
  * @property string|null $organisation_id 🛑 null for an INSTALLATION-scoped
@@ -64,9 +63,9 @@ use Illuminate\Support\Carbon;
  *                                        it was vouched for by; the unique key is
  *                                        `(binding_id, subject_hash)` with no
  *                                        organisation in it, so one person behind an
- *                                        installation binding is one row. Made
- *                                        nullable in Phase 26b, where §8.12.4's
- *                                        installation-scope-only drivers made the
+ *                                        installation binding is one row. Nullable,
+ *                                        because §8.12.4's
+ *                                        installation-scope-only drivers would make a
  *                                        `NOT NULL` column unreachable.
  * @property string $binding_id
  * @property string $subject_hash a keyed digest, never a readable subject

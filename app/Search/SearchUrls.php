@@ -40,9 +40,9 @@ use App\Serving\ManifestReader;
  * is complete and correct, and it is what §8.15's chrome runtime can follow
  * without knowing anything about domains.
  *
- * Phase 29 left the cross-project case open, expecting §8.16.10's federation to
- * need absolute URLs across hosts. **It does not, and the reason is worth
- * recording because it is what keeps this class simple.**
+ * §8.16.10's federation might seem to need absolute URLs across hosts. **It
+ * does not, and the reason is worth recording because it is what keeps this
+ * class simple.**
  * {@see SearchReach} takes its candidate mounts from the request's
  * own routing snapshot — a project this host does not mount has no URL a result
  * could be given — so every project a query can reach is, by construction,
@@ -247,13 +247,12 @@ final readonly class SearchUrls
      *    {@see self::remainderFor()} has already put at the head of the
      *    remainder.
      *
-     * 🛑 Phase 30 found this by asserting a federated result's URL. Layer 1 was
-     * missing, so a `collection:` result pointed into the **resolved**
+     * 🛑 Without layer 1 a `collection:` result points into the **resolved**
      * project's URL space while naming the sibling in its `project` field — a
      * link that 404s where the two projects differ in layout, and one that
      * silently opens the wrong project's page where they do not. Every other
-     * field of the result was correct, which is why only the URL assertion
-     * caught it.
+     * field of the result is correct, which is why only an assertion on the
+     * URL catches it.
      *
      * @param  string  $remainder  from {@see self::remainderFor()}, already
      *                             encoded

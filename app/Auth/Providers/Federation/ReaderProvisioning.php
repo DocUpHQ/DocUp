@@ -42,10 +42,9 @@ use Illuminate\Support\Facades\DB;
  *
  * ## 🛑 One implementation, two protocols
  *
- * Phase 24 built this inside `App\Auth\Providers\Oidc` because OIDC was the
- * only caller; Phase 25 moved it here unchanged, because SAML provisions the
- * same way and a *second* implementation of §8.13.7 would be a second answer to
- * whether a departed employee still has access. That is the class of question
+ * Shared by OIDC and SAML, because both provision the same way and a *second*
+ * implementation of §8.13.7 would be a second answer to whether a departed
+ * employee still has access. That is the class of question
  * §4.3's "one `ArtifactIngestor`, one `Resolver`, one `EffectiveAccess`"
  * invariants exist to keep single-valued.
  *
@@ -287,12 +286,9 @@ final readonly class ReaderProvisioning
      * offboarding has to act on somebody who is **not** present, and who will
      * never sign in again precisely because they have left.
      *
-     * 🛑 **`reader_identities.deprovisioned_at` has existed since Phase 24
-     * and nothing ever wrote it.** The login path refuses on it and
-     * §8.12.25's simulator refuses on it, so the read side has been complete
-     * and correct for three phases over a column that was always null — the
-     * same shape of defect as `reader_groups` and `cidr_allowlist` earlier in
-     * this phase. This method is the write side.
+     * 🛑 **The write side of `reader_identities.deprovisioned_at`.** The login path
+     * and §8.12.25's simulator both refuse on it, and a read side over a column
+     * nothing writes is a control that never fires.
      *
      * ## 🛑 Why deactivation revokes sessions rather than waiting
      *

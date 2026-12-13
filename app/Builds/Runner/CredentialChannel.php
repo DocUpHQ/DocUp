@@ -10,18 +10,16 @@ namespace App\Builds\Runner;
 /**
  * The worker → runner credential hop, with nothing at rest.
  *
- * 🛑 **This replaces the mode-0600 file Phase 06 shipped**, which that
- * phase's build log recorded as owed: "a secret briefly at rest on a shared
- * volume, which is the thing §9.1.7 spends an envelope avoiding everywhere
- * else."
+ * 🛑 **Never a file.** A mode-0600 file is a secret briefly at rest on a shared
+ * volume, which is the thing §9.1.7 spends an envelope avoiding everywhere else.
  *
  * A FIFO was tried first and cannot work from PHP: `fopen($f, 'w')` blocks
  * until a reader arrives and `fopen($f, 'r+')` discards the buffer when the
  * last descriptor closes, so either shape deadlocks the worker against a
- * runner that has not claimed the job yet. Phase 06 concluded the fix
- * needed `ext-posix` or an `SO_PASSCRED` socket.
+ * runner that has not claimed the job yet. The obvious alternatives need
+ * `ext-posix` or an `SO_PASSCRED` socket.
  *
- * 🛑 **It needed neither.** An `AF_UNIX` *stream* socket has the property
+ * 🛑 **This needs neither.** An `AF_UNIX` *stream* socket has the property
  * the FIFO lacks: `stream_socket_server()` returns immediately with nobody
  * connected, and `stream_socket_accept($server, 0)` polls without blocking.
  * So the worker can open the channel, publish the job, and then offer the

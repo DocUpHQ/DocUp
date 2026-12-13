@@ -14,7 +14,7 @@ use App\Models\User;
 use App\Support\Uuid;
 
 /**
- * How Phase 42's operator commands name what they act on (O-01, RM-22).
+ * How the operator commands name what they act on (O-01, RM-22).
  *
  * Here rather than beside the commands because every class under
  * `App\Console\Commands` is a final command (the architecture preset), and a

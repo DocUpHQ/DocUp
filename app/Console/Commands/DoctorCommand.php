@@ -55,16 +55,14 @@ use Illuminate\Console\Command;
  * explained. So every check here reports what is wrong, why it matters, and the
  * section that says so - never just a red cross.
  *
- * Checks arrive with the phases that make them meaningful. SPEC 8.1.9 lists the
- * full set; this is Phase 01's subset, and each later phase appends its own.
- * The ones listed there and not yet implemented are reported as PENDING rather
- * than silently absent, so the gap is visible instead of assumed covered.
+ * SPEC 8.1.9 lists the full set of checks. One listed there and not yet
+ * implemented is reported as PENDING rather than silently absent, so the gap
+ * is visible instead of assumed covered.
  *
  * Each check is its own class in App\Console\Doctor\Checks, behind
  * {@see DoctorCheck}, and this command runs them in {@see self::CHECKS}'s
- * order and prints what they found. Phase 45 (Q-08) moved them out: the
- * command had grown to 2,770 lines, one method per check, and no check could be
- * read or tested apart from the other thirty-four.
+ * order and prints what they found. A class per check (Q-08), so that no check
+ * has to be read or tested together with the other thirty-four.
  */
 final class DoctorCommand extends Command
 {
@@ -129,9 +127,8 @@ final class DoctorCommand extends Command
         /*
          * A report per run, not a property. Artisan constructs a command once
          * per process and reuses the object, so findings kept on it would carry
-         * the first run's failures into the second: Phase 38 found exactly
-         * that, in a test that ran doctor before and after hardening the
-         * database account.
+         * the first run's failures into the second, which a test that runs doctor
+         * before and after hardening the database account catches.
          */
         $report = new DoctorReport;
 
@@ -153,10 +150,10 @@ final class DoctorCommand extends Command
     private function notePending(): void
     {
         /*
-         * 🛑 §8.1.9's DNS wildcard is no longer pending: Phase 36 ships
-         * `DnsWildcardCheck` above, which resolves a random label under each
+         * 🛑 §8.1.9's DNS wildcard is not pending: `DnsWildcardCheck` above
+         * resolves a random label under each
          * wildcard zone — a name only a wildcard record can answer for.
-         * Removed from this list rather than left beside the real check, for
+         * Kept off this list rather than left beside the real check, for
          * the reason the two notes below give: a "pending" line next to a
          * working check is how an operator concludes the working one is about
          * something else.
@@ -166,17 +163,17 @@ final class DoctorCommand extends Command
          * deleting it would make the next deferral invisible.
          */
         /*
-         * 🛑 The §8.12.22 containment probe is no longer pending: Phase 22
-         * ships it as `deploy/containment-self-test.sh` and `ContainmentCheck`
-         * above reports its verdict. Removed from this list rather than left
+         * 🛑 The §8.12.22 containment probe is not pending: it is
+         * `deploy/containment-self-test.sh`, and `ContainmentCheck` above reports its
+         * verdict. Kept off this list rather than left
          * beside the real check, because an entry that says "arrives with the
          * authorisation kernel" next to a check from the authorisation kernel is
          * how an operator concludes the real one is something else.
          */
         /*
-         * 🛑 §8.16.1's threshold is no longer pending: Phase 29 ships the
-         * index and `SearchCheck` above reports the measured section count
-         * against it. Removed from this list rather than left beside the real
+         * 🛑 §8.16.1's threshold is not pending: `SearchCheck` above reports the
+         * measured section count against it. Kept off this list rather than left
+         * beside the real
          * check, for the reason the §8.12.22 note gives one entry up — a
          * "pending" line next to a working check is how an operator concludes
          * the working one is about something else.

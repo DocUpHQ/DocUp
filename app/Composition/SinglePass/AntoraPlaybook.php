@@ -154,7 +154,7 @@ final readonly class AntoraPlaybook
      * Antora reads a git repository, not a directory, and §8.5.7 removes
      * `.git` before the build stage mounts the workspace — "a credential
      * cache waiting to be written to, a remote URL to exfiltrate to". The
-     * `antora` preset has made one since Phase 09 for the single-source
+     * `antora` preset makes one for the single-source
      * case; `single_pass` needs one per slot, and the loop is here rather
      * than in the preset because the slot list is the plan's, not the
      * preset's.

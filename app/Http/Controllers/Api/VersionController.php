@@ -137,22 +137,17 @@ final class VersionController
 
         if (array_key_exists('listed', $validated)) {
             /*
-             * 🛑 Through {@see VersionOperations::setListed()} since Phase 34,
-             * and the reason is §8.22.4 rather than tidiness.
+             * 🛑 Through {@see VersionOperations::setListed()}, and the reason is
+             * §8.22.4 rather than tidiness.
              *
-             * This handler did the write itself, and it did the half that was
-             * easy to see was missing: §8.6.2's `listed` is carried in the
-             * routing snapshot, so it bumped the routing epoch. What it did
-             * not write was an **audit row**, and §8.22.4 is categorical —
-             * "Each state-changing action MUST emit at least one audit event,
-             * and the mutation and its audit row MUST commit in **one
-             * transaction**". Hiding a version removes it from the flyout, the
-             * sitemap, `llms.txt` and search for every reader, and until
-             * Phase 34 nothing recorded who did that or when.
-             *
-             * Phase 34 found it by counting the writers of this column while
-             * giving `default_version_id` one: there were three, each correct
-             * in a different respect and none correct in all of them.
+             * §8.6.2's `listed` is carried in the routing snapshot, so a write here
+             * would bump the routing epoch and still write no **audit row**, and
+             * §8.22.4 is categorical — "Each state-changing action MUST emit at least
+             * one audit event, and the mutation and its audit row MUST commit in
+             * **one transaction**". Hiding a version removes it from the flyout, the
+             * sitemap, `llms.txt` and search for every reader, and the record must say
+             * who did that and when. One writer per column, because several writers
+             * are each correct in a different respect and none in all of them.
              */
             $this->versions->setListed($resolved, (bool) $validated['listed'], $this->actor($request));
             $resolved = $resolved->fresh() ?? $resolved;

@@ -25,7 +25,7 @@ final class UpdateUserProfileInformation implements UpdatesUserProfileInformatio
      * Injected rather than fetched with `app()`: Larastan resolves an `app()`
      * call at analysis time to type it, and resolving this service builds the
      * notifier's graph, which needs an application key CI's analysis job does
-     * not have (Phase 42, the baseline gate's "No application encryption key").
+     * not have (the baseline gate's "No application encryption key").
      *
      * 🛑 And the session is the REQUEST's, never `session()`. Larastan types a
      * call forwarded through a manager by building the manager's default
@@ -69,7 +69,7 @@ final class UpdateUserProfileInformation implements UpdatesUserProfileInformatio
          * 🛑 The published stub branched on `$user instanceof MustVerifyEmail`
          * and called updateVerifiedUser(). DocUp's User does NOT implement that
          * contract, because email verification is deliberately disabled in
-         * config/fortify.php — Phase 02 has no mail templates (§8.18), and
+         * config/fortify.php — DocUp sends no verification mail (§8.18), and
          * enabling verification would hold every invited member at an
          * unsendable email.
          *
@@ -125,7 +125,7 @@ final class UpdateUserProfileInformation implements UpdatesUserProfileInformatio
 
     // 🛑 updateVerifiedUser() removed. It was only reachable from the
     // MustVerifyEmail branch above, which can never be true here, and it called
-    // sendEmailVerificationNotification() — a notification Phase 02 has no
+    // sendEmailVerificationNotification() — a notification DocUp has no
     // template for (§8.18). Left in place it would have been read as "changing
     // your email re-verifies it", which is not what this installation does.
 }

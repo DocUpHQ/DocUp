@@ -17,16 +17,13 @@ use Illuminate\Http\JsonResponse;
  * > (readiness) and `/_/health/self-test` (trust-zone and private-cache
  * > assertions), and a Prometheus `/metrics` endpoint (§15.1)."
  *
- * 🛑 **Found missing in Phase 07, and the way it was missing is the point.**
+ * 🛑 **Why this route exists, and why it is not the framework's.**
  * `bootstrap/app.php` passes `health: '/up'` to `withRouting()` — and that
  * parameter is **silently ignored when `using:` is supplied**, which it is,
- * for the route-ordering reason recorded there. So `/up` 404'd, the
- * compose healthcheck curled it on a ten-second interval, and
- * `docup-app-1` had been reporting **unhealthy since Phase 01**. Phase 01's
- * own build log records catching exactly this on the worker container and
- * drawing the right conclusion — "a configuration comment cannot fail a
- * build; assert the outcome" — while the same defect sat on the
- * application container the whole time.
+ * for the route-ordering reason recorded there. Without this controller `/up`
+ * 404s, the compose healthcheck curls it on a ten-second interval, and the
+ * application container reports **unhealthy** for ever. A configuration
+ * comment cannot fail a build; assert the outcome.
  *
  * 🛑 **Three endpoints, three different questions**, and conflating them is
  * how an orchestrator comes to restart a healthy container:
@@ -37,8 +34,7 @@ use Illuminate\Http\JsonResponse;
  *  - *readiness* asks "should traffic come here": it checks the
  *    dependencies a request needs;
  *  - *self-test* asks "are the invariants still true": §8.5.12's trust-zone
- *    verdict today, and §8.12.22's private-asset containment when Phase 21
- *    builds it.
+ *    verdict and §8.12.22's private-asset containment.
  *
  * None of them reveals a hostname, a credential or a version. An endpoint
  * reachable without authentication answers yes or no and says nothing a

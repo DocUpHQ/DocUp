@@ -18,8 +18,7 @@ use Illuminate\Console\Command;
 
 /**
  * `docup:share-links:issue` — issue a share link, or with `--reader-token` a
- * reader token, against one of the project's bindings (§8.12.16; Phase 42,
- * RM-22).
+ * reader token, against one of the project's bindings (§8.12.16; RM-22).
  *
  * 🛑 **The secret is printed once.** Only its hash is stored; a lost link is
  * revoked and issued again. A share link needs an expiry (§8.12.16), and

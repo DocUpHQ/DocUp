@@ -19,10 +19,9 @@ use App\Unsafe\UnsafeMode;
  * §8.12.17's `portal_session`: the reader established a session through
  * §8.12.10's handoff.
  *
- * 🛑 **This is Phase 22's mechanism acquiring a name.** P22 shipped the handoff,
- * the per-origin session and the grant, and hard-coded the resulting leaf as
- * `{binding}` in `ReaderSessions`. §8.12.17 calls that driver
- * `portal_session`, and this class is where the hard-coding stops: a policy
+ * 🛑 **The dashboard handoff's driver, by name.** The handoff, the per-origin
+ * session and the grant give a reader the `{binding}` leaf, and §8.12.17 calls
+ * that driver `portal_session`: a policy
  * rule can now say `{"leaf": "binding", "driver": "portal_session"}` and mean
  * "anybody who signed in to the dashboard", distinct from "anybody our IdP
  * vouched for".
@@ -118,8 +117,8 @@ final class PortalSessionDriver implements AuthComponent
         }
 
         /*
-         * 🛑 **A dashboard member's session, and only that** — Phase 24's
-         * narrowing, and this class's own docblock already promised it: "a
+         * 🛑 **A dashboard member's session, and only that** — the
+         * narrowing this class's own docblock promises: "a
          * dashboard member does not satisfy the IdP's rule". The converse has
          * to hold or the promise is one-sided, because a project writing
          * `{"driver": "portal_session"}` means "our own people", not "anybody

@@ -120,10 +120,10 @@ enum AccessLeaf: string
      * `public` is last because every request satisfies it, so it is the answer
      * only when nothing else was needed.
      *
-     * Phase 21 wrote this list inside {@see Requirement::satisfyingLeaf()};
-     * Phase 22 needs the same ordering for a reader admitted by the lattice
-     * with no rule at all ({@see ReaderContext::strongestLeaf()}), and two
-     * copies of a security ordering is how one of them ends up stale.
+     * {@see Requirement::satisfyingLeaf()} and a reader admitted by the lattice
+     * with no rule at all ({@see ReaderContext::strongestLeaf()}) need the same
+     * ordering, and two copies of a security ordering is how one of them ends up
+     * stale.
      *
      * @return list<self>
      */

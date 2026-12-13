@@ -13,7 +13,7 @@ use App\Models\DocsSession;
 /**
  * One live `docs_sessions` row, as the serving path sees it.
  *
- * 🛑 **Not the Eloquent model, and the reason is Phase 20's note repeated.**
+ * 🛑 **Not the Eloquent model.**
  * The documentation origin has no tenant context — a reader is not a tenant —
  * so a model carrying §8.2.1's global organisation scope would either filter
  * the row away or require the serving path to declare a context it has no

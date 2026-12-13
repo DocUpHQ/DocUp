@@ -25,9 +25,9 @@ use Illuminate\Support\Facades\DB;
  * > §20.3: `audit_events` — 400 days by default, never below 365.
  * > `audit_anchors` — "same as events … Anchors outlive nothing they anchor".
  *
- * Until Phase 38 the retention registry delegated both classes to the
- * maintenance principal and nothing implemented it, so the log grew without
- * bound while `retention:report` printed a 400-day figure.
+ * Without this class the retention registry would delegate both classes to a
+ * principal that implements nothing, and the log would grow without bound while
+ * `retention:report` printed a 400-day figure.
  *
  * ## 🛑 A purge is recorded in the chain before it happens
  *

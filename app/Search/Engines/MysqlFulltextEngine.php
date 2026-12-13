@@ -89,18 +89,16 @@ final readonly class MysqlFulltextEngine implements SearchEngine
     /**
      * 🛑 The most (build, generation) pairs put into one scope predicate.
      *
-     * A project-scoped search — the case this phase serves — has one pair per
+     * A project-scoped search — the common case — has one pair per
      * mount, so a handful. §8.16.12's `self:me` over the reader's whole
      * accessible set is the one that can grow, and a `IN` list of ten thousand
      * row constructors is a parse cost paid before the FULLTEXT index is even
      * consulted.
      *
      * Truncation **loses results**, which is why it is ordered deterministically
-     * and reported rather than silently applied: §8.16.10's cross-project
-     * search is Phase 30's deliverable and owns the design for an accessible set
-     * that does not fit in a predicate. Until then, an installation large
-     * enough to hit this is an installation §8.16.1 already recommends
-     * Meilisearch to.
+     * and reported rather than silently applied. An accessible set that does
+     * not fit in a predicate has no design here; an installation large enough
+     * to hit this is an installation §8.16.1 already recommends Meilisearch to.
      */
     private const int MAX_SCOPE_KEYS = 1_000;
 

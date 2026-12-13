@@ -21,8 +21,8 @@ use Illuminate\Support\Facades\Session;
  * becomes authenticated when the victim logs in.
  *
  * Driven by the `Login` event rather than written into a controller, because
- * there is more than one way in: a form login now, invitation acceptance and an
- * IdP callback in Phase 25. A stamp that lives in one controller is a stamp the
+ * there is more than one way in: a form login, invitation acceptance and an
+ * IdP callback. A stamp that lives in one controller is a stamp the
  * other paths lack. The §8.13.3 middleware treats a missing stamp as expired,
  * so a path that somehow bypassed this fails closed rather than producing an
  * immortal session.

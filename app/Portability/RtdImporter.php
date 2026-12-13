@@ -80,8 +80,8 @@ final readonly class RtdImporter
      * 🛑 Read from `CollectionRejection`'s own identifiers rather than
      * matched on the word "alias": `collection.alias_taken` and
      * `collection.already_member` both carry the column name in their message,
-     * and Phase 16 already recorded that a looser match told an operator to
-     * rename an alias that was not the problem. Listing the four cases means a
+     * and a looser match tells an operator to
+     * rename an alias that is not the problem. Listing the four cases means a
      * fifth one added later is reported rather than silently worked around.
      *
      * @var list<string>

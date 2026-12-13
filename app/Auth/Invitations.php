@@ -125,7 +125,7 @@ final class Invitations
     /**
      * The open invitation a code names, or null — without accepting it.
      *
-     * Phase 42's acceptance page needs to say what is being accepted, and
+     * The acceptance page needs to say what is being accepted, and
      * whether the invited address already has an account, before the person
      * decides. A lookup, not a claim: nothing is stamped, and a spent,
      * revoked or expired invitation answers null exactly like an unknown code,

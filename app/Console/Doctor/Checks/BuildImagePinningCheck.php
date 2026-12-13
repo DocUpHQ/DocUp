@@ -17,22 +17,19 @@ use App\Unsafe\UnsafeMode;
  * 🛑 §8.5.14's digest pinning, and the §20.4 flag that was supposed to
  * cover its absence.
  *
- * `config/builds.php` has said since Phase 06 that "a null digest means
- * resolve from the local daemon at run time ... `docup:doctor` reports it,
- * and SPEC 20.4's DOCUP_ALLOW_UNVERIFIED_BUILD_IMAGES is what a production
- * installation needs in order to boot that way". Neither half was true
- * when Phase 35 built the registry: no check reported an unpinned image,
- * nothing refused to boot, and the flag had **no reader anywhere in the
- * codebase**. A §20.4 entry promising to permit something nothing forbids
- * is the same defect as a §20.3 retention period nothing enforces, and
- * this phase has now found it twice.
+ * `config/builds.php` says that "a null digest means resolve from the
+ * local daemon at run time ... `docup:doctor` reports it, and SPEC 20.4's
+ * DOCUP_ALLOW_UNVERIFIED_BUILD_IMAGES is what a production installation
+ * needs in order to boot that way". This check is the reporting half, and
+ * the flag's reader: a §20.4 entry promising to permit something nothing
+ * forbids is the same defect as a §20.3 retention period nothing enforces.
  *
- * This is the reporting half, which belongs here. The boot refusal belongs
- * with §8.5.11's other refusals in `SandboxPolicy::assertBootable()` and
- * is NOT added here: the shipped images carry no digests by default, so
- * refusing would stop every installation that has not published a pinned
- * image set, which is a release-process change (§17's Phase 36/37) and not
- * a thing to slip into a data-protection phase. The build log records it.
+ * The boot refusal belongs with §8.5.11's other refusals in
+ * `SandboxPolicy::assertBootable()` and is NOT added here: the shipped
+ * images carry no digests by default, so refusing would stop every
+ * installation that has not published a pinned image set, which is a
+ * release-process change (§17's Phase 36/37) and not a doctor check's to
+ * make.
  */
 final class BuildImagePinningCheck implements DoctorCheck
 {

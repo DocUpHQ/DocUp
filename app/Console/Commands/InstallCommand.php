@@ -221,10 +221,9 @@ DOCUP_AUDIT_KEY='.$key.'
     /**
      * Create the first administrator.
      *
-     * Phase 01 has a users table but no authentication - Fortify, sessions and
-     * MFA are Phase 02 (SPEC 8.13.3-8.13.5), and Phase 01's scope note says no
-     * domain model. So this seeds the account the operator will use once Phase
-     * 02 lands, and says plainly that it cannot yet be signed in with.
+     * The account is the installation's owner and its first security
+     * administrator (§12, §8.13.2): the one role that may create the first
+     * organisation, and the one that configures identity providers.
      *
      * 🛑 The password is read interactively and never accepted as an argument,
      * because an argument lands in the shell history and in the process list.
@@ -274,7 +273,7 @@ DOCUP_AUDIT_KEY='.$key.'
          * controls and authentication strength are enforced consistently".
          * An installer is a pathway.
          *
-         * Found by Phase 37's matrix, which is the sort of thing a question
+         * Found by the ASVS matrix, which is the sort of thing a question
          * asked from outside finds and a question asked from inside does not.
          */
         $validator = Validator::make(
@@ -294,23 +293,19 @@ DOCUP_AUDIT_KEY='.$key.'
 
         /*
          * 🛑 The account and its role in ONE transaction, and §17's Phase 33
-         * exit criterion is why this is not a detail. Until Phase 33 this
-         * method created a `users` row and nothing else — no role assignment
-         * anywhere. §12 gives `installation.organisation.create` to
-         * `installation_owner` alone, §8.13.6 forbids any bearer token from
-         * holding it, and nothing else in `app/` has ever written an
-         * `installation_owner` row. So a correctly installed DocUp had an
-         * administrator who could not create the first organisation, through
-         * the dashboard or the API, and the product could not be bootstrapped
-         * at all.
+         * exit criterion is why this is not a detail. §12 gives
+         * `installation.organisation.create` to `installation_owner` alone, §8.13.6
+         * forbids any bearer token from holding it, and nothing else in `app/`
+         * writes an `installation_owner` row. A `users` row on its own would be an
+         * administrator who could not create the first organisation, through the
+         * dashboard or the API, and the product could not be bootstrapped at all.
          *
-         * It was invisible because every test that needed the role inserted it
-         * directly, which is the shape this phase has now found sixteen times:
-         * a control that is correct everywhere it is exercised and is exercised
-         * only where it is also staged.
+         * Such a gap is invisible to a test that inserts the role directly: a
+         * control correct everywhere it is exercised, and exercised only where it is
+         * also staged.
          *
          * One transaction, because a crash between the two leaves exactly the
-         * state that was broken — an account with no role — and the `exists()`
+         * state described above — an account with no role — and the `exists()`
          * guard above would then refuse to try again.
          */
         DB::transaction(function () use ($name, $email, $password): void {

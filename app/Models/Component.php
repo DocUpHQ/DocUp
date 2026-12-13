@@ -20,12 +20,11 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 /**
  * A unit of documentation that can be mounted into versions (§7.2, §10.2).
  *
- * Phase 03 creates exactly one per project — the degenerate case §17 names —
- * with a single primary mount at `mount_path=''`. Phase 13 adds the write-side
- * behaviour that makes components first-class. The table exists now because
- * `builds.component_id` and `manifest_builds` have no meaning without it, and
- * retrofitting the component layer under a live serving path is the
- * un-retrofittable change Phase 00 forbids.
+ * A project starts with exactly one — the degenerate case §17 names — with
+ * a single primary mount at `mount_path=''`. The table exists from the
+ * start because `builds.component_id` and `manifest_builds` have no meaning
+ * without it, and retrofitting the component layer under a live serving
+ * path is the un-retrofittable change §17's Phase 00 forbids.
  *
  * 🛑 `min_access` is a **ceiling** (§8.7.7), not a grant: mounting is refused
  * when a component demands more protection than the version would give it. It

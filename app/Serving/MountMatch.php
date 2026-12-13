@@ -11,12 +11,12 @@ namespace App\Serving;
  * Which component a path belongs to, and what is left of the path inside it.
  *
  * 🛑 This step exists on its own because each mount resolves to its **own**
- * build, and therefore to its own file manifest. An earlier version looked the
- * file up against one manifest for the whole version, which is correct only
- * while a version has exactly one component — Phase 03's degenerate case. It
- * would have been wrong the moment Phase 13 mounted a second one, and wrong
- * quietly: a path under component B would be looked up in component A's
- * manifest and 404, or worse, hit a same-named file and serve the wrong one.
+ * build, and therefore to its own file manifest. Looking the file up against
+ * one manifest for the whole version is correct only while a version has
+ * exactly one component — the degenerate case — and wrong the moment a
+ * second is mounted, and wrong quietly: a path under component B would be
+ * looked up in component A's manifest and 404, or worse, hit a same-named
+ * file and serve the wrong one.
  *
  * Splitting it also keeps the resolver pure. The caller loads the matched
  * build's manifest between the two calls, so the one storage read is visible

@@ -69,14 +69,12 @@ final readonly class FragmentDigest
         /**
          * 🛑 §8.7.11's `$DOCUP_BASE_PATH`, null under `relative`.
          *
-         * **Phase 13, and this was nearly a disclosure.** §8.5.19 keys the
-         * fragment on source, environment, configuration and public
-         * variables — and `$DOCUP_BASE_PATH` is none of those, so when
-         * Phase 13 added it the digest did not change while the OUTPUT
-         * did: `injected` bakes the prefix into every href. Two mounts of
-         * one component at two prefixes would have had identical fragment
-         * digests and different bytes, and the second would have been
-         * served the first's.
+         * **The base path is keyed, or two mounts share bytes.** §8.5.19 keys the
+         * fragment on source, environment, configuration and public variables, and
+         * `$DOCUP_BASE_PATH` is none of those, yet `injected` bakes the prefix into
+         * every href. Two mounts of one component at two prefixes would have identical
+         * fragment digests and different bytes, and the second would be served the
+         * first's.
          *
          * That is §8.5.19's own stated fear — "the digest is the content
          * key" — reached from a direction the requirement predates,

@@ -22,17 +22,13 @@ use Illuminate\Support\Facades\DB;
 /**
  * The host a preview is served from, and the only place it is derived (§8.20.1).
  *
- * 🛑 **This class exists because round 1 of Phase 32 built the containment and
- * not the provisioning.** `RoutingSnapshotLoader` omits preview versions from
- * every non-preview host and `Domains::mount()` refuses the preview apex — so
- * a preview could not leak onto a documentation domain — but nothing created
- * the `domains` row the preview host needs, so `load()` returned §8.9.3's hard
- * 404 for every preview that had ever been opened. The comment in
- * `Domains::mount()` already said "preview mounts are created by
- * {@see PreviewVersions}", which was true of the intention and false of the
- * code. §8.20.5 is what made it visible: a comment posting a preview URL is
- * the first thing that cares whether the URL resolves.
- *
+ * 🛑 **Containment and provisioning are two halves.** `RoutingSnapshotLoader`
+ * omits preview versions from every non-preview host and `Domains::mount()`
+ * refuses the preview apex, so a preview cannot leak onto a documentation
+ * domain. This class is the other half: it creates the `domains` row the
+ * preview host needs, without which `load()` returns §8.9.3's hard 404 for
+ * every preview. §8.20.5 is the first thing that cares, because a comment
+ * posting a preview URL needs the URL to resolve.
  * The grammar is `HostMatcher`'s, not a second opinion about it:
  * `<project slug>--<version slug>.<preview apex>`, split on the **last**
  * `--`. Deriving it in two places is how the link in a pull-request comment

@@ -126,7 +126,7 @@ final readonly class ToolchainPlan
              * Not a convenience. A repository holding `mkdocs.yml` and
              * nothing else has said which generator it uses as plainly as a
              * `toolchain:` key would, and refusing it would lose a case
-             * Phase 06 already built for no gain in safety — the generator
+             * that works, for no gain in safety — the generator
              * is decided by a file in the repository either way. What is
              * refused is the case where guessing would be guessing: zero
              * matches, or several. A repository with both `mkdocs.yml` and
@@ -238,10 +238,9 @@ final readonly class ToolchainPlan
      * §8.5.6's `environment` stage, or null when it has no work.
      *
      * 🛑 Null rather than an empty script, because the difference is a
-     * container start on every build. Phase 06 recorded this stage as
-     * `skipped.toolchain_prebaked`, which was honest then; a preset with no
-     * dependencies to install and a repository with no hooks is still that
-     * case, and saying so beats a container that runs `true`.
+     * container start on every build. A preset with no dependencies to install and
+     * a repository with no hooks is the `skipped.toolchain_prebaked` case, and saying
+     * so beats a container that runs `true`.
      */
     public function environmentScript(): ?string
     {
@@ -314,9 +313,8 @@ final readonly class ToolchainPlan
      *
      * `html` always, because `html/index.html` is mandatory. The offline
      * formats are §8.4.2's `formats` key intersected with what the preset can
-     * actually produce — Phase 12 owns PDF, EPUB and htmlzip, so today that
-     * intersection is empty for every shipped preset and a repository asking
-     * for `formats: all` gets its HTML rather than a refusal.
+     * actually produce, so a repository asking for `formats: all` gets what its
+     * preset can build rather than a refusal.
      *
      * @return list<string>
      */

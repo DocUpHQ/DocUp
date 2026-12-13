@@ -18,7 +18,7 @@ use LDAP\Result;
  * > "**LDAP:** DN and filter escaping, bind credentials required, LDAPS or
  * > StartTLS with certificate verification, referral chasing off."
  *
- * {@see LdapFilter} is the escaping. This is the rest, and like Phase 25's XML
+ * {@see LdapFilter} is the escaping. This is the rest, and like the SAML XML
  * boundary it is written so that the unsafe configuration **cannot be
  * expressed**: there is no `$verifyCertificate`, no `$allowPlaintext`, no
  * `$followReferrals` and no `$insecure` anywhere in the signature. §8.12.18
@@ -30,10 +30,8 @@ use LDAP\Result;
  *
  * ## 🛑 Why `ext-ldap` is checked and not assumed
  *
- * §11.2 makes the extension a composer `suggest` (amended in Phase 26b — the
- * library that would have carried it declares it in its own `require`, so the
- * suggestion was unreachable). An installation can therefore run DocUp without
- * it, and must get a sentence naming the extension rather than
+ * §11.2 makes the extension a composer `suggest`, so an installation can run
+ * DocUp without it, and must get a sentence naming the extension rather than
  * `Call to undefined function ldap_connect()` in a stack trace. The shipped
  * images carry it; a bare-metal installation may not.
  *
@@ -394,8 +392,7 @@ final class LdapConnection
          * 🛑 No `is_string()` guard: `ldap_error()` is declared to return a
          * string, so the check is one the analyser proves true — and §9.4 runs
          * this namespace at level 9, which reports exactly that. An assertion
-         * the analyser can evaluate is an assertion that cannot fail, which
-         * Phase 25 and Phase 26a each found the hard way.
+         * the analyser can evaluate is an assertion that cannot fail.
          */
         return $message === '' ? 'the directory gave no reason' : $message;
     }

@@ -52,7 +52,7 @@ final class DockerRunnerDriver implements RunnerDriver
         private readonly Warden $warden = new Warden,
 
         /*
-         * 🛑 Phase 08: the driver writes a stage's output into the spool
+         * 🛑 The driver writes a stage's output into the spool
          * as it reads it, and reads the cancel marker from there. Both are
          * the runner's side of a channel the worker owns the other end of,
          * so the path has to come from the same place the job did.
@@ -83,8 +83,7 @@ final class DockerRunnerDriver implements RunnerDriver
          * and the change is §8.5.18's. The runner must be able to MEASURE a
          * build's disk use while the build runs — §8.5.18 rules out "Read
          * the Docs' unenforced soft limits" — and the two portable ways to
-         * put a hard cap on a container's writes both failed when measured
-         * in Phase 07:
+         * put a hard cap on a container's writes both failed when measured:
          *
          *  - `--storage-opt size=` is refused by the daemon on anything but
          *    overlay-on-xfs with pquota;
@@ -127,12 +126,11 @@ final class DockerRunnerDriver implements RunnerDriver
          * root-owned workspace fails every one of them with `Permission
          * denied` from inside a container whose root filesystem is also
          * read-only. That error reads like the `--read-only` flag and sends
-         * whoever is debugging it to the wrong place; Phase 06 lost an
-         * afternoon to the named-volume version of it.
+         * whoever is debugging it to the wrong place.
          *
          * Done in-process. The runner is root in its own container, so this
-         * replaces the throwaway `busybox chown` container Phase 06 needed
-         * — one less container start on the critical path of every build.
+         * needs no throwaway `busybox chown` container: one less container start on the
+         * critical path of every build.
          *
          * 🛑 Only what this call just created, and with `lchown`, which
          * never follows a link (S2-01). A directory that already existed
@@ -538,7 +536,7 @@ final class DockerRunnerDriver implements RunnerDriver
 
             // Closed either way. The fetch entrypoint performs exactly one
             // read of stdin, so a descriptor left open would hang it for
-            // every public repository — which is all of them in Phase 06.
+            // every public repository.
             fclose($pipes[0]);
         }
 
@@ -558,10 +556,10 @@ final class DockerRunnerDriver implements RunnerDriver
 
         /*
          * 🛑 §8.5.21's "stream build logs line by line", as a file the
-         * worker can tail. Until Phase 08 a stage's output crossed in the
-         * result document, so a nine-minute build produced nothing to read
-         * for nine minutes — which makes §8.5.22's offset contract and
-         * §8.5.23's queue position decorations rather than features.
+         * worker can tail. Crossing in the result document, a stage's output would give
+         * a nine-minute build nothing to read for nine minutes — which would make
+         * §8.5.22's offset contract and §8.5.23's queue position decorations rather than
+         * features.
          *
          * Opened lazily: a stage that prints nothing leaves no file, and
          * the worker treats an absent file as an empty one.
@@ -626,8 +624,8 @@ final class DockerRunnerDriver implements RunnerDriver
 
             /*
              * 🛑 §8.5.15's authoritative reading, taken HERE because the
-             * cgroup is deleted the moment the container exits (measured in
-             * Phase 07; see `CgroupSampler`). Sampling in this loop costs one
+             * cgroup is deleted the moment the container exits (see
+             * `CgroupSampler`). Sampling in this loop costs one
              * `file_get_contents` per 200 ms select timeout and is the only
              * point at which `oom_kill` and `pids.events:max` are readable
              * at all.
@@ -846,9 +844,8 @@ final class DockerRunnerDriver implements RunnerDriver
 
         /*
          * `pids.events:max` has no equivalent anywhere in `docker inspect`,
-         * which is why a fork bomb was indistinguishable from a successful
-         * build before Phase 07: the container exits 0 and the kernel's
-         * refusals leave no other trace.
+         * so without it a fork bomb is indistinguishable from a successful build: the
+         * container exits 0 and the kernel's refusals leave no other trace.
          */
         if ($sample->pidLimitHits > 0) {
             return [FailureClass::Resource->value, 'pid_limit_exceeded'];
@@ -933,12 +930,9 @@ final class DockerRunnerDriver implements RunnerDriver
      * A stage may leave a small JSON document for the worker — the fetcher
      * reports ADR 0010's "filter honoured" flag this way.
      *
-     * 🛑 Read straight off the workspace, which the runner can now see
-     * (Phase 07's bind mount). Phase 06 read it with `cat` in a throwaway
-     * container because the workspace was a named volume and there was no
-     * other way in; before that it used `PharData`, which threw on a
-     * temporary path with no recognised extension and took the whole runner
-     * process down with it. Three versions, each simpler than the last.
+     * 🛑 Read straight off the workspace, which the runner can see through its bind
+     * mount. Not `PharData`, which throws on a temporary path with no recognised
+     * extension and takes the whole runner process down with it.
      *
      * The file is written by the fetch image, which runs repository-free
      * code (§8.5.7) — but the decode is still bounded in depth and the

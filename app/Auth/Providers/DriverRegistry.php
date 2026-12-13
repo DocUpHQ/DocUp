@@ -59,29 +59,25 @@ final class DriverRegistry
     /**
      * §8.12.17's v1-mandatory set: "the six `any`-scope drivers plus `oidc`".
      *
-     * 🛑 `oidc` arrived in **Phase 24**, with §8.12.18's framework-enforced
-     * protocol validation rather than before it. Phase 23 left it out on
-     * purpose — its scope said "Explicitly not in scope: OIDC, SAML, LDAP" —
-     * because a registry entry without that enforcement would be a driver that
+     * 🛑 `oidc` is registered only with §8.12.18's framework-enforced protocol
+     * validation: a registry entry without that enforcement would be a driver that
      * validates its own protocol, which the requirement forbids by name. The
      * exchange lives in `App\Auth\Providers\Oidc` behind classes with no
      * options, so {@see OidcDriver} conducts no protocol at all.
      *
-     * 🛑 `saml` arrived in **Phase 25**, which is the phase §17.3 names for
-     * it, and under the same condition `oidc` had to meet: §8.12.18's
+     * 🛑 `saml` meets the same condition: §8.12.18's
      * validation is enforced by the framework and not by the driver. The whole
      * XML boundary — `SafeXml`, `SignatureVerifier`, `ResponseValidator`,
      * `AssertionReplayCache` — is `final` and takes no options, so
      * `SamlDriver` conducts no protocol and cannot weaken any of it.
      *
-     * 🛑 `ldap` arrived in **Phase 26b**, which is the phase §17.3 names for
-     * it, under the same condition and with one addition: it is
+     * 🛑 `ldap` meets the same condition, with one addition: it is
      * **installation-scope only** (§8.12.4), which {@see LdapDriver::allowsProjectScope()}
      * returns false for and {@see self::permittedAt()} enforces. §8.12.18's four
      * LDAP requirements live in `App\Auth\Providers\Ldap` behind `final`
      * classes with no options — so `LdapDriver` conducts no protocol either.
      *
-     * 🛑 `mtls` and `header_trust` arrived in **Phase 26b** too, the last two
+     * 🛑 `mtls` and `header_trust` are the last two
      * entries in §8.12.17's table, both installation-scope only and both
      * authenticating a reader from a fact the TLS terminator established.
      * §8.12.18's shape again: `App\Auth\Providers\Mtls` is `final` and
@@ -159,8 +155,8 @@ final class DriverRegistry
 
     /**
      * §8.12.2's installable drivers: the first-party list, then every sound
-     * third-party driver registered under `docup.auth.drivers` (Phase 42,
-     * RM-133 C-13).
+     * third-party driver registered under `docup.auth.drivers`
+     * (RM-133 C-13).
      *
      * 🛑 First-party entries are written first and a third-party type that
      * names one is refused rather than merged, so a package can never replace
@@ -346,7 +342,7 @@ final class DriverRegistry
      * 2. The **installation's** restriction, which an operator sets and which
      *    §8.12.4 gives "a logged escape hatch". That is the unsafe flag
      *    `DOCUP_DANGEROUSLY_ALLOW_UNLISTED_AUTH_TYPES`, already in §8.22.11's
-     *    registry since Phase 01.
+     *    registry.
      *
      * @param  'installation'|'organisation'|'project'  $scopeType
      *
@@ -380,8 +376,8 @@ final class DriverRegistry
      * > "`ldap`, `mtls` and `header_trust` MUST be **installation-scope
      * > only**."
      *
-     * Until Phase 38 the check here was `$scopeType === 'project'`, so an
-     * **organisation**-scope binding of all three passed (L-08). An
+     * Not `$scopeType === 'project'`, which lets an **organisation**-scope binding
+     * of all three pass (L-08). An
      * organisation administrator is a tenant role, and the requirement exists
      * to keep tenants from pointing a directory at the operator's internal
      * network or from relying on facts only the TLS terminator can establish

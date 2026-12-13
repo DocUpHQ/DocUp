@@ -12,7 +12,7 @@ namespace App\Serving;
  *
  * 🛑 **Extracted from {@see Resolver}, not written beside it.** §17.4 freezes
  * the resolver and the §7.3 grammar at the end of Phase 04, and the thing that
- * freeze protects is there being *one* statement of the grammar. Phase 16
+ * freeze protects is there being *one* statement of the grammar. Other code
  * needs to build version URLs outside the resolver — a language switcher, a
  * collection flyout and §8.11.6's `hreflang` alternates are all lists of URLs
  * for documents nobody requested — and the way to get them without a second

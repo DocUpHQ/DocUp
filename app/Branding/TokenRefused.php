@@ -12,10 +12,8 @@ use App\Support\Refusal;
 /**
  * A branding value the grammar, the cascade or the asset pipeline refused.
  *
- * 🛑 **Throws rather than returns a list of problems.** Phase 26b's build-log
- * entry records why, on a driver that had made the other choice: "A driver
- * reporting its own configuration errors as data is a driver whose caller has
- * to decide what a non-empty return means." Here the stakes are the same —
+ * 🛑 **Throws rather than returns a list of problems.** A list of problems
+ * returned as data leaves its caller to decide what a non-empty return means —
  * a caller that treated an empty-ish return as success would store an
  * unvalidated colour, and §8.14.2's whole claim is that nothing unparsed is
  * ever emitted.
@@ -48,7 +46,7 @@ final class TokenRefused extends \RuntimeException implements Refusal
         return new self($rejection, $path, $detail === '' ? $message : $message.' — '.$detail);
     }
 
-    /** The §8.14.2 reason code the API answers with (Phase 42's theme revisions). */
+    /** The §8.14.2 reason code the API answers with, for theme revisions. */
     public function identifier(): string
     {
         return $this->rejection->value;

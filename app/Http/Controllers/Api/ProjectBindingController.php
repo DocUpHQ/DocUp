@@ -18,7 +18,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 /**
- * §8.19.1's "authentication bindings", at project scope (Phase 42, RM-2,
+ * §8.19.1's "authentication bindings", at project scope (RM-2,
  * RM-26): list, create, read and delete. The secrets, probe, state machine and
  * test login each have a single-action controller beside this one.
  *

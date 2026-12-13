@@ -109,13 +109,12 @@ final class ResolveOrganisation
          * §8.2.9's inheritance flag removes the organisation's grants from a
          * project, never a project's grants from their holder.
          *
-         * 🛑 Found in Phase 26a because §8.12.25's simulator carries
-         * `project.policy.simulate`, which §12.2 gives a `project_admin` and a
-         * `project_maintainer` — and §17's exit criterion is "an operator can
-         * prove what any identity may read". A capability no holder can reach
-         * is a capability that lies, so the phase could not be finished without
-         * this. The symptom was indistinguishable from a tenancy refusal, which
-         * is why it survived four phases of dashboard work.
+         * 🛑 §8.12.25's simulator carries `project.policy.simulate`, which §12.2
+         * gives a `project_admin` and a `project_maintainer` — and "an operator can
+         * prove what any identity may read" is the simulator's purpose. A
+         * capability no holder can reach is a capability that lies, and its symptom
+         * is indistinguishable from a tenancy refusal, which is how such a gap
+         * survives.
          *
          * {@see RoleResolver::rolesAnywhere()} asks the question this check
          * means: every role, in every scope, limited to the installation plus

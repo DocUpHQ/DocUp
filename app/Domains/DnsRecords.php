@@ -50,12 +50,12 @@ interface DnsRecords
      * Every A and AAAA address this name resolves to, or null when the
      * resolver could not answer at all.
      *
-     * 🛑 Added in Phase 19 for §8.10.11, which gates on-demand issuance on a
+     * 🛑 For §8.10.11, which gates on-demand issuance on a
      * hostname that "**currently resolves in live DNS to an advertised
      * ingress target**". That is the check which stops a tenant pointing a
      * hostname at the installation, proving control, moving the DNS
      * somewhere else, and keeping a certificate for a name they no longer
-     * direct — and it is a check Phase 18's TXT and CNAME lookups could not
+     * direct — and it is a check the TXT and CNAME lookups cannot
      * express, because a CNAME is only one of the three shapes §8.10.8
      * documents.
      *

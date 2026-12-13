@@ -24,9 +24,9 @@ use App\Support\Refusal;
  * attacker which of their stolen tokens is worth more effort — which is why
  * {@see ApiTokens::find()} returns null rather than throwing any of these.
  *
- * 🛑 **A {@see Refusal} since Phase 33, and the type is the whole point.**
- * Until §8.19.1 there was no HTTP path to the minter, so the dashboard rendered
- * the message and no identifier was needed. `bootstrap/app.php` maps a
+ * 🛑 **A {@see Refusal}, and the type is the whole point.** §8.19.1's API
+ * reaches the minter, and the dashboard alone needed only the message.
+ * `bootstrap/app.php` maps a
  * `Refusal` to `{"error": "<identifier>"}` with a 422 and everything else to a
  * 500, so the token endpoint would otherwise have answered 500 for twelve
  * refusals this class states perfectly well — and a 500 is the answer a CI

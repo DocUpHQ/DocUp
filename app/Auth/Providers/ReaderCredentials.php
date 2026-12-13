@@ -163,9 +163,8 @@ final readonly class ReaderCredentials
             ->first(['id', 'shareable', 'type', 'state', 'scope_type', 'scope_id', 'organisation_id']);
 
         /*
-         * 🛑 Phase 42: a binding the project can reach, and one of the
-         * credential's own kind. Until the API exposed this method nothing
-         * but first-party code chose the binding; a request now names it, and
+         * 🛑 A binding the project can reach, and one of the credential's own kind.
+         * An API request names the binding, and
          * an identifier from another organisation must be "no such binding",
          * never a credential minted against someone else's provider.
          */
@@ -352,7 +351,7 @@ final readonly class ReaderCredentials
     /**
      * §8.12.19's human test login for a share-link or reader-token binding:
      * does this secret (and, for a passworded link, this password) belong to
-     * a live credential **on this binding**? (Phase 42, RM-2.)
+     * a live credential **on this binding**? (RM-2.)
      *
      * The same hash, revocation, expiry and use-limit checks as
      * {@see self::resolve()}, kept in this class because it is the sole
@@ -625,8 +624,8 @@ final readonly class ReaderCredentials
     }
 
     /**
-     * A project's credentials, revoked ones included, as rows (Phase 42's
-     * API). Here because this namespace is the one reader of
+     * A project's credentials, revoked ones included, as rows, for the API. Here
+     * because this namespace is the one reader of
      * `reader_credentials`; the presenter never answers a hash.
      *
      * @return list<\stdClass>

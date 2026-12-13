@@ -203,7 +203,7 @@ final readonly class OidcCallbackController
              * 🛑 Wrapped in its own try, because §8.13.7's provisioning is
              * shared with SAML and therefore speaks `ProvisioningRefused`
              * rather than this protocol's vocabulary. The translation is
-             * {@see self::asOidc()} and it keeps Phase 24's audit actions
+             * {@see self::asOidc()} and it keeps the OIDC audit actions
              * byte-identical — an operator's saved
              * `oidc.provisioning_disabled.refused` query still matches.
              */

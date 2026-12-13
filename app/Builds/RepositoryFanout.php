@@ -181,7 +181,7 @@ final readonly class RepositoryFanout implements BuildRequestSink
      * The narrowing happens HERE, on the component sources, rather than in
      * `SkipRuleEvaluator`. The two are different questions and both run:
      * this one asks "did the push touch this component's subtree?", which
-     * is a fact about `component_sources.source_path`; Phase 11's asks
+     * is a fact about `component_sources.source_path`; `SkipRuleEvaluator`'s asks
      * "does this project want to build at all?", which is a fact about the
      * project's own rules. A monorepo needs the first — it is what makes
      * three components in one repository three independent build triggers —

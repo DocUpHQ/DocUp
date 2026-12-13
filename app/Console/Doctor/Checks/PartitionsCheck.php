@@ -33,10 +33,9 @@ use App\Retention\Retention;
  * problem that has just been fixed, every night, until somebody stops
  * reading the output.
  *
- * Was `checkAuditPartitions` and covered `audit_events` only. Corrected in
- * place, Phase 36: `access_decisions` is partitioned by DAY and is the
- * delivery plane’s hottest table, so it is the one whose horizon runs out
- * first and the one that was unchecked.
+ * Covers `access_decisions` as well as `audit_events`: `access_decisions` is
+ * partitioned by DAY and is the delivery plane’s hottest table, so its
+ * horizon is the one that runs out first.
  */
 final class PartitionsCheck implements DoctorCheck
 {

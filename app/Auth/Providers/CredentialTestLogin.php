@@ -17,9 +17,8 @@ use App\Models\User;
  *
  * > "`verifying → active` requires a passed probe **and** a human test login."
  *
- * Until Phase 42 only a test fixture could supply the second half, for every
- * driver; {@see OidcTestLogin} supplies it for OIDC
- * by a real sign-in, and this class for the credential drivers: the person
+ * {@see OidcTestLogin} supplies the second half for OIDC by a real sign-in, and
+ * this class for the credential drivers: the person
  * presents a credential issued on the binding, and it is checked by the same
  * code a reader's is — the share-link and reader-token hash, expiry,
  * revocation and use limit in {@see ReaderCredentials}, the password through

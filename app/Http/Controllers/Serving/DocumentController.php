@@ -99,10 +99,11 @@ use Symfony\Component\HttpFoundation\Response;
  * §8.2.2, §8.2.7, §8.12.23). An unknown host, an unknown version or language
  * slug, and a refusal of a private project or version are the same response
  * — status, every header, cache class and body — built in one place,
- * {@see self::conceal()}. Before Phase 40 each said what it was: the resolver
- * named its rule, the gate named its conjunct, and the two took different
- * cache classes, so `curl -I` enumerated every tenant's private hostnames and
- * unreleased version slugs. The resolver's implicit redirects are authorised
+ * {@see self::conceal()}. Otherwise each would say what it was: the
+ * resolver its rule, the gate its conjunct, and the two would take
+ * different cache classes, so `curl -I` would enumerate every tenant's
+ * private hostnames and unreleased version slugs. The resolver's implicit
+ * redirects are authorised
  * before they are emitted for the same reason (§8.11.1 puts them after the
  * decision): a `Location` naming a private version is that version's
  * existence, disclosed. Reasons survive where an operator can use them — in
@@ -119,9 +120,8 @@ final class DocumentController
      * 🛑 The `X-DocUp-` prefix is the family §7.4 strips from every inbound
      * request before Laravel sees it, so a reader cannot send this header and
      * nothing downstream can mistake theirs for ours. §8.15's addons runtime
-     * reads it in Phase 28; until then it is what makes the refusal visible
-     * from outside, which is the only way §8.6.13 can be checked in
-     * production.
+     * reads it, and it is what makes the refusal visible from outside, which is
+     * the only way §8.6.13 can be checked in production.
      */
     public const NOTICE_HEADER = 'X-DocUp-Notice';
 
@@ -256,13 +256,12 @@ final class DocumentController
          * whatever rule comes next.
          */
         /*
-         * 🛑 Phase 22's one change to this sequence: the reader is **established
-         * before** the decision and the decision is unchanged.
+         * 🛑 The reader is **established before** the decision, and the decision
+         * is unchanged.
          *
-         * {@see ReaderContext}'s Phase 21 comment promised exactly this —
-         * "Phase 22 fills it from `docs_sessions` and a verified grant" — and
-         * the shape of that promise is what makes this a two-line change rather
-         * than a rewrite: `EffectiveAccess` gains no parameter, no branch and no
+         * {@see ReaderContext} is filled from `docs_sessions` and a verified
+         * grant, and that shape is what keeps this step two lines rather than a
+         * rewrite: `EffectiveAccess` gains no parameter, no branch and no
          * knowledge that sessions exist.
          *
          * 🛑 §8.12.14 still holds. A reader arriving with a valid grant skips
@@ -314,14 +313,11 @@ final class DocumentController
          * method the call goes.
          *
          * 🛑 **And there must be exactly one call, which is the other half of
-         * why it is here.** This file used to ask the gate twice: once for the
-         * four version-level inputs and again, behind `if ($ceiling !== null)`,
-         * for the ceiling. The guard never entered — `ManifestReader` had
-         * stopped carrying `min_access`, so `tryFrom($row['min_access'] ?? '')`
-         * was always null — and §12.3's fifth conjunct was dead from Phase 13
-         * to Phase 31: a `restricted` component inside a version that was
-         * later declassified to public was served to anonymous readers.
-         * Restoring the field made the second call live, and two live calls
+         * why it is here.** Two calls — the four version-level inputs, then the
+         * ceiling behind `if ($ceiling !== null)` — fail both ways. A guard that
+         * never enters leaves §12.3's fifth conjunct dead, and a `restricted`
+         * component inside a version later declassified to public is served to
+         * anonymous readers (§18.23). Two live calls
          * record **two** decisions for one reader request, which §20.3 forbids
          * ("aggregated allows — one row per session, version and hour", and a
          * trail that counts one page view twice is a trail nobody can reason
@@ -585,9 +581,7 @@ final class DocumentController
             projectIsPublic: $mount->project->visibility === 'public',
             versionIsPublic: $version->visibility === 'public',
             /*
-             * 🛑 §9.3.2's third input, now supplied by the decision rather than
-             * assumed. Phase 04 left this `true` with a note saying the reader
-             * policy would fill it in Phase 21; this is that.
+             * 🛑 §9.3.2's third input, supplied by the decision rather than assumed.
              *
              * It can only narrow. A rule may declare itself publicly cacheable
              * only when its requirement is literally the public terminal
@@ -926,19 +920,14 @@ final class DocumentController
 
             /*
              * 🛑 §8.14.15's documentation CSP, carrying §8.14.16's per-project
-             * `frame-ancestors` — which Phase 27 stored, validated and
-             * deliberately did not emit, saying so in the token's own purpose
-             * text. Phase 28 emits it, because this is the phase that puts
-             * chrome in the DOM and §8.15.5's clickjacking argument is what
-             * `frame-ancestors` defends.
+             * `frame-ancestors`: the chrome is in the DOM, and §8.15.5's
+             * clickjacking argument is what `frame-ancestors` defends.
              *
              * 🛑 On EVERY served file, not only on HTML. An asset reachable in
              * a frame is a reader's session reachable in a frame, and a reader
              * cannot tell which URL an attacker chose to embed. The header is
              * already in {@see \App\Serving\ArtifactHandoff}'s preserved and
-             * nginx-re-emitted lists — carried there since Phase 04 for a
-             * header nothing yet sent, which is why no edge configuration
-             * changes with this.
+             * nginx-re-emitted lists, so both edge drivers carry it.
              *
              * See {@see DocumentationPolicy} for why the default policy is
              * three directives and why `sandbox` is never one of them.
@@ -1017,8 +1006,8 @@ final class DocumentController
     /** §8.9.7's 302. Never cached: the target depends on a pointer that moves. */
     /**
      * 🛑 §10.5's `mode='redirect'`: §8.11.1's host canonicalisation, a 301 to
-     * the project's canonical mount with the path and query kept (Phase 43,
-     * RM-120 B-81).
+     * the project's canonical mount with the path and query kept (RM-120
+     * B-81).
      *
      * Before authorisation, because §8.11.1's fixed order puts host
      * canonicalisation third, ahead of resolution and authorisation; and that
@@ -1411,7 +1400,7 @@ final class DocumentController
          *
          * The build page is handed off like any artifact — its bytes are
          * documentation (§4.3/2) — with the miss's 404 kept by the edge
-         * (ADR 0014, Phase 43 RM-49 B-60). Only here, inside a scope whose
+         * (ADR 0014, RM-49 B-60). Only here, inside a scope whose
          * existence is public: anywhere else the absence was concealed
          * above, and a project's own page would name the project.
          */
@@ -1425,9 +1414,9 @@ final class DocumentController
         }
 
         /*
-         * In the documentation's language (§9.5.3, Phase 43 RM-20 D1-06):
+         * In the documentation's language (§9.5.3, RM-20 D1-06):
          * the route resolved, so the language is the version's own. With the
-         * theme's own 404 heading and body (§8.14.7, Phase 43 RM-57 D1-05),
+         * theme's own 404 heading and body (§8.14.7, RM-57 D1-05),
          * and only here, for the reason the build's page is only here: this
          * scope's existence is public, and a tenant's text names the tenant.
          */
@@ -1543,8 +1532,8 @@ final class DocumentController
     }
 
     /**
-     * 🛑 §8.12.23's 401, in the representation the client can use (Phase 43,
-     * RM-25 O-04).
+     * 🛑 §8.12.23's 401, in the representation the client can use (RM-25
+     * O-04).
      *
      * The status and `WWW-Authenticate` are already decided and identical for
      * every client — `DogfoodServedTest` fails if either varies by header.

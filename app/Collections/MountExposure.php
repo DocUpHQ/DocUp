@@ -22,9 +22,9 @@ use App\Models\Project;
  *
  * 🛑 **This is not a second `EffectiveAccess` and must not become one.**
  * §4.3/7 and §12.3 give the reader decision exactly one call site, and it
- * arrives in Phase 21. What lives here is the *write-time* half of §8.12.8 —
- * the refusal — plus the one pure function the read-side decision will
- * consume for the collection axis. The distinction is the same one §12.3
+ * is `EffectiveAccess`. What lives here is the *write-time* half of §8.12.8 —
+ * the refusal — plus the one pure function the read-side decision
+ * consumes for the collection axis. The distinction is the same one §12.3
  * draws between `narrows` (a constraint on what may be stored) and `permits`
  * (a decision about a reader), and keeping them in different files is what
  * stops the second turning into the first.

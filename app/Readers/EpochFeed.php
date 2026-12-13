@@ -75,7 +75,7 @@ final readonly class EpochFeed
             }
 
             $projects[Uuid::toText($row->id)] = Grant::combinedEpoch(
-                // 🛑 `is_numeric` then cast, never `is_int` — Phase 20's finding.
+                // 🛑 `is_numeric` then cast, never `is_int`, since a JSON round trip can change a number's type.
                 is_numeric($row->authz_epoch ?? null) ? (int) $row->authz_epoch : 0,
                 is_numeric($row->identity_epoch ?? null) ? (int) $row->identity_epoch : 0,
                 /*

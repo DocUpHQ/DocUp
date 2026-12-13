@@ -20,7 +20,7 @@ use Illuminate\Http\Request;
 
 /**
  * Issue and revoke share links and reader tokens from the Access screen
- * (§8.12.16; Phase 42, O-01).
+ * (§8.12.16; O-01).
  *
  * 🛑 **The secret is shown once.** It is flashed to the session for the one
  * page view that follows the issue and is gone after it; only its hash is

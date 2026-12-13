@@ -25,11 +25,10 @@ namespace App\Composition;
  * statements that drift; a table in code rendered into Markdown and
  * asserted by a test is one statement with two readers.
  *
- * 🛑 The `single_pass` column describes Phase 15's behaviour, written down
- * **now** because §8.7.13's whole point is that the difference must be
- * explicit before anyone builds against it. Each `single_pass` cell is what
- * P15 must implement, and {@see self::implementedIn()} says which rows are
- * live today so a test cannot quietly assert an aspiration.
+ * 🛑 The `single_pass` column is written down beside `mount` because §8.7.13's
+ * whole point is that the difference must be explicit before anyone builds
+ * against it. {@see self::implementedIn()} says which rows are live, so a test
+ * cannot quietly assert an aspiration.
  */
 final readonly class ModeBehaviour
 {
@@ -121,10 +120,7 @@ final readonly class ModeBehaviour
     /**
      * Which modes are live behaviour rather than a statement of intent.
      *
-     * 🛑 Both, since Phase 15. Phase 14 shipped `mount` and left this
-     * method answering false for `single_pass` so that no test could
-     * assert an aspiration; Phase 15 implements the other column, and
-     * `SinglePassCompositionTest` asserts the four rows that differ
+     * 🛑 Both. `SinglePassCompositionTest` asserts the four rows that differ
      * observably — the 404 chain, the navigation source, the
      * cross-reference mechanism and fragment cacheability.
      *

@@ -34,9 +34,9 @@ final readonly class AgreeingResolvers
     /**
      * The resolvers `config/domains.php` names.
      *
-     * 🛑 One constructor for both callers. Phase 18 built this list inside
-     * `DomainVerifier::fromConfig()`; Phase 19's permission endpoint needs
-     * the same list for §8.10.11's live-DNS check, and two places that each
+     * 🛑 One constructor for both callers. `DomainVerifier::fromConfig()` and
+     * the permission endpoint both need this list, the second for §8.10.11's
+     * live-DNS check, and two places that each
      * read `domains.resolvers` is two places that can end up asking
      * different resolvers — which would mean a hostname that verified
      * against one pair and was refused a certificate by another.

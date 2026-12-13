@@ -313,8 +313,7 @@ final class Indexer
      * The three pointers are read from the project — `default_version_id`,
      * `resolved_stable_version_id` and `resolved_latest_version_id` — because
      * those are what §8.6.4 makes authoritative, and deriving "the newest
-     * version" instead is the mistake `PublishedBuild`'s class note records
-     * costing Phase 28 a debugging session.
+     * version" instead is the mistake `PublishedBuild`'s class note records.
      *
      * 🛑 `active` and `listed` are both checked. `active = false` is inactive;
      * `listed = false` is §8.6's hidden, which is the state a maintainer puts a
@@ -324,8 +323,8 @@ final class Indexer
      * own search results.
      *
      * A version can be two channels at once — `latest` and `stable` very often
-     * resolve to the same version, which is `VersionOrder::pinChannels()`'s
-     * Phase 28 finding — so the list is deduplicated and the strongest channel
+     * resolve to the same version, as `VersionOrder::pinChannels()` also
+     * records — so the list is deduplicated and the strongest channel
      * name wins.
      *
      * @return list<array{0: ProjectVersion, 1: string}>
@@ -376,8 +375,8 @@ final class Indexer
      * row is what a scope row links to. A manifest naming a path with no
      * surviving mount row is legitimate (the manifest is immutable, the mount
      * row is not), and the scope then links to no row. Its ceiling does not
-     * come from here: the manifest carries it, and until Phase 40 reading it
-     * from this row is what lost it when the row was gone (B-02).
+     * come from here: the manifest carries it, and reading it
+     * from this row would lose it when the row is gone (B-02).
      *
      * @return array<string, array{id: string}>
      */

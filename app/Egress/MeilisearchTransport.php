@@ -65,10 +65,10 @@ final readonly class MeilisearchTransport implements SearchTransport
      * Meilisearch is dual-licensed `MIT AND BUSL-1.1`, and sharding (set up
      * through `/network`), S3-streaming snapshots (taken through `/snapshots`)
      * and dynamic search-rule previews are Enterprise Edition. §13.4 asks for
-     * code **incapable** of reaching them, "not merely not using them". Until
-     * Phase 45 this transport took any origin-relative path, so the next call
-     * written in a hurry could have reached one. Now a request this list does
-     * not name is refused before a connection is opened.
+     * code **incapable** of reaching them, "not merely not using them". A
+     * transport that took any origin-relative path would let the next call
+     * written in a hurry reach one, so a request this list does not name is
+     * refused before a connection is opened.
      *
      * An allowlist and not a denylist: a feature added to the Enterprise
      * Edition next year has a path that no denylist written today names.

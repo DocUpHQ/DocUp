@@ -123,8 +123,8 @@ final class Origins
     }
 
     /**
-     * 🛑 Refuse debug mode on any origin another machine can reach (Phase 38,
-     * S2-03).
+     * 🛑 Refuse debug mode on any origin another machine can reach
+     * (S2-03).
      *
      * Laravel's debug exception page renders the stack, the SQL with its
      * bindings and every inbound header, the requester's `Cookie` included, to

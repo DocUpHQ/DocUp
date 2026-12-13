@@ -225,15 +225,14 @@ final readonly class ProviderOutcome
     /**
      * The decision input §12.3 reads, **unioned with the session's own**.
      *
-     * 🛑 **The union is the correction, and Phase 22's tests found it.**
+     * 🛑 **The union, not the drivers' leaves alone.**
      *
-     * The first version used the session only for its `level` and took every
-     * leaf from the drivers. That silently removed Phase 22's own mechanism: a
-     * dashboard member reading a `members` version on a project with **no
-     * bindings configured** satisfied `{binding}` in P22, and under the first
-     * version of this method satisfied only `{public}` — so the decision header
-     * read `by=public` on a response no anonymous reader could obtain, and a
-     * rule written as `{binding}` would have refused the project's own members.
+     * Taking every leaf from the drivers and only the `level` from the session
+     * loses the session's own `{binding}`: a dashboard member reading a `members`
+     * version on a project with **no bindings configured** would satisfy only
+     * `{public}`, so the decision header would read `by=public` on a response no
+     * anonymous reader could obtain, and a rule written as `{binding}` would refuse
+     * the project's own members.
      *
      * §17 is explicit that this must keep working: P21's note says "readers are
      * members or anonymous only", and P23's own goal is "Useful private

@@ -111,14 +111,11 @@ final readonly class Domains
      *
      * 🛑 `prove()`, not `verify()`, and the name is load-bearing. §8.19.3 has
      * exactly one call site for `SignatureScheme::verify()` and the gate that
-     * enforces it greps `app/` for the bare literal `->verify(` — a proxy whose
-     * own comment in `ArchitectureTest` records two previous phases renaming
-     * their method rather than widening the allowlist, because "an allowlist
-     * that grows by one legitimate case per phase stops being a gate". Phase 33
-     * is the third, and it was the first caller of this method inside `app/`:
-     * Phase 18 shipped the service with no HTTP surface, so nothing in `app/`
-     * had ever called it. Renaming here keeps the gate narrow and reads better
-     * against §8.10.4's own word, which is *proof*.
+     * enforces it greps `app/` for the bare literal `->verify(` — a proxy, and
+     * `ArchitectureTest` records why a method is renamed rather than the
+     * allowlist widened: "an allowlist that grows by one legitimate case per
+     * phase stops being a gate". Renaming here keeps the gate narrow and reads
+     * better against §8.10.4's own word, which is *proof*.
      *
      * @param  string|null  $actorId  raw 16 bytes, or null when the system made the change
      *
@@ -408,11 +405,9 @@ final readonly class Domains
          * intersection and refused at write time otherwise."
          *
          * Here rather than in the endpoint, so that every caller that mounts a
-         * project meets the same refusal. Until Phase 40 nothing here refused
-         * it: the read side intersected, so a stored `public` never opened a
-         * `members` project, but an operator who saved it believed the project
-         * was public on this hostname, and the endpoint's own vocabulary
-         * turned `private` into a 500.
+         * project meets the same refusal. The read side intersects, so a stored
+         * `public` would never open a `members` project, but an operator who saved
+         * it would believe the project was public on this hostname.
          *
          * The vocabulary first, because an unknown value is no narrowing
          * question at all. Then the access namespace's own check, so the
@@ -437,11 +432,11 @@ final readonly class Domains
             ->exists();
 
         /*
-         * 🛑 §10.5's third mode, §8.11.1's host canonicalisation (Phase 43,
-         * RM-120 B-81): every request to this mount is answered with a 301 to
+         * 🛑 §10.5's third mode, §8.11.1's host canonicalisation (RM-120
+         * B-81): every request to this mount is answered with a 301 to
          * the project's canonical mount. It needs one to point at, so asking
          * for it first is refused rather than stored as a hostname that
-         * answers nothing, which is what the schema-only value did until now.
+         * answers nothing.
          */
         if ($redirect && ! $hasCanonical) {
             throw DomainRefused::of(
@@ -482,12 +477,11 @@ final readonly class Domains
          * 🛑 The row, §8.10.20's check of the hostname it joins and the audit
          * entry commit together or not at all (L-09, §8.22.4).
          *
-         * Until Phase 40 the row was saved first and checked afterwards,
-         * outside any transaction, so a refused mount stayed in the table
-         * with no audit entry and no routing bump, and was served once the
-         * hostname's snapshot was next built: a refusal that reported an
-         * error and did the thing anyway. §8.1.5's single-origin refusal is
-         * one of those checks now, made by {@see SharedOrigin::admit()} so
+         * Saved first and checked afterwards, outside any transaction, a refused
+         * mount would stay in the table with no audit entry and no routing bump,
+         * and be served once the hostname's snapshot was next built: a refusal
+         * that reported an error and did the thing anyway. §8.1.5's single-origin
+         * refusal is one of those checks, made by {@see SharedOrigin::admit()} so
          * that a collection member meets it too.
          */
         DB::transaction(function () use ($domain, $project, $mount, $pathPrefix, $exposure, $versionScope, $actorId): void {
@@ -502,12 +496,9 @@ final readonly class Domains
             SharedOrigin::admit($domain);
 
             /*
-             * 🛑 Audited, and it was not before Phase 33. Putting a project on
-             * a hostname decides who can reach which documentation at which
-             * address — §8.22.1's audit log is for exactly that — and until
-             * then the only caller was `PreviewHosts`, so the omission had no
-             * operator-visible consequence and nothing made it visible. An
-             * endpoint makes it one.
+             * 🛑 Audited. Putting a project on a hostname decides who can reach which
+             * documentation at which address, and §8.22.1's audit log is for exactly
+             * that.
              */
             Audit::record(
                 action: 'domain.mounted',
@@ -528,7 +519,7 @@ final readonly class Domains
         });
 
         /*
-         * After the commit, where it ran before Phase 40 too. The bump ends by
+         * After the commit. The bump ends by
          * clearing a cache, which is not transactional: cleared before the
          * commit, it could be refilled by a concurrent request from the rows
          * as they stood before this mount existed.
@@ -620,10 +611,10 @@ final readonly class Domains
 
             /*
              * 🛑 §8.10.20's derived flag, in the transaction that changed the
-             * mount set. {@see SharedOrigin::reconcile()} never refuses: until
-             * Phase 40 this re-ran the mount-time checks after the delete had
-             * committed, so a hostname whose remaining mounts already disagreed
-             * threw here and skipped the routing bump and the audit entry below.
+             * mount set. {@see SharedOrigin::reconcile()} never refuses: re-running
+             * the mount-time checks after the delete had committed would throw for a
+             * hostname whose remaining mounts already disagree, and skip the routing
+             * bump and the audit entry below.
              */
             SharedOrigin::reconcile($domain);
 

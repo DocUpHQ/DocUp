@@ -25,13 +25,10 @@ use Illuminate\Support\Facades\DB;
  * mean the first organisation on an installation can only be created by a
  * signed-in installation owner.
  *
- * Phase 33 found that nothing in `app/` had ever written such a row.
- * `docup:install` created a `users` row and stopped, so a correctly installed
- * DocUp had an administrator who could not create the first organisation
- * through the dashboard, through the API, or at all — while `docup:doctor`
- * reported the installation healthy. It was invisible because every test that
- * needed the role inserted it directly, which is this phase's recurring shape:
- * a control exercised only where it is also staged.
+ * Without such a row, a correctly installed DocUp has an administrator who cannot
+ * create the first organisation through the dashboard, through the API, or at
+ * all, while `docup:doctor` reports the installation healthy. A test that inserts
+ * the role directly cannot see that.
  *
  * ## One declaration, two readers
  *

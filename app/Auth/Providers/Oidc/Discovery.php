@@ -21,9 +21,8 @@ use Illuminate\Support\Facades\Cache;
  * because it is the one with no address policy, no pin and no redirect
  * refusal."
  *
- * That sentence was written four phases before this one, and it is the reason
- * §13.2's `league/oauth2-client` is **not** used here — see the build log's
- * Phase 24 entry for the proposed amendment. An issuer URL is operator-supplied
+ * That sentence is the reason §13.2's `league/oauth2-client` is **not** used
+ * here, a proposed amendment to §13.2. An issuer URL is operator-supplied
  * configuration pointing at a host DocUp will send a client secret to, which is
  * precisely the input §8.3.9 exists for: resolve-then-pin, no redirects, a
  * private-address refusal and a byte cap.

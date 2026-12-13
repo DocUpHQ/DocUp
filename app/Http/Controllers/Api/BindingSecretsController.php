@@ -19,7 +19,7 @@ use Illuminate\Http\Request;
  * Replace a binding's secrets (§8.12.2). Write-only: the answer is the binding,
  * which says only that it has secrets.
  *
- * Phase 42 (RM-2, RM-26): one action, so one controller, as the resource
+ * One action, so one controller (RM-2, RM-26), as the resource
  * verbs leave no name for it ({@see ProjectBindingController} has the rest).
  */
 final class BindingSecretsController

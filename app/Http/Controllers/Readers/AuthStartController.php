@@ -97,7 +97,7 @@ final readonly class AuthStartController
          * a browser that follows the redirect and then discards the session
          * cookie produces an infinite bounce with a 302 at each end and nothing
          * that looks like an error. §18.10 is the unverified assumption behind
-         * that risk, and this is why Phase 22 does not rest on it.
+         * that risk, and this is why the handoff does not rest on it.
          */
         $state = ReaderHandoffState::fromCookie($request->cookies->get(ReaderCookies::STATE));
 
@@ -120,7 +120,7 @@ final readonly class AuthStartController
          * An active `oidc` or `saml` binding means the project's readers
          * authenticate at an identity provider, so the member handoff — which
          * is behind `auth` — would bounce them to a dashboard login they have
-         * no account for. With no such binding, nothing changes from Phase 22.
+         * no account for. With no such binding, the member handoff stands.
          *
          * 🛑 The PKCE verifier cookie is set either way and the final hop is
          * `/_/auth/callback` either way, so §8.12.10's mechanism is untouched:
@@ -144,11 +144,10 @@ final readonly class AuthStartController
         $viaProvider = null;
 
         /*
-         * 🛑 `ldap` and `password` too (RM-25 O-04). Their pages
-         * existed — LDAP's since Phase 26b — but this list named only the two
-         * drivers with an identity provider to visit, so a reader of an LDAP-
-         * or password-protected project who followed the sign-in link was
-         * sent to the member handoff and a dashboard login they have no account
+         * 🛑 `ldap` and `password` too (RM-25 O-04). A list naming only the two
+         * drivers with an identity provider to visit would send a reader of an
+         * LDAP- or password-protected project who followed the sign-in link to the
+         * member handoff and a dashboard login they have no account
          * for. Both are credential pages on the dashboard host (§8.14.12), and
          * both end in the same handoff code this origin is waiting for.
          */

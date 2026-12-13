@@ -16,9 +16,8 @@ use Illuminate\Http\Response;
  *
  * It exists because **an absent `robots.txt` means "crawl everything"**. A 404
  * here is not the neutral outcome, it is the permissive one given by accident
- * — which is exactly what the installation did until Phase 36, when Laravel's
- * shipped `public/robots.txt` was found shadowing every host's file from the
- * document root, before PHP was reached.
+ * — and Laravel's shipped `public/robots.txt`, served from the document root
+ * before PHP is reached, would shadow every host's file.
  */
 final class DisallowCrawlingController
 {

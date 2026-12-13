@@ -94,9 +94,8 @@ final readonly class MountPolicy
      * anything only where it is stricter than the version, and that is
      * exactly where loosening it declassifies.
      *
-     * Phase 13 held that this could never happen, because every mount was
-     * validated against the ceiling when it was made (B-01). That is true
-     * only while the version's visibility stands still, and §18.23 records
+     * Every mount was validated against the ceiling when it was made (B-01), but
+     * that holds only while the version's visibility stands still, and §18.23 records
      * it not standing still: a version flipped to public after its mounts
      * were made is protected inside each stricter mount by the ceiling
      * ALONE, and loosening that ceiling is what lets the next publication
@@ -128,12 +127,11 @@ final readonly class MountPolicy
      *   2. An explicit `component_grants` row names a team the actor is in.
      *
      * 🛑 **An organisation-owned component (`owner_team_id` null) is owned by
-     * no team, so every team needs a grant for it.** Phase 13 read null the
-     * other way — nobody's team owns it, so nobody needs a grant — and that
-     * made every team-less component mountable by any project admin in the
-     * organisation: "implicitly organisation-wide", the one reading §8.7.8
-     * rules out by name (B-03). The ceiling was then all that stood between
-     * such a component and a public project. Existing mounts are untouched,
+     * no team, so every team needs a grant for it.** The other reading of null —
+     * nobody's team owns it, so nobody needs a grant — makes every team-less
+     * component mountable by any project admin in the organisation: "implicitly
+     * organisation-wide", the one reading §8.7.8 rules out by name (B-03). Existing
+     * mounts are untouched,
      * because the grant is asked when a mount is made and at no other time;
      * what changes is that the next mount needs a grant, which
      * {@see ComponentGrants::grant()} accepts for a team-less component for

@@ -29,9 +29,9 @@ use Illuminate\Http\Request;
  * as §8.14.2's reason codes, 422. This controller adds only the scope: the
  * project in the path, and a revision of that project or "not found".
  *
- * Publication is {@see ThemeRevisionPublicationController}'s. Preview, asset
- * upload and organisation-level revisions are Phase 43's (D1-01, D1-03), with
- * the dashboard's theme screens.
+ * Publication is {@see ThemeRevisionPublicationController}'s, preview
+ * {@see ThemeRevisionPreviewController}'s and asset upload
+ * {@see ThemeAssetController}'s (D1-01, D1-03).
  */
 final class ThemeRevisionController
 {

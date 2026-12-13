@@ -17,7 +17,7 @@ namespace App\Builds\Runner;
  * as a convention — a repository value spelled `; docker run --privileged`
  * arrives as a filename that does not exist.
  *
- * Extracted in Phase 07 because the warden, the cgroup sampler and the
+ * One class because the warden, the cgroup sampler and the
  * §8.5.12 self-test all need it. The duplicate `proc_open` each of them
  * would otherwise have carried is exactly where the shell creeps back in:
  * the fourth copy is the one somebody writes with `exec()` because it was

@@ -14,11 +14,10 @@ use Illuminate\Support\Facades\DB;
 /**
  * 🛑 Is the database link actually encrypted? (SPEC 9.3, ASVS V12.3.1.)
  *
- * Phase 36's exit criterion names "a non-TLS database link" as one of the
- * seven conditions this command must catch, and Phase 36's build log
- * recorded all seven as present. This one was not: `DatabaseCheck` above
- * reads the server VERSION, which is a different fact. Phase 37's ASVS
- * matrix found it, which is what a matrix is for.
+ * §17's Phase 36 exit criterion names "a non-TLS database link" as one of
+ * the seven conditions this command must catch. `DatabaseCheck` reads the
+ * server VERSION, which is a different fact, so the transport is its own
+ * check. The ASVS matrix found it missing, which is what a matrix is for.
  *
  * Read from the session's own cipher rather than from configuration,
  * because `MYSQL_ATTR_SSL_CA` being set says what was asked for and

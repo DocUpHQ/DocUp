@@ -15,11 +15,10 @@ namespace App\Builds;
  * > `sphinx-rtd-theme` consumes them. The aliases are a documented
  * > compatibility shim with a stated deprecation policy, not an accident."
  *
- * 🛑 **The project scope is withheld, not emptied** (§8.4.6, §8.7.10). Phase
- * 06 implements the default `agnostic` mode only; §8.4.12's `project_bound`
- * opt-in arrives with the rest of the configuration contract in Phase 09.
- * Until then a build is reusable by every project that mounts the component,
- * which is the property §8.7.9's content key depends on — and injecting one
+ * 🛑 **The project scope is withheld, not emptied** (§8.4.6, §8.7.10). Only the
+ * default `agnostic` mode is implemented, and §8.4.12's `project_bound` opt-in
+ * is refused (RM-109), so a build is reusable by every project that mounts the
+ * component — the property §8.7.9's content key depends on. Injecting one
  * project's `READTHEDOCS_CANONICAL_URL` into an artifact served under another
  * project's domain is the concrete harm, not a theoretical one.
  *
@@ -165,10 +164,9 @@ final readonly class BuildEnvironment
      * The project scope is dropped entirely — the key is absent from the
      * returned array, not present with an empty value.
      *
-     * @param  bool  $projectBound  §8.4.12's opt-in. Always false in Phase 06;
-     *                              the parameter exists so Phase 09 adds a
-     *                              caller rather than editing this method, and
-     *                              so the forbidden case is testable now.
+     * @param  bool  $projectBound  §8.4.12's opt-in, which is not
+     *                              implemented: true is refused, and
+     *                              a test asserts the refusal.
      * @return array<string, string>
      */
     public function forContainer(bool $projectBound = false): array
@@ -182,7 +180,7 @@ final readonly class BuildEnvironment
 
         if ($projectBound) {
             throw new \LogicException(
-                'build_context_mode: project_bound arrives with the §8.4 contract in Phase 09 (§8.4.12)',
+                'build_context_mode: project_bound is not implemented (§8.4.12)',
             );
         }
 

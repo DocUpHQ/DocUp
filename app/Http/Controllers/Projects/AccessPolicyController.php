@@ -14,7 +14,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
 /**
- * Give the project a reader policy from the Access screen (§8.12.9; Phase 42,
+ * Give the project a reader policy from the Access screen (§8.12.9;
  * O-01). It starts with no rules — which denies every reader, and the page
  * says so in red until a rule is written.
  */

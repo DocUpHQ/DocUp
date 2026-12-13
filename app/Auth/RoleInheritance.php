@@ -17,8 +17,7 @@ use App\Support\Uuid;
 use Illuminate\Support\Facades\DB;
 
 /**
- * 🛑 §8.2.9's inheritance opt-out, with its optional dual approval (Phase 42,
- * RM-77 A-13).
+ * 🛑 §8.2.9's inheritance opt-out, with its optional dual approval (RM-77 A-13).
  *
  * > "Projects MUST be able to opt out of organisation-level role inheritance
  * > by a single audited flag, with optional dual approval. That flag is the

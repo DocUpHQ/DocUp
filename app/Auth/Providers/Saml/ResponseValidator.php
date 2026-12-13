@@ -632,7 +632,7 @@ final readonly class ResponseValidator
      * 🛑 `DateTimeImmutable` with an explicit UTC zone, never `strtotime`:
      * SAML instants are xsd:dateTime and always carry a zone, but a malformed
      * one must be *null* rather than whatever the parser guessed from the
-     * server's locale. Phase 23 found the same trap in `Carbon::createFromFormat`.
+     * server's locale. `Carbon::createFromFormat` has the same trap.
      */
     private static function instant(string $value): ?int
     {

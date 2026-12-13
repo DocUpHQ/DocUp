@@ -26,11 +26,11 @@ use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
- * Accepting an invitation (§8.2.4; Phase 42, O-01, RM-22).
+ * Accepting an invitation (§8.2.4; O-01, RM-22).
  *
- * {@see Invitations::accept()} existed from Phase 02 and nothing reached it,
- * so an invitation could be issued and never used. This is the page the link
- * `docup:users:invite` prints lands on.
+ * This is the page the link `docup:users:invite` prints lands on, and the
+ * route to {@see Invitations::accept()}: without it an invitation could be
+ * issued and never used.
  *
  * Three cases, decided by who is looking and whether the invited address has
  * an account:

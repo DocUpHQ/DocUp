@@ -51,13 +51,10 @@ final class RequireRecentAuthentication
      * names the area so a reader can check the list against the requirement
      * rather than against the code.
      *
-     * This list was four entries until Phase 37, carrying a note that domains
-     * and share grants would "join this list when they exist, in Phases 10 and
-     * 21". Both phases shipped; nobody came back. Phase 37's ASVS matrix found
-     * it while mapping V7.5.1, because that requirement asks the question from
-     * outside - "is full re-authentication required before modifying sensitive
-     * attributes" - and answering it meant reading §8.13.5's list rather than
-     * this one.
+     * The list follows §8.13.5's, not notes promising later entries: ASVS
+     * V7.5.1 asks the question from outside - "is full re-authentication
+     * required before modifying sensitive attributes" - and answering it means
+     * reading §8.13.5's list rather than this one.
      *
      * The two added entries are latent today: no dashboard route mutates a
      * domain or a share grant yet, and the API is token-authenticated, where

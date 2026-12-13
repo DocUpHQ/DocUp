@@ -73,7 +73,7 @@ enum SourceRejection: string
      */
     case CredentialsInUrl = 'git_url.credentials_in_url';
 
-    /** A non-ASCII host. Punycode is accepted; §8.10.7's confusable rules are Phase 18. */
+    /** A non-ASCII host. Punycode is accepted; §8.10.7's confusable rules govern documentation hosts. */
     case NonAsciiHost = 'git_url.non_ascii_host';
 
     /** A port outside the allowlist, where the operator has configured one. */

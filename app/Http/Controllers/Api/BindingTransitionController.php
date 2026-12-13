@@ -24,7 +24,7 @@ use Illuminate\Validation\Rule;
  * without a passed probe and a human test login; the machine enforces it in
  * {@see Bindings::transition()}, and nothing here could satisfy it.
  *
- * Phase 42 (RM-2, RM-26): one action, so one controller, as the resource
+ * One action, so one controller (RM-2, RM-26), as the resource
  * verbs leave no name for it ({@see ProjectBindingController} has the rest).
  */
 final class BindingTransitionController

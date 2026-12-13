@@ -14,10 +14,10 @@ use App\Egress\IpAddressClassifier;
  * 🛑 One address-range matcher, for everything in DocUp that compares a client
  * address against an operator's list.
  *
- * Two features need this: §8.12.17's `ip_allowlist` reader gate and §8.13.6's
- * "optional CIDR binding" on a dashboard API token. Phase 23 wrote the first
- * one inside {@see IpAllowlistDriver}; Phase 26b needed the second and
- * extracted it here rather than writing it twice.
+ * Two features need this: §8.12.17's `ip_allowlist` reader gate
+ * ({@see IpAllowlistDriver}) and §8.13.6's "optional CIDR binding" on a
+ * dashboard API token. Both call this one matcher rather than each writing
+ * its own.
  *
  * ## 🛑 Why a second copy would have been a bug and not just duplication
  *
@@ -38,8 +38,7 @@ use App\Egress\IpAddressClassifier;
  *   inconsistency. A **deny** list must recognise every spelling of a
  *   forbidden address or an attacker picks the one it misses; an **allow** list
  *   must refuse every spelling the operator did not enter, because there the
- *   fail-closed direction is refusal. Phase 26b nearly normalised this while
- *   adding §8.13.6's token binding, and the corpus case is what stopped it.
+ *   fail-closed direction is refusal. A corpus case pins the asymmetry.
  *
  *   An operator who needs both spellings lists both, which is exactly what
  *   `App\Http\Middleware\OnlyFromLoopback` does.

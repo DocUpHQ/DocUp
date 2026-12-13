@@ -32,16 +32,13 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
  * `password` cast is `hashed`, which routes through the SPEC 8.12.16 Argon2id
  * parameters in `config/hashing.php` - never Laravel's m=1024 default.
  *
- * Authentication itself is Phase 02 (SPEC 8.13). Phase 01 gives the table and
- * the model so the first administrator can exist before sign-in does.
+ * Authentication itself is SPEC 8.13's, through Fortify.
  *
- * 🛑 **`TwoFactorAuthenticatable` is not decoration.** Phase 02
- * enabled `Features::twoFactorAuthentication()`, published the columns and
- * wired the challenge view — and left the trait off, which made the whole
- * feature unreachable:
+ * 🛑 **`TwoFactorAuthenticatable` is not decoration.** Without the trait the
+ * whole feature is unreachable, however it is configured:
  * {@see RedirectIfTwoFactorAuthenticatable} gates the
  * challenge on `in_array(TwoFactorAuthenticatable::class,
- * class_uses_recursive($user))`, so a user who enrolled would have been issued
+ * class_uses_recursive($user))`, so a user who enrolled would be issued
  * a secret, shown a QR code, and then signed in with a password alone for ever.
  * A silent no-op in the authentication path, which is the class of defect
  * §9.4's level-9 namespaces exist for.

@@ -24,8 +24,8 @@ use App\Versions\VersionOrder;
  *   §8.6.4 comparator — `semver` (default), `pep440`, `calver`, `alphabetical`
  *   or an explicit custom order — with a separate per-project toggle for
  *   whether `latest` and `stable` are pinned to the top of the list or sorted
- *   in place." 🛑 Delegated whole to {@see VersionOrder}, which Phase 10 built
- *   and which is also what the dashboard and the API use. A second ordering
+ *   in place." 🛑 Delegated whole to {@see VersionOrder},
+ *   which is also what the dashboard and the API use. A second ordering
  *   here would be the failure §8.6.4 names: "A list ordered one way and a
  *   pointer derived another."
  *

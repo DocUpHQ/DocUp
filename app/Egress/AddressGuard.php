@@ -43,7 +43,7 @@ final readonly class AddressGuard
      *                                      that exercise the redirect and byte-cap controls
      *                                      against a real loopback server. Nothing in `app/`
      *                                      passes false, and an architecture test says so.
-     * @param  bool  $permitPrivateAddress  🛑 §8.10.14, Phase 19. True only for a
+     * @param  bool  $permitPrivateAddress  🛑 §8.10.14. True only for a
      *                                      hostname the operator named in
      *                                      `egress.internal_destinations`, and it waives
      *                                      exactly two classes — private and unique-local.

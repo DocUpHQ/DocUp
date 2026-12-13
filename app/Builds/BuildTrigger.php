@@ -29,9 +29,9 @@ use Illuminate\Database\UniqueConstraintViolationException;
  * deduplication becomes eight slightly different checks, seven of which are
  * wrong by the time anyone notices.
  *
- * Phase 06 creates `manual` and `api` requests. The webhook kinds arrive with
- * §8.19.3's signature verification in Phase 11, and they arrive as *callers
- * of this class* rather than as a second way to start a build.
+ * Manual and API requests, and the webhook kinds with §8.19.3's signature
+ * verification, all arrive as *callers of this class* rather than as a second
+ * way to start a build.
  */
 final readonly class BuildTrigger
 {

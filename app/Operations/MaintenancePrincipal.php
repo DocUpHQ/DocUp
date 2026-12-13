@@ -19,13 +19,12 @@ use Illuminate\Support\Facades\DB;
  * > purging MUST run as a **separate, scheduled maintenance principal**
  * > holding the table-scoped privileges those operations need"
  *
- * Until Phase 38 the account existed and nothing used it: every partition
- * statement ran as the application, which could do so only because it held
- * ALL on the schema, and that same grant let it drop the triggers that make
- * the audit log append-only. deploy/mysql/init/30-application-principal.sql
- * now takes every definition-changing privilege away from the application,
- * so each statement that changes a partitioned table's layout comes through
- * here:
+ * Run as the application, a partition statement would need ALL on the
+ * schema, and that same grant would let the application drop the triggers
+ * that make the audit log append-only (D2-03).
+ * deploy/mysql/init/30-application-principal.sql takes every
+ * definition-changing privilege away from the application, so each
+ * statement that changes a partitioned table's layout comes through here:
  *
  * - {@see Partitions::maintain()}, the nightly horizon top-up;
  * - {@see Partitions::drop()}, used by `access_decisions` retention and by

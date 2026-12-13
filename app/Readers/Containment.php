@@ -38,9 +38,8 @@ use Illuminate\Support\Facades\Storage;
  * `curl`. The script is what §8.12.22 means by the system shipping the check,
  * and both halves of that sentence run it: compose.yaml's one-shot
  * `containment` service on every start of the stack, through the app
- * container's own edge, and CI against both edge drivers. Until Phase 40
- * (C-06) this paragraph said "at start-up" while nothing in the deployment ran
- * it there. `App\Http\Controllers\Health\SelfTestController` reports the verdict at §8.1.10's
+ * container's own edge, and CI against both edge drivers (C-06).
+ * `App\Http\Controllers\Health\SelfTestController` reports the verdict at §8.1.10's
  * `/_/health/self-test`, and `docup:doctor` fails on a missing or failed one.
  *
  * ## 🛑 Why a missing verdict is not a pass
@@ -167,13 +166,13 @@ final readonly class Containment
 
     /**
      * 🛑 The same private version's derived surfaces, each of which must also
-     * be refused with no credentials (Phase 38: S1-11, S1-12).
+     * be refused with no credentials (S1-11, S1-12).
      *
-     * Phase 38 found three paths under `/_/` that answered for a private
-     * project with no decision at all. The document path was refused, so the
-     * self-test passed, and the inventory, the cross-reference map and the
-     * provenance document were served beside it. A probe of the document alone
-     * cannot see that class of defect, so the plan now names one path of each:
+     * Three paths under `/_/` — the inventory, the cross-reference map and
+     * the provenance document — could answer for a private project with no
+     * decision while the document path is refused, and a probe of the
+     * document alone would pass beside them. So the plan names one path of
+     * each:
      *
      * - `/_/x/{component}/_xref.json`, the cross-reference map (S1-11);
      * - `/_/x/{component}/objects.inv`, when a component has an inventory;
@@ -285,8 +284,8 @@ final readonly class Containment
 
         return [
             'passed' => (bool) $decoded['passed'],
-            // 🛑 `is_numeric` then cast, never `is_int` — Phase 20's finding
-            // applies to anything that round-tripped through JSON.
+            // 🛑 `is_numeric` then cast, never `is_int`: anything that round-tripped
+            // through JSON can arrive as a float or a numeric string.
             'status' => is_numeric($decoded['status'] ?? null) ? (int) $decoded['status'] : 0,
             'summary' => is_string($decoded['summary'] ?? null) ? $decoded['summary'] : '',
             'host' => is_string($decoded['host'] ?? null) ? $decoded['host'] : null,

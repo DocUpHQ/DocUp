@@ -13,7 +13,7 @@ use App\Console\Doctor\DoctorReport;
 /**
  * 🛑 The application key is EFFECTIVE, not merely written down (SPEC 8.1.9).
  *
- * Found in Phase 36 by following the README verbatim, and it is the
+ * Found by following the README verbatim, and it is the
  * nastiest of the first-run failures because every artefact looks right:
  * `docup:install` reports "APP_KEY generated", `.env` holds the key, and
  * the dashboard answers 500 with "No application encryption key has been

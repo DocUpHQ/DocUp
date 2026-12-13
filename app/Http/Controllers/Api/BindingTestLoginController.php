@@ -35,7 +35,7 @@ use Illuminate\Http\Request;
  * `binding.test_login_unavailable` (SAML, LDAP, mTLS) or
  * `binding.transition_not_permitted` (not in `verifying`).
  *
- * Phase 42 (RM-2, RM-26): one action, so one controller, as the resource
+ * One action, so one controller (RM-2, RM-26), as the resource
  * verbs leave no name for it ({@see ProjectBindingController} has the rest).
  */
 final class BindingTestLoginController
