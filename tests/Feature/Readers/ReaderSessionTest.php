@@ -392,6 +392,21 @@ final class ReaderSessionTest extends TestCase
     }
 
     /**
+     * 🛑 RM-222's existence boundary: a session cookie this project never
+     * issued is not a refused credential. A 401 for any cookie value, where a
+     * path nothing serves answers 404, would tell anybody which private
+     * projects exist. The tossed handle above is the same boundary for a real
+     * handle of another origin.
+     */
+    public function test_a_session_cookie_this_project_never_issued_is_the_404(): void
+    {
+        $response = $this->read($this->alphaOne, [ReaderCookies::SESSION => str_repeat('n', 43)]);
+
+        $this->assertSame((int) AbuseCorpus::expect('reader-022'), $response->getStatusCode());
+        $this->assertNull($response->headers->get('WWW-Authenticate'), '🛑 no challenge for a credential this project never issued');
+    }
+
+    /**
      * 🛑 "Revoking a session … stops service within one subsequent request."
      *
      * §8.12.15's bound, and the mechanism is what makes it exact: the revoke
@@ -420,8 +435,12 @@ final class ReaderSessionTest extends TestCase
          * 🛑 The **same cookies**, including the still-unexpired grant. The
          * grant's signature is as valid as it was a moment ago; what changed is
          * one integer in one row.
+         *
+         * 🛑 And the refusal is §8.12.23 case (a)'s challenge, not the 404: the
+         * handle was this project's, so the reader is asked to sign in again
+         * rather than told the project vanished (RM-222).
          */
-        $this->assertNotFound($this->read($this->alphaOne, $cookies));
+        $this->assertChallenged($this->read($this->alphaOne, $cookies));
     }
 
     /**
@@ -605,7 +624,7 @@ final class ReaderSessionTest extends TestCase
         $logout->assertRedirect('/');
 
         /* Alpha is out… */
-        $this->assertNotFound($this->read($this->alphaOne, $onAlpha));
+        $this->assertChallenged($this->read($this->alphaOne, $onAlpha));
 
         /* …and beta has not noticed. */
         $this->read($this->betaHost, $onBeta)->assertOk();
@@ -698,7 +717,7 @@ final class ReaderSessionTest extends TestCase
         ));
 
         $logout->assertRedirect('/');
-        $this->assertNotFound($this->read($this->alphaOne, $signedIn));
+        $this->assertChallenged($this->read($this->alphaOne, $signedIn));
     }
 
     /**
@@ -1078,6 +1097,17 @@ final class ReaderSessionTest extends TestCase
         }
 
         return $cookies;
+    }
+
+    /**
+     * §8.12.23 case (a): this project's credential was presented and refused.
+     *
+     * @param  TestResponse<Response>  $response
+     */
+    private function assertChallenged(TestResponse $response): void
+    {
+        $this->assertSame((int) AbuseCorpus::expect('reader-021'), $response->getStatusCode(), '🛑 §8.12.23 (a): a refused credential of this project is challenged');
+        $this->assertNotNull($response->headers->get('WWW-Authenticate'));
     }
 
     /** @param  TestResponse<Response>  $response */

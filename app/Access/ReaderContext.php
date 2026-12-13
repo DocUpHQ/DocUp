@@ -247,4 +247,26 @@ final class ReaderContext
     {
         return $this->level->order() >= AccessLevel::Authenticated->order();
     }
+
+    /**
+     * The same reader, marked as having presented a credential that was
+     * refused (§8.12.23 case (a)), which is what lets a refusal be a 401.
+     *
+     * For a refusal found before the providers ran, a refused grant or
+     * session handle, which the providers cannot see (RM-222).
+     */
+    public function withCredentialRejected(): self
+    {
+        return new self(
+            level: $this->level,
+            satisfiedLeaves: $this->satisfiedLeaves,
+            satisfiedBindings: $this->satisfiedBindings,
+            credentialPresented: true,
+            credentialRejected: true,
+            scope: $this->scope,
+            subject: $this->subject,
+            scopes: $this->scopes,
+            breakGlassId: $this->breakGlassId,
+        );
+    }
 }

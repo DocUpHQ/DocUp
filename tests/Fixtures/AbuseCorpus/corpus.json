@@ -3985,6 +3985,22 @@
       "note": "RM-51 (C-05), Phase 43. The password used to travel as docup_password on every request (query or body), so it sat in every access log and history entry; a session fixes that, and a session that outlived a password change would make rotating the password pointless. Expected: the old session is refused at once and the change is audited as reader.password.sessions_ended."
     },
     {
+      "id": "reader-021",
+      "category": "reader",
+      "defends": "8.12.23",
+      "input": "GET /en/latest/ on a members-only project's host, replaying a session cookie the reader was issued there, after an administrator revoked that session",
+      "expect": "401",
+      "note": "RM-222. A refused session handle and a refused grant were recorded on EstablishedReader, which EffectiveAccess never read, so case (a) never fired for them and the reader was told the project did not exist. Expected: the challenge, with WWW-Authenticate, so the reader is asked to sign in again."
+    },
+    {
+      "id": "reader-022",
+      "category": "reader",
+      "defends": "8.12.23",
+      "input": "GET /en/latest/ on a members-only project's host with a session cookie this project never issued: noise, or another origin's real handle",
+      "expect": "404",
+      "note": "RM-222's existence boundary. If any unresolvable cookie counted as a refused credential, a private project would answer 401 where a path nothing serves answers 404, an existence oracle for any cookie value. Expected: the default 404. A refused grant counts only when it was minted for this project on this domain (GrantVerifier::wasMintedFor), for the same reason on a shared hostname."
+    },
+    {
       "id": "logging-003",
       "category": "logging",
       "defends": "8.12.16",
