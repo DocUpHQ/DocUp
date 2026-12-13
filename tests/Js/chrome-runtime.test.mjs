@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /*
- * The §17 deliverables that are runtime behaviour and nothing else: the
- * cross-reference rewriter (§8.7.17), the search takeover (§8.15.12) and
- * `chrome_mode` (§8.15.7) from Phase 28, and from Phase 31 the analytics
- * beacon with §8.17.1's consent hook and §8.17.7's feedback widget.
+ * The requirements that are runtime behaviour and nothing else: the
+ * cross-reference rewriter (§8.7.17), the search takeover (§8.15.12),
+ * `chrome_mode` (§8.15.7), and the analytics beacon with §8.17.1's consent
+ * hook and §8.17.7's feedback widget.
  *
  * Each is a claim about what the runtime does to **somebody else's page**, so
  * each is tested against one — a document with a generator's own markup in it,
@@ -126,7 +126,7 @@ test('§8.17.3: the beacon carries the event and the path and nothing identifyin
      * at the server so that there is nothing to filter: no referrer, no screen
      * dimensions, no client hints, no identifier of any kind.
      *
-     * 🛑 `build` is GONE, and its absence is a Phase 31 requirement rather
+     * 🛑 `build` is absent, and its absence is §8.9.4's requirement rather
      * than a tidy-up. §8.9.4 permits a project to be resolved from the request's
      * host and path and from nothing else, so a build id in a reader-supplied
      * body could only ever be ignored or be a trusted project-resolution input
@@ -499,7 +499,7 @@ test('the payload is requested for the document being read, with credentials', a
 // ------------------------------------------------- §9.5.3, the chrome's words
 
 /*
- * Phase 43 (RM-20, D1-06). The chrome speaks the documentation's language: the
+ * RM-20 (D1-06): the chrome speaks the documentation's language. The
  * payload carries the strings (`App\Addons\ChromeStrings`), and the runtime's
  * own table is only the English default for a payload that predates them.
  */
@@ -583,9 +583,9 @@ test('the runtime defaults and lang/en/reader.php name the same strings', async 
 // --------------------------------------------- §8.11.9, rel=canonical in the DOM
 
 /*
- * Phase 43 (RM-119, B-61): the `Link` header already carried the canonical URL;
- * the DOM did not, and a crawler that ignores headers saw every serving alias
- * as an indexable copy.
+ * RM-119 (B-61): the `Link` header carries the canonical URL, and the DOM must
+ * too, or a crawler that ignores headers sees every serving alias as an
+ * indexable copy.
  */
 function canonicals(context) {
     return [...context.document.head.querySelectorAll('link[rel="canonical"]')].map((link) => link.getAttribute('href'))
@@ -629,9 +629,8 @@ test('§8.11.9: a canonical that is not an absolute http(s) URL is ignored', asy
 })
 
 /*
- * §8.14.7's logo and footer (RM-57 D1-05). Until Phase 43 an
- * uploaded logo and a theme's footer reached the payload and nothing drew
- * them.
+ * §8.14.7's logo and footer (RM-57, D1-05): an uploaded logo and a theme's
+ * footer reach the payload, and these hold that the chrome draws them.
  */
 
 /** A payload whose branding carries the given assets and chrome content. */

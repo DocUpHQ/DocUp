@@ -147,9 +147,9 @@ final class RedirectRuleTest extends TestCase
      * same rule, and `/api/:splat` → `/api/v1/:splat` is structurally
      * identical and is the commonest section move there is. It is also the
      * shape Read the Docs' own documentation gives as the recipe for
-     * redirecting a directory, which is how Phase 34 found it: the most
-     * ordinary redirect in an imported project stopped resolving. Each rule
-     * now fires at most once per request (§8.11.3, amended), so the cap is
+     * redirecting a directory, so a cap that refused it would break the most
+     * ordinary redirect in an imported project. Each rule fires at most once
+     * per request (§8.11.3, amended), so the cap is
      * asserted against what it is for — a chain somebody wrote across several
      * rules.
      */
@@ -521,11 +521,10 @@ final class RedirectRuleTest extends TestCase
     /**
      * 🛑 A version-agnostic target that drops the remainder is refused too.
      *
-     * The same refusal `prefix` has had since Phase 20, and the reason Phase
-     * 34 moved the question onto `RedirectKind::carriesSplat()`: `Redirects`
-     * asks it twice, and adding the second kind at one call site and not the
-     * other would have stored a rule sending every page under a section to
-     * one page.
+     * The same refusal `prefix` has, and the reason the question lives on
+     * `RedirectKind::carriesSplat()`: `Redirects` asks it twice, and adding a
+     * kind at one call site and not the other would store a rule sending
+     * every page under a section to one page.
      */
     public function test_a_version_agnostic_rule_that_discards_its_remainder_is_refused(): void
     {
@@ -626,8 +625,8 @@ final class RedirectRuleTest extends TestCase
      * comment, and returns early rather than validating `/` as a target. The
      * cycle detector three statements earlier did not share that knowledge,
      * read the scope as a literal edge, and refused `/ → /` as a self-loop.
-     * So two of the six redirect types had been impossible to create at any
-     * scope since Phase 20, including through the API, and the root scope is
+     * So two of the six redirect types were impossible to create at any
+     * scope, including through the API, and the root scope is
      * the commonest one there is.
      *
      * Found by §8.21.1's importer, because `html_to_clean_url` is what a Read

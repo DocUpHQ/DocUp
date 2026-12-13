@@ -410,10 +410,10 @@ final class MountPolicyTest extends TestCase
     /**
      * 🛑 A mount never crosses organisations, even for a caller that spans
      * every organisation, where the tenancy scope hides nothing (§8.2.1,
-     * Phase 45, RM-233).
+     * RM-233).
      *
-     * Until Phase 45 the scope was the only control: a console command or a
-     * job could mount another organisation's component into this one's
+     * Without this check the scope is the only control: a console command or
+     * a job could mount another organisation's component into this one's
      * version, and its documentation would publish under this
      * organisation's name.
      */
@@ -453,8 +453,8 @@ final class MountPolicyTest extends TestCase
      *
      * Each half simulates a write that landed between the caller's read and
      * the mount: an ownership change that took the actor's permission away,
-     * and a tightening that took the version's fit away. Phase 13 decided
-     * both from the model it was handed, so both mounts went through — the
+     * and a tightening that took the version's fit away. Decided from the
+     * model the caller was handed, both mounts would go through — the
      * check-then-act race that putting the checks inside the write's
      * transaction, under a lock on the component row, closes.
      */
@@ -508,20 +508,15 @@ final class MountPolicyTest extends TestCase
     }
 
     /**
-     * 🛑 Phase 14 lifts Phase 13's blanket refusal, and this test is
-     * what replaced it.
+     * 🛑 A second mount at a **disjoint** prefix is ordinary. What makes it
+     * safe is §8.7.6's nav splicing, §8.7.14's collision policy and §8.7.15's
+     * shadowing refusal together, and the refusal that remains is §8.7.15's
+     * narrow one, which is the next test.
      *
-     * Phase 13 refused every second mount with
-     * `composition.multiple_mounts_not_yet_supported`, naming §8.7.6's nav
-     * splicing, §8.7.14's collision policy and §8.7.15's shadowing refusal
-     * as the reason — all three had to land together. They did, in Phase
-     * 14, so a second mount at a **disjoint** prefix is now ordinary.
-     *
-     * The blanket refusal became §8.7.15's narrow one, which is the next
-     * test. Keeping both assertions in one place is deliberate: "a second
-     * mount is allowed" and "a shadowing second mount is not" are one
-     * rule, and a reader who finds only the first would reasonably assume
-     * there is no second.
+     * Keeping both assertions in one place is deliberate: "a second mount is
+     * allowed" and "a shadowing second mount is not" are one rule, and a
+     * reader who finds only the first would reasonably assume there is no
+     * second.
      */
     public function test_a_second_component_at_a_disjoint_prefix_is_accepted(): void
     {

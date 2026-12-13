@@ -200,7 +200,7 @@ final class GeneratorConformanceTest extends TestCase
      *
      * 🛑 These are the first builds in DocUp's history to install
      * dependencies while running repository code, which is the combination
-     * Phase 07's CONNECT proxy and nftables backstop exist to contain. A
+     * §8.5.9's CONNECT proxy and the nftables backstop exist to contain. A
      * failure here is as likely to be the egress policy as the generator,
      * which is why the failure message carries the log.
      *
@@ -823,7 +823,7 @@ final class GeneratorConformanceTest extends TestCase
          * 🛑 Owned by the container's user. Every build container runs as
          * uid 10001 with every capability dropped (§8.5.8), so it does not
          * have `CAP_DAC_OVERRIDE` and root-owned files are simply
-         * unreadable — the failure Phase 07 spent an afternoon on.
+         * unreadable.
          */
         $this->chownTree($root);
     }
