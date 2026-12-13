@@ -226,6 +226,46 @@ final class ImageSupplyChainTest extends TestCase
     }
 
     /**
+     * 🛑 RM-210 (CI-10; §9.3.6): every Alpine base is a line Alpine still
+     * supports.
+     *
+     * Four images sat on 3.21 after it left support on 2026-11-01. Their scan
+     * stayed green because the scanner reads the line's own security database,
+     * and an unsupported line's stops receiving fixes. A green scan of a dead
+     * line is not evidence, so the date is checked here instead.
+     *
+     * The end-of-support dates are Alpine's published ones
+     * (alpinelinux.org/releases: each line gets two years). A line that is not
+     * in the table fails, so a bump has to add its date. On the day a pinned
+     * line expires, this test fails on purpose: that is the reminder.
+     */
+    public function test_every_alpine_base_is_a_supported_line(): void
+    {
+        $endOfSupport = [
+            '3.22' => '2027-05-01',
+            '3.23' => '2027-11-01',
+            '3.24' => '2028-05-01',
+        ];
+
+        $found = 0;
+
+        foreach (glob(self::ROOT.'/deploy/Dockerfile*') ?: [] as $path) {
+            preg_match_all('/^FROM alpine:(\d+\.\d+)@sha256:[0-9a-f]{64}\b/m', (string) file_get_contents($path), $lines);
+
+            foreach ($lines[1] as $line) {
+                $found++;
+                $name = basename($path);
+
+                $this->assertArrayHasKey($line, $endOfSupport, "{$name} is on Alpine {$line}, which is past support or not in this table");
+                $this->assertLessThan($endOfSupport[$line], date('Y-m-d'), "{$name}: Alpine {$line} left support on {$endOfSupport[$line]}");
+            }
+        }
+
+        // The control: the four images RM-210 moved, with mdbook's two stages.
+        $this->assertGreaterThanOrEqual(5, $found, 'the Alpine FROM lines were not found');
+    }
+
+    /**
      * 🛑 RM-179 (A-18): the Node toolchain image is on the line §11.1 names,
      * which is also the one `package.json` requires. The image said 22 while
      * the README and `engines` said 24, and nothing compared them.
