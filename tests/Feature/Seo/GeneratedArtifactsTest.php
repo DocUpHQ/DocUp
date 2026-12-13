@@ -697,8 +697,12 @@ final class GeneratedArtifactsTest extends TestCase
          * **document** path, not `generated.unknown_file`. The resolver header
          * is what distinguishes "the build does not have it" from "the route
          * never reached the right controller", which is exactly the confusion
-         * that hid the parameter defect.
+         * that hid the parameter defect. The status and the header's presence
+         * are asserted too, because a 500 carries no resolver header at all,
+         * and the comparison below would pass on one.
          */
+        $response->assertNotFound();
+        $this->assertNotNull($response->headers->get(RejectNonCanonicalPath::RESOLVER_HEADER));
         $this->assertNotSame(
             'generated.unknown_file',
             $response->headers->get(RejectNonCanonicalPath::RESOLVER_HEADER),

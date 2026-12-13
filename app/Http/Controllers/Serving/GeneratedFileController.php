@@ -110,7 +110,7 @@ final class GeneratedFileController
          * whatever is at the root. §8.11.6's "per domain mount" is this
          * line.
          */
-        $mount = $this->mountFor($snapshot->mounts, $path, $file);
+        $mount = $this->mountFor($snapshot, $path, $file);
 
         if ($mount === null) {
             /*
@@ -274,42 +274,33 @@ final class GeneratedFileController
     }
 
     /**
-     * @param  list<SnapshotMount>  $mounts
+     * The mount whose root this file is, or null when the path is not a mount root.
+     *
+     * 🛑 Matched exactly as the resolver's first step matches a domain mount,
+     * by {@see RoutingSnapshot::matchFor()}: the longest stored prefix on a
+     * segment boundary of the path without its leading slash. This used to
+     * compare the raw path's `/docs` with the stored `docs`, which never
+     * matched, so a prefixed mount's four files all went to the document path
+     * and answered 404 (RM-259). Only the root mount, whose prefix is empty,
+     * worked.
+     *
+     * The file has to be the whole remainder. `/en/v1/sitemap.xml` on a root
+     * mount leaves `en/v1/sitemap.xml`, which is a build's file at its own
+     * URL and belongs to the document path.
+     *
+     * A redirect-mode mount has no files of its own (§8.10.2). Its requests
+     * go to the document path too, which answers them with the mount's 301,
+     * as it answers its pages.
      */
-    private function mountFor(array $mounts, string $path, string $file): ?SnapshotMount
+    private function mountFor(RoutingSnapshot $snapshot, string $path, string $file): ?SnapshotMount
     {
-        $prefix = substr($path, 0, strlen($path) - strlen($file) - 1);
-        $prefix = $prefix === '' ? '' : rtrim($prefix, '/');
+        $match = $snapshot->matchFor($path);
 
-        foreach ($mounts as $mount) {
-            if ($mount->mode === 'redirect') {
-                continue;
-            }
-
-            if (rtrim($mount->pathPrefix, '/') === $prefix) {
-                /*
-                 * An exact prefix match is the answer, and there is at most
-                 * one: §10.5 puts `UNIQUE (domain_id, path_prefix)` on the
-                 * table.
-                 */
-                return $mount;
-            }
+        if ($match === null || $match->remainder !== $file || $match->mount->mode === 'redirect') {
+            return null;
         }
 
-        /*
-         * 🛑 There was a root-mount fallback here — `$best = $mount` when both
-         * `$prefix` and `$mount->pathPrefix` were empty — and it was dead code
-         * from the day it was written. `rtrim('', '/')` and `rtrim('/', '/')`
-         * are both `''`, so a root mount against an empty prefix has already
-         * matched exactly and returned above. A 2026-12-05 analyser bump
-         * proved it ("Result of && is always false") rather than anybody
-         * reading it.
-         *
-         * Deleted rather than kept as a belt: a branch that cannot run is not
-         * a safety net, it is a second answer to a question §10.5's
-         * `UNIQUE (domain_id, path_prefix)` already makes single-valued.
-         */
-        return null;
+        return $match->mount;
     }
 
     /** @return array<string, string> */
