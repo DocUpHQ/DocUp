@@ -11,6 +11,7 @@ use App\Audit\ActorType;
 use App\Audit\Audit;
 use App\Auth\OrganisationContext;
 use App\Auth\Providers\BindingContext;
+use App\Auth\Providers\Ldap\DirectoryGroups;
 use App\Models\ReaderIdentity;
 use App\Readers\ReaderSessions;
 use App\Support\Invalidation;
@@ -113,6 +114,8 @@ final readonly class ReaderProvisioning
 
         if ($mode->mapsGroups()) {
             $this->reconcile($binding, $identity, $claims, $groupsClaim, $now);
+        } else {
+            $this->writeGroups($binding, $identity, [], $now);
         }
 
         return $identity;
@@ -145,8 +148,10 @@ final readonly class ReaderProvisioning
         string $groupsClaim,
         ?int $now = null,
     ): void {
-        /* The same gate {@see self::provision()} applies: a mode that maps no groups reconciles none. */
+        /* The same gate {@see self::provision()} applies: a mode that maps no groups holds none. */
         if (! $mode->mapsGroups()) {
+            $this->writeGroups($binding, $identity, [], $now ?? time());
+
             return;
         }
 
@@ -641,6 +646,26 @@ final readonly class ReaderProvisioning
             }
         }
 
+        $this->writeGroups($binding, $identity, $groups, $now);
+    }
+
+    /**
+     * Store an identity's groups, and re-decide it on the next request when
+     * they changed.
+     *
+     * 🛑 RM-224: also called with no groups by a binding whose mode maps none.
+     * Groups written while it mapped them were otherwise kept for good: nothing
+     * ages a provider's sign-in assertion ({@see DirectoryGroups} ages only
+     * the ones a directory can confirm again), so a binding switched to
+     * `create_reader` left its readers at `members` indefinitely. A binding's
+     * mode cannot be changed through DocUp, only outside it, and a sign-in is
+     * the first moment DocUp reads the new mode. The groups go then, and the
+     * epoch bump makes that the next request's answer.
+     *
+     * @param  list<string>  $groups  the portal groups this identity now holds
+     */
+    private function writeGroups(BindingContext $binding, ReaderIdentity $identity, array $groups, int $now): void
+    {
         sort($groups);
 
         $encoded = (string) json_encode($groups);
