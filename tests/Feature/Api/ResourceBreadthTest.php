@@ -27,18 +27,17 @@ use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 /**
- * §8.19.1's floor, for the families Phase 33 round five added: teams and their
- * membership, §8.7.8's component grants, §8.2.5's collections and §8.8's
- * manifests.
+ * §8.19.1's floor, for teams and their membership, §8.7.8's component grants,
+ * §8.2.5's collections and §8.8's manifests.
  *
  * 🛑 **Two of these tests are about a permission widening, not about a
  * resource.** Team membership is read by {@see MountPolicy::permitsActor()},
  * so a team write is an authorisation write wearing a bookkeeping coat: adding
  * a stranger to a team grants them mount permission on that team's components,
- * and deleting a team sets `components.owner_team_id` to NULL, which until
- * Phase 40 read as "every project admin may mount this" (B-03; a team-less
- * component now needs a grant like any other). The endpoints that would make
- * either happen quietly are the ones worth a test.
+ * and deleting a team sets `components.owner_team_id` to NULL. Were a null
+ * owner read as "every project admin may mount this", that deletion would
+ * widen too; a team-less component needs a grant like any other (B-03). The
+ * endpoints that would make either happen quietly are the ones worth a test.
  */
 final class ResourceBreadthTest extends TestCase
 {
@@ -142,11 +141,11 @@ final class ResourceBreadthTest extends TestCase
     /**
      * 🛑 The widening a team deletion would perform.
      *
-     * `components.owner_team_id` is `ON DELETE SET NULL`, and until Phase 40 a
-     * null owner was read as the state every project admin may mount. So
-     * without this refusal, deleting a team was a declassification primitive
-     * whose audit event says `team.deleted`. A team-less component now needs
-     * a grant like any other (B-03), and the refusal stands regardless: an
+     * `components.owner_team_id` is `ON DELETE SET NULL`. Were a null owner
+     * read as the state every project admin may mount, deleting a team would
+     * be a declassification primitive whose audit event says `team.deleted`.
+     * A team-less component needs a grant like any other (B-03), and the
+     * refusal stands regardless: an
      * ownership lost as a side effect is a change nobody decided.
      */
     public function test_a_team_that_owns_a_component_cannot_be_deleted(): void
@@ -304,13 +303,13 @@ final class ResourceBreadthTest extends TestCase
 
     /**
      * 🛑 An organisation-owned component takes a grant, and the grant is what
-     * lets a team mount it (§8.7.8, Phase 40's B-03).
+     * lets a team mount it (§8.7.8, B-03).
      *
-     * This test used to assert the opposite — `composition.grant_pointless`,
-     * on the reading that every project admin could already mount a
-     * component no team owned. That reading was the defect: "Mounting is not
-     * implicitly organisation-wide". A grant to the team that owns the
-     * component is still refused, because owning is the permission.
+     * The tempting reading is the opposite — `composition.grant_pointless`,
+     * on the grounds that every project admin may already mount a component
+     * no team owns. §8.7.8 rules it out: "Mounting is not implicitly
+     * organisation-wide". A grant to the team that owns the component is
+     * still refused, because owning is the permission.
      */
     public function test_an_organisation_owned_component_takes_a_grant_and_needs_one(): void
     {

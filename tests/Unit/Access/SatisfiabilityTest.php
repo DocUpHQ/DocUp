@@ -241,7 +241,7 @@ final class SatisfiabilityTest extends TestCase
      * "additionally append a named case to the permanent abuse corpus". The
      * corpus README's rule 4 names authorisation explicitly.
      *
-     * Asserted the way Phase 05's and Phase 03's corpus tests are: the corpus
+     * Asserted the way the corpus's other families are: the corpus
      * is the commitment, and this stops the implementation quietly choosing
      * different words. A case expecting an identifier no enum carries would
      * otherwise fail only as a confusing mismatch, in a dataset, long after the
@@ -263,14 +263,14 @@ final class SatisfiabilityTest extends TestCase
         );
 
         /*
-         * Write-time refusals, and since Phase 38 the read-time ones too.
+         * Write-time refusals, and the read-time ones too.
          * `authz-007` (S1-01) is the family's first case about a decision
          * rather than a requirement: a scoped credential read outside its
          * scope on a project with no policy. Its identifier is an
          * {@see AccessReason}, and naming one the enum does not have fails
          * here exactly as a misspelt refusal does.
          *
-         * And since Phase 40, §8.12.20's break-glass: `authz-009` and
+         * And §8.12.20's break-glass: `authz-009` and
          * `authz-010` (C-17) are refusals of the override itself, so their
          * identifiers are {@see BreakGlassRejection}'s.
          */

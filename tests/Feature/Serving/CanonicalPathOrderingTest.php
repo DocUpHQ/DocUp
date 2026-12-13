@@ -29,11 +29,10 @@ use Tests\TestCase;
  * > the pipeline is the whole of its value**."
  *
  * Phase 04's exit criterion asked for the "before" to be "asserted by
- * instrumentation". Until Phase 40 it was asserted by the status code, which
- * cannot see it: the rejection returns 400 wherever it sits. So nothing noticed
- * that RejectNonCanonicalPath was fourth in both document groups, behind a
- * limiter that reads the cache before a search's handler, or that the bare
- * apexes did not run it at all.
+ * instrumentation". A status code cannot see it: the rejection returns 400
+ * wherever it sits. Asserted that way, nothing would notice
+ * `RejectNonCanonicalPath` behind a limiter that reads the cache before a
+ * search's handler, or a group that does not run it at all.
  *
  * These tests count what a request touched instead: every cache read the cache
  * repositories report, and every query. A hostile path must touch neither, on
@@ -50,13 +49,14 @@ final class CanonicalPathOrderingTest extends TestCase
     /**
      * What a request for the front controller looks like to Symfony.
      *
-     * 🛑 The input that tells the old order from the new. Given these, Symfony
-     * takes an encoded `/index%2Ephp` prefix for the script's own base URL and
-     * routes the rest, so `/index%2Ephp/_/search` is matched as the search
-     * endpoint while its raw path stays non-canonical. {@see PenaltyBoxLimiter}
-     * reads the penalty box before a search's handler, so before Phase 40 this
-     * request was a cache read and only then a 400. The values are what
-     * FrankenPHP passes for `public/index.php`.
+     * 🛑 The input that tells a check behind the limiter from one in front of
+     * it. Given these, Symfony takes an encoded `/index%2Ephp` prefix for the
+     * script's own base URL and routes the rest, so `/index%2Ephp/_/search` is
+     * matched as the search endpoint while its raw path stays non-canonical.
+     * {@see PenaltyBoxLimiter} reads the penalty box before a search's
+     * handler, so with the check behind it this request is a cache read and
+     * only then a 400. The values are what FrankenPHP passes for
+     * `public/index.php`.
      *
      * @var array<string, string>
      */
@@ -112,10 +112,9 @@ final class CanonicalPathOrderingTest extends TestCase
     }
 
     /**
-     * 🛑 `path-009`: the bare apexes, which did not run the check at all before
-     * Phase 40.
+     * 🛑 `path-009`: the bare apexes run the check too.
      *
-     * Their routes are exact paths, which is why it was left out, but the router
+     * Their routes are exact paths, which makes it look unneeded, but the router
      * matches the decoded path with a trailing slash trimmed. Each of these
      * reached a controller and was served.
      */

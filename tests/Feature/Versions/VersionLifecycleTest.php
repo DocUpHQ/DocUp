@@ -193,15 +193,13 @@ final class VersionLifecycleTest extends TestCase
     }
 
     /**
-     * 🛑 §8.6.14's operator half, which had no write path until Phase 34.
+     * 🛑 §8.6.14's operator half.
      *
      * "The pointer MUST be settable by an operator **and** by an automation
-     * rule": the automation rule wrote the column directly, nothing offered
-     * the operator anything, and every test that wanted a default pointer
-     * set the column itself — which is why thirty-three phases did not notice.
-     * `docup:import:rtd` is what needed it, because reproducing a Read the
-     * Docs project's `stable`/`latest` pointers is one of Phase 34's exit
-     * criteria.
+     * rule". A test that wants a default pointer and sets the column itself
+     * proves neither half, so this one goes through the operator's write path.
+     * `docup:import:rtd` depends on it, because reproducing a Read the Docs
+     * project's `stable`/`latest` pointers is one of Phase 34's exit criteria.
      */
     public function test_the_default_pointer_is_settable_and_audited_and_invalidates(): void
     {
@@ -326,10 +324,10 @@ final class VersionLifecycleTest extends TestCase
     /**
      * 🛑 §8.6.2's `listed`, with the audit row §8.22.4 requires.
      *
-     * Three classes wrote this column before Phase 34 and each was correct in
-     * a different respect: the automation engine bumped no epoch and wrote no
-     * audit row, the API handler bumped the epoch and wrote no audit row, and
-     * nothing wrote both. Hiding a version removes it from the flyout, the
+     * The automation engine and the API handler both write this column
+     * through {@see VersionOperations::setListed()}, so the epoch and the
+     * audit row are one place's job: a writer of its own would be correct in
+     * one respect at best. Hiding a version removes it from the flyout, the
      * sitemap, `llms.txt` and search for every reader, so "who did that, and
      * when" is a question an incident review will ask.
      */
@@ -645,8 +643,7 @@ final class VersionLifecycleTest extends TestCase
      *
      * Eloquent types `fresh()` as `?Model` and the row is always there, so
      * every call site would otherwise carry a `?? $original` that reads as
-     * if the row might have vanished. Carried from Phase 08's handover
-     * note, which named this exact friction.
+     * if the row might have vanished.
      */
     private function reload(ProjectVersion $version): ProjectVersion
     {

@@ -261,15 +261,14 @@ final class ReaderAuthorisationTest extends TestCase
     }
 
     /**
-     * 🛑 "200s for a member" — through the gate rather than through HTTP,
-     * because no reader session exists until Phase 22.
+     * 🛑 "200s for a member", as the gate decides it, with the context a
+     * reader session constructs and nothing else in the way.
      *
-     * Said plainly rather than skipped: §17 gives P22 "`reader_identities`
-     * physically disjoint from `users`" and the PKCE handoff, so there is no
-     * way to *present* a member identity over HTTP yet. What exists is the
-     * decision, and this drives it with the context P22 will construct — so
-     * the half that can be built is built and asserted, and the half that
-     * cannot is named.
+     * The same 200 over HTTP, with a session this installation minted
+     * presented through the kernel, is the positive control in
+     * {@see self::test_a_real_request_from_outside_the_allowlist_404s_with_a_live_session()}.
+     * That test also has an allowlist in the path, so this one isolates the
+     * decision.
      */
     public function test_a_private_version_200s_for_a_member_through_the_gate(): void
     {
