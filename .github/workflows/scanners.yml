@@ -10,10 +10,13 @@
 # a scanner people ignore is worse than one that does not run, because its
 # green tick is believed.
 #
-# So: weekly, on a tag, and on demand. The things that genuinely must run per
-# change are in `gate.yml` - Pint, Larastan, the suites, the architecture
-# tests, the abuse corpus, the sandbox suite, the ASVS matrix and
-# `composer audit`. Those are fast and they guard the catastrophic class.
+# So: weekly, on a tag, on demand, and on a pull request that changes the
+# stack itself or the supply chain it reads (Phase 39, CI-04; the trigger says
+# which paths, and why application code is not one of them). The things that
+# genuinely must run per change are in `gate.yml` - Pint, Larastan, the
+# suites, the architecture tests, the abuse corpus, the sandbox suite, the
+# ASVS matrix and `composer audit`. Those are fast and they guard the
+# catastrophic class.
 #
 # 🛑 WHAT THIS STACK CAN AND CANNOT SEE, stated here because believing
 # otherwise is the failure mode:
@@ -40,13 +43,31 @@
 #                   It is why Psalm is here ALONGSIDE PHPStan rather than
 #                   instead of it: they are different questions.
 #
-#   Trivy           Dependencies, the two shipped images, infrastructure
+#   Trivy           Dependencies, every shipped image, infrastructure
 #                   configuration and committed secrets.
 #
 #   Scorecard       🛑 A TREND, NOT A GATE. SPEC 9.3.6 is explicit, and the
 #                   reason is in the spec: "a repository with no history
 #                   cannot score". Making it a gate would mean failing builds
 #                   over a metric the project cannot move in a single commit.
+#
+# 🛑 WHAT FAILS A RUN (Phase 39, CI-05). Until Phase 39, nothing did: every
+# exit status was discarded, the results went only to the security tab, and
+# nobody was asked to look there. Now each scanner fails on a finding that
+# its committed baseline does not accept, and a failure nobody is watching
+# opens an issue (the `notify` job):
+#
+#   Semgrep         On a pull request, anything its base commit does not
+#                   have. Elsewhere, anything without a `nosemgrep: <rule>`
+#                   comment giving the reason on its line.
+#   Psalm taint     Any flow not in `psalm-baseline.xml`.
+#   Trivy           Anything `.trivyignore.yaml` does not accept, and its
+#                   acceptances expire. A fixable CRITICAL in a shipped image
+#                   blocks a tag whatever that file says.
+#   CodeQL          Nothing here. Its results go to code scanning, and on a
+#                   pull request GitHub's own code-scanning check fails at the
+#                   threshold set in the repository's settings.
+#   Scorecard       Never (SPEC 9.3.6).
 #
 name: scanners
 
@@ -59,15 +80,45 @@ on:
     tags: ['v*']
   workflow_dispatch:
 
+  # 🛑 A pull request that changes the stack, or the supply chain only this
+  # stack reads, and no other pull request (Phase 39, CI-04).
+  #
+  # Until Phase 39 nothing ran this workflow but a schedule that had not yet
+  # fired, so none of its jobs had ever executed: a broken scanner, a stale
+  # baseline or a vulnerable base image reached `main` unproven. Each path is
+  # either the stack's own configuration or an input it is the only reader
+  # of - the images and their Dockerfiles, the lock files, the workflows.
+  # Application code is deliberately absent: SPEC 9.4 keeps the whole-program
+  # analyses off the per-change path, and the weekly run is what sees an
+  # application change.
+  #
+  # 🛑 A path-filtered workflow can never be a REQUIRED status check. A pull
+  # request that touches none of these paths never starts it, and a required
+  # check that never starts waits as "Expected" until somebody overrides it.
+  # These jobs report on the pull requests they run for; making one of them
+  # binding is a ruleset decision, and it would need this filter removed.
+  pull_request:
+    paths:
+      - .github/workflows/**
+      - .trivyignore.yaml
+      - psalm.xml
+      - psalm-baseline.xml
+      - deploy/**
+      - composer.lock
+      - package-lock.json
+
 # 🛑 Least privilege by default (SPEC 9.3.6), widened per job and no further.
 # `security-events: write` is what SARIF upload needs and it is granted only to
 # the jobs that upload.
 permissions:
   contents: read
 
+# A newer push to a pull request makes its older run moot, so that run is
+# cancelled. Nothing else is: a manual run on `main` would otherwise cancel the
+# scheduled run sharing its ref, and a cancelled scan reports nothing at all.
 concurrency:
   group: scanners-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # ===========================================================================
@@ -93,10 +144,12 @@ jobs:
         language: [javascript-typescript, actions]
 
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       - name: Initialise CodeQL
-        uses: github/codeql-action/init@bd1677e6543e453c6fa94c1e3b3227af5a7d69d6 # v3
+        uses: github/codeql-action/init@bd1677e6543e453c6fa94c1e3b3227af5a7d69d6 # v3.39.6
         with:
           languages: ${{ matrix.language }}
           # `security-extended` rather than the default suite: this runs weekly
@@ -105,7 +158,7 @@ jobs:
           queries: security-extended
 
       - name: Analyse
-        uses: github/codeql-action/analyze@bd1677e6543e453c6fa94c1e3b3227af5a7d69d6 # v3
+        uses: github/codeql-action/analyze@bd1677e6543e453c6fa94c1e3b3227af5a7d69d6 # v3.39.6
         with:
           category: /language:${{ matrix.language }}
 
@@ -121,22 +174,69 @@ jobs:
       contents: read
       security-events: write
 
+    # The scanner's own image, so the version that runs is the one pinned
+    # here. Its base is Alpine, and the JavaScript actions below still run in
+    # it: on an x64 runner the Actions runner detects a musl container and
+    # switches to the Alpine build of Node it ships, and on arm64 it refuses
+    # ("JavaScript Actions in Alpine containers are only supported on x64
+    # Linux runners", actions/runner StepHost.cs). So `runs-on` stays an x64
+    # label; ScannerStackTest holds it there.
     container:
-      image: semgrep/semgrep
+      image: semgrep/semgrep:1.189.0@sha256:2408c330d17e5454690bb878ecbe48161ca20dca131c763128f0dc4b01e27d40
 
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          # The whole history: on a pull request the scan below also scans
+          # the base commit, and a shallow clone does not have it.
+          fetch-depth: 0
 
-      # 🛑 `--sarif` and `|| true`, with the gating decision made in the next
-      # step rather than by the scanner's exit code.
+      # 🛑 A NEW finding fails the run, and nothing else does (Phase 39,
+      # CI-05).
       #
-      # Semgrep exits non-zero on any finding, including ones this project has
-      # considered and accepted. Letting that fail the job directly would mean
-      # the only way to get a green run is to suppress findings at the source,
-      # which puts `nosemgrep` comments in the code. Uploading the SARIF puts
-      # them in the security tab where they can be triaged with a reason.
+      # On a pull request, new means absent from the base commit:
+      # `--baseline-commit` scans both and reports the difference. A finding
+      # the project already carries does not fail every pull request, and a
+      # rule added to a registry pack since last week does not either, because
+      # both commits are scanned with the same rules.
+      #
+      # Everywhere else - the schedule, a tag, a manual run - the whole tree
+      # is scanned and every finding counts, because there is no earlier
+      # commit to compare with. There the committed baseline is in the code:
+      # a finding the project accepts carries `nosemgrep: <rule-id>` and the
+      # reason on its line, where review reads it. Until Phase 39 this step
+      # avoided such comments by discarding the exit status (`|| true`) and
+      # sending everything to the security tab for triage. That left nothing
+      # that could fail, and a dismissal in the security tab is reviewed by
+      # nobody. A `.semgrepignore` would also accept findings, by path, but it
+      # REPLACES Semgrep's own ignore list (vendor/, tests/, node_modules/...)
+      # rather than adding to it, so a new one starts as a copy of that list.
+      #
+      # `--error` makes a finding exit 1; Semgrep's `scan` otherwise exits 0
+      # whatever it finds. The status is recorded rather than acted on, so
+      # the upload still happens on a run that is about to fail: a run that
+      # failed before uploading would block and hide what blocked it.
       - name: Scan
+        id: scan
+        shell: bash
+        env:
+          # Empty except on a pull request.
+          BASELINE: ${{ github.event.pull_request.base.sha }}
         run: |
+          set -u
+
+          # The workspace directory belongs to the runner's own user and this
+          # container runs as root, so git refuses the repository for
+          # "dubious ownership". actions/checkout trusts it for its own
+          # commands only, in a git config it removes. Semgrep lists its
+          # targets with git, and compares with the base commit through git.
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+          if [ -n "$BASELINE" ]; then
+            set -- --baseline-commit "$BASELINE"
+          fi
+          status=0
           semgrep scan \
             --config p/php \
             --config p/security-audit \
@@ -144,10 +244,13 @@ jobs:
             --config p/owasp-top-ten \
             --config p/dockerfile \
             --config p/github-actions \
-            --sarif --output semgrep.sarif \
+            --error \
+            --sarif-output=semgrep.sarif \
             --metrics off \
             --exclude vendor --exclude node_modules --exclude public/build \
-            . || true
+            "$@" \
+            . || status=$?
+          echo "status=${status}" >> "$GITHUB_OUTPUT"
 
           # A scan that produced no SARIF at all did not run. That is a
           # failure, and a silent one if nobody checks: the upload step would
@@ -155,11 +258,32 @@ jobs:
           # nothing new.
           test -s semgrep.sarif
 
+      # Not on a pull request. There the report holds only what is new, and
+      # code scanning would read every finding missing from it as fixed.
       - name: Upload the findings
-        uses: github/codeql-action/upload-sarif@bd1677e6543e453c6fa94c1e3b3227af5a7d69d6 # v3
+        if: github.event_name != 'pull_request'
+        uses: github/codeql-action/upload-sarif@bd1677e6543e453c6fa94c1e3b3227af5a7d69d6 # v3.39.6
         with:
           sarif_file: semgrep.sarif
           category: semgrep
+
+      - name: A finding not in the baseline fails the run
+        env:
+          STATUS: ${{ steps.scan.outputs.status }}
+        run: |
+          case "$STATUS" in
+            0)
+              echo 'Semgrep found nothing the baseline does not accept.'
+              ;;
+            1)
+              echo '::error::Semgrep found something the baseline does not accept; the Scan step lists it. Fix it, or accept it with nosemgrep and the reason on its line.'
+              exit 1
+              ;;
+            *)
+              echo "::error::Semgrep stopped with exit status ${STATUS}, so this run checked nothing."
+              exit 1
+              ;;
+          esac
 
   # ===========================================================================
   # Psalm taint analysis - the only whole-program PHP data-flow check here
@@ -174,11 +298,18 @@ jobs:
       security-events: write
 
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-
-      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
-          php-version: '8.4'
+          persist-credentials: false
+
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          # 8.5, not the gate's 8.4 floor. The committed baseline is a record
+          # of what one analysis found, and it was made on 8.5, the PHP both
+          # shipped images run; on another PHP it is another analysis. The
+          # version the code is checked against still comes from
+          # composer.json's ^8.4.1, so the floor holds either way.
+          php-version: '8.5'
           extensions: pdo_mysql, intl, zip, gd, bcmath, sodium, pcntl, curl
           coverage: none
           tools: composer:v2
@@ -186,7 +317,14 @@ jobs:
       - name: Provide an environment file before anything boots the app
         run: cp .env.example .env
 
-      - run: composer install --no-interaction --prefer-dist --no-progress
+      # With Composer's token, for the reason `gate.yml` gives at its head:
+      # unauthenticated downloads from `api.github.com` are rate-limited per
+      # runner address, and four consecutive gate runs in Phase 26a failed on
+      # it. This step only, never the job (CI-16).
+      - name: Install dependencies
+        env:
+          COMPOSER_AUTH: '{"github-oauth":{"github.com":"${{ secrets.GITHUB_TOKEN }}"}}'
+        run: composer install --no-interaction --prefer-dist --no-progress
 
       # 🛑 `--taint-analysis` ONLY, and the reason matters.
       #
@@ -198,24 +336,87 @@ jobs:
       # a source (request input) to a sink (a shell argument, an SQL fragment,
       # a file path, HTML) across call boundaries.
       #
-      # `|| true` for the same reason as Semgrep: the findings are triaged in
-      # the security tab, not suppressed in the source to make a job green.
+      # 🛑 Against the committed baseline, so a NEW flow fails the run and
+      # the flows already triaged do not (Phase 39, CI-05). The `|| true` this
+      # replaced discarded every result.
+      #
+      # `psalm-baseline.xml` holds the 61 flows Psalm found on 2026-12-10, and
+      # accepting a flow into it is a triage decision, recorded with its
+      # reason in `resources/assurance/taint-triage.md`. Psalm matches an
+      # entry by file, issue type and the code it flags, not by line, so an
+      # edit above a triaged flow does not resurface it. Fixing a flow leaves
+      # its entry behind, so delete the entry with the fix: the baseline then
+      # shrinks rather than keeping room for a new flow of the same shape.
+      # ScannerGateTest holds its size to what it is.
+      #
+      # Memory is not a risk here, measured rather than assumed (CI-04).
+      # Psalm raises PHP's `memory_limit` to unlimited itself unless it is
+      # given `--use-ini-defaults`, so the ceiling is the runner's 16 GB and
+      # not setup-php's php.ini. On 2026-12-10 this analysis peaked at
+      # 1.06 GB and took 101 s with four workers, the runner's core count. No
+      # `--memory-limit` is passed: a lower cap could only fail a run that
+      # would have finished.
       - name: Analyse taint flows
+        id: psalm
         run: |
           php artisan key:generate
+          status=0
           ./vendor/bin/psalm \
             --taint-analysis \
+            --use-baseline=psalm-baseline.xml \
             --report=psalm-taint.sarif \
             --no-cache \
-            --no-progress || true
+            --no-progress || status=$?
+          echo "status=${status}" >> "$GITHUB_OUTPUT"
 
           test -s psalm-taint.sarif
 
+      # On a pull request too. Psalm's report carries every flow, with the
+      # baselined ones as notes, so code scanning sees nothing go missing.
       - name: Upload the findings
-        uses: github/codeql-action/upload-sarif@bd1677e6543e453c6fa94c1e3b3227af5a7d69d6 # v3
+        uses: github/codeql-action/upload-sarif@bd1677e6543e453c6fa94c1e3b3227af5a7d69d6 # v3.39.6
         with:
           sarif_file: psalm-taint.sarif
           category: psalm-taint
+
+      # 🛑 The gate, and why it does not trust Psalm's exit status.
+      #
+      # Psalm 7 exits 0 after a taint analysis that writes a report under
+      # GitHub Actions (`GITHUB_WORKFLOW` set), however many new flows it
+      # found. This was measured on 2026-12-10 by planting a flow against this
+      # baseline: two errors in the report, and exit status 0. A gate on the
+      # exit status alone would never fire here, though it would locally. So
+      # this counts the results in the report that are anything other than a
+      # note (Psalm writes a baselined flow as a note). It fails on any of
+      # them, and on an analysis that did not finish.
+      - name: A taint flow not in the baseline fails the run
+        env:
+          STATUS: ${{ steps.psalm.outputs.status }}
+        run: |
+          set -euo pipefail
+          # `$report`, `$run` and `$result` are PHP's, so the single quotes
+          # that keep them from the shell are the point; ShellCheck cannot
+          # tell PHP from a forgotten double quote (SC2016, Phase 39, CI-12).
+          # shellcheck disable=SC2016
+          unaccepted="$(php -r '
+            $report = json_decode((string) file_get_contents($argv[1]), true, 512, JSON_THROW_ON_ERROR);
+            $count = 0;
+            foreach ($report["runs"] ?? [] as $run) {
+                foreach ($run["results"] ?? [] as $result) {
+                    $count += in_array($result["level"] ?? "warning", ["note", "none"], true) ? 0 : 1;
+                }
+            }
+            echo $count;
+          ' psalm-taint.sarif)"
+          if [ "$unaccepted" != 0 ]; then
+            echo "::error::${unaccepted} taint flow(s) not in psalm-baseline.xml; the analysis step lists them. Fix each one, or triage it in resources/assurance/taint-triage.md and add it to the baseline."
+            exit 1
+          fi
+          if [ "$STATUS" != 0 ]; then
+            echo "::error::Psalm stopped with exit status ${STATUS}, so this run checked nothing."
+            exit 1
+          fi
+          echo 'No taint flow beyond the committed baseline.'
 
   # ===========================================================================
   # Trivy - dependencies, images, configuration and secrets
@@ -230,31 +431,60 @@ jobs:
       security-events: write
 
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       - name: Scan the repository
-        uses: aquasecurity/trivy-action@475ab18123c21804f6ef7a5d0f5c80d7f136cc78 # master
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
+          # The release defaults to Trivy v0.70.0. v0.77.0 is what the master
+          # commit this pin replaced installed, so pinning did not downgrade the
+          # scan. Raised with the action, by hand or by Dependabot's proposal.
+          version: v0.77.0
           scan-type: fs
           scanners: vuln,secret,misconfig
           format: sarif
           output: trivy-fs.sarif
-          # 🛑 `exit-code: 0` here and `1` on the image scan below, which is
-          # not an inconsistency. A filesystem scan reports misconfigurations
-          # and the project's deliberate choices among them (a container that
-          # runs a scheduler as root in the dev overlay, say); an image scan
-          # reports CVEs in shipped bytes, which is a release-blocking fact.
+          # `exit-code: 0` on the report, which uploads everything, the
+          # project's deliberate choices included (a container that runs a
+          # scheduler as root in the dev overlay, say). The gate below is the
+          # step that fails, and only on what `.trivyignore.yaml` does not
+          # accept.
           exit-code: '0'
           severity: CRITICAL,HIGH,MEDIUM
+          # 🛑 Without this, the line above does nothing (CI-04). For SARIF
+          # output the action unsets `TRIVY_SEVERITY` unless this is true
+          # (its entrypoint.sh, v0.36.0), so every LOW and UNKNOWN reached the
+          # security tab while the file said otherwise.
+          limit-severities-for-sarif: true
 
       - name: Upload the findings
-        uses: github/codeql-action/upload-sarif@bd1677e6543e453c6fa94c1e3b3227af5a7d69d6 # v3
+        uses: github/codeql-action/upload-sarif@bd1677e6543e453c6fa94c1e3b3227af5a7d69d6 # v3.39.6
         with:
           sarif_file: trivy-fs.sarif
           category: trivy-filesystem
 
+      # 🛑 The gate (Phase 39, CI-05): the same scan, failing on anything
+      # `.trivyignore.yaml` does not accept. Each acceptance there names what
+      # it accepts, why, and the date it lapses, after which Trivy reports the
+      # finding again. `ignore-unfixed` here and not in the report: a
+      # vulnerability with no fixed version is still seen, but cannot fail a
+      # run that has nothing to upgrade to.
+      - name: A finding not in the baseline fails the run
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.77.0
+          scan-type: fs
+          scanners: vuln,secret,misconfig
+          format: table
+          exit-code: '1'
+          severity: CRITICAL,HIGH,MEDIUM
+          ignore-unfixed: true
+          trivyignores: .trivyignore.yaml
+
   trivy-images:
-    name: Trivy (the two shipped images)
+    name: Trivy (every shipped image)
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -265,9 +495,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 🛑 BOTH images, because an installation on the nginx profile runs the
-        # FPM one - and a vulnerability present only there would be invisible
-        # to a stack that scanned the default image and called it done.
+        # 🛑 EVERY image an installation runs, not only the two that answer
+        # requests (Phase 39, CI-10). An installation on the nginx profile runs
+        # the FPM image, and every installation runs the runner, the egress
+        # proxy, the warden, the fetcher and the four build images. The build
+        # images execute a project's own build, and the fetcher holds its
+        # clone credential. A vulnerability in any of them was invisible to a
+        # stack that scanned the default image and called it done, which is
+        # what this one did until CI-10. Only the OpenLDAP fixture is left out:
+        # it exists for a test and no installation runs it.
+        # ImageSupplyChainTest holds this list to the Dockerfiles in deploy/,
+        # and to the release's own list.
         include:
           - dockerfile: deploy/Dockerfile
             tag: docup:scan-frankenphp
@@ -275,16 +513,61 @@ jobs:
           - dockerfile: deploy/Dockerfile.fpm
             tag: docup:scan-fpm
             name: fpm
+          # Built FROM the application image, by the name compose gives it,
+          # so the Build step builds that image first (`base`).
+          - dockerfile: deploy/Dockerfile.runner
+            base: deploy/Dockerfile
+            tag: docup:scan-runner
+            name: runner
+          - dockerfile: deploy/Dockerfile.proxy
+            tag: docup:scan-proxy
+            name: proxy
+          - dockerfile: deploy/Dockerfile.warden
+            tag: docup:scan-warden
+            name: warden
+          - dockerfile: deploy/Dockerfile.fetch
+            tag: docup:scan-fetch
+            name: fetch
+          - dockerfile: deploy/Dockerfile.mkdocs
+            tag: docup:scan-mkdocs
+            name: mkdocs
+          - dockerfile: deploy/Dockerfile.sphinx
+            tag: docup:scan-sphinx
+            name: sphinx
+          - dockerfile: deploy/Dockerfile.node
+            tag: docup:scan-node
+            name: node
+          - dockerfile: deploy/Dockerfile.mdbook
+            tag: docup:scan-mdbook
+            name: mdbook
 
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
+      # Through the environment rather than expanded into the script, as
+      # `release.yml` does since CI-09: an expanded value is shell code and an
+      # environment variable is data. The values are this file's own today;
+      # the rule is what keeps that from mattering if one stops being.
+      #
+      # A `base` is built first, as `docup-app:latest`: the name compose gives
+      # the application image, and the one Dockerfile.runner builds FROM.
       - name: Build
-        run: docker build -f ${{ matrix.dockerfile }} -t ${{ matrix.tag }} .
+        env:
+          DOCKERFILE: ${{ matrix.dockerfile }}
+          IMAGE: ${{ matrix.tag }}
+          BASE: ${{ matrix.base }}
+        run: |
+          if [ -n "$BASE" ]; then
+            docker build -f "$BASE" -t docup-app:latest .
+          fi
+          docker build -f "$DOCKERFILE" -t "$IMAGE" .
 
       - name: Scan
-        uses: aquasecurity/trivy-action@475ab18123c21804f6ef7a5d0f5c80d7f136cc78 # master
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
+          version: v0.77.0
           scan-type: image
           image-ref: ${{ matrix.tag }}
           scanners: vuln,secret
@@ -292,9 +575,11 @@ jobs:
           output: trivy-${{ matrix.name }}.sarif
           exit-code: '0'
           severity: CRITICAL,HIGH
+          # As in the repository scan: without it, `severity` is ignored.
+          limit-severities-for-sarif: true
 
       - name: Upload the findings
-        uses: github/codeql-action/upload-sarif@bd1677e6543e453c6fa94c1e3b3227af5a7d69d6 # v3
+        uses: github/codeql-action/upload-sarif@bd1677e6543e453c6fa94c1e3b3227af5a7d69d6 # v3.39.6
         with:
           sarif_file: trivy-${{ matrix.name }}.sarif
           category: trivy-image-${{ matrix.name }}
@@ -303,10 +588,20 @@ jobs:
       # of it. A CRITICAL in shipped bytes is a fact a tag must not carry, but
       # it must still reach the security tab - a job that failed before
       # uploading would block the release AND hide what blocked it.
+      #
+      # 🛑 With no ignore file, and explicitly none (Phase 39, CI-05): an
+      # acceptance in `.trivyignore.yaml` can quiet the gate below, never
+      # this. Trivy reads `.trivyignore` by default, and its documentation
+      # says it will read `.trivyignore.yaml` by default once that format is
+      # stable. Pointing it at /dev/null keeps this scan absolute whatever
+      # version runs it.
       - name: A critical vulnerability in shipped bytes blocks a tag
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: aquasecurity/trivy-action@475ab18123c21804f6ef7a5d0f5c80d7f136cc78 # master
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_IGNOREFILE: /dev/null
         with:
+          version: v0.77.0
           scan-type: image
           image-ref: ${{ matrix.tag }}
           scanners: vuln
@@ -315,22 +610,42 @@ jobs:
           severity: CRITICAL
           ignore-unfixed: true
 
+      # 🛑 The gate (Phase 39, CI-05), on every run: a fixable HIGH or
+      # CRITICAL, or a secret, in shipped bytes that `.trivyignore.yaml` does
+      # not accept.
+      - name: A finding not in the baseline fails the run
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.77.0
+          scan-type: image
+          image-ref: ${{ matrix.tag }}
+          scanners: vuln,secret
+          format: table
+          exit-code: '1'
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          trivyignores: .trivyignore.yaml
+
   # ===========================================================================
   # Scorecard - 🛑 a TREND, not a gate (SPEC 9.3.6)
   # ===========================================================================
   scorecard:
     name: OpenSSF Scorecard (tracked, never gating)
+    # It scores the repository's settings and history, which no pull request
+    # changes, so a run there would add a check that says nothing about it.
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
     permissions:
       contents: read
       security-events: write
-      id-token: write
+      # No `id-token: write` (CI-16): Scorecard needs it only to publish to the
+      # OpenSSF API, and `publish_results` is false below.
       actions: read
 
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
 
@@ -348,7 +663,7 @@ jobs:
           publish_results: false
 
       - name: Upload the findings
-        uses: github/codeql-action/upload-sarif@bd1677e6543e453c6fa94c1e3b3227af5a7d69d6 # v3
+        uses: github/codeql-action/upload-sarif@bd1677e6543e453c6fa94c1e3b3227af5a7d69d6 # v3.39.6
         with:
           sarif_file: scorecard.sarif
           category: scorecard
@@ -357,8 +672,107 @@ jobs:
       # alongside this week's. A single number with nothing to compare it to is
       # not a trend, and SPEC 9.3.6 asks for a trend.
       - name: Keep the result
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: scorecard-${{ github.sha }}
           path: scorecard.sarif
           retention-days: 90
+
+  # ===========================================================================
+  # The schedule's own watchdog (Phase 39, CI-04)
+  # ===========================================================================
+  #
+  # 🛑 GitHub disables a public repository's scheduled workflows after 60 days
+  # without repository activity, and a disabled schedule fails nothing: the
+  # weekly scan stops, and the security tab goes quiet in a way that reads as
+  # "nothing new". This job runs inside the schedule it watches and warns from
+  # day 45, so at least two weekly runs raise it before the cutoff.
+  #
+  # A warning, not a keep-alive. The keep-alives in common use either commit
+  # to the repository, which takes `contents: write` and no job here may hold
+  # it, or call the API that re-enables a workflow, which takes
+  # `actions: write` - enough to cancel and re-run every other workflow - and
+  # relies on behaviour GitHub does not document. An issue costs
+  # `issues: write` and nothing more.
+  #
+  # Activity is read as the date of the newest commit on the default branch.
+  # GitHub does not say exactly what counts, and that is the narrowest
+  # reading, so the warning comes early rather than late.
+  schedule-watch:
+    name: The weekly schedule is not about to lapse
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    permissions:
+      contents: read
+      issues: write
+
+    steps:
+      - name: Warn before GitHub disables the schedule
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WARN_AFTER_DAYS: '45'
+        run: |
+          set -euo pipefail
+          branch="$(gh api "repos/${GITHUB_REPOSITORY}" --jq .default_branch)"
+          last="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${branch}" --jq .commit.committer.date)"
+          age=$(( ( $(date -u +%s) - $(date -u -d "$last" +%s) ) / 86400 ))
+          echo "The newest commit on ${branch} is ${age} days old (${last})."
+          if [ "$age" -lt "$WARN_AFTER_DAYS" ]; then
+            exit 0
+          fi
+          gh label create scanners-schedule --repo "$GITHUB_REPOSITORY" \
+            --color FBCA04 --description 'Raised by scanners.yml' --force >/dev/null
+          number="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
+            --label scanners-schedule --json number --jq '.[0].number // empty')"
+          body="Nothing has been committed to ${branch} for ${age} days. GitHub disables a public repository's scheduled workflows after 60 days without activity, and the weekly security scan in scanners.yml would then stop without failing. A commit to ${branch} counts as activity; a workflow already disabled is re-enabled from the Actions tab."
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --repo "$GITHUB_REPOSITORY" --body "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" \
+              --title 'The weekly security scan is about to stop' \
+              --label scanners-schedule --body "$body"
+          fi
+
+  # ===========================================================================
+  # A failure reaches a person (Phase 39, CI-05)
+  # ===========================================================================
+  #
+  # A pull request shows its own red check. The schedule, a tag and a manual
+  # run have nobody watching, so a failure there opens an issue, or comments
+  # on the one already open: one issue per outage, not one per week.
+  #
+  # `!cancelled()` and the results, rather than `failure()`: a scanner that
+  # ran out of time can end cancelled rather than failed, and a scan that
+  # never finished has checked nothing. Scorecard is not waited for; it
+  # never gates.
+  notify:
+    name: Open or update the scanner issue
+    needs: [codeql, semgrep, psalm-taint, trivy-repository, trivy-images]
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    permissions:
+      issues: write
+
+    steps:
+      - name: Open or update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          gh label create scanners --repo "$GITHUB_REPOSITORY" \
+            --color B60205 --description 'Raised by scanners.yml' --force >/dev/null
+          number="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
+            --label scanners --json number --jq '.[0].number // empty')"
+          body="A security scanner failed or did not finish: ${RUN_URL}. Each finding is fixed, or accepted in its committed baseline with a reason (GOVERNANCE.md, Triage)."
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --repo "$GITHUB_REPOSITORY" --body "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" \
+              --title 'Security scanners are failing' \
+              --label scanners --body "$body"
+          fi

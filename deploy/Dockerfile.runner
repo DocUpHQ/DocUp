@@ -17,19 +17,76 @@
 # request-handling process could not use the socket even if one were mounted
 # into it by mistake - defence that survives a compose edit.
 
+# 🛑 The one base image in deploy/ that is not pinned by digest, and the one
+# that cannot be (Phase 39, CI-10). `docup-app:latest` is on no registry. It is
+# the name compose gives the image it builds from deploy/Dockerfile for the
+# `app` service of the `docup` project, on this machine, so its digest differs
+# on every machine and after every build and there is nothing to resolve one
+# from. What it is built from is pinned, in deploy/Dockerfile, and that pin is
+# the one this image inherits. With no registry and no namespace the name means
+# Docker Hub's `library/`, where only Docker publishes, so a build that finds no
+# local image fails to pull one rather than pulling a stranger's. `latest` is
+# compose's naming here, not a registry tag that moves. A moving registry tag is
+# what hadolint's DL3007 warns about, and it is why Dependabot ignores this
+# name (.github/dependabot.yml).
 FROM docup-app:latest AS base
 
-USER root
+# Root, and it stays root, which hadolint's DL3002 reports (Phase 39, CI-12).
+# This container drives the host's Docker daemon through the mounted socket,
+# the socket belongs to root, and the build-network isolation self-test
+# (§8.5.12) runs here. A user in the socket's group would need that group's id
+# on each host, and access to the socket is root on the host whatever the user.
+# The application image this builds FROM runs as root too: deploy/Dockerfile
+# sets no USER.
+#
+# Both findings are real, and both belong to RM-29 (S2-04, Phase 41), which
+# gives the runner an image of its own and a non-root user. Until then
+# workflow-lint.yml accepts DL3007 and DL3002 for this file alone, and the
+# acceptance lapses on 2027-03-10 (SPEC §19, decision 48). Root is written
+# as 0:0, because hadolint's DL3066 asks for a number an orchestrator can
+# read without the image's /etc/passwd; DL3002 still reports it as root.
+USER 0:0
 
 # The client only. `docker-cli` is the CLI without the daemon, which is the
 # whole point: this container talks to the host's daemon over the socket and
 # must never be able to start one of its own.
+#
+# 🛑 The signing key is checked before apt is told to trust it (Phase 39,
+# CI-10). apt trusts every key in a `signed-by` file, so until this check,
+# whatever download.docker.com served, or whatever answered in its place,
+# chose the key for this client and for every later update of it. The
+# fingerprint is the one Docker's own Debian install page published for this
+# key (docker/docs, install/linux/docker-ce/debian.md, 2019), before that page
+# stopped asking readers to check it. The file must hold exactly one primary
+# key, and it must be that one, because a second key would be trusted as fully
+# as the first. If Docker rotates the key, this build fails, and that is
+# intended: trusting a new key is a decision for a person to make.
+#
+# The fingerprint is written into the RUN, not taken from an ARG: a build
+# argument can be overridden on the command line (`--build-arg`), and the
+# key apt trusts must not be one flag away from a stranger's. Trivy's DS-0031
+# also read the ARG's name as a secret; the value is public, Docker's own.
+#
+# The release name comes from /etc/os-release, read here rather than sourced
+# so the line says where the value comes from.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl gnupg \
  && install -m 0755 -d /etc/apt/keyrings \
  && curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc \
+ && GNUPGHOME="$(mktemp -d)" \
+ && export GNUPGHOME \
+ && fingerprint=9DC858229FC7DD38854AE2D88D81803C0EBFCD88 \
+ && gpg --batch --with-colons --with-fingerprint --show-keys /etc/apt/keyrings/docker.asc > "$GNUPGHOME/served" \
+ && primary="$(awk -F: '$1 == "pub" { want = 1; next } $1 == "fpr" && want { print $10; want = 0 }' "$GNUPGHOME/served")" \
+ && rm -rf "$GNUPGHOME" \
+ && if [ "$primary" != "$fingerprint" ]; then \
+      echo "download.docker.com served a key other than ${fingerprint}: ${primary:-no key at all}" >&2; \
+      exit 1; \
+    fi \
  && chmod a+r /etc/apt/keyrings/docker.asc \
- && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian $(. /etc/os-release && echo "$VERSION_CODENAME") stable" > /etc/apt/sources.list.d/docker.list \
+ && codename="$(awk -F= '$1 == "VERSION_CODENAME" { gsub(/"/, "", $2); print $2 }' /etc/os-release)" \
+ && test -n "$codename" \
+ && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian ${codename} stable" > /etc/apt/sources.list.d/docker.list \
  && apt-get update \
  && apt-get install -y --no-install-recommends docker-ce-cli \
  && apt-get purge -y --auto-remove gnupg \
@@ -38,6 +95,12 @@ RUN apt-get update \
 # 🛑 Asserted rather than assumed, the same way the application image asserts
 # its extension set: an image that cannot reach the client it exists to run is
 # a container that starts cleanly and fails on its first job.
-RUN docker --version && test ! -S /var/run/docker.sock || true
+#
+# Both halves can fail the build since Phase 39 (CI-12). The `|| true` that
+# ended this line forgave `docker --version` too, so the assertion above could
+# never fail. Neither half depends on where the image is built: the client
+# prints its version without a daemon, and no socket exists while an image
+# builds.
+RUN docker --version && test ! -S /var/run/docker.sock
 
 WORKDIR /app

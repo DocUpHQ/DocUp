@@ -1,0 +1,89 @@
+# SPDX-FileCopyrightText: 2026 The DocUp contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# 🛑 §9.3.6, §17 Phase 39 (CI-11): what the secret scan in
+# .github/workflows/secret-scan.yml is allowed to pass.
+#
+# gitleaks' own rules, unchanged, plus the fake credentials DocUp's tests
+# already carry in the history. Each entry names the commits that added
+# them, the one file they are in, and the rules they trip.
+#
+# 🛑 Never the value. A credential-shaped string written here is one more
+# copy of it, and GitHub push protection refused the first draft of this
+# file, which copied each fake credential in. That refusal was right.
+#
+# The rule for an entry, which SecretScanTest enforces:
+#   - `condition = "AND"`, so commit, path and rule must all match;
+#   - full commit SHAs;
+#   - one exact path under tests/, anchored at both ends;
+#   - the rules it applies to, named;
+#   - no `regexes`, `stopwords` or `regexTarget`: the keys that hold a value
+#     or change what is matched.
+# A credential added to one of these files later is in a commit that no
+# entry names, so it fails the scan.
+#
+# Which commits: every commit on GitHub's branches and tags whose added
+# lines carry one of these fixtures (`git log -p -U0 --remotes --tags --
+# <path>`). Three of the fixtures pass today without an entry, because one
+# of gitleaks' global stopwords is the alphabet. Their commits are named
+# anyway, so passing them is DocUp's decision, not an upstream heuristic
+# that can change in any release.
+#
+# A new fixture must not be credential-shaped in the source: build it at
+# run time, for example by joining its prefix to its body, so that no
+# commit carries the shape. The scan of a pull request reads this file from
+# the base branch (CI-11), so a pull request cannot name its own commits.
+#
+# gitleaks never scans this file: upstream's global allowlist skips any
+# path containing `gitleaks.toml`.
+
+title = "DocUp secret scanning"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Abuse corpus case git_url-016: a token in a clone URL, which §8.3.3 refuses"
+condition = "AND"
+targetRules = ["github-pat"]
+paths = ['''^tests/Fixtures/AbuseCorpus/corpus\.json$''']
+commits = [
+    "5e9ed90f3f25dd226de2de91599c593668948d56",
+    "94e175ecd0361102052aef845d22b00cdae8a0b5",
+    "18c4377dd49bafd774e3a2ca9a940aa250fec954",
+]
+
+[[allowlists]]
+description = "The same corpus case, as the refusal test's data provider"
+condition = "AND"
+targetRules = ["github-pat"]
+paths = ['''^tests/Feature/Source/ExitCriteriaRefusalsTest\.php$''']
+commits = ["5e9ed90f3f25dd226de2de91599c593668948d56"]
+
+[[allowlists]]
+description = "A sample JWT, which the analytics query redactor must strip"
+condition = "AND"
+targetRules = ["jwt"]
+paths = ['''^tests/Unit/Analytics/QueryRedactorTest\.php$''']
+commits = ["d0f2564732dbdae24183877a136c682aa7e4c92e"]
+
+[[allowlists]]
+description = "A truncated JWT in a referer, which the referer trimmer must drop"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''^tests/Unit/Analytics/RefererTrimmerTest\.php$''']
+commits = ["d0f2564732dbdae24183877a136c682aa7e4c92e"]
+
+[[allowlists]]
+description = "Envelope encryption payloads: a token and two truncated PEM stubs"
+condition = "AND"
+targetRules = ["github-pat", "generic-api-key", "private-key"]
+paths = ['''^tests/Feature/Credentials/EnvelopeEncryptionTest\.php$''']
+commits = ["5e9ed90f3f25dd226de2de91599c593668948d56"]
+
+[[allowlists]]
+description = "The values the log redaction test proves never reach a log"
+condition = "AND"
+targetRules = ["github-pat", "gitlab-pat", "generic-api-key"]
+paths = ['''^tests/Feature/Credentials/NoTokenInLogsTest\.php$''']
+commits = ["5e9ed90f3f25dd226de2de91599c593668948d56"]

@@ -20,7 +20,8 @@ services:
 
   # --- nginx, the edge under test ---
   edge:
-    image: nginx:1.27-alpine
+    # Tag for the reader and Dependabot, digest for the bytes (Phase 39, CI-10).
+    image: nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10
     depends_on:
       app: { condition: service_started }
     ports:
@@ -73,7 +74,8 @@ services:
       DOCUP_EDGE_DRIVER: nginx-accel
 
   db:
-    image: mysql:8.4
+    # Tag for the reader and Dependabot, digest for the bytes (Phase 39, CI-10).
+    image: mysql:8.4@sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378
     command:
       - --innodb-buffer-pool-size=256M
     environment:
@@ -97,7 +99,8 @@ services:
       start_period: 30s
 
   cache:
-    image: valkey/valkey:8-alpine
+    # Tag for the reader and Dependabot, digest for the bytes (Phase 39, CI-10).
+    image: valkey/valkey:8-alpine@sha256:bed06242130285d540e3ab29a3a4128b72a05aeef0753d89320d5c1bd9a3998f
 
 volumes:
   artifacts:

@@ -17,14 +17,45 @@
 # a binary, it resolves nothing out of the site's tree, and its playbook names
 # content rather than code.
 
-FROM node:22-alpine
+# The tag names the line and the digest the bytes (Phase 39, CI-10; §9.3.6);
+# deploy/Dockerfile says why. Resolved on 2026-12-10.
+FROM node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498
 
-# Pinned exactly, for the SPEC 8.5.2 `env_digest` reason in Dockerfile.sphinx.
-ARG ANTORA_VERSION=3.1.10
+# 🛑 npm itself, newer than the one Node 22 bundles (Phase 39, CI-10; §9.3.6).
+# npm runs in every Docusaurus, VitePress and Starlight build, and its own
+# dependencies with it. Node 22.24.0 bundles npm 10.9.9, in which the first
+# image scan found a CRITICAL in cross-spawn and HIGHs in brace-expansion,
+# ip-address, pacote, picomatch, sigstore and tar, and the newest
+# node:22-alpine digest still carries that Node (checked 2026-12-11).
+# 11.21.3, the npm Node 24 bundles, has none of them but tar: every npm
+# release bundles tar 7, whose advisories are fixed in tar 8, which npm has
+# not adopted yet (npm/cli#10404). Pinned exactly, for the SPEC 8.5.2
+# `env_digest` reason in Dockerfile.sphinx.
+RUN npm install -g --no-audit --no-fund npm@11.21.3 \
+ && npm cache clean --force
 
-RUN npm install -g --no-audit --no-fund \
-        "@antora/cli@${ANTORA_VERSION}" \
-        "@antora/site-generator@${ANTORA_VERSION}" \
+# 🛑 Antora, from a lock file (Phase 39, CI-10; §9.3.6).
+#
+# `npm install -g` pinned Antora's own two packages and resolved everything
+# beneath them inside Antora 3.1's ranges, which hold isomorphic-git at 1.25
+# and js-yaml at 4.1: HIGH advisories, fixed only in later minors.
+# deploy/node/package.json overrides the two, and each override's key names
+# the range Antora 3.1 asks for, so a move to Antora 3.2, whose own ranges
+# reach fixed versions, leaves them inert rather than forcing 3.1's
+# replacements on it. The lock pins every package, so the tree the scan
+# passed is the tree the image gets, and `npm ci` refuses a lock that
+# disagrees with the manifest. Exact versions, for the same `env_digest`
+# reason as npm's.
+#
+# `--ignore-scripts`: no locked package has an install script, and none is
+# to run as root here; ImageSupplyChainTest fails when one appears. Only
+# `antora` goes on PATH, where the global install put it: the other binaries
+# Antora's dependencies bring stay in node_modules/.bin. `antora --version`
+# proves the CLI starts on this Node.
+COPY deploy/node/package.json deploy/node/package-lock.json /opt/antora/
+RUN npm ci --prefix /opt/antora --ignore-scripts --no-audit --no-fund \
+ && ln -s /opt/antora/node_modules/@antora/cli/bin/antora /usr/local/bin/antora \
+ && antora --version \
  && npm cache clean --force
 
 # 🛑 git, for the Antora preset and nothing else.

@@ -1,0 +1,14 @@
+{
+    "$schema": "https://www.schemastore.org/package.json",
+    "name": "docup-build-node",
+    "private": true,
+    "description": "Antora for deploy/Dockerfile.node, which installs this lock with npm ci.",
+    "dependencies": {
+        "@antora/cli": "3.1.15",
+        "@antora/site-generator": "3.1.15"
+    },
+    "overrides": {
+        "isomorphic-git@~1.25": "~1.38.8",
+        "js-yaml@~4.1": "~4.3.2"
+    }
+}

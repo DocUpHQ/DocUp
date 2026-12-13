@@ -38,7 +38,10 @@ services:
     # Resolved 2026-11-08; `docker inspect --format '{{index .RepoDigests 0}}'`
     # after a pull is how to update it — and updating it means re-reading ADR
     # 0008 rather than only bumping the line.
-    image: quay.io/keycloak/keycloak@sha256:09a381c715ab0b111835b70f2905955274843a219c6f27efb348e4d9f4086858
+    # `26.0.8` is the tag that resolved to this digest on 2026-12-10 (Phase 39,
+    # CI-10). It names the version; the digest still decides what runs, and
+    # Dependabot leaves this fixture alone (.github/dependabot.yml).
+    image: quay.io/keycloak/keycloak:26.0.8@sha256:09a381c715ab0b111835b70f2905955274843a219c6f27efb348e4d9f4086858
 
     # `start-dev` because this is a fixture: an in-memory H2 database, no
     # clustering, and realms imported on every start. A production Keycloak is

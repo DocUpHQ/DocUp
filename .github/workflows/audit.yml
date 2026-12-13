@@ -1,0 +1,104 @@
+# SPDX-FileCopyrightText: 2026 The DocUp contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# 🛑 §9.3.6, §17 Phase 39 (CI-06, CI-05, L-06): the published advisories that
+# affect what DocUp locks, every day, failing loudly and telling a person.
+#
+# Why daily and not only per change: an advisory is published against code
+# that has not changed. Closing Phase 38 found the lock file shipping seven
+# advisories published the day before (#207). The gate's baseline job runs
+# `composer audit`, but only when something is pushed, and it audits nothing
+# on the npm side, where L-06's `ws` advisory was. A quiet `main` waits for
+# the next push, however long that is. A schedule does not wait.
+#
+# Why it opens an issue: a red scheduled run notifies nobody but whoever
+# happens to look at the Actions tab, which is the "nothing alerts anyone"
+# the review found (CI-05). One issue is kept open and commented on each
+# failing day, so a failure that persists stays one thread rather than a
+# pile.
+name: dependency audit
+
+on:
+  schedule:
+    # Daily, off the hour: on-the-hour schedules are the ones GitHub delays.
+    - cron: '23 5 * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - composer.lock
+      - package-lock.json
+      - .github/workflows/audit.yml
+
+permissions:
+  contents: read
+
+jobs:
+  composer:
+    name: composer audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Set up PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.4'
+          coverage: none
+          tools: composer:v2
+      # `--locked` audits the lock file, which is what ships, without
+      # installing anything: no plugin and no script runs here.
+      # `--abandoned=fail` because §9.3.6 says so: an abandoned package
+      # receives no fix for the next advisory.
+      - name: Audit the lock file
+        run: composer audit --locked --abandoned=fail --no-interaction
+
+  npm:
+    name: npm audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          # Kept in step with the gate workflow.
+          node-version: '24'
+      # Development dependencies included, deliberately: they build the
+      # front end that ships and run in CI with the repository checked out.
+      # L-06's `ws` advisory was in exactly that tree.
+      - name: Audit the lock file
+        run: npm audit --audit-level=high
+
+  notify:
+    name: open or update the audit issue
+    needs: [composer, npm]
+    # A pull request shows its own red check; only the schedule and a manual
+    # run have nobody watching.
+    if: failure() && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          title='Dependency audit is failing'
+          gh label create dependency-audit --repo "$GITHUB_REPOSITORY" \
+            --color B60205 --description 'Raised by audit.yml' --force >/dev/null
+          number="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
+            --label dependency-audit --json number --jq '.[0].number // empty')"
+          body="The scheduled dependency audit failed: ${RUN_URL}"
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --repo "$GITHUB_REPOSITORY" --body "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" \
+              --label dependency-audit --body "$body"
+          fi

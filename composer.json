@@ -94,7 +94,7 @@
             "@php vendor/bin/phpstan analyse -c phpstan-strict.neon --no-progress --memory-limit=1G",
             "@php artisan test",
             "@php artisan docup:classify --check",
-            "@php composer audit --locked --abandoned=report"
+            "@php composer audit --locked --abandoned=fail"
         ],
         "lint": [
             "./vendor/bin/pint --test"
@@ -120,6 +120,23 @@
             "cyclonedx/cyclonedx-php-composer": true,
             "pestphp/pest-plugin": true,
             "php-http/discovery": true
+        },
+        "policy": {
+            "advisories": {
+                "block": true,
+                "audit": "fail"
+            },
+            "malware": {
+                "block": true,
+                "block-scope": "all",
+                "audit": "fail"
+            },
+            "abandoned": {
+                "audit": "fail"
+            },
+            "cooldown": {
+                "period": "1440 minutes"
+            }
         }
     },
     "minimum-stability": "stable",

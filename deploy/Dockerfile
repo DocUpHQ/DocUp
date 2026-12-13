@@ -9,6 +9,12 @@
 # and Caddy preserves the application's response headers through that handoff
 # natively where nginx replaces the whole set.
 
+# Composer gets a stage of its own, so that its image is named on a `FROM` line
+# (Phase 39, CI-10). Dependabot reads only `FROM` lines, so the
+# `COPY --from=composer:2` this replaces was pinned by nobody and updated by
+# nobody. Only the one binary is copied out of it, further down.
+FROM composer:2@sha256:faffbcaa22e8687143d4d26d474105f78a9ab13cd2835e3292b52d2768d75e50 AS composer
+
 # 🛑 PINNED TO THE 8.5 LINE, not `latest`. Phase 30, 2026-12-05.
 #
 # `latest` moved to PHP 8.6.0 on 2026-11-24 and took every image build with it:
@@ -19,10 +25,18 @@
 # the error named a C macro rather than a base image — which is why this comment
 # names it here, where the next person looks.
 #
-# The patch level still floats, so 8.5 security releases arrive without a commit.
 # A MINOR version is the thing that may not arrive by itself: it is a language
 # upgrade, it is what SPEC 11.1 pins, and it belongs in a diff somebody read.
-FROM dunglas/frankenphp:1-php8.5
+#
+# 🛑 Since Phase 39 the patch level does not arrive by itself either (CI-10,
+# §9.3.6). The digest fixes the bytes, and the tag says which line they came
+# from. Until then an 8.5 security release arrived without a commit, and so
+# would anything else pushed under the tag. Now a moved tag is a Dependabot
+# pull request, which the gate and the image scan see before anything ships it.
+# Resolved on 2026-12-10 with `docker buildx imagetools inspect`. That prints
+# the digest of the multi-platform index the tag names, not of one platform's
+# image.
+FROM dunglas/frankenphp:1-php8.5@sha256:5d79780df5aabf790f6812481b2515a209a5a9a16d6a9515b7e727f3a1dc30f7
 
 # PHP 8.4.1 is the floor (SPEC 11.1, ADR 0007): Dom\HTMLDocument is a
 # language-level requirement of the SPEC 8.16.3 section extractor and is absent
@@ -56,7 +70,16 @@ FROM dunglas/frankenphp:1-php8.5
 # installation that never configures LDAP resolves and runs without the
 # extension, while the shipped container has it and the driver works out of the
 # box. The driver's probe names the extension when it is absent.
-RUN install-php-extensions \
+#
+# 🛑 The base image's record of which packages it installed only as
+# dependencies is saved first and put back afterwards (Phase 39, CI-10).
+# install-php-extensions ends by reinstalling, by name, every package it found
+# installed, and apt then takes each of them for one somebody asked for. The
+# purge below removes the compiler's dependencies only because apt still knows
+# them for what they are. Without this, purging the compiler left the kernel
+# headers in this image (checked against it on 2026-12-11).
+RUN apt-mark showauto > /tmp/base-auto \
+    && install-php-extensions \
         pdo_mysql \
         intl \
         zip \
@@ -68,7 +91,100 @@ RUN install-php-extensions \
         redis \
         pcov \
         ldap \
+    && xargs -r apt-mark auto < /tmp/base-auto > /dev/null \
+    && rm -f /tmp/base-auto \
     && rm -rf /var/lib/apt/lists/*
+
+# 🛑 The compiler leaves with the build (Phase 39, CI-10, §9.3.6).
+#
+# The base keeps the toolchain that compiling an extension needs, its
+# PHPIZE_DEPS, and so did this image, though nothing in it runs while DocUp
+# serves. Those packages were 166 of the 168 findings in the first image scan
+# (run 48678841255), the one CRITICAL (CVE-2026-139281) among them: the kernel
+# headers, `linux-libc-dev`, which come in with the C library's headers. The
+# names are the base's PHPIZE_DEPS with `libc6-dev` for its `libc-dev`, which
+# is only a name `libc6-dev` provides: apt purges nothing for such a name, and
+# exits 0. An extension added later goes in the list above, while the
+# compiler is still here.
+#
+# First every library the built extensions load is marked as wanted, so the
+# purge cannot take one with it: ldd lists the shared objects each extension
+# loads, and dpkg names the package that owns each file. The official PHP image
+# keeps PHP's own libraries the same way. The assertion below is what makes a
+# library this misses a failed build, rather than an extension that cannot
+# load.
+#
+# 🛑 Then six packages are upgraded by name from trixie-security, because no
+# newer base carries their fixes yet. On 2026-12-11 both application bases
+# still resolved to the digests pinned on 2026-12-10, and both were built
+# before glibc's fix (DSA-6693-1, 2026-12-08). In this image
+# install-php-extensions had already upgraded OpenSSL and zstd: each
+# development package it builds against is the archive's newest, and requires
+# its library at the same version. That is a side effect, not a decision, so
+# they are named here as well, and Dockerfile.fpm names the same six. After the
+# purge nothing else from glibc, OpenSSL or zstd is installed, and nothing
+# installed requires one of the six at its old version.
+#
+# What that costs: these six come from the archive on the day of the build,
+# not from the reviewed digest. That is the trade workflow-lint.yml already
+# accepts for every unpinned apt package (DL3008): apt checks Debian's
+# signatures, and the image scan reads what each build installed. They are
+# named rather than taken with `apt-get upgrade`, so the image moves off the
+# reviewed digest only where a scan found a fix. `--only-upgrade` skips any of
+# them that is not installed rather than installing it. Once Dependabot moves
+# both bases to builds that carry these versions, the upgrade does nothing and
+# the names can come out.
+#
+# `pipefail` from here on, so a failure anywhere in a pipe fails the build and
+# not only one in its last command. An image built FROM this one inherits the
+# shell, Dockerfile.runner included.
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
+RUN find "$(php-config --extension-dir)" -name '*.so' -exec ldd '{}' + \
+        | awk '/=>/ { so = $(NF-1); if (index(so, "/usr/local/") == 1) { next }; gsub("^/(usr/)?", "", so); printf "*%s\n", so }' \
+        | sort -u \
+        | xargs -r dpkg-query --search \
+        | cut -d: -f1 \
+        | sort -u \
+        | xargs -r apt-mark manual \
+    && apt-get purge -y --auto-remove \
+        autoconf \
+        dpkg-dev \
+        file \
+        g++ \
+        gcc \
+        libc6-dev \
+        make \
+        pkg-config \
+        re2c \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends --only-upgrade \
+        libc6 \
+        libc-bin \
+        libssl3t64 \
+        openssl \
+        openssl-provider-legacy \
+        libzstd1 \
+    && rm -rf /var/lib/apt/lists/*
+
+# 🛑 Asserted rather than assumed, as Dockerfile.fpm asserts its own build:
+# every extension installed above still loads now that the purge has run, and
+# the FrankenPHP binary still runs. A library the purge took shows up otherwise
+# as a warning at boot and an extension missing in production. And the kernel
+# headers are gone, which is what the purge is for: the restored marks are what
+# make it remove them, and a change in install-php-extensions could undo that
+# without failing anything else here. `grep` reads the whole list rather than
+# stopping with `-q`, for the reason Dockerfile.fpm gives.
+RUN set -eux; \
+    for ext in pdo_mysql intl zip gd bcmath sodium pcntl redis pcov ldap; do \
+        php -m | grep -xF "$ext" >/dev/null \
+            || (echo "missing from the application image: $ext" && exit 1); \
+    done; \
+    php -m | grep -xF "Zend OPcache" >/dev/null \
+        || (echo "opcache missing from the application image" && exit 1); \
+    test ! -e /usr/include/linux \
+        || (echo "the kernel headers are still in the application image" && exit 1); \
+    frankenphp version
 
 # 🛑 pcov is INSTALLED and DISABLED (SPEC 8.9.1, SPEC 9.4).
 #
@@ -134,7 +250,7 @@ WORKDIR /app
 
 # Composer is used at build time for a release image and is intentionally not
 # left in the runtime image.
-COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer
+COPY --from=composer /usr/bin/composer /usr/local/bin/composer
 
 # The storage and cache directories must be writable; everything else is
 # read-only in production, which keeps a compromised request handler from

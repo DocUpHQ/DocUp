@@ -78,13 +78,17 @@ reviews:
       enabled: false
     phpcs:
       enabled: false
+    # The same reason, from Phase 39: secret-scan.yml runs gitleaks and
+    # workflow-lint.yml runs actionlint on every pull request, with a
+    # committed configuration (CI-11, CI-12). Copies here, at their own
+    # defaults, could only repeat those checks or disagree with them.
+    gitleaks:
+      enabled: false
+    actionlint:
+      enabled: false
 
     # Kept: these found things our stack does not look for.
     ast-grep:
-      enabled: true
-    gitleaks:
-      enabled: true
-    actionlint:
       enabled: true
     yamllint:
       enabled: true

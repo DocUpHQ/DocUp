@@ -1,0 +1,128 @@
+<?php
+
+// SPDX-FileCopyrightText: 2026 The DocUp contributors
+// SPDX-License-Identifier: Apache-2.0
+
+declare(strict_types=1);
+
+namespace Tests\Feature\Assurance;
+
+use PHPUnit\Framework\TestCase;
+use Symfony\Component\Yaml\Yaml;
+
+/**
+ * 🛑 §9.3.6, §17 Phase 39 (CI-06): a published advisory against what DocUp
+ * locks reaches a person without anyone looking for it.
+ *
+ * Until Phase 39 nothing watched on a schedule. Closing Phase 38, `composer
+ * audit` found the lock file shipping seven advisories published the day
+ * before (#207). The gate's own audit runs only when something is pushed, and
+ * audits nothing on the npm side, where L-06's `ws` advisory was. These
+ * assertions keep the two halves of the fix from being weakened one quiet edit
+ * at a time: Dependabot proposing updates in every ecosystem, and a daily audit
+ * that fails and opens an issue.
+ */
+final class DependencyWatchTest extends TestCase
+{
+    private const string DEPENDABOT = __DIR__.'/../../../.github/dependabot.yml';
+
+    private const string AUDIT = __DIR__.'/../../../.github/workflows/audit.yml';
+
+    /** Every ecosystem the phase names, each on a schedule. */
+    public function test_dependabot_watches_every_ecosystem(): void
+    {
+        /** @var array{version: int, updates: list<array{package-ecosystem: string, directory: string, schedule: array{interval: string}}>} $config */
+        $config = Yaml::parseFile(self::DEPENDABOT);
+
+        $this->assertSame(2, $config['version']);
+
+        $ecosystems = array_column($config['updates'], 'package-ecosystem');
+
+        foreach (['composer', 'npm', 'docker', 'github-actions'] as $required) {
+            $this->assertContains($required, $ecosystems, "Dependabot does not watch {$required}");
+        }
+
+        foreach ($config['updates'] as $update) {
+            $this->assertNotSame('', $update['schedule']['interval'], $update['package-ecosystem'].' has no schedule');
+        }
+    }
+
+    /**
+     * 🛑 The audit runs on a schedule, because an advisory is published against
+     * code that has not changed, and a per-change check cannot see that.
+     */
+    public function test_the_audit_runs_daily_and_on_lock_file_changes(): void
+    {
+        $workflow = self::audit();
+
+        /** @var array{schedule: list<array{cron: string}>, pull_request: array{paths: list<string>}} $on */
+        $on = $workflow['on'];
+
+        $this->assertNotEmpty($on['schedule'], 'the audit has no schedule');
+        $this->assertMatchesRegularExpression('/^\d+ \d+ \* \* \*$/', $on['schedule'][0]['cron'], 'the audit is not daily');
+        $this->assertContains('composer.lock', $on['pull_request']['paths']);
+        $this->assertContains('package-lock.json', $on['pull_request']['paths']);
+    }
+
+    /**
+     * 🛑 Both audits fail the run. An audit that reports and exits zero is the
+     * advisory scanner the review found: present, and alerting nobody.
+     */
+    public function test_both_audits_fail_the_run(): void
+    {
+        $steps = $this->runSteps();
+
+        $this->assertStringContainsString('composer audit --locked --abandoned=fail', $steps['composer']);
+        $this->assertStringContainsString('npm audit --audit-level=high', $steps['npm']);
+
+        foreach ($steps as $job => $script) {
+            $this->assertStringNotContainsString('|| true', $script, "the {$job} audit cannot fail");
+            $this->assertStringNotContainsString('--omit=dev', $script, "the {$job} audit skips the tree L-06's advisory was in");
+        }
+    }
+
+    /** 🛑 A failing scheduled run opens or updates an issue, so a person hears of it. */
+    public function test_a_failure_opens_or_updates_an_issue(): void
+    {
+        $workflow = self::audit();
+
+        /** @var array{needs: list<string>, if: string, permissions: array<string, string>, steps: list<array{run?: string}>} $notify */
+        $notify = $workflow['jobs']['notify'];
+
+        $this->assertSame(['composer', 'npm'], $notify['needs']);
+        $this->assertStringContainsString('failure()', $notify['if']);
+        $this->assertSame(['issues' => 'write'], $notify['permissions']);
+
+        $script = implode("\n", array_map(static fn (array $step): string => $step['run'] ?? '', $notify['steps']));
+
+        $this->assertStringContainsString('gh issue create', $script);
+        $this->assertStringContainsString('gh issue comment', $script);
+    }
+
+    /** @return array<string, mixed> */
+    private static function audit(): array
+    {
+        /** @var array<string, mixed> $workflow */
+        $workflow = Yaml::parseFile(self::AUDIT);
+
+        return $workflow;
+    }
+
+    /** @return array<string, string> the `run:` scripts of each audit job, joined */
+    private function runSteps(): array
+    {
+        /** @var array{jobs: array<string, array{steps: list<array{run?: string}>}>} $workflow */
+        $workflow = Yaml::parseFile(self::AUDIT);
+
+        $scripts = [];
+
+        foreach (['composer', 'npm'] as $job) {
+            $scripts[$job] = implode("\n", array_map(
+                static fn (array $step): string => $step['run'] ?? '',
+                $workflow['jobs'][$job]['steps'],
+            ));
+        }
+
+        return $scripts;
+    }
+}

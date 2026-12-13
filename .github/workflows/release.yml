@@ -1,28 +1,58 @@
 # SPDX-FileCopyrightText: 2026 The DocUp contributors
 # SPDX-License-Identifier: Apache-2.0
 #
-# Release provenance (§15.6, Phase 01 exit criteria).
+# Release provenance (§15.6, Phase 01 exit criteria), published only through
+# the gate (§17 Phase 39).
 #
-# Produces, for every tag, two Software Bills of Materials in the two formats
-# procurement actually asks for — CycloneDX and SPDX — then, over each, BOTH
-# a detached signature and an in-toto ATTESTATION, and verifies all four in the
-# same run.
+# Produces, for every tag, the source archive and two Software Bills of
+# Materials in the two formats procurement actually asks for, CycloneDX and
+# SPDX. It signs all three, attests each SBOM against the archive, verifies
+# every bundle in the same run, and only then publishes.
+#
+# 🛑 THE SHAPE OF THIS FILE IS A SECURITY BOUNDARY (Phase 39: CI-03, CI-07,
+# CI-08, CI-09). Until then a `v*` tag started `gate`, `scanners` and this
+# workflow as three independent runs, and this one published a signed,
+# non-draft release in about forty seconds, long before the gate's thirteen
+# minutes or the image scan could fail. One job held `contents: write` and
+# `id-token: write`, ran `composer install` with its plugins active, and
+# expanded the dispatch input into shell. Now four jobs, and only the last can
+# write or sign:
+#
+#   gate     the whole gate, the restore drill among its jobs, on the tagged
+#            commit. `gate.yml` no longer triggers on tags by itself, so a tag
+#            runs it exactly once, as a dependency of publishing.
+#   images   both shipped images built and scanned; a fixable CRITICAL
+#            vulnerability fails the release. Read-only: `scanners.yml` keeps
+#            the SARIF uploads, which need `security-events: write`.
+#   build    the archive and the two SBOMs, with no write permission and no
+#            signing identity. Composer's plugins run here, not where the
+#            token can sign.
+#   publish  needs all three. Signs, attests and verifies, then creates the
+#            release as a draft and promotes it only once every asset is on
+#            it, so no reader ever sees a release without its provenance.
+#
+# A dispatch is a dry run of `build` alone: it signs nothing, because every
+# signature is an entry in the public Rekor log, and a rehearsal is not a
+# release.
 #
 # 🛑 Two artefacts per SBOM, because they answer different questions and an
 # evaluator will ask both:
 #
 #   signature   (cosign sign-blob / verify-blob)
-#               "these bytes came from this repository and have not changed"
+#               "these bytes came from this repository's release workflow, on
+#                this tag, and have not changed"
 #
 #   attestation (cosign attest-blob / verify-blob-attestation)
-#               "this repository STATES that this document is the CycloneDX SBOM
-#                of release v1.2.3" — a signed claim ABOUT the artefact, with a
+#               "this release workflow STATES that this document is the
+#                CycloneDX SBOM of this source archive", a signed claim with a
 #                predicate type, which is what a policy engine can evaluate
 #
 # A signature alone is not provenance: it proves origin and integrity and says
 # nothing about what the file is for. Kyverno, Conftest and the rest consume
 # attestations, not detached signatures, because a predicate type is something
-# a rule can match on.
+# a rule can match on. 🛑 The attestation's SUBJECT is the `git archive` of the
+# tag (CI-08). Until Phase 39 it was the SBOM itself, so the claim was about
+# the document making it and bound nothing an operator builds.
 #
 # 🛑 `attest-blob` / `verify-blob-attestation`, NOT `attest` /
 # `verify-attestation`. The OCI-flavoured pair attaches an attestation to an
@@ -38,10 +68,12 @@
 # worse than an unsigned release because it stops anyone checking. Signing and
 # verifying in the same job is what makes the claim testable.
 #
-# Signing is keyless (Sigstore, via the Actions OIDC token). There is no private
-# key to store, rotate, or lose, and the certificate names this repository and
-# this workflow as the signer — see §14.3. The trade-off is that the signature
-# can only be produced by this workflow on this repository, which is the point.
+# 🛑 Verification names ONE signer: this file, on the tag being released, run
+# by a tag push, at the tagged commit (CI-08). Until Phase 39 it accepted any
+# workflow on any ref of the repository, so a feature branch could have made a
+# bundle that verified as a release. Signing is keyless (Sigstore, via the
+# Actions OIDC token): there is no private key to store, rotate or lose
+# (§14.3).
 
 name: release
 
@@ -50,8 +82,8 @@ on:
     tags: ['v*']
   workflow_dispatch:
     inputs:
-      ref:
-        description: 'Tag or ref to build provenance for (dry run; publishes nothing)'
+      tag:
+        description: 'An existing v* tag to build the archive and SBOMs for (a dry run: signs and publishes nothing)'
         required: true
 
 permissions:
@@ -63,22 +95,164 @@ concurrency:
 
 jobs:
 
-  provenance:
-    name: SBOM, signature and attestation
+  gate:
+    name: the gate, on the tagged commit
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/gate.yml
+    permissions:
+      contents: read
+
+  images:
+    name: the shipped image is scanned (${{ matrix.name }})
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        # 🛑 EVERY image an installation runs, the same list as scanners.yml
+        # and for the reasons it gives there (Phase 39, CI-10): the nginx
+        # profile runs the FPM image, and every installation runs the runner,
+        # the proxy, the warden, the fetcher and the build images.
+        # ImageSupplyChainTest holds the two lists to each other.
+        include:
+          - dockerfile: deploy/Dockerfile
+            tag: docup:release-frankenphp
+            name: frankenphp
+          - dockerfile: deploy/Dockerfile.fpm
+            tag: docup:release-fpm
+            name: fpm
+          - dockerfile: deploy/Dockerfile.runner
+            base: deploy/Dockerfile
+            tag: docup:release-runner
+            name: runner
+          - dockerfile: deploy/Dockerfile.proxy
+            tag: docup:release-proxy
+            name: proxy
+          - dockerfile: deploy/Dockerfile.warden
+            tag: docup:release-warden
+            name: warden
+          - dockerfile: deploy/Dockerfile.fetch
+            tag: docup:release-fetch
+            name: fetch
+          - dockerfile: deploy/Dockerfile.mkdocs
+            tag: docup:release-mkdocs
+            name: mkdocs
+          - dockerfile: deploy/Dockerfile.sphinx
+            tag: docup:release-sphinx
+            name: sphinx
+          - dockerfile: deploy/Dockerfile.node
+            tag: docup:release-node
+            name: node
+          - dockerfile: deploy/Dockerfile.mdbook
+            tag: docup:release-mdbook
+            name: mdbook
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      # A `base` first, as `docup-app:latest`: the name compose gives the
+      # application image, and the one Dockerfile.runner builds FROM.
+      - name: Build
+        env:
+          DOCKERFILE: ${{ matrix.dockerfile }}
+          IMAGE: ${{ matrix.tag }}
+          BASE: ${{ matrix.base }}
+        run: |
+          if [ -n "$BASE" ]; then
+            docker build -f "$BASE" -t docup-app:latest .
+          fi
+          docker build -f "$DOCKERFILE" -t "$IMAGE" .
+
+      # §9.4 (amended, Phase 37): a CRITICAL in shipped bytes blocks a tag.
+      # Until Phase 39 this ran only in `scanners.yml`, beside a release that
+      # had already been published. `ignore-unfixed`, because a finding with no
+      # fix to take would block every release until upstream ships one.
+      #
+      # 🛑 And no ignore file, explicitly (CI-05). An acceptance in
+      # `.trivyignore.yaml` quiets the weekly gate, never the release. Trivy
+      # reads `.trivyignore` unasked and says it will read `.trivyignore.yaml`
+      # unasked once that format is stable, so it is pointed at /dev/null.
+      - name: A fixable critical vulnerability blocks the release
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_IGNOREFILE: /dev/null
+        with:
+          # Kept in step with scanners.yml: the scanner, not the action's default.
+          version: v0.77.0
+          scan-type: image
+          image-ref: ${{ matrix.tag }}
+          scanners: vuln
+          format: table
+          exit-code: '1'
+          severity: CRITICAL
+          ignore-unfixed: true
+
+  build:
+    name: source archive and SBOMs, unprivileged
     runs-on: ubuntu-latest
     timeout-minutes: 20
-
     permissions:
-      contents: write   # attach assets to the release
-      id-token: write   # 🛑 required for keyless signing; without it cosign cannot mint a certificate
-
+      contents: read
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      version: ${{ steps.version.outputs.version }}
+      archive-sha256: ${{ steps.archive.outputs.sha256 }}
     steps:
-      - uses: actions/checkout@v5
+      # 🛑 CI-09: the tag is validated before anything uses it, and it reaches
+      # the shell through the environment, never by expansion into the script.
+      # A git ref name may contain `$`, `(`, `;` and backticks. The value is not
+      # echoed on failure either, so it cannot become a workflow command
+      # (CI-17).
+      #
+      # 🛑 Matched as ONE string, by bash, not by `grep`. grep matches line by
+      # line, so `v1.2.3`, a newline and anything at all passed the first
+      # version of this check, and the rest landed in `$GITHUB_OUTPUT` as
+      # further outputs. A ref name cannot hold a newline; a dispatch input
+      # can. ReleaseWorkflowTest runs this step against both.
+      - name: Derive and validate the version
+        id: version
+        env:
+          REQUESTED: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          release_tag='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'
+          if [[ ! "$REQUESTED" =~ $release_tag ]]; then
+            echo "::error::the requested ref is not a release tag of the form vMAJOR.MINOR.PATCH; refusing to build"
+            exit 1
+          fi
+          {
+            echo "tag=${REQUESTED}"
+            echo "version=${REQUESTED#v}"
+          } >> "$GITHUB_OUTPUT"
+
+      # 🛑 CI-09: `refs/tags/` and nothing else, so a dispatch cannot build a
+      # branch or a fork's pull-request ref.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
-          ref: ${{ github.event.inputs.ref || github.ref }}
+          ref: refs/tags/${{ steps.version.outputs.tag }}
+          persist-credentials: false
+
+      # 🛑 First, before any dependency's code runs in this job. The archive is
+      # what an operator builds from and what the attestations are about, so
+      # its digest is fixed here, as a step output nothing later can rewrite,
+      # and the publishing job refuses an archive that does not match it.
+      - name: Archive the source at the tag
+        id: archive
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p build/release
+          archive="build/release/docup-${VERSION}.tar.gz"
+          git archive --format=tar.gz --prefix="docup-${VERSION}/" -o "$archive" HEAD
+          echo "sha256=$(sha256sum "$archive" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - name: Set up PHP
-        uses: shivammathur/setup-php@v2
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           # ADR 0007: the floor is 8.4.1. Kept in step with the gate workflow.
           php-version: '8.4'
@@ -98,18 +272,10 @@ jobs:
       # package:discover`, which boots the application, and AppServiceProvider
       # asserts the SPEC 8.1.4 origin separation at boot. There is no .env here
       # and this job has no business inventing one: enumerating dependencies
-      # needs the lock file, not a running application. The gate workflow is
-      # what proves the app boots.
+      # needs the lock file, not a running application. The gate is what proves
+      # the app boots.
       - name: Install dependencies, including the SBOM generator
         run: composer install --no-interaction --prefer-dist --no-progress --no-scripts
-
-      - name: Derive the version
-        id: version
-        run: |
-          set -euo pipefail
-          ref="${{ github.event.inputs.ref || github.ref_name }}"
-          echo "version=${ref#v}" >> "$GITHUB_OUTPUT"
-          echo "tag=${ref}"       >> "$GITHUB_OUTPUT"
 
       - name: Generate the CycloneDX SBOM
         env:
@@ -119,12 +285,12 @@ jobs:
           # version it describes is not much of a bill of materials, and it
           # fails silently, so the version is stated rather than detected.
           COMPOSER_ROOT_VERSION: ${{ steps.version.outputs.version }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
-          mkdir -p build/sbom
           composer CycloneDX:make-sbom \
             --output-format=JSON \
-            --output-file="build/sbom/docup-${{ steps.version.outputs.version }}.cdx.json" \
+            --output-file="build/release/docup-${VERSION}.cdx.json" \
             --omit=dev \
             --spec-version=1.6 \
             --no-interaction
@@ -132,17 +298,17 @@ jobs:
       # Prune to production before Syft runs. Syft catalogues what is actually
       # installed, so a vendor directory still holding the test suite would
       # make the SPDX document disagree with the CycloneDX one about what an
-      # operator runs — and two SBOMs that contradict each other are worse than
+      # operator runs, and two SBOMs that contradict each other are worse than
       # one, because nothing says which to believe.
       - name: Reduce the tree to production dependencies
         run: composer install --no-interaction --prefer-dist --no-progress --no-scripts --no-dev
 
       - name: Generate the SPDX SBOM
-        uses: anchore/sbom-action@v0
+        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0.24.0
         with:
           path: .
           format: spdx-json
-          output-file: build/sbom/docup-${{ steps.version.outputs.version }}.spdx.json
+          output-file: build/release/docup-${{ steps.version.outputs.version }}.spdx.json
           # Passed explicitly rather than left to Syft's auto-discovery of
           # ./.syft.yaml, so the exclusions are not silently dropped by a
           # change of working directory in the action.
@@ -162,7 +328,7 @@ jobs:
           # The single quotes are deliberate: $argv, $d and $n below are PHP
           # variables, and the shell must not touch them. The file name is
           # passed as an argument instead.
-          for f in build/sbom/*.json; do
+          for f in build/release/*.json; do
             php -r '
               $f = $argv[1];
               $d = json_decode(file_get_contents($f), true);
@@ -186,34 +352,63 @@ jobs:
               exit(1);
             }
             printf("CycloneDX root version: %s\n", $v);
-          ' "build/sbom/docup-${EXPECTED_VERSION}.cdx.json" "$EXPECTED_VERSION"
+          ' "build/release/docup-${EXPECTED_VERSION}.cdx.json" "$EXPECTED_VERSION"
 
-      - name: Install cosign
-        uses: sigstore/cosign-installer@v3
+      - name: Hand the unsigned set to the publishing job
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-${{ steps.version.outputs.version }}
+          path: build/release/
+          if-no-files-found: error
 
-      - name: Sign both SBOMs
+  publish:
+    name: sign, attest, verify and publish
+    if: github.event_name == 'push'
+    needs: [gate, images, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write   # create the release and attach its assets
+      id-token: write   # 🛑 keyless signing; without it cosign cannot mint a certificate
+    env:
+      TAG: ${{ needs.build.outputs.tag }}
+      VERSION: ${{ needs.build.outputs.version }}
+      ARCHIVE_SHA256: ${{ needs.build.outputs.archive-sha256 }}
+      ISSUER: https://token.actions.githubusercontent.com
+    # No checkout, and no third-party action but cosign's installer: this job
+    # holds the signing identity, so it runs as little code as it can.
+    steps:
+      - name: Fetch the unsigned set
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-${{ needs.build.outputs.version }}
+          path: build/release
+
+      # 🛑 The archive is the bytes the build job fixed before any dependency
+      # code ran there, or nothing is signed.
+      - name: Check the archive is the one the build job made
         run: |
           set -euo pipefail
-          for f in build/sbom/*.json; do
+          actual="$(sha256sum "build/release/docup-${VERSION}.tar.gz" | cut -d' ' -f1)"
+          if [ "$actual" != "$ARCHIVE_SHA256" ]; then
+            echo "::error::the source archive changed after it was made; refusing to sign it"
+            exit 1
+          fi
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3.9.1
+
+      - name: Sign the archive and both SBOMs
+        run: |
+          set -euo pipefail
+          for f in build/release/*.tar.gz build/release/*.json; do
             cosign sign-blob --yes --bundle "${f}.cosign.bundle" "$f"
             echo "signed $f"
           done
 
-      # 🛑 Prove the signatures verify before anyone depends on them.
-      - name: Verify both signatures
-        run: |
-          set -euo pipefail
-          for f in build/sbom/*.json; do
-            cosign verify-blob \
-              --bundle "${f}.cosign.bundle" \
-              --certificate-identity-regexp "^https://github.com/${{ github.repository }}/" \
-              --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-              "$f"
-            echo "verified $f"
-          done
-
       # 🛑 The attestation half. One per SBOM, with the predicate type that says
-      # what the document IS — which is the whole difference from a signature.
+      # what the document IS, which is the whole difference from a signature,
+      # and the source archive as the subject the claim is about.
       #
       # 🛑 `--type` is NOT cosmetic and is not interchangeable between the two
       # files. `cyclonedx` and `spdx` are in-toto predicate types a policy
@@ -222,11 +417,12 @@ jobs:
       # this release?" gets no for a CycloneDX document attested as SPDX. The
       # loop derives the type from the filename rather than attesting both
       # files under one type, because one type for two documents is the mistake
-      # that reads as working.
-      - name: Attest both SBOMs
+      # that reads as working (`provenance-001`).
+      - name: Attest both SBOMs against the source archive
         run: |
           set -euo pipefail
-          for f in build/sbom/*.cdx.json build/sbom/*.spdx.json; do
+          archive="build/release/docup-${VERSION}.tar.gz"
+          for f in build/release/*.cdx.json build/release/*.spdx.json; do
             case "$f" in
               *.cdx.json)  type=cyclonedx ;;
               *.spdx.json) type=spdx ;;
@@ -238,73 +434,102 @@ jobs:
               --predicate "$f" \
               --type "$type" \
               --bundle "${f}.att.bundle" \
-              "$f"
-            echo "attested $f as $type"
+              "$archive"
+            echo "attested $f as $type, about $archive"
           done
 
-      # 🛑 Prove the attestations verify, for the reason the signature verify
-      # exists: an unverifiable attestation is worse than none, because it is
-      # the thing a policy engine was going to trust.
+      # 🛑 Verified as an operator will verify them, naming exactly one signer:
+      # this workflow, on this tag, run by a tag push, at the tagged commit
+      # (CI-08). `GITHUB_WORKFLOW_REF` is `<repo>/.github/workflows/release.yml@
+      # refs/tags/<tag>`, the certificate's identity for a job this file runs.
       #
-      # 🛑 `--type` is passed here too, and that is the assertion that matters.
-      # Without it the command verifies the envelope and ignores what the
-      # envelope CLAIMS, so an SBOM attested under the wrong predicate type
-      # would pass — and the mistake would surface months later as a policy
+      # 🛑 `--type` is passed on the attestations too, and that is the assertion
+      # that matters. Without it the command verifies the envelope and ignores
+      # what the envelope CLAIMS, so an SBOM attested under the wrong predicate
+      # type would pass, and the mistake would surface months later as a policy
       # rule that silently matches nothing.
-      - name: Verify both attestations
+      - name: Verify every signature and both attestations
         run: |
           set -euo pipefail
-          for f in build/sbom/*.cdx.json build/sbom/*.spdx.json; do
+          identity="https://github.com/${GITHUB_WORKFLOW_REF}"
+          for f in build/release/*.tar.gz build/release/*.json; do
+            cosign verify-blob \
+              --bundle "${f}.cosign.bundle" \
+              --certificate-identity "$identity" \
+              --certificate-oidc-issuer "$ISSUER" \
+              --certificate-github-workflow-trigger push \
+              --certificate-github-workflow-sha "$GITHUB_SHA" \
+              "$f"
+            echo "verified $f"
+          done
+
+          archive="build/release/docup-${VERSION}.tar.gz"
+          for f in build/release/*.cdx.json build/release/*.spdx.json; do
             case "$f" in
               *.cdx.json)  type=cyclonedx ;;
               *.spdx.json) type=spdx ;;
             esac
 
             cosign verify-blob-attestation \
-              --bundle "${f}.att.bundle" \
               --type "$type" \
-              --certificate-identity-regexp "^https://github.com/${{ github.repository }}/" \
-              --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-              "$f"
-            echo "verified attestation for $f ($type)"
+              --bundle "${f}.att.bundle" \
+              --certificate-identity "$identity" \
+              --certificate-oidc-issuer "$ISSUER" \
+              --certificate-github-workflow-trigger push \
+              --certificate-github-workflow-sha "$GITHUB_SHA" \
+              "$archive"
+            echo "verified the $type attestation about $archive"
           done
 
-      - name: Record how to verify all four bundles
+      - name: Record how to verify the release
         run: |
           set -euo pipefail
-          cat > build/sbom/VERIFYING.md <<'DOC'
+          cat > build/release/VERIFYING.md <<'DOC'
           # Verifying this release
 
-          Each SBOM ships with **two** Sigstore bundles, and they answer
-          different questions. No key to fetch for either: the bundle carries
-          its own certificate, and the certificate names the repository and the
-          workflow that produced it.
+          The source archive and each SBOM ship with Sigstore bundles. There is
+          no key to fetch: a bundle carries its own certificate, and the
+          certificate names the one workflow allowed to have made it. Name that
+          signer exactly. A pattern that accepts any workflow in the repository
+          accepts one run from a feature branch.
 
-          ## The signature: did these bytes come from here, unchanged?
+              IDENTITY='https://github.com/@REPO@/.github/workflows/release.yml@refs/tags/@TAG@'
+              ISSUER='https://token.actions.githubusercontent.com'
+
+          ## The signature: did these bytes come from the release, unchanged?
+
+          For the archive, or either SBOM:
 
               cosign verify-blob \
-                --bundle docup-<version>.cdx.json.cosign.bundle \
-                --certificate-identity-regexp '^https://github.com/REPO/' \
-                --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' \
-                docup-<version>.cdx.json
+                --bundle docup-@VERSION@.tar.gz.cosign.bundle \
+                --certificate-identity "$IDENTITY" \
+                --certificate-oidc-issuer "$ISSUER" \
+                --certificate-github-workflow-trigger push \
+                docup-@VERSION@.tar.gz
 
-          ## The attestation: does this project state what the file IS?
+          ## The attestation: what does the release say the SBOM describes?
+
+          Each SBOM is attested against the source archive, so this proves the
+          SBOM is the release workflow's statement about the source you are
+          about to build:
 
               cosign verify-blob-attestation \
-                --bundle docup-<version>.cdx.json.att.bundle \
                 --type cyclonedx \
-                --certificate-identity-regexp '^https://github.com/REPO/' \
-                --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' \
-                docup-<version>.cdx.json
+                --bundle docup-@VERSION@.cdx.json.att.bundle \
+                --certificate-identity "$IDENTITY" \
+                --certificate-oidc-issuer "$ISSUER" \
+                --certificate-github-workflow-trigger push \
+                docup-@VERSION@.tar.gz
 
-          Use `--type spdx` with the `.spdx.json` file.
+          Use `--type spdx` with `docup-@VERSION@.spdx.json.att.bundle` for the
+          SPDX one.
 
           **Pass `--type`.** Without it the command verifies the envelope and
           ignores what the envelope claims, which is most of the value.
 
           This is the one to automate. An attestation carries a predicate type,
           so a policy engine can express "this release must have a CycloneDX
-          attestation from this repository" as a rule. A detached signature
+          attestation from this workflow" as a rule. A detached signature
           cannot be matched on that way.
 
           ## What neither of them tells you
@@ -320,21 +545,17 @@ jobs:
           digest to attach one to. `verify-blob-attestation` is the same in-toto
           envelope and the same keyless certificate, carried in a file.
           DOC
-          sed -i "s|REPO|${{ github.repository }}|g" build/sbom/VERIFYING.md
+          sed -i -e "s|@REPO@|${GITHUB_REPOSITORY}|g" -e "s|@TAG@|${TAG}|g" -e "s|@VERSION@|${VERSION}|g" \
+            build/release/VERIFYING.md
 
-      - name: Upload the provenance set as a build artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: sbom-${{ steps.version.outputs.version }}
-          path: build/sbom/
-          if-no-files-found: error
-
-      # Only on a real tag. A workflow_dispatch run is a dry run: it proves the
-      # pipeline works without publishing anything claiming to be a release.
-      - name: Attach the provenance set to the release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: build/sbom/*
-          fail_on_unmatched_files: true
-          generate_release_notes: true
+      # 🛑 CI-03: a draft first, promoted only once every asset is attached, so
+      # a release is never visible without its provenance. `gh` rather than a
+      # third-party release action, in the one job that can sign.
+      - name: Publish the release as a draft, then promote it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" build/release/* --repo "$GITHUB_REPOSITORY" \
+            --draft --verify-tag --generate-notes --title "$TAG"
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false

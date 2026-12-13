@@ -38,7 +38,8 @@ services:
   # self-hoster with no working SMTP otherwise gets silent failure on exactly
   # the notification that matters most. MailPit is how that is exercised in dev.
   mailpit:
-    image: axllent/mailpit:latest
+    # Tag for the reader and Dependabot, digest for the bytes (Phase 39, CI-10).
+    image: axllent/mailpit:latest@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
     restart: unless-stopped
 
     # 🛑 The `app` zone, because that is who sends mail. Once compose.yaml
@@ -59,7 +60,8 @@ services:
   # The SPEC 9.1.2 `id_text` virtual column exists so that BINARY(16) keys are
   # legible here; without it every row's identifier reads as mojibake.
   phpmyadmin:
-    image: phpmyadmin:5-apache
+    # Tag for the reader and Dependabot, digest for the bytes (Phase 39, CI-10).
+    image: phpmyadmin:5-apache@sha256:fdc649bd0f1aeef696807e6fe26fb727ccb82aea8505cf2740719b0132ab4fcd
     restart: unless-stopped
     depends_on:
       db: { condition: service_healthy }

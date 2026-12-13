@@ -37,9 +37,17 @@
 # 🛑 The abuse corpus is hostile input by design (§9.4). Its archives encode
 # traversal paths, symlink loops, zip bombs and deliberately malformed headers;
 # normalising a byte in any of them would quietly turn an attack case into a
-# passing test. Diffs are suppressed for the same reason the corpus is
-# append-only: nobody should be editing these by hand.
-tests/Fixtures/AbuseCorpus/**  -text -diff
+# passing test. That is why `-text` stays.
+#
+# 🛑 `-diff` is gone (Phase 39, CI-11). It made Git report corpus.json, and
+# every other text file here, as "Binary files differ". A credential added to
+# the corpus was then invisible to every diff-based secret scanner and to
+# whoever read the change. An append-only corpus needs every addition read,
+# not hidden. Archives need no attribute to stay out of a diff, because Git
+# finds their NUL bytes itself. The secret scan does not rely on this line:
+# it resets `diff` for every path before it reads the history, so `-diff`
+# here or anywhere else hides nothing from it.
+tests/Fixtures/AbuseCorpus/**  -text
 
 # Better diffs where Git can be told what the language is.
 *.php        diff=php
@@ -53,6 +61,7 @@ tests/Fixtures/AbuseCorpus/**  -text -diff
 /.github        export-ignore
 /.gitattributes export-ignore
 /.gitignore     export-ignore
+/.gitleaks.toml export-ignore
 /compose.dev.yaml export-ignore
 /phpstan.neon      export-ignore
 /phpstan-strict.neon export-ignore
