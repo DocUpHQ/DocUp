@@ -29,7 +29,7 @@ final class AddresslessDatabaseSessionHandler extends DatabaseSessionHandler
      * list is a gate that may not grow (§9.4). Calling it adds nothing, so
      * the wider visibility exposes nothing.
      *
-     * @param  array<string, mixed>  $payload
+     * @param  array<array-key, mixed>  $payload  the parent's type, unnarrowed (Psalm: MoreSpecificImplementedParamType)
      * @return $this
      */
     public function addRequestInformation(&$payload)
