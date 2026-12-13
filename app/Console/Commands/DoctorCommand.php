@@ -38,6 +38,7 @@ use App\Console\Doctor\Checks\OriginsCheck;
 use App\Console\Doctor\Checks\PartitionsCheck;
 use App\Console\Doctor\Checks\SearchCheck;
 use App\Console\Doctor\Checks\SeparationOfDutyCheck;
+use App\Console\Doctor\Checks\SharedOriginCheck;
 use App\Console\Doctor\Checks\TelemetryCheck;
 use App\Console\Doctor\Checks\ThirdPartyDriversCheck;
 use App\Console\Doctor\Checks\TlsIssuanceCheck;
@@ -92,6 +93,7 @@ final class DoctorCommand extends Command
         DatabaseCheck::class,
         DatabaseTransportCheck::class,
         HstsCheck::class,
+        SharedOriginCheck::class,
         ArgonCheck::class,
         InstallationOwnerCheck::class,
         SeparationOfDutyCheck::class,
