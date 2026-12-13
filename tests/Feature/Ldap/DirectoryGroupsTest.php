@@ -194,6 +194,27 @@ final class DirectoryGroupsTest extends TestCase
     }
 
     /**
+     * The stored column, read the one way serving and §8.12.25's simulator
+     * share (RM-217). A parseable timestamp is that instant. One that will not
+     * parse is read as the Unix epoch exactly, the oldest there is, so a
+     * corrupted value lapses the groups rather than keeping them. The epoch
+     * is pinned at the bound's edge: one second either way would change the
+     * answer.
+     */
+    public function test_the_stored_column_is_read_as_its_instant_and_garbage_as_the_epoch(): void
+    {
+        $bound = DirectoryGroups::LAPSE_AFTER_SECONDS;
+
+        $this->assertTrue(DirectoryGroups::stillConfirmedAt(null, 2_000_000_000));
+        $this->assertTrue(DirectoryGroups::stillConfirmedAt('2033-05-18 03:33:20', 2_000_000_000 + $bound));
+        $this->assertFalse(DirectoryGroups::stillConfirmedAt('2033-05-18 03:33:20', 2_000_000_000 + $bound + 1));
+
+        // At exactly the bound, the epoch still counts; a second later it does not.
+        $this->assertTrue(DirectoryGroups::stillConfirmedAt('not a timestamp', $bound));
+        $this->assertFalse(DirectoryGroups::stillConfirmedAt('not a timestamp', $bound + 1));
+    }
+
+    /**
      * 🛑 Groups an OIDC or SAML provider asserted at sign-in carry no directory
      * confirmation, and are not aged: those protocols hand facts over only at a
      * login, so §8.13.7's every-login reconciliation is all there is for them.
