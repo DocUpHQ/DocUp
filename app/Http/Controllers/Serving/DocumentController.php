@@ -54,6 +54,7 @@ use App\Serving\TranslationNotice;
 use App\Serving\Translations;
 use App\Serving\TransportSecurity;
 use App\Serving\VersionUrl;
+use App\Support\HeaderValue;
 use App\Support\Uuid;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -1059,7 +1060,7 @@ final class DocumentController
     private function redirect(string $to, string $rule, int $status = 302): Response
     {
         return response('', $status, [
-            'Location' => $to,
+            'Location' => HeaderValue::of($to),
             RejectNonCanonicalPath::RESOLVER_HEADER => $rule,
 
             /*

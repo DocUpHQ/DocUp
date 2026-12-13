@@ -14,6 +14,7 @@ use App\Auth\Providers\BindingRejection;
 use App\Auth\Providers\Bindings;
 use App\Auth\Providers\BindingState;
 use App\Models\User;
+use App\Support\LocalPath;
 use App\Support\SecretToken;
 use App\Support\Uuid;
 use Illuminate\Support\Facades\DB;
@@ -256,12 +257,11 @@ final readonly class OidcTestLogin
     }
 
     /**
-     * 🛑 A same-origin path or nothing. `//host` and `/\host` are other
-     * origins to a browser, so a path is kept only when it starts with one
-     * slash followed by something else.
+     * 🛑 A same-origin path or nothing ({@see LocalPath}), on the way in and
+     * again on the way out, so a row written before this rule is held to it.
      */
     private static function localPath(mixed $path): ?string
     {
-        return is_string($path) && preg_match('#^/(?![/\\\\])[^\\s]*$#', $path) === 1 ? $path : null;
+        return LocalPath::of($path);
     }
 }
