@@ -139,6 +139,10 @@ final readonly class ReaderProvisioning
      * @param  array<string, mixed>  $claims  the directory's answer for this
      *                                        identity; empty when it vouches for
      *                                        no group, which removes every one
+     * @param  array<string, mixed>|null  $entry  the entry as the directory
+     *                                            returned it, or null when it
+     *                                            has none, which also ends the
+     *                                            reader's sessions (RM-223)
      */
     public function reconcileBetweenSignIns(
         BindingContext $binding,
@@ -146,16 +150,30 @@ final readonly class ReaderProvisioning
         ReaderIdentity $identity,
         array $claims,
         string $groupsClaim,
+        ?array $entry,
         ?int $now = null,
     ): void {
-        /* The same gate {@see self::provision()} applies: a mode that maps no groups holds none. */
-        if (! $mode->mapsGroups()) {
-            $this->writeGroups($binding, $identity, [], $now ?? time());
+        $now ??= time();
 
-            return;
+        /* The same gate {@see self::provision()} applies: a mode that maps no groups holds none. */
+        if ($mode->mapsGroups()) {
+            $this->reconcile($binding, $identity, $claims, $groupsClaim, $now);
+        } else {
+            $this->writeGroups($binding, $identity, [], $now);
         }
 
-        $this->reconcile($binding, $identity, $claims, $groupsClaim, $now ?? time());
+        /*
+         * 🛑 No entry at all is an answer (the LDAP driver's read throws for
+         * every failure that is not), and the answer is that the account is
+         * gone or moved. Its groups were dropped just above; its sessions end
+         * here, so the authenticated leaf goes with them (RM-223).
+         *
+         * Decided here rather than in the driver so the decision is proven
+         * without a directory; the driver only reports what it read.
+         */
+        if ($entry === null) {
+            $this->endSessionsOfVanishedEntry($binding, $identity, $now);
+        }
     }
 
     /**

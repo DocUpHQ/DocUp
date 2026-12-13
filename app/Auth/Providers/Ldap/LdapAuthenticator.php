@@ -332,18 +332,10 @@ final readonly class LdapAuthenticator
             identity: $identity,
             claims: $claims,
             groupsClaim: $groupsAttribute,
+            // Null when the DN holds no entry, which ends the reader's sessions (RM-223).
+            entry: $attributes,
             now: $now,
         );
-
-        /*
-         * 🛑 No entry at all is an answer (LdapConnection::read() throws for
-         * every failure that is not), and the answer is that the account is
-         * gone or moved. Its groups were dropped just above; its sessions end
-         * here, so the authenticated leaf goes with them (RM-223).
-         */
-        if ($attributes === null) {
-            $this->provisioning->endSessionsOfVanishedEntry($binding, $identity, $now);
-        }
 
         $this->recordConfirmation($identity, null, $now);
     }
