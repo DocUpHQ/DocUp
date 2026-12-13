@@ -245,6 +245,7 @@ final class ImageSupplyChainTest extends TestCase
             '3.22' => '2027-05-01',
             '3.23' => '2027-11-01',
             '3.24' => '2028-05-01',
+            '3.25' => '2028-11-01',
         ];
 
         $found = 0;
