@@ -86,7 +86,6 @@
         "app/Providers/BuildServiceProvider.php": 1,
         "app/Readers/ReaderSessions.php": 2,
         "app/Redirects/UrlCases.php": 1,
-        "app/Search/Engines/MysqlFulltextEngine.php": 1,
         "app/Search/SearchReach.php": 1,
         "app/Serving/NginxAccelHandoff.php": 1,
         "app/Serving/Resolver.php": 1,

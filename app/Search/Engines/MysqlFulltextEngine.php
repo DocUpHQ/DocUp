@@ -119,6 +119,12 @@ final readonly class MysqlFulltextEngine implements SearchEngine
                 EngineCapability::ExactPhrase->value => true,
                 EngineCapability::ScopeFilters->value => true,
                 EngineCapability::FieldWeights->value => true,
+                /*
+                 * Not this engine's to lack. `SearchHighlighter` marks the
+                 * section text every driver returns, so a reader sees the
+                 * same marks whichever engine answered (RM-255).
+                 */
+                EngineCapability::Highlighting->value => true,
             ],
             [
                 EngineCapability::TypoTolerance->value => 'A misspelling returns nothing. InnoDB matches whole words against an exact index (§8.16.2).',
@@ -127,8 +133,6 @@ final readonly class MysqlFulltextEngine implements SearchEngine
                 EngineCapability::Proximity->value => 'Terms are ANDed; how near they are does not affect the score. An exact phrase is the way to '
                     .'ask for adjacency.',
                 EngineCapability::Stemming->value => 'A word matches only itself: `deploying` does not match `deploy` (§8.16.2).',
-                EngineCapability::Highlighting->value => 'No server-side highlighting. §8.16.10 puts highlighting in Phase 30, which can mark up the '
-                    .'stored section text client-side.',
             ],
         );
     }
