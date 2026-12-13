@@ -236,6 +236,26 @@ jobs:
           ref: refs/tags/${{ steps.version.outputs.tag }}
           persist-credentials: false
 
+      # 🛑 CI-18: the tag is signed by a key in `.github/allowed_signers`, or
+      # nothing is built. Until now signing was a convention: nothing checked
+      # it, and ten commits on `main` carried no signature.
+      #
+      # 🛑 The signers file is read from `main`, NOT from the tagged tree. A
+      # tag's own tree is written by whoever pushed the tag, so a file taken
+      # from it would let that person add their key and vouch for themselves.
+      # `main` changes only through a reviewed pull request.
+      #
+      # `verify-tag` refuses a lightweight tag, which has no signature to check.
+      - name: The tag is signed by an allowed key
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --force origin "+refs/tags/${TAG}:refs/tags/${TAG}" "+refs/heads/main:refs/remotes/origin/main"
+          signers="${RUNNER_TEMP}/allowed_signers"
+          git show refs/remotes/origin/main:.github/allowed_signers > "$signers"
+          git -c gpg.format=ssh -c gpg.ssh.allowedSignersFile="$signers" verify-tag "refs/tags/${TAG}"
+
       # 🛑 First, before any dependency's code runs in this job. The archive is
       # what an operator builds from and what the attestations are about, so
       # its digest is fixed here, as a step output nothing later can rewrite,
