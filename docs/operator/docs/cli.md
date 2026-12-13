@@ -126,9 +126,9 @@ machine asking the question wants the status, not a document.
 
 ## What the specification asks for, and what is here
 
-§8.19.7 names a minimum set. Most of it exists; the rest belongs to parts of
-DocUp that are not built yet, and is listed here rather than left to be
-discovered:
+§8.19.7 names a minimum set, and every command in it exists. The table is
+generated from the same registry as the commands, so a command that went
+missing would be listed here as absent rather than left to be discovered:
 
 <!-- BEGIN GENERATED: command-minimum-set -->
 

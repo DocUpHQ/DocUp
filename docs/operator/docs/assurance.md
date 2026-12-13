@@ -146,8 +146,8 @@ how a nightly job gets switched off.
 
 ### Direction is the point
 
-When something changes, the organisation's owners get one mail, and it leads
-with the widenings:
+When something changes, the project's owners get one mail, and it leads with
+the widenings:
 
 > **[handbook] 1 access rule now admits more readers**
 >
@@ -176,6 +176,11 @@ Where the direction cannot be established — you repointed a rule from one
 provider to another, say, so a different population can read and neither word is
 true — it says `changed` instead of guessing. An alert with the wrong label is
 read and dismissed; an honest one gets looked at.
+
+The project's owners are the default audience of `policy.reachability_changed`,
+and a subscription replaces them, as [Notifications](notifications.md)
+describes. The audit chain records every finding whoever is mailed, and
+`audit.read` reads it.
 
 ### Reordering is an edit
 
@@ -267,12 +272,10 @@ Recovery codes are shown **once**, on confirmation. Save them.
   library proves production-ready", and that verification has not been done —
   so TOTP is the only second factor, and enabling an unproven library on the
   authentication path is not a thing to do quietly.
-- **A way to exempt one person.** There is none, deliberately. Break-glass
-  access with its own audit trail and rate limit is a later phase; until then,
-  the switch is per installation and per organisation and nothing finer.
-- **Linter alerts to anybody but the organisation's owners.** Notification
-  routing — preferences, digests, per-event subscriptions — is a later phase.
-  The audit chain records every finding regardless, and `audit.read` reads it.
+- **A way to exempt one person.** There is none, deliberately: the switch is
+  per installation and per organisation and nothing finer. Break-glass
+  (§8.12.20) is not one either. It is itself behind a second factor, and what it
+  opens is a time-limited read window, not an exemption.
 - **Simulating a share link or a reader token.** The secrets are stored hashed.
   The simulator reports what it cannot establish instead of pretending.
 

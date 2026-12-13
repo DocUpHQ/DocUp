@@ -169,7 +169,6 @@
         "tests/Feature/Access/PublicReadabilityTest.php": 1,
         "tests/Feature/Access/ReaderAuthorisationTest.php": 3,
         "tests/Feature/Addons/AddonsCorpusTest.php": 1,
-        "tests/Feature/Addons/DocumentationPolicyTest.php": 3,
         "tests/Feature/Addons/ExitCriteriaTest.php": 1,
         "tests/Feature/Addons/InjectionSafetyTest.php": 2,
         "tests/Feature/Addons/PathRulePayloadTest.php": 1,

@@ -828,25 +828,26 @@ final class TokenRegistry
                 default: "'self'",
                 deepest: CascadeLevel::Project,
                 /*
-                 * 🛑 The purpose text says plainly that the value is stored
-                 * and not yet enforced, and that sentence is load-bearing.
+                 * 🛑 The purpose text says what the value does, and that
+                 * sentence is load-bearing: the generated table an operator
+                 * reads carries it, and the operator believes it.
                  *
                  * §8.14.16 makes this a token and §8.14.15 makes the
-                 * documentation CSP the header that carries it — and that
-                 * header belongs with the phase that puts chrome in the DOM,
-                 * because emitting it needs the resolved value in the routing
-                 * snapshot rather than a theme resolution per request (§9.2).
+                 * documentation CSP the header that carries it. Emitting it
+                 * needs the resolved value in the routing snapshot rather than
+                 * a theme resolution per request (§9.2), and
+                 * `DocumentationPolicyTest` follows a published value from the
+                 * theme to the header.
                  *
-                 * A security setting an operator can change and that does
-                 * nothing is worse than one that is absent: they would believe
-                 * their documentation was protected, as a config key nothing reads is a key an
-                 * operator believes is doing something. So the registry itself tells the truth,
-                 * and the generated table an operator reads carries it.
+                 * A security setting described as doing nothing when it acts
+                 * misleads as surely as one described as acting when it does
+                 * nothing: this text once said "not yet enforced" about a
+                 * header that was being sent (RM-266).
                  */
                 purpose: '🛑 §8.14.16: per project, an explicit allowlist, never a wildcard. '
-                    .'**Stored and validated; not yet enforced** — §8.14.15’s documentation '
-                    .'Content-Security-Policy is the header that carries it and ships with the '
-                    .'chrome runtime. Until then this value protects nothing.',
+                    .'Enforced as the `frame-ancestors` directive of §8.14.15’s documentation '
+                    .'Content-Security-Policy, on documents and assets alike. A wildcard that '
+                    .'reached the stored value by another route is replaced by the default, not sent.',
             ),
         ];
     }
