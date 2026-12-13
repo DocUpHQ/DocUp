@@ -486,6 +486,12 @@ final class GateIntegrityTest extends TestCase
      * 🛑 The suite the gate runs is every test: three directories, nothing
      * excluded, no group left out. A directory dropped here is every test in
      * it skipped, and no skip site would count it.
+     *
+     * By name, not in order. The order matters for a different reason —
+     * Arch runs first, so the architecture presets parse on a small memory
+     * base — and `SuiteOrderTest` holds it and names that reason when it
+     * fails. Held here as well, one change would fail two tests and the order
+     * would have two owners.
      */
     public function test_phpunit_still_runs_every_test_directory(): void
     {
@@ -502,10 +508,12 @@ final class GateIntegrityTest extends TestCase
             }
         }
 
+        ksort($suites);
+
         $this->assertSame([
-            'Unit' => ['directory tests/Unit'],
-            'Feature' => ['directory tests/Feature'],
             'Arch' => ['directory tests/Arch'],
+            'Feature' => ['directory tests/Feature'],
+            'Unit' => ['directory tests/Unit'],
         ], $suites);
 
         $this->assertSame(0, $phpunit->getElementsByTagName('groups')->length, 'phpunit.xml selects or excludes groups');

@@ -917,7 +917,7 @@ jobs:
       # The runner's own Google Chrome is the browser, so nothing is downloaded
       # for it. `DOCUP_E2E=1` turns the tests' skip into a failure.
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24'
           cache: npm
@@ -1021,7 +1021,7 @@ jobs:
       # reason the baseline gate gives (Phase 42: this job answered 500 with
       # "Vite manifest not found" once the queue view joined it).
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24'
           cache: npm
@@ -1648,7 +1648,7 @@ jobs:
       # 500 (Phase 42's first walk in CI). The checkout is the container's
       # /app, so a build on the runner is what the container serves.
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24'
           cache: npm
