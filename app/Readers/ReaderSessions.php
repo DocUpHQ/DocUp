@@ -727,6 +727,35 @@ final readonly class ReaderSessions
      * database's clock where every other expiry decision in the serving path
      * reads the application's.
      */
+    /**
+     * Whether this handle was ever issued for this project on this domain,
+     * live or not: §8.12.23 case (a)'s proof that a refused session handle
+     * was a credential for this resource ({@see ReaderResolver}, RM-222).
+     *
+     * Asked only after {@see self::resolve()} found nothing live, so a
+     * reader with a working session never pays for it.
+     *
+     * @param  string  $projectId  raw 16 bytes
+     * @param  string  $domainId  raw 16 bytes
+     */
+    public function wasIssued(string $handle, string $projectId, string $domainId): bool
+    {
+        $hashes = DB::table('docs_sessions')
+            ->where('handle_hash_prefix', SecretToken::prefix($handle))
+            ->where('project_id', $projectId)
+            ->where('domain_id', $domainId)
+            ->limit(8)
+            ->pluck('handle_hash');
+
+        foreach ($hashes as $hash) {
+            if (is_string($hash) && SecretToken::matches($handle, $hash)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private function lookup(
         string $column,
         string $presented,
