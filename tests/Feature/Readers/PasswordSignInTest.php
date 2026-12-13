@@ -1,0 +1,466 @@
+<?php
+
+// SPDX-FileCopyrightText: 2026 The DocUp contributors
+// SPDX-License-Identifier: Apache-2.0
+
+declare(strict_types=1);
+
+namespace Tests\Feature\Readers;
+
+use App\Access\ReaderPolicies;
+use App\Artifacts\Publisher;
+use App\Auth\OrganisationContext;
+use App\Auth\Providers\Bindings;
+use App\Auth\Providers\BindingState;
+use App\Models\Organisation;
+use App\Models\Project;
+use App\Models\ProjectVersion;
+use App\Models\User;
+use App\Readers\PasswordReaders;
+use App\Readers\ReaderCookies;
+use App\Support\Uuid;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Testing\TestResponse;
+use Symfony\Component\HttpFoundation\Response;
+use Tests\Support\AbuseCorpus;
+use Tests\Support\ArchiveWriter;
+use Tests\TestCase;
+
+/**
+ * 🛑 Phase 43's first two exit criteria (RM-25 O-04, RM-51 C-05):
+ *
+ * > In a browser, an anonymous reader opens a passworded project, gets an
+ * > HTML page with a password form, submits it and reads the page; a request
+ * > with `Accept: application/json` gets problem+json and no HTML.
+ * > After that sign-in, later requests carry no password.
+ *
+ * 🛑 The password form is one link away, on the dashboard host, and never on
+ * the documentation host: §8.14.12 forbids a credential form on a
+ * tenant-controlled domain. The 401 page carries the link; the form is
+ * `/_/auth/password`. The criterion's wording is amended to say so (§17,
+ * Phase 43, 2026-12-12).
+ *
+ * Driven request by request through the real kernel, across both hosts, with
+ * the cookies each response sets carried to the next — the journey a browser
+ * makes, with nothing stubbed between the 401 and the page.
+ */
+final class PasswordSignInTest extends TestCase
+{
+    use DatabaseTransactions;
+
+    private const string PASSWORD = 'correct horse battery';
+
+    /** What a browser sends on a top-level navigation (§8.12.24's interactive client). */
+    private const array BROWSER = [
+        'HTTP_ACCEPT' => 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'HTTP_SEC_FETCH_MODE' => 'navigate',
+    ];
+
+    private OrganisationContext $context;
+
+    private Organisation $organisation;
+
+    private Project $project;
+
+    private User $operator;
+
+    private string $host;
+
+    private string $bindingId;
+
+    private string $fixtures;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Storage::fake('artifacts');
+        Cache::flush();
+        $this->withoutVite();
+
+        $this->fixtures = sys_get_temp_dir().'/docup-pwsignin-'.getmypid();
+
+        if (! is_dir($this->fixtures)) {
+            mkdir($this->fixtures, 0o755, true);
+        }
+
+        $this->context = app(OrganisationContext::class);
+        $this->context->spanAllOrganisations();
+
+        $slug = 'pw-'.bin2hex(random_bytes(3));
+        $this->host = $slug.'.'.$this->docsApex();
+
+        $this->organisation = Organisation::query()->create([
+            'name' => 'Passworded Org '.bin2hex(random_bytes(2)),
+            'slug' => 'pworg-'.bin2hex(random_bytes(4)),
+        ]);
+
+        $this->context->for($this->organisation->id);
+
+        /*
+         * 🛑 Public project and public version, gated by a rule: §8.12.23's
+         * case (b), where the existence is public and only the content needs
+         * a credential — the one case in which an anonymous reader is
+         * challenged rather than told nothing.
+         */
+        $this->project = Project::query()->create([
+            'slug' => $slug,
+            'name' => 'The Passworded Manual',
+            'visibility' => 'public',
+        ]);
+
+        $version = new ProjectVersion;
+        $version->forceFill([
+            'organisation_id' => $this->organisation->id,
+            'project_id' => $this->project->id,
+            'slug' => 'latest',
+            'kind' => 'channel',
+            'language' => 'en',
+            'visibility' => 'public',
+        ])->save();
+
+        $this->project->forceFill(['default_version_id' => $version->id])->save();
+
+        $this->mount();
+
+        $archive = (new ArchiveWriter)
+            ->add('html/index.html', '<!doctype html><html><head></head><body>behind the password</body></html>')
+            ->toTarGz($this->fixtures.'/tree.tar.gz');
+
+        app(Publisher::class)->publishUpload($version, $archive);
+
+        $this->operator = User::query()->create([
+            'name' => 'Operator',
+            'email' => 'op-'.bin2hex(random_bytes(4)).'@example.test',
+            'password' => 'x',
+        ]);
+
+        $this->context->spanAllOrganisations();
+
+        $bindings = app(Bindings::class);
+
+        $this->bindingId = $bindings->create(
+            scopeType: 'project',
+            scopeId: $this->project->id,
+            type: 'password',
+            name: 'The client portal',
+            config: ['hint' => 'Ask your account manager.'],
+            // The plaintext goes in and only the Argon2id hash is stored (Bindings::secretsFor()).
+            secrets: ['password' => self::PASSWORD],
+            organisationId: $this->organisation->id,
+        );
+
+        $bindings->transition($this->bindingId, BindingState::Verifying);
+        $bindings->probe($this->bindingId);
+        $bindings->recordTestLogin($this->bindingId, $this->operator->id);
+        $bindings->transition($this->bindingId, BindingState::Active);
+
+        $this->context->for($this->organisation->id);
+
+        $policies = app(ReaderPolicies::class);
+        $policies->createFor($this->project, allowNetworkOnlyAccess: false);
+        $policies->addRule(
+            project: $this->project,
+            label: 'holders of the password',
+            allow: true,
+            requirement: ['leaf' => 'binding', 'binding_id' => Uuid::toText($this->bindingId)],
+            versionSlugs: ['latest'],
+            actorId: $this->operator->id,
+        );
+
+        Cache::flush();
+        $this->context->forget();
+    }
+
+    protected function tearDown(): void
+    {
+        $this->context->forget();
+
+        foreach ((array) glob($this->fixtures.'/*') as $file) {
+            if (is_string($file)) {
+                @unlink($file);
+            }
+        }
+
+        @rmdir($this->fixtures);
+
+        parent::tearDown();
+    }
+
+    /** 🛑 Exit criterion 1, first half: the browser gets a page it can act on. */
+    public function test_an_anonymous_browser_gets_an_html_401_with_a_way_in(): void
+    {
+        $page = $this->getExactly("https://{$this->host}/en/latest/", server: self::BROWSER);
+
+        $this->assertSame(401, $page->getStatusCode());
+        $this->assertStringStartsWith('text/html', (string) $page->headers->get('Content-Type'));
+        $this->assertSame('Bearer realm="docup", scope="docs:read"', $page->headers->get('WWW-Authenticate'));
+
+        $html = (string) $page->getContent();
+
+        $this->assertStringContainsString('lang="en"', $html);
+        $this->assertStringContainsString('href="/_/auth/start?return=%2Fen%2Flatest%2F"', $html);
+
+        // 🛑 §8.14.12: the documentation host never presents a credential form.
+        $this->assertStringNotContainsString('<form', $html);
+        $this->assertStringNotContainsString('type="password"', $html);
+
+        // 🛑 And nothing of the project: the page is DocUp's, not the tenant's.
+        $this->assertStringNotContainsString('Passworded Manual', $html);
+        $this->assertStringNotContainsString('Passworded Org', $html);
+
+        $this->assertStringContainsString('Accept', (string) $page->headers->get('Vary'));
+        $this->assertStringContainsString('no-store', (string) $page->headers->get('Cache-Control'));
+    }
+
+    /** 🛑 Exit criterion 1, second half: a program gets problem+json and no HTML. */
+    public function test_a_non_interactive_client_gets_problem_json_and_no_html(): void
+    {
+        $machine = $this->getExactly("https://{$this->host}/en/latest/", server: ['HTTP_ACCEPT' => 'application/json']);
+        $browser = $this->getExactly("https://{$this->host}/en/latest/", server: self::BROWSER);
+
+        // §8.12.23: the outcome is the same for both; only the representation differs.
+        $this->assertSame($browser->getStatusCode(), $machine->getStatusCode());
+        $this->assertSame($browser->headers->get('WWW-Authenticate'), $machine->headers->get('WWW-Authenticate'));
+
+        $this->assertSame((int) AbuseCorpus::expect('reader-019'), $machine->getStatusCode());
+        $this->assertSame('application/problem+json', $machine->headers->get('Content-Type'));
+
+        $body = (string) $machine->getContent();
+        $this->assertStringNotContainsString('<html', $body);
+
+        $problem = json_decode($body, true, flags: JSON_THROW_ON_ERROR);
+        $this->assertIsArray($problem);
+        $this->assertSame(401, $problem['status'] ?? null);
+        $this->assertSame('/_/auth/start?return=%2Fen%2Flatest%2F', $problem['sign_in'] ?? null);
+
+        // §8.12.24: no Sec-Fetch-Mode is a non-interactive client, whatever it accepts.
+        $curl = $this->getExactly("https://{$this->host}/en/latest/", server: ['HTTP_ACCEPT' => 'text/html']);
+        $this->assertSame('application/problem+json', $curl->headers->get('Content-Type'));
+    }
+
+    /**
+     * 🛑 Exit criteria 1 and 2 end to end: the link, the form on the
+     * dashboard host, the password once, then the page — and every later
+     * request carries a session and no password.
+     */
+    public function test_a_reader_signs_in_once_and_later_requests_carry_no_password(): void
+    {
+        $cookies = $this->signIn(self::PASSWORD);
+
+        foreach ($cookies as $name => $value) {
+            $this->assertStringNotContainsString(self::PASSWORD, $name.'='.$value, '🛑 a cookie must never carry the password');
+        }
+
+        $page = $this->getExactly("https://{$this->host}/en/latest/", cookies: $cookies, server: self::BROWSER);
+
+        $this->assertSame(200, $page->getStatusCode(), 'the session must admit the reader with no password on the request');
+        $this->assertNull($page->headers->get('WWW-Authenticate'));
+
+        // A second read: still no password anywhere on the request, still admitted.
+        $again = $this->getExactly("https://{$this->host}/en/latest/", cookies: array_merge($cookies, self::cookiesOf($page)));
+        $this->assertSame(200, $again->getStatusCode());
+
+        // One identity for this sign-in, recording nothing about the reader.
+        $identity = DB::table('reader_identities')->where('binding_id', $this->bindingId)->first();
+        $this->assertNotNull($identity);
+        $this->assertSame(PasswordReaders::LABEL, $identity->display_label);
+    }
+
+    /** 🛑 Two readers do not sign each other out, as one shared identity would. */
+    public function test_two_readers_hold_two_sessions(): void
+    {
+        $first = $this->signIn(self::PASSWORD);
+        $second = $this->signIn(self::PASSWORD);
+
+        $this->assertSame(200, $this->getExactly("https://{$this->host}/en/latest/", cookies: $first)->getStatusCode());
+        $this->assertSame(200, $this->getExactly("https://{$this->host}/en/latest/", cookies: $second)->getStatusCode());
+        $this->assertSame(2, app(PasswordReaders::class)->identitiesFor($this->bindingId));
+    }
+
+    /** 🛑 A rotation shuts out the holders of the old password at once. */
+    public function test_a_new_password_ends_the_sessions_the_old_one_opened(): void
+    {
+        $cookies = $this->signIn(self::PASSWORD);
+        $this->assertSame(200, $this->getExactly("https://{$this->host}/en/latest/", cookies: $cookies)->getStatusCode());
+
+        $this->context->spanAllOrganisations();
+        app(Bindings::class)->setSecrets($this->bindingId, ['password' => 'a new password entirely'], $this->operator->id);
+        $this->context->forget();
+        Cache::flush();
+
+        $after = $this->getExactly("https://{$this->host}/en/latest/", cookies: $cookies, server: self::BROWSER);
+
+        $this->assertSame((int) AbuseCorpus::expect('reader-020'), $after->getStatusCode(), '🛑 a session opened with the old password must not survive the new one');
+        $this->assertDatabaseHas('audit_events', ['action' => 'reader.password.sessions_ended']);
+    }
+
+    /** One sentence for every failure, and the challenge never in the retry URL. */
+    public function test_a_wrong_password_returns_to_the_bare_form(): void
+    {
+        [$form, $dashboard] = $this->credentialPage();
+
+        $post = $this->postExactly($this->dashboardUrl('/_/auth/password'), ['password' => 'wrong'], $dashboard);
+
+        $this->assertSame(302, $post->getStatusCode());
+        $this->assertSame($this->dashboardUrl('/_/auth/password'), $post->headers->get('Location'));
+
+        $retry = $this->getExactly($this->dashboardUrl('/_/auth/password'), cookies: array_merge($dashboard, self::cookiesOf($post)));
+
+        $this->assertSame(200, $retry->getStatusCode());
+        $this->assertStringContainsString('"failed":true', (string) $retry->getContent());
+        $this->assertDatabaseMissing('reader_identities', ['binding_id' => $this->bindingId]);
+        $this->assertSame(200, $form->getStatusCode());
+    }
+
+    /** 🛑 §8.14.12: the credential page names neither the project nor the organisation. */
+    public function test_the_credential_page_carries_no_tenant_branding(): void
+    {
+        [$form] = $this->credentialPage();
+
+        $html = (string) $form->getContent();
+
+        $this->assertStringContainsString('Auth\/ReaderSignIn', $html);
+        $this->assertStringContainsString('"askUsername":false', $html);
+        $this->assertStringContainsString('Ask your account manager.', $html, 'the operator\'s hint is shown');
+        $this->assertStringNotContainsString('Passworded Manual', $html);
+        $this->assertStringNotContainsString('Passworded Org', $html);
+        $this->assertStringNotContainsString('The client portal', $html, 'a project-scoped binding\'s label would name the project');
+    }
+
+    /** A bare GET confirms nothing about the installation. */
+    public function test_a_bare_get_is_not_a_form(): void
+    {
+        $this->assertSame(404, $this->getExactly($this->dashboardUrl('/_/auth/password'))->getStatusCode());
+    }
+
+    /**
+     * The whole journey; returns the documentation host's cookies.
+     *
+     * @return array<string, string>
+     */
+    private function signIn(string $password): array
+    {
+        $start = $this->getExactly("https://{$this->host}/_/auth/start?return=/en/latest/");
+        $state = self::cookiesOf($start)[ReaderCookies::STATE] ?? '';
+
+        $location = (string) $start->headers->get('Location');
+        $this->assertStringStartsWith($this->dashboardUrl('/_/auth/password?'), $location, '🛑 the password leg is on the dashboard host');
+
+        $form = $this->getExactly($location);
+        $this->assertSame(200, $form->getStatusCode());
+
+        $post = $this->postExactly($this->dashboardUrl('/_/auth/password'), ['password' => $password], self::cookiesOf($form));
+        $callback = (string) $post->headers->get('Location');
+        $this->assertStringStartsWith("https://{$this->host}/_/auth/callback?code=", $callback);
+
+        // The callback answers with its no-script interstitial (a 200 with a meta refresh), setting the session.
+        $landed = $this->getExactly($callback, cookies: [ReaderCookies::STATE => $state]);
+        $this->assertSame(200, $landed->getStatusCode());
+        $this->assertArrayHasKey(ReaderCookies::SESSION, self::cookiesOf($landed));
+
+        return self::cookiesOf($landed);
+    }
+
+    /** @return array{0: TestResponse<Response>, 1: array<string, string>} */
+    private function credentialPage(): array
+    {
+        $start = $this->getExactly("https://{$this->host}/_/auth/start?return=/en/latest/");
+        $form = $this->getExactly((string) $start->headers->get('Location'));
+
+        return [$form, self::cookiesOf($form)];
+    }
+
+    /**
+     * @return non-empty-string
+     */
+    private function dashboardUrl(string $path): string
+    {
+        $app = config('docup.origins.app');
+
+        return 'https://'.(is_string($app) ? $app : '').$path;
+    }
+
+    /**
+     * @param  array<string, string>  $cookies
+     * @param  array<string, string>  $server
+     * @return TestResponse<Response>
+     */
+    private function getExactly(string $url, array $cookies = [], array $server = []): TestResponse
+    {
+        return TestResponse::fromBaseResponse(
+            $this->app->handle(Request::create($url, 'GET', [], $cookies, [], $server + ['REMOTE_ADDR' => '127.0.0.1'])),
+        );
+    }
+
+    /**
+     * @param  array<string, string>  $parameters
+     * @param  array<string, string>  $cookies
+     * @return TestResponse<Response>
+     */
+    private function postExactly(string $url, array $parameters, array $cookies): TestResponse
+    {
+        return TestResponse::fromBaseResponse(
+            $this->app->handle(Request::create($url, 'POST', $parameters, $cookies, [], ['REMOTE_ADDR' => '127.0.0.1'])),
+        );
+    }
+
+    /**
+     * @param  TestResponse<Response>  $response
+     * @return array<string, string>
+     */
+    private static function cookiesOf(TestResponse $response): array
+    {
+        $cookies = [];
+
+        foreach ($response->baseResponse->headers->getCookies() as $cookie) {
+            $value = (string) $cookie->getValue();
+
+            if ($value !== '') {
+                $cookies[$cookie->getName()] = $value;
+            }
+        }
+
+        return $cookies;
+    }
+
+    private function mount(): void
+    {
+        $domainId = Uuid::v7();
+
+        DB::table('domains')->insert([
+            'id' => $domainId,
+            'organisation_id' => $this->organisation->id,
+            'host' => $this->host,
+            'kind' => 'default_subdomain',
+            'state' => 'active',
+            'verified_at' => now(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        DB::table('domain_mounts')->insert([
+            'id' => Uuid::v7(),
+            'organisation_id' => $this->organisation->id,
+            'domain_id' => $domainId,
+            'project_id' => $this->project->id,
+            'path_prefix' => '',
+            'mode' => 'canonical',
+            'mount_exposure' => 'inherit',
+            'position' => 0,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+    }
+
+    private function docsApex(): string
+    {
+        $apex = config('docup.origins.docs');
+
+        return is_string($apex) && $apex !== '' ? $apex : 'docup-docs.test';
+    }
+}

@@ -185,6 +185,20 @@ the triggers survive an `ALTER`, and nothing needs re-applying afterwards.
 A `docup:upgrade` without `--confirm`, and one with nothing pending, still run
 as the application's account, because neither changes the schema.
 
+## Crawler files after upgrading past Phase 40
+
+The release that records which access rules each mount's generated files were
+built under (RM-243) never serves a `sitemap.xml`, `llms.txt` or
+`llms-full.txt` built before a change to who may read the project. Files built
+before the upgrade carry no such record, so on a project whose access has
+ever changed they answer 404 until they are rebuilt. `robots.txt` keeps
+answering throughout, with its default rules. A publish rebuilds a project's
+files; to rebuild every project's at once, after `docup:upgrade --confirm`:
+
+```
+php artisan docup:generated-files
+```
+
 ## What is not here
 
 `docup:upgrade` does not pull images, does not edit your compose file and does

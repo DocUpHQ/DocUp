@@ -163,11 +163,15 @@ final class PayloadContractTest extends TestCase
                 'notifications',      // §8.15.2 "notifications" — §8.15.6
                 'project',
                 'search',             // §8.15.2 "search configuration"
+                'strings',            // §9.5.3, Phase 43: the chrome's words in the documentation's language
                 'version',
             ],
             self::sortedKeys($payload),
             '§8.15.2 names the fields; this is the set',
         );
+
+        // §9.5.3, Phase 43: the chrome's words, in this English version's language.
+        $this->assertSame('Search', $payload['strings']['search'] ?? null);
 
         // The two version numbers are independent, which is what
         // {@see AddonsContract} promises and why they are two.

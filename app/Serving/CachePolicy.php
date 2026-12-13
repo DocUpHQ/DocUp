@@ -124,8 +124,8 @@ final class CachePolicy
     private const NOT_FOUND_BROWSER_MAX_AGE = 15;
 
     /**
-     * 🛑 §8.11.8's edge-cacheable 404 — for an absence that is genuinely an
-     * absence.
+     * 🛑 §8.11.8's edge-cacheable 404 — for an absence inside a scope whose
+     * existence is already public, and for nothing else.
      *
      * > "404 responses MUST be edge-cacheable with a short TTL, and a
      * > progressive per-source penalty-box limiter MUST apply to 404 bursts
@@ -140,14 +140,32 @@ final class CachePolicy
      * confirm, to anyone watching the cache, which paths are the
      * interesting ones.
      *
-     * So the same three-way check as {@see self::decide()} governs, plus
-     * one addition: a rejection that fired **before any project was
-     * identified** is unconditionally cacheable, because there was no
-     * tenant for it to be about. An unknown hostname is not somebody's
-     * private page.
+     * 🛑 **And the first kind is only safe to cache where the second kind
+     * cannot occur** (S2-08, §8.2.2, §8.2.7). This method used to make a
+     * rejection that fired before any project was identified — an unknown
+     * hostname, an unknown version slug — publicly cacheable, on the ground
+     * that "there was no tenant for it to be about". Per request that is
+     * true; per *name* it is the whole leak. A private project's host and a
+     * private version's slug answer with a refusal, which is private, so an
+     * unknown host or slug answering `public, max-age=15` told anybody with
+     * `curl -I` which names were taken. A cache class is a header like any
+     * other, and §8.2.7 wants a private project's absence "indistinguishable
+     * from non-existence".
      *
-     * @param  bool|null  $projectIsPublic  null when no project was reached
-     * @param  bool|null  $versionIsPublic  null when no version was reached
+     * So `null` — nothing identified — now counts as **not public**, exactly
+     * as a partly identified scope always did, and the only absence the edge
+     * may keep is one inside a public version of a public project, where the
+     * refusal it could be confused with is a 401 challenge (§8.12.23's case
+     * (b)) rather than a 404. {@see self::forConcealment()} names the class
+     * every other 404 on the documentation origin shares.
+     *
+     * @param  bool|null  $projectIsPublic  null when no project was reached,
+     *                                      which counts as not public
+     * @param  bool|null  $versionIsPublic  null when no version was reached,
+     *                                      which counts as not public
+     * @param  bool  $rulePubliclyCacheable  §9.3.2's third input: false under
+     *                                       a reader-policy rule that is not
+     *                                       publicly cacheable
      */
     public static function forAbsence(
         ?bool $projectIsPublic = null,
@@ -155,25 +173,43 @@ final class CachePolicy
         bool $rulePubliclyCacheable = true,
     ): CacheDirectives {
         /*
-         * Nothing was identified: no host, no mount, no project. There is
-         * no tenant this answer is about, so there is nothing to leak and
-         * the edge may absorb the flood.
-         */
-        if ($projectIsPublic === null && $versionIsPublic === null) {
-            return self::absence();
-        }
-
-        /*
-         * 🛑 Anything partially identified is held to the full check, and
-         * `null` counts as **not public**. A project reached without a
-         * version is a 404 about a project, and if that project is private
-         * the 404 is an access decision wearing an absence's clothes.
+         * 🛑 The three-way check, with `null` counted as **not public**. A
+         * project reached without a version is a 404 about a project, and if
+         * that project is private the 404 is an access decision wearing an
+         * absence's clothes; a 404 about no project at all is the same
+         * answer, because it is the one a private project's refusal must be
+         * indistinguishable from.
          */
         if ($projectIsPublic !== true || $versionIsPublic !== true || ! $rulePubliclyCacheable) {
             return CacheDirectives::private();
         }
 
         return self::absence();
+    }
+
+    /**
+     * 🛑 The one cache class of a 404 that conceals whether anything exists
+     * (S2-08, §8.2.2, §8.12.23).
+     *
+     * The documentation origin answers an unknown host, an unknown version
+     * or language slug, and a refusal of anything whose existence is private
+     * with **one** response, and this is its cache class. It has to be
+     * private, because half of what it covers is a refusal and §9.3.2 puts a
+     * refusal about something private on `private, no-store` on both axes —
+     * so the absences adopt the refusal's class rather than the other way
+     * round.
+     *
+     * The cost is §8.11.8's: these 404s are no longer absorbed by the edge,
+     * and a flood of invented hostnames or version slugs reaches the
+     * application. The per-source penalty box still applies to every one of
+     * them (`PenaltyBoxLimiter` counts each 404 and answers a source past its
+     * allowance with a 429 instead), and the 404s a crawler or a stale link
+     * actually produces — pages missing from a public version — keep their
+     * edge-cacheable class through {@see self::forAbsence()}.
+     */
+    public static function forConcealment(): CacheDirectives
+    {
+        return CacheDirectives::private();
     }
 
     /**

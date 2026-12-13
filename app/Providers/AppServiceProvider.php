@@ -16,6 +16,7 @@ use App\Egress\MeilisearchTransport;
 use App\Features\Features;
 use App\Http\Middleware\AuthenticateApiToken;
 use App\Listeners\StampAuthenticatedSession;
+use App\Listeners\StampSecondFactor;
 use App\Logging\RequestId;
 use App\Metrics\Stopwatch;
 use App\Models\ApiToken;
@@ -25,6 +26,7 @@ use App\Search\Engines\MysqlFulltextEngine;
 use App\Search\SearchDriver;
 use App\Search\SearchEngine;
 use App\Search\SearchTransport;
+use App\Session\SessionManager;
 use App\Support\Origins;
 use App\Unsafe\UnsafeMode;
 use Illuminate\Auth\Events\Login;
@@ -36,11 +38,23 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
+use Laravel\Fortify\Events\TwoFactorAuthenticationConfirmed;
+use Laravel\Fortify\Events\ValidTwoFactorAuthenticationCodeProvided;
 
 final class AppServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
+        /*
+         * 🛑 The session manager that keeps binary strings through JSON
+         * session serialization (Phase 42). Without it the signed-in person's
+         * raw 16-byte key came back corrupted on the request after sign-in,
+         * and nobody could use the dashboard. {@see \App\Session\BinarySafeJson} has the
+         * whole story. Rebinding `session` reaches every consumer, because
+         * the framework aliases `Illuminate\Session\SessionManager` to it.
+         */
+        $this->app->singleton('session', static fn (Application $app): SessionManager => new SessionManager($app));
+
         /*
          * 🛑 One instance per container, and NOT a static (§8.2.1, §12.1).
          *
@@ -159,6 +173,12 @@ final class AppServiceProvider extends ServiceProvider
     {
         // §8.13.3: regenerate and stamp on every authentication path.
         Event::listen(Login::class, StampAuthenticatedSession::class);
+
+        // §8.12.20: the session presented a second factor (C-17).
+        Event::listen(
+            [ValidTwoFactorAuthenticationCodeProvided::class, TwoFactorAuthenticationConfirmed::class],
+            StampSecondFactor::class,
+        );
 
         /*
          * §8.18.4's unsubscribe headers. Registered globally and gated inside

@@ -28,6 +28,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Symfony\Component\HttpFoundation\Response;
+use Tests\Support\AbuseCorpus;
 use Tests\Support\ArchiveWriter;
 use Tests\Support\FakeDnsResolver;
 use Tests\Support\FakeTransport;
@@ -325,6 +326,71 @@ final class TwoRealmLoginTest extends TestCase
                 ->value('consumed_at'),
             '🛑 §8.12.18: refusing an implicit response must not spend a live exchange',
         );
+    }
+
+    /**
+     * 🛑 §17: "a reused `nonce` … rejected with distinct audit events", proved
+     * at the route (C-14).
+     *
+     * The same authorisation response presented twice. The first completes a
+     * real login; the second is refused with the same 404 as any failed login
+     * (§8.12.23) and recorded as what it is. Until Phase 40 it was filed as
+     * `oidc.state_expired`, indistinguishable from a reader who took too long,
+     * and its source address was kept nowhere.
+     */
+    public function test_a_redeemed_response_presented_again_is_audited_as_a_replay(): void
+    {
+        $realm = $this->realms['acme'];
+        $started = $this->start('acme');
+
+        $this->stubTokenEndpoint(
+            $realm,
+            $realm['provider']->idToken($realm['issuer'], 'client-acme', $started['nonce']),
+        );
+
+        $callback = ['code' => 'the-code', 'state' => $started['state']];
+
+        $this->assertSame(
+            302,
+            $this->visit($this->dashboard(), '/_/auth/oidc/callback', $callback)->getStatusCode(),
+            'the first presentation is a real login, or this case proves nothing',
+        );
+
+        $replay = $this->visit($this->dashboard(), '/_/auth/oidc/callback', $callback);
+
+        $this->assertSame(404, $replay->getStatusCode(), '§8.12.23: a refused login says nothing');
+
+        $expected = OidcRejection::from(AbuseCorpus::expect('oidc-016'));
+
+        /*
+         * 🛑 Its own event, in the organisation's chain and naming the
+         * binding — scoped to this organisation, because a seeded database
+         * holds other chains.
+         */
+        $events = DB::table('audit_events')
+            ->where('organisation_id', $this->organisation->id)
+            ->where('action', $expected->auditAction())
+            ->get(['id', 'subject_id']);
+
+        $this->assertCount(1, $events, '🛑 C-14: a replay raises its own audit event');
+        $this->assertSame($realm['binding'], $events[0]->subject_id);
+
+        $this->assertSame(
+            0,
+            DB::table('audit_events')
+                ->where('organisation_id', $this->organisation->id)
+                ->where('action', OidcRejection::StateExpired->auditAction())
+                ->count(),
+            'a replay is not filed as an expiry',
+        );
+
+        /* 🛑 And the address is kept where §8.22.2 allows it, linked to that event. */
+        $security = DB::table('security_events')->where('audit_event_id', $events[0]->id)->first();
+
+        $this->assertNotNull($security, '🛑 C-14: a reused nonce writes its own security_events row');
+        $this->assertSame($expected->value, $security->event);
+        $this->assertSame('127.0.0.1', $security->ip_address);
+        $this->assertSame($realm['binding'], $security->subject_id);
     }
 
     /**

@@ -97,6 +97,33 @@ enum CollectionRejection: string
      */
     case ExposureWidens = 'collection.exposure_widens';
 
+    /**
+     * Not a value `domain_mounts.mount_exposure` can hold (C-03).
+     *
+     * §10.5 names §12.3's four levels and `inherit`. Anything else reached
+     * the column's ENUM, which refused it as a 500.
+     */
+    case ExposureUnknown = 'collection.exposure_unknown';
+
+    /**
+     * 🛑 §8.10.20: the member would give its parent's hostname a second
+     * privacy level (L-09).
+     *
+     * A member is a mount on the parent's hostname (§8.10.1), so it shares
+     * the parent's browser origin. Built documentation is attacker-controlled
+     * script (§14): on one origin a public page can fetch a restricted one in
+     * a signed-in reader's browser and send it anywhere. Re-reported from
+     * `domain.shared_origin_exposure_mismatch` under this service's name.
+     */
+    case SharedOriginExposureMismatch = 'collection.shared_origin_exposure_mismatch';
+
+    /**
+     * 🛑 §8.1.5: under `DOCUP_UNSAFE_SINGLE_ORIGIN` a member, which is a
+     * second mount on its parent's hostname, is refused like any other.
+     * Re-reported from `domain.shared_origin_disabled`.
+     */
+    case SharedOriginDisabled = 'collection.shared_origin_disabled';
+
     /** Members of one collection must live in one organisation (§8.2.1). */
     case CrossTenant = 'collection.cross_tenant';
 

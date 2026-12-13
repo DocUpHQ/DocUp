@@ -56,6 +56,13 @@ final readonly class Exposition
     {
         $startedAt = hrtime(true);
 
+        /*
+         * The store's unreadable keys, counted across this render only. The
+         * tally is per process and only grows, so the difference is this
+         * scrape's own failures, whatever the process did before it (Q-18).
+         */
+        $unreadBefore = SwallowedErrors::count(SwallowSite::MetricStoreRead);
+
         $pulled = $this->gauges->collect();
         $lines = [];
 
@@ -68,7 +75,13 @@ final readonly class Exposition
             }
         }
 
-        foreach ($this->selfDescription($pulled['errors'], $startedAt) as $line) {
+        foreach ($this->swallowedLines() as $line) {
+            $lines[] = $line;
+        }
+
+        $unread = SwallowedErrors::count(SwallowSite::MetricStoreRead) - $unreadBefore;
+
+        foreach ($this->selfDescription($pulled['errors'] + $unread, $startedAt) as $line) {
             $lines[] = $line;
         }
 
@@ -186,21 +199,67 @@ final readonly class Exposition
     }
 
     /**
+     * `docup_swallowed_errors_total`: what the fail-open paths caught (Q-18).
+     *
+     * Not a tenth SLI, for the reason {@see self::selfDescription()} gives
+     * about its own two: §15.1's list is nine entries, and this one is about
+     * the paths that are allowed to fail rather than about the installation's
+     * service. It is the series to alert on — any increase means a trail, a
+     * verdict or an announcement stopped being written while the request that
+     * should have written it carried on.
+     *
+     * 🛑 Every counted site publishes a sample, zero included — the one place
+     * this endpoint pads. The class docblock refuses padding on cardinality
+     * grounds; here the budget is the {@see SwallowSite} enum, a handful of
+     * series, and the alert needs them: `increase()` over a series that first
+     * appears at 1 sees no increase, so the first swallowed error — the one
+     * that matters — would never fire.
+     *
+     * A site whose count could not be read publishes nothing rather than zero
+     * ({@see MetricStore::swallowed()} says why), and the read is counted as a
+     * collection error.
+     *
+     * @return list<string>
+     */
+    private function swallowedLines(): array
+    {
+        $lines = [
+            '# HELP docup_swallowed_errors_total Errors a fail-open path caught and survived, by the catch that caught them',
+            '# TYPE docup_swallowed_errors_total counter',
+        ];
+
+        foreach (SwallowSite::cases() as $site) {
+            if (! $site->counted()) {
+                continue;
+            }
+
+            $value = $this->store->swallowed($site);
+
+            if ($value !== null) {
+                $lines[] = 'docup_swallowed_errors_total'.self::labels(['site' => $site->value]).' '.$value;
+            }
+        }
+
+        return $lines;
+    }
+
+    /**
      * The endpoint describing its own collection.
      *
      * Not a tenth SLI. §15.1's list is nine entries and these two are about the
      * instrument: a scrape duration that is climbing says a gauge query has
      * stopped being bounded, and a non-zero error count is why a series is
-     * missing. Without the second, a failed collector is indistinguishable from
-     * "nothing to report", which is the one thing a monitoring endpoint must
-     * never be ambiguous about.
+     * missing — a gauge query that threw, or, since Phase 40, a counter the
+     * cache store would not return. Without the second, a failed collector is
+     * indistinguishable from "nothing to report", which is the one thing a
+     * monitoring endpoint must never be ambiguous about.
      *
      * @return list<string>
      */
     private function selfDescription(int $errors, int|float $startedAt): array
     {
         return [
-            '# HELP docup_metrics_collection_errors Gauge readings that could not be collected on this scrape',
+            '# HELP docup_metrics_collection_errors Readings that could not be collected on this scrape: a gauge query, or a key the cache store would not return',
             '# TYPE docup_metrics_collection_errors gauge',
             'docup_metrics_collection_errors '.$errors,
             '# HELP docup_metrics_collection_duration_seconds Time spent collecting this exposition',

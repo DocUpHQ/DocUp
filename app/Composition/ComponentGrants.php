@@ -79,10 +79,15 @@ final class ComponentGrants
             throw CompositionRefused::of(CompositionRejection::GrantTeamUnknown);
         }
 
-        if ($component->owner_team_id === null) {
-            throw CompositionRefused::of(CompositionRejection::GrantPointless, $component->key);
-        }
-
+        /*
+         * 🛑 An organisation-owned component takes a grant like any other
+         * (B-03). Phase 13 refused one as pointless, because it read a null
+         * owner as "every project admin may already mount it" — and §8.7.8
+         * forbids exactly that: "Mounting is not implicitly
+         * organisation-wide." A component no team owns is a component every
+         * team needs a grant for, so this row is now the only way to mount
+         * one at all ({@see MountPolicy::permitsActor()}).
+         */
         if ($component->owner_team_id === $team->id) {
             throw CompositionRefused::of(CompositionRejection::GrantToOwningTeam, $team->slug);
         }

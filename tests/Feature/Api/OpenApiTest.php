@@ -26,9 +26,11 @@ use App\Notifications\NotificationEvent;
 use App\Support\Uuid;
 use App\Webhooks\Outgoing\OutgoingWebhooks;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Routing\Route as RouteDefinition;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Symfony\Component\HttpFoundation\Response;
 use Tests\Support\FakeDnsRecords;
@@ -398,13 +400,13 @@ final class OpenApiTest extends TestCase
         ], $token);
 
         /*
-         * Two teams and two components, because §8.7.8 makes a grant
-         * meaningless on an organisation-owned component and refuses the row
-         * rather than storing a lie: a grant needs an owner to narrow. So
-         * `shared` is team-owned and carries the grant, the source and the
-         * variable, while `docs` stays organisation-owned so the operator's
-         * own token can mount it ({@see MountPolicy::permitsActor()} admits a
-         * team member or a grantee, and an installation owner is in no team).
+         * Two teams and two components. `shared` is team-owned and carries a
+         * grant, the source and the variable; `docs` is organisation-owned,
+         * and since Phase 40 that needs a grant too — §8.7.8's "Mounting is
+         * not implicitly organisation-wide" (B-03). So the operator joins
+         * `consumers` and `docs` is granted to it before the operator's own
+         * token mounts it ({@see MountPolicy::permitsActor()} admits a team
+         * member or a grantee, and nothing else).
          */
         $owners = $this->created('api.v3.teams.store', '/api/v3/teams', [
             'name' => 'Owners',
@@ -444,6 +446,20 @@ final class OpenApiTest extends TestCase
         $this->created(
             'api.v3.components.grants.store',
             '/api/v3/components/'.$component.'/grants',
+            ['team_id' => $consumers],
+            $token,
+        );
+
+        $this->created(
+            'api.v3.teams.members.store',
+            '/api/v3/teams/'.$consumers.'/members',
+            ['user_id' => Uuid::toText($this->operator->id)],
+            $token,
+        );
+
+        $this->created(
+            'api.v3.components.grants.store',
+            '/api/v3/components/'.$docs.'/grants',
             ['team_id' => $consumers],
             $token,
         );
@@ -605,6 +621,58 @@ final class OpenApiTest extends TestCase
             'digest' => 'weekly',
         ], $token);
 
+        // ---- the access families (Phase 42): a binding, a policy and a rule, a share link
+
+        $binding = $this->created('api.v3.projects.bindings.store', '/api/v3/projects/'.$project.'/bindings', [
+            'type' => 'shared_link',
+            'name' => 'walked link',
+            'shareable' => true,
+        ], $token);
+
+        $bindingUrl = '/api/v3/projects/'.$project.'/bindings/'.$binding;
+        $this->assertResponse('api.v3.projects.bindings.secrets', 'PUT', $this->withToken($token)->putJson($bindingUrl.'/secrets', [
+            'secrets' => ['note' => 'walked'],
+        ]));
+        $this->assertResponse('api.v3.projects.bindings.probe', 'POST', $this->withToken($token)->postJson($bindingUrl.'/probe'));
+        $this->assertResponse('api.v3.projects.bindings.transition', 'POST', $this->withToken($token)->postJson($bindingUrl.'/transition', [
+            'state' => 'verifying',
+        ]));
+
+        $this->created('api.v3.projects.reader-policy.store', '/api/v3/projects/'.$project.'/reader-policy', [], $token);
+        $this->created('api.v3.projects.reader-policy.rules.store', '/api/v3/projects/'.$project.'/reader-policy/rules', [
+            'label' => 'everyone',
+            'effect' => 'allow',
+            'requirement' => ['leaf' => 'public'],
+        ], $token);
+
+        $themeRevision = $this->created('api.v3.projects.theme-revisions.store', '/api/v3/projects/'.$project.'/theme-revisions', [
+            'tokens' => [],
+        ], $token);
+        $this->assertResponse('api.v3.projects.theme-revisions.publish', 'POST', $this->withToken($token)->postJson(
+            '/api/v3/projects/'.$project.'/theme-revisions/'.$themeRevision.'/publish',
+        ));
+
+        // §8.14.11's upload (Phase 43): multipart, so not through created().
+        $this->assertResponse('api.v3.projects.theme-assets.store', 'POST', $this->withToken($token)->post(
+            '/api/v3/projects/'.$project.'/theme-assets',
+            [
+                'file' => UploadedFile::fake()->createWithContent(
+                    'ignored-name.svg',
+                    '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8"/></svg>',
+                ),
+                'kind' => 'logo',
+                'label' => 'walked',
+            ],
+            ['Accept' => 'application/json'],
+        ));
+
+        $this->created('api.v3.projects.share-credentials.store', '/api/v3/projects/'.$project.'/share-credentials', [
+            'binding_id' => $binding,
+            'kind' => 'shared_link',
+            'label' => 'walked',
+            'expires_at' => now()->addWeek()->toIso8601String(),
+        ], $token);
+
         // ---- and the credential surface
 
         $minted = $this->created('api.v3.tokens.store', '/api/v3/tokens', [
@@ -636,6 +704,8 @@ final class OpenApiTest extends TestCase
             'token' => $minted,
             'manifest' => $this->manifestFor($organisation, $version),
             'schedule' => $schedule,
+            'binding' => $binding,
+            'themeRevision' => $themeRevision,
         ], [
             /*
              * `{rule}` names two different resources depending on the path it
@@ -920,6 +990,9 @@ final class OpenApiTest extends TestCase
     {
         parent::setUp();
 
+        // The walk uploads a theme asset (§8.14.11); never onto a real disk.
+        Storage::fake('theme-assets');
+
         $this->context = app(OrganisationContext::class);
         $this->context->spanAllOrganisations();
 
@@ -984,6 +1057,8 @@ final class OpenApiTest extends TestCase
                 Capability::ProjectPolicySimulate,
                 Capability::TokenMint,
                 Capability::TokenRevoke,
+                // Phase 42's audit export (§8.22.1) is walked like every other GET.
+                Capability::AuditRead,
             ],
         );
 

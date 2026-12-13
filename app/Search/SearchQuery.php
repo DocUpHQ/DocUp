@@ -35,6 +35,9 @@ use App\Serving\SnapshotMount;
  *    only narrow it.
  * 4. **Compute.** {@see SearchUrls} turns build-relative hits into URLs from
  *    the manifest (§8.16.5).
+ * 5. **Decide each page.** 🛑 Step 2 decides versions, and a path rule names
+ *    pages, so {@see SearchScopes::readable()} puts every hit to the gate at
+ *    the path its URL names before it becomes a result (§8.12.9, C-02).
  *
  * Step 2 cannot be skipped, because step 3 takes its output as a parameter and
  * both drivers return nothing for an empty one. That is the whole design: the
@@ -63,6 +66,19 @@ final readonly class SearchQuery
 
     /** The most results one call will return. */
     public const int MAX_LIMIT = 50;
+
+    /**
+     * How many hits the one wider fetch asks for when path rules withheld
+     * part of a page of results (§8.12.9, C-02).
+     *
+     * Four times {@see self::MAX_LIMIT}: enough that a reader with a few
+     * protected pages among their matches still gets a full page, and small
+     * enough that the second query costs what the first did — the engines'
+     * cost is the match set, not the limit (§8.16.6). A reader whose matches
+     * are almost all withheld gets fewer results than they asked for, which is
+     * the best-effort §8.12.9 promises and the access guide says.
+     */
+    public const int REFILL_LIMIT = 200;
 
     public function __construct(
         private SearchEngine $engine,
@@ -166,8 +182,33 @@ final readonly class SearchQuery
             return new SearchOutcome([], SearchState::EngineUnavailable, $this->engine->driver());
         }
 
+        $candidates = $this->urls->candidates($hits, $scope);
+        $readable = $this->scopes->readable($candidates, $reader);
+
+        /*
+         * 🛑 One wider fetch, and only when path rules cost the reader part of
+         * a full page. Nothing withheld means the engines see exactly the
+         * query they always did. Withheld hits on a page the engine filled
+         * mean there may be readable matches beyond it, so the query runs once
+         * more at {@see self::REFILL_LIMIT} and every hit is decided again.
+         * Once, not until full: a loop would let a reader with no grant make
+         * the engine walk every protected match in the index.
+         *
+         * A refusal on the second fetch keeps the first answer, which was
+         * already decided and is still correct, only shorter.
+         */
+        if (count($readable) < $limit && count($readable) < count($candidates) && count($hits) >= $limit) {
+            try {
+                $wider = $this->engine->search($query, $scope, self::REFILL_LIMIT);
+                $candidates = $this->urls->candidates($wider, $scope);
+                $readable = $this->scopes->readable($candidates, $reader);
+            } catch (SearchRefused) {
+                // The first, decided answer stands.
+            }
+        }
+
         return new SearchOutcome(
-            $this->urls->resultsFor($hits, $scope, $limit, $query),
+            $this->urls->resultsFor($readable, $limit, $query),
             SearchState::Answered,
             $this->engine->driver(),
         );

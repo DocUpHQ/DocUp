@@ -80,6 +80,14 @@ final readonly class CompositionPlan
                 'min_access' => $mount->mount->min_access_snapshot->value,
 
                 /*
+                 * §8.11.5: what the ingestor saw in this build's 404.html,
+                 * denormalised like the ceiling above so the 404 path reads
+                 * the manifest it already has and adds no query (§9.3.5's
+                 * 404 bursts). Null when the build has no answer.
+                 */
+                'notfound_root_absolute' => $mount->resolution->build?->notfound_root_absolute,
+
+                /*
                  * §8.7.21's answer to "which commit of which repository
                  * produced this URL", written into the immutable document
                  * rather than joined at read time — the build row can be

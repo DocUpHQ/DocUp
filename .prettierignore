@@ -1,0 +1,8 @@
+# The chrome runtime is formatted by hand and reviewed line by line as a
+# security boundary (SPEC 8.15.5's closed shadow root, the untrusted-markup
+# allowlist). A one-commit reformat of its 1,966 lines would bury that review
+# history under a diff nobody reads; its own node:test suite gates it.
+resources/js/chrome/
+public/
+vendor/
+node_modules/

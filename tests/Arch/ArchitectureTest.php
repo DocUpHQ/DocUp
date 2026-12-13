@@ -28,6 +28,7 @@ use App\Source\SourceRejection;
 use App\Versions\VersioningScheme;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Support\Facades\Schema;
+use Tests\Support\CookieTable;
 use Tests\Support\WebhookSurface;
 use Tests\TestCase;
 
@@ -808,6 +809,13 @@ final class ArchitectureTest extends TestCase
      */
     public function test_only_the_invalidation_registry_bumps_an_epoch(): void
     {
+        /*
+         * §10.8's eight, spelled out rather than read from `Epoch::cases()`
+         * for the reason the class note gives: this file reads the tree and
+         * must not depend on the code it guards loading.
+         * `InvalidationEpochTest` asserts the enum carries the same eight, so
+         * the two lists cannot drift apart unnoticed.
+         */
         $epochColumns = [
             'routing_epoch',
             'authz_epoch',
@@ -816,6 +824,7 @@ final class ArchitectureTest extends TestCase
             'serving_epoch',
             'search_generation',
             'policy_generation',
+            'search_policy_generation',
         ];
 
         $offenders = [];
@@ -847,6 +856,145 @@ final class ArchitectureTest extends TestCase
             [],
             $offenders,
             'only App\Support\Invalidation may bump an epoch (SPEC 10.8): '.implode('; ', $offenders),
+        );
+    }
+
+    /**
+     * 🛑 SPEC 8.12.21 and 10.8: `search_policy_generation` is written by the
+     * registry alone (Phase 40, RM-50).
+     *
+     * It is never incremented, so the test above cannot see it: a reindex
+     * **sets** it, to the `policy_generation` the indexer read before it
+     * began. The failure this guards is a second writer setting it to the
+     * current `policy_generation`, which reads as the obvious value and is the
+     * disclosing one: an index built under the old policy would claim the new
+     * one, and SPEC 8.12.21's gate would open over results the new policy
+     * forbids. A cast declaration (`=> 'integer'`) is a type, not a write.
+     */
+    public function test_only_the_invalidation_registry_records_the_policy_an_index_was_built_under(): void
+    {
+        $offenders = [];
+
+        foreach ($this->sourceFiles() as $file) {
+            $relative = str_replace(DIRECTORY_SEPARATOR, '/', str_replace(base_path().DIRECTORY_SEPARATOR, '', $file));
+
+            if ($relative === 'app/Support/Invalidation.php' || str_starts_with($relative, 'database/migrations/')) {
+                continue;
+            }
+
+            // An array key or a property or a SQL `SET`, followed by an
+            // assignment; not a comparison, and not a cast declaration.
+            if (preg_match(
+                '/search_policy_generation[`\'"]?\s*(?:=>(?!\s*[\'"](?:int|integer)[\'"])|=(?![=>]))/',
+                $this->code($file),
+            ) === 1) {
+                $offenders[] = $relative;
+            }
+        }
+
+        $this->assertSame(
+            [],
+            $offenders,
+            'only App\Support\Invalidation::advanceSearchGeneration() may write search_policy_generation (SPEC 8.12.21): '
+                .implode('; ', $offenders),
+        );
+    }
+
+    /**
+     * 🛑 SPEC 8.13.3 and 10.8: a role or a team membership changes in one
+     * class each, and that class bumps `permission_epoch` (Phase 40, RM-79).
+     *
+     * SPEC 8.13.3 regenerates the dashboard session "on privilege change, with
+     * a permission epoch compared on every request", and a reader's `members`
+     * level is a role. A write that skips the bump leaves both stale: the
+     * session keeps its identifier across the change, and a reader keeps a
+     * grant for a role they no longer hold until it expires. Phase 40 found two
+     * writers of `role_assignments`, neither of which bumped anything, so the
+     * rule is about who may write, not about remembering.
+     *
+     * Crude by design, like the rest of this file: a model constructed or
+     * created, a query on the model or on the table that ends in a write, raw
+     * SQL naming the table, or a write method on a variable the file types as
+     * the model. A writer that dodges all of these is going out of its way, and
+     * the review that sees that is the next line of defence.
+     */
+    public function test_only_the_membership_services_write_roles_and_team_membership(): void
+    {
+        /** The table, its model, and its one writer. */
+        $tables = [
+            'role_assignments' => ['RoleAssignment', 'app/Auth/RoleAssignments.php'],
+            'team_members' => ['TeamMember', 'app/Organisations/Teams.php'],
+        ];
+
+        $writes = 'save|saveQuietly|saveOrFail|push|touch|update|updateQuietly|updateOrFail|delete|deleteQuietly'
+            .'|deleteOrFail|forceDelete|forceDeleteQuietly|restore|increment|decrement';
+
+        $offenders = [];
+
+        foreach ($this->sourceFiles() as $file) {
+            $relative = str_replace(DIRECTORY_SEPARATOR, '/', str_replace(base_path().DIRECTORY_SEPARATOR, '', $file));
+
+            if (str_starts_with($relative, 'database/migrations/')) {
+                continue;
+            }
+
+            $source = $this->code($file);
+
+            foreach ($tables as $table => [$model, $writer]) {
+                if ($relative === $writer) {
+                    continue;
+                }
+
+                $class = preg_quote($model, '/');
+                $name = preg_quote($table, '/');
+
+                $patterns = [
+                    'constructs '.$model => '/\bnew\s+\\\\?(?:App\\\\Models\\\\)?'.$class.'\b/',
+                    'creates through '.$model => '/\b'.$class.'::\s*(?:create\w*|forceCreate\w*|firstOrCreate|updateOrCreate'
+                        .'|insert\w*|upsert|destroy|truncate)\s*\(/',
+                    'writes through a '.$model.' query' => '/\b'.$class.'::\s*(?:query|where\w*|on|whereKey|withTrashed)\s*\([^;]*?->\s*'
+                        .'(?:update\w*|upsert|insert\w*|delete|forceDelete|increment\w*|decrement\w*|truncate)\s*\(/s',
+                    'writes '.$table.' through the query builder' => '/DB::table\(\s*[\'"]'.$name.'[\'"]\s*\)[^;]*?->\s*'
+                        .'(?:update\w*|upsert|insert\w*|delete|increment\w*|decrement\w*|truncate)\s*\(/s',
+                    'writes '.$table.' in SQL' => '/\b(?:INSERT\s+(?:IGNORE\s+)?INTO|REPLACE\s+INTO|UPDATE|DELETE\s+FROM)\s+`?'.$name.'\b/i',
+                ];
+
+                if ($table === 'team_members') {
+                    // Team::members() is the pivot relation onto this table.
+                    $patterns['writes '.$table.' through Team::members()'] = '/->\s*members\(\s*\)\s*->\s*'
+                        .'(?:attach|detach|sync\w*|toggle|updateExistingPivot|create\w*|save\w*)\s*\(/';
+                }
+
+                foreach ($patterns as $what => $pattern) {
+                    if (preg_match($pattern, $source) === 1) {
+                        $offenders[] = $relative.' '.$what;
+                    }
+                }
+
+                /*
+                 * A write on an instance: find the variables this file binds to
+                 * the model, by type declaration, by assignment from it, or by
+                 * an instanceof narrowing, then look for a write method on any.
+                 */
+                preg_match_all(
+                    '/\b'.$class.'\s+\$(\w+)|\$(\w+)\s*=\s*'.$class.'::|\$(\w+)\s+instanceof\s+\\\\?(?:App\\\\Models\\\\)?'.$class.'\b/',
+                    $source,
+                    $bound,
+                );
+
+                foreach (array_unique(array_filter(array_merge($bound[1], $bound[2], $bound[3]))) as $variable) {
+                    if (preg_match('/\$'.preg_quote($variable, '/').'\s*->\s*(?:'.$writes.')\s*\(/', $source) === 1) {
+                        $offenders[] = $relative.' writes a '.$model.' held in $'.$variable;
+                    }
+                }
+            }
+        }
+
+        $this->assertSame(
+            [],
+            $offenders,
+            'a role or a team membership changed outside its writer, so permission_epoch did not move (SPEC 8.13.3, 10.8): '
+                .implode('; ', $offenders),
         );
     }
 
@@ -1816,7 +1964,10 @@ final class ArchitectureTest extends TestCase
      *
      * `app/Access` is allowlisted **by path**, as the egress and artifact tests
      * allowlist `app/Providers`, so the exemption cannot be claimed by writing
-     * the right words in a file somewhere else.
+     * the right words in a file somewhere else. `app/Providers` was exempt
+     * here too until Phase 40 (C-19), though no provider decides access; an
+     * exemption nothing uses is one somebody eventually does. How many
+     * deciders the fence holds is the next test's question.
      */
     public function test_only_the_access_namespace_decides_reader_access(): void
     {
@@ -1837,7 +1988,7 @@ final class ArchitectureTest extends TestCase
         foreach ($this->sourceFiles() as $file) {
             $relative = str_replace(DIRECTORY_SEPARATOR, '/', str_replace(base_path().DIRECTORY_SEPARATOR, '', $file));
 
-            if (str_starts_with($relative, 'app/Access/') || str_starts_with($relative, 'app/Providers/')) {
+            if (str_starts_with($relative, 'app/Access/')) {
                 continue;
             }
 
@@ -1856,6 +2007,111 @@ final class ArchitectureTest extends TestCase
             'SPEC 12.3: EffectiveAccess is the sole call site for a reader access decision: '
                 .implode('; ', $offenders),
         );
+    }
+
+    /**
+     * 🛑 §12.3's "sole call site", counted rather than fenced (C-19).
+     *
+     * The test above fences the function inside `app/Access`, which says
+     * nothing about how many deciders live inside the fence. Phase 40's review
+     * found four, each assembling its own `AccessRequest`, and a fifth written
+     * there would have passed. So the call sites are listed by file and
+     * counted, each with the reason it exists, and a new one fails until it
+     * is added here, where it has to be argued for.
+     *
+     * Read from PHP's tokens, not from text: comments are skipped, any
+     * spelling of the class is caught (`EffectiveAccess`, an alias, a
+     * qualified or fully qualified name), and so is a reference that is not a
+     * call, such as `[EffectiveAccess::class, 'decide']` handed to something
+     * else, because that is a call site with an extra step.
+     */
+    public function test_the_decision_function_has_exactly_its_listed_call_sites(): void
+    {
+        $allowed = [
+            // The serving path: decide(), simulate() through decideFor(), and
+            // mayReadEach()'s per-path closure, which C-02 made the one
+            // decider for every derived surface.
+            'app/Access/ReaderGate.php' => 3,
+            // §8.21.4's batch question, "could an anonymous reader read this
+            // version", for the static exporter. No mount, no log row.
+            'app/Access/PublicReadability.php' => 1,
+        ];
+
+        $found = [];
+
+        foreach ($this->sourceFiles() as $file) {
+            $relative = str_replace(DIRECTORY_SEPARATOR, '/', str_replace(base_path().DIRECTORY_SEPARATOR, '', $file));
+
+            if ($relative === 'app/Access/EffectiveAccess.php') {
+                continue;
+            }
+
+            $references = $this->referencesTo('App\Access\EffectiveAccess', (string) file_get_contents($file));
+
+            if ($references > 0) {
+                $found[$relative] = $references;
+            }
+        }
+
+        ksort($found);
+        ksort($allowed);
+
+        $this->assertSame(
+            $allowed,
+            $found,
+            'SPEC 12.3: EffectiveAccess has a call site that is not listed, or a listed one is gone. '
+                .'Add it to $allowed with the reason it cannot go through ReaderGate.',
+        );
+    }
+
+    /**
+     * How many times this source names a class, in code: by its short name
+     * (in its own namespace or once imported), by an alias, or qualified.
+     *
+     * The import itself is not counted, and neither is a docblock or a
+     * comment. A short name counts only where it can mean this class: in the
+     * class's own namespace, or after a `use` of it.
+     *
+     * @param  class-string  $class
+     */
+    private function referencesTo(string $class, string $source): int
+    {
+        $short = substr($class, (int) strrpos($class, '\\') + 1);
+        $namespace = substr($class, 0, (int) strrpos($class, '\\'));
+
+        $tokens = array_values(array_filter(
+            \PhpToken::tokenize($source),
+            static fn (\PhpToken $token): bool => ! $token->is([T_WHITESPACE, T_COMMENT, T_DOC_COMMENT]),
+        ));
+
+        $names = [];
+        $count = 0;
+
+        foreach ($tokens as $i => $token) {
+            if ($token->is(T_NAMESPACE) && ($tokens[$i + 1] ?? null)?->text === $namespace) {
+                $names[$short] = true;
+            }
+
+            $previous = $tokens[$i - 1] ?? null;
+
+            if ($previous?->is(T_USE) && ltrim($token->text, '\\') === $class) {
+                $alias = ($tokens[$i + 1] ?? null)?->is(T_AS) ? ($tokens[$i + 2] ?? null)?->text : $short;
+
+                if (is_string($alias)) {
+                    $names[$alias] = true;
+                }
+
+                continue;
+            }
+
+            if ($token->is([T_NAME_QUALIFIED, T_NAME_FULLY_QUALIFIED]) && ltrim($token->text, '\\') === $class) {
+                $count++;
+            } elseif ($token->is(T_STRING) && isset($names[$token->text]) && ! $previous?->is([T_OBJECT_OPERATOR, T_NULLSAFE_OBJECT_OPERATOR, T_DOUBLE_COLON, T_FUNCTION, T_CONST])) {
+                $count++;
+            }
+        }
+
+        return $count;
     }
 
     /**
@@ -2652,7 +2908,12 @@ final class ArchitectureTest extends TestCase
      */
     public function test_only_one_class_names_section_12_4_s_cookies(): void
     {
-        $names = ['__Host-docup_rsess', '__Host-docup_grant', '__Host-docup_ck', '__Host-docup_state'];
+        /*
+         * Every row, the dashboard's and the share link's included: the
+         * dashboard's name was the one written a second time, in
+         * `config/session.php`, and it drifted (C-08).
+         */
+        $names = [CookieTable::DASHBOARD, ...CookieTable::DOCUMENTATION_ORIGIN];
         $offenders = [];
 
         foreach ($this->sourceFiles() as $file) {
@@ -2675,6 +2936,61 @@ final class ArchitectureTest extends TestCase
             [],
             $offenders,
             '🛑 SPEC 12.4: App\Readers\ReaderCookies is the one table: '.implode('; ', $offenders),
+        );
+    }
+
+    /**
+     * 🛑 SPEC 12.4 is the list of cookies DocUp sets, so one class makes them.
+     *
+     * The test above keeps the table's names in one class; this keeps the
+     * cookies there too. A cookie made anywhere else carries either a name the
+     * table does not list or one of its names with attributes nobody checked,
+     * and both are invisible until a browser drops it or an auditor finds it.
+     * `ReaderSessionTest` watches the wire on the paths it drives; this watches
+     * the source, so a cookie on a path no test drives is caught as well.
+     *
+     * The patterns are the ways PHP, Symfony and Laravel make a cookie or put
+     * one on a response. The dashboard's own session and CSRF cookies are made
+     * by the framework's middleware, outside this tree, and configured in
+     * `config/session.php`.
+     */
+    public function test_only_the_cookie_table_makes_a_cookie(): void
+    {
+        $patterns = [
+            '/\bnew\s+\\\\?(?:\w+\\\\)*Cookie\s*\(/' => 'constructs a Cookie',
+            /* Symfony's `Cookie::create()` and Laravel's `Cookie` facade; a constant such as `SAMESITE_LAX` is not a call. */
+            '/\b(?:\w+\\\\)*Cookie::[a-z]\w*\s*\(/' => 'calls a static Cookie method',
+            /* The global helper, and not `$request->cookie()`, which reads one. */
+            '/(?<![\w$>:\\\\])(?<!function )\\\\?cookie\s*\(/' => 'calls the cookie() helper',
+            '/->withCookie\(\s*[\'"]/' => 'builds a cookie from a string in withCookie()',
+            '/\bCookieJar\b/' => 'reaches the cookie jar',
+            /* PHP's own, which bypass the response object, and not `->setCookie()`, which attaches one. */
+            '/(?<![\w$>:\\\\])\\\\?set(?:raw)?cookie\s*\(/i' => 'calls setcookie()',
+            '/[\'"]set-cookie\b/i' => 'writes a Set-Cookie header by hand',
+        ];
+
+        $offenders = [];
+
+        foreach ($this->sourceFiles() as $file) {
+            $relative = str_replace(DIRECTORY_SEPARATOR, '/', str_replace(base_path().DIRECTORY_SEPARATOR, '', $file));
+
+            if ($relative === 'app/Readers/ReaderCookies.php') {
+                continue;
+            }
+
+            $source = $this->code($file);
+
+            foreach ($patterns as $pattern => $what) {
+                if (preg_match($pattern, $source) === 1) {
+                    $offenders[] = $relative.' '.$what;
+                }
+            }
+        }
+
+        $this->assertSame(
+            [],
+            $offenders,
+            '🛑 SPEC 12.4: only App\Readers\ReaderCookies makes a cookie: '.implode('; ', $offenders),
         );
     }
 

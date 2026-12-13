@@ -26,9 +26,12 @@ declare(strict_types=1);
 
 use App\Access\ReaderPolicies;
 use App\Artifacts\Publisher;
+use App\Auth\ApiTokens;
+use App\Auth\Capability;
 use App\Auth\OrganisationContext;
 use App\Auth\Providers\Bindings;
 use App\Auth\Providers\BindingState;
+use App\Auth\Role;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
@@ -227,8 +230,130 @@ foreach (['acme', 'globex'] as $realm) {
 }
 
 /*
- * What the driver needs, on stdout and nothing else on stdout — so it can be
- * eval'd or read with `grep`.
+|------------------------------------------------------------------------------
+| §17's second Phase 42 criterion: three BARE projects for deploy/verify-access-walk.sh
+|------------------------------------------------------------------------------
+| One per interface — dashboard, API, CLI — each with a private version and
+| nothing else: no binding, no policy. The walk builds the access itself, so
+| everything this seed does NOT write is what the walk proves can be written
+| without a fixture.
+|
+| 🛑 The operator is an organisation admin with a password and a token, and
+| that is all. A new operator, as the criterion says, and not an installation
+| owner: a walk that only an installation owner could finish would prove the
+| screens work for the one person who needs them least.
+*/
+$walkPassword = bin2hex(random_bytes(12));
+$walker = User::query()->create([
+    'name' => 'Walking Operator',
+    'email' => 'walk-'.$suffix.'@example.test',
+    'password' => $walkPassword,
+]);
+
+DB::table('role_assignments')->insert([
+    'id' => Uuid::v7(),
+    'organisation_id' => $organisation->id,
+    'subject_type' => 'user',
+    'subject_id' => $walker->id,
+    'scope_type' => 'organisation',
+    'scope_id' => $organisation->id,
+    'role' => Role::OrgAdmin->value,
+    'source' => 'manual',
+    'created_at' => now(),
+    'updated_at' => now(),
+]);
+
+[, $walkToken] = $app->make(ApiTokens::class)->mint(
+    user: $walker,
+    organisation: $organisation,
+    name: 'access-walk-'.$suffix,
+    capabilities: [Capability::OrganisationView, Capability::ProjectView, Capability::ProjectVisibilityUpdate],
+);
+
+$walks = [];
+
+foreach (['dash', 'api', 'cli'] as $walk) {
+    $slug = 'walk-'.$walk.'-'.$suffix;
+    $host = $slug.'.'.$apex;
+
+    $project = Project::query()->create([
+        'slug' => $slug,
+        'name' => 'Walk '.$walk,
+        'visibility' => 'public',
+    ]);
+
+    $version = new ProjectVersion;
+    $version->forceFill([
+        'organisation_id' => $organisation->id,
+        'project_id' => $project->id,
+        'slug' => 'v1',
+        'kind' => 'channel',
+        'language' => 'en',
+        /*
+         * 🛑 `authenticated`, not `members`: §8.12's decision table gives a
+         * share link the `authenticated` level and no more, so a share link
+         * can never open a members-only version. The walk issues one and
+         * expects it to work; a `members` version would make that step fail
+         * for a reason that is the product being right.
+         */
+        'visibility' => 'authenticated',
+    ])->save();
+
+    $archive = (new ArchiveWriter)
+        ->add('html/index.html', '<!doctype html><html><head><title>'.$walk.'</title></head>'
+            .'<body><h1>'.$walk.' walk</h1></body></html>
+')
+        ->toTarGz($fixtures.'/'.$slug.'.tar.gz');
+
+    $app->make(Publisher::class)->publishUpload($version, $archive);
+    $project->forceFill(['default_version_id' => $version->id])->save();
+
+    $domainId = Uuid::v7();
+
+    DB::table('domains')->insert([
+        'id' => $domainId,
+        'organisation_id' => $organisation->id,
+        'host' => $host,
+        'kind' => 'default_subdomain',
+        'state' => 'active',
+        'verified_at' => now(),
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
+
+    DB::table('domain_mounts')->insert([
+        'id' => Uuid::v7(),
+        'organisation_id' => $organisation->id,
+        'domain_id' => $domainId,
+        'project_id' => $project->id,
+        'path_prefix' => '',
+        'mode' => 'canonical',
+        'mount_exposure' => 'inherit',
+        'position' => 0,
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
+
+    $walks[$walk] = ['host' => $host, 'project' => Uuid::toText($project->id), 'slug' => $slug];
+}
+
+/*
+ * What the drivers need, on stdout and nothing else on stdout — so it can be
+ * sourced or read with `grep`.
+ *
+ * 🛑 The walk's password and token are for a disposable stack that exists
+ * for one CI job; CI writes this output to a file and echoes only the host
+ * lines, so neither lands in a log even so.
  */
 printf("DOCUP_OIDC_HOST_ACME=%s\n", $hosts['acme']);
 printf("DOCUP_OIDC_HOST_GLOBEX=%s\n", $hosts['globex']);
+printf("DOCUP_WALK_ORG=%s\n", $organisation->slug);
+printf("DOCUP_WALK_EMAIL=%s\n", $walker->email);
+printf("DOCUP_WALK_PASSWORD=%s\n", $walkPassword);
+printf("DOCUP_WALK_TOKEN=%s\n", $walkToken);
+
+foreach ($walks as $walk => $fixture) {
+    printf("DOCUP_WALK_%s_HOST=%s\n", strtoupper($walk), $fixture['host']);
+    printf("DOCUP_WALK_%s_PROJECT=%s\n", strtoupper($walk), $fixture['project']);
+    printf("DOCUP_WALK_%s_SLUG=%s\n", strtoupper($walk), $fixture['slug']);
+}

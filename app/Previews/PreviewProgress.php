@@ -9,6 +9,8 @@ namespace App\Previews;
 
 use App\Builds\BuildPipeline;
 use App\Builds\Jobs\RunBuild;
+use App\Metrics\SwallowedErrors;
+use App\Metrics\SwallowSite;
 use App\Models\BuildRequest;
 use App\Models\ComponentMount;
 use App\Models\ComponentSource;
@@ -67,15 +69,17 @@ final readonly class PreviewProgress
     {
         try {
             $this->post($request);
-        } catch (\Throwable) {
+        } catch (\Throwable $failure) {
             /*
-             * Deliberately silent, and deliberately not audited here:
+             * Not raised, and deliberately not audited here:
              * {@see PreviewAnnouncer} audits every announcement outcome it
              * reaches, so the only failures swallowed here are the lookups
              * above it — and a worker that failed a successful build
              * because a preview comment could not be addressed is the exact
-             * outcome §8.20.5 forbids.
+             * outcome §8.20.5 forbids. Reported, though, so a lookup that
+             * keeps failing is counted and logged rather than invisible (Q-18).
              */
+            SwallowedErrors::report(SwallowSite::PreviewProgress, $failure);
         }
     }
 

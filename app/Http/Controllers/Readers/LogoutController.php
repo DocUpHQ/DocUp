@@ -35,7 +35,8 @@ use Symfony\Component\HttpFoundation\Response;
  * 🛑 And `Clear-Site-Data` is **not** sent, under any circumstances. §8.14.17:
  * "`Clear-Site-Data: "cookies"` MUST NEVER be sent on a documentation host —
  * its scope spans the whole registrable domain and would log out every tenant
- * on it." Four `Set-Cookie` expiries do the job with no blast radius.
+ * on it." One `Set-Cookie` expiry per row of §12.4 does the job with no blast
+ * radius.
  */
 final readonly class LogoutController
 {
@@ -92,12 +93,23 @@ final readonly class LogoutController
         ]);
 
         /*
-         * 🛑 All four of §12.4's documentation-origin cookies, including the
-         * state cookie. A logout that left a stale verifier behind would make
-         * the next sign-in start at attempt two, and the loop breaker would
-         * refuse the reader's first honest try.
+         * 🛑 Every one of §12.4's documentation-origin cookies, read from the
+         * table rather than listed here, because a list here is how the share
+         * cookie came to be left out (C-09).
+         *
+         * The state cookie: a logout that left a stale verifier behind would
+         * make the next sign-in start at attempt two, and the loop breaker
+         * would refuse the reader's first honest try.
+         *
+         * The share cookie: signing out is the reader telling this browser to
+         * stop reading as them, and a share link left behind would let the
+         * next person at a shared machine keep reading whatever the link
+         * covers until it expires, which may be weeks away. Dropping it costs
+         * a reader who still holds the link nothing: a link is counted on
+         * every request it authorises, so opening it again costs the use the
+         * next page would have cost anyway.
          */
-        foreach ([ReaderCookies::SESSION, ReaderCookies::GRANT, ReaderCookies::CACHE_KEY, ReaderCookies::STATE] as $name) {
+        foreach (ReaderCookies::documentationOrigin() as $name) {
             $response->headers->setCookie(ReaderCookies::forget($name));
         }
 

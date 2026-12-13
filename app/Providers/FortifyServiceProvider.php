@@ -11,13 +11,22 @@ use App\Actions\Fortify\ResetUserPassword;
 use App\Actions\Fortify\UpdateUserPassword;
 use App\Actions\Fortify\UpdateUserProfileInformation;
 use App\Branding\CredentialPageBranding;
+use App\Http\Responses\StepUpConfirmedResponse;
+use App\Http\Responses\UniformPasswordResetLinkResponse;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Laravel\Fortify\Actions\RedirectIfTwoFactorAuthenticatable;
+use Laravel\Fortify\Contracts\FailedPasswordResetLinkRequestResponse;
+use Laravel\Fortify\Contracts\PasswordConfirmedResponse;
+use Laravel\Fortify\Contracts\SuccessfulPasswordResetLinkRequestResponse;
 use Laravel\Fortify\Fortify;
 
 /**
@@ -40,6 +49,18 @@ use Laravel\Fortify\Fortify;
  */
 final class FortifyServiceProvider extends ServiceProvider
 {
+    /**
+     * RM-171 (S1-08): failed sign-ins one account may take in an hour, from
+     * every address together, before it is held.
+     */
+    public const ACCOUNT_FAILURES_PER_HOUR = 20;
+
+    /**
+     * How long a client that signed in to an account is exempt from that
+     * account's limit (RM-171).
+     */
+    public const KNOWN_CLIENT_DAYS = 30;
+
     public function boot(): void
     {
         /*
@@ -49,6 +70,14 @@ final class FortifyServiceProvider extends ServiceProvider
          * suggest the route exists.
          */
         Fortify::updateUserProfileInformationUsing(UpdateUserProfileInformation::class);
+
+        // RM-67 (S1-05): one answer to a reset-link request, known address or
+        // not. Bound to both contracts so the two outcomes cannot drift apart.
+        $this->app->singleton(FailedPasswordResetLinkRequestResponse::class, UniformPasswordResetLinkResponse::class);
+        $this->app->singleton(SuccessfulPasswordResetLinkRequestResponse::class, UniformPasswordResetLinkResponse::class);
+
+        // RM-68 (S1-07): a confirmed password restarts §8.13.5's step-up clock.
+        $this->app->singleton(PasswordConfirmedResponse::class, StepUpConfirmedResponse::class);
         Fortify::updateUserPasswordsUsing(UpdateUserPassword::class);
         Fortify::resetUserPasswordsUsing(ResetUserPassword::class);
         Fortify::redirectUserForTwoFactorAuthenticationUsing(RedirectIfTwoFactorAuthenticatable::class);
@@ -93,6 +122,8 @@ final class FortifyServiceProvider extends ServiceProvider
             'locale' => app()->getLocale(),
             // §9.5.2: every user-visible string comes from a message file.
             't' => __('auth.login'),
+            // Fortify's own notices, such as "your password has been reset".
+            'status' => session('status'),
         ]));
 
         // §8.13.5 step-up lands here.
@@ -133,12 +164,63 @@ final class FortifyServiceProvider extends ServiceProvider
          * account out at will, which turns a brute-force defence into a
          * denial-of-service tool pointed at whoever they choose.
          */
-        RateLimiter::for('login', function (Request $request): Limit {
-            $throttleKey = Str::transliterate(
-                Str::lower((string) $request->input(Fortify::username())).'|'.$request->ip()
-            );
+        RateLimiter::for('login', function (Request $request): array {
+            $username = Str::transliterate(Str::lower((string) $request->input(Fortify::username())));
+            $limits = [Limit::perMinute(5)->by($username.'|'.$request->ip())];
 
-            return Limit::perMinute(5)->by($throttleKey);
+            /*
+             * 🛑 RM-171 (S1-08): and per ACCOUNT, across every address. The
+             * limit above gives a password spray spread over many addresses
+             * five guesses a minute per address per account.
+             *
+             * The trade-off the comment above warns about is real, and RM-172
+             * (S1-14) is that trap sprung on the reader side: an account-wide
+             * limit is one a stranger can trip. So it counts only FAILED
+             * attempts (a correct password, signed in or waiting at the TOTP
+             * challenge, is not a guess); a client that has signed in to the
+             * account before is never held by it; and tripping it is logged,
+             * so an operator learns the account is under attack rather than
+             * hearing it from its owner.
+             */
+            $known = 'login-known|'.hash('sha256', $username.'|'.$request->ip());
+
+            if (Cache::has($known)) {
+                return $limits;
+            }
+
+            $limits[] = Limit::perHour(self::ACCOUNT_FAILURES_PER_HOUR)
+                ->by('account|'.$username)
+                ->after(static function () use ($known): bool {
+                    /*
+                     * 🛑 The request's session, never the `session()` helper:
+                     * Larastan types the helper by building the default
+                     * driver, which is the ENCRYPTED store, and CI analyses
+                     * with no application key — the same failure
+                     * UpdateUserProfileInformation records.
+                     */
+                    $request = request();
+
+                    if (Auth::check() || ($request->hasSession() && $request->session()->has('login.id'))) {
+                        Cache::put($known, true, now()->addDays(self::KNOWN_CLIENT_DAYS));
+
+                        return false;
+                    }
+
+                    return true;
+                })
+                ->response(static function (Request $request, array $headers) use ($username): never {
+                    Log::warning('Dashboard sign-in held for one account after repeated failures (RM-171).', [
+                        'account' => hash('sha256', $username),
+                    ]);
+
+                    throw ValidationException::withMessages([
+                        Fortify::username() => [(string) __('auth.throttle', [
+                            'seconds' => (int) ($headers['Retry-After'] ?? 3600),
+                        ])],
+                    ])->status(429);
+                });
+
+            return $limits;
         });
 
         /*

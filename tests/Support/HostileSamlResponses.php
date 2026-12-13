@@ -410,6 +410,20 @@ final class HostileSamlResponses
         return $this->valid($requestId, overrides: ['Destination' => 'https://evil.test/_/auth/saml/acs']);
     }
 
+    /**
+     * 🛑 `saml-036`: the bearer confirmation's `Recipient` is another service
+     * provider's ACS, inside a Response addressed to DocUp's.
+     *
+     * Both signatures are genuine, and `Destination`, `Audience`,
+     * `InResponseTo` and the window are all correct: the only thing wrong is
+     * the endpoint the identity provider issued the *assertion* for. Accepted
+     * before Phase 40, because nothing read `Recipient`.
+     */
+    public function wrong_recipient(?string $requestId = 'docup-request-1'): string
+    {
+        return $this->valid($requestId, overrides: ['Recipient' => 'https://evil.test/_/auth/saml/acs']);
+    }
+
     /** `saml-008`: `NotOnOrAfter` is in the past. */
     public function expired_notonorafter(?string $requestId = 'docup-request-1'): string
     {
@@ -673,7 +687,19 @@ final class HostileSamlResponses
 
         $confirmationData = $document->createElementNS(self::ASSERTION, 'saml:SubjectConfirmationData');
         $confirmationData->setAttribute('NotOnOrAfter', self::instant($now + 300));
-        $confirmationData->setAttribute('Recipient', $overrides['Destination'] ?? self::acs());
+
+        /*
+         * 🛑 `Recipient` follows `Destination` unless overridden on its own, so
+         * a fixture can address the Response to DocUp while the Assertion's
+         * bearer confirmation names another endpoint — `saml-036`. An empty
+         * override leaves the attribute out altogether, which is the other
+         * shape a lax service provider accepts.
+         */
+        $recipient = $overrides['Recipient'] ?? $overrides['Destination'] ?? self::acs();
+
+        if ($recipient !== '') {
+            $confirmationData->setAttribute('Recipient', $recipient);
+        }
 
         if ($requestId !== null) {
             $confirmationData->setAttribute('InResponseTo', $requestId);
@@ -681,6 +707,30 @@ final class HostileSamlResponses
 
         $confirmation->appendChild($confirmationData);
         $subject->appendChild($confirmation);
+
+        /*
+         * 🛑 `AdditionalRecipient` appends a **second** bearer confirmation,
+         * complete in every other respect, naming that endpoint. SAML permits
+         * several, and Profiles §4.1.4.3 has the service provider check the
+         * `Recipient` of any bearer confirmation — so this is the fixture that
+         * tells "every confirmation" from "the first one".
+         */
+        if (isset($overrides['AdditionalRecipient'])) {
+            $second = $document->createElementNS(self::ASSERTION, 'saml:SubjectConfirmation');
+            $second->setAttribute('Method', 'urn:oasis:names:tc:SAML:2.0:cm:bearer');
+
+            $secondData = $document->createElementNS(self::ASSERTION, 'saml:SubjectConfirmationData');
+            $secondData->setAttribute('NotOnOrAfter', self::instant($now + 300));
+            $secondData->setAttribute('Recipient', $overrides['AdditionalRecipient']);
+
+            if ($requestId !== null) {
+                $secondData->setAttribute('InResponseTo', $requestId);
+            }
+
+            $second->appendChild($secondData);
+            $subject->appendChild($second);
+        }
+
         $assertion->appendChild($subject);
 
         $conditions = $document->createElementNS(self::ASSERTION, 'saml:Conditions');

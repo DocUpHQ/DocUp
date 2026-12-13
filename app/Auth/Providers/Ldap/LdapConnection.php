@@ -58,6 +58,9 @@ final class LdapConnection
      */
     public const int TIMEOUT_SECONDS = 5;
 
+    /** RFC 4511 §4.1.9's `noSuchObject`, which `ext-ldap` names no constant for. */
+    private const int NO_SUCH_OBJECT = 32;
+
     private function __construct(private readonly Connection $handle) {}
 
     /**
@@ -225,6 +228,67 @@ final class LdapConnection
         }
 
         return ['dn' => $entry['dn'], 'attributes' => self::attributesOf($entry, $attributes)];
+    }
+
+    /**
+     * Read one entry by its DN, or null when the directory holds no entry
+     * there.
+     *
+     * 🛑 A **base-object** read, not a search, and the DN is one the directory
+     * itself returned at sign-in — never anything a reader typed — so there is
+     * no filter to escape and nothing under the entry can answer in its place.
+     * A subtree search rooted at the DN would also return any child entries,
+     * and a reader's entry with children would then read as ambiguous.
+     *
+     * 🛑 "No such entry" is an **answer** and comes back as null; everything
+     * else is a refusal. The caller treats the two in opposite ways — a
+     * directory that says the reader is gone vouches for no group, while one
+     * that could not be asked vouches for nothing at all — so folding them into
+     * one result would make an outage look like an offboarding, or the reverse.
+     *
+     * @param  list<string>  $attributes
+     * @return array<string, list<string>>|null keyed in lower case, as
+     *                                          {@see self::findOne()} returns them
+     *
+     * @throws LdapRefused when the directory could not be asked
+     */
+    public function read(string $dn, array $attributes): ?array
+    {
+        $result = @ldap_read(
+            $this->handle,
+            $dn,
+            '(objectClass=*)',
+            $attributes,
+            0,
+            1,
+            self::TIMEOUT_SECONDS,
+        );
+
+        if (! $result instanceof Result) {
+            if (ldap_errno($this->handle) === self::NO_SUCH_OBJECT) {
+                return null;
+            }
+
+            throw LdapRefused::of(LdapRejection::SearchFailed, self::diagnostic($this->handle));
+        }
+
+        $entries = @ldap_get_entries($this->handle, $result);
+
+        if (! is_array($entries) || ! isset($entries['count']) || ! is_int($entries['count'])) {
+            throw LdapRefused::of(LdapRejection::SearchFailed, 'the directory returned nothing readable');
+        }
+
+        if ($entries['count'] === 0) {
+            return null;
+        }
+
+        $entry = $entries[0];
+
+        if (! is_array($entry)) {
+            throw LdapRefused::of(LdapRejection::SearchFailed, 'the entry is unreadable');
+        }
+
+        return self::attributesOf($entry, $attributes);
     }
 
     /**

@@ -1,0 +1,76 @@
+// SPDX-FileCopyrightText: 2026 The DocUp contributors
+// SPDX-License-Identifier: Apache-2.0
+
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { mount, settle } from './mount.js'
+
+vi.mock('@inertiajs/vue3', () => ({ router: { visit: vi.fn() } }))
+
+const { default: TwoFactorEnrol } = await import('../../resources/js/Pages/Auth/TwoFactorEnrol.vue')
+
+/*
+ * SPEC 8.13.4's enrolment page (RM-163 Q-16). The page posts to Fortify and
+ * computes no secret itself; these tests hold it to the three things it does
+ * decide: saying why enrolment is required, not offering enrolment twice, and
+ * showing Fortify's own error message rather than a paraphrase.
+ */
+describe('TwoFactorEnrol', () => {
+  let page
+
+  afterEach(() => {
+    page?.unmount()
+    vi.unstubAllGlobals()
+  })
+
+  it('names the roles that oblige enrolment', async () => {
+    page = await mount(TwoFactorEnrol, { required: true, because: ['org_admin'] })
+
+    expect(page.el.textContent).toContain('org_admin')
+    expect(page.el.textContent).toContain('You will not be able to use the dashboard')
+  })
+
+  it('does not offer to enrol an account that already has', async () => {
+    page = await mount(TwoFactorEnrol, { enrolled: true })
+
+    expect(page.el.querySelector('[data-testid="already-enrolled"]')).not.toBeNull()
+    expect(page.el.querySelector('[data-testid="begin"]')).toBeNull()
+  })
+
+  it('shows the code to scan once Fortify issues a secret', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url) => {
+        if (url === '/user/two-factor-qr-code') return json({ svg: '<svg data-testid="qr"></svg>' })
+        if (url === '/user/two-factor-secret-key') return json({ secretKey: 'JBSWY3DPEHPK3PXP' })
+        return json({})
+      }),
+    )
+
+    page = await mount(TwoFactorEnrol, {})
+    page.el.querySelector('[data-testid="begin"]').click()
+    await settle()
+
+    expect(page.el.querySelector('[data-testid="qr"]')).not.toBeNull()
+    expect(page.el.textContent).toContain('JBSWY3DPEHPK3PXP')
+  })
+
+  it("shows Fortify's own message when a step fails", async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => json({ message: 'Too many attempts.' }, 429)),
+    )
+
+    page = await mount(TwoFactorEnrol, {})
+    page.el.querySelector('[data-testid="begin"]').click()
+    await settle()
+
+    expect(page.el.textContent).toContain('Too many attempts.')
+  })
+})
+
+function json(body, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}

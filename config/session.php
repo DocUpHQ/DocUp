@@ -5,7 +5,7 @@ declare(strict_types=1);
 // SPDX-FileCopyrightText: 2026 The DocUp contributors
 // SPDX-License-Identifier: Apache-2.0
 
-use Illuminate\Support\Str;
+use App\Readers\ReaderCookies;
 
 return [
 
@@ -152,11 +152,14 @@ return [
     | The three settings are one decision — `secure` above and `domain` below
     | are not independent choices. A `__Host-` cookie with a Domain attribute is
     | silently dropped by the browser, which presents as "login does nothing".
+    |
+    | 🛑 §12.4 names it `__Host-docup_session`, so the name comes from the one
+    | table and from nowhere else: not from SESSION_COOKIE, where a value
+    | without the prefix would drop `__Host-` with nothing to notice, and not
+    | from APP_NAME, which made it `__Host-docup-session` here and something
+    | else again on any installation that renamed itself.
     */
-    'cookie' => env(
-        'SESSION_COOKIE',
-        '__Host-'.Str::slug((string) env('APP_NAME', 'docup')).'-session'
-    ),
+    'cookie' => ReaderCookies::DASHBOARD,
 
     /*
     |--------------------------------------------------------------------------

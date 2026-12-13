@@ -130,23 +130,37 @@ final readonly class AuthStartController
 
         $viaProvider = null;
 
+        /*
+         * 🛑 `ldap` and `password` too (Phase 43, RM-25 O-04). Their pages
+         * existed — LDAP's since Phase 26b — but this list named only the two
+         * drivers with an identity provider to visit, so a reader of an LDAP-
+         * or password-protected project who followed the sign-in link was
+         * sent to the member handoff and a dashboard login they have no account
+         * for. Both are credential pages on the dashboard host (§8.14.12), and
+         * both end in the same handoff code this origin is waiting for.
+         */
         foreach ($this->bindings->contextsFor($project->id, $project->organisationId, $project->authzEpoch) as $binding) {
-            if (($binding->type === 'oidc' || $binding->type === 'saml') && $binding->isUsable()) {
+            if (in_array($binding->type, ['oidc', 'saml', 'ldap', 'password'], true) && $binding->isUsable()) {
                 $viaProvider = $binding->type;
                 break;
             }
         }
 
-        $redirect = new RedirectResponse(
-            $viaProvider === null
-                ? $this->handoff->startUrl($snapshot->domainId, $pkce->challenge, $returnPath)
-                : $this->handoff->providerStartUrl(
-                    $viaProvider,
-                    $snapshot->domainId,
-                    $pkce->challenge,
-                    $returnPath,
-                ),
-        );
+        $redirect = new RedirectResponse(match ($viaProvider) {
+            null => $this->handoff->startUrl($snapshot->domainId, $pkce->challenge, $returnPath),
+            'ldap', 'password' => $this->handoff->credentialPageUrl(
+                $viaProvider,
+                $snapshot->domainId,
+                $pkce->challenge,
+                $returnPath,
+            ),
+            default => $this->handoff->providerStartUrl(
+                $viaProvider,
+                $snapshot->domainId,
+                $pkce->challenge,
+                $returnPath,
+            ),
+        });
 
         return $redirect
             ->withCookie(ReaderCookies::state($next->toCookie()))

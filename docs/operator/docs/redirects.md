@@ -171,8 +171,9 @@ stale bookmarks are never affected.
 
 ## Crawler and agent surfaces
 
-Four files are generated per domain mount and rewritten whenever you
-publish:
+Four files are generated per domain mount, and rewritten whenever you publish
+and whenever who may read the project changes — its visibility, a version's
+visibility, or a reader policy rule:
 
 | File | What it is |
 |---|---|
@@ -193,6 +194,14 @@ a crawler should index it once.
 **Hidden versions are omitted from the sitemap.** A version with `listed` off
 still answers by direct URL — that is what the axis is for — and a sitemap
 listing it would undo the point.
+
+**A copy built before an access change is never served.** The files list what
+an anonymous visitor may read, so one built before a project was made private
+lists pages nobody may now see. Until the rewrite after the change has
+finished, `sitemap.xml`, `llms.txt` and `llms-full.txt` answer 404 and
+`robots.txt` serves its default rules, with no `Sitemap:` line. If the rewrite
+fails, that is how they stay until the next publish, or until you run
+`php artisan docup:generated-files`.
 
 ### `.md` siblings
 

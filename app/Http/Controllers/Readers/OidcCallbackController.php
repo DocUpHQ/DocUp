@@ -20,6 +20,7 @@ use App\Auth\Providers\Oidc\OidcAudit;
 use App\Auth\Providers\Oidc\OidcExchange;
 use App\Auth\Providers\Oidc\OidcRefused;
 use App\Auth\Providers\Oidc\OidcRejection;
+use App\Auth\Providers\Oidc\OidcTestLogin;
 use App\Auth\Providers\Oidc\ProviderMetadata;
 use App\Auth\Providers\Oidc\TokenEndpoint;
 use App\Models\Domain;
@@ -71,6 +72,7 @@ final readonly class OidcCallbackController
         private ReaderProvisioning $provisioning,
         private ReaderHandoff $handoff,
         private OrganisationContext $context,
+        private OidcTestLogin $testLogins,
     ) {}
 
     public function __invoke(Request $request): Response
@@ -100,6 +102,17 @@ final readonly class OidcCallbackController
              * `oidc.*.refused` events needs them to mean something went wrong.
              */
             return ReaderRejection::notFound();
+        }
+
+        /*
+         * 🛑 §8.12.19's operator test login shares this URL (ADR 0008 registers
+         * one) and is told apart by which table holds the state. Asked before
+         * the reader exchange is consumed, so a reader's state never reaches
+         * the branch below and a test login's never reaches the reader path:
+         * it ends in a recorded verification, never in a reader session.
+         */
+        if ($this->context->acrossAllOrganisations(fn (): bool => $this->testLogins->owns($state))) {
+            return $this->completeTestLogin($state, $code);
         }
 
         try {
@@ -240,6 +253,32 @@ final readonly class OidcCallbackController
     }
 
     /**
+     * The test-login branch: the operator lands back on the dashboard, with
+     * the outcome and nothing else. A refusal is audited by its own reason and
+     * shown as a failure, never as a reader-style 404 — the person reading it
+     * is the operator debugging their provider, and "not found" would tell
+     * them nothing.
+     */
+    private function completeTestLogin(string $state, string $code): Response
+    {
+        $back = null;
+
+        try {
+            $completed = $this->context->acrossAllOrganisations(fn (): array => $this->testLogins->complete($state, $code));
+            $back = $completed['return_path'];
+            $status = 'binding-test-login-passed';
+        } catch (OidcRefused $refused) {
+            OidcAudit::refused($refused, null, null);
+            $status = 'binding-test-login-failed';
+        }
+
+        return (new RedirectResponse(($back ?? route('dashboard', absolute: false)).'?status='.$status))->withHeaders([
+            'Cache-Control' => 'private, no-store',
+            'Referrer-Policy' => 'no-referrer',
+        ]);
+    }
+
+    /**
      * Verify the id_token against the nonce this exchange opened.
      *
      * 🛑 The nonce is stored hashed (§9.1.4), so there is no plaintext to hand
@@ -267,7 +306,7 @@ final readonly class OidcCallbackController
         string $bindingId,
         string $clientId,
     ): array {
-        $claimed = $this->nonceClaim($tokens['id_token']);
+        $claimed = OidcExchange::presentedNonce($tokens['id_token']);
 
         if ($claimed === null || ! $this->exchange->nonceMatches($exchange['nonce_hash'], $claimed)) {
             throw OidcRefused::of(
@@ -284,40 +323,6 @@ final readonly class OidcCallbackController
             expectedNonce: $claimed,
             accessToken: $tokens['access_token'],
         );
-    }
-
-    /**
-     * The `nonce` claim, read **without** verifying anything.
-     *
-     * 🛑 Safe only because of what is done with it: the value is compared
-     * against a digest DocUp stored, and nothing else. It is not trusted, not
-     * logged and not used to select a key — and the token it came from is fully
-     * verified immediately afterwards, so an unsigned token's nonce buys a
-     * comparison and nothing more.
-     */
-    private function nonceClaim(string $token): ?string
-    {
-        $segments = explode('.', $token);
-
-        if (count($segments) !== 3) {
-            return null;
-        }
-
-        $raw = base64_decode(strtr($segments[1], '-_', '+/'), true);
-
-        if ($raw === false) {
-            return null;
-        }
-
-        $claims = json_decode($raw, true);
-
-        if (! is_array($claims)) {
-            return null;
-        }
-
-        $nonce = $claims['nonce'] ?? null;
-
-        return is_string($nonce) && $nonce !== '' ? $nonce : null;
     }
 
     /**

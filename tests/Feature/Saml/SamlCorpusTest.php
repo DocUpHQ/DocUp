@@ -104,6 +104,9 @@ final class SamlCorpusTest extends TestCase
         'saml-033' => [SamlAcsTest::class, 'test_a_forged_relay_state_is_refused'],
         'saml-034' => [SamlAcsTest::class, 'test_the_same_response_cannot_be_posted_twice'],
         'saml-035' => [SamlAcsTest::class, 'test_an_assertion_cannot_be_moved_between_exchanges'],
+
+        /* Phase 40: SAML Profiles §4.1.4.3's `Recipient`, which nothing read before (L-03). */
+        'saml-036' => [ResponseValidatorTest::class, 'test_a_recipient_naming_another_acs_is_refused'],
     ];
 
     /**
@@ -317,8 +320,6 @@ final class SamlCorpusTest extends TestCase
             SamlRejection::StatusNotSuccess->value,
             /* A provider sending no NameID is misconfigured, not hostile. */
             SamlRejection::SubjectMissing->value,
-            /* SubjectConfirmation is checked with InResponseTo; saml-029 and -035 cover it. */
-            SamlRejection::SubjectConfirmationInvalid->value,
             /* §8.12.18's size ceiling: a resource bound, covered by SafeXmlTest. */
             SamlRejection::ResponseTooLarge->value,
             /* §8.13.7's `disabled`, reached by configuration rather than by a document. */

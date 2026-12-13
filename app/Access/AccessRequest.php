@@ -52,14 +52,22 @@ final class AccessRequest
      *                                 project's value" and resolving it outside
      *                                 would be a caller deciding one of §12.3's
      *                                 conjuncts.
-     * @param  AccessLevel|null  $componentMinAccess  §8.7.7's ceiling from the
-     *                                                published manifest, or null
-     *                                                when no component matched.
-     *                                                🛑 Supplied only after
-     *                                                mount matching, which is
-     *                                                what "re-evaluated on every
-     *                                                request after mount
-     *                                                matching" means.
+     * @param  ComponentCeiling  $componentCeiling  🛑 §8.7.7's ceiling from the
+     *                                              published manifest, or
+     *                                              {@see ComponentCeiling::none()}
+     *                                              when no component answers
+     *                                              the path. Required, with no
+     *                                              default (B-02, Phase 40): a
+     *                                              nullable default made "none"
+     *                                              and "forgotten" one value,
+     *                                              and that is how the fifth
+     *                                              conjunct stayed dead for
+     *                                              nineteen phases (§18.23).
+     *                                              Supplied only after mount
+     *                                              matching, which is what
+     *                                              "re-evaluated on every
+     *                                              request after mount
+     *                                              matching" means.
      * @param  string  $path  normalised, relative to the version root
      * @param  int  $now  unix seconds, passed in rather than read — so the
      *                    function stays pure and the decision table can assert
@@ -103,10 +111,10 @@ final class AccessRequest
         public readonly ReaderPolicy $policy,
         public readonly ReaderContext $reader,
         public readonly string $versionSlug,
+        public readonly ComponentCeiling $componentCeiling,
         public readonly string $language = 'en',
         public readonly string $path = '/',
         public readonly AccessSurface $surface = AccessSurface::Proxy,
-        public readonly ?AccessLevel $componentMinAccess = null,
         public readonly int $denyStatus = 404,
         public readonly int $now = 0,
         public readonly int $policyGeneration = 0,
@@ -140,10 +148,10 @@ final class AccessRequest
             policy: $this->policy,
             reader: ReaderContext::anonymous(),
             versionSlug: $this->versionSlug,
+            componentCeiling: $this->componentCeiling,
             language: $this->language,
             path: $this->path,
             surface: $this->surface,
-            componentMinAccess: $this->componentMinAccess,
             denyStatus: $this->denyStatus,
             now: $this->now,
             policyGeneration: $this->policyGeneration,

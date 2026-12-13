@@ -100,6 +100,22 @@ final class ArtifactIngestor
     public const NAV_LEAF = 'nav/nav.json';
 
     /**
+     * §8.11.5's build-supplied not-found page, as a manifest path.
+     *
+     * At the root of the HTML output only: a `404.html` in a subdirectory is
+     * an ordinary page at an ordinary URL, not the build's answer to a miss.
+     */
+    public const NOTFOUND_PAGE = 'html/404.html';
+
+    /**
+     * Larger than any generator's not-found page; past it the scan is not
+     * attempted and the answer is "unknown", which §8.11.5's chain reads as
+     * root-absolute. A cap, so a hostile archive cannot make the ingestor
+     * buffer a gigabyte to answer a yes/no question.
+     */
+    private const NOTFOUND_SCAN_BYTES = 2_097_152;
+
+    /**
      * Filenames refused outright, wherever they appear.
      *
      * 🛑 §8.8.2 names these three for the reason it states: "`.user.ini`
@@ -567,8 +583,16 @@ final class ArtifactIngestor
          * publishes, so no pointer references them, and §8.8.9's mark-and-sweep
          * collects objects no live pointer or pin reaches.
          */
+        // 🛑 §8.11.5: "The ingestor MUST therefore record whether a `404.html`
+        // contains root-absolute references". Null when the build has none.
+        $notFoundRootAbsolute = null;
+
         foreach ($paths as $path => $entry) {
             $format = $this->formatOf($path);
+
+            if ($path === self::NOTFOUND_PAGE) {
+                $notFoundRootAbsolute = $this->notFoundRootAbsolute($reader, $entry);
+            }
 
             // assertOutputContract() already refused an unknown directory. This
             // is the narrowing that proves it to the analyser rather than
@@ -639,7 +663,38 @@ final class ArtifactIngestor
             contentSha256: $manifest->digest(),
             coverage: $coverage,
             references: $references,
+            notFoundRootAbsolute: $notFoundRootAbsolute,
         );
+    }
+
+    /**
+     * Whether the build's `404.html` references anything by a root-absolute
+     * path (§8.11.5), read from the ARCHIVE's bytes.
+     *
+     * 🛑 Never the stored bytes. §8.15.1's injection adds DocUp's own `/_/`
+     * references to every document it touches; they resolve at any depth
+     * because `/_/` is reserved at every host's root (§7.3), but a scan of
+     * the injected copy would see them and flag every page there is.
+     *
+     * @return bool|null null when the page is past the scan cap
+     */
+    private function notFoundRootAbsolute(ArchiveReader $reader, ArchiveEntry $entry): ?bool
+    {
+        if ($entry->declaredSize > self::NOTFOUND_SCAN_BYTES) {
+            return null;
+        }
+
+        $stream = $reader->stream($entry);
+
+        try {
+            $raw = (string) stream_get_contents($stream, self::NOTFOUND_SCAN_BYTES + 1);
+        } finally {
+            if (is_resource($stream)) {
+                fclose($stream);
+            }
+        }
+
+        return RootAbsoluteReferences::in($raw);
     }
 
     /**

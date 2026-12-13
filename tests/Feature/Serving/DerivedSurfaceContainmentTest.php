@@ -529,6 +529,7 @@ final class DerivedSurfaceContainmentTest extends TestCase
             combinedEpoch: Grant::combinedEpoch(
                 (int) $project->authz_epoch,
                 (int) $project->identity_epoch,
+                (int) $project->permission_epoch,
             ),
         );
 

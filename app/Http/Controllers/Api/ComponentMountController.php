@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api;
 
+use App\Access\ReaderPolicies;
 use App\Api\Presenter;
 use App\Composition\MirrorFallback;
 use App\Composition\Mounts;
@@ -38,6 +39,16 @@ final class ComponentMountController
 {
     use ResolvesApiSubjects;
     use ResolvesTokenActor;
+
+    /**
+     * §12.3's re-confirmation field, on both the attach and the detach (C-19).
+     * Bounded like every list the API takes, at the most rules one project's
+     * policy can hold, since no change can re-scope more.
+     */
+    private const array CONFIRMATION_RULES = [
+        'confirm_path_rules' => ['sometimes', 'array', 'max:'.ReaderPolicies::MAX_RULES_PER_PROJECT],
+        'confirm_path_rules.*' => ['string', 'uuid'],
+    ];
 
     public function __construct(private readonly Mounts $mounts) {}
 
@@ -75,6 +86,7 @@ final class ComponentMountController
             'selector_value' => ['sometimes', 'nullable', 'string', 'max:255'],
             'mirror_fallback' => ['sometimes', 'nullable', Rule::enum(MirrorFallback::class)],
             'shadowing_override' => ['sometimes', 'boolean'],
+            ...self::CONFIRMATION_RULES,
         ]);
 
         $component = $this->locate(Component::class, (string) $validated['component']);
@@ -99,6 +111,7 @@ final class ComponentMountController
                 ? MirrorFallback::from($validated['mirror_fallback'])
                 : null,
             shadowingOverride: (bool) ($validated['shadowing_override'] ?? false),
+            confirmedPathRules: self::confirmedPathRules($validated),
         );
 
         return new JsonResponse(['data' => Presenter::componentMount($mount)], 201);
@@ -122,8 +135,31 @@ final class ComponentMountController
             $resolvedVersion->id,
         );
 
-        $this->mounts->detach($resolvedMount, $this->actor($request));
+        $validated = $request->validate(self::CONFIRMATION_RULES);
+
+        $this->mounts->detach($resolvedMount, $this->actor($request), self::confirmedPathRules($validated));
 
         return new JsonResponse(null, 204);
+    }
+
+    /**
+     * §12.3's re-confirmation, as the caller sent it (C-19): the ids of the
+     * reader policy path rules the mount change re-scopes. `Mounts` refuses a
+     * change that does not name every one, and its refusal lists them.
+     *
+     * @param  array<array-key, mixed>  $validated
+     * @return list<string> UUID text
+     */
+    private static function confirmedPathRules(array $validated): array
+    {
+        $ids = [];
+
+        foreach ((array) ($validated['confirm_path_rules'] ?? []) as $id) {
+            if (is_string($id)) {
+                $ids[] = $id;
+            }
+        }
+
+        return $ids;
     }
 }

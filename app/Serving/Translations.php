@@ -43,6 +43,25 @@ final readonly class Translations
      * the same documentation, and a project with one language has no
      * alternates to annotate rather than one alternate that is itself.
      *
+     * ## 🛑 `$admits` decides every sibling but this one, and it is required
+     *
+     * A translation group joins versions whatever their visibility, so a
+     * members-only `ja/v1` and a public `en/v1` are one group. Until Phase 40
+     * (RM-242) every public English page named the Japanese edition: in
+     * `hreflang`, to every reader and every cache, and in the untranslated
+     * banner, by URL. Which siblings may be named depends on who will read the
+     * answer, and only the caller knows that — a publicly cacheable response
+     * reaches everybody, a private one reaches its reader — so the caller
+     * decides, and it cannot forget to: there is no default.
+     *
+     * The version being served is not asked. Its request was decided before
+     * this list was built, and a second answer could only disagree with it.
+     *
+     * @param  \Closure(SnapshotVersion, string): bool  $admits  whether this
+     *                                                           sibling's copy
+     *                                                           of the page at
+     *                                                           `$within` may be
+     *                                                           named
      * @return list<array{language: string, path: string}>
      */
     public function pagesFor(
@@ -50,6 +69,7 @@ final readonly class Translations
         SnapshotVersion $version,
         string $within,
         CanonicalLocation $location,
+        \Closure $admits,
     ): array {
         $siblings = $project->translationsOf($version);
 
@@ -63,6 +83,10 @@ final readonly class Translations
 
         foreach ($siblings as $sibling) {
             if (! $this->holdsPage($sibling, $within)) {
+                continue;
+            }
+
+            if ($sibling->id !== $version->id && ! $admits($sibling, $within)) {
                 continue;
             }
 

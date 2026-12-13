@@ -8,6 +8,7 @@ nav:
   - Redirects and crawlers: redirects.md
   - Who may read it: access.md
   - Signing in to the dashboard: authentication.md
+  - Roles and what they allow: roles.md
   - Private without an IdP: providers.md
   - Connecting an IdP: oidc.md
   - Sessions and their limits: sessions.md

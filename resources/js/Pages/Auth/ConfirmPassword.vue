@@ -20,8 +20,13 @@ defineProps({
     <form class="mt-6 space-y-4" method="post" action="/password/confirm">
       <label class="block">
         <span class="text-sm font-medium">{{ t.password }}</span>
-        <input type="password" name="password" autocomplete="current-password" required
-               class="mt-1 block w-full rounded border px-3 py-2" />
+        <input
+          type="password"
+          name="password"
+          autocomplete="current-password"
+          required
+          class="mt-1 block w-full rounded border px-3 py-2"
+        />
       </label>
 
       <button type="submit" class="w-full rounded bg-gray-900 px-3 py-2 text-white">

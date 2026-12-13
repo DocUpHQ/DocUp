@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Serving;
 
+use App\Access\ComponentCeiling;
 use App\Access\EffectiveAccess;
 use App\Artifacts\ArtifactIngestor;
 use App\Artifacts\ArtifactStore;
@@ -104,7 +105,7 @@ final class ManifestReader
      * fail-closed default has one home.
      *
      * @param  string  $manifestId  raw 16 bytes
-     * @return list<array{mount_path: string, build_id: string|null, is_primary: bool, min_access: string}>
+     * @return list<array{mount_path: string, build_id: string|null, is_primary: bool, min_access: string, notfound_root_absolute?: bool|null}>
      */
     public function mounts(string $manifestId): array
     {
@@ -112,8 +113,8 @@ final class ManifestReader
     }
 
     /**
-     * 🛑 §8.7.7's ceiling for whichever component answers `$path`, or null
-     * when none does.
+     * 🛑 §8.7.7's ceiling for whichever component answers `$path`, or
+     * {@see ComponentCeiling::none()} when none does.
      *
      * For every caller that holds a version and a path but has not matched a
      * mount of its own: the document proxy, §8.12.13's Tier B subrequest
@@ -126,33 +127,35 @@ final class ManifestReader
      * instead of making a second one, and §20.3 is why that matters: two
      * authorisations for one reader request are two rows for one page view.
      *
-     * 🛑 **Null is "§8.7.7 does not apply", not "no ceiling needed".** The
+     * 🛑 **`none()` is "§8.7.7 does not apply", not "no ceiling needed".** The
      * requirement is explicit that the ceiling is re-evaluated *after mount
      * matching*; where nothing is published there is no manifest and where no
      * mount matches there is no component, so there is no snapshot to consult
      * and the other four conjuncts decide alone — as they did before this
-     * method existed. That is why this one may return null while
-     * {@see self::ceilingFor()} may not: here null means no component was
+     * method existed. That is why this one may answer `none()` while
+     * {@see self::ceilingFor()} may not: here it means no component was
      * identified, and there it would mean one was identified and then ignored.
+     * Until Phase 40 it said so with null, which the kernel could not tell from
+     * a caller that never asked (B-02).
      *
      * @param  string|null  $manifestId  raw 16 bytes, or null when the version
      *                                   has nothing published
      * @param  string  $path  relative to the version root, as
      *                        {@see Route::$remainder} spells it
      */
-    public function ceilingForPath(?string $manifestId, string $path): ?AccessLevel
+    public function ceilingForPath(?string $manifestId, string $path): ComponentCeiling
     {
         if ($manifestId === null) {
-            return null;
+            return ComponentCeiling::none();
         }
 
         $match = $this->resolver->resolveMount($this->mounts($manifestId), $path);
 
         if ($match === null) {
-            return null;
+            return ComponentCeiling::none();
         }
 
-        return $this->ceilingFor($manifestId, $match->mountPath);
+        return ComponentCeiling::of($this->ceilingFor($manifestId, $match->mountPath));
     }
 
     /**
@@ -267,11 +270,11 @@ final class ManifestReader
      * small read" is how they go.
      *
      * @param  string  $manifestId  raw 16 bytes
-     * @return array{mounts: list<array{mount_path: string, build_id: string|null, is_primary: bool, min_access: string}>, shadow_redirects: array<string, string>}
+     * @return array{mounts: list<array{mount_path: string, build_id: string|null, is_primary: bool, min_access: string, notfound_root_absolute?: bool|null}>, shadow_redirects: array<string, string>}
      */
     private function composition(string $manifestId): array
     {
-        /** @var array{mounts: list<array{mount_path: string, build_id: string|null, is_primary: bool, min_access: string}>, shadow_redirects: array<string, string>} */
+        /** @var array{mounts: list<array{mount_path: string, build_id: string|null, is_primary: bool, min_access: string, notfound_root_absolute?: bool|null}>, shadow_redirects: array<string, string>} */
         return Cache::rememberForever(
             // 🛑 The shape version first, so an entry written before
             // `min_access` was restored is unaddressable. See
@@ -354,7 +357,7 @@ final class ManifestReader
 
     /**
      * @param  string  $manifestId  raw 16 bytes
-     * @return list<array{mount_path: string, build_id: string|null, is_primary: bool, min_access: string}>
+     * @return list<array{mount_path: string, build_id: string|null, is_primary: bool, min_access: string, notfound_root_absolute?: bool|null}>
      */
     private function loadMounts(string $manifestId): array
     {
@@ -435,6 +438,16 @@ final class ManifestReader
                 'min_access' => is_string($ceiling) && AccessLevel::tryFrom($ceiling) instanceof AccessLevel
                     ? $ceiling
                     : AccessLevel::Restricted->value,
+
+                /*
+                 * §8.11.5. Absent or not a boolean is "unknown", and the
+                 * chain reads unknown as root-absolute: every manifest
+                 * written before Phase 43 lands here, and none of them may
+                 * have their 404 pages served at a prefix on a guess.
+                 */
+                'notfound_root_absolute' => is_bool($mount['notfound_root_absolute'] ?? null)
+                    ? $mount['notfound_root_absolute']
+                    : null,
             ];
         }
 

@@ -47,13 +47,6 @@ function press(target, key) {
     return event
 }
 
-/** Whatever has focus, following the shadow boundary. */
-function focused(context) {
-    const outer = context.document.activeElement
-
-    return outer?.shadowRoot?.activeElement ?? context.shadow?.activeElement ?? outer
-}
-
 test('Escape closes the search modal and returns focus (§17 exit criterion)', async () => {
     const context = await run()
     const button = Array.from(context.shadow.querySelectorAll('button'))

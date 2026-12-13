@@ -81,13 +81,51 @@ final class UpgradePlanTest extends TestCase
 
         $this->directory = null;
 
-        foreach (self::PROBE_TABLES as $table) {
-            Schema::dropIfExists($table);
-        }
+        $this->dropProbeTables();
 
         $this->dropHardenedPrincipal();
 
         parent::tearDown();
+    }
+
+    /**
+     * Drop the probe tables a staged migration really created, and only those.
+     *
+     * 🛑 MySQL commits implicitly on any DDL, `DROP TABLE IF EXISTS` on a
+     * missing table included. A test that ends with its transaction committed
+     * makes `RefreshDatabase` rebuild the whole schema before the next test
+     * (`RefreshDatabase::beginDatabaseTransaction()` checks `inTransaction()`
+     * as the test ends). Dropping unconditionally therefore made every test in
+     * this file pay for a full `migrate:fresh`. At the Phase 40 gate that was 23
+     * rebuilds: 2,188 s of the local suite's 4,072 s of test time.
+     *
+     * `hasTable()` is a SELECT on information_schema and commits nothing, so
+     * only the three tests that really migrate now leave a rebuild behind.
+     */
+    private function dropProbeTables(): void
+    {
+        foreach (self::PROBE_TABLES as $table) {
+            if (Schema::hasTable($table)) {
+                Schema::drop($table);
+            }
+        }
+    }
+
+    /**
+     * The clean-up above keeps a test's transaction when it migrated nothing.
+     * Put back the unconditional drop and this fails, rather than the suite
+     * quietly costing half an hour again.
+     */
+    public function test_cleaning_up_after_a_test_that_migrated_nothing_keeps_its_transaction(): void
+    {
+        $this->assertTrue(DB::connection()->getPdo()->inTransaction(), 'RefreshDatabase opened one');
+
+        $this->dropProbeTables();
+
+        $this->assertTrue(
+            DB::connection()->getPdo()->inTransaction(),
+            'no probe table existed, so nothing was dropped and nothing was committed',
+        );
     }
 
     /**

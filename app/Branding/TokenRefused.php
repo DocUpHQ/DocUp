@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace App\Branding;
 
+use App\Support\Refusal;
+
 /**
  * A branding value the grammar, the cascade or the asset pipeline refused.
  *
@@ -23,7 +25,7 @@ namespace App\Branding;
  * separate properties is what lets the dashboard highlight a row without
  * string-matching an exception.
  */
-final class TokenRefused extends \RuntimeException
+final class TokenRefused extends \RuntimeException implements Refusal
 {
     private function __construct(
         public readonly TokenRejection $rejection,
@@ -44,5 +46,17 @@ final class TokenRefused extends \RuntimeException
             : $path.': '.$rejection->value;
 
         return new self($rejection, $path, $detail === '' ? $message : $message.' — '.$detail);
+    }
+
+    /** The §8.14.2 reason code the API answers with (Phase 42's theme revisions). */
+    public function identifier(): string
+    {
+        return $this->rejection->value;
+    }
+
+    /** The path and the detail, for the API's `message`. */
+    public function userMessage(): string
+    {
+        return $this->getMessage();
     }
 }

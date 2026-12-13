@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Auth\Capability;
+use App\Builds\RecentBuilds;
 use App\Composition\CompositionSummary;
 use App\Http\Middleware\ResolveOrganisation;
 use App\Models\Organisation;
@@ -107,6 +108,10 @@ final class ProjectController
              * would eventually disagree.
              */
             'composition' => (new CompositionSummary)->forProject($project),
+
+            // §8.5.23's queue position and estimated start, in the UI as well
+            // as the API (RM-110), from the object the API serialises.
+            'builds' => (new RecentBuilds)->forProject($project),
         ]);
     }
 }

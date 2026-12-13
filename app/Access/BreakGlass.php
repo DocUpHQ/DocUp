@@ -126,9 +126,34 @@ final readonly class BreakGlass
         $this->assertSecondFactor($actor);
         $this->assertSteppedUp($actor, $now);
         $this->assertReason($actor, $reason);
-        $this->assertWithinRate($actor, $project, $now);
 
-        $grant = DB::transaction(function () use ($actor, $project, $reason, $now): BreakGlassGrant {
+        $grant = DB::transaction(function () use ($actor, $project, $reason, $now): BreakGlassGrant|BreakGlassRejection {
+            /*
+             * 🛑 §8.12.20's "3/hour" is counted under this actor's row lock,
+             * in the transaction that inserts the grant (C-17, Phase 40).
+             *
+             * Counted before the transaction, as it was until Phase 40, two
+             * concurrent requests from one owner could both read two grants
+             * and both insert a third, so the limit was a check-then-act
+             * race: three per hour per request rather than per person. The
+             * `users` row is the lock because the limit is per person, and
+             * every open by this person takes it first, so the second waits
+             * for the first to commit and then counts its grant.
+             *
+             * A refusal is RETURNED, not thrown, so that this transaction
+             * commits nothing and releases the lock, and {@see self::refuse()}
+             * then audits it outside. Thrown in here, the rollback would take
+             * the refusal's own audit record with it, and every refused
+             * attempt is audited.
+             */
+            DB::table('users')->where('id', $actor->id)->lockForUpdate()->value('id');
+
+            $rejection = $this->rateRejection($actor, $project, $now);
+
+            if ($rejection instanceof BreakGlassRejection) {
+                return $rejection;
+            }
+
             $grant = new BreakGlassGrant;
 
             $grant->forceFill([
@@ -164,6 +189,10 @@ final readonly class BreakGlass
             return $grant;
         });
 
+        if ($grant instanceof BreakGlassRejection) {
+            $this->refuse($actor, $grant);
+        }
+
         /*
          * 🛑 §8.12.20's "raising an operator alert", outside the transaction.
          *
@@ -183,9 +212,30 @@ final readonly class BreakGlass
      * 🛑 Distinct from letting it expire, and recorded as such: a grant closed
      * deliberately is evidence that somebody was watching, and one that ran its
      * full window is not.
+     *
+     * @param  BreakGlassGrant  $grant  the window to close; closing a closed one changes nothing
+     * @param  User  $actor  the holder, or an installation owner
+     * @param  int|null  $now  Unix seconds, for tests; the wall clock otherwise
+     *
+     * @throws BreakGlassRefused when the actor is neither (`break_glass.not_the_holder`), audited
      */
     public function close(BreakGlassGrant $grant, User $actor, ?int $now = null): void
     {
+        /*
+         * 🛑 The holder, or any installation owner, and nobody else (C-17).
+         *
+         * Closing narrows access, which is why it takes no step-up. It does
+         * not make it everybody's to do: until Phase 40 any signed-in member
+         * of the organisation who could name a grant could end an owner's
+         * window in the middle of an incident. The holder may close their
+         * own window even after losing the owner role, because closing only
+         * ever narrows.
+         */
+        if ($grant->user_id !== $actor->id
+            && ! in_array(Role::InstallationOwner, $this->roles->rolesAnywhere($actor), true)) {
+            $this->refuse($actor, BreakGlassRejection::NotTheHolder);
+        }
+
         if ($grant->closed_at !== null) {
             return;
         }
@@ -279,6 +329,16 @@ final readonly class BreakGlass
         if (! MfaEnforcement::isEnrolled($actor)) {
             $this->refuse($actor, BreakGlassRejection::MfaNotEnrolled);
         }
+
+        /*
+         * 🛑 And this session used it (C-17, Phase 40). Enrolment is a fact
+         * about the account; §8.12.20's "behind MFA" is about the person at
+         * the keyboard. Read from the session, like step-up below, so a
+         * caller cannot vouch for it.
+         */
+        if (! is_int($this->session->get(SessionStamps::SECOND_FACTOR_AT))) {
+            $this->refuse($actor, BreakGlassRejection::SecondFactorNotProven);
+        }
     }
 
     /**
@@ -325,16 +385,23 @@ final readonly class BreakGlass
         }
     }
 
-    /** @throws BreakGlassRefused */
-    private function assertWithinRate(User $actor, Project $project, int $now): void
+    /**
+     * Why a window may not open now, or null.
+     *
+     * 🛑 Asked only under the actor's row lock, inside the transaction that
+     * inserts the grant: {@see self::open()} says why.
+     */
+    private function rateRejection(User $actor, Project $project, int $now): ?BreakGlassRejection
     {
         if ($this->activeFor($actor->id, $project->id, $now) !== null) {
-            $this->refuse($actor, BreakGlassRejection::AlreadyOpen);
+            return BreakGlassRejection::AlreadyOpen;
         }
 
         if ($this->openedInTheLastHour($actor, $now) >= self::MAX_PER_HOUR) {
-            $this->refuse($actor, BreakGlassRejection::RateLimited);
+            return BreakGlassRejection::RateLimited;
         }
+
+        return null;
     }
 
     /**

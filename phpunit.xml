@@ -5,14 +5,27 @@
          colors="true"
 >
     <testsuites>
+        <!--
+            🛑 Arch FIRST. The order is load-bearing (Phase 40).
+
+            `php artisan test` runs every suite in one process. The four
+            presets in tests/Arch/PresetsTest.php parse every file under app/
+            and database/ and hold about 520 MB of syntax trees until that
+            file releases them. Run last, they parsed on top of everything Unit
+            and Feature had accumulated, and the suite died at the
+            memory_limit below. Run first, the peak is the presets' own, and
+            the rest of the suite runs on what is left after the release.
+            The memory_limit comment below has the measurements, and
+            tests/Unit/Support/SuiteOrderTest.php fails if this order changes.
+        -->
+        <testsuite name="Arch">
+            <directory>tests/Arch</directory>
+        </testsuite>
         <testsuite name="Unit">
             <directory>tests/Unit</directory>
         </testsuite>
         <testsuite name="Feature">
             <directory>tests/Feature</directory>
-        </testsuite>
-        <testsuite name="Arch">
-            <directory>tests/Arch</directory>
         </testsuite>
     </testsuites>
     <source>
@@ -74,6 +87,30 @@
             skipped for absent services, and CI runs those. So the extra
             footprint is in the tests only CI reaches, which is also why no
             local run could have caught this before the push.
+
+            🛑 CORRECTED, Phase 40 (2026-12-11). The Phase 31 diagnosis above
+            was wrong, and the measurement that shows it is kept here. The
+            full suite died again at 768M, in tests/Arch after 3,528 passing
+            tests. PHPUnit's event log (`log-events-verbose-text`) then
+            showed:
+              - Unit and Feature as far as Feature/Operations (about 1,900
+                tests) peaked at 197 MB;
+              - tests/Arch/PresetsTest.php alone took memory to 590 MB and
+                kept it, because pest-plugin-arch holds every syntax tree it
+                parses in a process-wide singleton. Dropping the singleton
+                takes it back to 71 MB, so the trees are about 520 MB.
+            That log prints the PEAK since the current test was prepared
+            (PHPUnit resets the peak at every test), not current usage. Read
+            it as an upper bound, and use memory_get_usage() for a level.
+            So the test that died was indeed not the cause, but neither was
+            "the cumulative footprint of thirty-one phases of tests": it was
+            the presets' cache, parsed last, on top of everything else.
+
+            The fix moved no limit. PresetsTest releases the cache when it
+            finishes, and the Arch suite runs first, so the presets parse on
+            a small base. In the full run that followed, the presets' file
+            peaked at 652 MB, and Unit and Feature as far as Operations at
+            261 MB (both figures from the event log, so both are peaks).
         -->
         <ini name="memory_limit" value="768M"/>
 

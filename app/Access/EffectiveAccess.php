@@ -36,9 +36,9 @@ use App\Auth\AccessLevel;
  * ## Three properties, each load-bearing
  *
  * **Pure.** No database, no cache, no clock, no request. `now` is a parameter.
- * That is what makes {@see DecisionTable} able to assert the *entire* matrix —
- * §17's exit criterion asks for 48 combinations "asserted at 100%", and a
- * function reaching for I/O could only be sampled.
+ * That is what makes {@see DecisionTable} able to assert the *entire* table:
+ * every combination of the inputs the conjunction reads, 307,200 of them, in
+ * about a second. A function reaching for I/O could only be sampled.
  *
  * **Blind to headers.** §8.12.23: "The denial outcome is decided by the
  * request's **authorisation state**, never by its `Accept` or `Sec-Fetch-*`
@@ -169,6 +169,7 @@ final class EffectiveAccess
         $satisfied = false;
         $satisfiedBy = null;
         $established = $request->reader->level;
+        $establishedByRule = false;
         $publicCacheMode = false;
 
         /*
@@ -197,6 +198,7 @@ final class EffectiveAccess
              */
             if ($rule->namesResourceExplicitly()) {
                 $established = AccessLevel::Restricted;
+                $establishedByRule = true;
             }
         }
 
@@ -319,8 +321,7 @@ final class EffectiveAccess
          * path until the mount has matched, so this value arrives later than
          * the rest and the ordering in §12.3 reflects a real sequence.
          */
-        if ($request->componentMinAccess !== null
-            && ! $request->componentMinAccess->permittedBy($established)) {
+        if (! $request->componentCeiling->permits($established)) {
             return self::denied($request, AccessReason::ComponentMinAccess, $required, $established, $rule, $shadow);
         }
 
@@ -350,17 +351,29 @@ final class EffectiveAccess
         }
 
         /*
-         * 🛑 6, again, for a project with NO reader policy (S1-01, CWE-863).
+         * 🛑 6, again, for an admission no scoped leaf was credited with
+         * (S1-01, P40-F31, CWE-863).
          *
          * Without a policy, no rule names a satisfying leaf, so `$satisfiedBy`
-         * is null and the block above never runs. But the lattice can still
-         * admit a reader on a scoped credential alone:
+         * is null and the block above never runs. Under a policy whose rule
+         * is satisfied by an unscoped leaf — `{public}`, or `{gate}` under a
+         * network rule — it names one that carries no scope, and the block
+         * above does not run either. But the lattice can still admit a reader
+         * on a scoped credential alone:
          * {@see \App\Auth\Providers\ProviderOutcome::toReaderContext()}
          * raises any identity-bearing leaf, `share` and `bearer` included, to
          * `authenticated`. Until Phase 38, a share link issued for
          * `v2/guide/onboarding/` on an `authenticated` project with no policy
          * read every version, path and mount of it, and so did anyone it was
-         * forwarded to.
+         * forwarded to. Phase 38 closed that for a project with no policy and
+         * left it open under a rule that allows `{public}`, which is how an
+         * operator says "let the lattice decide" (P40-F31): the same link
+         * read every `authenticated` version there.
+         *
+         * Not where a rule naming the resource established `restricted`: that
+         * level is the rule's, earned by the leaf it credited, and the reader's
+         * own level never entered into it. A scoped leaf credited there is
+         * checked above, on its own scope.
          *
          * §12.3's conditional, "if that was the satisfying leaf", still holds:
          * the scope applies only when the level that admitted the reader
@@ -370,7 +383,9 @@ final class EffectiveAccess
          */
         $latticeLeaf = null;
 
-        if (! $request->policy->exists && self::restsOnScopedCredential($request->reader, $required)) {
+        if (! $establishedByRule
+            && ($satisfiedBy === null || ! $satisfiedBy->carriesScope())
+            && self::restsOnScopedCredential($request->reader, $required)) {
             $latticeLeaf = self::coveringScopedLeaf($request);
 
             if ($latticeLeaf === null) {
@@ -397,7 +412,13 @@ final class EffectiveAccess
              * records what it started reporting the moment Phase 22 gave a
              * member a session.
              */
-            satisfiedBy: $satisfiedBy ?? ($request->policy->exists ? null : ($latticeLeaf ?? $request->reader->strongestLeaf())),
+            /*
+             * 🛑 And where the admission rested on a scoped credential, that
+             * credential is what admitted the reader, whatever leaf the rule
+             * was satisfied by: it is the one whose scope was checked, and the
+             * one an investigator reading §8.22.2's record needs named.
+             */
+            satisfiedBy: $latticeLeaf ?? $satisfiedBy ?? ($request->policy->exists ? null : $request->reader->strongestLeaf()),
             /*
              * 🛑 §9.3.2's third input, and **two** conditions rather than one.
              *
@@ -491,7 +512,7 @@ final class EffectiveAccess
         foreach ([
             $request->versionVisibility,
             $request->resolvedMountExposure(),
-            $request->componentMinAccess,
+            $request->componentCeiling->level(),
         ] as $level) {
             if ($level !== null && $level->narrows($strongest)) {
                 $strongest = $level;

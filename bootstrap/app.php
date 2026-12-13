@@ -12,12 +12,14 @@ use App\Http\Middleware\DashboardMaintenance;
 use App\Http\Middleware\DashboardSecurityHeaders;
 use App\Http\Middleware\EnforceSessionLifetime;
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Http\Middleware\RegenerateSessionOnPrivilegeChange;
 use App\Http\Middleware\RequireDashboardHost;
 use App\Http\Middleware\RequireMfaEnrolment;
 use App\Http\Middleware\RequireRecentAuthentication;
 use App\Http\Middleware\RequireTokenCapability;
 use App\Http\Middleware\ResolveOrganisation;
 use App\Http\Middleware\SetLocale;
+use App\Http\Middleware\ThrottlePasswordResets;
 use App\Http\Middleware\TrustEdgeProxies;
 use App\Support\Refusal;
 use Illuminate\Foundation\Application;
@@ -27,6 +29,7 @@ use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Middleware\SubstituteBindings;
+use Illuminate\Session\Middleware\AuthenticateSession;
 use Illuminate\Support\Facades\Route;
 
 return Application::configure(basePath: dirname(__DIR__))
@@ -184,6 +187,11 @@ return Application::configure(basePath: dirname(__DIR__))
             // §8.13.3: on the whole group, because an idle or expired session
             // must end on ANY request, not only the routes someone remembered.
             EnforceSessionLifetime::class,
+            // §8.13.3's privilege-change regeneration (Phase 40, RM-79): the
+            // permission epoch "compared on every request", so the whole group
+            // for the same reason. After the lifetime check, because an
+            // expired session is ended rather than given a new identifier.
+            RegenerateSessionOnPrivilegeChange::class,
             // 🛑 §8.13.4, on the whole group for the same reason and with the
             // same failure mode: a person whose role obliges MFA must be held
             // on ANY authenticated request, not on the routes somebody
@@ -196,6 +204,16 @@ return Application::configure(basePath: dirname(__DIR__))
             // documentation-origin route: §8.12.1 keeps the two principal
             // populations disjoint, so a reader is never `$request->user()`.
             RequireMfaEnrolment::class,
+            // 🛑 RM-105 (S1-06): a changed password ends every OTHER session.
+            // Laravel's own check: the session carries a keyed hash of the
+            // password, and a session whose hash no longer matches is signed
+            // out on its next request, whatever the session driver. The
+            // request that changes the password re-stamps its own session
+            // afterwards, so the person who changed it stays signed in.
+            AuthenticateSession::class,
+            // RM-67 (S1-05): a per-address limit on the reset endpoints, by
+            // route name so that `route:cache` cannot drop it.
+            ThrottlePasswordResets::class,
         ]);
 
         // 🛑 An alias, not appended globally. Declaring the §8.2.1 tenancy

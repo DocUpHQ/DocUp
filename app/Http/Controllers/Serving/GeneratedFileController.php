@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Serving;
 
+use App\Access\ComponentCeiling;
 use App\Access\ReaderGate;
 use App\Http\Middleware\RejectNonCanonicalPath;
 use App\Seo\GeneratedArtifacts;
@@ -124,6 +125,23 @@ final class GeneratedFileController
             ]);
         }
 
+        /*
+         * 🛑 §8.12.21, RM-243: DocUp's copy is served only while it is still
+         * the authorised view. A project made members-only, a version made
+         * private or a new path rule moves `authz_epoch`, and until the
+         * rebuild that follows has finished, the copy built before it lists
+         * pages an anonymous reader may no longer read. Refused, not served
+         * stale: `robots.txt` falls back to its default, without a `Sitemap:`
+         * line, and the other three answer as absent.
+         */
+        if (! $mount->generatedFilesAreCurrent()) {
+            if ($file === 'robots.txt') {
+                return $this->text(RobotsTxt::render($mount->isIndexable, null), $file, $mount, 'generated.stale');
+            }
+
+            return $this->absent('generated.stale');
+        }
+
         $contents = $this->store->get((string) $mount->id, $mount->generatedRevision, $file);
 
         if ($contents === null) {
@@ -223,7 +241,7 @@ final class GeneratedFileController
             versionSlug: $version->slug,
             authzEpoch: $mount->project->authzEpoch,
             language: $version->language,
-            componentMinAccess: $this->manifests->ceilingFor((string) $version->publishedManifestId, $mountPath),
+            componentCeiling: ComponentCeiling::of($this->manifests->ceilingFor((string) $version->publishedManifestId, $mountPath)),
         );
     }
 

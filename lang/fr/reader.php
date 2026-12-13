@@ -1,0 +1,61 @@
+<?php
+
+// SPDX-FileCopyrightText: 2026 The DocUp contributors
+// SPDX-License-Identifier: Apache-2.0
+
+declare(strict_types=1);
+
+/*
+| §9.5.3 — the French reader-facing pages and chrome. See lang/en/reader.php
+| for how these files are chosen.
+*/
+
+return [
+    'not_found' => [
+        'title' => 'Page introuvable',
+        'heading' => 'Cette page n’existe pas ici',
+        'body' => 'Le lien est peut-être périmé, ou la page a été retirée dans une version plus récente de cette documentation.',
+    ],
+    'sign_in' => [
+        'title' => 'Connectez-vous pour continuer',
+        'heading' => 'Cette page nécessite une connexion',
+        'body' => 'Vous n’êtes pas connecté, ou votre connexion a expiré.',
+        'action' => 'Se connecter',
+    ],
+    'forbidden' => [
+        'title' => 'Accès refusé',
+        'heading' => 'Vous n’avez pas accès à cette page',
+        'body' => 'Vous êtes connecté, mais cette documentation ne vous a pas été partagée. Demandez l’accès à son propriétaire.',
+    ],
+    'unavailable' => [
+        'title' => 'Temporairement indisponible',
+        'heading' => 'La connexion est temporairement indisponible',
+        'body' => 'Cette documentation est protégée par :provider, et ce fournisseur ne répond pas. Votre accès n’a pas changé ; le site ne peut pas le vérifier pour le moment et refuse donc plutôt que de deviner. Veuillez réessayer dans quelques minutes.',
+    ],
+    'chrome' => [
+        // Placeholders are `:name`; resources/js/chrome/docup.js fills them.
+        'documentation' => 'Documentation',
+        'search' => 'Rechercher',
+        'search_label' => 'Rechercher dans cette documentation',
+        'search_prompt' => 'Saisissez votre recherche.',
+        'search_not_configured' => 'La recherche n’est pas configurée pour ce projet.',
+        'search_unavailable' => 'La recherche est indisponible.',
+        'search_one_result' => '1 résultat',
+        'search_results' => ':count résultats',
+        'version' => 'version',
+        'feedback_question' => 'Cette page vous a-t-elle été utile ?',
+        'feedback_yes' => 'Oui',
+        'feedback_no' => 'Non',
+        'feedback_thanks' => 'Merci.',
+        'feedback_not_recorded' => 'Non enregistré : ce site n’a pas reçu de consentement pour mesurer.',
+        'feedback_not_sent' => 'Non envoyé : votre navigateur a refusé l’envoi. Réessayer ?',
+        'banner_old_version' => 'Vous lisez la version :version, qui n’est pas la version actuelle.',
+        'banner_development_version' => 'Ceci est la version de développement (:version). Elle peut décrire un comportement non publié.',
+        'banner_pull_request' => 'Ceci est une version de pull request. Ce n’est pas une documentation publiée.',
+        'banner_page_untranslated' => 'Cette page n’est pas disponible en :requested.',
+        'this_language' => 'cette langue',
+        'action_old_version' => 'Aller à la version actuelle',
+        'action_page_untranslated' => 'La lire dans une autre langue',
+        'action_default' => 'Y aller',
+    ],
+];

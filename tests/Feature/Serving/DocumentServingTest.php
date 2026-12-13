@@ -14,13 +14,16 @@ use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Serving\ArtifactHandoff;
+use App\Serving\NotFoundChain;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
+use Mockery\MockInterface;
 use Symfony\Component\HttpFoundation\Response;
 use Tests\Support\AbuseCorpus;
 use Tests\Support\ArchiveWriter;
@@ -442,14 +445,21 @@ final class DocumentServingTest extends TestCase
 
         $this->publish();
 
+        $log = Log::spy();
+
         $response = $this->getExactly('http://nobody.'.$this->docsApex().'/en/latest/');
 
         $response->assertNotFound();
 
-        $this->assertStringContainsString(
-            'host.',
-            (string) $response->headers->get(RejectNonCanonicalPath::RESOLVER_HEADER),
-        );
+        /*
+         * 🛑 S2-08: and the caller is not told which rule refused. An unknown
+         * host is answered by the same concealed 404 as a private project's
+         * host (`ExistenceOracleTest` compares the two whole), so the
+         * resolver's `host.` reason is in the server log rather than in the
+         * response. Phase 04's "names the matched rule" is asserted there.
+         */
+        $response->assertHeader(RejectNonCanonicalPath::RESOLVER_HEADER, NotFoundChain::HEADER_RULE);
+        $this->assertConcealedAs($log, 'host.');
     }
 
     public function test_a_missing_file_is_404_from_the_manifest(): void
@@ -491,12 +501,15 @@ final class DocumentServingTest extends TestCase
     {
         $this->publish();
 
+        $log = Log::spy();
+
         $this->getExactly("http://{$this->host}/_/nothing-routes-here")
             ->assertNotFound()
-            ->assertHeader(
-                RejectNonCanonicalPath::RESOLVER_HEADER,
-                'path.reserved:path.reserved_segment',
-            );
+            ->assertHeader(RejectNonCanonicalPath::RESOLVER_HEADER, NotFoundChain::HEADER_RULE);
+
+        // S2-08: `path.reserved` only ever answered on a host that exists, so
+        // the rule is named in the server log and not to the caller.
+        $this->assertConcealedAs($log, 'path.reserved:path.reserved_segment');
     }
 
     /**
@@ -514,15 +527,39 @@ final class DocumentServingTest extends TestCase
             ->where('host', $this->host)
             ->update(['kind' => 'custom', 'state' => 'pending', 'verified_at' => null]);
 
+        $log = Log::spy();
+
         $this->getExactly("http://{$this->host}/en/latest/")
             ->assertNotFound()
-            ->assertHeader(
-                RejectNonCanonicalPath::RESOLVER_HEADER,
-                'host.not_servable:host.not_servable',
-            );
+            ->assertHeader(RejectNonCanonicalPath::RESOLVER_HEADER, NotFoundChain::HEADER_RULE);
+
+        // S2-08: an unverified host is concealed like an unknown one.
+        $this->assertConcealedAs($log, 'host.not_servable:host.not_servable');
     }
 
     // ---------------------------------------------------------------- helpers
+
+    /**
+     * 🛑 The concealed 404's reason is in the server log (S2-08).
+     *
+     * Phase 04's exit criterion has the resolver header name the matched
+     * rule. Phase 40 moved the name of every rule that refuses something
+     * which might be private out of the response and into the log, so this is
+     * where those assertions now look.
+     *
+     * @param  MockInterface  $log  what `Log::spy()` returned before the request
+     * @param  string  $reason  the exact `<rule>:<reason>`, or a prefix ending in `.`
+     */
+    private function assertConcealedAs(MockInterface $log, string $reason): void
+    {
+        $log->shouldHaveReceived('debug')->withArgs(
+            static fn (string $message, array $context = []): bool => $message === 'docup.serving.concealed'
+                && is_string($context['reason'] ?? null)
+                && (str_ends_with($reason, '.')
+                    ? str_starts_with($context['reason'], $reason)
+                    : $context['reason'] === $reason),
+        )->once();
+    }
 
     /**
      * Publish a three-file tree through the real Phase 03 path.

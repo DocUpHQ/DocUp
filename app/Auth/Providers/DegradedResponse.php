@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Auth\Providers;
 
+use App\Serving\ReaderPages;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -47,8 +48,18 @@ final readonly class DegradedResponse
      *                               binding". 🛑 Escaped on the way in: it is
      *                               operator-authored text rendered into HTML.
      */
-    public static function for(string $bindingName): Response
+    public static function for(string $bindingName, ?string $language = null): Response
     {
+        /*
+         * §9.5.3 (Phase 43, RM-20 D1-06): on a documentation host the reader's
+         * page is in the documentation's language. The English page below,
+         * with its administrators' link, stays for every caller with no
+         * language to give.
+         */
+        if ($language !== null && ReaderPages::locale($language) !== ReaderPages::FALLBACK) {
+            return self::respond(ReaderPages::unavailable($language, $bindingName));
+        }
+
         $name = htmlspecialchars($bindingName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 
         $health = htmlspecialchars(
@@ -84,6 +95,11 @@ final readonly class DegradedResponse
         </body></html>
         HTML;
 
+        return self::respond($body);
+    }
+
+    private static function respond(string $body): Response
+    {
         return new Response($body, 503, [
             'Content-Type' => 'text/html; charset=utf-8',
             /*

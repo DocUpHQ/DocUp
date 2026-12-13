@@ -78,7 +78,7 @@ docker compose exec app composer install --no-dev --optimize-autoloader
 ```
 
 ```bash
-docker run --rm -v "$PWD":/app -w /app node:22-alpine sh -c 'npm ci && npm run build'
+docker run --rm -v "$PWD":/app -w /app node:24-alpine sh -c 'npm ci && npm run build'
 ```
 
 🛑 **Do not skip the second one.** It compiles the dashboard's CSS and
@@ -146,7 +146,7 @@ hold them. Both scripts are safe to run twice.
 docker compose exec app php artisan docup:doctor
 ```
 
-Forty checks (40). It is meant to be read, not merely to exit zero: it
+Forty-three checks (43). It is meant to be read, not merely to exit zero: it
 finds a missing DNS wildcard, weak Argon2 parameters, an exposed phpMyAdmin, a
 non-TLS database link, debug mode left on in production, a serving domain with
 no HSTS policy, an unsandboxed build runtime, a missing next-month partition, a

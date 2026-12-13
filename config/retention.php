@@ -143,12 +143,12 @@ return [
          * the shortest distance between a configuration mistake and a
          * notifiable one.
          *
-         * `security_events` does not exist as a table yet. What does exist and
-         * holds raw addresses is Laravel's own `sessions` table, whose
-         * `ip_address` and `user_agent` columns the §8.22.7 register already
-         * classifies `personal` under THIS retention class — so the sweep is
-         * real even though the eventual table is not, and the register and this
-         * file agree rather than each describing half of it.
+         * `security_events` is the table §8.22.2 names (Phase 40, C-10). It
+         * is not yet the only one holding raw addresses: Laravel's own
+         * `sessions` table has `ip_address` and `user_agent` columns, which the
+         * §8.22.7 register classifies `personal` under THIS retention class, so
+         * both are swept on this figure and the register and this file agree
+         * rather than each describing half of it.
          */
         'security_events' => [
             'days' => env('DOCUP_SECURITY_EVENT_RETENTION_DAYS'),
@@ -156,10 +156,10 @@ return [
             'min' => 1,
             'max' => 30,
             'variable' => 'DOCUP_SECURITY_EVENT_RETENTION_DAYS',
-            'tables' => ['sessions'],
+            'tables' => ['security_events', 'sessions'],
             // the shortest window in the table, so the one job owns it directly
             'owner' => 'docup:purge',
-            'note' => 'the only place a raw IP exists; today that is sessions.ip_address, which the §8.22.7 register files here',
+            'note' => 'the only place a raw IP exists: security_events, and sessions.ip_address, which the §8.22.7 register files here',
         ],
 
         /*

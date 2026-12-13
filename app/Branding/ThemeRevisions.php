@@ -159,6 +159,42 @@ final readonly class ThemeRevisions
     }
 
     /**
+     * Every revision at one scope, oldest first (Phase 42's API).
+     *
+     * Here rather than in a controller because this class is the one reader
+     * of `theme_revisions` (see the model's note): the table carries no tenant
+     * scope, so the scope filter below is the whole of the tenancy boundary.
+     *
+     * @param  string|null  $scopeId  raw 16 bytes; null at installation scope
+     * @return list<ThemeRevision>
+     */
+    public function revisionsAt(CascadeLevel $level, ?string $scopeId): array
+    {
+        return array_values(ThemeRevision::query()
+            ->where('scope_type', $level->value)
+            ->where('scope_id', $scopeId)
+            ->orderBy('revision_number')
+            ->get()
+            ->all());
+    }
+
+    /**
+     * One revision, only if it belongs to the scope named — otherwise null,
+     * so another project's revision identifier is "not found".
+     *
+     * @param  string|null  $scopeId  raw 16 bytes
+     * @param  string  $revisionId  raw 16 bytes
+     */
+    public function revisionAt(CascadeLevel $level, ?string $scopeId, string $revisionId): ?ThemeRevision
+    {
+        return ThemeRevision::query()
+            ->whereKey($revisionId)
+            ->where('scope_type', $level->value)
+            ->where('scope_id', $scopeId)
+            ->first();
+    }
+
+    /**
      * 🛑 §8.14.5's gate, and §8.14.6's publish.
      *
      * > "warn below 4.5:1, **refuse publication below 3:1**, operator override

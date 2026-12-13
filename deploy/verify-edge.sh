@@ -452,6 +452,44 @@ else
     fail "an unknown host must be 404 (got: $(head -1 /tmp/edge-unknown.h | tr -d '\r'))"
 fi
 
+# ------------------------------------- SPEC 8.11.5, the build's own 404.html ---
+#
+# Phase 43 (ADR 0014). A missing page in the public project, whose build ships a
+# 404.html with no root-absolute reference: the edge must serve THAT page, with
+# status 404, through the same internal location as every artifact. Then the
+# two ways an edge gets this wrong once the status is overridden: a matching
+# If-None-Match turning it into a bodiless 404, and a Range into a partial one.
+NOTFOUND_URL="${BASE}${PUBLIC_PATH}no-such-page/"
+
+for variant in plain conditional range; do
+    case "$variant" in
+        plain)       extra=() ;;
+        conditional) extra=(-H 'If-None-Match: *') ;;
+        range)       extra=(-H 'Range: bytes=0-3') ;;
+    esac
+
+    curl -sS -D /tmp/edge-404.h -o /tmp/edge-404.b -H "Host: ${HOST}" "${extra[@]}" "$NOTFOUND_URL"
+
+    if ! grep -qiE '^HTTP/[0-9.]+ 404' /tmp/edge-404.h; then
+        fail "SPEC 8.11.5 (${variant}): a missing page must be 404 (got: $(head -1 /tmp/edge-404.h | tr -d '\r'))"
+    elif ! grep -q 'EDGE-BUILD-404-MARKER' /tmp/edge-404.b; then
+        fail "SPEC 8.11.5 (${variant}): the 404 must carry the build's own 404.html, whole"
+    elif grep -qi '^X-Accel-Redirect:' /tmp/edge-404.h; then
+        fail "SPEC 8.9.8 (${variant}): the internal path leaked on the 404"
+    else
+        pass "SPEC 8.11.5 (${variant}): a missing page is the build's own 404.html, with status 404"
+    fi
+done
+
+# 🛑 And the not-found location is as unreachable as the internal one.
+req "$HOST" '/_notfound/x/html/404.html' /tmp/edge-nf-direct.h
+
+if grep -qiE '^HTTP/[0-9.]+ 200' /tmp/edge-nf-direct.h; then
+    fail '🛑 SPEC 8.9.8: the not-found handoff location answered a direct request with 200'
+else
+    pass 'SPEC 8.9.8: the not-found handoff location is not externally reachable'
+fi
+
 # ----------------------------------------------------------------- the result
 printf '\n'
 

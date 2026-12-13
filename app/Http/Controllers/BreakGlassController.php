@@ -10,6 +10,7 @@ namespace App\Http\Controllers;
 use App\Access\BreakGlass;
 use App\Access\BreakGlassRefused;
 use App\Auth\ApiTokens;
+use App\Http\Middleware\ResolveOrganisation;
 use App\Models\BreakGlassGrant;
 use App\Models\Project;
 use App\Models\User;
@@ -45,8 +46,20 @@ final class BreakGlassController extends Controller
 {
     public function __construct(private readonly BreakGlass $breakGlass) {}
 
-    /** Open a window on one project. */
-    public function store(Request $request, Project $project): JsonResponse|RedirectResponse
+    /**
+     * Open a window on one project.
+     *
+     * @param  string  $organisationSlug  the `{organisation}` route parameter.
+     *                                    Unused — {@see ResolveOrganisation}
+     *                                    has already resolved and authorised it — but
+     *                                    declared because route parameters bind by
+     *                                    POSITION. Until Phase 40 it was missing
+     *                                    here, so Laravel passed the slug as the
+     *                                    next argument and both routes failed with
+     *                                    a TypeError: no window had ever been
+     *                                    opened or closed over HTTP (C-17).
+     */
+    public function store(Request $request, string $organisationSlug, Project $project): JsonResponse|RedirectResponse
     {
         $actor = Auth::user();
 
@@ -103,17 +116,29 @@ final class BreakGlassController extends Controller
     /**
      * Close a window early.
      *
-     * 🛑 No step-up and no preconditions, deliberately. Closing an override
-     * **narrows** access, and a control that is harder to turn off than on is a
-     * control nobody turns off — the asymmetry is the same one §8.12.19 applies
-     * to a degraded binding's UI, where there is no "make public" button.
+     * 🛑 No step-up, deliberately. Closing an override **narrows** access, and
+     * a control that is harder to turn off than on is a control nobody turns
+     * off — the asymmetry is the same one §8.12.19 applies to a degraded
+     * binding's UI, where there is no "make public" button.
      *
      * Any installation owner may close any window, not only the one who opened
      * it: §8.12.20's alert goes to the role precisely so that somebody other
      * than the actor can act on it, and an alert you cannot act on is a
-     * notification.
+     * notification. 🛑 Nobody else may (C-17): {@see BreakGlass::close()}
+     * refuses an organisation member who merely knows the grant's id, and this
+     * reports that refusal as a 403 with its reason.
+     *
+     * @param  string  $organisationSlug  the `{organisation}` route parameter.
+     *                                    Unused — {@see ResolveOrganisation}
+     *                                    has already resolved and authorised it — but
+     *                                    declared because route parameters bind by
+     *                                    POSITION. Until Phase 40 it was missing
+     *                                    here, so Laravel passed the slug as the
+     *                                    next argument and both routes failed with
+     *                                    a TypeError: no window had ever been
+     *                                    opened or closed over HTTP (C-17).
      */
-    public function destroy(Request $request, BreakGlassGrant $grant): JsonResponse|RedirectResponse
+    public function destroy(Request $request, string $organisationSlug, BreakGlassGrant $grant): JsonResponse|RedirectResponse
     {
         $actor = Auth::user();
 
@@ -121,7 +146,20 @@ final class BreakGlassController extends Controller
             abort(403);
         }
 
-        $this->breakGlass->close($grant, $actor);
+        try {
+            $this->breakGlass->close($grant, $actor);
+        } catch (BreakGlassRefused $refused) {
+            // 403, not 404: the grant is in this organisation's own dashboard,
+            // where its existence is no secret from a member who can name it.
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'message' => $refused->getMessage(),
+                    'reason' => $refused->rejection->value,
+                ], 403);
+            }
+
+            abort(403, $refused->getMessage());
+        }
 
         if ($request->expectsJson()) {
             return response()->json(['closed' => true]);

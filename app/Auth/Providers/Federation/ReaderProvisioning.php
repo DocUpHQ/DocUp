@@ -107,6 +107,41 @@ final readonly class ReaderProvisioning
     }
 
     /**
+     * 🛑 §8.13.7's reconciliation for a reader already known, from what a
+     * directory says **between** sign-ins (C-15).
+     *
+     * {@see self::provision()} reconciles when a protocol hands over verified
+     * facts, which for OIDC and SAML happens only at a login. A directory can
+     * be asked again without the reader — `App\Auth\Providers\Ldap\DirectoryGroups`
+     * does exactly that — and what it answers goes through the same
+     * reconciliation as a sign-in, so there is still one implementation of
+     * "added and removed" rather than a second that forgets one half.
+     *
+     * No find-or-create, deliberately: the caller has already matched the
+     * directory's answer to this identity's own subject, and an answer that
+     * matched nobody must not mint an identity for whoever it did name.
+     *
+     * @param  array<string, mixed>  $claims  the directory's answer for this
+     *                                        identity; empty when it vouches for
+     *                                        no group, which removes every one
+     */
+    public function reconcileBetweenSignIns(
+        BindingContext $binding,
+        ProvisioningMode $mode,
+        ReaderIdentity $identity,
+        array $claims,
+        string $groupsClaim,
+        ?int $now = null,
+    ): void {
+        /* The same gate {@see self::provision()} applies: a mode that maps no groups reconciles none. */
+        if (! $mode->mapsGroups()) {
+            return;
+        }
+
+        $this->reconcile($binding, $identity, $claims, $groupsClaim, $now ?? time());
+    }
+
+    /**
      * 🛑 The identity, looked up under every key and re-keyed on an old hit.
      *
      * @param  array<string, mixed>  $claims

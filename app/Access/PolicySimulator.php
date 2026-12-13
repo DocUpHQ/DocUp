@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Readers\EstablishedReader;
 use App\Readers\ReaderResolver;
 use App\Readers\SessionRecord;
+use App\Serving\ManifestReader;
 use App\Serving\Resolver;
 use App\Serving\RouteKind;
 use App\Serving\RoutingSnapshotLoader;
@@ -75,6 +76,7 @@ final readonly class PolicySimulator
         private ReaderResolver $readers,
         private ReaderPolicies $policies,
         private Bindings $bindings,
+        private ManifestReader $manifests,
     ) {}
 
     /**
@@ -156,6 +158,13 @@ final readonly class PolicySimulator
              */
             path: $route->remainder,
             surface: $surface,
+            /*
+             * 🛑 The ceiling serving applies, matched the way serving matches
+             * it (B-02, Phase 40). The simulator passed none until then, and
+             * told an operator "allowed" for a page in a `restricted`
+             * component that every real request was refused.
+             */
+            componentCeiling: $this->manifests->ceilingForPath($version->publishedManifestId, $route->remainder),
             reader: $context,
             now: $now,
         );

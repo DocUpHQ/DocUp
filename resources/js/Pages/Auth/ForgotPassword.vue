@@ -20,11 +20,18 @@ defineProps({
     <form class="mt-6 space-y-4" method="post" action="/forgot-password">
       <label class="block">
         <span class="text-sm font-medium">{{ t.email }}</span>
-        <input type="email" name="email" autocomplete="email" required
-               class="mt-1 block w-full rounded border px-3 py-2" />
+        <input
+          type="email"
+          name="email"
+          autocomplete="email"
+          required
+          class="mt-1 block w-full rounded border px-3 py-2"
+        />
       </label>
 
-      <button type="submit" class="w-full rounded bg-gray-900 px-3 py-2 text-white">{{ t.submit }}</button>
+      <button type="submit" class="w-full rounded bg-gray-900 px-3 py-2 text-white">
+        {{ t.submit }}
+      </button>
     </form>
   </main>
 </template>

@@ -73,15 +73,19 @@ function ask() {
     <h1 class="text-2xl font-semibold">Policy simulator</h1>
     <p class="mt-2 text-sm text-gray-600">
       As one identity, on one URL: what the reader would get, which rule decided it, and which
-      binding satisfied it. Nothing is served and nothing is recorded against the reader — this
-      asks the same decision a real request asks.
+      binding satisfied it. Nothing is served and nothing is recorded against the reader — this asks
+      the same decision a real request asks.
     </p>
 
     <form class="mt-8 space-y-4" data-testid="simulator-form" @submit.prevent="ask">
       <div class="grid grid-cols-3 gap-4">
         <label class="col-span-1 block text-sm">
           <span class="text-gray-500">Host</span>
-          <select v-model="form.host" class="mt-1 w-full rounded border-gray-300 text-sm" name="host">
+          <select
+            v-model="form.host"
+            class="mt-1 w-full rounded border-gray-300 text-sm"
+            name="host"
+          >
             <option v-for="host in hosts" :key="host.host" :value="host.host">
               {{ host.host }}{{ host.state === 'verified' ? '' : ` (${host.state})` }}
             </option>
@@ -215,8 +219,9 @@ function ask() {
         <dt class="text-gray-500">Rule</dt>
         <dd class="col-span-2" data-testid="rule">
           <template v-if="answer.decision.rule">
-            rule {{ answer.decision.rule.position }} — {{ answer.decision.rule.label }}
-            ({{ answer.decision.rule.allow ? 'allow' : 'deny' }})
+            rule {{ answer.decision.rule.position }} — {{ answer.decision.rule.label }} ({{
+              answer.decision.rule.allow ? 'allow' : 'deny'
+            }})
           </template>
           <template v-else>
             <!-- SPEC 12.3's lattice can decide without a rule: see
@@ -237,7 +242,9 @@ function ask() {
         </dd>
 
         <dt class="text-gray-500">Reason</dt>
-        <dd class="col-span-2"><code class="text-xs">{{ answer.decision.reason }}</code></dd>
+        <dd class="col-span-2">
+          <code class="text-xs">{{ answer.decision.reason }}</code>
+        </dd>
 
         <dt class="text-gray-500">Level</dt>
         <dd class="col-span-2">
@@ -259,7 +266,9 @@ function ask() {
         </dd>
 
         <dt class="text-gray-500">Routed by</dt>
-        <dd class="col-span-2"><code class="text-xs">{{ answer.route_rule }}</code></dd>
+        <dd class="col-span-2">
+          <code class="text-xs">{{ answer.route_rule }}</code>
+        </dd>
 
         <template v-if="answer.identity_label">
           <dt class="text-gray-500">Identity</dt>
@@ -277,18 +286,24 @@ function ask() {
 
       <dl v-else class="mt-6 grid grid-cols-3 gap-2 text-sm">
         <dt class="text-gray-500">Routed by</dt>
-        <dd class="col-span-2"><code class="text-xs">{{ answer.route_rule }}</code></dd>
+        <dd class="col-span-2">
+          <code class="text-xs">{{ answer.route_rule }}</code>
+        </dd>
 
         <template v-if="answer.redirect_to">
           <dt class="text-gray-500">Redirects to</dt>
           <!-- 🛑 Reported, not followed: following it would answer about a
                different URL and label the answer with this one. -->
-          <dd class="col-span-2"><code class="text-xs">{{ answer.redirect_to }}</code></dd>
+          <dd class="col-span-2">
+            <code class="text-xs">{{ answer.redirect_to }}</code>
+          </dd>
         </template>
 
         <template v-if="answer.rejection">
           <dt class="text-gray-500">Because</dt>
-          <dd class="col-span-2"><code class="text-xs">{{ answer.rejection }}</code></dd>
+          <dd class="col-span-2">
+            <code class="text-xs">{{ answer.rejection }}</code>
+          </dd>
         </template>
       </dl>
 
@@ -318,9 +333,9 @@ function ask() {
         data-testid="shadow-rule"
       >
         Shadow rule {{ answer.decision.shadow_rule.position }} —
-        {{ answer.decision.shadow_rule.label }} would have matched
-        ({{ answer.decision.shadow_rule.allow ? 'allow' : 'deny' }}). It is recorded and not
-        enforced.
+        {{ answer.decision.shadow_rule.label }} would have matched ({{
+          answer.decision.shadow_rule.allow ? 'allow' : 'deny'
+        }}). It is recorded and not enforced.
       </p>
     </section>
   </main>

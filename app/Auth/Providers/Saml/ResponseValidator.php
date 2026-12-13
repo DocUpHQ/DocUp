@@ -36,7 +36,8 @@ namespace App\Auth\Providers\Saml;
  * 3. **exactly one** Assertion, as a direct child;
  * 4. the Response's signature covers the Response;
  * 5. the Assertion's signature covers the Assertion;
- * 6. `Destination`, `InResponseTo`, `Audience`, the validity window;
+ * 6. `Destination`, `InResponseTo`, the bearer confirmation's `Recipient`,
+ *    `Audience`, the validity window;
  * 7. the assertion id has not been seen before.
  *
  * Why this order and not another: (3) before (4) because "which element is
@@ -58,6 +59,14 @@ final readonly class ResponseValidator
      */
     public const int MAX_SKEW_SECONDS = 120;
 
+    /**
+     * The one subject-confirmation method the Web Browser SSO profile uses.
+     *
+     * A constant because two checks compare against it, and a typo in either
+     * would not raise: it would simply match no confirmation.
+     */
+    private const string BEARER = 'urn:oasis:names:tc:SAML:2.0:cm:bearer';
+
     public function __construct(
         private SignatureVerifier $signatures,
         private AssertionReplayCache $replays,
@@ -70,7 +79,9 @@ final readonly class ResponseValidator
      * @param  string  $certificate  PEM, from the binding's sealed config
      * @param  string  $issuer  the binding's configured `idp_entity_id`
      * @param  string  $audience  this installation's SAML entity id
-     * @param  string  $destination  this installation's ACS URL
+     * @param  string  $destination  this installation's ACS URL, which the
+     *                               Response's `Destination` and every bearer
+     *                               confirmation's `Recipient` must both name
      * @param  string|null  $inResponseTo  the request id DocUp sent, or null —
      *                                     which §8.12.18 refuses, because
      *                                     IdP-initiated is off by default
@@ -125,6 +136,7 @@ final readonly class ResponseValidator
         $this->assertIssuer($response, $assertion, $issuer);
         $this->assertDestination($response, $destination);
         $this->assertInResponseTo($response, $assertion, $inResponseTo);
+        $this->assertRecipient($assertion, $destination);
         $this->assertAudience($assertion, $audience);
         $this->assertWindow($assertion, $now);
 
@@ -327,7 +339,7 @@ final readonly class ResponseValidator
             );
         }
 
-        if ($confirmation->getAttribute('Method') !== 'urn:oasis:names:tc:SAML:2.0:cm:bearer') {
+        if ($confirmation->getAttribute('Method') !== self::BEARER) {
             throw SamlRefused::of(
                 SamlRejection::SubjectConfirmationInvalid,
                 'the subject confirmation is not `bearer`',
@@ -340,6 +352,90 @@ final readonly class ResponseValidator
             throw SamlRefused::of(
                 SamlRejection::SubjectConfirmationInvalid,
                 'the subject confirmation answers a different request',
+            );
+        }
+    }
+
+    /**
+     * 🛑 The bearer confirmation's `Recipient` must be DocUp's assertion
+     * consumer service, exactly.
+     *
+     * SAML 2.0 Profiles §4.1.4.2 requires a bearer `<SubjectConfirmationData>`
+     * to carry a `Recipient` "containing the service provider's assertion
+     * consumer service URL", and §4.1.4.3 requires the service provider to
+     * verify that the `Recipient` in **any** bearer confirmation matches the URL
+     * the response was delivered to. So it is required, compared byte-for-byte,
+     * and checked on every bearer confirmation rather than the first — the
+     * conjunction {@see self::assertAudience()} applies to several
+     * restrictions, for the same reason: an assertion that names somebody
+     * else's endpoint in any bearer confirmation was issued for that endpoint
+     * too.
+     *
+     * 🛑 Not redundant with {@see self::assertDestination()}. `Destination` is
+     * on the Response and binds the *message*; `Recipient` is inside the
+     * Assertion and binds the element whose claims DocUp reads. It is the
+     * argument {@see self::assertInResponseTo()} makes for the confirmation's
+     * own `InResponseTo`: a Response is signed by whoever assembles it, so only
+     * what the Assertion's signature covers travels with the assertion. Today
+     * the Response must be signed by the identity provider too, which is why
+     * no practical attack needed this check — and why it is here, so that the
+     * binding does not rest on that one signature.
+     *
+     * 🛑 Refused as `SubjectConfirmationInvalid`, the identifier the
+     * confirmation's `InResponseTo` already uses, rather than as
+     * `DestinationMismatch`. The `Destination` has already been compared and
+     * matched by the time this runs, so the ACS URL registered at the provider
+     * is right — and `DestinationMismatch` is the event that sends an operator
+     * to check that registration.
+     *
+     * @throws SamlRefused
+     */
+    private function assertRecipient(\DOMElement $assertion, string $destination): void
+    {
+        $subject = SafeXml::child($assertion, SamlNamespaces::ASSERTION, 'Subject');
+        $confirmations = $subject === null
+            ? []
+            : SafeXml::children($subject, SamlNamespaces::ASSERTION, 'SubjectConfirmation');
+
+        $bearers = 0;
+
+        foreach ($confirmations as $confirmation) {
+            if ($confirmation->getAttribute('Method') !== self::BEARER) {
+                continue;
+            }
+
+            $bearers++;
+
+            $data = SafeXml::child($confirmation, SamlNamespaces::ASSERTION, 'SubjectConfirmationData');
+            $recipient = $data?->getAttribute('Recipient') ?? '';
+
+            /*
+             * 🛑 Absent is refused, as `Destination`'s absence is: a bearer
+             * confirmation naming no recipient is presentable at any endpoint,
+             * which is what the attribute exists to prevent. And the value is
+             * not echoed — `SamlRefused` keeps what the provider wrote out of
+             * the detail.
+             */
+            if ($recipient === '' || ! hash_equals($destination, $recipient)) {
+                throw SamlRefused::of(
+                    SamlRejection::SubjectConfirmationInvalid,
+                    $recipient === ''
+                        ? 'a bearer subject confirmation names no recipient'
+                        : 'a bearer subject confirmation is addressed to another assertion consumer service',
+                );
+            }
+        }
+
+        /*
+         * 🛑 And at least one, so the check cannot pass by finding nothing to
+         * check. `assertInResponseTo()` guarantees one today, but a guard that
+         * depends on its neighbour running first is a guard a reordering
+         * removes without a sound.
+         */
+        if ($bearers === 0) {
+            throw SamlRefused::of(
+                SamlRejection::SubjectConfirmationInvalid,
+                'the assertion carries no bearer subject confirmation',
             );
         }
     }

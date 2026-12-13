@@ -12,6 +12,7 @@ use App\Audit\Audit;
 use App\Auth\AccessLevel;
 use App\Auth\Providers\Bindings;
 use App\Models\Project;
+use App\Models\ProjectVersion;
 use App\Support\Invalidation;
 use App\Support\Uuid;
 use Illuminate\Support\Facades\Cache;
@@ -150,6 +151,68 @@ final readonly class ReaderPolicies
     }
 
     /**
+     * 🛑 §12.3: the path rules a mount at this path re-scopes (C-19).
+     *
+     * > "`reader_policy_rules.path_patterns` are expressed relative to a
+     * > component mount. Changing a mount prefix therefore invalidates
+     * > dependent path rules and MUST require re-confirmation."
+     *
+     * A rule depends on a mount when one of its prefixes lies inside the
+     * mount's path or contains it, on a version and language the rule
+     * selects: moving the mount moves what that prefix covers. A prefix over
+     * the whole version (`/`) does not depend on any mount, because it covers
+     * the mount wherever it sits.
+     *
+     * Read from the tables as they are now, not from the cached policy: a
+     * caller holding a project model loaded before the last policy write
+     * would otherwise ask under its stale epoch and be told about the rules
+     * as they were, which is the fail-open direction.
+     *
+     * @param  string  $mountPath  canonical and non-empty (§8.7.3), no
+     *                             leading slash
+     * @return list<string> rule ids, UUID text, in policy order
+     */
+    public function rulesDependingOnMount(Project $project, ProjectVersion $version, string $mountPath): array
+    {
+        $loaded = $this->load((string) $project->id);
+        $mountPrefix = '/'.$mountPath;
+        $dependent = [];
+
+        foreach ($loaded['rules'] as $row) {
+            $rule = $this->hydrate($row);
+
+            if (! $rule instanceof PolicyRule) {
+                continue;
+            }
+
+            if ($rule->versionSlugs !== [] && ! in_array($version->slug, $rule->versionSlugs, true)) {
+                continue;
+            }
+
+            if ($rule->languages !== [] && ! in_array($version->language, $rule->languages, true)) {
+                continue;
+            }
+
+            foreach ($rule->pathPrefixes as $prefix) {
+                if (PathPrefix::covers($prefix, '/')) {
+                    continue;
+                }
+
+                if (PathPrefix::covers($mountPrefix, $prefix) || PathPrefix::covers($prefix, $mountPrefix)) {
+                    // A stored rule always has an id. One without could not
+                    // be named to re-confirm it, so this refuses rather than
+                    // letting the change through unconfirmed.
+                    $dependent[] = $rule->id ?? throw new \LogicException('a stored path rule has no id');
+
+                    break;
+                }
+            }
+        }
+
+        return $dependent;
+    }
+
+    /**
      * Add a rule, refusing everything §8.12 refuses at write time.
      *
      * @param  array<string, mixed>  $requirement  the raw tree, validated here
@@ -160,10 +223,13 @@ final readonly class ReaderPolicies
      *                                      prefix therefore invalidates
      *                                      dependent path rules and MUST
      *                                      require re-confirmation." The
-     *                                      re-confirmation is the dashboard's
-     *                                      (Phase 26); what is enforceable here
-     *                                      is that the pattern is a literal
-     *                                      prefix and not a regex.
+     *                                      re-confirmation is enforced where a
+     *                                      mount changes (`Mounts`, C-19,
+     *                                      through
+     *                                      {@see self::rulesDependingOnMount()});
+     *                                      what is enforceable here is that the
+     *                                      pattern is a literal prefix and not
+     *                                      a regex.
      *
      * @throws PolicyRefused
      */
@@ -291,6 +357,40 @@ final readonly class ReaderPolicies
      *
      * @return list<string> project slugs, sorted
      */
+    /**
+     * Remove one rule from a project's policy.
+     *
+     * 🛑 Through {@see self::settle()} like every other policy write: the
+     * authorisation epoch moves, so every reader decision cached under the old
+     * rule set is re-made on its next request, and the removal is audited. A
+     * removed `allow` narrows access and a removed `deny` widens it; both are
+     * a change in who can read, and neither may wait for a cache to expire.
+     *
+     * @param  string  $ruleId  raw 16 bytes
+     * @return bool whether the project's policy held that rule
+     */
+    public function removeRule(Project $project, string $ruleId, ?string $actorId = null): bool
+    {
+        $policyId = DB::table('reader_policies')->where('project_id', $project->id)->value('id');
+
+        if (! is_string($policyId)) {
+            return false;
+        }
+
+        $removed = DB::table('reader_policy_rules')
+            ->where('policy_id', $policyId)
+            ->where('id', $ruleId)
+            ->delete();
+
+        if ($removed === 0) {
+            return false;
+        }
+
+        $this->settle($project, 'reader_policy_rule.deleted', $actorId, ['rule' => Uuid::toText($ruleId)]);
+
+        return true;
+    }
+
     /**
      * Whether this project already has a rule with this exact label, uncached.
      *
@@ -686,5 +786,58 @@ final readonly class ReaderPolicies
         }
 
         return $strings;
+    }
+
+    /**
+     * The project's policy row, or null (Phase 42's API).
+     *
+     * 🛑 Here because this namespace is the one reader of the policy tables
+     * (§17 Phase 21): a second reader would be a second reading of
+     * first-match-wins.
+     */
+    public function policyRow(Project $project): ?\stdClass
+    {
+        return DB::table('reader_policies')->where('project_id', $project->id)->first();
+    }
+
+    /**
+     * The project's rules in evaluation order, as stored.
+     *
+     * @return list<\stdClass>
+     */
+    public function ruleRows(Project $project): array
+    {
+        $policyId = DB::table('reader_policies')->where('project_id', $project->id)->value('id');
+
+        if (! is_string($policyId)) {
+            return [];
+        }
+
+        return array_values(DB::table('reader_policy_rules')
+            ->where('policy_id', $policyId)
+            ->orderBy('position')
+            ->get()
+            ->all());
+    }
+
+    /**
+     * One rule by id, as stored.
+     *
+     * @param  string  $ruleId  raw 16 bytes
+     */
+    public function ruleRow(string $ruleId): ?\stdClass
+    {
+        return DB::table('reader_policy_rules')->where('id', $ruleId)->first();
+    }
+
+    /**
+     * The project's policy generation (§10.8), which every policy write moves,
+     * read afresh rather than from a model loaded before the write.
+     */
+    public function generationOf(Project $project): int
+    {
+        $generation = DB::table('projects')->where('id', $project->id)->value('policy_generation');
+
+        return is_numeric($generation) ? (int) $generation : 0;
     }
 }

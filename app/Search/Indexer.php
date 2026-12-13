@@ -181,9 +181,16 @@ final class Indexer
                 $mountPath = $mount['mount_path'];
                 $component = $componentMounts[$mountPath] ?? null;
 
-                $minAccess = $component === null
-                    ? null
-                    : ScopeLevel::fromStored($component['min_access_snapshot']);
+                /*
+                 * 🛑 §8.7.7's ceiling as the **published manifest** carries it,
+                 * read through the one method the serving path reads it with
+                 * (B-02, Phase 40). This used to read the live
+                 * `component_mounts` row and index no ceiling at all when the
+                 * row was gone, though the manifest still served that mount
+                 * under its ceiling: search then answered for a mount on four
+                 * of §12.3's five conjuncts. One source for one fact.
+                 */
+                $minAccess = $this->manifests->ceilingFor($manifestId, $mountPath);
 
                 if (! isset($touchedBuilds[$buildId])) {
                     $touchedBuilds[$buildId] = true;
@@ -355,18 +362,19 @@ final class Indexer
      *
      * Keyed by path because that is what the manifest names — §8.8.3's
      * `mounts_json` carries the path and the build, and the `component_mounts`
-     * row is where `min_access_snapshot` lives. A manifest naming a path with
-     * no surviving mount row is legitimate (the manifest is immutable, the
-     * mount row is not), and the scope then has no `min_access` to narrow by,
-     * which is why that parameter is nullable rather than defaulted.
+     * row is what a scope row links to. A manifest naming a path with no
+     * surviving mount row is legitimate (the manifest is immutable, the mount
+     * row is not), and the scope then links to no row. Its ceiling does not
+     * come from here: the manifest carries it, and until Phase 40 reading it
+     * from this row is what lost it when the row was gone (B-02).
      *
-     * @return array<string, array{id: string, min_access_snapshot: string|null}>
+     * @return array<string, array{id: string}>
      */
     private function componentMountsFor(ProjectVersion $version): array
     {
         $rows = DB::table('component_mounts')
             ->where('project_version_id', $version->id)
-            ->get(['id', 'mount_path', 'min_access_snapshot']);
+            ->get(['id', 'mount_path']);
 
         $mounts = [];
 
@@ -379,7 +387,6 @@ final class Indexer
 
             $mounts[$path] = [
                 'id' => is_string($row->id) ? $row->id : '',
-                'min_access_snapshot' => is_string($row->min_access_snapshot) ? $row->min_access_snapshot : null,
             ];
         }
 
@@ -596,7 +603,7 @@ final class Indexer
         string $buildId,
         int $buildGeneration,
         AccessLevel $scope,
-        ?AccessLevel $minAccess,
+        AccessLevel $minAccess,
     ): void {
         DB::table('search_mount_scopes')->insertOrIgnore([
             'id' => Uuid::v7(),
@@ -608,7 +615,7 @@ final class Indexer
             'build_generation' => $buildGeneration,
             'generation' => $generation,
             'scope' => $scope->value,
-            'min_access' => $minAccess?->value,
+            'min_access' => $minAccess->value,
             'language' => $version->language !== '' ? $version->language : 'en',
             'channel' => $channel,
             'created_at' => now(),
@@ -666,7 +673,7 @@ final class Indexer
                     buildGeneration: $buildGeneration,
                     language: is_string($row->language) ? $row->language : 'en',
                     scope: ScopeLevel::fromStored(is_string($row->scope) ? $row->scope : null),
-                    minAccess: is_string($row->min_access) ? ScopeLevel::fromStored($row->min_access) : null,
+                    minAccess: ScopeLevel::fromStored(is_string($row->min_access) ? $row->min_access : null),
                     channel: is_string($row->channel) ? $row->channel : 'default',
                 );
             }

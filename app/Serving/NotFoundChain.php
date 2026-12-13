@@ -7,6 +7,10 @@ declare(strict_types=1);
 
 namespace App\Serving;
 
+use App\Branding\ThemeDelivery;
+use App\Branding\ThemeTarget;
+use Illuminate\Support\Facades\Cache;
+
 /**
  * 🛑 §8.11.5's 404 chain, and ADR 0003's measurement.
  *
@@ -101,25 +105,55 @@ final readonly class NotFoundChain
      * Inline styles rather than a stylesheet for exactly that reason: a
      * `<link>` here would turn one cheap 404 into two requests, the second
      * of which is a real file lookup.
+     *
+     * @param  array{heading: string, body: string}|null  $custom  §8.14.7's tenant text, from {@see self::tenantContent()}
      */
-    public static function builtIn(): string
+    public static function builtIn(?string $language = null, ?array $custom = null): string
     {
-        return <<<'HTML'
-            <!doctype html>
-            <html lang="en"><head><meta charset="utf-8">
-            <meta name="viewport" content="width=device-width,initial-scale=1">
-            <title>Not found</title>
-            <style>
-            :root{color-scheme:light dark}
-            body{font:16px/1.6 system-ui,sans-serif;margin:0;display:grid;place-items:center;min-height:100vh}
-            main{max-width:34rem;padding:2rem;text-align:center}
-            h1{font-size:1.4rem;margin:0 0 .5rem}
-            p{margin:0;opacity:.75}
-            </style></head>
-            <body><main>
-            <h1>That page is not here</h1>
-            <p>The link may be out of date, or the page may have been removed in a newer version of this documentation.</p>
-            </main></body></html>
-            HTML;
+        /*
+         * One template for every reader-facing page DocUp renders, in the
+         * documentation's language (§9.5.3, Phase 43 RM-20 D1-06). With no
+         * language it is the English page this method always returned.
+         */
+        return ReaderPages::notFound($language, $custom);
+    }
+
+    /**
+     * 🛑 §8.14.7's tenant 404 content for a project and version, cached
+     * (Phase 43, RM-57 D1-05).
+     *
+     * Cached for five minutes, and that bound is the whole design: this page
+     * is what a 404 flood receives (§9.3.5), so resolving a theme per miss
+     * would put a cascade of queries behind every request of an abuse class;
+     * once per project and version every five minutes is a cost a flood
+     * cannot multiply. A published change to the 404 text therefore reaches
+     * readers within five minutes rather than at once, which is recorded on
+     * the theme screen's behaviour rather than hidden.
+     *
+     * Null when the theme sets none, or when it cannot be read: a reader who
+     * hit a missing page gets DocUp's page, never a 500.
+     *
+     * @return array{heading: string, body: string}|null
+     */
+    public static function tenantContent(?string $organisationId, string $projectId, ?string $versionId): ?array
+    {
+        // Hashed so the key is the same shape whichever form the ids arrive in.
+        $key = 'docup:notfound-content:'.hash('xxh128', $projectId.'|'.($versionId ?? '-'));
+
+        /** @var array{heading: string, body: string}|false $cached */
+        $cached = Cache::remember($key, 300, static function () use ($organisationId, $projectId, $versionId): array|false {
+            try {
+                return ThemeDelivery::make(organisationId: $organisationId, projectId: $projectId)
+                    ->notFoundContent(new ThemeTarget(
+                        organisationId: $organisationId,
+                        projectId: $projectId,
+                        versionId: $versionId,
+                    )) ?? false;
+            } catch (\Throwable) {
+                return false;
+            }
+        });
+
+        return $cached === false ? null : $cached;
     }
 }

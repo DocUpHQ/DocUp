@@ -9,6 +9,7 @@ namespace Tests\Feature\Docs;
 
 use App\Artifacts\Publisher;
 use App\Auth\OrganisationContext;
+use App\Builds\RunnerArtifact;
 use App\Composition\Mounts;
 use App\Docs\DogfoodPlan;
 use App\Docs\DogfoodProvisioner;
@@ -282,10 +283,15 @@ final class DogfoodSiteTest extends TestCase
             );
         }
 
-        $build = app(Publisher::class)->publishUpload(
-            $staging,
+        // The runner's door, as `BuildPipeline` publishes a component's own
+        // build: since RM-211 an upload may not write a component another
+        // project mounts, and this one is selected by the project under test.
+        $build = app(Publisher::class)->publishFrom(new RunnerArtifact(
             $writer->toTarGz($this->fixtures.'/'.$guide['key'].'-'.bin2hex(random_bytes(3)).'.tar.gz'),
-        )->build;
+            $staging,
+            null,
+            [],
+        ))->build;
 
         $this->assertInstanceOf(Build::class, $build);
 

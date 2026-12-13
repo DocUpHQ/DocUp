@@ -13,7 +13,7 @@ return [
         'email' => 'Adresse e-mail',
         'password' => 'Mot de passe',
         'submit' => 'Se connecter',
-        'phase_notice' => 'L’authentification arrivera à la phase 02.',
+        'forgot' => 'Mot de passe oublié ?',
         'locale_label' => 'Langue',
     ],
 
@@ -44,6 +44,27 @@ return [
         'intro' => 'Nous vous enverrons un lien pour choisir un nouveau mot de passe.',
         'email' => 'Adresse e-mail',
         'submit' => 'Envoyer le lien',
+        'sent' => 'Si cette adresse correspond à un compte, un lien pour réinitialiser son mot de passe est en route.',
+    ],
+
+    'profile' => [
+        'email_needs_step_up' => 'Confirmez à nouveau votre mot de passe avant de changer votre adresse e-mail.',
+    ],
+
+    'email_change' => [
+        'subject' => 'Confirmez votre nouvelle adresse e-mail pour :installation',
+        'line' => 'Une personne connectée à votre compte a demandé à utiliser cette adresse.',
+        'action' => 'Confirmer cette adresse',
+        'expires' => 'Le lien ne fonctionne qu\'une fois, pendant :minutes minutes, et seulement si vous êtes connecté. Si vous n\'êtes pas à l\'origine de cette demande, ignorez ce message : rien ne change.',
+        'requested' => 'Consultez votre nouvelle adresse : votre adresse e-mail changera lorsque vous suivrez le lien envoyé.',
+        'done' => 'Votre adresse e-mail a été modifiée.',
+        'invalid' => 'Ce lien n\'est pas valide. Refaites la demande depuis votre profil.',
+    ],
+
+    'email_changed' => [
+        'subject' => 'L\'adresse e-mail de votre compte :installation a changé',
+        'line' => 'L\'adresse e-mail de votre compte est désormais :address.',
+        'not_you' => 'Si vous n\'êtes pas à l\'origine de ce changement, contactez votre administrateur immédiatement : quiconque détient cette adresse peut réinitialiser votre mot de passe.',
     ],
 
     'reset' => [
@@ -64,6 +85,15 @@ return [
     | « utilisateur inconnu » fournirait un oracle d'énumération sur
     | l'annuaire de l'exploitant.
     */
+    'reader_password' => [
+        'title' => 'Saisissez le mot de passe',
+        'intro' => 'Cette documentation est protégée par un mot de passe.',
+        'username' => 'Nom d’utilisateur',
+        'password' => 'Mot de passe',
+        'submit' => 'Continuer',
+        'failed' => 'Ce mot de passe n’a pas fonctionné. Veuillez réessayer.',
+    ],
+
     'reader_sign_in' => [
         'title' => 'Connectez-vous pour continuer',
         'intro' => 'Cette documentation est privée. Connectez-vous avec votre compte :directory.',

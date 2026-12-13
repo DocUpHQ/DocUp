@@ -33,9 +33,11 @@ final class LogInventoryPageTest extends TestCase
     /**
      * Every store the application writes a log to is in the inventory.
      *
-     * The four are asserted by the table they live in rather than by prose, so
-     * a fifth store added without a row fails rather than being described in
-     * a paragraph somewhere and counted as documented.
+     * The five are asserted by the table they live in rather than by prose, so
+     * a store added without a row fails rather than being described in a
+     * paragraph somewhere and counted as documented. The fifth, Phase 40's
+     * `security_events` (C-10), is the only store holding a raw address, which
+     * is the strongest reason an operator needs to know it exists.
      */
     public function test_the_inventory_lists_every_configured_channel(): void
     {
@@ -43,17 +45,18 @@ final class LogInventoryPageTest extends TestCase
 
         $this->assertStringContainsString('## What gets logged, and where it goes', $page);
 
-        // The four stores, by the name of the thing they are actually in.
+        // The five stores, by the name of the thing they are actually in.
         foreach ([
             'Application log',
             'Audit log',
             'Decision log',
+            'Security event log',
             'Build log',
         ] as $store) {
             $this->assertStringContainsString('**'.$store.'**', $page, $store.' is not in the inventory');
         }
 
-        foreach (['audit_events', 'access_decisions', 'build_steps'] as $table) {
+        foreach (['audit_events', 'access_decisions', 'security_events', 'build_steps'] as $table) {
             $this->assertStringContainsString('`'.$table.'`', $page, $table.' is not named');
         }
 
@@ -81,6 +84,7 @@ final class LogInventoryPageTest extends TestCase
             'application_logs' => 'DOCUP_LOG_RETENTION_DAYS',
             'audit_events' => 'DOCUP_AUDIT_RETENTION_DAYS',
             'access_decision_denials' => 'DOCUP_ACCESS_DECISION_RETENTION_DAYS',
+            'security_events' => 'DOCUP_SECURITY_EVENT_RETENTION_DAYS',
             'build_logs' => 'DOCUP_BUILD_LOG_RETENTION_DAYS',
         ];
 
@@ -98,6 +102,11 @@ final class LogInventoryPageTest extends TestCase
         // The audit floor, which is the one figure an operator cannot lower.
         $this->assertSame(365, (int) config('retention.classes.audit_events.min'));
         $this->assertStringContainsString('never below 365', $page);
+
+        // 🛑 And its mirror: §20.3's ceiling on raw addresses, the one figure
+        // an operator cannot raise.
+        $this->assertSame(30, (int) config('retention.classes.security_events.max'));
+        $this->assertStringContainsString('`DOCUP_SECURITY_EVENT_RETENTION_DAYS`), at most 30', $page);
 
         // And the live source, so nobody treats the table as authoritative.
         $this->assertStringContainsString('docup:retention:report', $page);

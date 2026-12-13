@@ -14,6 +14,7 @@ use App\Access\EffectiveAccess;
 use App\Access\PolicySimulator;
 use App\Access\ReaderContext;
 use App\Auth\Providers\EdgeAssertion;
+use App\Auth\Providers\Ldap\DirectoryGroups;
 use App\Auth\Providers\ProviderResolver;
 use App\Auth\Providers\ReaderPresentation;
 use App\Http\Controllers\Readers;
@@ -74,6 +75,12 @@ final readonly class ReaderResolver
          * `app()` call in the middle of a method.
          */
         private BreakGlass $breakGlass,
+        /*
+         * 🛑 C-15's re-read of a reader's directory groups. Injected for the
+         * reason above: the session step now reads one more thing, and may
+         * ask the operator's directory, and the constructor should say so.
+         */
+        private DirectoryGroups $directoryGroups,
     ) {}
 
     /**
@@ -184,6 +191,7 @@ final readonly class ReaderResolver
             versionSlug: $versionSlug,
             authzEpoch: $project->authzEpoch,
             identityEpoch: $project->identityEpoch,
+            permissionEpoch: $project->permissionEpoch,
             surface: $surface,
             now: $now,
         );
@@ -231,6 +239,22 @@ final readonly class ReaderResolver
              * asked to sign in again rather than told the project vanished.
              */
             $sessionRejected = $session === null;
+        }
+
+        /*
+         * 🛑 C-15: a reader's directory groups are re-read here, before
+         * {@see self::establishAs()} derives their level from them — so a group
+         * the directory removed is gone from this decision rather than from the
+         * next sign-in.
+         *
+         * Here and not inside `establishAs()`, whose contract is that it
+         * performs no writes: §8.12.25's simulator drives it, and a re-read
+         * reconciles what it finds. This is the call site that contract points
+         * a writer to. It is usually one primary-key read, it asks the
+         * directory at most once per grant lifetime, and it never throws.
+         */
+        if ($session !== null && $session->readerIdentityId !== null) {
+            $this->directoryGroups->refresh($session->readerIdentityId, $now);
         }
 
         return $this->establishAs(

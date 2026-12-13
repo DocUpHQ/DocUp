@@ -1,0 +1,620 @@
+<!--
+  SPDX-FileCopyrightText: 2026 The DocUp contributors
+  SPDX-License-Identifier: Apache-2.0
+
+  The project's Access screen (§8.12; Phase 42, RM-2 C-01, RM-22 O-01):
+  bindings with their probe and human test login, the reader policy and its
+  rules, and share links and reader tokens.
+
+  🛑 Every refusal the server returns is shown with its reason code
+  (`binding.transition_not_permitted`, `requirement.malformed`, …), because a
+  refusal the operator cannot read is one they work around.
+
+  🛑 SPEC 8.12.19: "A zero-rule policy MUST deny with a red banner" — painted
+  from the policy the server sent, never decided here. And a degraded binding
+  is offered a probe, never a way to make the project public.
+
+  🛑 A share-link secret is shown once: the server flashes it for the one page
+  view that follows the issue.
+-->
+<script setup>
+import { Head, useForm, router, usePage } from '@inertiajs/vue3'
+import { computed, ref } from 'vue'
+
+const props = defineProps({
+  organisation: { type: Object, required: true },
+  project: { type: Object, required: true },
+  bindings: { type: Array, required: true },
+  policy: { type: Object, default: null },
+  requirementChoices: { type: Array, required: true },
+  shareLinks: { type: Array, required: true },
+  issuedSecret: { type: Object, default: null },
+  status: { type: String, default: null },
+})
+
+const base = computed(() => `/o/${props.organisation.slug}/projects/${props.project.slug}/access`)
+const errors = computed(() => usePage().props.errors ?? {})
+const statusFromQuery = new URLSearchParams(window.location.search).get('status')
+
+const bindingForm = useForm({
+  type: 'oidc',
+  name: '',
+  issuer: '',
+  client_id: '',
+  client_secret: '',
+  provisioning: 'create_reader',
+  config: '',
+  shareable: false,
+})
+const ruleForm = useForm({
+  label: '',
+  effect: 'allow',
+  requirement: JSON.stringify(props.requirementChoices[0]?.requirement ?? { leaf: 'public' }),
+  versions: '',
+  paths: '',
+})
+const shareForm = useForm({
+  binding_id: '',
+  kind: 'shared_link',
+  label: '',
+  expires_at: '',
+  max_uses: '',
+  password: '',
+})
+const choice = ref(0)
+
+const shareBindings = computed(() =>
+  props.bindings.filter((b) => b.type === 'shared_link' || b.type === 'reader_token'),
+)
+
+function chooseRequirement(index) {
+  choice.value = index
+  ruleForm.requirement = JSON.stringify(props.requirementChoices[index].requirement)
+}
+
+function createBinding() {
+  bindingForm.post(`${base.value}/bindings`, {
+    preserveScroll: true,
+    onSuccess: () => bindingForm.reset(),
+  })
+}
+
+function transition(binding, state) {
+  router.patch(`${base.value}/bindings/${binding.id}`, { state }, { preserveScroll: true })
+}
+
+function probe(binding) {
+  router.post(`${base.value}/bindings/${binding.id}/probe`, {}, { preserveScroll: true })
+}
+
+function testLogin(binding) {
+  router.post(`${base.value}/bindings/${binding.id}/test-login`)
+}
+
+// A credential driver's test login: a credential issued on the binding (and
+// its password), checked by the driver's own code on the server.
+const credentialTest = useForm({ credential: '', password: '' })
+const testing = ref(null)
+
+function testWithCredential(binding) {
+  credentialTest.post(`${base.value}/bindings/${binding.id}/test-login`, {
+    preserveScroll: true,
+    onFinish: () => credentialTest.reset(),
+    onSuccess: () => {
+      testing.value = null
+    },
+  })
+}
+
+function removeBinding(binding) {
+  router.delete(`${base.value}/bindings/${binding.id}`, { preserveScroll: true })
+}
+
+function createPolicy() {
+  router.post(`${base.value}/policy`, {}, { preserveScroll: true })
+}
+
+function addRule() {
+  ruleForm.post(`${base.value}/policy/rules`, {
+    preserveScroll: true,
+    onSuccess: () => ruleForm.reset('label', 'versions', 'paths'),
+  })
+}
+
+function removeRule(rule) {
+  router.delete(`${base.value}/policy/rules/${rule.id}`, { preserveScroll: true })
+}
+
+function issue() {
+  shareForm.post(`${base.value}/share-links`, {
+    preserveScroll: true,
+    onFinish: () => shareForm.reset('password'),
+  })
+}
+
+function revoke(link) {
+  router.delete(`${base.value}/share-links/${link.id}`, { preserveScroll: true })
+}
+
+const nextStates = {
+  draft: ['verifying'],
+  verifying: ['active', 'draft', 'disabled'],
+  active: ['disabled'],
+  degraded: ['verifying', 'disabled'],
+  disabled: ['draft'],
+}
+</script>
+
+<template>
+  <Head :title="`Access — ${project.name}`" />
+
+  <main class="mx-auto max-w-4xl p-8">
+    <h1 class="text-xl font-semibold">Access — {{ project.name }}</h1>
+    <p class="mt-1 text-sm text-gray-600">Who may read this project, and how they prove it.</p>
+
+    <p
+      v-if="status || statusFromQuery"
+      class="mt-4 rounded border border-green-300 bg-green-50 p-3 text-sm text-green-800"
+      role="status"
+      data-testid="access-status"
+    >
+      {{ status || statusFromQuery }}
+    </p>
+
+    <!-- Bindings -->
+    <section class="mt-8" aria-labelledby="bindings-heading">
+      <h2 id="bindings-heading" class="text-lg font-semibold">Authentication bindings</h2>
+      <p
+        v-if="errors.binding"
+        class="mt-2 text-sm text-red-700"
+        role="alert"
+        data-testid="binding-error"
+      >
+        {{ errors.binding }}
+      </p>
+
+      <table v-if="bindings.length" class="mt-3 w-full text-left text-sm">
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Type</th>
+            <th>State</th>
+            <th>Probe</th>
+            <th>Verified</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="binding in bindings" :key="binding.id" :data-binding="binding.name">
+            <td>{{ binding.name }}</td>
+            <td>{{ binding.type }}</td>
+            <td :data-testid="`binding-state-${binding.name}`">{{ binding.state }}</td>
+            <td>
+              {{
+                binding.probe?.passed === true
+                  ? 'passed'
+                  : binding.probe?.passed === false
+                    ? 'failed'
+                    : '—'
+              }}
+            </td>
+            <td>{{ binding.verified_at ? 'yes' : 'no' }}</td>
+            <td class="space-x-2 whitespace-nowrap">
+              <button type="button" class="underline" @click="probe(binding)">Probe</button>
+              <button
+                v-if="binding.type === 'oidc' && binding.state === 'verifying'"
+                type="button"
+                class="underline"
+                :data-testid="`test-login-${binding.name}`"
+                @click="testLogin(binding)"
+              >
+                Test login
+              </button>
+              <button
+                v-if="
+                  ['shared_link', 'reader_token', 'password'].includes(binding.type) &&
+                  binding.state === 'verifying'
+                "
+                type="button"
+                class="underline"
+                :data-testid="`test-login-${binding.name}`"
+                @click="testing = binding.id"
+              >
+                Test login
+              </button>
+              <button
+                v-for="next in nextStates[binding.state] ?? []"
+                :key="next"
+                type="button"
+                class="underline"
+                :data-testid="`transition-${binding.name}-${next}`"
+                @click="transition(binding, next)"
+              >
+                {{ next }}
+              </button>
+              <button type="button" class="text-red-700 underline" @click="removeBinding(binding)">
+                Delete
+              </button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <p v-else class="mt-2 text-sm text-gray-600">No bindings yet.</p>
+
+      <form
+        v-for="binding in bindings.filter((b) => b.id === testing)"
+        :key="`test-${binding.id}`"
+        class="mt-3 flex flex-wrap items-end gap-3 rounded border border-blue-300 p-3 text-sm"
+        data-testid="credential-test-form"
+        @submit.prevent="testWithCredential(binding)"
+      >
+        <p class="w-full">
+          Test {{ binding.name }}: present a credential issued on it, as a reader would.
+        </p>
+        <label v-if="binding.type !== 'password'"
+          >Credential
+          <input
+            v-model="credentialTest.credential"
+            name="credential"
+            autocomplete="off"
+            class="mt-1 block rounded border px-2 py-1 font-mono"
+          />
+        </label>
+        <label
+          >Password
+          <input
+            v-model="credentialTest.password"
+            name="password"
+            type="password"
+            autocomplete="off"
+            class="mt-1 block rounded border px-2 py-1"
+          />
+        </label>
+        <button
+          type="submit"
+          class="rounded bg-gray-900 px-3 py-1 text-white"
+          :disabled="credentialTest.processing"
+        >
+          Test
+        </button>
+      </form>
+
+      <form
+        class="mt-4 grid grid-cols-2 gap-3 rounded border p-4 text-sm"
+        data-testid="binding-form"
+        @submit.prevent="createBinding"
+      >
+        <label
+          >Type
+          <select
+            v-model="bindingForm.type"
+            name="type"
+            class="mt-1 block w-full rounded border px-2 py-1"
+          >
+            <option value="oidc">OIDC</option>
+            <option value="shared_link">Share link</option>
+            <option value="reader_token">Reader token</option>
+            <option value="password">Password</option>
+          </select>
+        </label>
+        <label
+          >Name
+          <input
+            v-model="bindingForm.name"
+            name="name"
+            required
+            class="mt-1 block w-full rounded border px-2 py-1"
+        /></label>
+        <template v-if="bindingForm.type === 'oidc'">
+          <label
+            >Issuer
+            <input
+              v-model="bindingForm.issuer"
+              name="issuer"
+              type="url"
+              class="mt-1 block w-full rounded border px-2 py-1"
+          /></label>
+          <label
+            >Client ID
+            <input
+              v-model="bindingForm.client_id"
+              name="client_id"
+              class="mt-1 block w-full rounded border px-2 py-1"
+          /></label>
+          <label
+            >Client secret
+            <input
+              v-model="bindingForm.client_secret"
+              name="client_secret"
+              type="password"
+              autocomplete="off"
+              class="mt-1 block w-full rounded border px-2 py-1"
+          /></label>
+          <label
+            >Provisioning
+            <select
+              v-model="bindingForm.provisioning"
+              name="provisioning"
+              class="mt-1 block w-full rounded border px-2 py-1"
+            >
+              <option value="create_reader">Create readers on first sign-in</option>
+              <option value="existing_only">Existing readers only</option>
+            </select>
+          </label>
+        </template>
+        <label class="col-span-2"
+          >Other configuration (JSON)
+          <textarea
+            v-model="bindingForm.config"
+            name="config"
+            rows="2"
+            class="mt-1 block w-full rounded border px-2 py-1 font-mono"
+          ></textarea>
+        </label>
+        <label class="flex items-center gap-2"
+          ><input v-model="bindingForm.shareable" type="checkbox" name="shareable" /> Shareable
+          across the organisation</label
+        >
+        <button
+          type="submit"
+          class="rounded bg-gray-900 px-3 py-1 text-white"
+          :disabled="bindingForm.processing"
+        >
+          Create binding
+        </button>
+      </form>
+    </section>
+
+    <!-- Policy -->
+    <section class="mt-10" aria-labelledby="policy-heading">
+      <h2 id="policy-heading" class="text-lg font-semibold">Reader policy</h2>
+
+      <div v-if="!policy" class="mt-2 text-sm">
+        <p class="text-gray-600">
+          No reader policy: the project's visibility ({{ project.visibility }}) alone decides who
+          reads it.
+        </p>
+        <button
+          type="button"
+          class="mt-2 rounded bg-gray-900 px-3 py-1 text-white"
+          data-testid="create-policy"
+          @click="createPolicy"
+        >
+          Create a policy
+        </button>
+      </div>
+
+      <template v-else>
+        <div
+          v-if="policy.rules.length === 0"
+          class="mt-3 rounded border-2 border-red-600 bg-red-50 p-3 text-sm font-semibold text-red-800"
+          role="alert"
+          data-testid="zero-rule-banner"
+        >
+          This policy has no rules, so it refuses every reader. Add a rule to let anyone in.
+        </div>
+
+        <p
+          v-if="errors.rule"
+          class="mt-2 text-sm text-red-700"
+          role="alert"
+          data-testid="rule-error"
+        >
+          {{ errors.rule }}
+        </p>
+
+        <ol v-if="policy.rules.length" class="mt-3 list-decimal pl-6 text-sm">
+          <li v-for="rule in policy.rules" :key="rule.id" :data-rule="rule.label">
+            <strong>{{ rule.effect }}</strong> — {{ rule.label }}
+            <code class="ml-2 text-xs">{{ JSON.stringify(rule.requirement) }}</code>
+            <button type="button" class="ml-2 text-red-700 underline" @click="removeRule(rule)">
+              Remove
+            </button>
+          </li>
+        </ol>
+
+        <form
+          class="mt-4 grid grid-cols-2 gap-3 rounded border p-4 text-sm"
+          data-testid="rule-form"
+          @submit.prevent="addRule"
+        >
+          <label
+            >Label
+            <input
+              v-model="ruleForm.label"
+              name="label"
+              required
+              class="mt-1 block w-full rounded border px-2 py-1"
+          /></label>
+          <label
+            >Effect
+            <select
+              v-model="ruleForm.effect"
+              name="effect"
+              class="mt-1 block w-full rounded border px-2 py-1"
+            >
+              <option value="allow">Allow</option>
+              <option value="deny">Deny</option>
+            </select>
+          </label>
+          <label class="col-span-2"
+            >Who
+            <select
+              :value="choice"
+              class="mt-1 block w-full rounded border px-2 py-1"
+              data-testid="requirement-choice"
+              @change="chooseRequirement(Number($event.target.value))"
+            >
+              <option v-for="(c, index) in requirementChoices" :key="index" :value="index">
+                {{ c.label }}
+              </option>
+            </select>
+          </label>
+          <label class="col-span-2"
+            >Requirement (JSON)
+            <textarea
+              v-model="ruleForm.requirement"
+              name="requirement"
+              rows="2"
+              class="mt-1 block w-full rounded border px-2 py-1 font-mono"
+            ></textarea>
+          </label>
+          <label
+            >Versions (comma-separated)
+            <input
+              v-model="ruleForm.versions"
+              name="versions"
+              class="mt-1 block w-full rounded border px-2 py-1"
+          /></label>
+          <label
+            >Paths (comma-separated)
+            <input
+              v-model="ruleForm.paths"
+              name="paths"
+              class="mt-1 block w-full rounded border px-2 py-1"
+          /></label>
+          <button
+            type="submit"
+            class="rounded bg-gray-900 px-3 py-1 text-white"
+            :disabled="ruleForm.processing"
+          >
+            Add rule
+          </button>
+        </form>
+      </template>
+    </section>
+
+    <!-- Share links and reader tokens -->
+    <section class="mt-10" aria-labelledby="share-heading">
+      <h2 id="share-heading" class="text-lg font-semibold">Share links and reader tokens</h2>
+
+      <div
+        v-if="issuedSecret"
+        class="mt-3 rounded border border-amber-400 bg-amber-50 p-3 text-sm"
+        role="status"
+        data-testid="issued-secret"
+      >
+        <p class="font-semibold">Copy this now — it is shown once.</p>
+        <p class="mt-1 break-all font-mono">{{ issuedSecret.url ?? issuedSecret.secret }}</p>
+      </div>
+
+      <p
+        v-if="errors.share"
+        class="mt-2 text-sm text-red-700"
+        role="alert"
+        data-testid="share-error"
+      >
+        {{ errors.share }}
+      </p>
+
+      <table v-if="shareLinks.length" class="mt-3 w-full text-left text-sm">
+        <thead>
+          <tr>
+            <th>Label</th>
+            <th>Kind</th>
+            <th>Expires</th>
+            <th>Uses</th>
+            <th>Status</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="link in shareLinks" :key="link.id" :data-share="link.label">
+            <td>{{ link.label }}</td>
+            <td>{{ link.kind }}</td>
+            <td>{{ link.expires_at ?? '—' }}</td>
+            <td>
+              {{ link.uses }}<template v-if="link.max_uses"> / {{ link.max_uses }}</template>
+            </td>
+            <td>{{ link.revoked_at ? 'revoked' : 'live' }}</td>
+            <td>
+              <button
+                v-if="!link.revoked_at"
+                type="button"
+                class="text-red-700 underline"
+                :data-testid="`revoke-${link.label}`"
+                @click="revoke(link)"
+              >
+                Revoke
+              </button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+
+      <form
+        v-if="shareBindings.length"
+        class="mt-4 grid grid-cols-2 gap-3 rounded border p-4 text-sm"
+        data-testid="share-form"
+        @submit.prevent="issue"
+      >
+        <label
+          >Binding
+          <select
+            v-model="shareForm.binding_id"
+            name="binding_id"
+            required
+            class="mt-1 block w-full rounded border px-2 py-1"
+          >
+            <option v-for="b in shareBindings" :key="b.id" :value="b.id">{{ b.name }}</option>
+          </select>
+        </label>
+        <label
+          >Kind
+          <select
+            v-model="shareForm.kind"
+            name="kind"
+            class="mt-1 block w-full rounded border px-2 py-1"
+          >
+            <option value="shared_link">Share link</option>
+            <option value="reader_token">Reader token</option>
+          </select>
+        </label>
+        <label
+          >Label
+          <input
+            v-model="shareForm.label"
+            name="label"
+            required
+            class="mt-1 block w-full rounded border px-2 py-1"
+        /></label>
+        <label
+          >Expires
+          <input
+            v-model="shareForm.expires_at"
+            name="expires_at"
+            type="datetime-local"
+            class="mt-1 block w-full rounded border px-2 py-1"
+        /></label>
+        <label
+          >Maximum uses
+          <input
+            v-model="shareForm.max_uses"
+            name="max_uses"
+            type="number"
+            min="1"
+            class="mt-1 block w-full rounded border px-2 py-1"
+        /></label>
+        <label
+          >Password (optional)
+          <input
+            v-model="shareForm.password"
+            name="password"
+            type="password"
+            autocomplete="new-password"
+            class="mt-1 block w-full rounded border px-2 py-1"
+        /></label>
+        <button
+          type="submit"
+          class="rounded bg-gray-900 px-3 py-1 text-white"
+          :disabled="shareForm.processing"
+        >
+          Issue
+        </button>
+      </form>
+      <p v-else class="mt-2 text-sm text-gray-600">
+        Create a share-link or reader-token binding to issue links.
+      </p>
+    </section>
+  </main>
+</template>

@@ -113,13 +113,21 @@ final class AnalyticsReports
      * this forty times" and "forty visitors read this once" are different facts
      * about a documentation page.
      *
-     * @return list<array{path: string, views: int, visitors: int}>
+     * 🛑 **Visitor-days, and named so (RM-145, D1-14).** The visitor hash is
+     * salted per day (§8.17.3), so one reader on seven days is seven hashes,
+     * and `COUNT(DISTINCT visitor_hash)` over a window counts each reader once
+     * per day they came. That is a real figure — reader-days of attention —
+     * but it is not "visitors", and the column said it was. A unique-visitor
+     * count over a window is not a figure this installation can produce, by
+     * design.
+     *
+     * @return list<array{path: string, views: int, visitor_days: int}>
      */
     public function topPages(string $projectId, CarbonImmutable $from, CarbonImmutable $to): array
     {
-        /** @var list<object{path: string, views: int|string, visitors: int|string}> $rows */
+        /** @var list<object{path: string, views: int|string, visitor_days: int|string}> $rows */
         $rows = DB::table('page_views')
-            ->selectRaw('`path`, SUM(`views`) AS `views`, COUNT(DISTINCT `visitor_hash`) AS `visitors`')
+            ->selectRaw('`path`, SUM(`views`) AS `views`, COUNT(DISTINCT `visitor_hash`) AS `visitor_days`')
             ->where('project_id', $projectId)
             ->whereBetween('day', [$from->toDateString(), $to->toDateString()])
             ->groupBy('path')
@@ -132,7 +140,7 @@ final class AnalyticsReports
             static fn (object $row): array => [
                 'path' => (string) $row->path,
                 'views' => (int) $row->views,
-                'visitors' => (int) $row->visitors,
+                'visitor_days' => (int) $row->visitor_days,
             ],
             $rows,
         );
@@ -147,14 +155,16 @@ final class AnalyticsReports
      * four rows that sum to the project total, rather than one number they
      * cannot attribute or four separate reports they have to add up themselves.
      *
-     * @return list<array{host: string, views: int, visitors: int}>
+     * Visitor-days, for the reason {@see self::topPages()} gives.
+     *
+     * @return list<array{host: string, views: int, visitor_days: int}>
      */
     public function byDomain(string $projectId, CarbonImmutable $from, CarbonImmutable $to): array
     {
-        /** @var list<object{host: string|null, views: int|string, visitors: int|string}> $rows */
+        /** @var list<object{host: string|null, views: int|string, visitor_days: int|string}> $rows */
         $rows = DB::table('page_views')
             ->join('domains', 'domains.id', '=', 'page_views.domain_id')
-            ->selectRaw('`domains`.`host` AS `host`, SUM(`page_views`.`views`) AS `views`, COUNT(DISTINCT `page_views`.`visitor_hash`) AS `visitors`')
+            ->selectRaw('`domains`.`host` AS `host`, SUM(`page_views`.`views`) AS `views`, COUNT(DISTINCT `page_views`.`visitor_hash`) AS `visitor_days`')
             ->where('page_views.project_id', $projectId)
             ->whereBetween('page_views.day', [$from->toDateString(), $to->toDateString()])
             ->groupBy('domains.host')
@@ -167,7 +177,7 @@ final class AnalyticsReports
             static fn (object $row): array => [
                 'host' => (string) ($row->host ?? ''),
                 'views' => (int) $row->views,
-                'visitors' => (int) $row->visitors,
+                'visitor_days' => (int) $row->visitor_days,
             ],
             $rows,
         );

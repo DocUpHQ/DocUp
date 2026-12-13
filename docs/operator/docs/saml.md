@@ -200,6 +200,13 @@ do not look alike:
 | `saml.encrypted_without_signature.refused` | Encryption is on for this client; turn it off |
 | `saml.algorithm_not_allowed.refused` | Your provider signs with SHA-1, or with an HMAC |
 | `saml.provisioning_disabled.refused` | Somebody signed in who has no reader identity |
+| `saml.subject_confirmation_invalid.refused` | No bearer `SubjectConfirmation`, one answering a different request, or a `Recipient` that is missing or is not DocUp's ACS URL |
+| `saml.subject_missing.refused` | Your provider sent no `NameID`, so there is nothing to key the reader on |
+| `saml.status_not_success.refused` | Your provider refused the sign-in itself, and said so in the response |
+| `saml.assertion_count_wrong.refused` | A response with no assertion, or with more than one |
+| `saml.response_malformed.refused` | An empty POST, or something that is not a SAML `Response` |
+| `saml.response_too_large.refused` | A response over the size DocUp will parse — a misconfigured provider, or a payload |
+| `saml.config_invalid.refused` | This binding is missing its certificate or entity ID; fix the binding |
 
 ```bash
 docker compose exec app php artisan docup:audit:export --action-prefix saml.

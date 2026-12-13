@@ -9,6 +9,7 @@ namespace App\Http\Controllers\Serving;
 
 use App\Access\AccessDecision;
 use App\Access\AccessSurface;
+use App\Access\ComponentCeiling;
 use App\Access\ReaderContext;
 use App\Access\ReaderGate;
 use App\Auth\Providers\DegradedResponse;
@@ -192,7 +193,7 @@ final class CrossReferenceController
             language: $version->language,
             path: $relative,
             surface: AccessSurface::Proxy,
-            componentMinAccess: $this->manifests->ceilingFor((string) $version->publishedManifestId, $mountPath),
+            componentCeiling: ComponentCeiling::of($this->manifests->ceilingFor((string) $version->publishedManifestId, $mountPath)),
             reader: $reader,
         );
     }

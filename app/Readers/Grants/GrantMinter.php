@@ -66,6 +66,12 @@ final readonly class GrantMinter
      * @param  string  $versionId  raw 16 bytes
      * @param  int  $authzEpoch  the project's current `authz_epoch`
      * @param  int  $identityEpoch  the project's current `identity_epoch`
+     * @param  int  $permissionEpoch  the project's current `permission_epoch`.
+     *                                🛑 Required, like the other two: a grant
+     *                                minted without it would carry an `ep`
+     *                                below the current one and be refused on
+     *                                every request, and a default of zero
+     *                                would hide the omission
      * @param  int|null  $ttlSeconds  an explicit override; null takes the
      *                                satisfying rule's `grant_ttl_seconds` and
      *                                falls back to the default. Clamped to
@@ -84,6 +90,7 @@ final readonly class GrantMinter
         string $versionSlug,
         int $authzEpoch,
         int $identityEpoch,
+        int $permissionEpoch,
         AccessSurface $surface = AccessSurface::Proxy,
         ?int $ttlSeconds = null,
         ?int $now = null,
@@ -125,7 +132,7 @@ final readonly class GrantMinter
             versionId: $versionId,
             versionSlug: $versionSlug,
             ruleId: $decision->rule?->id,
-            combinedEpoch: Grant::combinedEpoch($authzEpoch, $identityEpoch),
+            combinedEpoch: Grant::combinedEpoch($authzEpoch, $identityEpoch, $permissionEpoch),
             issuedAt: $now,
             expiresAt: $now + $ttl,
             surface: $surface,

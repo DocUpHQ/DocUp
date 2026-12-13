@@ -322,44 +322,54 @@ refuses() {
 
 # --------------------------------------------------------------------- run
 
-printf '\nSPEC 17 Phase 24 — two Keycloak realms, one browser session\n'
-printf 'edge=%s keycloak=%s\n\n' "$EDGE" "$KC_HOST_PORT"
+# 🛑 Sourceable (Phase 42): `deploy/verify-access-walk.sh` reuses the browser
+# above — the jar, `hop`, `sign_in` — for §17's second Phase 42 criterion, and a
+# second copy of a cookie jar is a second place for its per-origin rule to drift.
+# Executed directly, this file runs its own criterion exactly as before.
+two_realms() {
+    printf '\nSPEC 17 Phase 24 — two Keycloak realms, one browser session\n'
+    printf 'edge=%s keycloak=%s\n\n' "$EDGE" "$KC_HOST_PORT"
 
-[ -f "$CA" ] || { printf 'verify-oidc: FAIL no certificate at %s; run deploy/oidc-test-setup.sh\n' "$CA" >&2; exit 1; }
+    [ -f "$CA" ] || { printf 'verify-oidc: FAIL no certificate at %s; run deploy/oidc-test-setup.sh\n' "$CA" >&2; exit 1; }
 
-# 🛑 No apostrophe in either message, and that is not a style choice.
-#
-# The word in `${var:?word}` is parsed inside the braces, where a `'` opens a
-# quoted section even though the whole expansion sits in double quotes. The
-# first version read "the acme project's documentation host" and the quote ran
-# on to the apostrophe on the NEXT line — so the second assignment was swallowed
-# and `GLOBEX_HOST` was never set, which surfaced thirty lines later as an
-# `unbound variable` at its first use. `bash -n` accepts it, because it is
-# syntactically valid and semantically not what anybody meant.
-ACME_HOST="${DOCUP_OIDC_HOST_ACME:?set DOCUP_OIDC_HOST_ACME to the acme documentation host}"
-GLOBEX_HOST="${DOCUP_OIDC_HOST_GLOBEX:?set DOCUP_OIDC_HOST_GLOBEX to the globex documentation host}"
+    # 🛑 No apostrophe in either message, and that is not a style choice.
+    #
+    # The word in `${var:?word}` is parsed inside the braces, where a `'` opens a
+    # quoted section even though the whole expansion sits in double quotes. The
+    # first version read "the acme project's documentation host" and the quote ran
+    # on to the apostrophe on the NEXT line — so the second assignment was swallowed
+    # and `GLOBEX_HOST` was never set, which surfaced thirty lines later as an
+    # `unbound variable` at its first use. `bash -n` accepts it, because it is
+    # syntactically valid and semantically not what anybody meant.
+    ACME_HOST="${DOCUP_OIDC_HOST_ACME:?set DOCUP_OIDC_HOST_ACME to the acme documentation host}"
+    GLOBEX_HOST="${DOCUP_OIDC_HOST_GLOBEX:?set DOCUP_OIDC_HOST_GLOBEX to the globex documentation host}"
 
-sign_in acme "$ACME_HOST" reader-at-acme acme-reader-password-for-tests-only || true
+    sign_in acme "$ACME_HOST" reader-at-acme acme-reader-password-for-tests-only || true
 
-# 🛑 Before the second sign-in: realm A's reader must not read realm B's
-# project. Two independent reasons it must fail — the session is per origin and
-# the rule names a binding — and asserting it here, between the two sign-ins, is
-# what makes it about isolation rather than about order.
-refuses 'acme reader cannot read globex (before globex signs in)' "$GLOBEX_HOST"
+    # 🛑 Before the second sign-in: realm A's reader must not read realm B's
+    # project. Two independent reasons it must fail — the session is per origin and
+    # the rule names a binding — and asserting it here, between the two sign-ins, is
+    # what makes it about isolation rather than about order.
+    refuses 'acme reader cannot read globex (before globex signs in)' "$GLOBEX_HOST"
 
-sign_in globex "$GLOBEX_HOST" reader-at-globex globex-reader-password-for-tests-only || true
+    sign_in globex "$GLOBEX_HOST" reader-at-globex globex-reader-password-for-tests-only || true
 
-# 🛑 And the cross-talk assertion: realm A still reads after realm B signed in,
-# in the same jar. A `__Host-` cookie clobbered by the second flow shows up here
-# and only here.
-hop "https://${ACME_HOST}/en/v1/"
+    # 🛑 And the cross-talk assertion: realm A still reads after realm B signed in,
+    # in the same jar. A `__Host-` cookie clobbered by the second flow shows up here
+    # and only here.
+    hop "https://${ACME_HOST}/en/v1/"
 
-if [ "$(status)" = 200 ]; then
-    pass 'acme still reads after globex signed in, in one jar'
-else
-    fail "acme answered $(status) after globex signed in — the second sign-in broke the first"
+    if [ "$(status)" = 200 ]; then
+        pass 'acme still reads after globex signed in, in one jar'
+    else
+        fail "acme answered $(status) after globex signed in — the second sign-in broke the first"
+    fi
+
+    printf '\n  %d passed, %d failed\n\n' "$PASSES" "$FAILURES"
+
+    [ "$FAILURES" -eq 0 ] || exit 1
+}
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+    two_realms
 fi
-
-printf '\n  %d passed, %d failed\n\n' "$PASSES" "$FAILURES"
-
-[ "$FAILURES" -eq 0 ] || exit 1

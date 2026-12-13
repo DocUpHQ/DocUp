@@ -445,6 +445,30 @@ final readonly class ReaderHandoff
             ], '', '&', PHP_QUERY_RFC3986);
     }
 
+    /**
+     * A credential page on the dashboard host, for a driver whose reader types
+     * a secret into DocUp itself — `ldap` or `password` — rather than visiting
+     * an identity provider (Phase 43, RM-25 O-04).
+     *
+     * 🛑 The same three parameters, and the same host, as
+     * {@see self::providerStartUrl()}: the page resolves the binding from the
+     * domain through §8.12.3, so nothing here names one.
+     *
+     * @param  'ldap'|'password'  $driver
+     */
+    public function credentialPageUrl(string $driver, string $domainId, string $challenge, string $returnPath): string
+    {
+        $dashboard = config('docup.origins.app');
+
+        return 'https://'.rtrim(is_string($dashboard) ? $dashboard : '', '/')
+            .'/_/auth/'.$driver.'?'
+            .http_build_query([
+                'domain' => Uuid::toText($domainId),
+                'challenge' => $challenge,
+                'return' => self::safeReturnPath($returnPath),
+            ], '', '&', PHP_QUERY_RFC3986);
+    }
+
     public function startUrl(string $domainId, string $challenge, string $returnPath): string
     {
         /*

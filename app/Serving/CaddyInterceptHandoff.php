@@ -34,6 +34,20 @@ final class CaddyInterceptHandoff implements ArtifactHandoff
         return 'caddy-intercept';
     }
 
+    /**
+     * Caddy's intercept matches a 404 carrying the handoff header separately
+     * (`@accel404` in the Caddyfile) and serves the file with
+     * `file_server { status 404 }`, conditional request headers removed
+     * first (ADR 0014). The status is the whole signal.
+     */
+    public function respondNotFound(string $storageKey, array $headers): Response
+    {
+        $response = $this->respond($storageKey, $headers);
+        $response->setStatusCode(Response::HTTP_NOT_FOUND);
+
+        return $response;
+    }
+
     public function respond(string $storageKey, array $headers): Response
     {
         /*

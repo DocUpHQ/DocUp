@@ -62,8 +62,8 @@ const supported = computed(() => props.capabilities.filter((row) => row.supporte
         <strong>Search is disabled for this project.</strong>
         Its index was built under policy generation
         {{ generations.built_under_policy_generation }} and the policy is now at
-        {{ generations.policy_generation }} — so the index no longer reflects who may read what.
-        It is disabled rather than served stale, because stale results would be documents the new
+        {{ generations.policy_generation }} — so the index no longer reflects who may read what. It
+        is disabled rather than served stale, because stale results would be documents the new
         policy refuses. The next indexing pass re-enables it; nothing has been discarded.
       </p>
 
@@ -90,9 +90,8 @@ const supported = computed(() => props.capabilities.filter((row) => row.supporte
     <section class="mt-8" data-testid="search-limits">
       <h2 class="text-lg font-medium">What this engine cannot find</h2>
       <p class="mt-2 text-sm text-gray-600">
-        <strong>{{ limits.driver_label }}</strong
-        >. These are real limits, not advice — a term below the minimum length is not in the index
-        at all, so no amount of rephrasing finds it.
+        <strong>{{ limits.driver_label }}</strong>. These are real limits, not advice — a term below
+        the minimum length is not in the index at all, so no amount of rephrasing finds it.
       </p>
 
       <dl class="mt-4 grid grid-cols-2 gap-x-6 gap-y-2 text-sm">
@@ -146,7 +145,9 @@ const supported = computed(() => props.capabilities.filter((row) => row.supporte
                    measured at 200,000 sections and no page render can repeat
                    it; presenting it as a live reading would over-claim a
                    precision this page does not have. -->
-              <span v-if="!row.live" class="text-gray-400">(measured, not read from this server)</span>
+              <span v-if="!row.live" class="text-gray-400"
+                >(measured, not read from this server)</span
+              >
             </td>
           </tr>
         </tbody>
@@ -157,10 +158,9 @@ const supported = computed(() => props.capabilities.filter((row) => row.supporte
     <section class="mt-8" data-testid="search-capabilities">
       <h2 class="text-lg font-medium">Query syntax</h2>
       <p class="mt-2 text-sm text-gray-600">
-        Terms are combined with AND. A phrase in double quotes is matched exactly. Everything else
-        — <code>OR</code>, <code>~</code>, <code>*</code>, a leading <code>-</code> — is searched
-        for as ordinary text rather than treated as an operator, so a query never fails with an
-        error.
+        Terms are combined with AND. A phrase in double quotes is matched exactly. Everything else —
+        <code>OR</code>, <code>~</code>, <code>*</code>, a leading <code>-</code> — is searched for
+        as ordinary text rather than treated as an operator, so a query never fails with an error.
       </p>
 
       <ul class="mt-4 space-y-1 text-sm">
@@ -185,9 +185,9 @@ const supported = computed(() => props.capabilities.filter((row) => row.supporte
     <section class="mt-8" data-testid="search-versions">
       <h2 class="text-lg font-medium">What is indexed</h2>
       <p class="mt-2 text-sm text-gray-600">
-        The <code>default</code>, <code>stable</code> and <code>latest</code> versions only.
-        Hidden and inactive versions are excluded, so a version a maintainer unlisted does not
-        appear in its own search results.
+        The <code>default</code>, <code>stable</code> and <code>latest</code> versions only. Hidden
+        and inactive versions are excluded, so a version a maintainer unlisted does not appear in
+        its own search results.
       </p>
 
       <table class="mt-4 w-full text-left text-sm">
@@ -264,9 +264,9 @@ const supported = computed(() => props.capabilities.filter((row) => row.supporte
       >
         This installation holds about {{ engine.sections.toLocaleString() }} sections, above the
         {{ engine.threshold.toLocaleString() }} at which Meilisearch is recommended. The default
-        engine's filtered query was measured at 80 ms against 10 ms unfiltered at that size, and
-        the cost grows with how many sections match rather than with how many results are asked
-        for — so a smaller result limit does not make a broad query cheap.
+        engine's filtered query was measured at 80 ms against 10 ms unfiltered at that size, and the
+        cost grows with how many sections match rather than with how many results are asked for — so
+        a smaller result limit does not make a broad query cheap.
       </p>
     </section>
   </main>

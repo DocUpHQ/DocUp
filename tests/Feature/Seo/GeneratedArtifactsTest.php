@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Seo;
 
+use App\Access\ReaderPolicies;
+use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
 use App\Http\Middleware\RejectNonCanonicalPath;
 use App\Models\Domain;
@@ -14,21 +16,26 @@ use App\Models\DomainMount;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
+use App\Projects\Projects;
 use App\Seo\GeneratedArtifacts;
 use App\Seo\GeneratedStore;
 use App\Seo\LlmsTxt;
 use App\Seo\RobotsTxt;
 use App\Seo\Sitemap;
 use App\Seo\SitemapEntry;
+use App\Support\Invalidation;
 use App\Support\Uuid;
+use App\Versions\VersionOperations;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Testing\PendingCommand;
 use Illuminate\Testing\TestResponse;
 use Symfony\Component\HttpFoundation\Response;
+use Tests\Support\AbuseCorpus;
 use Tests\TestCase;
 
 /**
@@ -187,6 +194,84 @@ final class GeneratedArtifactsTest extends TestCase
          */
         $this->assertStringContainsString('guides/install/', $llms);
         $this->assertStringContainsString('guides/upgrade/', $llms);
+    }
+
+    /**
+     * 🛑 §8.12.9: "sitemap […] filtered" — page by page, not version by
+     * version (C-02, Phase 40).
+     *
+     * The version was decided at its root and then every navigation link of it
+     * was listed, and a rule written with `path_patterns` never matches the
+     * root: a crawler was handed the URL of every page a path rule refused it.
+     */
+    public function test_the_sitemap_omits_a_page_a_path_rule_refuses_an_anonymous_reader(): void
+    {
+        $mount = $this->pathRuledSite();
+
+        $sitemap = $this->read($mount, 'sitemap.xml');
+
+        $this->assertStringNotContainsString(
+            AbuseCorpus::expect('reader-014'),
+            $sitemap,
+            '🛑 reader-014: no listed URL may reach a page the path rule refuses an anonymous reader',
+        );
+
+        // The control: the version and its other pages are still advertised.
+        $this->assertStringContainsString('https://docs.example.test/en/v1/</loc>', $sitemap);
+        $this->assertStringContainsString('https://docs.example.test/en/v1/guide/</loc>', $sitemap);
+        $this->assertStringContainsString(
+            'https://docs.example.test/en/v1/internal-notes/</loc>',
+            $sitemap,
+            '`/internal` does not cover `/internal-notes`',
+        );
+
+        // And the rule is the reason: admit the public to `/internal` and the pages are listed.
+        $this->admitThePublicToInternal();
+
+        $sitemap = $this->read($mount, 'sitemap.xml');
+
+        $this->assertStringContainsString('https://docs.example.test/en/v1/internal/runbook/</loc>', $sitemap);
+        $this->assertStringContainsString('https://docs.example.test/en/v1/internal/on-call/</loc>', $sitemap);
+    }
+
+    /**
+     * 🛑 §8.12.9: "`llms.txt` […] filtered" — both files, titles as well as
+     * URLs (C-02, Phase 40).
+     *
+     * The llms files hand a language model the navigation tree to follow, so a
+     * protected page leaked twice over: its title said what it was, and its URL
+     * said where.
+     */
+    public function test_llms_txt_omits_a_page_a_path_rule_refuses_an_anonymous_reader(): void
+    {
+        $mount = $this->pathRuledSite();
+
+        foreach (['llms.txt', 'llms-full.txt'] as $file) {
+            $llms = $this->read($mount, $file);
+
+            $this->assertStringNotContainsString(
+                AbuseCorpus::expect('reader-015'),
+                $llms,
+                '🛑 reader-015: '.$file.' lists no URL a path rule refuses an anonymous reader',
+            );
+
+            foreach (['Runbook', 'On call', 'Signing keys'] as $title) {
+                $this->assertStringNotContainsString($title, $llms, $file.' names the protected page '.$title);
+            }
+
+            // The control: the pages beside them are still listed, by title and URL.
+            $this->assertStringContainsString('Getting started', $llms, $file);
+            $this->assertStringContainsString('Internal notes', $llms, $file);
+            $this->assertStringContainsString('https://docs.example.test/en/v1/internal-notes/', $llms, $file);
+        }
+
+        // And the rule is the reason: admit the public to `/internal` and the pages are listed.
+        $this->admitThePublicToInternal();
+
+        $llms = $this->read($mount, 'llms.txt');
+
+        $this->assertStringContainsString('Runbook', $llms);
+        $this->assertStringContainsString('https://docs.example.test/en/v1/internal/runbook/', $llms);
     }
 
     /**
@@ -406,6 +491,84 @@ final class GeneratedArtifactsTest extends TestCase
             ->update(['nav_json' => json_encode(['nodes' => $nodes], JSON_THROW_ON_ERROR)]);
     }
 
+    /**
+     * C-02's fixture: a public version whose `/internal` pages need an
+     * identity, with a navigation that names them three ways, regenerated on
+     * one indexable mount.
+     */
+    private function pathRuledSite(): DomainMount
+    {
+        $version = $this->version('v1');
+        $this->navigationFor($version, [
+            ['title' => 'Getting started', 'href' => 'guide/'],
+            ['title' => 'Runbook', 'href' => 'internal/runbook/'],
+            ['title' => 'Internal notes', 'href' => 'internal-notes/'],
+            ['title' => 'Internal', 'children' => [
+                ['title' => 'On call', 'href' => 'internal/on-call/'],
+            ]],
+            // 🛑 A crawler resolves the dot segment and asks for internal/keys/.
+            ['title' => 'Signing keys', 'href' => 'guide/%2e%2e/internal/keys/'],
+        ]);
+
+        /** @var ReaderPolicies $policies */
+        $policies = app(ReaderPolicies::class);
+        $policies->createFor($this->project);
+
+        $policies->addRule(
+            $this->project,
+            label: 'the internal runbooks',
+            allow: true,
+            requirement: ['leaf' => 'binding', 'driver' => 'oidc'],
+            pathPatterns: ['/internal'],
+            position: 10,
+        );
+
+        $policies->addRule(
+            $this->project,
+            label: 'everything else is public',
+            allow: true,
+            requirement: ['leaf' => 'public'],
+            publicCacheMode: true,
+            position: 20,
+        );
+
+        $mount = $this->mount('docs.example.test', indexable: true);
+
+        $this->regenerateFromTheStoredProject();
+
+        return $mount;
+    }
+
+    /** A rule ahead of the other two that admits everybody to `/internal`. */
+    private function admitThePublicToInternal(): void
+    {
+        /** @var ReaderPolicies $policies */
+        $policies = app(ReaderPolicies::class);
+
+        $policies->addRule(
+            $this->project,
+            label: 'the runbooks are public after all',
+            allow: true,
+            requirement: ['leaf' => 'public'],
+            pathPatterns: ['/internal'],
+            position: 5,
+        );
+
+        $this->regenerateFromTheStoredProject();
+    }
+
+    /**
+     * 🛑 Refreshed first. A policy write moves `authz_epoch`, which is part of
+     * the policy's cache key, and a model holding the epoch it was created with
+     * would be answered from the policy as it stood before the write.
+     */
+    private function regenerateFromTheStoredProject(): void
+    {
+        $this->project->refresh();
+
+        app(GeneratedArtifacts::class)->regenerate($this->project);
+    }
+
     private function mount(string $host, bool $indexable): DomainMount
     {
         $domain = new Domain;
@@ -541,6 +704,140 @@ final class GeneratedArtifactsTest extends TestCase
             $response->headers->get(RejectNonCanonicalPath::RESOLVER_HEADER),
             'a documentation path must be delegated, not treated as a generated file',
         );
+    }
+
+    /**
+     * 🛑 §8.12.21, RM-243: a project made members-only stops advertising its
+     * pages on the next request, with no publish in between.
+     *
+     * Until Phase 40 only a publish rebuilt these files, so a project withdrawn
+     * on purpose kept listing every page URL and title to anyone for as long as
+     * nobody published it again. The change goes through the real service, so
+     * the rebuild is the one {@see Invalidation::bumpAuthz()}
+     * schedules, not one this test performs.
+     */
+    public function test_a_project_made_private_stops_advertising_without_a_publish(): void
+    {
+        $custom = 'manual-'.bin2hex(random_bytes(3)).'.example.test';
+        $this->mount($custom, indexable: true);
+        $this->version('v2', listed: true, visibility: 'public');
+
+        app(GeneratedArtifacts::class)->regenerate($this->project);
+
+        // The control: before the change, the version is advertised.
+        $this->assertStringContainsString('/en/v2/', $this->body($this->getExactly('http://'.$custom.'/sitemap.xml')));
+
+        app(Projects::class)->setVisibility($this->project->refresh(), AccessLevel::Members);
+
+        foreach (['sitemap.xml', 'llms.txt', 'llms-full.txt'] as $file) {
+            $response = $this->getExactly('http://'.$custom.'/'.$file);
+
+            $this->assertStringNotContainsString(
+                AbuseCorpus::expect('reader-018'),
+                $this->body($response),
+                '🛑 reader-018: '.$file.' still advertises a version the project withdrew',
+            );
+        }
+    }
+
+    /**
+     * 🛑 RM-243: each change to who may read rebuilds the files — a version
+     * made private, and a reader policy written — through the services an
+     * operator uses.
+     */
+    public function test_a_version_made_private_and_a_policy_write_each_rebuild_the_files(): void
+    {
+        $custom = 'manual-'.bin2hex(random_bytes(3)).'.example.test';
+        $this->mount($custom, indexable: true);
+        $kept = $this->version('v1', listed: true, visibility: 'public');
+        $hidden = $this->version('v2', listed: true, visibility: 'public');
+
+        app(GeneratedArtifacts::class)->regenerate($this->project);
+
+        $this->assertStringContainsString('/en/v2/', $this->body($this->getExactly('http://'.$custom.'/sitemap.xml')));
+
+        app(VersionOperations::class)->setVisibility($hidden, AccessLevel::Members);
+
+        $sitemap = $this->body($this->getExactly('http://'.$custom.'/sitemap.xml'));
+
+        $this->assertStringNotContainsString('/en/v2/', $sitemap, 'a version made private is still advertised');
+        $this->assertStringContainsString('/en/'.$kept->slug.'/', $sitemap, 'the rebuild dropped more than it should');
+
+        /** @var ReaderPolicies $policies */
+        $policies = app(ReaderPolicies::class);
+        $policies->createFor($this->project->refresh());
+        $policies->addRule(
+            $this->project,
+            label: 'nothing is public any more',
+            allow: true,
+            requirement: ['leaf' => 'binding', 'driver' => 'oidc'],
+        );
+
+        $this->assertStringNotContainsString(
+            '/en/v1/',
+            $this->body($this->getExactly('http://'.$custom.'/sitemap.xml')),
+            'a policy write did not rebuild the files',
+        );
+    }
+
+    /**
+     * 🛑 RM-243's other half: a copy built under an older epoch is never
+     * served, whether or not anything rebuilt it.
+     *
+     * The rebuild runs after the commit and can fail, and an upgraded
+     * installation starts with copies stamped 0. This test moves the epoch the
+     * way nothing in DocUp does — a bare `UPDATE`, so no rebuild is scheduled
+     * — and asks for every file.
+     */
+    public function test_a_copy_built_under_an_older_view_is_refused(): void
+    {
+        $custom = 'manual-'.bin2hex(random_bytes(3)).'.example.test';
+        $this->mount($custom, indexable: true);
+        $this->version('v2', listed: true, visibility: 'public');
+
+        app(GeneratedArtifacts::class)->regenerate($this->project);
+
+        DB::table('projects')->where('id', $this->project->id)->update(['authz_epoch' => DB::raw('`authz_epoch` + 1')]);
+
+        foreach (['sitemap.xml', 'llms.txt', 'llms-full.txt'] as $file) {
+            $response = $this->getExactly('http://'.$custom.'/'.$file);
+
+            $response->assertNotFound();
+            $response->assertHeader(RejectNonCanonicalPath::RESOLVER_HEADER, 'generated.stale');
+        }
+
+        // robots.txt is never a 404, which a crawler reads as "crawl everything".
+        $robots = $this->getExactly('http://'.$custom.'/robots.txt');
+
+        $robots->assertOk();
+        $robots->assertHeader(RejectNonCanonicalPath::RESOLVER_HEADER, 'generated.stale');
+        $this->assertStringNotContainsString('Sitemap:', $this->body($robots));
+
+        /*
+         * And the upgrade path: `docup:generated-files` is what an installation
+         * runs to rebuild copies the migration left unstamped, and it makes
+         * this one current again. A project it cannot find is a failure, not
+         * a silent success.
+         */
+        /** @var PendingCommand $rebuild */
+        $rebuild = $this->artisan('docup:generated-files', ['--project' => (string) $this->project->slug]);
+        $rebuild->assertSuccessful()->run();
+
+        $this->getExactly('http://'.$custom.'/sitemap.xml')
+            ->assertOk()
+            ->assertHeader(RejectNonCanonicalPath::RESOLVER_HEADER, 'generated.store');
+
+        /** @var PendingCommand $unknown */
+        $unknown = $this->artisan('docup:generated-files', ['--project' => 'no-such-project-'.bin2hex(random_bytes(3))]);
+        $unknown->assertFailed()->run();
+    }
+
+    /** @param  TestResponse<Response>  $response */
+    private function body(TestResponse $response): string
+    {
+        $content = $response->getContent();
+
+        return $content === false ? '' : $content;
     }
 
     /**

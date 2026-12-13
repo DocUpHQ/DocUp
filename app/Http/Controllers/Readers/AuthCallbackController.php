@@ -12,7 +12,6 @@ use App\Audit\Audit;
 use App\Models\Project;
 use App\Models\ReaderIdentity;
 use App\Models\User;
-use App\Readers\Grants\Grant;
 use App\Readers\HandoffRefused;
 use App\Readers\ReaderCookies;
 use App\Readers\ReaderHandoff;
@@ -159,10 +158,9 @@ final readonly class AuthCallbackController
             project: $project,
             domainId: $snapshot->domainId,
             subject: $subject,
-            combinedEpoch: Grant::combinedEpoch(
-                $match->mount->project->authzEpoch,
-                $match->mount->project->identityEpoch,
-            ),
+            // The snapshot's own sum, so this record and the grants minted
+            // later use one definition of the combined epoch (Phase 40, RM-79).
+            combinedEpoch: $match->mount->project->combinedEpoch(),
         );
 
         /*

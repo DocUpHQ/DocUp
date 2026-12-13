@@ -82,6 +82,14 @@ return new class extends Migration
          * stated here because the alternative reading, "owned by nobody, so
          * nobody may mount it", would make existing components unmountable
          * the moment this migration ran.
+         *
+         * AMENDED (Phase 40, 2026-12-11): the reading above was B-03. §8.7.8
+         * says "Mounting is not implicitly organisation-wide", so a null owner
+         * now means every team needs a grant
+         * ({@see \App\Composition\MountPolicy::permitsActor()}). Existing
+         * mounts were untouched, because the grant is asked only when a mount
+         * is made. This comment is amended rather than rewritten because the
+         * migration shipped.
          */
         // No `->after()`: `uuidForeign` is a Blueprint macro and returns
         // void, and column order in MySQL is cosmetic anyway.

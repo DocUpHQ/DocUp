@@ -7,10 +7,12 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Api;
 
+use App\Auth\AccessLevel;
 use App\Auth\ApiTokens;
 use App\Auth\Capability;
 use App\Auth\OrganisationContext;
 use App\Auth\Role;
+use App\Collections\MountExposure;
 use App\Domains\Domains;
 use App\Http\Controllers\Api\Dashboard\OrganisationController;
 use App\Models\Component;
@@ -24,6 +26,7 @@ use App\Models\User;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
+use Tests\Support\AbuseCorpus;
 use Tests\TestCase;
 
 /**
@@ -184,6 +187,27 @@ final class ResourceApiTest extends TestCase
             ->json('data');
 
         $this->assertIsArray($version);
+
+        /*
+         * §8.7.8: "Mounting is not implicitly organisation-wide", and a
+         * component no team owns is no exception (Phase 40, B-03). So the
+         * script makes a team, joins it and grants the team the component
+         * before it mounts it.
+         */
+        $team = $this->withToken($token)
+            ->postJson('/api/v3/teams', ['name' => 'Writers', 'slug' => 'writers'])
+            ->assertCreated()
+            ->json('data');
+
+        $this->assertIsArray($team);
+
+        $this->withToken($token)
+            ->postJson("/api/v3/teams/{$team['id']}/members", ['user_id' => Uuid::toText($this->operator->id)])
+            ->assertCreated();
+
+        $this->withToken($token)
+            ->postJson("/api/v3/components/{$component['id']}/grants", ['team_id' => $team['id']])
+            ->assertCreated();
 
         $mount = $this->withToken($token)
             ->postJson("/api/v3/projects/{$project['id']}/versions/{$version['id']}/mounts", [
@@ -369,6 +393,94 @@ final class ResourceApiTest extends TestCase
         $this->assertSame(['v1', 'v2'], $mount['version_scope']);
     }
 
+    // ------------------------------------------- §8.12.8's write-time refusal
+
+    /**
+     * 🛑 C-03: an exposure that would widen the project is refused when it is
+     * written, and nothing is stored.
+     *
+     * §8.12.8: a per-domain "exposure override MUST be permitted only where it
+     * narrows, enforced as an intersection and refused at write time
+     * otherwise". Until Phase 40 this endpoint stored `public` on a `members`
+     * project and answered 201. The read side's intersection kept the project
+     * closed, so the 201 was untrue rather than unsafe, and an operator who
+     * believed it had no way to find out.
+     */
+    public function test_a_mount_exposure_that_would_widen_the_project_is_refused_with_422(): void
+    {
+        [$organisationId, $token, $project] = $this->tenantWithProject();
+        $domain = $this->domainBeside($organisationId, $project, AccessLevel::Members);
+
+        $refused = $this->withToken($token)
+            ->postJson('/api/v3/domains/'.$domain->uuid.'/mounts', [
+                'project' => $project->slug,
+                'exposure' => 'public',
+            ]);
+
+        $refused->assertStatus(422);
+        $this->assertSame(AbuseCorpus::expect('domain-001'), $refused->json('error'));
+
+        $this->context->for($organisationId);
+        $this->assertSame(0, DomainMount::query()->where('domain_id', $domain->id)->count());
+        $this->context->forget();
+    }
+
+    /**
+     * 🛑 Every value that narrows is accepted and reads back, including
+     * `authenticated` and `restricted`, which the endpoint's old list refused
+     * although §10.5 names both.
+     *
+     * Without this, a rule that refused every exposure would pass the test
+     * above. One hostname per value, so no two of them share an origin.
+     */
+    public function test_every_exposure_that_narrows_is_accepted_and_read_back(): void
+    {
+        [$organisationId, $token, $project] = $this->tenantWithProject();
+
+        foreach (MountExposure::VALUES as $exposure) {
+            $domain = $this->domainBeside($organisationId, $project, AccessLevel::Public);
+
+            $mount = $this->withToken($token)
+                ->postJson('/api/v3/domains/'.$domain->uuid.'/mounts', [
+                    'project' => $project->slug,
+                    'exposure' => $exposure,
+                ])
+                ->assertCreated()
+                ->json('data');
+
+            $this->assertIsArray($mount);
+            $this->assertSame($exposure, $mount['exposure']);
+        }
+    }
+
+    /**
+     * An exposure outside §10.5's vocabulary is a 422 naming it, not a 500.
+     *
+     * `private` was the endpoint's own word: no lattice value and no member of
+     * the column's ENUM, so MySQL's strict mode refused the insert. The case
+     * matters because the vocabulary is matched exactly, as the column does.
+     */
+    public function test_an_exposure_outside_the_vocabulary_is_refused_with_422(): void
+    {
+        [$organisationId, $token, $project] = $this->tenantWithProject();
+        $domain = $this->domainBeside($organisationId, $project, AccessLevel::Public);
+
+        foreach (['private', 'Public'] as $exposure) {
+            $refused = $this->withToken($token)
+                ->postJson('/api/v3/domains/'.$domain->uuid.'/mounts', [
+                    'project' => $project->slug,
+                    'exposure' => $exposure,
+                ]);
+
+            $refused->assertStatus(422);
+            $this->assertSame('domain.exposure_unknown', $refused->json('error'), "[{$exposure}]");
+        }
+
+        $this->context->for($organisationId);
+        $this->assertSame(0, DomainMount::query()->where('domain_id', $domain->id)->count());
+        $this->context->forget();
+    }
+
     // ----------------------------------------------------- the refusal contract
 
     /**
@@ -520,6 +632,27 @@ final class ResourceApiTest extends TestCase
         return $data;
     }
 
+    /**
+     * A fresh hostname in the tenant, with the project set to a visibility
+     * first.
+     *
+     * The visibility is written directly: it is the precondition of the
+     * exposure question under test, and §8.12.8's question is the same
+     * whichever path set it.
+     */
+    private function domainBeside(string $organisationId, Project $project, AccessLevel $visibility): Domain
+    {
+        $this->context->for($organisationId);
+
+        $project->forceFill(['visibility' => $visibility])->save();
+
+        $domain = app(Domains::class)->add($organisationId, 'exposure-'.bin2hex(random_bytes(4)).'.example');
+
+        $this->context->forget();
+
+        return $domain;
+    }
+
     private function version(
         string $organisationId,
         Project $project,
@@ -566,6 +699,7 @@ final class ResourceApiTest extends TestCase
                 Capability::OrganisationUpdate,
                 Capability::OrganisationRepositoryManage,
                 Capability::OrganisationComponentManage,
+                Capability::OrganisationTeamManage,
                 Capability::OrganisationDomainManage,
                 Capability::ProjectView,
                 Capability::ProjectCreate,

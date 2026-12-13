@@ -10,8 +10,10 @@ namespace Tests\Feature\Ldap;
 use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
 use App\Auth\Providers\BindingContext;
+use App\Auth\Providers\Bindings;
 use App\Auth\Providers\BindingState;
 use App\Auth\Providers\Federation\GroupMappings;
+use App\Auth\Providers\Ldap\DirectoryGroups;
 use App\Auth\Providers\Ldap\LdapAuthenticator;
 use App\Auth\Providers\Ldap\LdapConnection;
 use App\Auth\Providers\Ldap\LdapRefused;
@@ -23,6 +25,7 @@ use App\Models\ReaderIdentity;
 use App\Readers\ReaderSessions;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use LDAP\Connection;
 use Tests\Support\RequiresBuildImages;
@@ -279,6 +282,132 @@ final class LdapDirectoryTest extends TestCase
         $this->assertSame([], $this->groupsOf($identity), 'the removal did not reach `reader_groups`');
     }
 
+    // ------------------------------------- C-15: before the next sign-in, too
+
+    /**
+     * 🛑 C-15: what a sign-in records so the directory can be asked again
+     * without the reader — which entry, sealed, and when it answered.
+     */
+    public function test_a_sign_in_records_the_entry_sealed(): void
+    {
+        $this->mapTheReadersGroup();
+
+        $identity = $this->fresh($this->authenticate(self::DANA, self::DANA_PASSWORD));
+
+        $this->assertNotNull($identity->directory_checked_at, 'the sign-in recorded no confirmation');
+        $this->assertLessThanOrEqual(60, abs(time() - $identity->directory_checked_at->getTimestamp()));
+
+        $sealed = (string) $identity->sealed_directory_dn;
+
+        $this->assertStringNotContainsString(self::DANA_DN, $sealed, '🛑 the DN was stored readable');
+        $this->assertSame(self::DANA_DN, Crypt::decryptString($sealed));
+    }
+
+    /**
+     * 🛑 C-15, and the criterion Phase 26b claimed: a group removed in the
+     * directory leaves a reader who **never signs in again**.
+     *
+     * The test above signs the reader in again before it looks, and the
+     * review of 2026-12-10 found that this is what made it pass —
+     * `reader_groups` was written only by a sign-in. Here the session
+     * established before the removal is the one asked afterwards, and the only
+     * thing in between is the service account reading the directory.
+     */
+    public function test_a_group_removal_drops_access_before_the_next_sign_in(): void
+    {
+        $this->mapTheReadersGroup();
+
+        $identity = $this->authenticate(self::DANA, self::DANA_PASSWORD);
+        $sessions = app(ReaderSessions::class);
+        $session = $sessions->establish($this->project, $this->domainId, $identity, combinedEpoch: 0)['session'];
+
+        $this->assertSame(AccessLevel::Members, $sessions->contextFor($session, $this->project)->level);
+
+        $this->removeMembership();
+
+        app(LdapAuthenticator::class)->reconfirm($this->binding(), $this->fresh($identity));
+
+        $this->assertSame([], $this->groupsOf($identity), 'the re-read did not reconcile the removal');
+        $this->assertSame(
+            AccessLevel::Authenticated,
+            $sessions->contextFor($session, $this->project)->level,
+            '🛑 C-15: the removal did not reach a session established before it',
+        );
+
+        /* Reconciliation runs both ways: put back and re-read, the group returns. */
+        $this->restoreMembership();
+
+        app(LdapAuthenticator::class)->reconfirm($this->binding(), $this->fresh($identity));
+
+        $this->assertSame(AccessLevel::Members, $sessions->contextFor($session, $this->project)->level);
+    }
+
+    /**
+     * 🛑 The same, through the serving path's own entry point: not asked while
+     * the confirmation is fresh, asked once it is due, and the removal
+     * reconciled with no password and no sign-in.
+     *
+     * A binding of its own, made by {@see Bindings::create()} so its
+     * service-account password is sealed as a real one is: `refresh()` reads
+     * the binding from the table, and this file's fixture binding holds no
+     * secret — which is all the sign-in tests need.
+     */
+    public function test_the_serving_path_re_reads_a_due_reader_without_a_sign_in(): void
+    {
+        $bindings = app(Bindings::class);
+
+        $sealedId = $bindings->create(
+            scopeType: 'installation',
+            scopeId: null,
+            type: 'ldap',
+            name: 'Corporate directory, sealed',
+            config: $this->config(),
+            secrets: ['bind_password' => $this->bindPassword()],
+        );
+
+        /* Straight to active, as this file's fixture is: §8.12.19's progression is not the subject here. */
+        DB::table('auth_provider_bindings')->where('id', $sealedId)->update(['state' => 'active']);
+
+        app(GroupMappings::class)->add(
+            bindingId: $sealedId,
+            bindingScopeType: 'installation',
+            organisationId: null,
+            providerGroup: self::READERS_GROUP,
+            target: 'group',
+            targetValue: 'docs-readers',
+        );
+
+        $binding = $bindings->byId($sealedId);
+
+        $this->assertNotNull($binding, 'the sealed binding cannot be read back');
+
+        $identity = app(LdapAuthenticator::class)->authenticate($binding, self::DANA, self::DANA_PASSWORD);
+
+        $this->assertSame(['docs-readers'], $this->groupsOf($identity));
+
+        $this->removeMembership();
+
+        $groups = app(DirectoryGroups::class);
+
+        /* Fresh: the directory is not asked again inside one re-read interval. */
+        $groups->refresh($identity->id);
+
+        $this->assertSame(['docs-readers'], $this->groupsOf($identity), 'a fresh confirmation was re-read');
+
+        /* Due: asked, and the removal reconciled. */
+        $this->context->acrossAllOrganisations(
+            static fn (): int => DB::table('reader_identities')
+                ->where('id', $identity->id)
+                ->update([
+                    'directory_checked_at' => date('Y-m-d H:i:s.v', time() - DirectoryGroups::RECHECK_AFTER_SECONDS - 1),
+                ]),
+        );
+
+        $groups->refresh($identity->id);
+
+        $this->assertSame([], $this->groupsOf($identity), '🛑 C-15: a due re-read did not reconcile the removal');
+    }
+
     // ------------------------------------------------------- reader refusals
 
     /** A wrong password is refused, and the directory is what refuses it. */
@@ -442,6 +571,18 @@ final class LdapDirectoryTest extends TestCase
         );
 
         return $sessions->contextFor($established['session'], $this->project)->level;
+    }
+
+    /** The identity as the table holds it now, spanning organisations for the reason `groupsOf()` gives. */
+    private function fresh(ReaderIdentity $identity): ReaderIdentity
+    {
+        $fresh = $this->context->acrossAllOrganisations(
+            static fn (): ?ReaderIdentity => ReaderIdentity::query()->whereKey($identity->id)->first(),
+        );
+
+        $this->assertNotNull($fresh, 'the identity vanished');
+
+        return $fresh;
     }
 
     /** @return list<string> */

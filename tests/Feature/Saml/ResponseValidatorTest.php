@@ -13,6 +13,7 @@ use App\Auth\Providers\Saml\SamlRefused;
 use App\Auth\Providers\Saml\SamlRejection;
 use App\Auth\Providers\Saml\SignatureVerifier;
 use Illuminate\Support\Facades\Cache;
+use Tests\Support\AbuseCorpus;
 use Tests\Support\HostileSamlResponses;
 use Tests\TestCase;
 
@@ -22,9 +23,10 @@ use Tests\TestCase;
  *
  * `SignatureVerifierTest` covers the two signature requirements and
  * `SafeXmlTest` covers entity expansion and comment truncation. This file
- * covers the rest: exactly one Assertion, `Destination`, `Audience`,
- * `NotOnOrAfter`, `InResponseTo`, the ≤120-second skew, the replay cache, the
- * encrypted-assertion refusal, and IdP-initiated being off.
+ * covers the rest: exactly one Assertion, `Destination`, the bearer
+ * confirmation's `Recipient`, `Audience`, `NotOnOrAfter`, `InResponseTo`, the
+ * ≤120-second skew, the replay cache, the encrypted-assertion refusal, and
+ * IdP-initiated being off.
  *
  * 🛑 The accepted case is asserted first, in `setUp`'s shape, because a
  * validator that refused everything would pass every hostile test here.
@@ -76,6 +78,66 @@ final class ResponseValidatorTest extends TestCase
             $this->idp->wrong_destination(),
             '🛑 §8.12.18: a response addressed elsewhere is a replay from elsewhere',
         );
+    }
+
+    /**
+     * 🛑 `saml-036`: a bearer confirmation whose `Recipient` names another ACS.
+     *
+     * §17 Phase 40's exit criterion, by name: "A SAML response whose
+     * `Recipient` names another ACS URL is refused". Everything else about the
+     * response is right — both signatures genuine, `Destination` DocUp's own —
+     * so the refusal can only come from reading `Recipient`.
+     */
+    public function test_a_recipient_naming_another_acs_is_refused(): void
+    {
+        $this->assertSame(SamlRejection::SubjectConfirmationInvalid->value, AbuseCorpus::expect('saml-036'));
+
+        $this->assertRefusal(
+            SamlRejection::SubjectConfirmationInvalid,
+            $this->idp->wrong_recipient(),
+            '🛑 SAML Profiles §4.1.4.3: an assertion issued for another endpoint is not for this one',
+        );
+    }
+
+    /**
+     * 🛑 And an absent `Recipient` is refused, not skipped.
+     *
+     * "Check it if it is there" is the easy weakening, and it turns a missing
+     * attribute into an assertion bound to no endpoint at all — so it is a test
+     * rather than a comment. Profiles §4.1.4.2 makes the attribute mandatory on
+     * a bearer confirmation.
+     */
+    public function test_a_bearer_confirmation_naming_no_recipient_is_refused(): void
+    {
+        $this->assertRefusal(
+            SamlRejection::SubjectConfirmationInvalid,
+            $this->idp->valid(overrides: ['Recipient' => '']),
+            '🛑 SAML Profiles §4.1.4.2: a bearer confirmation must name its recipient',
+        );
+    }
+
+    /**
+     * 🛑 Every bearer confirmation is checked, not only the first.
+     *
+     * The first confirmation here is DocUp's in every respect and the second
+     * names another endpoint, so a validator reading only the first would
+     * accept it. And two confirmations that both name DocUp are accepted: the
+     * rule is about the address, not the count.
+     */
+    public function test_every_bearer_confirmation_must_name_this_acs(): void
+    {
+        $this->assertRefusal(
+            SamlRejection::SubjectConfirmationInvalid,
+            $this->idp->valid(overrides: ['AdditionalRecipient' => 'https://evil.test/_/auth/saml/acs']),
+            '🛑 SAML Profiles §4.1.4.3: the Recipient in any bearer confirmation must match',
+        );
+
+        $claims = $this->validate($this->idp->valid(
+            overrides: ['AdditionalRecipient' => HostileSamlResponses::acs()],
+            assertionId: 'assertion-two-confirmations',
+        ));
+
+        $this->assertSame(HostileSamlResponses::SUBJECT, $claims['subject']);
     }
 
     /** 🛑 `Audience` must name this service provider. */

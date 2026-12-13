@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use Symfony\Component\Yaml\Yaml;
 use Tests\TestCase;
 
 /**
@@ -116,6 +117,45 @@ final class ComposeFilesTest extends TestCase
      * `RunnerIsolationTest` asserts what each side may hold; this asserts
      * only that the two are distinct.
      */
+    /**
+     * 🛑 §8.12.22's "boot-time **and** CI check" has its boot-time half (C-06).
+     *
+     * Until Phase 40 only CI ran `deploy/containment-self-test.sh`, while two
+     * docblocks said it ran at start-up. The service is a one-shot that waits
+     * for the app, and the app never waits for it: the edge the probe goes
+     * through IS the app container, so the other dependency could never be
+     * satisfied, and a cold start must not be held up by its own proof.
+     */
+    public function test_the_stack_runs_the_containment_self_test_once_per_start(): void
+    {
+        /** @var array{services: array<string, array<string, mixed>>} $production */
+        $production = Yaml::parseFile(base_path('compose.yaml'));
+        $service = $production['services']['containment'] ?? null;
+
+        $this->assertIsArray($service, '🛑 §8.12.22: no service runs the containment self-test at start-up');
+        $this->assertSame(['sh', 'deploy/containment-self-test.sh'], $service['command'] ?? null);
+        $this->assertSame('no', $service['restart'] ?? null, 'a one-shot proof must not loop');
+
+        $dependsOn = is_array($service['depends_on'] ?? null) ? $service['depends_on'] : [];
+        $this->assertArrayHasKey('app', $dependsOn, 'the probe goes through the app container\'s edge');
+        $this->assertArrayHasKey('db', $dependsOn, 'the plan is read from the database');
+
+        $environment = is_array($service['environment'] ?? null) ? $service['environment'] : [];
+        $this->assertSame('app', $environment['DOCUP_CONTAINMENT_EDGE'] ?? null);
+        $this->assertSame('auto', $environment['DOCUP_CONTAINMENT_SCHEME'] ?? null);
+        $this->assertArrayHasKey('APP_KEY', $environment, 'it boots the application, as the app does');
+
+        foreach ($production['services'] as $name => $other) {
+            $theirs = is_array($other['depends_on'] ?? null) ? $other['depends_on'] : [];
+
+            $this->assertArrayNotHasKey(
+                'containment',
+                $theirs,
+                $name.' waits for the containment proof, which waits for the app: a start that cannot finish',
+            );
+        }
+    }
+
     public function test_the_runner_is_a_separate_service_from_the_application(): void
     {
         $production = $this->compose('compose.yaml');

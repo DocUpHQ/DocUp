@@ -67,6 +67,7 @@ final class CommandInventory
         'docup:runner' => 'The build worker. A long-running claim loop with no terminal state to report — its output is a log, and §8.5 puts the machine-readable build record in the database rather than on stdout.',
         'docup:readers:maintain' => 'Retires expired grant keys and prunes reader sessions on the scheduler’s behalf. What it did is in the audit log, which is where §8.22 requires it to be readable from.',
         'docup:reingest-chrome' => 'Re-ingests the reader chrome bundle after an upgrade. One side effect, reported as a count.',
+        'docup:generated-files' => 'Rebuilds §8.11.6’s four generated files for every domain mount (RM-243). Its answer is the files themselves, served at the four URLs they belong to, and a count of mounts written; there is nothing else to poll.',
         'docup:search-index' => 'Rebuilds the search index for a version. §8.16.9 makes the index generation the observable, and `docup:search-retention --json` is what reads it.',
         'docup:tls:account' => 'Registers or rotates the ACME account key. §8.10.14 keeps the key material out of every output, so there is nothing to serialise.',
         'docup:tls:certificate' => 'Requests or renews one certificate. `docup:tls:probe --json` is the read half, and it is the half §8.10.17 makes authoritative.',
@@ -76,6 +77,16 @@ final class CommandInventory
         'docup:keys:export' => 'Writes the operator-held keys to a file for escrow (§15.2). A writer because it creates that file; 🛑 with no `--out` it writes nothing and prints fingerprints only, since a key printed to a terminal is a key in three places by evening.',
         'docup:upgrade' => 'Runs the release migrations, inside a maintenance window it opens itself (§15.3). 🛑 A dry run by default — the pre-flight is the product, and `--confirm` is the whole difference between reading and doing. `--json` is offered because the plan is what a runbook and CI read, and `--strict` is what CI runs: a hot-table warning an operator may weigh and accept is a release this project has not finished.',
         'docup:audit:export' => 'Writes the signed export to a path. The export file **is** the machine-readable output, and a second serialisation of it on stdout would be a second format to keep in step (§8.22.9).',
+        // Phase 42's operator CLI (§8.19.7). The creators beside these — `auth:create`, `roles:assign`, `policy:rule-add`, `share-links:issue` — offer `--json` because each returns an identifier its caller needs next; these return none, and each names the read half that shows what it did.
+        'docup:auth:delete' => 'Deletes an authentication binding nothing depends on (§8.12.2). Its answer is the binding’s absence, which `docup:auth:list --json` reads; the deletion itself is in the audit log (§8.22).',
+        'docup:auth:transition' => 'Moves an authentication binding to another state (§8.12.6). `docup:auth:list --json` reports every binding’s state and is the read half.',
+        'docup:organisations:inheritance-approval' => 'Turns §8.2.9’s second-approver requirement on or off. One setting, recorded in the audit log, which is where §8.22 makes a change of who-may-approve readable; there is nothing else to report.',
+        'docup:policy:create' => 'Gives a project an empty reader policy (§8.12.9), which refuses every reader until a rule is added. `docup:policy:show --json` is the read half.',
+        'docup:policy:rule-remove' => 'Removes one rule from a reader policy. `docup:policy:show --json` is the read half, and it shows the policy that remains — the thing that decides access.',
+        'docup:projects:delete' => 'Deletes a project (§8.2.8). In the class of `docup:erase`: it prints what deletion does for a person to read and then asks, or takes `--force`. The deletion is in the audit log and restorable for the recovery window, and a report of an absence would carry nothing a caller can act on.',
+        'docup:projects:inheritance' => 'Opts a project out of organisation role inheritance or back in (§8.2.9). Where a second approver is required it prints the request’s id for that approver, a person, to pass to `--approve`: separation of duty is by design not something one script completes. Both steps are in the audit log.',
+        'docup:roles:revoke' => 'Revokes a directly held role (§8.13.1). `docup:roles:list --json` is the read half.',
+        'docup:share-links:revoke' => 'Revokes a share link or reader token at once (§8.12.16). Its answer is that the credential admits nobody; `docup:share-links:list --json` lists what remains, and the revocation is in the audit log.',
     ];
 
     /**

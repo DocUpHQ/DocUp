@@ -23,15 +23,46 @@ namespace App\Auth\Providers\Oidc;
  */
 final class OidcRefused extends \RuntimeException
 {
+    /**
+     * @param  string|null  $organisationId  raw 16 bytes: whose exchange was
+     *                                       refused, when the refusal knows
+     *                                       before the callback does
+     * @param  string|null  $bindingId  raw 16 bytes, likewise
+     */
     private function __construct(
         public readonly OidcRejection $rejection,
         string $detail,
+        public readonly ?string $organisationId = null,
+        public readonly ?string $bindingId = null,
     ) {
         parent::__construct($detail);
     }
 
+    /** A refusal that names only its reason. */
     public static function of(OidcRejection $rejection, string $detail = ''): self
     {
         return new self($rejection, $detail === '' ? $rejection->value : $detail);
+    }
+
+    /**
+     * A refusal of an exchange DocUp has already identified, carrying whose it
+     * was.
+     *
+     * For a refusal raised before the callback has resolved a binding — a
+     * redeemed exchange presented again — so that its audit event lands in the
+     * organisation's chain and names the binding, rather than reading
+     * "unresolved" about an exchange the stored row identified exactly. Both
+     * ids come from DocUp's own row, never from the request.
+     *
+     * @param  string  $organisationId  raw 16 bytes
+     * @param  string  $bindingId  raw 16 bytes
+     */
+    public static function ofExchange(
+        OidcRejection $rejection,
+        string $organisationId,
+        string $bindingId,
+        string $detail = '',
+    ): self {
+        return new self($rejection, $detail === '' ? $rejection->value : $detail, $organisationId, $bindingId);
     }
 }

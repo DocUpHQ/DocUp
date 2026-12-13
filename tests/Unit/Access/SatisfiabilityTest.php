@@ -9,6 +9,7 @@ namespace Tests\Unit\Access;
 
 use App\Access\AccessLeaf;
 use App\Access\AccessReason;
+use App\Access\BreakGlassRejection;
 use App\Access\PolicyRefused;
 use App\Access\Requirement;
 use App\Access\RequirementRejection;
@@ -268,10 +269,15 @@ final class SatisfiabilityTest extends TestCase
          * scope on a project with no policy. Its identifier is an
          * {@see AccessReason}, and naming one the enum does not have fails
          * here exactly as a misspelt refusal does.
+         *
+         * And since Phase 40, §8.12.20's break-glass: `authz-009` and
+         * `authz-010` (C-17) are refusals of the override itself, so their
+         * identifiers are {@see BreakGlassRejection}'s.
          */
         $known = [
             ...array_map(static fn (RequirementRejection $case): string => $case->value, RequirementRejection::cases()),
             ...array_map(static fn (AccessReason $case): string => $case->value, AccessReason::cases()),
+            ...array_map(static fn (BreakGlassRejection $case): string => $case->value, BreakGlassRejection::cases()),
         ];
 
         $unknown = [];
@@ -288,6 +294,18 @@ final class SatisfiabilityTest extends TestCase
             // `authz-006` expects an HTTP status rather than a refusal
             // identifier, because §8.12.23's rule is about a response.
             if (ctype_digit($expect)) {
+                continue;
+            }
+
+            /*
+             * `authz-026` and `authz-027` (RM-242) expect a URL: the one the
+             * response may not contain. Their rule is about what a response
+             * names, so that is the precise outcome, as it is for the
+             * `reader` family's cases. Their own tests assert the absence;
+             * nothing here could. No refusal identifier starts with `/`, so
+             * this lets no misspelt identifier through.
+             */
+            if (str_starts_with($expect, '/')) {
                 continue;
             }
 

@@ -9,6 +9,8 @@ namespace App\Readers;
 
 use App\Auth\OrganisationContext;
 use App\Http\Controllers\Health\SelfTestController;
+use App\Metrics\SwallowedErrors;
+use App\Metrics\SwallowSite;
 use App\Serving\ManifestReader;
 use App\Serving\RoutingSnapshotLoader;
 use Illuminate\Support\Facades\DB;
@@ -34,10 +36,13 @@ use Illuminate\Support\Facades\Storage;
  *
  * So the division is: this class answers **what to probe** and stores **what
  * happened**, and `deploy/containment-self-test.sh` does the fetching with
- * `curl`. The script is what §8.12.22 means by the system shipping the check;
- * it runs at start-up and in CI against both edge drivers, and
- * {@see SelfTestController} reports its verdict at
- * §8.1.10's `/_/health/self-test`.
+ * `curl`. The script is what §8.12.22 means by the system shipping the check,
+ * and both halves of that sentence run it: compose.yaml's one-shot
+ * `containment` service on every start of the stack, through the app
+ * container's own edge, and CI against both edge drivers. Until Phase 40
+ * (C-06) this paragraph said "at start-up" while nothing in the deployment ran
+ * it there. {@see SelfTestController} reports the verdict at §8.1.10's
+ * `/_/health/self-test`, and `docup:doctor` fails on a missing or failed one.
  *
  * ## 🛑 Why a missing verdict is not a pass
  *
@@ -240,13 +245,15 @@ final readonly class Containment
 
         try {
             Storage::disk('local')->put(self::VERDICT_PATH, $payload);
-        } catch (\Throwable) {
+        } catch (\Throwable $failure) {
             /*
-             * 🛑 Swallowed, like §20.3's decision log. A containment probe that
+             * 🛑 Not raised, like §20.3's decision log. A containment probe that
              * could not write its verdict must not take the application down —
              * the health endpoint reports `never_run`, which is the honest
-             * answer and is already treated as a failure.
+             * answer and is already treated as a failure. Reported, like the
+             * decision log, so the cause is on record (Q-18).
              */
+            SwallowedErrors::report(SwallowSite::ContainmentVerdict, $failure);
         }
     }
 

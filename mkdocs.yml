@@ -35,6 +35,7 @@ nav:
       - Redirects and crawlers: operator/docs/redirects.md
       - Who may read it: operator/docs/access.md
       - Signing in to the dashboard: operator/docs/authentication.md
+      - Roles and what they allow: operator/docs/roles.md
       - Private without an IdP: operator/docs/providers.md
       - Connecting an IdP: operator/docs/oidc.md
       - Sessions and their limits: operator/docs/sessions.md

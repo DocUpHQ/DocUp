@@ -10,6 +10,7 @@ namespace App\Auth\Providers;
 use App\Access\CredentialScope;
 use App\Audit\ActorType;
 use App\Audit\Audit;
+use App\Http\Middleware\ConvertShareLink;
 use App\Models\Project;
 use App\Support\SecretToken;
 use App\Support\Uuid;
@@ -76,6 +77,14 @@ final readonly class ReaderCredentials
      */
     private const int DEFAULT_COOKIE_SECONDS = 3600;
 
+    /**
+     * The query parameter a share link arrives in (§8.12.16). Named here, with
+     * the credentials it carries, so the commands and screens that print a
+     * link and the middleware that reads one share a single spelling; see
+     * {@see ConvertShareLink} for why it is not `token`.
+     */
+    public const string SHARE_PARAMETER = 'docup_share';
+
     public function __construct(private ReaderThrottle $throttle) {}
 
     /**
@@ -128,10 +137,24 @@ final readonly class ReaderCredentials
 
         $binding = DB::table('auth_provider_bindings')
             ->where('id', $bindingId)
-            ->first(['id', 'shareable', 'type', 'state']);
+            ->first(['id', 'shareable', 'type', 'state', 'scope_type', 'scope_id', 'organisation_id']);
 
-        if ($binding === null) {
+        /*
+         * 🛑 Phase 42: a binding the project can reach, and one of the
+         * credential's own kind. Until the API exposed this method nothing
+         * but first-party code chose the binding; a request now names it, and
+         * an identifier from another organisation must be "no such binding",
+         * never a credential minted against someone else's provider.
+         */
+        if ($binding === null || ! self::reaches($binding, $project)) {
             throw BindingRefused::of(BindingRejection::UnknownDriver, 'no such binding');
+        }
+
+        if ($binding->type !== $kind) {
+            throw BindingRefused::of(
+                BindingRejection::ConfigInvalid,
+                'a '.$kind.' is issued against a '.$kind.' binding, not a '.$binding->type.' one',
+            );
         }
 
         /*
@@ -301,6 +324,75 @@ final readonly class ReaderCredentials
         }
 
         return null;
+    }
+
+    /**
+     * §8.12.19's human test login for a share-link or reader-token binding:
+     * does this secret (and, for a passworded link, this password) belong to
+     * a live credential **on this binding**? (Phase 42, RM-2.)
+     *
+     * The same hash, revocation, expiry and use-limit checks as
+     * {@see self::resolve()}, kept in this class because it is the sole
+     * reader of the table — with one difference, which is the point: the
+     * binding must be in `verifying`, where `resolve()` requires `active`.
+     * A test login is how a binding gets out of `verifying`, so it cannot
+     * demand that the binding already has. It counts a use, because a test
+     * credential is a credential and its limit is still its limit.
+     *
+     * @param  string  $bindingId  raw 16 bytes
+     */
+    public function presentsForTestLogin(
+        string $secret,
+        string $bindingId,
+        ?string $password,
+        ?string $address,
+        ?int $now = null,
+    ): bool {
+        $now ??= time();
+
+        $candidates = DB::table('reader_credentials')
+            ->join('auth_provider_bindings', 'auth_provider_bindings.id', '=', 'reader_credentials.binding_id')
+            ->where('reader_credentials.secret_hash_prefix', SecretToken::prefix($secret))
+            ->where('reader_credentials.binding_id', $bindingId)
+            ->whereNull('reader_credentials.revoked_at')
+            ->limit(8)
+            ->get([
+                'reader_credentials.id',
+                'reader_credentials.secret_hash',
+                'reader_credentials.password_hash',
+                'reader_credentials.expires_at',
+                'reader_credentials.max_uses',
+                'reader_credentials.uses',
+                'auth_provider_bindings.state as binding_state',
+            ]);
+
+        foreach ($candidates as $row) {
+            if (! is_string($row->secret_hash) || ! SecretToken::matches($secret, $row->secret_hash)) {
+                continue;
+            }
+
+            if ($row->binding_state !== BindingState::Verifying->value) {
+                return false;
+            }
+
+            if (is_string($row->expires_at) && strtotime((string) $row->expires_at) <= $now) {
+                return false;
+            }
+
+            if ($row->max_uses !== null && (int) $row->uses >= (int) $row->max_uses) {
+                return false;
+            }
+
+            if (is_string($row->password_hash) && $row->password_hash !== '') {
+                if ($password === null || $password === '' || ! $this->passwordMatches((string) $row->id, $password, $address)) {
+                    return false;
+                }
+            }
+
+            return $this->countUse((string) $row->id, $now);
+        }
+
+        return false;
     }
 
     /**
@@ -493,5 +585,48 @@ final readonly class ReaderCredentials
         }
 
         return $out;
+    }
+
+    /**
+     * Whether a binding applies to a project: its own, its organisation's, or
+     * the installation's (§8.12.2's three scopes).
+     */
+    private static function reaches(\stdClass $binding, Project $project): bool
+    {
+        return match ($binding->scope_type ?? null) {
+            'project' => $binding->scope_id === $project->id,
+            'organisation' => $binding->organisation_id === $project->organisation_id,
+            'installation' => true,
+            default => false,
+        };
+    }
+
+    /**
+     * A project's credentials, revoked ones included, as rows (Phase 42's
+     * API). Here because this namespace is the one reader of
+     * `reader_credentials`; the presenter never answers a hash.
+     *
+     * @return list<\stdClass>
+     */
+    public function rowsForProject(Project $project): array
+    {
+        return array_values(DB::table('reader_credentials')
+            ->where('project_id', $project->id)
+            ->orderBy('created_at')
+            ->get()
+            ->all());
+    }
+
+    /**
+     * One of a project's credentials, by its textual id or raw bytes, or null.
+     */
+    public function rowForProject(Project $project, string $reference): ?\stdClass
+    {
+        $id = Uuid::tryToBytes($reference);
+
+        return $id === null ? null : DB::table('reader_credentials')
+            ->where('id', $id)
+            ->where('project_id', $project->id)
+            ->first();
     }
 }

@@ -24,6 +24,10 @@ use Symfony\Component\HttpFoundation\Cookie;
  * > `Domain` attribute, which would defeat this table's own rule and §14.1/2's
  * > containment argument. No cookie is ever set on a parent domain."
  *
+ * "These five" is the specification's count. The class holds six, because
+ * §8.12.16's share link needs a sixth row; {@see self::SHARE} has the
+ * amendment that adds it, and the rule above applies to it unchanged.
+ *
  * 🛑 **One factory, because the failure mode is silence.** A `__Host-` cookie
  * with a `Domain` attribute or a path other than `/` is not rejected loudly —
  * the browser simply does not store it, the next request arrives with no
@@ -96,13 +100,16 @@ final readonly class ReaderCookies
     public const string SHARE = '__Host-docup_share';
 
     /**
-     * §12.4's dashboard cookie, named here only so the table is complete and
+     * §12.4's dashboard cookie, named here so the table is complete and
      * testable in one place.
      *
-     * 🛑 This class never **makes** it: it is Laravel's session cookie,
-     * configured in `config/session.php`, on a different origin. Naming it
-     * without owning it is the point — §12.4 is five rows, and a table that
-     * listed four would read as if the fifth had no rule.
+     * 🛑 This class never **makes** it: it is Laravel's session cookie, made
+     * by the framework on a different origin. But `config/session.php` takes
+     * its name from here rather than from the environment, because a name
+     * written twice drifted once — to `__Host-docup-session` — and a name an
+     * environment variable could set is one that can lose its `__Host-`
+     * prefix. Naming it without owning it is still the point: a table that
+     * left the dashboard row out would read as if that cookie had no rule.
      */
     public const string DASHBOARD = '__Host-docup_session';
 
@@ -122,19 +129,33 @@ final readonly class ReaderCookies
     public const int SESSION_TTL_MINUTES = 24 * 60;
 
     /**
-     * §12.4's five rows, for the test that asserts the table.
+     * Every row of §12.4, for the tests that assert the table.
      *
      * @return list<string>
      */
     public static function names(): array
     {
+        return [self::DASHBOARD, ...self::documentationOrigin()];
+    }
+
+    /**
+     * 🛑 §12.4's rows whose scope is a documentation origin: every cookie a
+     * documentation origin may set, and nothing else.
+     *
+     * One list, so the two things that must agree with the table read it
+     * rather than restate it: {@see self::forget()} refuses any other name,
+     * and a reader's logout expires every one of these.
+     *
+     * @return list<string>
+     */
+    public static function documentationOrigin(): array
+    {
         return [
-            self::DASHBOARD,
             self::SESSION,
             self::GRANT,
             self::CACHE_KEY,
             self::STATE,
-            /* 🛑 The sixth; see the constant for the §12.4 amendment it proposes. */
+            /* 🛑 The sixth row; see the constant for the §12.4 amendment it proposes. */
             self::SHARE,
         ];
     }
@@ -218,14 +239,28 @@ final readonly class ReaderCookies
     }
 
     /**
-     * An expiry for one of the four, for a logout or a failed handoff.
+     * An expiry for one of the documentation origin's rows, for a logout or a
+     * failed handoff.
      *
      * 🛑 Carries the **same** attributes as the cookie it clears. A clearing
      * cookie whose path or domain differs is a new cookie the browser stores
      * beside the old one, and the old one keeps being sent.
+     *
+     * 🛑 And only for a name the table lists. An expiry is still a
+     * `Set-Cookie`, so without this check this factory would be the one way
+     * to put a name §12.4 does not list on the wire.
+     *
+     * @param  string  $name  one of {@see self::documentationOrigin()}
+     *
+     * @throws \InvalidArgumentException when §12.4 lists no such cookie on a
+     *                                   documentation origin
      */
     public static function forget(string $name): Cookie
     {
+        if (! in_array($name, self::documentationOrigin(), true)) {
+            throw new \InvalidArgumentException('§12.4 lists no documentation-origin cookie named '.$name.'.');
+        }
+
         return self::make($name, '', -3600);
     }
 

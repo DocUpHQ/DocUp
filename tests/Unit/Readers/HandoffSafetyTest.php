@@ -13,6 +13,7 @@ use App\Readers\ReaderCookies;
 use App\Readers\ReaderHandoff;
 use App\Readers\ReaderHandoffState;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\CookieTable;
 
 /**
  * The pure halves of §8.12.10 and §12.4: the PKCE pair, the return path and the
@@ -280,14 +281,59 @@ final class HandoffSafetyTest extends TestCase
          * would have avoided the amendment and why each makes the mechanism
          * worse.
          *
-         * The count is asserted **exactly** so a seventh cookie cannot appear
-         * without this test and its reasoning being revisited — which is the
-         * whole value of §12.4 being one table.
+         * 🛑 Asserted **name by name** against {@see CookieTable}, not counted.
+         * A count is the number somebody edits beside a seventh cookie, which
+         * is how the sixth reached this class before §12.4 had a row for it
+         * (C-09).
          */
-        $this->assertCount(6, ReaderCookies::names(), '§12.4 plus §8.12.16’s share cookie');
+        $this->assertSame([CookieTable::DASHBOARD, ...CookieTable::DOCUMENTATION_ORIGIN], ReaderCookies::names());
+        $this->assertSame(CookieTable::DOCUMENTATION_ORIGIN, ReaderCookies::documentationOrigin());
 
         foreach (ReaderCookies::names() as $name) {
             $this->assertStringStartsWith('__Host-', $name);
+        }
+    }
+
+    /**
+     * 🛑 Every name the class declares is a row of the table.
+     *
+     * A constant that never reached {@see ReaderCookies::names()} would leave
+     * the assertion above passing while a factory written beside it set a
+     * cookie §12.4 does not list.
+     */
+    public function test_every_name_the_cookie_class_declares_is_a_row_of_the_table(): void
+    {
+        $declared = [];
+
+        foreach ((new \ReflectionClass(ReaderCookies::class))->getReflectionConstants() as $constant) {
+            $value = $constant->getValue();
+
+            if (is_string($value)) {
+                $declared[] = $value;
+            }
+        }
+
+        $this->assertEqualsCanonicalizing([CookieTable::DASHBOARD, ...CookieTable::DOCUMENTATION_ORIGIN], $declared);
+    }
+
+    /**
+     * 🛑 And the one factory that takes a name cannot put an unlisted one on
+     * the wire: an expiry is a `Set-Cookie` too.
+     *
+     * The dashboard's name is refused as well. It is a row of §12.4, but not
+     * of a documentation origin, and nothing there has any business setting
+     * it.
+     */
+    public function test_an_expiry_for_a_cookie_the_table_does_not_list_is_refused(): void
+    {
+        foreach (['__Host-docup_other', CookieTable::DASHBOARD, 'XSRF-TOKEN'] as $name) {
+            try {
+                ReaderCookies::forget($name);
+
+                $this->fail("forget() made an expiry for {$name}, which no documentation-origin row of §12.4 names");
+            } catch (\InvalidArgumentException) {
+                $this->addToAssertionCount(1);
+            }
         }
     }
 
@@ -414,15 +460,22 @@ final class HandoffSafetyTest extends TestCase
             $expect = (string) ($case['expect'] ?? '');
 
             /*
-             * Four expectation shapes, each legitimate: a {@see HandoffRejection}
+             * Five expectation shapes, each legitimate: a {@see HandoffRejection}
              * value, an HTTP status (§8.12.23's rule is about a response), a
              * normalised return path (`reader-003`, whose whole point is what
-             * the value becomes rather than that it is refused), and since
+             * the value becomes rather than that it is refused), since
              * Phase 38 a generated-file resolver outcome (`reader-011`, whose
              * whole point is which copy is served, not that anything is
-             * refused).
+             * refused), and since Phase 40 a row of §12.4 that the response
+             * must expire (`reader-013`, whose whole point is what a sign-out
+             * leaves behind).
              */
-            if (ctype_digit($expect) || str_starts_with($expect, '/') || in_array($expect, $outcomes, true)) {
+            if (
+                ctype_digit($expect)
+                || str_starts_with($expect, '/')
+                || in_array($expect, $outcomes, true)
+                || in_array($expect, CookieTable::DOCUMENTATION_ORIGIN, true)
+            ) {
                 continue;
             }
 

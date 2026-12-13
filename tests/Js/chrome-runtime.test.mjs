@@ -495,3 +495,227 @@ test('the payload is requested for the document being read, with credentials', a
 
     context.close()
 })
+
+// ------------------------------------------------- §9.5.3, the chrome's words
+
+/*
+ * Phase 43 (RM-20, D1-06). The chrome speaks the documentation's language: the
+ * payload carries the strings (`App\Addons\ChromeStrings`), and the runtime's
+ * own table is only the English default for a payload that predates them.
+ */
+const FRENCH = {
+    search: 'Rechercher',
+    search_label: 'Rechercher dans cette documentation',
+    feedback_question: 'Cette page vous a-t-elle été utile ?',
+    feedback_yes: 'Oui',
+    feedback_no: 'Non',
+    feedback_thanks: 'Merci.',
+    banner_old_version: 'Vous lisez la version :version, qui n’est pas la version actuelle.',
+    action_old_version: 'Aller à la version actuelle',
+}
+
+test('§9.5.3: the chrome speaks the language of the strings it is given', async () => {
+    const context = await run({ body: MKDOCS, lang: 'fr', data: payload({ analytics: MEASURING, strings: FRENCH }) })
+    const panel = feedbackPanel(context)
+
+    assert.equal(panel.querySelector('.question').textContent, 'Cette page vous a-t-elle été utile ?')
+
+    const [yes, no] = panel.querySelectorAll('button')
+
+    assert.equal(yes.textContent, 'Oui')
+    assert.equal(no.textContent, 'Non')
+
+    yes.dispatchEvent(new context.window.Event('click'))
+    assert.equal(panel.querySelector('.outcome').textContent, 'Merci.')
+
+    context.close()
+})
+
+test('§9.5.3: a banner fills its placeholders and inserts them as text', async () => {
+    const banner = {
+        kind: 'addons.old_version',
+        tone: 'warning',
+        values: { version: '<img src=x onerror=alert(1)>' },
+        href: '/en/latest/',
+    }
+    const context = await run({ data: payload({ strings: FRENCH, notifications: [banner] }) })
+    const root = context.shadows[0]
+    const node = root.querySelector('.banner[data-kind="addons.old_version"]')
+
+    assert.ok(node, 'the banner renders')
+    assert.equal(
+        node.querySelector('span').textContent,
+        'Vous lisez la version <img src=x onerror=alert(1)>, qui n’est pas la version actuelle.',
+    )
+    assert.equal(node.querySelector('img'), null, '🛑 a substitution is text, never markup')
+    assert.equal(node.querySelector('a').textContent, 'Aller à la version actuelle')
+
+    context.close()
+})
+
+test('§9.5.3: without strings in the payload the chrome is English, as before', async () => {
+    const context = await run({ body: MKDOCS, data: payload({ analytics: MEASURING }) })
+
+    assert.equal(feedbackPanel(context).querySelector('.question').textContent, 'Was this page helpful?')
+
+    context.close()
+})
+
+test('the runtime defaults and lang/en/reader.php name the same strings', async () => {
+    const { readFile } = await import('node:fs/promises')
+    const runtime = await readFile(new URL('../../resources/js/chrome/docup.js', import.meta.url), 'utf8')
+    const catalogue = await readFile(new URL('../../lang/en/reader.php', import.meta.url), 'utf8')
+
+    const table = runtime.slice(runtime.indexOf('const STRINGS = {'), runtime.indexOf('\n}\n', runtime.indexOf('const STRINGS = {')))
+    const chrome = catalogue.slice(catalogue.indexOf("'chrome' => ["))
+
+    const runtimeKeys = [...table.matchAll(/^\s{4}([a-z_]+): '((?:[^'\\]|\\.)*)',$/gm)].map((m) => [m[1], m[2]])
+    const catalogueKeys = [...chrome.matchAll(/^\s{8}'([a-z_]+)' => '((?:[^'\\]|\\.)*)',$/gm)].map((m) => [m[1], m[2]])
+
+    assert.ok(runtimeKeys.length > 10, 'the runtime table was found')
+    assert.deepEqual(
+        Object.fromEntries(runtimeKeys),
+        Object.fromEntries(catalogueKeys),
+        'a key or an English sentence differs between docup.js and lang/en/reader.php',
+    )
+})
+
+// --------------------------------------------- §8.11.9, rel=canonical in the DOM
+
+/*
+ * Phase 43 (RM-119, B-61): the `Link` header already carried the canonical URL;
+ * the DOM did not, and a crawler that ignores headers saw every serving alias
+ * as an indexable copy.
+ */
+function canonicals(context) {
+    return [...context.document.head.querySelectorAll('link[rel="canonical"]')].map((link) => link.getAttribute('href'))
+}
+
+test('§8.11.9: the runtime adds rel=canonical from the payload', async () => {
+    const context = await run()
+
+    assert.deepEqual(canonicals(context), ['https://demo.docs.test/en/v1/guide.html'])
+
+    context.close()
+})
+
+test('§8.11.9: a generator canonical is updated in place, never duplicated', async () => {
+    const context = await run({ head: '<link rel="canonical" href="https://elsewhere.example/guide.html">' })
+
+    assert.deepEqual(canonicals(context), ['https://demo.docs.test/en/v1/guide.html'], 'one link, naming the canonical host')
+
+    context.close()
+})
+
+test('§8.11.9: api_only sets it too, and off touches nothing', async () => {
+    const apiOnly = await run({ data: payload({ chrome_mode: 'api_only' }) })
+
+    assert.deepEqual(canonicals(apiOnly), ['https://demo.docs.test/en/v1/guide.html'])
+    apiOnly.close()
+
+    const off = await run({ head: '<link rel="canonical" href="https://elsewhere.example/">', data: payload({ chrome_mode: 'off' }) })
+
+    assert.deepEqual(canonicals(off), ['https://elsewhere.example/'], '§8.15.7: the opt-out leaves the page as written')
+    off.close()
+})
+
+test('§8.11.9: a canonical that is not an absolute http(s) URL is ignored', async () => {
+    for (const canonical of ['javascript:alert(1)', '/relative/path', '', null]) {
+        const context = await run({ data: payload({ canonical }) })
+
+        assert.deepEqual(canonicals(context), [], `ignored: ${String(canonical)}`)
+        context.close()
+    }
+})
+
+/*
+ * §8.14.7's logo and footer (Phase 43, RM-57 D1-05). Until Phase 43 an
+ * uploaded logo and a theme's footer reached the payload and nothing drew
+ * them.
+ */
+
+/** A payload whose branding carries the given assets and chrome content. */
+function branded({ assets = {}, footer = [] } = {}) {
+    const base = payload()
+
+    return payload({ branding: { ...base.branding, assets, chrome: { ...base.branding.chrome, footer } } })
+}
+
+/** The first element matching a selector in any of the runtime's closed roots. */
+function inRoots(context, selector) {
+    for (const root of context.shadows ?? []) {
+        const found = root.querySelector(selector)
+
+        if (found) {
+            return found
+        }
+    }
+
+    return null
+}
+
+const LOGO = {
+    url: 'https://assets.docs.test/_/asset/' + 'b'.repeat(64) + '.svg',
+    media_type: 'image/svg+xml',
+    width: 120,
+    height: 32,
+    alt: 'Demo Docs',
+}
+
+test('§8.14.7: the logo is drawn as an <img> from the asset host, beside the name', async () => {
+    const context = await run({ data: branded({ assets: { 'asset.logo': LOGO } }) })
+    const logo = inRoots(context, '.brand img.logo')
+
+    assert.ok(logo, 'the uploaded logo is drawn')
+    assert.equal(logo.getAttribute('src'), LOGO.url)
+    assert.equal(logo.getAttribute('width'), '120', 'its dimensions are reserved, so the bar does not shift')
+    assert.equal(logo.getAttribute('height'), '32')
+    assert.equal(logo.getAttribute('alt'), '', 'decorative: the name beside it is the text')
+    assert.match(inRoots(context, '.brand').textContent, /Demo Docs/)
+
+    context.close()
+})
+
+test('🛑 §8.14.7: a logo URL that is not http(s) or root-relative draws nothing', async () => {
+    for (const url of ['javascript:alert(1)', 'data:image/svg+xml,<svg/>', '//evil.example/x.svg', '', null]) {
+        const context = await run({ data: branded({ assets: { 'asset.logo': { ...LOGO, url } } }) })
+
+        assert.equal(inRoots(context, '.brand img'), null, `no image for: ${String(url)}`)
+        assert.match(inRoots(context, '.brand').textContent, /Demo Docs/, 'the name still is')
+        context.close()
+    }
+})
+
+test('§8.14.7: the footer is drawn in its own root at the end of the body', async () => {
+    const footer = [
+        { label: 'Project', links: [{ label: 'Source', href: 'https://git.example/demo' }, { label: 'Bad', href: 'javascript:alert(1)' }] },
+        { label: 'Help', links: [{ label: 'Support', href: '/en/v1/support.html' }] },
+    ]
+    const context = await run({ body: MKDOCS, data: branded({ footer }) })
+    const drawn = inRoots(context, 'footer.footer')
+
+    assert.ok(drawn, 'the footer is drawn')
+    assert.deepEqual([...drawn.querySelectorAll('.heading')].map((node) => node.textContent), ['Project', 'Help'])
+    assert.deepEqual(
+        [...drawn.querySelectorAll('a')].map((node) => node.getAttribute('href')),
+        ['https://git.example/demo', '/en/v1/support.html'],
+        '🛑 a javascript: link is dropped rather than drawn',
+    )
+
+    const hosts = [...context.document.body.children].filter((node) => node.tagName.toLowerCase().startsWith('docup-chrome'))
+
+    assert.equal(hosts.length, 2, 'the bar and the footer are separate hosts')
+    assert.equal(context.document.body.lastElementChild, hosts[1], 'the footer is last, after the document')
+
+    context.close()
+})
+
+test('§8.14.7: a theme with no footer adds no host for one', async () => {
+    const context = await run({ body: MKDOCS })
+    const hosts = [...context.document.body.children].filter((node) => node.tagName.toLowerCase().startsWith('docup-chrome'))
+
+    assert.equal(hosts.length, 1)
+    assert.equal(inRoots(context, 'footer'), null)
+
+    context.close()
+})

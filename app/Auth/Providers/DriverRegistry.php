@@ -20,6 +20,7 @@ use App\Auth\Providers\Drivers\ReaderTokenDriver;
 use App\Auth\Providers\Drivers\SamlDriver;
 use App\Auth\Providers\Drivers\SharedLinkDriver;
 use App\Unsafe\UnsafeMode;
+use Illuminate\Container\Container;
 
 /**
  * 🛑 §8.12.2's registry: what makes `auth_provider_bindings.type` a free string
@@ -153,7 +154,142 @@ final class DriverRegistry
      */
     public static function types(): array
     {
-        return array_keys(self::DRIVERS);
+        return array_keys(self::drivers());
+    }
+
+    /**
+     * §8.12.2's installable drivers: the first-party list, then every sound
+     * third-party driver registered under `docup.auth.drivers` (Phase 42,
+     * RM-133 C-13).
+     *
+     * 🛑 First-party entries are written first and a third-party type that
+     * names one is refused rather than merged, so a package can never replace
+     * `oidc` or `saml` — whose protocol validation §8.12.18 requires the
+     * framework, not the driver, to enforce.
+     *
+     * @return array<string, class-string<AuthComponent>>
+     */
+    private static function drivers(): array
+    {
+        return self::DRIVERS + self::thirdParty();
+    }
+
+    /**
+     * The sound third-party drivers, by type.
+     *
+     * @return array<string, class-string<AuthComponent>>
+     */
+    private static function thirdParty(): array
+    {
+        $sound = [];
+
+        foreach (self::thirdPartyCandidates() as $class) {
+            if (self::thirdPartyProblem($class) === null && is_subclass_of($class, AuthComponent::class)) {
+                $sound[$class::type()] = $class;
+            }
+        }
+
+        return $sound;
+    }
+
+    /**
+     * What `docup:doctor` reports: each registered third-party driver the
+     * registry refused, and why.
+     *
+     * @return list<string>
+     */
+    public static function thirdPartyProblems(): array
+    {
+        $problems = [];
+
+        foreach (self::thirdPartyCandidates() as $class) {
+            $problem = self::thirdPartyProblem($class);
+
+            if ($problem !== null) {
+                $problems[] = $problem;
+            }
+        }
+
+        return $problems;
+    }
+
+    /**
+     * The third-party types admitted, for `docup:doctor` and `docup:auth:list`.
+     *
+     * @return list<string>
+     */
+    public static function thirdPartyTypes(): array
+    {
+        return array_keys(self::thirdParty());
+    }
+
+    /**
+     * §8.12.17's classification of a sound third-party driver, which only the
+     * driver can supply: {@see AccessLeaf::forDriver()} consults this for a
+     * type its table does not name, so §8.12.7's satisfiability invariant
+     * sees a third-party `gate` as a gate.
+     */
+    public static function thirdPartyLeaf(string $type): ?AccessLeaf
+    {
+        $class = self::thirdParty()[$type] ?? null;
+
+        return $class === null ? null : $class::leaf();
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function thirdPartyCandidates(): array
+    {
+        /*
+         * No application, no configuration, so no third-party drivers. The
+         * classification in §8.12.17 is pure and is unit-tested without a
+         * booted framework (Tests\Unit\Access\SatisfiabilityTest); asking
+         * the container for `config` there throws instead of answering.
+         */
+        if (! Container::getInstance()->bound('config')) {
+            return [];
+        }
+
+        $configured = config('docup.auth.drivers');
+
+        if (! is_array($configured)) {
+            return [];
+        }
+
+        return array_values(array_filter($configured, is_string(...)));
+    }
+
+    /**
+     * Why a registered third-party class is not admitted, or null when it is.
+     *
+     * 🛑 Only `binding` and `gate`. `public` is satisfied by every request;
+     * `share` and `bearer` are §12.3's narrowed credentials, whose scope lives
+     * in `reader_credentials` and is applied by first-party code a package
+     * cannot reach. A third-party driver claiming one of them would be
+     * classified as something it cannot honour.
+     */
+    private static function thirdPartyProblem(string $class): ?string
+    {
+        if (! class_exists($class) || ! is_subclass_of($class, AuthComponent::class)) {
+            return $class.' is not an '.AuthComponent::class;
+        }
+
+        $type = $class::type();
+
+        if (preg_match('/\A[a-z][a-z0-9_]{2,39}\z/', $type) !== 1) {
+            return $class.' reports type "'.$type.'", which is not a lower-case identifier of 3 to 40 characters';
+        }
+
+        if (array_key_exists($type, self::DRIVERS)) {
+            return $class.' reports type "'.$type.'", which is a first-party driver; a package cannot replace one';
+        }
+
+        if (! in_array($class::leaf(), [AccessLeaf::Binding, AccessLeaf::Gate], true)) {
+            return $class.' ("'.$type.'") reports leaf "'.$class::leaf()->value.'"; a third-party driver is a binding or a gate (SPEC 8.12.17)';
+        }
+
+        return null;
     }
 
     /**
@@ -167,7 +303,7 @@ final class DriverRegistry
      */
     public static function for(string $type): ?AuthComponent
     {
-        $class = self::DRIVERS[$type] ?? null;
+        $class = self::drivers()[$type] ?? null;
 
         /*
          * 🛑 No `instanceof AuthComponent` guard, and Larastan is why: the
@@ -260,7 +396,7 @@ final class DriverRegistry
      */
     public static function scopePermits(string $type, string $scopeType): bool
     {
-        $class = self::DRIVERS[$type] ?? null;
+        $class = self::drivers()[$type] ?? null;
 
         if ($class === null) {
             return false;
@@ -304,6 +440,15 @@ final class DriverRegistry
             return $named;
         }
 
+        /*
+         * 🛑 A third-party type is off until named, for the same reason
+         * (RM-133): `composer require` is not an operator deciding to accept a
+         * new kind of credential, and a permissive default would make it one.
+         */
+        if (! array_key_exists($type, self::DRIVERS)) {
+            return $named;
+        }
+
         // §8.22.11: one registry, one parse. UnsafeMode's docblock records
         // what the three different spellings of this read used to mean.
         if (UnsafeMode::AllowUnlistedAuthTypes->isOn()) {
@@ -331,7 +476,7 @@ final class DriverRegistry
     {
         $problems = [];
 
-        foreach (self::DRIVERS as $type => $class) {
+        foreach (self::drivers() as $type => $class) {
             /*
              * The interface is guaranteed by `class-string<AuthComponent>`, so
              * what is left to assert is the two things a type system cannot:
