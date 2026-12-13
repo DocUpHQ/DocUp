@@ -1313,9 +1313,12 @@ jobs:
       NO_COLOR: '1'
 
     steps:
+      # The whole history: the score is taken over the lines the diff
+      # changed, so the base commit must be here to diff against.
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Set up PHP
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
@@ -1360,32 +1363,35 @@ jobs:
           php artisan key:generate
           php artisan migrate --force --no-interaction
 
-      # 🛑 `--min` comes from the committed threshold rather than being written
-      # here, so the `thresholds` job's "a threshold must not decrease" check
-      # governs this gate too. A number in the workflow would be a second copy
-      # that could drift below the first. So does the uncovered allowance,
-      # read with it.
+      # 🛑 SPEC 9.4's score, over the executable lines the diff changed
+      # (as amended, RM-28: the maintainer's Proposals A and C).
+      # Pest runs every mutant; .github/scripts/mutation-score.php then
+      # scores those on the changed lines, leaving out constants, enum cases
+      # and property defaults, which no test can reach. It reports the whole
+      # class's score beside it, and its header says why it fails closed.
       #
-      # The uncovered count runs in this step, after the score, rather than
-      # in a step of its own: a step that runs on a condition other than
-      # `failure()` is one GateIntegrityTest refuses (CI-14).
+      # 🛑 NO `--min` ON PEST, DELIBERATELY. Pest's `--min` scores every
+      # mutant in the group's files, which is what the amendment replaced: a
+      # one-line change would carry a 1,500-line class, and fail on code it
+      # never touched.
+      #
+      # Both numbers come from the committed configuration rather than being
+      # written here, so the `thresholds` job's "a threshold must not
+      # decrease" check governs this gate too. A number in the workflow would
+      # be a second copy that could drift below the first.
       #
       # 🛑 AND THERE IS NO `--coverage` HERE, DELIBERATELY. It belongs on a
       # coverage run and looks like it belongs on this one, so the next person
-      # to read this will add it; the first version of this job did. Pest
-      # registers `Pest\Mutate\Plugins\Mutate` BEFORE `Pest\Plugins\Coverage`
-      # and `MinScoreOption::remove()` returns false -- so the mutation plugin
-      # reads `--min` and then LEAVES IT in the argument list, where the
-      # coverage plugin pops it as a *coverage* threshold. With `--coverage`
-      # present that plugin then goes looking for a report the mutation run
-      # never writes and the step dies on
-      # `Coverage not found in path: vendor/pestphp/pest/.temp/coverage.php`
-      # AFTER printing a passing score. Mutation testing needs the coverage
-      # DRIVER, which `coverage: pcov` above provides; it does not need the
-      # flag, and the plugin appends its own `--coverage-php` when the flag is
-      # absent.
+      # to read this will add it; the first version of this job did. With
+      # `--coverage` present, Pest's coverage plugin goes looking for a report
+      # the mutation run never writes, and the step dies on
+      # `Coverage not found in path: vendor/pestphp/pest/.temp/coverage.php`.
+      # Mutation testing needs the coverage DRIVER, which `coverage: pcov`
+      # above provides; it does not need the flag, and the plugin appends its
+      # own `--coverage-php` when the flag is absent.
       - name: SPEC 9.4's mutation score
         env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
           CLASSES: ${{ matrix.group.classes }}
           FILES: ${{ matrix.group.paths }}
           TESTS: ${{ matrix.group.tests }}
@@ -1409,8 +1415,8 @@ jobs:
             exit 1
           fi
 
-          echo "minimum mutation score: ${min}%"
-          echo "uncovered mutants allowed: ${max}"
+          echo "minimum mutation score on the changed executable lines: ${min}%"
+          echo "uncovered mutants allowed on them: ${max}"
           echo "classes: ${CLASSES}"
           echo "files: ${FILES}"
           echo "tests: ${TESTS}"
@@ -1430,17 +1436,11 @@ jobs:
           # form reported 175.
           ./vendor/bin/pest \
             --mutate \
-            --min="$min" \
             --path="$FILES" \
             "${tests[@]}" \
             --colors=never 2>&1 | tee /tmp/mutation.log
 
-          # Counts the mutants on lines a test can reach. One on a constant, an
-          # enum case or a property default is reported UNCOVERED whatever the
-          # tests do, because no coverage driver records those lines; the
-          # script lists them, and the score above has already counted them as
-          # not killed. Its header says why.
-          php .github/scripts/mutation-uncovered.php /tmp/mutation.log "$max"
+          php .github/scripts/mutation-score.php /tmp/mutation.log "$BASE" "$min" "$max"
 
       - name: The score, on failure
         if: failure()

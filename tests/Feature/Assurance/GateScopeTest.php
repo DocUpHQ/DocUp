@@ -79,6 +79,7 @@ final class GateScopeTest extends TestCase
 
         $this->assertSame(1, $manifest['workflow.mutation_runs']['value']);
         $this->assertSame(1, $manifest['workflow.mutation_diff_scope']['value']);
+        $this->assertSame(1, $manifest['workflow.mutation_score_check']['value']);
         $this->assertSame(1, $manifest['workflow.mutation_uncovered_check']['value']);
         $this->assertSame(0, $manifest['workflow.mutation_narrowing_flags']['value'], 'nothing may narrow the mutation run');
         $this->assertSame(1, $manifest['health.ratchet']['value']);
@@ -133,7 +134,9 @@ final class GateScopeTest extends TestCase
             'the corpus driver floor lowered' => ['config/docup.php', fn (string $t): string => str_replace("'corpus_min_drivers' => 20", "'corpus_min_drivers' => 2", $t), '[gates.corpus_min_drivers] decreased: 20 -> 2'],
             'uncovered mutants dropped from the score' => ['.github/workflows/gate.yml', fn (string $t): string => str_replace("            --mutate \\\n", "            --mutate \\\n            --covered-only \\\n", $t), '[workflow.mutation_narrowing_flags] increased: 0 -> 1'],
             'the uncovered check removed' => ['.github/workflows/gate.yml', fn (string $t): string => str_replace('mutation_max_uncovered', 'mutation_max_uncounted', $t), '[workflow.mutation_uncovered_check] decreased: 1 -> 0'],
-            'the uncovered count no longer run' => ['.github/workflows/gate.yml', fn (string $t): string => str_replace('php .github/scripts/mutation-uncovered.php /tmp/mutation.log "$max"', 'true', $t), '[workflow.mutation_uncovered_check] decreased: 1 -> 0'],
+            'the score no longer held to the threshold' => ['.github/workflows/gate.yml', fn (string $t): string => str_replace('"$BASE" "$min" "$max"', '"$BASE" 1 "$max"', $t), '[workflow.mutation_score_check] decreased: 1 -> 0'],
+            'the score\'s threshold no longer read' => ['.github/workflows/gate.yml', fn (string $t): string => str_replace('mutation_min_score', 'mutation_floor', $t), '[workflow.mutation_score_check] decreased: 1 -> 0'],
+            'the uncovered count no longer held to the allowance' => ['.github/workflows/gate.yml', fn (string $t): string => str_replace('"$min" "$max"', '"$min" 99999', $t), '[workflow.mutation_uncovered_check] decreased: 1 -> 0'],
             'the diff scope removed' => ['.github/workflows/gate.yml', fn (string $t): string => str_replace('mutation-scope.php', 'mutation-fixed.php', $t), '[workflow.mutation_diff_scope] decreased: 1 -> 0'],
             'a job allowed to fail' => ['.github/workflows/gate.yml', fn (string $t): string => str_replace('    name: mutation score (', "    continue-on-error: true\n    name: mutation score (", $t), '[workflow.continue_on_error] increased: 0 -> 1'],
             'a namespace exempted from a preset' => ['tests/Arch/PresetsTest.php', fn (string $t): string => str_replace("        'App\\Session\\SessionManager',\n", "        'App\\Session\\SessionManager',\n        'App\\Serving',\n", $t), '[arch.exemptions] gained preset strict ignores App\Serving'],

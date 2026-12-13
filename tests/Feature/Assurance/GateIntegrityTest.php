@@ -192,8 +192,8 @@ final class GateIntegrityTest extends TestCase
                 'set -euo pipefail',
                 'if [ -z "$min" ] || [ "$min" -lt 1 ]; then',
                 'exit 1',
-                './vendor/bin/pest --mutate --min="$min" --path="$FILES" "${tests[@]}" --colors=never 2>&1 | tee /tmp/mutation.log',
-                'php .github/scripts/mutation-uncovered.php /tmp/mutation.log "$max"',
+                './vendor/bin/pest --mutate --path="$FILES" "${tests[@]}" --colors=never 2>&1 | tee /tmp/mutation.log',
+                'php .github/scripts/mutation-score.php /tmp/mutation.log "$BASE" "$min" "$max"',
             ],
         ],
         'ldap' => [

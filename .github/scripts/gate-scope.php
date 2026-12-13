@@ -152,9 +152,17 @@ final class GateScope
 
         $measures['workflow.mutation_runs'] = [self::FLOOR, str_contains($mutation, '--mutate') ? 1 : 0];
         $measures['workflow.mutation_diff_scope'] = [self::FLOOR, str_contains($workflow, 'mutation-scope.php') ? 1 : 0];
-        // The check reads the allowance and runs the script that counts
-        // against it. Either one gone is a check that no longer checks.
-        $measures['workflow.mutation_uncovered_check'] = [self::FLOOR, str_contains($mutation, 'mutation_max_uncovered') && str_contains($mutation, 'mutation-uncovered.php') ? 1 : 0];
+        /*
+         * SPEC 9.4's score and the uncovered count are both taken by
+         * mutation-score.php, over the changed executable lines (RM-28).
+         * Pest is given no `--min`, so the script is the only thing that can
+         * fail the job on a score. Each check reads its committed number and
+         * hands it to the script; either half gone is a check that no longer
+         * checks.
+         */
+        $hands = static fn (string $variable): bool => preg_match('/mutation-score\.php\b[^\n]*"\$'.$variable.'"/', $mutation) === 1;
+        $measures['workflow.mutation_score_check'] = [self::FLOOR, str_contains($mutation, 'mutation_min_score') && $hands('min') ? 1 : 0];
+        $measures['workflow.mutation_uncovered_check'] = [self::FLOOR, str_contains($mutation, 'mutation_max_uncovered') && $hands('max') ? 1 : 0];
         $measures['workflow.mutation_narrowing_flags'] = [self::CEILING, (int) preg_match_all('/--(?:covered-only|except|ignore)\b/', $mutation)];
         $measures['workflow.continue_on_error'] = [self::CEILING, (int) preg_match_all('/continue-on-error:\s*true/', $workflow)];
 
