@@ -19,7 +19,10 @@ use App\Models\WebhookEndpoint;
  * varchar, because a stored channel with no transport is a notification that
  * goes nowhere silently — which is §8.18.5's complaint one layer in. The
  * subscription table cannot hold a channel this enum does not define, and
- * `NotificationChannelTest` asserts every case has a transport.
+ * every case has a transport because {@see Notifications}' `send()` matches on
+ * it with no `default` arm: Larastan, which CI runs over `app/` at level 8,
+ * fails on a case that match does not handle (checked by planting one,
+ * RM-264).
  */
 enum NotificationChannel: string
 {

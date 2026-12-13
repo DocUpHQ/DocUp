@@ -107,7 +107,8 @@ final readonly class TokenGrammar
      * 🛑 Parsed rather than trusted, and the whole suite depends on it: a
      * default that did not satisfy its own grammar would be a theme that could
      * not be edited, because the first save would re-parse it and refuse.
-     * `TokenRegistryTest` asserts this for all forty-five.
+     * `TokenGrammarTest::test_every_registry_default_parses()` asserts this
+     * for every token that has a default to parse.
      *
      * @return array<string, TokenPair>
      *

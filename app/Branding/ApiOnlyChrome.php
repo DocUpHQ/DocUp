@@ -38,8 +38,9 @@ namespace App\Branding;
  * ## The reference example theme
  *
  * `resources/themes/api-only-reference.json` is a complete payload, and
- * `ApiOnlyContractTest` asserts that it matches what DocUp actually emits for
- * the installation default — field for field. 🛑 That assertion is the point of
+ * `BrandingRegistryTest::test_the_api_only_reference_matches_what_docup_emits()`
+ * asserts that it matches what DocUp actually emits for the installation
+ * default — field for field. 🛑 That assertion is the point of
  * shipping it: a reference example that drifts from the implementation is worse
  * than none, because an integrator builds against it and discovers the
  * difference in production. The file is the documentation; the test is what

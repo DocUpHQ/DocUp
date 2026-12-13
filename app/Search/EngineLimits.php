@@ -27,7 +27,8 @@ namespace App\Search;
  * So the minimum token length, the maximum, and the stopword count come from
  * `SHOW VARIABLES` and `INFORMATION_SCHEMA.INNODB_FT_DEFAULT_STOPWORD` at render
  * time. §8.16.2's own figures are asserted against a real server by
- * `EngineLimitsTest`, which is the only honest way to claim them — and if a
+ * `SearchSchemaTest::test_the_servers_fulltext_defaults_are_the_ones_8_16_2_states()`,
+ * which is the only honest way to claim them — and if a
  * MySQL release changes the default, the test says so rather than the UI
  * quietly lying.
  *

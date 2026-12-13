@@ -331,7 +331,7 @@ final class OpenApiTest extends TestCase
      */
     private const array UNWALKED = [
         'api.v3.builds.show' => 'needs a build row whose §8.5 access decision resolves, which is '
-            .'BuildAccessTest\'s subject rather than this contract\'s',
+            .'BuildLogApiTest\'s subject rather than this contract\'s',
         'api.v3.builds.log' => 'needs a log artifact on the object store, which §8.5.14\'s own '
             .'tests fetch; the response is undescribed here in any case',
         'api.v3.search' => 'needs a published index, which §8.14 builds; the response is '

@@ -99,7 +99,9 @@ chmod 600 "$CRED_FILE"
 # has no global or system git configuration, and these flags are the only
 # thing standing between a hostile URL and git's remote-helper machinery.
 # `App\Source\GitSafety` produces the same set for the application side; the
-# two are asserted equal by GitSafetyParityTest, because a divergence would
+# two are asserted equal by
+# GitSafetyTest::test_the_fetcher_enforces_the_same_configuration, because a
+# divergence would
 # mean the policy the application validates against is not the policy the
 # fetcher enforces.
 set -- \

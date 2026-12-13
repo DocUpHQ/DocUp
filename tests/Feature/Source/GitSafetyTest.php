@@ -151,9 +151,9 @@ final class GitSafetyTest extends TestCase
     /**
      * 🛑 The fetcher enforces exactly the policy this class describes.
      *
-     * `deploy/fetch-entrypoint.sh` once claimed that the two were "asserted
-     * equal by GitSafetyParityTest". They were not: no such test existed,
-     * and the claim sat in a comment until this test was written.
+     * `deploy/fetch-entrypoint.sh` once claimed that the two were asserted
+     * equal by a test that did not exist, and the claim sat in a comment
+     * until this test was written (RM-264).
      *
      * The divergence it guards against is not cosmetic. The application
      * validates a clone URL against one policy and the fetcher clones under

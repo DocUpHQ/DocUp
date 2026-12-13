@@ -85,7 +85,9 @@ final class TlsServiceProvider extends ServiceProvider
          * `BuildServiceProvider` skips its own check: a test that wants to
          * exercise the refusal calls the validator directly, and one that
          * does not should not have to configure TLS to boot. The rule is
-         * asserted both ways in `tests/Feature/Tls/PermissionEndpointTest.php`.
+         * asserted both ways in `TlsConfigurationTest`:
+         * `test_https_on_a_served_hostname_is_a_validation_error()` and
+         * `test_the_usable_endpoint_shapes_are_accepted()`.
          */
         if ($this->app->runningUnitTests()) {
             return;

@@ -26,6 +26,9 @@ use Tests\TestCase;
  * RFC, OIDC Core, SAML Profiles, ASVS, PCI DSS — names that document just
  * before it, on its line or at the end of the line above, and is not DocUp's
  * to resolve.
+ *
+ * The same walk holds the other citation a comment makes: the name of the
+ * test that holds a rule (RM-264).
  */
 final class CitationsResolveTest extends TestCase
 {
@@ -54,6 +57,20 @@ final class CitationsResolveTest extends TestCase
 
     /** Bytes, not /u: a hostile fixture is not valid UTF-8, and is still read. */
     private const string CITATION = '/(?:\xC2\xA7 ?|SPEC )(\d+(?:\.\d+)*)/';
+
+    /**
+     * A test's short name — a class name ending in `Test` — and the
+     * `::test_` method after it when one is named: bare, in a `{@see}` or at
+     * the end of a path.
+     */
+    private const string TEST_NAME = '/\b([A-Z][A-Za-z0-9]+Test)\b(?:::(test_\w+))?/';
+
+    /**
+     * The two names `resources/assurance/asvs-matrix.yaml` uses to show its
+     * citation forms, and `AsvsMatrixTest` repeats in a message: examples of
+     * a shape, not citations.
+     */
+    private const array PLACEHOLDER_TESTS = ['SomeTest', 'ToTest'];
 
     /** A named document just before the citation, or an RFC's number. */
     private const string ANOTHER_DOCUMENT = '/(?:RFC|OIDC|OpenID|Core|SAML|Profiles|Bindings|ASVS|WCAG|OAuth|JWS|JWT|JWA|ACME|NIST|PKCS|X\.509|draft-|ISO|DSS|PCI|CSS|Scoping|\d{4}\s*$)/';
@@ -94,6 +111,49 @@ final class CitationsResolveTest extends TestCase
         $this->assertSame([], $this->unresolvedIn("# {$spec}8.19.6 documents a 1 GB ceiling, {$mark}18.18 too", $known));
         $this->assertSame([], $this->unresolvedIn(" * RFC 8555 {$mark}7.5.1 says so, and 9700 {$mark}2.1.1 agrees.", $known));
         $this->assertSame([], $this->unresolvedIn(" * the hash OIDC\n * Core {$mark}3.1.3.6 describes", $known));
+    }
+
+    /**
+     * 🛑 Every test a comment names exists, and so does the test method it
+     * names (RM-264).
+     *
+     * A comment naming the test that asserts a rule is how a reader learns
+     * the rule is held, and a name that resolves to no test is a guarantee
+     * nobody holds. Thirty resolved to nothing when this was written: tests
+     * cited by a name they no longer had, and five rules whose test had never
+     * been written.
+     */
+    public function test_every_test_a_comment_names_exists(): void
+    {
+        $tests = $this->indexOfTests();
+        $unresolved = [];
+
+        foreach ($this->files() as $relative => $absolute) {
+            foreach ($this->unresolvedTestsIn((string) file_get_contents($absolute), $tests) as [$line, $name]) {
+                $unresolved[] = "{$relative}:{$line} names {$name}";
+            }
+        }
+
+        $this->assertGreaterThan(300, count($tests), 'the index reached the suite, not an empty tree');
+        $this->assertSame([], $unresolved, "these name a test that does not exist:\n".implode("\n", $unresolved));
+    }
+
+    /**
+     * The check catches a test that does not exist and a method a real test
+     * does not have, and passes a real test, a real method and a class of the
+     * product's own whose name ends in `Test`.
+     */
+    public function test_a_planted_test_name_is_caught_and_a_real_one_is_not(): void
+    {
+        $tests = $this->indexOfTests();
+
+        // Built rather than written, so this file names no missing test of its own.
+        $missing = 'Nowhere'.'Test';
+        $method = 'test_'.'nowhere';
+
+        $this->assertSame([[2, $missing]], $this->unresolvedTestsIn("/**\n * `{$missing}` asserts it.\n */", $tests));
+        $this->assertSame([[1, 'CitationsResolveTest::'.$method]], $this->unresolvedTestsIn(" * {@see CitationsResolveTest::{$method}()}", $tests));
+        $this->assertSame([], $this->unresolvedTestsIn(' * `CitationsResolveTest::test_every_test_a_comment_names_exists()` and `IsolationSelfTest`', $tests));
     }
 
     public function test_the_list_matches_the_specification_where_it_is_present(): void
@@ -151,6 +211,74 @@ final class CitationsResolveTest extends TestCase
                 }
 
                 $unresolved[] = [$index + 1, $number];
+            }
+        }
+
+        return $unresolved;
+    }
+
+    /**
+     * Every class whose name ends in `Test`, by short name: the suite's, with
+     * the test methods each declares, and the product's own with null — a
+     * self-test the product runs is a class, not a citation of the suite.
+     *
+     * Short names, because that is how a comment names a test. Suite classes
+     * that share one (there are several `ExitCriteriaTest`s) pool their
+     * methods, so a method is checked against all of them.
+     *
+     * @return array<string, array<string, true>|null>
+     */
+    private function indexOfTests(): array
+    {
+        $classes = [];
+
+        foreach ($this->files() as $relative => $absolute) {
+            if (preg_match('#^(tests|app)/(?:.+/)?([A-Z][A-Za-z0-9]+Test)\.php$#', $relative, $name) !== 1) {
+                continue;
+            }
+
+            if ($name[1] === 'app') {
+                $classes[$name[2]] = null;
+
+                continue;
+            }
+
+            preg_match_all('/function (test_\w+)\s*\(/', (string) file_get_contents($absolute), $methods);
+
+            $classes[$name[2]] = ($classes[$name[2]] ?? []) + array_fill_keys($methods[1], true);
+        }
+
+        return $classes;
+    }
+
+    /**
+     * The test names in one text that resolve to nothing, by line.
+     *
+     * @param  array<string, array<string, true>|null>  $tests  from {@see self::indexOfTests()}
+     * @return list<array{int, string}> line number, the name as cited
+     */
+    private function unresolvedTestsIn(string $text, array $tests): array
+    {
+        $unresolved = [];
+
+        foreach (explode("\n", $text) as $index => $line) {
+            if (preg_match_all(self::TEST_NAME, $line, $matches, PREG_SET_ORDER) < 1) {
+                continue;
+            }
+
+            foreach ($matches as $match) {
+                $class = $match[1];
+                $method = $match[2] ?? '';
+
+                if (in_array($class, self::PLACEHOLDER_TESTS, true)) {
+                    continue;
+                }
+
+                if (! array_key_exists($class, $tests)) {
+                    $unresolved[] = [$index + 1, $class];
+                } elseif ($method !== '' && $tests[$class] !== null && ! isset($tests[$class][$method])) {
+                    $unresolved[] = [$index + 1, $class.'::'.$method];
+                }
             }
         }
 

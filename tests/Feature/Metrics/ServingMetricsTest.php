@@ -97,9 +97,9 @@ final class ServingMetricsTest extends TestCase
      * many distinct sources the limiter has had to hold off.
      *
      * §8.11.8's free allowance is 60 a minute, so the 61st request is the one
-     * that trips. Driven through the middleware rather than over HTTP for the
-     * reason `PenaltyBoxLimiterTest` gives: sixty-one round trips to assert one
-     * increment is a slow way to learn nothing extra.
+     * that trips. Driven through the middleware rather than over HTTP,
+     * because sixty-one round trips to assert one increment is a slow way to
+     * learn nothing extra.
      */
     public function test_one_trip_is_counted_once_however_hard_the_source_pushes(): void
     {

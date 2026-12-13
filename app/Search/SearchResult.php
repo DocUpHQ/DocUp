@@ -30,7 +30,7 @@ final readonly class SearchResult
      *                               results distinguishable
      * @param  string  $excerpt  🛑 always {@see self::textOf()} of
      *                           `$excerptSegments`, never a second calculation
-     *                           — `SearchHighlightTest` asserts the identity,
+     *                           — `SearchHighlighterTest` asserts the identity,
      *                           so the two fields cannot drift into disagreeing
      *                           about what the excerpt says
      * @param  list<array{text: string, mark: bool}>  $excerptSegments  §17's

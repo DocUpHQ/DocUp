@@ -213,7 +213,7 @@ designed and a dark scheme nobody checked.
 
 - `security.frame-ancestors` — 🛑 §8.14.16: per project, an explicit allowlist, never a wildcard. **Stored and validated; not yet enforced** — §8.14.15’s documentation Content-Security-Policy is the header that carries it and ships with the chrome runtime. Until then this value protects nothing.
 
-**45 tokens.** §8.14.1 budgets "roughly 45", and `TokenRegistryTest` asserts the count — so a forty-sixth is a decision somebody makes rather than one that happens. Every token is a row in this table, a value the contrast gate may have to reason about, and a property a migrating theme has to find a counterpart for.
+**45 tokens.** §8.14.1 budgets "roughly 45", and `BrandingArchitectureTest` asserts the count — so a forty-sixth is a decision somebody makes rather than one that happens. Every token is a row in this table, a value the contrast gate may have to reason about, and a property a migrating theme has to find a counterpart for.
 
 <!-- END GENERATED: token-table -->
 

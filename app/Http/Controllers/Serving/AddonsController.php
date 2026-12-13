@@ -536,9 +536,11 @@ final readonly class AddonsController
      * 🛑 **{@see Translations} and {@see CanonicalLocations}, not a second
      * reading of the manifest.** {@see DocumentController} builds this notice
      * for the response header from these two classes; building it here from the
-     * same two is what lets `AddonsNoticeAgreementTest` assert that the payload
-     * and the header say the same thing about the same path. A banner that
-     * disagreed with the header would be two answers to "what happened", and
+     * same two is what lets
+     * `PayloadContractTest::test_the_translation_notice_matches_the_document_header()`
+     * assert that the payload and the header say the same thing about the same
+     * path. A banner that disagreed with the header would be two answers to
+     * "what happened", and
      * §8.6.13's whole subject is a reader being told the truth about a missing
      * translation.
      *

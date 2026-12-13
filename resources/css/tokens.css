@@ -17,7 +17,8 @@
  * `App\Branding\TokenRegistry`. They are what the dashboard renders with before
  * any theme stylesheet has loaded — a flash of unstyled chrome is a visual
  * defect, and a flash of *black-on-black* chrome is an accessibility one.
- * `TokenRegistryTest` asserts the two agree, so a default changed in the
+ * `BrandingArchitectureTest::test_the_tailwind_fallbacks_match_the_registry_defaults`
+ * asserts the two agree, so a default changed in the
  * registry and not here turns CI red rather than drifting.
  *
  * 🛑 This file deliberately maps only the tokens whose type

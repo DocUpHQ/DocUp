@@ -35,10 +35,12 @@ use Illuminate\Support\Facades\DB;
  * can see them in ten lines. The third is a property of what *does not* exist,
  * which is invisible in a diff: somebody adding a `superseded_at` column to
  * "keep the audit trail" would break §8.17.3 while every test that checks
- * today's hashing still passed. `tests/Feature/Analytics/SaltRotationTest`
+ * today's hashing still passed.
+ * `RetentionTest::test_the_salt_table_has_nowhere_to_archive_a_rotated_salt()`
  * therefore asserts over `information_schema` that the table holds no column
- * which could retain a rotated salt, and the schema test asserts the whole
- * analytics schema holds no IP, user-agent or cookie column.
+ * which could retain a rotated salt, and
+ * `ExitCriteriaTest::test_no_analytics_column_can_hold_an_address_a_user_agent_or_a_cookie()`
+ * asserts the whole analytics schema holds no IP, user-agent or cookie column.
  *
  * ## 🛑 Why the salt is not cached in Valkey
  *

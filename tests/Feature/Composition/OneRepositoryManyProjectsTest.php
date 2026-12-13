@@ -454,7 +454,8 @@ final class OneRepositoryManyProjectsTest extends TestCase
                 key: $key.'-'.bin2hex(random_bytes(3)),
                 name: ucfirst($key),
                 // 🛑 Public, so §8.7.7's ceiling permits a public project.
-                // The refusal is `MinAccessCeilingTest`'s subject.
+                // The refusal is the subject of
+                // `MountPolicyTest::test_a_members_component_cannot_be_mounted_on_a_public_project()`.
                 minAccess: AccessLevel::Public,
             );
 

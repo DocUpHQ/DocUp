@@ -252,7 +252,7 @@ final class TokenRegistry
         }
 
         $lines[] = sprintf(
-            '**%d tokens.** §8.14.1 budgets "roughly 45", and `TokenRegistryTest` asserts the count — '
+            '**%d tokens.** §8.14.1 budgets "roughly 45", and `BrandingArchitectureTest` asserts the count — '
             .'so a forty-sixth is a decision somebody makes rather than one that happens. Every token '
             .'is a row in this table, a value the contrast gate may have to reason about, and a '
             .'property a migrating theme has to find a counterpart for.',
@@ -308,7 +308,7 @@ final class TokenRegistry
      * The forty-five.
      *
      * 🛑 **The defaults are a theme that passes §8.14.5's own gate**, asserted
-     * by `DefaultThemeContrastTest`. A shipped default that only warned would
+     * by `ContrastGateTest::test_the_default_theme_passes_every_pair_in_both_schemes()`. A shipped default that only warned would
      * teach every operator that the warning is decoration — the same failure
      * ADR 0002 names for injection warnings, where "every Antora site warns on
      * every build forever and operators learn to ignore injection warnings".

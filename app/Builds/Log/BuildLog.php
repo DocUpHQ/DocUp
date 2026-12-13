@@ -33,9 +33,10 @@ use App\Credentials\SecretRedactor;
  * because a record is a whole line and the reader that produced it
  * buffered until the newline. That is why the runner's loop accumulates
  * into `$buffer` instead of scrubbing each `fread`, and why
- * `BuildLogRedactionTest` plants a secret that spans the 64 KiB read
- * boundary: the property is a consequence of the design, so it is worth a
- * test that would notice if the design changed.
+ * `BuildLogStreamingTest::test_a_secret_crossing_read_boundaries_is_never_split_or_persisted()`
+ * prints secrets through several 64 KiB reads: the property is a consequence
+ * of the design, so it is worth a test that would notice if the design
+ * changed.
  */
 final class BuildLog
 {

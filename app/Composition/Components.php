@@ -179,7 +179,9 @@ final readonly class Components
      * 🛑 **The content key changes and that is correct.** The new location
      * has a different commit, so §8.7.9's key differs and the next build is
      * a real build rather than a reuse. What must NOT change is the mounts,
-     * and `MountMovesWithComponentTest` asserts exactly that.
+     * and
+     * `ComponentLifecycleTest::test_moving_a_component_to_another_repository_touches_no_mount()`
+     * asserts exactly that.
      *
      * @param  string|null  $actorId  raw 16 bytes
      */

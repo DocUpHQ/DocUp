@@ -179,7 +179,7 @@ enum NotificationEvent: string
             self::ErasureCompleted => false,
 
             /*
-             * All three name one project: a break-glass grant is scoped to a
+             * Both name one project: a break-glass grant is scoped to a
              * project (§8.12.20) and a reader-policy observation is a project's
              * policy (§8.12.9). So a project-scoped endpoint receives both,
              * which is what an operator watching one project expects.
@@ -223,9 +223,10 @@ enum NotificationEvent: string
      *
      * 🛑 {@see NotificationAudience::ProjectOwners} must only appear for an
      * event {@see self::isProjectScoped()} agrees about, because the project
-     * is where the owners come from. `NotificationEventTest` asserts the pair
-     * rather than trusting two matches written three screens apart — the
-     * failure shape this phase has now found more than a dozen times.
+     * is where the owners come from.
+     * `NotificationEventTest::test_every_event_that_reaches_project_owners_names_a_project()`
+     * asserts the pair rather than trusting two matches written three screens
+     * apart.
      */
     public function defaultAudience(): NotificationAudience
     {

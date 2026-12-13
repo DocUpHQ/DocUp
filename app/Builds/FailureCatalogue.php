@@ -26,9 +26,14 @@ namespace App\Builds;
  * 🛑 **Every message names the thing the author can change.** A build that
  * fails with no next action produces a support request, and the most common
  * shape of that is a message describing a control rather than a remedy.
- * `CatalogueCompletenessTest` asserts that every identifier the pipeline and
- * the runner can produce has an entry here — a terminal state with no message
- * is an author staring at a hex string.
+ * `ConfigContractTest::test_every_rejection_has_a_message()` asserts that every
+ * configuration rejection has an entry here, and
+ * `SandboxRefusalsTest::test_every_exit_criterion_has_a_distinct_identifier_and_its_own_message()`
+ * that every sandbox refusal the corpus names does. 🛑 The other identifiers
+ * are produced by the runner and its scripts as well as by this application,
+ * and no test enumerates them, so an identifier added there needs its entry
+ * added here by hand — a terminal state with no message is an author staring
+ * at a hex string.
  */
 final class FailureCatalogue
 {

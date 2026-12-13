@@ -39,8 +39,9 @@ use App\Support\Uuid;
  * > cross-reference map, canonical URL and analytics opt-in."
  *
  * Nine named fields plus §8.15.11's offline formats. Each is a key here, and
- * `AddonsPayloadTest` asserts the set — so a field removed by a refactor fails
- * a test rather than silently leaving a feature with no data.
+ * `PayloadContractTest::test_the_payload_carries_every_field_the_requirement_names()`
+ * asserts the set — so a field removed by a refactor fails a test rather than
+ * silently leaving a feature with no data.
  *
  * ## 🛑 Why the theme payload is nested rather than merged
  *

@@ -357,8 +357,9 @@ return [
          * `resources/toolchains/*.yaml` carries an `image:` that must be one
          * of these keys - never a reference - so SPEC 11.4's "a new
          * generator is a data file" has not quietly become "a new image is a
-         * YAML value". `ToolchainPresetTest` asserts every shipped preset
-         * names a key that exists here.
+         * YAML value".
+         * `ArchitectureTest::test_every_preset_names_an_allowlisted_image_key()`
+         * asserts every shipped preset names a key that exists here.
          *
          * Four images for seven presets, because the division that matters
          * is the language runtime rather than the generator: Sphinx and
