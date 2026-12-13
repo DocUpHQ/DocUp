@@ -337,8 +337,7 @@ final class AssetPipelineTest extends TestCase
      * and which one fires depends on the PHP version** — so the test asserts
      * the property and names both, rather than pinning the status code.
      *
-     * Found in Phase 30 (2026-12-05) by pinning it twice, wrongly, in both
-     * directions:
+     * Found by pinning it twice, wrongly, in both directions:
      *
      * - On **PHP 8.4** the `..` is collapsed out of the path before the kernel
      *   sees it, so the request arrives as `/etc/passwd.png`, reaches the route

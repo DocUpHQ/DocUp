@@ -16,10 +16,10 @@ use Tests\TestCase;
 
 /**
  * 🛑 §8.14.16: the dashboard sends a nonce-based CSP with `frame-ancestors
- * 'none'`, and HSTS (Phase 38, D1-02 and S2-21).
+ * 'none'`, and HSTS (D1-02 and S2-21).
  *
- * Until Phase 38 no dashboard response carried a CSP or an anti-framing header,
- * and no test pinned one, so the admin actions could be framed.
+ * Without a test pinning them, no dashboard response carried a CSP or an
+ * anti-framing header, and the admin actions could be framed.
  */
 final class DashboardSecurityHeadersTest extends TestCase
 {

@@ -38,9 +38,9 @@ use Tests\TestCase;
  *
  * ## 🛑 Asserted over the whole response body, never over the props
  *
- * Phase 26b's build log already recorded why, about the page this phase
- * inherited: "over the whole body rather than the props, since a shared prop or
- * a layout would satisfy a props-only check". A project name arriving through
+ * The reason was recorded before, about the page this one inherits: "over
+ * the whole body rather than the props, since a shared prop or a layout would
+ * satisfy a props-only check". A project name arriving through
  * {@see HandleInertiaRequests}'s shared array, or through
  * a page `<title>`, or through a layout component, would each pass a test that
  * inspected the controller's own props and would each violate the requirement.

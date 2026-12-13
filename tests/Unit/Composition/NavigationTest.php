@@ -199,7 +199,7 @@ final class NavigationTest extends TestCase
     /**
      * 🛑 No layout at all: one component's fragment, unwrapped.
      *
-     * The shape every project has had since Phase 03, and the one a
+     * The shape every project has always had, and the one a
      * single-component project keeps. A heading nobody asked for would be
      * a regression for every existing project.
      */

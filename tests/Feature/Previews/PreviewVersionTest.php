@@ -175,8 +175,8 @@ final class PreviewVersionTest extends TestCase
      *
      * A cloned mount whose `min_access_snapshot` fell to its column default
      * would serve a restricted component anonymously from the preview host.
-     * That is the same defect class Phase 13 shipped on the serving path, so
-     * it is asserted here rather than assumed.
+     * That is a defect class the serving path has shipped before, so it is
+     * asserted here rather than assumed.
      */
     public function test_a_clone_carries_the_mounts_access_ceiling_verbatim(): void
     {

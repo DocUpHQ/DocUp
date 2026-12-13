@@ -247,12 +247,12 @@ final class ColumnCoverageTest extends TestCase
     }
 
     /**
-     * 🛑 And Phase 01's half of §8.22.7 still holds: no unclassified column.
+     * 🛑 And the other half of §8.22.7 still holds: no unclassified column.
      *
-     * Re-asserted here rather than left to Phase 01's own suite, because it is
-     * a Phase 35 exit criterion in its own words — "a new unclassified column
-     * fails CI" — and the coverage test above is only as complete as the
-     * classification it reads.
+     * Re-asserted here rather than left to the gate's `docup:classify --check`
+     * step, because it is a Phase 35 exit criterion in its own words — "a new
+     * unclassified column fails CI" — and the coverage test above is only as
+     * complete as the classification it reads.
      */
     public function test_no_column_is_unclassified(): void
     {

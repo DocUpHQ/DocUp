@@ -32,7 +32,7 @@ use Tests\TestCase;
  * The requirement is about a **page**, so the test is about a page. A test that
  * only checked {@see EngineLimits} would pass for an installation where nothing
  * rendered it, which is exactly the gap §8.16.2's "not only the documentation"
- * is pointing at — and the gap §8.12.25's simulator had until Phase 26a built
+ * is pointing at — and the gap §8.12.25's simulator once had, before it had
  * its own page.
  */
 final class SearchSettingsPageTest extends TestCase

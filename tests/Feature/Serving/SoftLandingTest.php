@@ -30,7 +30,7 @@ use Tests\TestCase;
  * > "The previous manifest stays resolvable for 5 minutes after a flip, so a
  * > page loaded before the flip can still fetch its relative assets."
  *
- * The window was recorded on every publish since Phase 08 and never read:
+ * The window was once recorded on every publish and never read:
  * every publish that renamed a hashed asset 404'd it for each reader who had
  * the page open. The test is the reader's sequence: load, flip, fetch.
  */

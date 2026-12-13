@@ -26,7 +26,7 @@ use Tests\TestCase;
  * `routes/docs.php`. Exact, because a middleware added to a documentation group
  * is code that runs on attacker-chosen paths before anything else has looked at
  * them. In order, because §8.9.6's rejection is worth nothing behind a
- * middleware that reads the cache — which is what Phase 40 found (S2-17):
+ * middleware that reads the cache — which is what S2-17 found:
  * RejectNonCanonicalPath sat fourth in both document groups, behind
  * PenaltyBoxLimiter, while the route file's own header said "FIRST", and the
  * bare apexes did not run it at all.

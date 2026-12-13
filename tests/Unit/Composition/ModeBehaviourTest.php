@@ -82,13 +82,11 @@ final class ModeBehaviourTest extends TestCase
     }
 
     /**
-     * 🛑 Both columns are live as of Phase 15, and `overlay` is not a mode.
+     * 🛑 Both columns are live, and `overlay` is not a mode.
      *
-     * Phase 14 shipped `mount` and this test asserted that `single_pass`
-     * was **not** implemented, so that nobody could take its column for
-     * behaviour. Phase 15 built it, and the test it left behind is this
-     * one: every documented mode is implemented, and a mode nobody has
-     * built is not in {@see ModeBehaviour::MODES} at all.
+     * A documented mode with no behaviour behind it is a column somebody will
+     * take for behaviour. So every documented mode is implemented, and a mode
+     * nobody has built is not in {@see ModeBehaviour::MODES} at all.
      */
     public function test_every_documented_mode_is_implemented(): void
     {

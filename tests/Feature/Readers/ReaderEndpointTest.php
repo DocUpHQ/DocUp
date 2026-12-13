@@ -30,7 +30,7 @@ use Tests\Support\ArchiveWriter;
 use Tests\TestCase;
 
 /**
- * §20.2's reserved endpoints that Phase 22 adds: the Tier B subrequest, the
+ * §20.2's reserved endpoints for readers: the Tier B subrequest, the
  * JWKS document and the Tier C epoch feed — plus §8.12.22's verdict reporting.
  */
 final class ReaderEndpointTest extends TestCase

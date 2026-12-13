@@ -40,7 +40,7 @@ use Tests\TestCase;
  * 🛑 §8.12.19's human test login for an OIDC binding (RM-2 C-01).
  *
  * `verifying → active` needs a passed probe **and** a human test login, and
- * until Phase 42 nothing could record the second. These tests drive the
+ * once nothing could record the second. These tests drive the
  * flow end to end against a stubbed provider — the same discovery, token
  * endpoint and ID-token verification a reader's sign-in faces — and prove
  * where it ends: a recorded verification, and no reader identity or session.

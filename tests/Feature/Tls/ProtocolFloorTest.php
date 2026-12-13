@@ -27,7 +27,7 @@ use Tests\TestCase;
  * against a certificate this test put there itself (§9.3, ASVS 5.0.0 V12.1.1,
  * V12.1.2, V12.2.1).
  *
- * Phase 37 first wrote this as a shell probe in the TLS CI job, and the probe
+ * This was first written as a shell probe in the TLS CI job, and the probe
  * was wrong in the way that matters: it opened handshakes against a hostname
  * with **no certificate**. Every legacy protocol was refused, so the probe
  * reported the floor holding, while what it had actually measured was a

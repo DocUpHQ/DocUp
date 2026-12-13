@@ -22,7 +22,7 @@ use Tests\TestCase;
 /**
  * 🛑 §8.14.13's e-mail slots, applied (RM-56 D1-04).
  *
- * Until Phase 43 a tenant's slots were validated on save and then never read:
+ * A tenant's slots were once validated on save and then never read:
  * every mail was the catalogue's fixed text, and the slot tests proved the
  * parser rather than the feature. These render the mail a subscriber
  * receives and read it.

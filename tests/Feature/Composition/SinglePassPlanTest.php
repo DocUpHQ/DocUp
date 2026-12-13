@@ -182,9 +182,10 @@ final class SinglePassPlanTest extends TestCase
      * 🛑 §8.7.13's "the effect of one contributor build failing", made real.
      *
      * Under `mount` a failed contributor leaves the live composition
-     * serving, which Phase 14 asserts. Under `single_pass` there is one
-     * build, so there is nothing to fall back to — the version keeps
-     * serving the manifest it already had, and nothing new publishes.
+     * serving, which `ManyRepositoriesOneProjectTest` asserts. Under
+     * `single_pass` there is one build, so there is nothing to fall back to
+     * — the version keeps serving the manifest it already had, and nothing
+     * new publishes.
      */
     public function test_a_composed_version_with_no_build_does_not_publish(): void
     {

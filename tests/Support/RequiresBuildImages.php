@@ -8,7 +8,7 @@ declare(strict_types=1);
 namespace Tests\Support;
 
 /**
- * The guard the three Phase 06 container tests share.
+ * The guard the three build-image container tests share.
  *
  * 🛑 **A missing image is a skip; a present image that misbehaves is a
  * failure.** The distinction is the whole value of this trait. CI has a

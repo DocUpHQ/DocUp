@@ -26,7 +26,7 @@ use Tests\TestCase;
  *
  * 🛑 The hostile cases are driven from `tests/Fixtures/AbuseCorpus/corpus.json`,
  * not from a list in this file. That is the whole point of the corpus (§9.4):
- * Phase 00 committed the expected identifier for each attack **before** any of
+ * it committed the expected identifier for each attack **before** any of
  * this code existed, so the implementation is measured against a prior
  * commitment rather than against itself. A list here would be a list the
  * implementation could quietly be edited to agree with.

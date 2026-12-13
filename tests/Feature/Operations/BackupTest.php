@@ -176,7 +176,7 @@ final class BackupTest extends TestCase
     }
 
     /**
-     * 🛑 Phase 38 (D2-03): a restore drops and recreates every table, so the
+     * 🛑 D2-03: a restore drops and recreates every table, so the
      * hardened application account is refused in the pre-flight, before the
      * first `DROP`, and told to restore as the database's owner.
      */

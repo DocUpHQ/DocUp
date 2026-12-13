@@ -51,7 +51,7 @@ final class AutomationRuleTest extends TestCase
     {
         parent::setUp();
 
-        // Phase 10's lesson: `delete_version` wipes artifacts, so this test
+        // `delete_version` wipes artifacts, so this test
         // reaches the store and a bare CI runner has no /var/lib/docup.
         Storage::fake('artifacts');
 

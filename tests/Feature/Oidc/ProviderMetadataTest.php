@@ -17,12 +17,12 @@ use PHPUnit\Framework\TestCase;
  * 🛑 The discovery document's own validation (§8.12.18, ASVS 5.0.0 V10.5.3,
  * V10.2.2 and V10.4.6).
  *
- * `ProviderMetadata::fromDocument()` was written in Phase 24 with every check
- * V10 asks of a relying party - the issuer compared against the URL it was
- * fetched from, an algorithm allowlist intersected rather than adopted, S256
- * required where the field is present, HTTPS endpoints with no fragment - and
- * **not one of them had a test**. Phase 37's matrix found it while mapping
- * V10.5.3, which asks the question in the standard's words: does the client
+ * `ProviderMetadata::fromDocument()` was written with every check V10 asks of
+ * a relying party - the issuer compared against the URL it was fetched from,
+ * an algorithm allowlist intersected rather than adopted, S256 required where
+ * the field is present, HTTPS endpoints with no fragment - and **not one of
+ * them had a test**. The ASVS matrix found it while mapping V10.5.3, which
+ * asks the question in the standard's words: does the client
  * reject metadata whose issuer does not exactly match the configured one?
  *
  * The code did. Nothing would have told anybody if it stopped. A true-but-

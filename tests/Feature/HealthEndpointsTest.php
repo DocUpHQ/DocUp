@@ -13,19 +13,18 @@ use Tests\TestCase;
 /**
  * §8.1.10's three health endpoints.
  *
- * 🛑 **These exist because the compose healthcheck had been failing since
- * Phase 01 and nothing noticed.** `bootstrap/app.php` passes
- * `health: '/up'` to `withRouting()`, and that parameter is silently
- * ignored when `using:` is supplied — which it is, for the route-ordering
- * reason recorded there. So `/up` 404'd, `curl -fsS` returned non-zero
- * every ten seconds, and `docup-app-1` reported **unhealthy** for six
- * phases.
+ * 🛑 **These exist because the compose healthcheck was failing and nothing
+ * noticed.** `bootstrap/app.php` passes `health: '/up'` to `withRouting()`,
+ * and that parameter is silently ignored when `using:` is supplied — which it
+ * is, for the route-ordering reason recorded there. So `/up` 404'd,
+ * `curl -fsS` returned non-zero every ten seconds, and `docup-app-1` sat
+ * **unhealthy**.
  *
- * Phase 01's build log drew exactly the right conclusion from the same
- * defect on the worker container — "a configuration comment cannot fail a
- * build; assert the outcome" — and the application container had it the
- * whole time. This file is that lesson applied: the endpoints are asserted
- * by request, not by reading the routing configuration.
+ * The same defect on the worker container had already taught the right
+ * lesson — "a configuration comment cannot fail a build; assert the
+ * outcome" — and the application container had it the whole time. This file
+ * is that lesson applied: the endpoints are asserted by request, not by
+ * reading the routing configuration.
  */
 final class HealthEndpointsTest extends TestCase
 {

@@ -18,7 +18,7 @@ use Tests\TestCase;
  * V6.3.4).
  *
  * 🛑 Three of V6's requirements are DOCUMENTATION requirements, and all three
- * failed in Phase 37 for want of a page rather than for want of a control: the
+ * once failed for want of a page rather than for want of a control: the
  * anti-automation limits were implemented and written down nowhere, the
  * context-word list did not exist, and DocUp's eleven authentication pathways
  * had never been listed in one place with their strengths — which is V6.1.3's

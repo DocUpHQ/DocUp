@@ -977,7 +977,7 @@ final class CustomDomainTest extends TestCase
     /**
      * 🛑 Every change to who holds a hostname is an audit event, beside its ledger row.
      *
-     * Before Phase 45 the domain lifecycle wrote only §10.5's `domain_events`.
+     * The domain lifecycle once wrote only §10.5's `domain_events`.
      * `Tests\Arch\AuditCoverageTest` found that adding, proving and releasing
      * a hostname reached no audit event at all.
      */

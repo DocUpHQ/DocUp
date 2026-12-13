@@ -40,7 +40,7 @@ use Tests\TestCase;
  * {@see OfflineFormatIngestTest}. This is the
  * serve-time half: the URL, the filename, the headers and the refusals.
  *
- * The three archives here are published through the real Phase 03 path, so
+ * The three archives here are published through the real ingest path, so
  * what is under test is the whole chain from an uploaded tree to a response.
  * Whether Sphinx *produces* those three files is
  * {@see GeneratorConformanceTest}'s, inside the sandbox.

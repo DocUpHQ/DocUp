@@ -16,7 +16,7 @@ use Tests\TestCase;
  * 🛑 Which HTTP methods answer, and what a version banner costs (§13.4, ASVS
  * 5.0.0 V13.4.2 and V13.4.4).
  *
- * Both findings came out of Phase 37's matrix probing a running edge rather
+ * Both findings came out of the ASVS matrix probing a running edge rather
  * than reading the code, and the pair is instructive about what each kind of
  * check is good for:
  *

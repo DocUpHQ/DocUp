@@ -23,11 +23,11 @@ use Tests\Feature\Webhooks\WebhookRouteTest;
  * declared in a route file — a closure in a service provider, a package's own
  * routes. Neither subsumes the other.
  *
- * What they must not each own is the **expectation**. Phase 33 round four added
- * nine management routes and updated the first test only; the second one failed
- * in CI with the same message about the same requirement, which is this phase's
- * recurring shape for the seventh time — a control that is correct everywhere
- * it is called and is not called everywhere. One declaration, two readers.
+ * What they must not each own is the **expectation**. Nine management routes
+ * were once added with the first test updated and not the second, which then
+ * failed in CI with the same message about the same requirement — the
+ * recurring shape of a control that is correct everywhere it is called and is
+ * not called everywhere. One declaration, two readers.
  */
 final class WebhookSurface
 {

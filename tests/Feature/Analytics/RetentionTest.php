@@ -374,8 +374,8 @@ final class RetentionTest extends TestCase
          * 🛑 `null` is NOT in this list, and the reason is a change of
          * meaning rather than a relaxed assertion.
          *
-         * Until Phase 35 the key always existed — `config/analytics.php`
-         * held `(int) env('DOCUP_ANALYTICS_RETENTION_DAYS', 90)` — so a null
+         * The key once always existed — `config/analytics.php` held
+         * `(int) env('DOCUP_ANALYTICS_RETENTION_DAYS', 90)` — so a null
          * could only arrive from a test, and treating it as rubbish cost
          * nothing. §8.22.8's one block stores the operator's value UNCAST,
          * because the cast is the defect this test exists for, which makes

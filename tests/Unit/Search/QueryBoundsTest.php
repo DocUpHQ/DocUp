@@ -18,7 +18,7 @@ use PHPUnit\Framework\TestCase;
  * phases, and the reason is this file. The first measurement of
  * {@see QueryParser} and {@see SearchRanking} reported 85.96% — above §9.4's
  * 75% floor — and every surviving mutation was a **behavioural rule with no
- * test**, exactly as Phase 28 found for `ChromeInjector`:
+ * test**, exactly as was found for `ChromeInjector`:
  *
  *  - `MAX_QUERY_LENGTH` and `MAX_TERMS` could be moved freely, or their
  *    comparisons flipped. `QueryParserTest` asserts that a long query is

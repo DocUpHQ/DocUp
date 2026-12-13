@@ -15,10 +15,10 @@ use Tests\TestCase;
  * 🛑 §8.8's ingest caps, where somebody who hits one can read them (ASVS
  * 5.0.0 V5.1.1).
  *
- * Phase 37's ASVS matrix found this one by asking a question nobody inside the
- * build had: V5.1.1 wants the upload limits **documented** — formats, per-file
- * size, total size, file count. Every one of those caps was implemented in
- * Phase 08, tested, enforced before a byte is written, and named in a refusal
+ * The ASVS matrix found this one by asking a question nobody inside the build
+ * had: V5.1.1 wants the upload limits **documented** — formats, per-file
+ * size, total size, file count. Every one of those caps was implemented,
+ * tested, enforced before a byte is written, and named in a refusal
  * identifier. None of them appeared anywhere in `docs/`. An author who hit
  * `contract.file_count_exceeded` got a correct refusal and no way to learn
  * what the count was.

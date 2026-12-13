@@ -17,15 +17,15 @@ use Tests\TestCase;
 /**
  * `db:seed` works, and keeps working (SPEC 15.2, SPEC 8.1.8).
  *
- * Phase 36 asks a clean host to reach a served project by following the README,
- * and the CI restore drill needs an installation with rows in it before it can
- * prove anything about a restore. Both run the seeder - and the drill was the
- * first thing in the project ever to do so, which is how it found that the
- * seeder had been broken since Phase 00: `WithoutModelEvents` suppressed the
- * `creating` event that mints every UUIDv7 primary key, so the very first
- * insert died on "Field 'id' doesn't have a default value".
+ * §17's Phase 36 asks a clean host to reach a served project by following the
+ * README, and the CI restore drill needs an installation with rows in it
+ * before it can prove anything about a restore. Both run the seeder - and the
+ * drill was the first thing in the project ever to do so, which is how it
+ * found that the seeder had been broken from the start: `WithoutModelEvents`
+ * suppressed the `creating` event that mints every UUIDv7 primary key, so the
+ * very first insert died on "Field 'id' doesn't have a default value".
  *
- * A defect that survives thirty-six phases is a missing test, not bad luck.
+ * A defect that survives that long is a missing test, not bad luck.
  */
 final class InstallSeedTest extends TestCase
 {

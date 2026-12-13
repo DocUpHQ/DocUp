@@ -341,7 +341,7 @@ final class TwoRealmLoginTest extends TestCase
      *
      * The same authorisation response presented twice. The first completes a
      * real login; the second is refused with the same 404 as any failed login
-     * (§8.12.23) and recorded as what it is. Until Phase 40 it was filed as
+     * (§8.12.23) and recorded as what it is. It was once filed as
      * `oidc.state_expired`, indistinguishable from a reader who took too long,
      * and its source address was kept nowhere.
      */

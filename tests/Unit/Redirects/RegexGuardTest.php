@@ -62,7 +62,7 @@ final class RegexGuardTest extends TestCase
      * 🛑 The corpus's own two patterns, which were not among the six above.
      *
      * `redirect-004` is the textbook nested quantifier and `redirect-005` is
-     * four levels of it. Phase 37 found them committed to and driven by
+     * four levels of it. Both were once committed to and driven by
      * nothing: this file had six catastrophic patterns of its own and the
      * corpus had two more, and no one had noticed the sets were different.
      *

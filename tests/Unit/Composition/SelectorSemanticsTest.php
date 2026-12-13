@@ -172,8 +172,8 @@ final class SelectorSemanticsTest extends TestCase
     }
 
     /**
-     * §8.7.5's seven, plus Phase 03's default and Phase 32's, and nothing
-     * else.
+     * §8.7.5's seven, plus `latest_success`, the default, and
+     * `pinned_commit`, and nothing else.
      *
      * 🛑 This list is the tripwire for a selector added without the
      * amendment §1.1 requires, so a failure here is a prompt to write the

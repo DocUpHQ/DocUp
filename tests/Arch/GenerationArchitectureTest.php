@@ -19,8 +19,8 @@ use Tests\TestCase;
  * kernel reads the generation on a surface that requires the current search
  * generation, so a caller that passes the epoch in its place asks under a
  * generation that is not the policy's, and is right only for as long as no
- * such surface asks it. `PublicReadability` did exactly that until Phase 40,
- * harmlessly today and wrongly for the next surface that does.
+ * such surface asks it. `PublicReadability` once did exactly that: harmless
+ * while no surface asked, and wrong for the first one that would have.
  *
  * No behaviour shows the mistake while no surface reads the value, so the
  * mistake is held where it is made: every `policyGeneration:` argument in the

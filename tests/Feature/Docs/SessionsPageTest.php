@@ -23,9 +23,9 @@ use Tests\TestCase;
  * any deviation from NIST SP 800-63B, the concurrent-session answer and what
  * happens at the limit, and how session lifetime is coordinated across a
  * federated identity ecosystem. DocUp had all three facts in the code and none
- * of them written down, so the honest disposition before Phase 37 was "not
- * documented" - three requirements failed on the absence of a page rather than
- * the absence of a control.
+ * of them written down, so the honest disposition was once "not documented"
+ * - three requirements failed on the absence of a page rather than the
+ * absence of a control.
  *
  * A page alone would be worth little. What makes this evidence is that every
  * figure on it is read back from the constant that enforces it, so a page that

@@ -199,9 +199,9 @@ final class LdapSignInTest extends TestCase
      * in a shared Inertia prop, a page title or a layout would all satisfy a
      * props-only check and violate the requirement.
      *
-     * Phase 27 owns the enforcement of this rule across every credential page
-     * (§17's "the credential-page branding refusal"); this page is written to
-     * it now so it is not one that has to be fixed then.
+     * `CredentialBrandingRefusalTest` holds this rule for the login page and
+     * the reader credential page (§17's "the credential-page branding
+     * refusal"); this test holds it for the LDAP form.
      */
     public function test_the_form_carries_no_project_or_organisation_branding(): void
     {

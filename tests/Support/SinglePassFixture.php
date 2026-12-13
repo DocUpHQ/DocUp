@@ -97,7 +97,7 @@ final class SinglePassFixture
 
     /**
      * 🛑 The same three, where the glossary ships a playbook that re-points
-     * the glossary itself at an impostor (Phase 45, RM-200 P15).
+     * the glossary itself at an impostor (RM-200 P15).
      *
      * The impostor declares the glossary's own component name and a `terms`
      * page carrying {@see self::IMPOSTOR_MARKER}. A site built from the

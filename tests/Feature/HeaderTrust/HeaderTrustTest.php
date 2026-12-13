@@ -132,7 +132,7 @@ final class HeaderTrustTest extends TestCase
     /**
      * 🛑 §8.12.4: installation scope only — "header-spoofing primitive" by name.
      *
-     * 🛑 Inverted in Phase 38 (L-08): this asserted that **organisation** scope
+     * 🛑 Inverted by L-08: this once asserted that **organisation** scope
      * was permitted. An organisation administrator is a tenant role, and a
      * tenant who can configure header trust can assert any identity.
      */

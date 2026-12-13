@@ -31,8 +31,8 @@ final class RetentionArchitectureTest extends TestCase
      * 🛑 A §20.3 retention variable is read in `config/retention.php` and
      * nowhere else.
      *
-     * Before Phase 35 these figures lived in seven places and four of the
-     * seven enforced no bounds at all, so an operator who set
+     * These figures once lived in seven places, and four of the seven
+     * enforced no bounds at all, so an operator who set
      * `DOCUP_WEBHOOK_DELIVERY_RETENTION_DAYS=1` had the value read in one
      * file, defaulted in a second and clamped in a third.
      *
@@ -92,10 +92,10 @@ final class RetentionArchitectureTest extends TestCase
      * The clamp is §8.22.8's "minimum and maximum bounds per class", and it is
      * reported — by `doctor` and by `retention:report` — precisely so an
      * operator can see that the figure in force is not the one they wrote. A
-     * second clamp is worse than none: `PruneWebhookDeliveriesCommand` held
-     * `max(7, min(90, $days))` of its own until Phase 35, so the figure
-     * actually applied could differ from the figure the one report said was in
-     * force, and the report is what an operator is asked to trust.
+     * second clamp is worse than none: `PruneWebhookDeliveriesCommand` once
+     * held `max(7, min(90, $days))` of its own, so the figure actually applied
+     * could differ from the figure the one report said was in force, and the
+     * report is what an operator is asked to trust.
      */
     public function test_nothing_outside_the_registry_clamps_a_retention_figure(): void
     {

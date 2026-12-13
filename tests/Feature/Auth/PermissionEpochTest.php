@@ -36,7 +36,7 @@ use Tests\Feature\Readers\ReaderSessionTest;
 use Tests\TestCase;
 
 /**
- * 🛑 §10.8's `permission_epoch`, live since Phase 40 (RM-79, C-04).
+ * 🛑 §10.8's `permission_epoch` (RM-79, C-04).
  *
  * §8.13.3: "identifier regenerated on authentication and on privilege change,
  * with a permission epoch compared on every request". Three things have to be

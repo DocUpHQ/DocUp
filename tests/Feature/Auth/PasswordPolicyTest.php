@@ -22,12 +22,12 @@ use Tests\TestCase;
 /**
  * The dashboard password policy (SPEC 8.13, ASVS 5.0.0 V6.1 and V6.2).
  *
- * 🛑 This file exists because Phase 37's matrix found that it did not. The
+ * 🛑 This file exists because the ASVS matrix found that it did not. The
  * application returned `Password::default()` with no `Password::defaults()`
  * configured anywhere, which is Laravel's bare eight-character minimum: no
  * context-word list (V6.2.11), no common-password check (V6.2.4, which is
- * LEVEL 1), no stated maximum, and nothing asserting any of it. The gap had
- * been there since Phase 02 and every test in the suite passed.
+ * LEVEL 1), no stated maximum, and nothing asserting any of it. The gap was
+ * as old as sign-in itself, and every test in the suite passed.
  *
  * The negative cases below are the ones a length rule alone admits, which is
  * the point: `aaaaaaaaaaaaaaa` and `acmeplatformdocs` are both fifteen

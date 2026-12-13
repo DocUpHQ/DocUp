@@ -363,7 +363,7 @@ final class MtlsBoundaryTest extends TestCase
      * 🛑 §8.12.4: "`ldap`, `mtls` and `header_trust` MUST be
      * **installation-scope only**."
      *
-     * 🛑 Inverted in Phase 38 (L-08). This test used to assert that
+     * 🛑 Inverted by L-08. This test used to assert that
      * **organisation** scope was permitted, which pinned the defect in place:
      * an organisation administrator is a tenant, and "installation-scope only"
      * leaves no tenant scope out.

@@ -68,7 +68,7 @@ final class ReadTheDocsMappingTest extends TestCase
      *
      * The failure this prevents is §8.14.16's own, arrived at from the
      * documentation side: a published instruction to set something that does
-     * nothing. Phase 27 recorded the general rule — "a config key nothing reads
+     * nothing. The general rule — "a config key nothing reads
      * is a key an operator believes is doing something" — and a mapping row is
      * the same thing in prose.
      */

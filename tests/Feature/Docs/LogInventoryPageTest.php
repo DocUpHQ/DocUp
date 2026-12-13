@@ -13,7 +13,7 @@ use Tests\TestCase;
  * 🛑 §15.1's log inventory (ASVS 5.0.0 V16.1.1 and V16.2.3).
  *
  * V16.1.1 wants an inventory of what is logged: the events, the format, where
- * each goes, who may read it and how long it is kept. Phase 37's matrix found
+ * each goes, who may read it and how long it is kept. The ASVS matrix found
  * that DocUp had every one of those facts and had never put them in one place
  * — retention was documented on the data-protection page, the structured
  * format was asserted by three test suites, and the four separate stores were
@@ -35,9 +35,9 @@ final class LogInventoryPageTest extends TestCase
      *
      * The five are asserted by the table they live in rather than by prose, so
      * a store added without a row fails rather than being described in a
-     * paragraph somewhere and counted as documented. The fifth, Phase 40's
-     * `security_events` (C-10), is the only store holding a raw address, which
-     * is the strongest reason an operator needs to know it exists.
+     * paragraph somewhere and counted as documented. One of them,
+     * `security_events` (C-10), is the only store holding a raw address,
+     * which is the strongest reason an operator needs to know it exists.
      */
     public function test_the_inventory_lists_every_configured_channel(): void
     {

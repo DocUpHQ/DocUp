@@ -35,8 +35,8 @@ use Tests\TestCase;
  * project without writing code: draft → preview on one version → publish →
  * a reader sees it", through the dashboard **and** through API v3.
  *
- * Until Phase 43 the branding services had no caller outside the tests, so
- * every branding test proved a service an installation could not reach. This
+ * The branding services once had no caller outside the tests, so every
+ * branding test proved a service an installation could not reach. This
  * one drives the routes an operator drives and asserts on the payload a
  * reader's chrome receives, `/_/addons`, so the chain is proven from the
  * operator's request to the reader's response with nothing in between

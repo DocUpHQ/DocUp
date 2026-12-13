@@ -19,9 +19,9 @@ use Tests\TestCase;
 /**
  * 🛑 What `routes/branding.php` must not have taken over.
  *
- * Phase 27 inserts a **wildcard-domain** route group between
- * `routes/edge.php` and `routes/docs.php`, and Phase 19 measured why that is
- * the only position that works: Laravel matches a route declaring a domain
+ * `routes/branding.php` is a **wildcard-domain** route group between
+ * `routes/edge.php` and `routes/docs.php`, and measurement shows that is the
+ * only position that works: Laravel matches a route declaring a domain
  * ahead of every route that does not, whatever the registration order, so the
  * branding routes have to declare one to be in the same bucket as the
  * documentation groups and have to be required before them to win inside it.

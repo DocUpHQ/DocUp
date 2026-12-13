@@ -41,7 +41,7 @@ use Tests\TestCase;
  * two still agree.
  *
  * 🛑 The redirect case runs against a **real HTTP origin**, not a stubbed
- * transport. Phase 04's §18.18 finding was that a configuration asserted only
+ * transport. §18.18's finding was that a configuration asserted only
  * against a constant is a configuration nobody has run, and
  * `CURLOPT_FOLLOWLOCATION => false` is exactly that shape: asserting the
  * option proves the array, not libcurl's behaviour. Guzzle's equivalent

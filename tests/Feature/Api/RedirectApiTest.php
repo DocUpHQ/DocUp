@@ -28,15 +28,15 @@ use Tests\TestCase;
  * "an absolute `http(s)://` target MUST be either refused at save time or
  * permitted only to a hostname the same organisation has verified, so a
  * redirect rule cannot become an open redirect or a traffic-exfiltration
- * primitive." Phase 20 built that refusal; this is the first request path that
- * can reach it, and an endpoint that forgot to go through {@see Redirects}
+ * primitive." {@see Redirects} makes that refusal; this is a request path
+ * that can reach it, and an endpoint that forgot to go through the service
  * would be an open redirect on every documentation hostname in the
  * installation.
  *
- * The service's own rules have Phase 20's tests. What is asserted here is what
- * the endpoint adds: that it goes through the service at all, that an unknown
- * enum value is a 422 rather than a 500, that the published sets are the
- * enforced ones, and that another tenant's rule is a 404.
+ * The service's own rules are `RedirectRuleTest`'s. What is asserted here is
+ * what the endpoint adds: that it goes through the service at all, that an
+ * unknown enum value is a 422 rather than a 500, that the published sets are
+ * the enforced ones, and that another tenant's rule is a 404.
  */
 final class RedirectApiTest extends TestCase
 {

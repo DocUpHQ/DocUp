@@ -22,8 +22,8 @@ use Tests\TestCase;
 /**
  * §8.22.4 for the account changes Laravel and Fortify make.
  *
- * Before Phase 45 none of these wrote an audit event: changing or resetting
- * a password, renaming, signing in or out, asking for a reset link, and the
+ * None of these used to write an audit event: changing or resetting a
+ * password, renaming, signing in or out, asking for a reset link, and the
  * two-factor lifecycle. `Tests\Arch\AuditCoverageTest` found them by asking
  * every state-changing route whether it reaches the audit log. These tests
  * check that each event is written exactly once, against the right account.

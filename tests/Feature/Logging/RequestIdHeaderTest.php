@@ -78,7 +78,7 @@ final class RequestIdHeaderTest extends TestCase
      *
      * This used to be the example of the opposite: §8.11.8's not-found chain
      * answered an unknown host with `max-age=15, public`, and so with no
-     * identifier. Phase 40 (S2-08) made it the same response a private
+     * identifier. S2-08 made it the same response a private
      * project's refusal is — private on both axes — because a public cache
      * class on one and not the other told anybody which hostnames were taken.
      * The identifier is now what ties a reader's report of that 404 to the

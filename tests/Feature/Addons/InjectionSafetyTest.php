@@ -487,7 +487,7 @@ final class InjectionSafetyTest extends TestCase
     private static function png(): string
     {
         /*
-         * 🛑 GD-encoded, and Phase 27's build log records why in detail: a
+         * 🛑 GD-encoded, for a reason learned the hard way: a
          * hand-written image fixture crashed CI's libgd with a SIGSEGV while
          * passing locally, and it was hiding a real bug in the re-encoder. The
          * rule that came out of it is that every fixture which gets decoded is

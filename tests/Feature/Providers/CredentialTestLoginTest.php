@@ -25,7 +25,7 @@ use Tests\TestCase;
  *
  * > "`verifying → active` requires a passed probe **and** a human test login."
  *
- * Before Phase 42 nothing but a fixture could supply the second half, so a
+ * Once, nothing but a fixture could supply the second half, so a
  * share-link, reader-token or password binding could never be made active
  * through any interface. These tests drive the API the way an operator
  * would: issue a credential on the binding while it is in `verifying`,

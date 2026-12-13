@@ -128,7 +128,7 @@ final class ComposedContentKeyTest extends TestCase
         );
 
         /*
-         * 🛑 §8.5.10's trust level, which was NOT an input until Phase 32.
+         * 🛑 §8.5.10's trust level, which was once NOT an input.
          * A composed preview of a pull request and a composed build of the
          * same merged sources had one key, so whichever finished first was
          * published for both.

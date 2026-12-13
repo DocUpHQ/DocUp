@@ -30,13 +30,13 @@ use Tests\Support\ArchiveWriter;
 use Tests\TestCase;
 
 /**
- * 🛑 Phase 43's per-project reader-chrome settings (RM-55 D1-03) and §8.6.5's
+ * 🛑 The per-project reader-chrome settings (RM-55 D1-03) and §8.6.5's
  * explicit version order (RM-111 A-12), over HTTP on both surfaces.
  *
- * Until Phase 43 every one of these columns was set in tests with
- * `forceFill` and by nothing else, so each test proved a reader-side
- * behaviour no operator could switch on. These drive the API's project update
- * and the dashboard's screen and assert on what a reader's chrome receives.
+ * A column set in tests with `forceFill` and by nothing else proves a
+ * reader-side behaviour no operator can switch on, and every one of these
+ * columns was once exactly that. These drive the API's project update and
+ * the dashboard's screen and assert on what a reader's chrome receives.
  */
 final class ReaderChromeSettingsTest extends TestCase
 {

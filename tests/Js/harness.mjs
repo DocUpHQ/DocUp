@@ -298,9 +298,9 @@ export const SEARCH_DEBOUNCE_MS = (() => {
  * Type into the search combobox and wait for the query to have run.
  *
  * 🛑 The wait is the debounce **plus** a drain for the promise chain inside
- * `query()`. One `setTimeout(0)` was enough before Phase 30 because the fetch
- * went out on the keystroke; it is not enough now, and a test that kept the old
- * wait would assert an empty list and call it a regression.
+ * `query()`. One `setTimeout(0)` was enough while the fetch went out on the
+ * keystroke; it is not enough now, and a test that kept the old wait would
+ * assert an empty list and call it a regression.
  */
 export async function typeSearch(context, input, value) {
     input.value = value
