@@ -597,6 +597,11 @@ jobs:
           # is worse than no gate.
           # The floor is committed configuration (Q-03), so the
           # `thresholds` job fails when it is lowered.
+          #
+          # `$app` is PHP's, so the single quotes that keep it from the shell
+          # are the point; ShellCheck cannot tell PHP from a forgotten double
+          # quote (SC2016, CI-12).
+          # shellcheck disable=SC2016
           floor="$(
             php -r 'require "vendor/autoload.php";
               $app = require "bootstrap/app.php";
