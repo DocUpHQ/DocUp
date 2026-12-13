@@ -52,6 +52,7 @@ final class PortabilityCorpusTest extends TestCase
         'portability-006' => [ExportBundleTest::class, 'test_a_digest_line_that_climbs_out_of_the_bundle_is_refused'],
         'portability-007' => [ExportBundleTest::class, 'test_a_tampered_bundle_is_not_imported_until_the_check_is_waived'],
         'portability-008' => [RtdImportTest::class, 'test_the_generated_redirect_matches_the_old_subproject_path'],
+        'portability-009' => [ExportBundleTest::class, 'test_a_bundle_row_cannot_choose_a_kind_that_skips_proof'],
         'redirect-007' => [RedirectRuleTest::class, 'test_a_clean_url_rule_is_creatable_at_the_root_scope'],
         'redirect-008' => [RedirectRuleTest::class, 'test_the_opposite_derivation_on_an_overlapping_scope_is_refused'],
     ];

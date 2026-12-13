@@ -3975,6 +3975,14 @@
       "input": "GET /_/composition with no credentials on a host whose domain mount narrows a public project's public version to members (mount_exposure=members)",
       "expect": "401",
       "note": "RM-254 (P45-F9). The mount's exposure is one of the kernel's conjuncts that the visibility columns do not show, so the endpoint listed the version's components to a reader the mount refuses every page of. Expected: the status the version root gives the same reader, and no component key in the body; a member, whom the mount admits, is listed the components their ceilings allow."
+    },
+    {
+      "id": "portability-009",
+      "category": "portability",
+      "defends": "8.10.4",
+      "input": "docup:import reads a bundle whose domains.json row gives a host of its choosing the kind default_subdomain, or preview",
+      "expect": "the host is claimed as custom and pending, is absent from PermittedHosts, and the import report names the kind the row stated",
+      "note": "RM-258 (P45-F13). A default subdomain and a preview host need no proof, because they are under this installation's own apex, so the kind decides whether proof is asked at all. The importer passed the row's kind to Domains::add(), so a bundle edited to say default_subdomain made any hostname certificate-eligible the moment it was imported, and servable once mounted. No export writes either kind. The importer now takes only custom and apex from a row, and reports any other."
     }
   ]
 }

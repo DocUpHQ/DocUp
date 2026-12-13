@@ -11,6 +11,8 @@ use App\Audit\ActorType;
 use App\Audit\Audit;
 use App\Auth\AccessLevel;
 use App\Collections\CollectionAlias;
+use App\Domains\DefaultSubdomain;
+use App\Domains\DomainRefused;
 use App\Models\DomainMount;
 use App\Models\Project;
 use App\Models\ProjectVersion;
@@ -44,6 +46,15 @@ use Illuminate\Support\Facades\DB;
 final class Projects
 {
     /**
+     * @param  DefaultSubdomain  $subdomains  the one writer of a default
+     *                                        subdomain, called by
+     *                                        {@see self::create()}
+     */
+    public function __construct(
+        private readonly DefaultSubdomain $subdomains = new DefaultSubdomain,
+    ) {}
+
+    /**
      * Create a project.
      *
      * 🛑 `$versioningScheme` is settable **here and nowhere else**, and that
@@ -60,7 +71,25 @@ final class Projects
      * needs the column set, or every one of its URLs would 404 behind a
      * `/en/latest/` prefix it never had.
      *
+     * 🛑 The project's default subdomain is written here, in the same
+     * transaction (§8.10.2/2, RM-253). The routing snapshot matches a host
+     * against `domains` rows, so a project created with no row has no URL at
+     * all. Every creation path reaches this method: API v3, both importers,
+     * and any dashboard form added later.
+     *
+     * @param  bool  $defaultSubdomain  false only where the caller gives the
+     *                                  project its first mount itself, in the
+     *                                  same operation. A Read the Docs
+     *                                  subproject is the case: its canonical
+     *                                  URL is under its superproject's host
+     *                                  (§8.21.2), and a default subdomain
+     *                                  created first would take the canonical
+     *                                  mode from it.
+     *
      * @throws ProjectRefused
+     * @throws DomainRefused when the default subdomain is refused, such as a
+     *                       host another organisation released inside
+     *                       §8.10.9's 90 days. Nothing is created then.
      */
     public function create(
         string $organisationId,
@@ -70,6 +99,7 @@ final class Projects
         AccessLevel $visibility = AccessLevel::Members,
         ?string $actorId = null,
         VersioningScheme $versioningScheme = VersioningScheme::LangAndVersion,
+        bool $defaultSubdomain = true,
     ): Project {
         $this->assertSlugUsable($slug);
 
@@ -84,7 +114,7 @@ final class Projects
             $visibility = AccessLevel::Public;
         }
 
-        return DB::transaction(function () use ($organisationId, $slug, $name, $description, $visibility, $actorId, $versioningScheme): Project {
+        return DB::transaction(function () use ($organisationId, $slug, $name, $description, $visibility, $actorId, $versioningScheme, $defaultSubdomain): Project {
             $project = new Project;
 
             try {
@@ -120,6 +150,19 @@ final class Projects
                  */
                 payload: ['slug' => $slug, 'visibility' => $visibility->value],
             );
+
+            /*
+             * 🛑 §8.10.2/2: "from the moment a project exists". Inside the
+             * transaction, so a refused host leaves no project behind with no
+             * URL. {@see DefaultSubdomain::ensureFor()} declines without
+             * throwing when no documentation apex is configured, or when
+             * another organisation already holds the host; the project is
+             * then created without one, and is served wherever its
+             * organisation mounts it.
+             */
+            if ($defaultSubdomain) {
+                $this->subdomains->ensureFor($project, $actorId);
+            }
 
             return $project;
         });
