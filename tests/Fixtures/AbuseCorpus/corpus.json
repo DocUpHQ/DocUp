@@ -3983,6 +3983,14 @@
       "input": "docup:import reads a bundle whose domains.json row gives a host of its choosing the kind default_subdomain, or preview",
       "expect": "the host is claimed as custom and pending, is absent from PermittedHosts, and the import report names the kind the row stated",
       "note": "RM-258 (P45-F13). A default subdomain and a preview host need no proof, because they are under this installation's own apex, so the kind decides whether proof is asked at all. The importer passed the row's kind to Domains::add(), so a bundle edited to say default_subdomain made any hostname certificate-eligible the moment it was imported, and servable once mounted. No export writes either kind. The importer now takes only custom and apex from a row, and reports any other."
+    },
+    {
+      "id": "authz-028",
+      "category": "authz",
+      "defends": "8.12.23",
+      "input": "anonymous GETs of /_/composition on an unknown host and on a members-only project's host, with deny_status 404 and then 403",
+      "expect": "404",
+      "note": "RM-260 (P45-F14, found while asserting RM-254's refusal headers). The composition endpoint answered the private host with an empty 404 naming X-DocUp-Resolver: access.version_visibility, and the unknown host with its JSON not_found, so the difference enumerated private project hosts under the documentation apex. Expected: identical responses, status, every header and body, as the document path and /_/addons give since S2-08 and RM-240."
     }
   ]
 }

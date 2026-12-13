@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Serving;
 
+use App\Access\ReaderGate;
 use App\Artifacts\ArtifactIngestor;
 use App\Artifacts\Publisher;
 use App\Auth\AccessLevel;
@@ -315,6 +316,20 @@ final class CompositionServingTest extends TestCase
         foreach ($this->parts as $component) {
             $this->assertStringNotContainsString($component->key, (string) $response->getContent());
         }
+
+        /*
+         * 🛑 The version's existence is private, so its refusal is this
+         * endpoint's own absence, as the page's is the built-in 404 (RM-260).
+         * It names no rule and no decision: either would say that something
+         * here was refused rather than not found. ExistenceOracleTest compares
+         * the whole response with an unknown host's.
+         */
+        $response->assertJson(['error' => 'not_found'])->assertHeader('X-Content-Type-Options', 'nosniff');
+        $this->assertTrue($response->headers->hasCacheControlDirective('no-store'));
+        $this->assertTrue($response->headers->hasCacheControlDirective('private'));
+        $this->assertNull($response->headers->get(RejectNonCanonicalPath::RESOLVER_HEADER));
+        $this->assertNull($response->headers->get(ReaderGate::DECISION_HEADER));
+        $this->assertNull($response->headers->get('WWW-Authenticate'));
     }
 
     /**

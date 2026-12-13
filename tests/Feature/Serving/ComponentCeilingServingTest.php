@@ -937,6 +937,26 @@ final class ComponentCeilingServingTest extends TestCase
             $this->assertStringNotContainsString($component->key, (string) $composition->getContent());
         }
 
+        /*
+         * The project and the version are public, so this refusal may say what
+         * it refused, and says it as the page does (§8.12.24): the same rule,
+         * the same decision and the same challenge, over an empty body that
+         * is never publicly cacheable (§9.3.2) or sniffed into anything else.
+         */
+        $this->assertSame('', (string) $composition->getContent());
+        $this->assertTrue($composition->headers->hasCacheControlDirective('no-store'));
+        $this->assertTrue($composition->headers->hasCacheControlDirective('private'));
+        $composition->assertHeader('X-Content-Type-Options', 'nosniff');
+
+        $rule = (string) $composition->headers->get(RejectNonCanonicalPath::RESOLVER_HEADER);
+        $this->assertStringStartsWith('access.', $rule);
+        $this->assertSame($page->headers->get(RejectNonCanonicalPath::RESOLVER_HEADER), $rule, 'the same rule as the page');
+
+        $this->assertNotNull($page->headers->get(ReaderGate::DECISION_HEADER), 'the control: the page names its decision');
+        $this->assertSame($page->headers->get(ReaderGate::DECISION_HEADER), $composition->headers->get(ReaderGate::DECISION_HEADER));
+        $this->assertNotNull($page->headers->get('WWW-Authenticate'), 'the control: the page challenges');
+        $this->assertSame($page->headers->get('WWW-Authenticate'), $composition->headers->get('WWW-Authenticate'));
+
         $this->assertSame(['handbook', 'staff'], $this->composedParts($this->read('/_/composition', $this->asMember())));
     }
 

@@ -904,3 +904,21 @@ reading every writer of a default subdomain.
 
 No export writes either kind, so a row that does was edited after export. The
 floor moves from 467 to 468.
+
+### `authz-028`: the composition endpoint's absence is an unknown host's
+
+S2-08's rule is that a refusal of a name whose existence is private answers as
+a name that does not exist. It held on the document path and on `/_/addons`,
+but not on `/_/composition`. RM-254 gave the endpoint the default version's own
+refusal, decided by the reader gate, and answered with the decision's status
+and `X-DocUp-Resolver: access.version_visibility` over an empty body. An
+unknown host gets the endpoint's JSON `not_found`. So the two answers told an
+anonymous caller which private project slugs exist under the documentation
+apex. RM-260 (P45-F14) found it while asserting the refusal's headers.
+
+| Case | What it holds |
+|---|---|
+| `authz-028` | `/_/composition` on a members-only project's host answers an anonymous caller exactly as it answers an unknown host: the status, every header and the body. This holds with `deny_status` 404 and with 403. |
+
+The endpoint now asks the document path's question, `PublicExistence::of()`,
+before it answers a 404 as a refusal. The floor moves from 468 to 469.

@@ -127,7 +127,7 @@ return [
              * pass is precisely what that rule exists to catch. Raise this
              * only in the commit that adds the cases.
              */
-            'corpus_min_cases' => 468,
+            'corpus_min_cases' => 469,
 
             /*
              * The floor under how many test files defend corpus cases
