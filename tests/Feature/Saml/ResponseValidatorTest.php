@@ -784,6 +784,51 @@ final class ResponseValidatorTest extends TestCase
     }
 
     /**
+     * 🛑 RM-220: a confirmation of another method is passed over, not taken as
+     * the end of the list. A sender-vouches confirmation between two bearer
+     * ones, with no window of its own, must neither be refused for lacking one
+     * nor stop the check before the second bearer, whose window has closed.
+     *
+     * The first confirmation stays the bearer one, because
+     * assertInResponseTo() requires that of the first.
+     */
+    public function test_a_non_bearer_confirmation_does_not_end_the_bearer_check(): void
+    {
+        $at = time();
+
+        $bearerVouchedBearer = fn (string $id, int $secondEnd): string => $this->reshaped(
+            static function (\DOMDocument $document, \DOMElement $response, \DOMElement $assertion) use ($id, $at, $secondEnd): void {
+                $assertion->setAttribute('ID', $id);
+
+                $subject = self::child($assertion, 'Subject');
+                $bearer = self::child($subject, 'SubjectConfirmation');
+
+                $second = $bearer->cloneNode(true);
+                assert($second instanceof \DOMElement);
+                self::child($second, 'SubjectConfirmationData')
+                    ->setAttribute('NotOnOrAfter', gmdate('Y-m-d\TH:i:s\Z', $at + $secondEnd));
+
+                $vouched = $document->createElementNS(HostileSamlResponses::ASSERTION, 'saml:SubjectConfirmation');
+                $vouched->setAttribute('Method', 'urn:oasis:names:tc:SAML:2.0:cm:sender-vouches');
+
+                $subject->insertBefore($second, $bearer->nextSibling);
+                $subject->insertBefore($vouched, $second);
+            },
+            now: $at,
+        );
+
+        $this->assertSame('vouched-live', $this->validate($bearerVouchedBearer('vouched-live', 300), now: $at)['id']);
+
+        $this->assertRefusal(
+            SamlRejection::ConditionsExpired,
+            $bearerVouchedBearer('vouched-expired', -400),
+            '🛑 the bearer after another method is still checked',
+            message: 'a bearer subject confirmation has expired',
+            now: $at,
+        );
+    }
+
+    /**
      * 🛑 The bearer confirmation's own expiry is checked inside the
      * assertion's window, at its edge.
      */
