@@ -101,6 +101,14 @@ final class ComponentCeilingCorpusTest extends TestCase
             PathRuleReconfirmationTest::class,
             'test_the_api_refuses_an_unconfirmed_mount_change_and_accepts_a_confirmed_one',
         ],
+        'composition-015' => [
+            ComponentCeilingServingTest::class,
+            'test_the_composition_names_only_the_components_the_reader_may_read',
+        ],
+        'composition-016' => [
+            ComponentCeilingServingTest::class,
+            'test_a_mount_that_narrows_the_version_keeps_its_composition_from_a_reader_it_refuses',
+        ],
     ];
 
     /** 🛑 Every case's `expect` is something this product can actually answer. */
@@ -126,6 +134,9 @@ final class ComponentCeilingCorpusTest extends TestCase
              * too (B-02).
              */
             'absent_from_search_scope',
+            /* And `/_/composition` leaves out a component the reader may not
+             * read rather than refusing the whole document (RM-254). */
+            'absent_from_composition',
             /* And the reason the gate reports when the ceiling is the conjunct
              * that refused, in case a later case asserts on it directly. */
             AccessReason::ComponentMinAccess->value,

@@ -103,6 +103,12 @@ covers every file; `docup:import` checks it before reading a single row,
 because a truncated transfer is invisible otherwise until somebody reads half a
 page.
 
+Each project gets this installation's default subdomain as it is created, as
+any new project does, so it resolves at once. The bundle's domains arrive as
+custom claims needing proof, whatever kind a row states. No export writes a
+default subdomain or a preview host, so a row that names one was edited, and
+the report says so.
+
 `docup:import` is a dry run without `--commit`, like the Read the Docs
 importer.
 

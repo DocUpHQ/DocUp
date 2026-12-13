@@ -136,7 +136,12 @@ final class ContainmentTest extends TestCase
         parent::tearDown();
     }
 
-    /** The probe is the private version's own URL, in its own language, with its derived surfaces. */
+    /**
+     * The probe is the private version's own URL, in its own language, with its derived surfaces.
+     *
+     * The project here is public and only its version is not, so its other
+     * versions may be listed: `/_/composition` is not probed (RM-254).
+     */
     public function test_the_plan_is_the_private_versions_own_url_and_its_derived_surfaces(): void
     {
         $containment = app(Containment::class);
@@ -144,6 +149,49 @@ final class ContainmentTest extends TestCase
 
         $this->assertNotSame([], $probes, 'a published build has derived surfaces to probe');
         $this->assertSame(['host' => $this->host, 'path' => '/fr/v1/', 'probes' => $probes], $containment->plan());
+    }
+
+    /**
+     * 🛑 RM-254: a private project alone on its host has its composition
+     * probed too, because an anonymous reader may read nothing there and a
+     * 200 would be a leak. The endpoint refuses, so the probe would pass.
+     */
+    public function test_a_private_project_alone_on_its_host_has_its_composition_probed(): void
+    {
+        $this->privateProject();
+
+        $plan = app(Containment::class)->plan();
+
+        $this->assertNotNull($plan);
+        $this->assertSame([...app(Containment::class)->derivedProbes($this->manifestId()), '/_/composition'], $plan['probes']);
+        $this->assertNotSame(200, $this->get('http://'.$this->host.'/_/composition')->getStatusCode());
+    }
+
+    /**
+     * A private project sharing its host is not probed at `/_/composition`:
+     * the other mount's versions may be listed, and a 200 for them is right.
+     */
+    public function test_a_shared_host_does_not_probe_the_composition(): void
+    {
+        $this->privateProject();
+
+        DB::table('domain_mounts')->insert([
+            'id' => Uuid::v7(),
+            'organisation_id' => $this->version->getRawOriginal('organisation_id'),
+            'domain_id' => $this->domainId,
+            'project_id' => $this->version->getRawOriginal('project_id'),
+            'path_prefix' => 'mirror',
+            'mode' => 'serve',
+            'mount_exposure' => 'inherit',
+            'position' => 2,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $plan = app(Containment::class)->plan();
+
+        $this->assertNotNull($plan);
+        $this->assertNotContains('/_/composition', $plan['probes']);
     }
 
     /**
@@ -281,6 +329,15 @@ final class ContainmentTest extends TestCase
         $this->assertIsString($id);
 
         return $id;
+    }
+
+    /** The fixture's project made private as a whole, not only its version. */
+    private function privateProject(): void
+    {
+        DB::table('projects')
+            ->where('id', $this->version->getRawOriginal('project_id'))
+            ->update(['visibility' => 'members']);
+        Cache::flush();
     }
 
     private function domain(string $kind, string $state, bool $verified): void

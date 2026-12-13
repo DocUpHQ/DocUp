@@ -260,8 +260,9 @@ final class ComponentCeilingServingTest extends TestCase
      *
      * 🛑 **401, not 404, and that is §8.12.23 rather than a weakness.** Its
      * case (b) permits a challenge where "the resource's **existence is
-     * already public**", and here the project and the version both are — they
-     * are in the sitemap, and `/_/composition` publishes this very mount path.
+     * already public**", and here the project and the version both are: they
+     * are in the sitemap. `/_/composition` used to publish this very mount path
+     * too, and no longer names it to a reader who may not read it (RM-254).
      * So the same answer `ReaderAuthorisationTest` asserts for a guarded path
      * in public content applies to a guarded *component* in public content.
      * §8.2.2's rule is about 403 against 404; the reader who is refused with a
@@ -881,6 +882,65 @@ final class ComponentCeilingServingTest extends TestCase
     }
 
     /**
+     * 🛑 RM-254: `/_/composition` names only the components the reader may
+     * read, each decided under its own ceiling, as the cross-reference map
+     * decides its entries.
+     *
+     * It tested the visibility columns, and this version is public, so it
+     * named the restricted component's key, ref and commit to anybody who
+     * could reach the host. An anonymous reader is shown the public root, a
+     * member the `members` component as well, and nobody the `restricted` one.
+     */
+    public function test_the_composition_names_only_the_components_the_reader_may_read(): void
+    {
+        $this->composeThenDeclassify();
+
+        $anonymous = $this->composedParts($this->read('/_/composition'));
+
+        /*
+         * The corpus case before the exact list, for the reason the search
+         * test above gives: asserted after it, the `in_array` could only be
+         * false. The list is the control.
+         */
+        $this->assertSame(
+            AbuseCorpus::expect('composition-015'),
+            in_array('internal', $anonymous, true) ? 'present_in_composition' : 'absent_from_composition',
+        );
+        $this->assertSame(['handbook'], $anonymous);
+        $this->assertSame(['handbook', 'staff'], $this->composedParts($this->read('/_/composition', $this->asMember())));
+    }
+
+    /**
+     * 🛑 RM-254: a mount whose exposure narrows a public version keeps the
+     * version's composition from a reader the mount refuses (§10.5).
+     *
+     * The columns still say public, which is all the endpoint used to read.
+     * The anonymous reader now gets what the version root gives them, and a
+     * member, whom the mount admits, gets the components the ceilings allow.
+     */
+    public function test_a_mount_that_narrows_the_version_keeps_its_composition_from_a_reader_it_refuses(): void
+    {
+        $this->composeThenDeclassify();
+
+        DB::table('domain_mounts')
+            ->where('domain_id', $this->domainId)
+            ->update(['mount_exposure' => AccessLevel::Members->value]);
+        Cache::flush();
+
+        $page = $this->read('/en/v1/');
+        $composition = $this->read('/_/composition');
+
+        $this->assertSame(AbuseCorpus::expect('composition-016'), (string) $composition->getStatusCode());
+        $this->assertSame($page->getStatusCode(), $composition->getStatusCode(), 'the composition answers as the version root does');
+
+        foreach ($this->parts as $component) {
+            $this->assertStringNotContainsString($component->key, (string) $composition->getContent());
+        }
+
+        $this->assertSame(['handbook', 'staff'], $this->composedParts($this->read('/_/composition', $this->asMember())));
+    }
+
+    /**
      * 🛑 B-02: a primary component the public may not read keeps its version
      * out of the public static export, the sitemap and the flyout.
      *
@@ -1223,6 +1283,35 @@ final class ComponentCeilingServingTest extends TestCase
 
         foreach ($this->parts as $name => $component) {
             if (in_array(Uuid::toText($this->latestBuildOf($component)->id), $builds, true)) {
+                $parts[] = $name;
+            }
+        }
+
+        sort($parts);
+
+        return $parts;
+    }
+
+    /**
+     * The parts one `/_/composition` response names, by this suite's names for
+     * them, sorted.
+     *
+     * @param  TestResponse<Response>  $response
+     * @return list<string>
+     */
+    private function composedParts(TestResponse $response): array
+    {
+        $response->assertOk();
+
+        /** @var list<array{components: list<array{component: string}>}> $versions */
+        $versions = $response->json('versions');
+        $this->assertCount(1, $versions);
+
+        $keys = array_column($versions[0]['components'], 'component');
+        $parts = [];
+
+        foreach ($this->parts as $name => $component) {
+            if (in_array($component->key, $keys, true)) {
                 $parts[] = $name;
             }
         }

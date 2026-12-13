@@ -23,6 +23,9 @@ use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Models\User;
+use App\Serving\RoutingSnapshotLoader;
+use App\Serving\SnapshotMount;
+use App\Support\Origins;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
@@ -243,10 +246,65 @@ final class ResourceApiTest extends TestCase
 
         $this->assertIsArray($domainMount);
 
-        // 🛑 §8.10.2: the FIRST mount a project gets is canonical, and
-        // `is_indexable` is derived from that rather than defaulted.
-        $this->assertSame('canonical', $domainMount['mode']);
-        $this->assertTrue($domainMount['is_indexable']);
+        // 🛑 §8.10.2: the first mount a project gets is canonical, and that
+        // is its default subdomain, written as the project was created
+        // (RM-253). So a custom domain added afterwards serves, and
+        // `is_indexable` is derived from the mode rather than defaulted.
+        $this->assertSame('serve', $domainMount['mode']);
+        $this->assertFalse($domainMount['is_indexable']);
+    }
+
+    // ------------------------------------------- §8.10.2/2's first mount
+
+    /**
+     * 🛑 §8.10.2/2 (RM-253): a project created through API v3 answers on
+     * `{slug}.{docs apex}` with no other step.
+     */
+    public function test_a_project_created_through_the_api_answers_on_its_default_subdomain(): void
+    {
+        [, $token] = $this->tenantWithProject();
+
+        $slug = 'answers-'.bin2hex(random_bytes(3));
+
+        $this->withToken($token)
+            ->postJson('/api/v3/projects', ['slug' => $slug, 'name' => 'Answers'])
+            ->assertCreated();
+
+        $snapshot = app(RoutingSnapshotLoader::class)->load($this->defaultHost($slug));
+
+        $this->assertTrue($snapshot->servable, 'the host resolves');
+        $this->assertSame(
+            [[$slug, 'canonical']],
+            array_map(static fn (SnapshotMount $mount): array => [$mount->project->slug, $mount->mode], $snapshot->mounts),
+        );
+    }
+
+    /**
+     * A host the project may not have refuses the project: a 422 naming the
+     * reason, and nothing created. §8.10.9 keeps a released host from every
+     * other organisation for 90 days.
+     */
+    public function test_a_project_whose_default_subdomain_is_refused_is_not_created(): void
+    {
+        [, $token] = $this->tenantWithProject();
+
+        $slug = 'refused-'.bin2hex(random_bytes(3));
+        $previous = Organisation::query()->create(['name' => 'Previous', 'slug' => 'prev-'.bin2hex(random_bytes(4))]);
+
+        $this->context->for($previous->id);
+        $domains = app(Domains::class);
+        $domains->release($domains->add($previous->id, $this->defaultHost($slug), 'default_subdomain'));
+        $this->context->forget();
+
+        $this->withToken($token)
+            ->postJson('/api/v3/projects', ['slug' => $slug, 'name' => 'Refused'])
+            ->assertStatus(422)
+            ->assertExactJson(['error' => 'domain.tombstoned']);
+
+        $this->assertSame(
+            0,
+            $this->context->acrossAllOrganisations(static fn (): int => Project::query()->where('slug', $slug)->count()),
+        );
     }
 
     // ------------------------------------------------- §8.20.2's owed refusal
@@ -585,6 +643,16 @@ final class ResourceApiTest extends TestCase
     }
 
     // ------------------------------------------------------------------ fixtures
+
+    /** `{slug}.{docs apex}`, the apex read from the configuration the container exports. */
+    private function defaultHost(string $slug): string
+    {
+        $apex = Origins::normalise((string) config('docup.origins.docs'));
+
+        $this->assertNotSame('', $apex, 'the installation needs a documentation apex');
+
+        return $slug.'.'.$apex;
+    }
 
     /**
      * A tenant, a token that may do everything §8.19.1 asks of one, and a project.

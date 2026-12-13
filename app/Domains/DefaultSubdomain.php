@@ -11,6 +11,7 @@ use App\Auth\OrganisationContext;
 use App\Models\Domain;
 use App\Models\DomainMount;
 use App\Models\Project;
+use App\Projects\Projects;
 use App\Serving\HostMatcher;
 use App\Serving\RoutingSnapshotLoader;
 use App\Support\Origins;
@@ -33,19 +34,15 @@ use App\Support\Origins;
  * resolves to nothing. Test files that insert the pair by hand cannot see
  * that gap; each compensates locally for the writer.
  *
- * That is a control correct everywhere it is called and not called
- * everywhere, and §8.21.1's importer is where it
- * stopped being survivable: an import whose URLs resolve nowhere is not a
- * migration, and §8.2.5's `Collections::attach()` refuses outright with
- * `collection.parent_not_mounted` when the superproject has no canonical
- * mount, so Read the Docs subprojects could not cross at all.
+ * {@see Projects::create()} is that caller, in the transaction
+ * that creates the project, so a project has a URL from the moment it exists
+ * on every creation path (RM-253). Only a Read the Docs subproject is created
+ * without one: its first mount is under its superproject's host, where Read
+ * the Docs served it (§8.21.2), and §8.2.5's `Collections::attach()` makes
+ * that mount canonical.
  *
  * 🛑 This class is the **single writer** of a project's default subdomain, and
  * it is idempotent: a project that already has a canonical mount keeps it.
- * {@see Projects} does not yet call it on the ordinary creation path — doing so
- * means migrating the test files off their hand-inserted pairs, which is its
- * own change — so §8.10.2/2's "from the moment a project exists" is satisfied
- * for an imported project and still owed for a dashboard-created one.
  */
 final readonly class DefaultSubdomain
 {

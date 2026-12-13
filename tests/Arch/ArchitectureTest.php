@@ -23,6 +23,7 @@ use App\Metrics\Sli;
 use App\Models\ReaderIdentity;
 use App\Notifications\NotificationEvent;
 use App\Notifications\Notifications;
+use App\Projects\Projects;
 use App\Serving\CanonicalPath;
 use App\Source\SourceRejection;
 use App\Versions\VersioningScheme;
@@ -1345,6 +1346,76 @@ final class ArchitectureTest extends TestCase
             [],
             $offenders,
             'a role or a team membership changed outside its writer, so permission_epoch did not move (SPEC 8.13.3, 10.8): '
+                .implode('; ', $offenders),
+        );
+    }
+
+    /**
+     * 🛑 §8.10.2/2: a project has a URL "from the moment a project exists"
+     * because {@see Projects::create()} writes its default subdomain in the
+     * transaction that creates it (RM-253). That holds only while every
+     * project row is created there. A second writer, such as a dashboard form
+     * saving the model, would make projects that resolve on no host at all,
+     * and no test of the API would notice.
+     */
+    public function test_only_projects_create_writes_a_project_row(): void
+    {
+        /** Each writer, and why it may be one. */
+        $writers = [
+            'app/Projects/Projects.php' => 'the writer',
+            'app/Docs/DogfoodProvisioner.php' => 'the installation\'s own manual, served on DogfoodPlan::HOSTS; '
+                .'a default subdomain would take the canonical mode from them',
+            'app/Console/Commands/PerfSeedCommand.php' => 'synthetic rows for the performance budgets, never served',
+            'deploy/seed-edge-fixture.php' => 'the edge verification\'s fixtures, for a disposable environment; '
+                .'it mounts its own hosts, as the test files do',
+            'deploy/seed-oidc-fixture.php' => 'the Keycloak verification\'s fixtures, for a disposable environment; '
+                .'it mounts its own hosts, as the test files do',
+        ];
+
+        $patterns = [
+            'creates through Project' => '/\bProject::\s*(?:query\(\s*\)\s*->\s*)?'
+                .'(?:create\w*|forceCreate\w*|firstOrCreate|updateOrCreate|insert\w*|upsert)\s*\(/',
+            'creates through a projects() relation' => '/->\s*projects\(\s*\)\s*->\s*'
+                .'(?:create\w*|save\w*|insert\w*|firstOrCreate|updateOrCreate)\s*\(/',
+            'inserts projects through the query builder' => '/DB::table\(\s*[\'"]projects[\'"]\s*\)[^;]*?->\s*(?:insert\w*|upsert)\s*\(/s',
+            'inserts projects in SQL' => '/\b(?:INSERT\s+(?:IGNORE\s+)?INTO|REPLACE\s+INTO)\s+`?projects\b/i',
+        ];
+
+        $offenders = [];
+
+        foreach ($this->registryScanFiles() as $file) {
+            $relative = str_replace(DIRECTORY_SEPARATOR, '/', str_replace(base_path().DIRECTORY_SEPARATOR, '', $file));
+
+            if (str_starts_with($relative, 'database/migrations/') || array_key_exists($relative, $writers)) {
+                continue;
+            }
+
+            $source = $this->code($file);
+
+            foreach ($patterns as $what => $pattern) {
+                if (preg_match($pattern, $source) === 1) {
+                    $offenders[] = $relative.' '.$what;
+                }
+            }
+
+            /*
+             * A model constructed and then saved. `new Project` alone is also
+             * how route binding is reached, so only a save on the variable
+             * holding one counts.
+             */
+            preg_match_all('/\$(\w+)\s*=\s*new\s+\\\\?(?:App\\\\Models\\\\)?Project\b\s*(?:\(\s*\))?\s*;/', $source, $bound);
+
+            foreach (array_unique($bound[1]) as $variable) {
+                if (preg_match('/\$'.preg_quote($variable, '/').'\s*->\s*(?:forceFill\([^;]*?\)\s*->\s*)?(?:save\w*|push)\s*\(/s', $source) === 1) {
+                    $offenders[] = $relative.' saves a new Project held in $'.$variable;
+                }
+            }
+        }
+
+        $this->assertSame(
+            [],
+            $offenders,
+            'a project row is written outside Projects::create(), so it gets no default subdomain (SPEC 8.10.2): '
                 .implode('; ', $offenders),
         );
     }

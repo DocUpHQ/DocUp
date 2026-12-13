@@ -14,7 +14,6 @@ use App\Auth\Scope;
 use App\Collections\CollectionAlias;
 use App\Collections\CollectionRefused;
 use App\Collections\Collections;
-use App\Domains\DefaultSubdomain;
 use App\Domains\DomainRefused;
 use App\Domains\Domains;
 use App\Domains\Hostname;
@@ -107,7 +106,6 @@ final readonly class RtdImporter
         private Redirects $redirects = new Redirects,
         private Collections $collections = new Collections,
         private Domains $domains = new Domains,
-        private DefaultSubdomain $subdomains = new DefaultSubdomain,
         private Invitations $invitations = new Invitations,
     ) {}
 
@@ -161,7 +159,10 @@ final readonly class RtdImporter
      * attached **after** the superproject has a canonical mount, because
      * {@see Collections::attach()} derives the member's path prefix from the
      * parent's mount and refuses with `collection.parent_not_mounted` when
-     * there is none.
+     * there is none. {@see Projects::create()} gives the superproject that
+     * mount, its default subdomain, as it creates it. A subproject is created
+     * without one, so its canonical URL stays under the superproject's host,
+     * where Read the Docs served it (§8.21.2).
      */
     private function walk(
         Organisation $organisation,
@@ -175,8 +176,6 @@ final readonly class RtdImporter
         if ($parent === null) {
             return;
         }
-
-        $this->subdomains->ensureFor($parent, $options->actorId);
 
         if (! $options->includeSubprojects) {
             return;
@@ -213,8 +212,9 @@ final readonly class RtdImporter
                 name: $rtd->name,
                 actorId: $options->actorId,
                 versioningScheme: $rtd->scheme(),
+                defaultSubdomain: ! $isSubproject,
             );
-        } catch (ProjectRefused|PortabilityRefused $refused) {
+        } catch (ProjectRefused|PortabilityRefused|DomainRefused $refused) {
             $report->finding($rtd->slug, 'not imported: '.$refused->identifier());
 
             return null;

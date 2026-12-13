@@ -424,10 +424,10 @@ final class ResourceBreadthTest extends TestCase
         /*
          * 🛑 §8.2.5's portal: the collection's prefixes hang beneath the
          * canonical mount of a parent project, so `attach()` refuses
-         * `collection.parent_missing` without one. The fixture builds it the
-         * way an operator would — project, domain, first mount — because a
-         * collection whose members cannot be attached is a resource that
-         * passes its own tests and serves nothing.
+         * `collection.parent_not_mounted` without one. A project is created
+         * with that mount, its default subdomain (§8.10.2/2), so the portal
+         * needs no other step. A collection whose members cannot be attached
+         * is a resource that passes its own tests and serves nothing.
          */
         $portal = $this->withToken($token)
             ->postJson('/api/v3/projects', ['slug' => 'portal', 'name' => 'Portal'])
@@ -435,18 +435,6 @@ final class ResourceBreadthTest extends TestCase
             ->json('data');
 
         $this->assertIsArray($portal);
-
-        $domain = $this->withToken($token)
-            ->postJson('/api/v3/domains', ['host' => 'docs-'.bin2hex(random_bytes(4)).'.example'])
-            ->assertCreated()
-            ->json('data');
-
-        $this->assertIsArray($domain);
-
-        $this->withToken($token)
-            ->postJson('/api/v3/domains/'.$domain['id'].'/mounts', ['project' => $portal['id']])
-            ->assertCreated()
-            ->assertJsonPath('data.mode', 'canonical');
 
         $collection = $this->withToken($token)
             ->postJson('/api/v3/collections', [

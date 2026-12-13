@@ -16,6 +16,7 @@ use App\Domains\DefaultSubdomain;
 use App\Domains\Domains;
 use App\Models\Build;
 use App\Models\Component;
+use App\Models\Domain;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
@@ -24,6 +25,7 @@ use App\Portability\BundleFormat;
 use App\Portability\BundleImporter;
 use App\Portability\BundleOptions;
 use App\Portability\BundleReader;
+use App\Portability\ImportReport;
 use App\Portability\PortabilityRefused;
 use App\Portability\PortabilityRejection;
 use App\Portability\StaticExporter;
@@ -31,6 +33,7 @@ use App\Projects\Projects;
 use App\Redirects\RedirectKind;
 use App\Redirects\Redirects;
 use App\Support\Uuid;
+use App\Tls\PermittedHosts;
 use App\Versions\DefaultVersionPointer;
 use App\Versions\VersioningScheme;
 use App\Versions\VersionOperations;
@@ -371,6 +374,81 @@ final class ExportBundleTest extends TestCase
         $this->assertNotSame($this->project->id, $restored->id);
     }
 
+    /**
+     * 🛑 §8.10.4: proof precedes any certificate or byte served for a custom
+     * hostname (RM-258). A `default_subdomain` or `preview` host needs none,
+     * because it is under this installation's own apex, so a bundle row
+     * giving either kind to a host of its choosing made that host
+     * certificate-eligible on import. No export writes one: the row is
+     * claimed as `custom`, pending, and the report names it.
+     */
+    public function test_a_bundle_row_cannot_choose_a_kind_that_skips_proof(): void
+    {
+        $this->exporter()->export($this->project, $this->scratch);
+
+        $stated = ['docs.someone-else.example' => 'default_subdomain', 'preview.someone-else.example' => 'preview'];
+
+        $this->rewriteRows('domains.json', static fn (): array => array_map(
+            static fn (string $host, string $kind): array => ['host' => $host, 'kind' => $kind, 'path_prefix' => '', 'state' => 'unverified_claim'],
+            array_keys($stated),
+            $stated,
+        ));
+
+        $receiver = $this->receiver();
+        $report = app(BundleImporter::class)->import($receiver, $this->scratch, new BundleOptions(dryRun: false));
+
+        foreach ($stated as $host => $kind) {
+            $domain = Domain::query()->where('host', $host)->first();
+
+            $this->assertInstanceOf(Domain::class, $domain, $host);
+            $this->assertSame(['custom', 'pending'], [$domain->kind, $domain->state], $host);
+            $this->assertNull(app(PermittedHosts::class)->idFor($host), $host.' was offered a certificate with no proof');
+            $this->assertStringContainsString('called this host a '.$kind, implode(' ', $this->findings($report, $host)));
+        }
+    }
+
+    /**
+     * A bundle's hosts are claimed once, however many projects it carries
+     * (RM-258). `domains.json` is the bundle's, and a pass per project
+     * claimed every host again: two pending rows and two tokens for one
+     * hostname.
+     */
+    public function test_a_bundle_claims_each_host_once_however_many_projects_it_carries(): void
+    {
+        $this->exporter()->export($this->project, $this->scratch);
+
+        $this->rewriteRows('domains.json', static fn (): array => [
+            ['host' => 'docs.twice.example', 'kind' => 'custom', 'path_prefix' => '', 'state' => 'unverified_claim'],
+        ]);
+        $this->rewriteRows('projects.json', static fn (array $rows): array => [$rows[0], ['slug' => 'handbook-two'] + $rows[0]]);
+
+        $receiver = $this->receiver();
+        app(BundleImporter::class)->import($receiver, $this->scratch, new BundleOptions(dryRun: false));
+
+        $this->assertSame(2, Project::query()->whereIn('slug', ['handbook', 'handbook-two'])->count(), 'both projects arrived');
+        $this->assertSame(1, Domain::query()->where('host', 'docs.twice.example')->count());
+    }
+
+    /**
+     * A host the project may not have is reported, and that project is not
+     * imported (RM-253): §8.10.9 keeps a released host from every other
+     * organisation for 90 days, and a project imported with no host would
+     * have no URL.
+     */
+    public function test_a_project_whose_host_is_refused_is_reported_and_not_imported(): void
+    {
+        $this->exporter()->export($this->project, $this->scratch);
+
+        $host = (string) (new DefaultSubdomain)->hostFor($this->project);
+        (new Domains)->release(Domain::query()->where('host', $host)->firstOrFail());
+
+        $receiver = $this->receiver();
+        $report = app(BundleImporter::class)->import($receiver, $this->scratch, new BundleOptions(dryRun: false));
+
+        $this->assertContains('not imported: domain.tombstoned', $this->findings($report, 'handbook'));
+        $this->assertNull(Project::query()->where('slug', 'handbook')->first());
+    }
+
     public function test_the_restored_versions_are_empty_and_the_report_says_so(): void
     {
         $this->publishedVersion('stable', ['html/index.html']);
@@ -611,6 +689,48 @@ final class ExportBundleTest extends TestCase
     }
 
     // ------------------------------------------------------------ helpers
+
+    /** A second organisation, made current as `docup:import --organisation` makes it. */
+    private function receiver(): Organisation
+    {
+        $receiver = Organisation::query()->create([
+            'name' => 'Receiving Co',
+            'slug' => 'recv-'.bin2hex(random_bytes(4)),
+        ]);
+
+        app(OrganisationContext::class)->for($receiver->id);
+
+        return $receiver;
+    }
+
+    /**
+     * One of the bundle's row files, rewritten as somebody editing it would.
+     * The importer does not read the digest file, and an editor who means it
+     * rewrites that too.
+     *
+     * @param  \Closure(list<array<string, mixed>>): list<array<string, mixed>>  $change
+     */
+    private function rewriteRows(string $name, \Closure $change): void
+    {
+        file_put_contents(
+            $this->scratch.'/'.$name,
+            json_encode($change($this->bundleRows($name)), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
+        );
+    }
+
+    /** @return list<string> the details of the report's findings about one subject */
+    private function findings(ImportReport $report, string $subject): array
+    {
+        $details = [];
+
+        foreach ($report->findings() as $finding) {
+            if ($finding['subject'] === $subject) {
+                $details[] = $finding['detail'];
+            }
+        }
+
+        return $details;
+    }
 
     private function exporter(): BundleExporter
     {
