@@ -28,6 +28,7 @@ use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use LDAP\Connection;
+use Tests\Support\AbuseCorpus;
 use Tests\Support\RequiresBuildImages;
 use Tests\TestCase;
 
@@ -338,6 +339,40 @@ final class LdapDirectoryTest extends TestCase
         app(LdapAuthenticator::class)->reconfirm($this->binding(), $this->fresh($identity));
 
         $this->assertSame(AccessLevel::Members, $sessions->contextFor($session, $this->project)->level);
+    }
+
+    /**
+     * 🛑 RM-223: an entry gone from the directory ends the reader's sessions.
+     *
+     * The re-read already dropped a vanished reader's groups (C-15), and the
+     * authenticated leaf outlived it until the session expired. The entry on
+     * record is pointed at a DN the directory does not hold, which is what a
+     * deleted account (or a moved one) looks like to the re-read. The real
+     * directory answers "no such entry", and the session established before
+     * that answer is revoked by it.
+     */
+    public function test_an_entry_gone_from_the_directory_ends_the_readers_sessions(): void
+    {
+        $this->mapTheReadersGroup();
+
+        $identity = $this->authenticate(self::DANA, self::DANA_PASSWORD);
+        $session = app(ReaderSessions::class)->establish($this->project, $this->domainId, $identity, combinedEpoch: 0)['session'];
+
+        $gone = 'uid=no-longer-here,ou=people,'.$this->env('DOCUP_LDAP_BASE_DN', 'dc=docup,dc=test');
+        DB::table('reader_identities')->where('id', $identity->id)->update(['sealed_directory_dn' => Crypt::encryptString($gone)]);
+
+        app(LdapAuthenticator::class)->reconfirm($this->binding(), $this->fresh($identity));
+
+        $this->assertSame([], $this->groupsOf($identity), 'the groups went, as C-15 made them');
+        $this->assertSame(
+            AbuseCorpus::expect('provider-028'),
+            DB::table('docs_sessions')->where('id', $session->id)->value('revoked_reason'),
+            '🛑 RM-223: the session outlived the account',
+        );
+        $this->assertNull(
+            $this->fresh($identity)->deprovisioned_at,
+            'not deprovisioned: a moved entry must still be able to sign in again',
+        );
     }
 
     /**

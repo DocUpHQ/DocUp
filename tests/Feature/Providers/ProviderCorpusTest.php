@@ -19,6 +19,7 @@ use App\Auth\Providers\Bindings;
 use App\Auth\Providers\BindingState;
 use App\Auth\Providers\DriverRegistry;
 use App\Auth\Providers\Drivers\IpAllowlistDriver;
+use App\Auth\Providers\Federation\ReaderProvisioning;
 use App\Auth\Providers\Ldap\LdapRejection;
 use App\Auth\Providers\Mtls\MtlsRejection;
 use App\Auth\Providers\ProviderOutcome;
@@ -136,6 +137,8 @@ final class ProviderCorpusTest extends TestCase
         'provider-026' => [ReaderThrottleTest::class, 'test_a_full_credential_bucket_does_not_hold_back_a_reader_who_opened_it_before'],
         // Phase 42 (RM-2, RM-26): the share-credential API cannot mint against another tenant's binding.
         'provider-027' => [AccessApiTest::class, 'test_a_link_cannot_be_issued_against_another_tenants_binding'],
+        // RM-223: an LDAP entry gone from the directory ends the reader's sessions.
+        'provider-028' => [LdapDirectoryTest::class, 'test_an_entry_gone_from_the_directory_ends_the_readers_sessions'],
     ];
 
     private OrganisationContext $context;
@@ -254,6 +257,8 @@ final class ProviderCorpusTest extends TestCase
                  * request is let through, which no rejection enum can name.
                  */
                 'admitted',
+                // RM-223: the revocation reason a vanished directory entry records.
+                ReaderProvisioning::ENTRY_GONE,
             ],
         );
 
