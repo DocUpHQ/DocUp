@@ -4079,6 +4079,14 @@
       "input": "an artifact whose html/page.html.gz is a few hundred bytes that inflate past the HTML injection ceiling (4 MiB by default; gigabytes are possible)",
       "expect": "contract.compressed_html_refused",
       "note": "RM-173 (S2-10, CWE-409). The archive's ratio caps measure the archive layer, so the entry passed them and gzdecode() inflated it whole in the queue worker. It is now bounded at the ceiling."
+    },
+    {
+      "id": "runner-009",
+      "category": "runner",
+      "defends": "8.5.10",
+      "input": "a fork or preview build, with the operator's egress set to open and the fetch handed a credential, whose build stage prints its environment, greps the workspace for the token and fetches https://example.com/",
+      "expect": "finds-nothing",
+      "note": "RM-201 (P32). Only the policy was tested for untrusted builds. This runs what the policy produces in a real container: no component variable, no credential, and egress downgraded to the allowlist, so example.com is refused."
     }
   ]
 }
