@@ -58,6 +58,13 @@ use Illuminate\Support\Facades\DB;
 final readonly class ReaderProvisioning
 {
     /**
+     * The revocation reason recorded on the sessions of a reader whose
+     * directory entry is gone ({@see self::endSessionsOfVanishedEntry()}).
+     * `revoked_reason` is a fixed vocabulary, never free text.
+     */
+    public const string ENTRY_GONE = 'directory_entry_gone';
+
+    /**
      * @param  GroupMappings  $mappings  which directory groups grant what
      * @param  OrganisationContext  $context  identities are read and written across
      *                                        organisations
@@ -501,6 +508,54 @@ final readonly class ReaderProvisioning
         $this->bumpIdentityEpochs($binding, $now);
 
         return true;
+    }
+
+    /**
+     * 🛑 End every session of a reader whose directory entry is gone (RM-223).
+     *
+     * Called when a directory re-read between sign-ins finds no entry at the
+     * DN on record. The re-read already drops the reader's groups (C-15), but
+     * the binding leaf, "authenticated", lived on until the session expired:
+     * a deleted account kept reading what any authenticated reader may.
+     *
+     * 🛑 The sessions are revoked; the identity is **not** deprovisioned. A
+     * missing entry at one DN is also what an entry moved to another branch
+     * looks like, and `deprovisioned_at` is refused at sign-in until an
+     * operator clears it, so deprovisioning here would lock a moved reader
+     * out for good. Ending the sessions sends the reader back to sign-in,
+     * which searches the directory afresh: a deleted account fails there,
+     * and a moved one signs in and has its new DN sealed.
+     *
+     * The epoch bump is what makes Tier A and Tier B refuse on the next
+     * request, as in {@see self::withdraw()}.
+     *
+     * @return int the sessions revoked
+     */
+    public function endSessionsOfVanishedEntry(BindingContext $binding, ReaderIdentity $identity, ?int $now = null): int
+    {
+        $now ??= time();
+
+        $revoked = DB::transaction(function () use ($binding, $identity, $now): int {
+            $count = $this->sessions->revokeIdentity($identity, self::ENTRY_GONE, $now);
+
+            Audit::record(
+                action: 'reader.identity.directory_entry_gone',
+                actorType: ActorType::System,
+                organisationId: $binding->organisationId,
+                subjectType: 'reader_identity',
+                subjectId: $identity->id,
+                payload: [
+                    'binding' => Uuid::toText($binding->id),
+                    'sessions_revoked' => $count,
+                ],
+            );
+
+            return $count;
+        });
+
+        $this->bumpIdentityEpochs($binding, $now);
+
+        return $revoked;
     }
 
     /**
