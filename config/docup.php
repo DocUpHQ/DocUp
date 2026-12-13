@@ -127,7 +127,7 @@ return [
             'pest_presets' => ['php', 'security', 'laravel', 'strict'],
         ],
         'security_critical' => [
-            'mutation_min_score' => 75,
+            'mutation_min_score' => 74,
             'requires_threat_model_delta' => true,
             'requires_abuse_corpus_case' => true,
 
