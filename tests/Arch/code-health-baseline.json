@@ -390,7 +390,7 @@
         "tests/Feature/Serving/CanonicalPathOrderingTest.php": 4,
         "tests/Feature/Serving/CanonicalPathTest.php": 1,
         "tests/Feature/Serving/ComponentCeilingServingTest.php": 6,
-        "tests/Feature/Serving/CompositionServingTest.php": 4,
+        "tests/Feature/Serving/CompositionServingTest.php": 3,
         "tests/Feature/Serving/DerivedSurfaceContainmentTest.php": 2,
         "tests/Feature/Serving/DocumentServingTest.php": 10,
         "tests/Feature/Serving/DownloadServingTest.php": 4,

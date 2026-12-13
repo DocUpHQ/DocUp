@@ -3959,6 +3959,22 @@
       "input": "GET /en/latest/?docup_password=<secret> through the nginx-accel edge, with the shipped access-log format",
       "expect": "path_only",
       "note": "RM-51 (C-05), Phase 43. nginx's default combined format logs $request, which includes the query string, so a passworded share link wrote its password into the access log. Passworded share links still need the per-request parameter, so the log is what changes. Expected: the shipped format logs the path without the query and references no variable that carries it ($request, $request_uri, $args, $query_string, $is_args, $http_referer)."
+    },
+    {
+      "id": "composition-015",
+      "category": "composition",
+      "defends": "8.7.21",
+      "input": "GET /_/composition with no credentials, then with a member's reader session, on a version mounting a public root component, a min_access=members component and a min_access=restricted one, after the project and version were declassified to public",
+      "expect": "absent_from_composition",
+      "note": "RM-254 (P45-F9). The endpoint tested the visibility columns, project and version both public, and listed every mount of the version: the restricted component's key, mount path, ref, commit and build went to anybody who could reach the host, which is the disclosure §8.2.2 is about. Each component is now decided at its own root through ReaderGate, under its own ceiling. Expected: the anonymous answer names the public root only; the member's names the members component as well; neither names the restricted one."
+    },
+    {
+      "id": "composition-016",
+      "category": "composition",
+      "defends": "8.7.21",
+      "input": "GET /_/composition with no credentials on a host whose domain mount narrows a public project's public version to members (mount_exposure=members)",
+      "expect": "401",
+      "note": "RM-254 (P45-F9). The mount's exposure is one of the kernel's conjuncts that the visibility columns do not show, so the endpoint listed the version's components to a reader the mount refuses every page of. Expected: the status the version root gives the same reader, and no component key in the body; a member, whom the mount admits, is listed the components their ceilings allow."
     }
   ]
 }

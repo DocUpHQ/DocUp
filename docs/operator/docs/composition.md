@@ -84,3 +84,9 @@ is audited and generates redirects so the shadowed paths keep resolving.
 repository produced this URL?" for every published version: each component, the
 resolved ref, the commit, the build id and the build time. It is the answer to
 an auditor's question, and it is readable without the dashboard.
+
+It lists only what the reader may read. Each component is decided as a page at
+its root would be, so a component or a version the reader could not open is
+left out, and a reader who may read nothing on the host gets the answer a page
+would give them: a sign-in challenge or a 404. Each version names its project
+and the mount it is served under, because one host can mount more than one.

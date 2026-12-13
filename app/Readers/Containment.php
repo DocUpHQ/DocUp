@@ -68,6 +68,9 @@ final readonly class Containment
     /** A build identifier as `/_/provenance/{build}` accepts it. */
     private const string BUILD_ID = '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/';
 
+    /** §8.7.21's composition document, which names every component a host serves. */
+    private const string COMPOSITION = '/_/composition';
+
     /**
      * @param  OrganisationContext  $context  the probe picks its asset from every
      *                                        organisation's mounts
@@ -123,6 +126,7 @@ final readonly class Containment
             ->where('domain_mounts.path_prefix', '')
             ->orderBy('projects.created_at')
             ->first([
+                'domains.id as domain_id',
                 'domains.host',
                 'domains.kind',
                 'domains.state',
@@ -130,6 +134,7 @@ final readonly class Containment
                 'project_versions.slug as version_slug',
                 'project_versions.language',
                 'project_versions.published_manifest_id',
+                'projects.visibility as project_visibility',
             ]));
 
         if ($row === null || ! is_string($row->host)) {
@@ -155,13 +160,40 @@ final readonly class Containment
         $language = is_string($row->language) && $row->language !== '' ? $row->language : 'en';
         $slug = is_string($row->version_slug) && $row->version_slug !== '' ? $row->version_slug : 'latest';
 
+        $probes = is_string($row->published_manifest_id)
+            ? $this->derivedProbes($row->published_manifest_id)
+            : [];
+
+        if ($row->project_visibility !== 'public' && is_string($row->domain_id) && $this->aloneOnItsHost($row->domain_id)) {
+            $probes[] = self::COMPOSITION;
+        }
+
         return [
             'host' => $row->host,
             'path' => '/'.$language.'/'.$slug.'/',
-            'probes' => is_string($row->published_manifest_id)
-                ? $this->derivedProbes($row->published_manifest_id)
-                : [],
+            'probes' => $probes,
         ];
+    }
+
+    /**
+     * 🛑 Whether the chosen project is the only thing its host mounts, which is
+     * when `/_/composition` can be probed (RM-254).
+     *
+     * The composition lists every version on the host that an anonymous reader
+     * may read, so a 200 from it is a leak only where there is nothing such a
+     * reader may read. That holds for a project whose own visibility refuses
+     * them, §12.3's maximum making every version of it private, and only when
+     * no other mount shares the host. The plan also picks a public project
+     * with one private version, whose composition is right to list the rest;
+     * "fails on any 200" cannot be the test there, so the probe is left out.
+     *
+     * @param  string  $domainId  raw 16 bytes
+     */
+    private function aloneOnItsHost(string $domainId): bool
+    {
+        return $this->context->acrossAllOrganisations(
+            static fn (): int => DB::table('domain_mounts')->where('domain_id', $domainId)->count(),
+        ) === 1;
     }
 
     /**
@@ -177,6 +209,9 @@ final readonly class Containment
      * - `/_/x/{component}/_xref.json`, the cross-reference map (S1-11);
      * - `/_/x/{component}/objects.inv`, when a component has an inventory;
      * - `/_/provenance/{build}` for the primary mount's build (S1-12).
+     *
+     * {@see self::plan()} adds `/_/composition` where a 200 from it would be a
+     * leak, which depends on the host rather than on the manifest.
      *
      * 🛑 **The generated files at the mount root are not probed, on purpose.**
      * `/sitemap.xml`, `/llms.txt` and `/llms-full.txt` answer a private project

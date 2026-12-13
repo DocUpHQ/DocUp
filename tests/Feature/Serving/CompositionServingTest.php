@@ -11,6 +11,8 @@ use App\Artifacts\ArtifactIngestor;
 use App\Artifacts\Publisher;
 use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
+use App\Auth\Providers\Bindings;
+use App\Auth\Providers\BindingState;
 use App\Builds\RunnerArtifact;
 use App\Composition\Components;
 use App\Composition\Mounts;
@@ -64,6 +66,8 @@ final class CompositionServingTest extends TestCase
     private string $host;
 
     private string $fixtures;
+
+    private string $domainId;
 
     protected function setUp(): void
     {
@@ -262,6 +266,8 @@ final class CompositionServingTest extends TestCase
 
         $version = $payload['versions'][0];
 
+        $this->assertSame($this->project->slug, $version['project']);
+        $this->assertSame('', $version['mount'], 'the host root');
         $this->assertSame('v1', $version['version']);
         $this->assertCount(2, $version['components']);
 
@@ -279,16 +285,19 @@ final class CompositionServingTest extends TestCase
         foreach ($version['components'] as $component) {
             $this->assertNotNull($component['commit'], 'every component names its commit');
             $this->assertNotNull($component['build'], 'and the build that produced it');
+            $this->assertNotNull($component['built_at'], 'and when that build finished');
         }
     }
 
     /**
-     * 🛑 A non-public version is absent, and that is fail-closed rather
-     * than final.
+     * 🛑 A version the reader may not read is absent, and with nothing left the
+     * answer is the refusal the version's own pages give (RM-254).
      *
-     * Reader authorisation is Phase 21's, so there is no actor to ask about
-     * yet. Listing a `members` version's components would disclose which
-     * repositories feed a private manual to anyone who can reach the host.
+     * Listing a `members` version's components would disclose which
+     * repositories feed a private manual to anyone who can reach the host
+     * (§8.2.2). An empty list would disclose nothing, but it would tell a
+     * reader who could sign in nothing either, so the endpoint answers as the
+     * version root answers.
      */
     public function test_a_private_version_is_absent_from_the_composition(): void
     {
@@ -297,13 +306,243 @@ final class CompositionServingTest extends TestCase
         $this->version->forceFill(['visibility' => AccessLevel::Members->value])->save();
         Cache::flush();
 
+        $page = $this->getExactly("http://{$this->host}/en/v1/");
+        $response = $this->getExactly("http://{$this->host}/_/composition");
+
+        $this->assertNotSame(200, $page->getStatusCode(), 'the control: an anonymous reader may not read the version');
+        $this->assertSame($page->getStatusCode(), $response->getStatusCode(), 'the composition answers as the version root does');
+
+        foreach ($this->parts as $component) {
+            $this->assertStringNotContainsString($component->key, (string) $response->getContent());
+        }
+    }
+
+    /**
+     * 🛑 A host the edge does not serve has no composition, though its mounts
+     * are still on record (§8.10.6).
+     */
+    public function test_a_suspended_host_has_no_composition(): void
+    {
+        $this->composeTwoComponents();
+
+        // The control: the same host answers while it is served.
+        $this->getExactly("http://{$this->host}/_/composition")->assertOk();
+
+        DB::table('domains')->where('id', $this->domainId)->update(['state' => 'suspended']);
+        Cache::flush();
+
+        $this->getExactly("http://{$this->host}/_/composition")
+            ->assertNotFound()
+            ->assertJson(['error' => 'not_found']);
+    }
+
+    /**
+     * §8.12.19: a binding in scope that is out of service answers 503 naming
+     * it, as a page would, and lists nothing.
+     */
+    public function test_a_degraded_binding_answers_503_naming_it(): void
+    {
+        $this->composeTwoComponents();
+
+        $binding = app(Bindings::class)->create(
+            scopeType: 'project',
+            scopeId: $this->project->id,
+            type: 'ip_allowlist',
+            name: 'Office network',
+            config: ['ranges' => ['198.51.100.0/24']],
+            organisationId: $this->organisation->id,
+        );
+        DB::table('auth_provider_bindings')->where('id', $binding)->update(['state' => BindingState::Degraded->value]);
+        Cache::flush();
+
+        $response = $this->getExactly("http://{$this->host}/_/composition");
+
+        $response->assertStatus(503);
+        $this->assertStringContainsString('Office network', (string) $response->getContent());
+        $this->assertStringNotContainsString($this->parts['handbook']->key, (string) $response->getContent());
+    }
+
+    /**
+     * Newest first, and only what the mount serves: an inactive version
+     * answers no URL, and a version outside the mount's version scope is not
+     * served through it (§10.5).
+     */
+    public function test_versions_are_newest_first_and_only_those_the_mount_serves(): void
+    {
+        $this->composeTwoComponents();
+
+        $this->addVersion('v2');
+        $this->addVersion('v3', ['active' => false]);
+
+        $this->assertSame(['v2', 'v1'], $this->listedVersions());
+
+        DB::table('domain_mounts')
+            ->where('domain_id', $this->domainId)
+            ->update(['version_scope' => json_encode(['v1'], JSON_THROW_ON_ERROR)]);
+        Cache::flush();
+
+        $this->assertSame(['v1'], $this->listedVersions());
+    }
+
+    /**
+     * 🛑 §8.20.1: a preview version is never served on a documentation host,
+     * so its composition is not listed there either. The versions come from
+     * the routing snapshot, which leaves previews out; the query this
+     * replaced did not.
+     */
+    public function test_a_preview_version_is_not_listed_on_a_documentation_host(): void
+    {
+        $this->composeTwoComponents();
+
+        $this->addVersion('pr-41', ['kind' => 'preview']);
+
+        $this->assertSame(['v1'], $this->listedVersions());
+    }
+
+    /**
+     * A hundred versions at most, newest first, so the bound truncates the
+     * archive and never the present.
+     */
+    public function test_at_most_a_hundred_versions_are_examined(): void
+    {
+        $this->composeTwoComponents();
+
+        foreach (range(2, 101) as $number) {
+            $this->addVersion('v'.$number);
+        }
+
+        $listed = $this->listedVersions();
+
+        $this->assertCount(100, $listed);
+        $this->assertNotContains('v1', $listed, 'the oldest version is the one the bound leaves out');
+    }
+
+    /**
+     * 🛑 Every mount on the host, each entry naming its project and mount.
+     *
+     * The endpoint has no path, so it answers for every mount rather than for
+     * whichever row the database returned first, which on a shared host was
+     * one project chosen by nothing.
+     */
+    public function test_every_mount_on_the_host_is_described(): void
+    {
+        $this->composeTwoComponents();
+
+        DB::table('domain_mounts')->insert([
+            'id' => Uuid::v7(),
+            'organisation_id' => $this->organisation->id,
+            'domain_id' => $this->domainId,
+            'project_id' => $this->project->id,
+            'path_prefix' => 'mirror',
+            'mode' => 'serve',
+            'mount_exposure' => 'inherit',
+            'position' => 1,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        Cache::flush();
+
         $response = $this->getExactly("http://{$this->host}/_/composition");
         $response->assertOk();
 
-        /** @var array{versions: list<array<string, mixed>>} $payload */
-        $payload = $response->json();
+        /** @var list<array{project: string, mount: string, version: string}> $versions */
+        $versions = $response->json('versions');
 
-        $this->assertSame([], $payload['versions']);
+        $this->assertSame(
+            [
+                ['project' => $this->project->slug, 'mount' => '', 'version' => 'v1'],
+                ['project' => $this->project->slug, 'mount' => 'mirror', 'version' => 'v1'],
+            ],
+            array_map(
+                static fn (array $entry): array => [
+                    'project' => $entry['project'],
+                    'mount' => $entry['mount'],
+                    'version' => $entry['version'],
+                ],
+                $versions,
+            ),
+        );
+    }
+
+    /**
+     * 🛑 A manifest mount that cannot be decided is never listed: a path that
+     * is not a string has no root to decide at. With nothing left to list, a
+     * reader the default version admits is told so with an empty list.
+     */
+    public function test_a_mount_that_cannot_be_decided_is_not_listed(): void
+    {
+        $this->composeTwoComponents();
+
+        $this->rewriteManifest(static fn (array $mounts): array => [
+            'not a mount',
+            ['mount_path' => 7, 'component_key' => 'stray-component'],
+        ]);
+
+        $response = $this->getExactly("http://{$this->host}/_/composition");
+
+        $response->assertOk();
+        $this->assertSame([], $response->json('versions'));
+        $this->assertStringNotContainsString('stray-component', (string) $response->getContent());
+    }
+
+    /**
+     * 🛑 Null-tolerant build times. A build that never finished, or that the
+     * sweep removed, keeps its commit and loses only its time; an identifier
+     * that is not a UUID names no build; and a manifest with no build
+     * identifiers at all needs no build query.
+     */
+    public function test_a_component_whose_build_time_is_unknown_keeps_its_commit(): void
+    {
+        $this->composeTwoComponents();
+
+        Build::withoutGlobalScopes()
+            ->whereKey($this->latestBuildOf($this->parts['handbook'])->id)
+            ->update(['finished_at' => null]);
+
+        $this->rewriteManifest(static function (array $mounts): array {
+            foreach ($mounts as $index => $mount) {
+                if (is_array($mount) && $mount['mount_path'] === 'glossary') {
+                    $mounts[$index]['build_id'] = 'not-a-build';
+                }
+            }
+
+            return $mounts;
+        });
+
+        $components = $this->componentsByPath();
+
+        $this->assertSame(Uuid::toText($this->latestBuildOf($this->parts['handbook'])->id), $components['']['build']);
+        $this->assertNull($components['']['built_at']);
+        $this->assertSame('not-a-build', $components['glossary']['build']);
+        $this->assertNull($components['glossary']['built_at']);
+
+        $this->rewriteManifest(static fn (array $mounts): array => array_map(
+            static fn (mixed $mount): mixed => is_array($mount) ? [...$mount, 'build_id' => null] : $mount,
+            $mounts,
+        ));
+
+        foreach ($this->componentsByPath() as $component) {
+            $this->assertNull($component['build']);
+            $this->assertNull($component['built_at']);
+            $this->assertNotNull($component['commit'], 'the commit is the answer that matters');
+        }
+    }
+
+    /**
+     * With nothing to list and no default version to decide by, there is
+     * nothing here: the endpoint's own 404, not a refusal.
+     */
+    public function test_nothing_to_list_and_no_default_version_is_not_found(): void
+    {
+        $this->composeTwoComponents();
+
+        $this->version->forceFill(['visibility' => AccessLevel::Members->value])->save();
+        $this->project->forceFill(['default_version_id' => null])->save();
+        Cache::flush();
+
+        $this->getExactly("http://{$this->host}/_/composition")
+            ->assertNotFound()
+            ->assertJson(['error' => 'not_found']);
     }
 
     /**
@@ -580,6 +819,94 @@ final class CompositionServingTest extends TestCase
             ->firstOrFail();
     }
 
+    /**
+     * Another published version of the project, serving the first version's
+     * manifest, which is all the composition endpoint reads of it.
+     *
+     * @param  array<string, mixed>  $attributes
+     */
+    private function addVersion(string $slug, array $attributes = []): void
+    {
+        DB::table('project_versions')->insert([
+            'id' => Uuid::v7(),
+            'organisation_id' => $this->organisation->id,
+            'project_id' => $this->project->id,
+            'slug' => $slug,
+            'language' => 'en',
+            'visibility' => 'public',
+            'published' => true,
+            'published_manifest_id' => $this->version->refresh()->getRawOriginal('published_manifest_id'),
+            'created_at' => now(),
+            'updated_at' => now(),
+            ...$attributes,
+        ]);
+
+        Cache::flush();
+    }
+
+    /**
+     * The version slugs `/_/composition` lists, in its order.
+     *
+     * @return list<string>
+     */
+    private function listedVersions(): array
+    {
+        $response = $this->getExactly("http://{$this->host}/_/composition");
+        $response->assertOk();
+
+        /** @var list<array{version: string}> $versions */
+        $versions = $response->json('versions');
+
+        return array_map(static fn (array $entry): string => $entry['version'], $versions);
+    }
+
+    /**
+     * The one listed version's components, by mount path.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    private function componentsByPath(): array
+    {
+        $response = $this->getExactly("http://{$this->host}/_/composition");
+        $response->assertOk();
+
+        /** @var list<array{components: list<array{mount_path: string}&array<string, mixed>>}> $versions */
+        $versions = $response->json('versions');
+        $this->assertCount(1, $versions);
+
+        $components = [];
+
+        foreach ($versions[0]['components'] as $component) {
+            $components[$component['mount_path']] = $component;
+        }
+
+        return $components;
+    }
+
+    /**
+     * Rewrite the published manifest's mounts, as a restore or an older writer
+     * would leave them.
+     *
+     * @param  \Closure(list<mixed>): list<mixed>  $rewrite
+     */
+    private function rewriteManifest(\Closure $rewrite): void
+    {
+        $manifestId = $this->version->refresh()->getRawOriginal('published_manifest_id');
+
+        /** @var object{mounts_json: string} $row */
+        $row = DB::table('project_version_manifests')->where('id', $manifestId)->first();
+
+        /** @var array{mounts: list<mixed>} $decoded */
+        $decoded = json_decode($row->mounts_json, true, 16, JSON_THROW_ON_ERROR);
+        $decoded['mounts'] = $rewrite($decoded['mounts']);
+
+        DB::table('project_version_manifests')
+            ->where('id', $manifestId)
+            ->update(['mounts_json' => json_encode($decoded, JSON_THROW_ON_ERROR)]);
+
+        Cache::flush();
+    }
+
     /** @return TestResponse<Response> */
     private function getExactly(string $url): TestResponse
     {
@@ -597,6 +924,7 @@ final class CompositionServingTest extends TestCase
     private function giveTheProjectADefaultSubdomain(): void
     {
         $domainId = Uuid::v7();
+        $this->domainId = $domainId;
 
         DB::table('domains')->insert([
             'id' => $domainId,

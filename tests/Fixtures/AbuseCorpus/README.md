@@ -94,7 +94,7 @@ fixed all three.
 | `provider` | §8.12.4 the installation-scope narrowing, §8.12.18 framework-enforced protocol validation, §8.12.19 the binding lifecycle, §8.12.23 the disclosure boundary | 23, 26b |
 | `branding` | §8.14.2 the token grammar, §8.14.3 structured chrome content, §8.14.8 no tenant code below installation, §8.14.11 the asset pipeline, §8.14.13 email slots, §8.14.16 frame-ancestors | 27 |
 | `preview` | §8.20.1 containment by construction and the `no-store`/`noindex` guarantee, §8.20.2 and §8.5.10 credential and egress withholding for fork **and pull-request** builds, §8.7.7 the component ceiling surviving a clone | 32 |
-| `composition` | §8.7.7 the component ceiling re-evaluated after mount matching, and a loosening that unpublishes the versions it would declassify, §8.7.8 an organisation-owned component mountable only with a grant, §8.7.19 the primary mount's claim on offline formats, §8.15.2 derived surfaces authorised identically to the HTML, §8.12.13 the Tier B subrequest that gates the files, §8.12.25 the policy simulator asking with the ceiling serving asks with, §8.16.6 the search index taking the ceiling from the published manifest | 13, 14, 21, 31 |
+| `composition` | §8.7.7 the component ceiling re-evaluated after mount matching, and a loosening that unpublishes the versions it would declassify, §8.7.8 an organisation-owned component mountable only with a grant, §8.7.19 the primary mount's claim on offline formats, §8.15.2 derived surfaces authorised identically to the HTML, §8.12.13 the Tier B subrequest that gates the files, §8.12.25 the policy simulator asking with the ceiling serving asks with, §8.16.6 the search index taking the ceiling from the published manifest, §8.7.21 the composition document naming only what the reader may read, through the mount that serves it | 13, 14, 21, 31 |
 | `portability` | §8.21.1 the import that must not invent a recipient for an invitation, §8.21.2 the subproject alias Read the Docs allows and §8.2.6 refuses, §8.21.3 the bundle's collision policy and its traversal and digest refusals, §8.21.4 the exit path that enforces no access control at all, §8.10.4 the domain claim that travels without its proof, §12.3 the one access decision an exporter must not restate | 34 |
 | `api` | §8.2.3 team membership as an input to a mount decision, §8.5.12 a component variable that would reconfigure the sandbox, §8.7.25 a secret declassified by a flag, §8.7.8 the owning team a deletion would erase, §8.10.22 a per-domain header that would split a response or override a serving decision, §8.11.2 a redirect target the organisation has not proven, §8.13.6 the token scope compared on every request, §8.18.1 the catalogue event nobody produces and the one fact under two names, §8.18.2 the subject-addressed event that must not widen to owners, §8.18.3 the channels an event may not leave over and the chat integration that would have been a second egress path, §8.18.4 the four senders that each chose their own recipients and the digest that outran an unsubscribe, §8.18.5 the SMTP refusal that could fail a build or vanish, §8.19.1 the resource floor's 404 and 422 contracts, the undeclared response field a subset check would publish and the second presenter that drifts in silence and the capability reachable only by clicking, the first-run wizard that granted no role so nobody could create the first organisation and hashed with the wrong driver so it could not create an account at all, §8.19.2 scoped bearer authentication with its documented limits and the mint and rotation clamps against the acting credential rather than its holder, §8.19.4 the signed outgoing webhook with its rotating secret and its queue payload, §8.19.7 the five read commands with no machine-readable output and the inventory that goes stale in the direction nobody tests, §8.20.2 a preview version named in a domain mount's version scope | 33 |
 | `data_protection` | §8.22.1 the daily anchor that is worthless unless the second store is somewhere the database cannot reach, §8.22.6 the recovery window the operator may not disable, §8.22.7 the column classification an export is verified against rather than asserted from, §8.22.8 the one retention table and the permanent suppression a sweep must not resurrect, §8.22.9 the erasure that must survive being run twice, §8.22.10 the security flag that may not default open, §8.22.11 the three different .env grammars one registry replaced, §8.22.12 the telemetry payload whose key set is closed, §8.5.14 the image-pinning promise that had no reader | 35 |
@@ -866,3 +866,24 @@ response does not distinguish, so the family's expectations are prose, as
 `data_protection`'s are, and each case is claimed by the test that names it.
 They were filed as `authz-028` to `-030` and `reader-019` until CI's corpus job
 refused them; none had reached `main`, so the renumbering leaves no gap.
+
+### `composition-015` and `-016`: the composition document is decided by the kernel
+
+`/_/composition` answers an auditor's question, "which commit of which
+repository produced this URL?", and its answer names each component's key,
+mount path, ref, commit and build. It decided who could read that answer by
+testing the visibility columns, project and version both `public`, which is
+two of the kernel's conjuncts. RM-254 (P45-F9) found it while rewriting the
+controller's own comment, which admitted the real decision was still owed.
+
+| Case | What it holds |
+|---|---|
+| `composition-015` | A restricted component inside a public version is left out of the anonymous answer, and out of a member's; a member is shown the `members` component. |
+| `composition-016` | A mount whose exposure narrows a public version answers an anonymous reader with the version root's own refusal, 401 here, and names no component. |
+
+Each component is decided at its own root through `ReaderGate::mayReadEach()`,
+under its own ceiling, which is how the cross-reference map decides its
+entries. A reader who may read nothing on the host gets the refusal the default
+version's root gives, so the endpoint answers a private project as its pages
+do. The floor moves from 460 to 467: the five cases appended since it last
+moved, and these two.
