@@ -1574,6 +1574,30 @@
       "note": "both signatures genuine and Destination is DocUp's ACS, but the bearer SubjectConfirmationData Recipient names another ACS (SAML Profiles 4.1.4.3); accepted before Phase 40 because nothing read Recipient"
     },
     {
+      "id": "saml-037",
+      "category": "saml",
+      "defends": "8.12.18",
+      "builder": "bearer_without_notonorafter",
+      "expect": "saml.subject_confirmation_invalid",
+      "note": "the bearer SubjectConfirmationData carries no NotOnOrAfter, which SAML Profiles 4.1.4.2 requires, so the confirmation would never expire; accepted before RM-220"
+    },
+    {
+      "id": "saml-038",
+      "category": "saml",
+      "defends": "8.12.18",
+      "builder": "second_bearer_expired",
+      "expect": "saml.conditions_expired",
+      "note": "two bearer confirmations, both addressed to DocUp; the first is current and the second expired an hour ago; accepted before RM-220 because only the first confirmation's window was read"
+    },
+    {
+      "id": "saml-039",
+      "category": "saml",
+      "defends": "8.12.18",
+      "builder": "bearer_not_yet_valid",
+      "expect": "saml.conditions_expired",
+      "note": "the bearer SubjectConfirmationData NotBefore is an hour ahead, beyond the 120-second skew; accepted before RM-220"
+    },
+    {
       "id": "policy-001",
       "category": "policy",
       "defends": "8.12.25",
