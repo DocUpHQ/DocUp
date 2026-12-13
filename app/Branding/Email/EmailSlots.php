@@ -28,6 +28,7 @@ final readonly class EmailSlots
      */
     private function __construct(public array $slots) {}
 
+    /** No slot filled. */
     public static function none(): self
     {
         return new self([]);
@@ -96,6 +97,7 @@ final readonly class EmailSlots
         return $this->slots;
     }
 
+    /** Whether the slot is filled. */
     public function has(EmailSlot $slot): bool
     {
         return array_key_exists($slot->value, $this->slots);

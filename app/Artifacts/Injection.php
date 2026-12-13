@@ -24,6 +24,7 @@ final class Injection
         public readonly string $bytes,
     ) {}
 
+    /** A page the chrome was injected into, with the bytes to store. */
     public static function injected(string $bytes): self
     {
         return new self(InjectionOutcome::Injected, $bytes);
@@ -35,6 +36,7 @@ final class Injection
         return new self($outcome, $bytes);
     }
 
+    /** Whether the chrome went in. Any other outcome stores the page as built. */
     public function wasInjected(): bool
     {
         return $this->outcome === InjectionOutcome::Injected;

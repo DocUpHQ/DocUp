@@ -38,6 +38,7 @@ final class RotateGrantKeysCommand extends Command
 
     protected $description = 'Advance the Ed25519 grant signing key rotation by one state (SPEC 8.12.11)';
 
+    /** Advance the Ed25519 grant signing key rotation by one state (§8.12.11). */
     public function handle(GrantKeys $keys): int
     {
         $json = $this->option('json') === true;

@@ -12,7 +12,7 @@ namespace App\Search;
  *
  * The shape the reader-facing surface needs, and deliberately the shape §8.15's
  * chrome runtime already expects — `{ title, href }` — plus the context a
- * result list wants. Phase 30 owns the endpoint that serialises it; this phase
+ * result list wants. The endpoint serialises it; this class
  * owns the fact that there is something correct to serialise.
  */
 final readonly class SearchResult
@@ -23,8 +23,8 @@ final readonly class SearchResult
      *                        mount's path from the **manifest**, the document's
      *                        build-relative path and the anchor. Origin-relative,
      *                        because a documentation search answers on the
-     *                        documentation host and a cross-origin absolute URL
-     *                        is Phase 30's federation problem.
+     *                        documentation host, where every project it can reach
+     *                        is mounted ({@see SearchUrls}).
      * @param  string  $projectSlug  which project this URL belongs to — the
      *                               field that makes a reused build's two
      *                               results distinguishable

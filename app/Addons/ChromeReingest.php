@@ -72,6 +72,13 @@ final readonly class ChromeReingest
      */
     private const array EXCLUDED_PREFIXES = ['manifest/', 'provenance/'];
 
+    /**
+     * @param  ArtifactStore  $store  where artifact trees are kept
+     * @param  Publisher  $publisher  publication, rollback and pinning (§8.8.4–§8.8.8)
+     * @param  OrganisationContext  $context  reads across organisations, and then within the one in
+     *                                        question
+     * @param  PublishedBuild  $published  which build a version actually publishes
+     */
     public function __construct(
         private ArtifactStore $store,
         private Publisher $publisher,
@@ -87,6 +94,11 @@ final readonly class ChromeReingest
      * flip a pointer backwards. The query is therefore over the versions, not
      * over `builds`.
      *
+     * 🛑 And `published`, not only a manifest pointer (RM-225). A withdrawn
+     * version keeps its `published_manifest_id` (§8.7.7 withdraws by the
+     * flag and pins it), so selecting on the pointer alone re-ingested every
+     * withdrawn version on every run, each into a build no reader can reach.
+     *
      * @return list<ProjectVersion>
      */
     public function stale(): array
@@ -94,6 +106,7 @@ final readonly class ChromeReingest
         return $this->context->acrossAllOrganisations(function (): array {
             /** @var list<ProjectVersion> $versions */
             $versions = ProjectVersion::withoutGlobalScopes()
+                ->where('published', true)
                 ->whereNotNull('published_manifest_id')
                 ->orderBy('created_at')
                 ->get()
@@ -183,7 +196,7 @@ final readonly class ChromeReingest
 
         /*
          * Null means the build produced no HTML at all, which is never stale:
-         * there is nothing in it carrying §8.15.1's tags. Phase 03 writes the
+         * there is nothing in it carrying §8.15.1's tags. Ingest writes the
          * null for exactly this reason — "so the re-ingest job's query does not
          * return artifacts with nothing to do".
          */

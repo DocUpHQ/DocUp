@@ -48,8 +48,11 @@ final readonly class BuildPlan
      * change: every version's inputs are unchanged, so every rebuild is
      * refused, and the fix never reaches anybody's documentation. It is in the
      * digest for the same reason the image digest is in `env_digest`.
+     *
+     * The unit tests' `OutputContractTest` fails when what DocUp writes into
+     * a build changes and this has not moved.
      */
-    public const PIPELINE_VERSION = 1;
+    public const PIPELINE_VERSION = 3;
 
     /**
      * @param  string  $versionId  raw 16 bytes
@@ -69,19 +72,28 @@ final readonly class BuildPlan
      */
     public function digest(): string
     {
-        return hash('sha256', CanonicalJson::encode([
-            'version' => bin2hex($this->versionId),
-            'sources' => $this->orderedSources(),
-            'config_digest' => $this->configDigest,
-            'env_digest' => $this->envDigest,
-            'pipeline_version' => $this->pipelineVersion,
-        ]));
+        return hash('sha256', $this->canonical());
     }
 
     /** The raw 32 bytes, for the `plan_digest BINARY(32)` column. */
     public function digestBytes(): string
     {
-        return (string) hex2bin($this->digest());
+        return hash('sha256', $this->canonical(), true);
+    }
+
+    /**
+     * The five inputs as canonical JSON: what both encodings of the digest
+     * hash, so the two cannot describe different plans.
+     */
+    private function canonical(): string
+    {
+        return CanonicalJson::encode([
+            'version' => bin2hex($this->versionId),
+            'sources' => $this->orderedSources(),
+            'config_digest' => $this->configDigest,
+            'env_digest' => $this->envDigest,
+            'pipeline_version' => $this->pipelineVersion,
+        ]);
     }
 
     /**
@@ -108,6 +120,28 @@ final readonly class BuildPlan
     }
 
     /**
+     * The ref each source was pinned at, keyed by the hex of its source id.
+     *
+     * 🛑 §8.4.7 in a single-pass build (RM-247): the composition gives each
+     * source its own edit links, and the ref in them must be the one this
+     * plan pinned. Keyed the way `AntoraPlaybook` looks a slot up, so the
+     * two halves agree on one encoding in one place rather than each
+     * choosing its own.
+     *
+     * @return array<string, string>
+     */
+    public function refsBySource(): array
+    {
+        $refs = [];
+
+        foreach ($this->sources as $source) {
+            $refs[bin2hex($source['source_id'])] = $source['ref'];
+        }
+
+        return $refs;
+    }
+
+    /**
      * Does this plan produce the same build as one already published?
      *
      * 🛑 Compared on the digest alone. Comparing field by field would invite a
@@ -116,7 +150,9 @@ final readonly class BuildPlan
      */
     public function matches(?string $publishedDigest): bool
     {
-        if ($publishedDigest === null || $publishedDigest === '') {
+        // An empty digest needs no rule of its own: it is 0 bytes long, so it
+        // is read as hex, and hash_equals() finds it unequal to every digest.
+        if ($publishedDigest === null) {
             return false;
         }
 

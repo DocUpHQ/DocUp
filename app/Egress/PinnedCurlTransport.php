@@ -72,6 +72,15 @@ final class PinnedCurlTransport implements Transport
             CURLOPT_RESOLVE => [$host.':'.$port.':'.$pinnedAddress],
 
             /*
+             * 🛑 RM-177 (S2-16): never through a proxy. curl reads `https_proxy`
+             * and `ALL_PROXY` from the worker's environment, and a proxy
+             * resolves the name itself, so the address pinned above would
+             * decide nothing. curl documents an explicitly empty proxy as
+             * disabling every proxy, the environment's included.
+             */
+            CURLOPT_PROXY => '',
+
+            /*
              * 🛑 §8.3.9 "disabled redirects". Belt and braces: the client
              * refuses a 3xx on its own, and cURL is told it may not follow one
              * even if that check were ever removed. The empty redirect

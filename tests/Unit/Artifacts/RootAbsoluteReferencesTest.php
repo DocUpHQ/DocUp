@@ -12,7 +12,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
- * §8.11.5's ingest-time question, case by case (Phase 43, RM-49 B-60).
+ * §8.11.5's ingest-time question, case by case (RM-49 B-60).
  *
  * The error that matters is a false "no": it serves a stylesheet-less page at
  * a prefix. A false "yes" only costs the project its own page there. So the

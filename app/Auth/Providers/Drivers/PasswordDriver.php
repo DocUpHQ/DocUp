@@ -43,6 +43,7 @@ use Illuminate\Support\Facades\Hash;
  */
 final readonly class PasswordDriver implements AuthComponent
 {
+    /** @param  ReaderThrottle  $throttle  counts wrong passwords per binding and address */
     public function __construct(private ReaderThrottle $throttle) {}
 
     public static function type(): string
@@ -136,7 +137,7 @@ final readonly class PasswordDriver implements AuthComponent
     {
         /*
          * 🛑 A session the credential page opened through **this** binding
-         * (Phase 43, RM-51 C-05). The page checks the password once, below,
+         * (RM-51 C-05). The page checks the password once, below,
          * and the reader leaves with a session, so a browser never has to put
          * the password in a URL again. Satisfied only when the session's
          * identity was vouched for by this binding, `LdapDriver`'s rule: a

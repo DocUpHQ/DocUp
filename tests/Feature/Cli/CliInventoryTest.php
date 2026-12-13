@@ -254,7 +254,7 @@ final class CliInventoryTest extends TestCase
              * ~~🛑 Not a runtime assertion that `expect` is set. The inventory
              * is a literal constant, so `?string` narrows statically and level
              * 8 refuses a `null` reaching `isRegistered()`.~~ **CORRECTED IN
-             * PLACE (Phase 36, 2026-12-08).** That held only while some entry
+             * PLACE (2026-12-08).** That held only while some entry
              * was absent. `docup:upgrade` was the last one, so every entry now
              * carries a command, the literal no longer contains a `null`, and
              * analysis began reporting these comparisons as provably false

@@ -36,6 +36,10 @@ namespace App\Egress;
  */
 final readonly class TlsHandshakeProbe implements TlsHandshake
 {
+    /**
+     * @param  AddressGuard  $guard  the address checks every other egress takes (§8.3.4)
+     * @param  int  $timeoutSeconds  the connection's timeout
+     */
     public function __construct(
         private AddressGuard $guard,
         private int $timeoutSeconds = 5,

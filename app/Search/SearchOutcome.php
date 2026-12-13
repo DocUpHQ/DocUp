@@ -56,6 +56,7 @@ final readonly class SearchOutcome
         ];
     }
 
+    /** Whether nothing was found. */
     public function isEmpty(): bool
     {
         return $this->results === [];

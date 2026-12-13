@@ -17,7 +17,6 @@ use App\Auth\Providers\EdgeAssertion;
 use App\Auth\Providers\Ldap\DirectoryGroups;
 use App\Auth\Providers\ProviderResolver;
 use App\Auth\Providers\ReaderPresentation;
-use App\Http\Controllers\Readers;
 use App\Readers\Grants\GrantMinter;
 use App\Readers\Grants\GrantVerifier;
 use App\Serving\SnapshotProject;
@@ -28,12 +27,12 @@ use Symfony\Component\HttpFoundation\Cookie;
 /**
  * 🛑 The seam between a request's cookies and §12.3's one decision.
  *
- * {@see ReaderContext}'s own comment, written in Phase 21, says what this class
- * is for: "Phase 22 fills it from `docs_sessions` and a verified grant; Phase 21
- * constructs it directly". That is the whole of this class's job, and the reason
- * it is a class rather than a few lines in a controller is that **four surfaces
- * need it** (§8.12.21's proxy, download, search and addons) and a reader
- * established differently on any one of them would be a disclosure on that one.
+ * {@see ReaderContext} is filled from `docs_sessions` and a verified grant,
+ * and that is the whole of this class's job. The reason it is a class
+ * rather than a few lines in a controller is that **four surfaces need
+ * it** (§8.12.21's proxy, download, search and addons) and a reader
+ * established differently on any one of them would be a disclosure on
+ * that one.
  *
  * ## 🛑 §8.12.13's two tiers, from one code path
  *
@@ -60,6 +59,15 @@ use Symfony\Component\HttpFoundation\Cookie;
  */
 final readonly class ReaderResolver
 {
+    /**
+     * @param  GrantVerifier  $verifier  a grant the request presents
+     * @param  GrantMinter  $minter  a grant for an allowed decision
+     * @param  ReaderSessions  $sessions  the reader's session, when no grant answers
+     * @param  ProviderResolver  $providers  what a binding makes of the credentials
+     * @param  BreakGlass  $breakGlass  an open window, read and never opened here
+     * @param  DirectoryGroups  $directoryGroups  a directory reader's groups,
+     *                                            refreshed as the session ages
+     */
     public function __construct(
         private GrantVerifier $verifier,
         private GrantMinter $minter,
@@ -140,7 +148,7 @@ final readonly class ReaderResolver
                 $domainId,
                 $project,
                 $now,
-                credentialRejected: $this->verifier->looksLikeGrant($presented),
+                credentialRejected: $this->verifier->wasMintedFor($presented, $domainId, $project->id),
             );
         }
 
@@ -174,7 +182,7 @@ final readonly class ReaderResolver
         }
 
         /*
-         * 🛑 §8.1.5 (Phase 38, A-01): under `DOCUP_UNSAFE_SINGLE_ORIGIN` no
+         * 🛑 §8.1.5 (A-01): under `DOCUP_UNSAFE_SINGLE_ORIGIN` no
          * grant is minted. Every decision is the public's, so a grant would
          * record a session the decision ignored, for the edge to honour later.
          */
@@ -231,14 +239,22 @@ final readonly class ReaderResolver
             $session = $this->sessions->resolve($handle, $project->id, $domainId, $now);
 
             /*
-             * 🛑 A session handle that resolves to nothing **is** a rejected
-             * credential, even though nothing cryptographic failed. §8.12.23's
-             * case (a) names "an expired, revoked or out-of-scope grant, bearer
-             * token or share cookie"; a revoked session handle is the same
-             * fact, and a reader whose session an administrator ended should be
-             * asked to sign in again rather than told the project vanished.
+             * 🛑 A session handle this project issued that no longer resolves
+             * **is** a rejected credential, even though nothing cryptographic
+             * failed. §8.12.23's case (a) names "an expired, revoked or
+             * out-of-scope grant, bearer token or share cookie"; a revoked
+             * session handle is the same fact, and a reader whose session an
+             * administrator ended should be asked to sign in again rather than
+             * told the project vanished.
+             *
+             * 🛑 Only one this project issued (RM-222). An unknown handle, or
+             * another project's on a shared hostname, proves nothing about
+             * this project, and answering it with a 401 where a path nothing
+             * serves answers 404 would be an existence oracle for any cookie
+             * value at all. See {@see GrantVerifier::wasMintedFor()}.
              */
-            $sessionRejected = $session === null;
+            $sessionRejected = $session === null
+                && $this->sessions->wasIssued($handle, $project->id, $domainId);
         }
 
         /*
@@ -329,21 +345,24 @@ final readonly class ReaderResolver
      * drivers it drives are read-only today (no rate-limit slot, no use count,
      * no audit row), which is what makes it safe for a simulation to run the
      * real thing. A driver that later wants to record something must record it
-     * at its own call site in {@see Readers} and not
+     * at its own call site in `App\Http\Controllers\Readers` and not
      * here, or every simulation becomes a write.
      *
      * @param  SessionRecord|null  $session  null for a reader with no session,
      *                                       which is the anonymous and
      *                                       credential-only cases both
+     * @param  int|null  $now  unix seconds; null for now. The simulator passes
+     *                         the instant it simulates (RM-217)
      */
     public function establishAs(
         ?SessionRecord $session,
         SnapshotProject $project,
         ReaderPresentation $presented,
         bool $credentialRejected,
+        ?int $now = null,
     ): EstablishedReader {
         /*
-         * 🛑 **Phase 23: the bindings run even when a session resolved.**
+         * 🛑 **The bindings run even when a session resolved.**
          *
          * The obvious shape is "session, or else providers", and it is wrong:
          * §12.3 lets a rule name a specific binding, so a dashboard member who
@@ -356,7 +375,7 @@ final readonly class ReaderResolver
          * So the session supplies the **floor** — `members`, which no driver
          * can reach on its own — and the providers add leaves on top.
          */
-        $sessionContext = $session === null ? null : $this->sessions->contextFor($session);
+        $sessionContext = $session === null ? null : $this->sessions->contextFor($session, null, $now);
 
         /*
          * 🛑 §8.12.20's break-glass window, resolved here because this is
@@ -407,15 +426,33 @@ final readonly class ReaderResolver
             );
         }
 
+        /*
+         * 🛑 The session is passed **whole**, not just its level. See
+         * {@see ProviderOutcome::toReaderContext()}: taking only the level
+         * would lose the `{binding}` leaf a dashboard member holds on a project
+         * with no bindings configured, which is the case §17 requires to
+         * keep working.
+         */
+        $context = $outcome->toReaderContext($sessionContext, $breakGlassId);
+
+        /*
+         * 🛑 §8.12.23 case (a), for the two credentials the providers never see
+         * (RM-222). A refused grant or session handle reached the decision
+         * only on EstablishedReader, which EffectiveAccess does not read, so a
+         * reader whose session had been revoked got the 404 and was never
+         * asked to sign in again.
+         *
+         * Only when nothing else identified the reader. A grant refused under
+         * a live session is routine: grants live ten minutes and the session
+         * re-derives the reader. That reader is identified, so a refusal is
+         * about their level, and it stays the 404 (reader-012).
+         */
+        if ($credentialRejected && ! $context->isAuthenticated()) {
+            $context = $context->withCredentialRejected();
+        }
+
         return new EstablishedReader(
-            /*
-             * 🛑 The session is passed **whole**, not just its level. See
-             * {@see ProviderOutcome::toReaderContext()}: taking only the level
-             * lost the `{binding}` leaf a Phase 22 member holds on a project
-             * with no bindings configured, which is the case §17 requires to
-             * keep working.
-             */
-            context: $outcome->toReaderContext($sessionContext, $breakGlassId),
+            context: $context,
             session: $session,
             credentialRejected: $credentialRejected,
         );
@@ -441,16 +478,14 @@ final readonly class ReaderResolver
 
     private static function password(Request $request): ?string
     {
-        $value = $request->input(self::PASSWORD_PARAMETER);
-
-        return is_string($value) && $value !== '' ? $value : null;
+        return ReaderInput::string($request->input(self::PASSWORD_PARAMETER));
     }
 
     private static function bearer(Request $request): ?string
     {
-        $header = $request->headers->get('Authorization');
+        $header = ReaderInput::string($request->headers->get('Authorization'));
 
-        if (! is_string($header) || $header === '') {
+        if ($header === null) {
             return null;
         }
 
@@ -474,8 +509,6 @@ final readonly class ReaderResolver
      */
     private static function cookie(Request $request, string $name): ?string
     {
-        $value = $request->cookies->get($name);
-
-        return is_string($value) && $value !== '' ? $value : null;
+        return ReaderInput::string($request->cookies->get($name));
     }
 }

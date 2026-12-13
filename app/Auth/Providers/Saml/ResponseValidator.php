@@ -67,6 +67,12 @@ final readonly class ResponseValidator
      */
     private const string BEARER = 'urn:oasis:names:tc:SAML:2.0:cm:bearer';
 
+    /**
+     * @param  SignatureVerifier  $signatures  that the response and the assertion
+     *                                         are each covered by a valid signature
+     * @param  AssertionReplayCache  $replays  refuses an assertion seen before,
+     *                                         until its window ends
+     */
     public function __construct(
         private SignatureVerifier $signatures,
         private AssertionReplayCache $replays,
@@ -277,10 +283,17 @@ final readonly class ResponseValidator
          * sends an `AssertionConsumerServiceURL`, so a provider answering
          * without a `Destination` is one DocUp cannot bind the response to.
          */
+        /*
+         * 🛑 The detail names the mismatch, never the value: `Destination` is
+         * written by whoever sent the response, and the detail reaches the
+         * audit chain and the logs (RM-221), as assertRecipient() already does.
+         */
         if ($actual === '' || ! hash_equals($destination, $actual)) {
             throw SamlRefused::of(
                 SamlRejection::DestinationMismatch,
-                'the response is addressed to `'.($actual === '' ? 'nothing' : $actual).'`',
+                $actual === ''
+                    ? 'the response names no destination'
+                    : 'the response is addressed to another assertion consumer service',
             );
         }
     }
@@ -311,9 +324,12 @@ final readonly class ResponseValidator
         }
 
         if ($actual === '' || ! hash_equals($expected, $actual)) {
+            // 🛑 As in assertDestination(): the mismatch, not the value.
             throw SamlRefused::of(
                 SamlRejection::InResponseToUnknown,
-                'the response answers `'.($actual === '' ? 'nothing' : $actual).'`',
+                $actual === ''
+                    ? 'the response answers no request'
+                    : 'the response answers a different request',
             );
         }
 
@@ -520,26 +536,51 @@ final readonly class ResponseValidator
         }
 
         /*
-         * 🛑 And the `SubjectConfirmationData`'s own `NotOnOrAfter`, which is a
-         * separate and usually shorter window. SAML Core §2.4.1.2 makes it the
+         * 🛑 And each bearer `SubjectConfirmationData`'s own window, which is a
+         * separate and usually shorter one. SAML Core §2.4.1.2 makes it the
          * bearer's lifetime; ignoring it means honouring a confirmation the
          * identity provider expired on purpose.
+         *
+         * Every bearer confirmation, not the first (RM-220): SAML permits
+         * several, and a check that reads one lets the others carry any window
+         * at all, as assertRecipient() already reasons for `Recipient`.
+         * `NotOnOrAfter` is required, because SAML Profiles §4.1.4.2 requires it
+         * of a bearer confirmation and an absent one would never expire. A
+         * `NotBefore` beyond the skew is refused like the Conditions' own.
          */
         $subject = SafeXml::child($assertion, SamlNamespaces::ASSERTION, 'Subject');
-        $confirmation = $subject === null
-            ? null
-            : SafeXml::child($subject, SamlNamespaces::ASSERTION, 'SubjectConfirmation');
-        $data = $confirmation === null
-            ? null
-            : SafeXml::child($confirmation, SamlNamespaces::ASSERTION, 'SubjectConfirmationData');
+        $confirmations = $subject === null
+            ? []
+            : SafeXml::children($subject, SamlNamespaces::ASSERTION, 'SubjectConfirmation');
 
-        if ($data !== null) {
-            $bearerEnd = self::instant($data->getAttribute('NotOnOrAfter'));
+        foreach ($confirmations as $confirmation) {
+            if ($confirmation->getAttribute('Method') !== self::BEARER) {
+                continue;
+            }
 
-            if ($bearerEnd !== null && $now >= $bearerEnd + self::MAX_SKEW_SECONDS) {
+            $data = SafeXml::child($confirmation, SamlNamespaces::ASSERTION, 'SubjectConfirmationData');
+            $bearerEnd = $data === null ? null : self::instant($data->getAttribute('NotOnOrAfter'));
+
+            if ($data === null || $bearerEnd === null) {
+                throw SamlRefused::of(
+                    SamlRejection::SubjectConfirmationInvalid,
+                    'a bearer subject confirmation has no `NotOnOrAfter`, so it would never expire',
+                );
+            }
+
+            if ($now >= $bearerEnd + self::MAX_SKEW_SECONDS) {
                 throw SamlRefused::of(
                     SamlRejection::ConditionsExpired,
-                    'the subject confirmation has expired',
+                    'a bearer subject confirmation has expired',
+                );
+            }
+
+            $bearerStart = self::instant($data->getAttribute('NotBefore'));
+
+            if ($bearerStart !== null && $now < $bearerStart - self::MAX_SKEW_SECONDS) {
+                throw SamlRefused::of(
+                    SamlRejection::ConditionsExpired,
+                    'a bearer subject confirmation is not yet valid',
                 );
             }
         }
@@ -626,7 +667,7 @@ final readonly class ResponseValidator
      * 🛑 `DateTimeImmutable` with an explicit UTC zone, never `strtotime`:
      * SAML instants are xsd:dateTime and always carry a zone, but a malformed
      * one must be *null* rather than whatever the parser guessed from the
-     * server's locale. Phase 23 found the same trap in `Carbon::createFromFormat`.
+     * server's locale. `Carbon::createFromFormat` has the same trap.
      */
     private static function instant(string $value): ?int
     {

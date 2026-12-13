@@ -55,6 +55,25 @@ final class RoleCapabilityTest extends TestCase
     }
 
     /**
+     * The installation owner holds what an organisation administrator holds,
+     * in the same order, after three installation capabilities of its own:
+     * its settings, its users, and creating organisations. Neither separated
+     * duty is among the three.
+     */
+    public function test_the_installation_owner_is_an_organisation_admin_with_three_installation_capabilities(): void
+    {
+        $owner = Role::InstallationOwner->capabilities();
+        $installation = static fn (Capability $capability): bool => str_starts_with($capability->value, 'installation.');
+
+        $this->assertSame(
+            [Capability::InstallationSettingsUpdate, Capability::InstallationUserManage, Capability::InstallationOrganisationCreate],
+            array_slice($owner, 0, 3),
+        );
+        $this->assertSame(array_slice($owner, 0, 3), array_values(array_filter($owner, $installation)));
+        $this->assertSame(Role::OrgAdmin->capabilities(), array_slice($owner, 3));
+    }
+
+    /**
      * §8.13.1 names exactly ten roles. Asserted as a set, so both adding an
      * eleventh and quietly dropping one fail here — a specification-conformance
      * check, not a snapshot of the current code.

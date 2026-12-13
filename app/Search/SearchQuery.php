@@ -50,9 +50,8 @@ use App\Serving\SnapshotMount;
  * host's own routing snapshot and the parsed scope requests. It runs before
  * authorisation and it cannot substitute for it: every mount it returns is put
  * through the per-version gate loop regardless, so a wider reach cannot produce
- * a wider answer. Phase 29 narrowed every cross-project request to nothing and
- * said so here; that refusal now lives in `SearchReach`, with its reasons, for
- * the callers that have no host to resolve a collection against.
+ * a wider answer. The cross-project refusal lives in `SearchReach`, with its
+ * reasons, for the callers that have no host to resolve a collection against.
  */
 final readonly class SearchQuery
 {
@@ -80,6 +79,13 @@ final readonly class SearchQuery
      */
     public const int REFILL_LIMIT = 200;
 
+    /**
+     * @param  SearchEngine  $engine  the configured search driver (§8.16.1)
+     * @param  QueryParser  $parser  the minimum query syntax (§8.16.12)
+     * @param  SearchScopes  $scopes  the visibility filter, applied server-side only (§8.16.6)
+     * @param  SearchUrls  $urls  a result's URL, computed at query time (§8.16.5)
+     * @param  SearchReach  $reach  which mounts a query may look at (§8.16.10)
+     */
     public function __construct(
         private SearchEngine $engine,
         private QueryParser $parser,
@@ -135,8 +141,8 @@ final readonly class SearchQuery
         );
 
         /*
-         * 🛑 Gated **and** empty, which for a single project is the same thing
-         * Phase 29 asserted and for a collection is not.
+         * 🛑 Gated **and** empty, which for a single project is the same thing and
+         * for a collection is not.
          *
          * §8.12.21 disables one project's search. Where that project is the only
          * one reached, the scope is empty and the reader is told search is

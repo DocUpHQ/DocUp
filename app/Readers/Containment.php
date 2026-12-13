@@ -8,7 +8,6 @@ declare(strict_types=1);
 namespace App\Readers;
 
 use App\Auth\OrganisationContext;
-use App\Http\Controllers\Health\SelfTestController;
 use App\Metrics\SwallowedErrors;
 use App\Metrics\SwallowSite;
 use App\Serving\ManifestReader;
@@ -39,9 +38,8 @@ use Illuminate\Support\Facades\Storage;
  * `curl`. The script is what §8.12.22 means by the system shipping the check,
  * and both halves of that sentence run it: compose.yaml's one-shot
  * `containment` service on every start of the stack, through the app
- * container's own edge, and CI against both edge drivers. Until Phase 40
- * (C-06) this paragraph said "at start-up" while nothing in the deployment ran
- * it there. {@see SelfTestController} reports the verdict at §8.1.10's
+ * container's own edge, and CI against both edge drivers (C-06).
+ * `App\Http\Controllers\Health\SelfTestController` reports the verdict at §8.1.10's
  * `/_/health/self-test`, and `docup:doctor` fails on a missing or failed one.
  *
  * ## 🛑 Why a missing verdict is not a pass
@@ -70,6 +68,14 @@ final readonly class Containment
     /** A build identifier as `/_/provenance/{build}` accepts it. */
     private const string BUILD_ID = '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/';
 
+    /** §8.7.21's composition document, which names every component a host serves. */
+    private const string COMPOSITION = '/_/composition';
+
+    /**
+     * @param  OrganisationContext  $context  the probe picks its asset from every
+     *                                        organisation's mounts
+     * @param  ManifestReader  $manifests  where a private asset's path is found
+     */
     public function __construct(
         private OrganisationContext $context,
         private ManifestReader $manifests,
@@ -120,6 +126,7 @@ final readonly class Containment
             ->where('domain_mounts.path_prefix', '')
             ->orderBy('projects.created_at')
             ->first([
+                'domains.id as domain_id',
                 'domains.host',
                 'domains.kind',
                 'domains.state',
@@ -127,6 +134,7 @@ final readonly class Containment
                 'project_versions.slug as version_slug',
                 'project_versions.language',
                 'project_versions.published_manifest_id',
+                'projects.visibility as project_visibility',
             ]));
 
         if ($row === null || ! is_string($row->host)) {
@@ -152,28 +160,58 @@ final readonly class Containment
         $language = is_string($row->language) && $row->language !== '' ? $row->language : 'en';
         $slug = is_string($row->version_slug) && $row->version_slug !== '' ? $row->version_slug : 'latest';
 
+        $probes = is_string($row->published_manifest_id)
+            ? $this->derivedProbes($row->published_manifest_id)
+            : [];
+
+        if ($row->project_visibility !== 'public' && is_string($row->domain_id) && $this->aloneOnItsHost($row->domain_id)) {
+            $probes[] = self::COMPOSITION;
+        }
+
         return [
             'host' => $row->host,
             'path' => '/'.$language.'/'.$slug.'/',
-            'probes' => is_string($row->published_manifest_id)
-                ? $this->derivedProbes($row->published_manifest_id)
-                : [],
+            'probes' => $probes,
         ];
     }
 
     /**
-     * 🛑 The same private version's derived surfaces, each of which must also
-     * be refused with no credentials (Phase 38: S1-11, S1-12).
+     * 🛑 Whether the chosen project is the only thing its host mounts, which is
+     * when `/_/composition` can be probed (RM-254).
      *
-     * Phase 38 found three paths under `/_/` that answered for a private
-     * project with no decision at all. The document path was refused, so the
-     * self-test passed, and the inventory, the cross-reference map and the
-     * provenance document were served beside it. A probe of the document alone
-     * cannot see that class of defect, so the plan now names one path of each:
+     * The composition lists every version on the host that an anonymous reader
+     * may read, so a 200 from it is a leak only where there is nothing such a
+     * reader may read. That holds for a project whose own visibility refuses
+     * them, §12.3's maximum making every version of it private, and only when
+     * no other mount shares the host. The plan also picks a public project
+     * with one private version, whose composition is right to list the rest;
+     * "fails on any 200" cannot be the test there, so the probe is left out.
+     *
+     * @param  string  $domainId  raw 16 bytes
+     */
+    private function aloneOnItsHost(string $domainId): bool
+    {
+        return $this->context->acrossAllOrganisations(
+            static fn (): int => DB::table('domain_mounts')->where('domain_id', $domainId)->count(),
+        ) === 1;
+    }
+
+    /**
+     * 🛑 The same private version's derived surfaces, each of which must also
+     * be refused with no credentials (S1-11, S1-12).
+     *
+     * Three paths under `/_/` — the inventory, the cross-reference map and
+     * the provenance document — could answer for a private project with no
+     * decision while the document path is refused, and a probe of the
+     * document alone would pass beside them. So the plan names one path of
+     * each:
      *
      * - `/_/x/{component}/_xref.json`, the cross-reference map (S1-11);
      * - `/_/x/{component}/objects.inv`, when a component has an inventory;
      * - `/_/provenance/{build}` for the primary mount's build (S1-12).
+     *
+     * {@see self::plan()} adds `/_/composition` where a 200 from it would be a
+     * leak, which depends on the host rather than on the manifest.
      *
      * 🛑 **The generated files at the mount root are not probed, on purpose.**
      * `/sitemap.xml`, `/llms.txt` and `/llms-full.txt` answer a private project
@@ -281,8 +319,8 @@ final readonly class Containment
 
         return [
             'passed' => (bool) $decoded['passed'],
-            // 🛑 `is_numeric` then cast, never `is_int` — Phase 20's finding
-            // applies to anything that round-tripped through JSON.
+            // 🛑 `is_numeric` then cast, never `is_int`: anything that round-tripped
+            // through JSON can arrive as a float or a numeric string.
             'status' => is_numeric($decoded['status'] ?? null) ? (int) $decoded['status'] : 0,
             'summary' => is_string($decoded['summary'] ?? null) ? $decoded['summary'] : '',
             'host' => is_string($decoded['host'] ?? null) ? $decoded['host'] : null,

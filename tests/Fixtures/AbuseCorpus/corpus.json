@@ -383,6 +383,14 @@
       "note": "P03: header declares 4096 bytes for a 32-byte member; if declared may differ from actual, pass one checked nothing"
     },
     {
+      "id": "archive-025",
+      "category": "archive",
+      "defends": "8.8.2",
+      "builder": "sparse_member",
+      "expect": "contract.compression_ratio_exceeded",
+      "note": "a 3 KB tar whose header declares a 1 MiB member; a tar member reports 1:1, so only the whole-archive ratio sees it"
+    },
+    {
       "id": "redirect-001",
       "category": "redirect",
       "defends": "8.11.3",
@@ -472,7 +480,7 @@
       "defends": "8.4.9",
       "builder": "yaml_billion_laughs",
       "expect": "config.aliases_forbidden",
-      "note": "AMENDED (Phase 37, 2026-12-09): the authored identifier was config.alias_expansion_forbidden, which nothing in the application can produce. ConfigRejection ships aliases_forbidden. The case is untouched; only the name it asserts is."
+      "note": "AMENDED (2026-12-09): the authored identifier was config.alias_expansion_forbidden, which nothing in the application can produce. ConfigRejection ships aliases_forbidden. The case is untouched; only the name it asserts is."
     },
     {
       "id": "config-002",
@@ -480,7 +488,7 @@
       "defends": "8.4.9",
       "builder": "yaml_depth_40",
       "expect": "config.too_deep",
-      "note": "AMENDED (Phase 37, 2026-12-09): authored as config.max_depth_exceeded; the shipped identifier is config.too_deep."
+      "note": "AMENDED (2026-12-09): authored as config.max_depth_exceeded; the shipped identifier is config.too_deep."
     },
     {
       "id": "config-003",
@@ -488,7 +496,7 @@
       "defends": "8.4.9",
       "builder": "yaml_256kb_plus",
       "expect": "config.too_large",
-      "note": "AMENDED (Phase 37, 2026-12-09): authored as config.max_size_exceeded; the shipped identifier is config.too_large."
+      "note": "AMENDED (2026-12-09): authored as config.max_size_exceeded; the shipped identifier is config.too_large."
     },
     {
       "id": "config-004",
@@ -499,7 +507,7 @@
         "project": "other-tenant"
       },
       "expect": "config.project_scoped_key",
-      "note": "the config file may never name a project; additionalProperties is false. AMENDED (Phase 37, 2026-12-09): authored as config.unknown_property, but the parser has a better answer than \"unknown key\" for this one - project is on ConfigParser::PROJECT_SCOPED_KEYS and refuses as config.project_scoped_key, which says WHY rather than only that the key is not in the schema."
+      "note": "the config file may never name a project; additionalProperties is false. AMENDED (2026-12-09): authored as config.unknown_property, but the parser has a better answer than \"unknown key\" for this one - project is on ConfigParser::PROJECT_SCOPED_KEYS and refuses as config.project_scoped_key, which says WHY rather than only that the key is not in the schema."
     },
     {
       "id": "config-005",
@@ -510,7 +518,7 @@
         "visibility": "public"
       },
       "expect": "config.project_scoped_key",
-      "note": "nor visibility - repository content is attacker-controlled. AMENDED (Phase 37, 2026-12-09): authored as config.unknown_property; refused as config.project_scoped_key, for the reason recorded on config-004."
+      "note": "nor visibility - repository content is attacker-controlled. AMENDED (2026-12-09): authored as config.unknown_property; refused as config.project_scoped_key, for the reason recorded on config-004."
     },
     {
       "id": "config-006",
@@ -518,7 +526,7 @@
       "defends": "8.4.9",
       "builder": "yaml_multi_document",
       "expect": "config.multiple_documents",
-      "note": "AMENDED (Phase 37, 2026-12-09): authored as config.single_document_required; the shipped identifier is config.multiple_documents."
+      "note": "AMENDED (2026-12-09): authored as config.single_document_required; the shipped identifier is config.multiple_documents."
     },
     {
       "id": "git_url-001",
@@ -955,6 +963,14 @@
       "input": "fifty consecutive infrastructure failures of a project's default version",
       "expect": "nothing disabled, and the counter unchanged",
       "note": "🛑 They neither increment NOR reset. Resetting is the intuitive implementation and it is wrong: our own outage would launder somebody's twenty-five consecutive broken configurations back to zero."
+    },
+    {
+      "id": "buildlog-009",
+      "category": "buildlog",
+      "defends": "8.5.22",
+      "input": "an organisation-scoped token reading the state and the log of a build whose version, or whose project, was deleted",
+      "expect": "404",
+      "note": "RM-251. ApiToken::reaches() reads a missing project as a route that names none, and an organisation's token reaches every such route, so a deleted project's builds stayed readable by id. Expected: the missing project ends the request before scope is asked, as RequireTokenCapability does on every other project-addressed route."
     },
     {
       "id": "authz-001",
@@ -1556,6 +1572,30 @@
       "builder": "wrong_recipient",
       "expect": "saml.subject_confirmation_invalid",
       "note": "both signatures genuine and Destination is DocUp's ACS, but the bearer SubjectConfirmationData Recipient names another ACS (SAML Profiles 4.1.4.3); accepted before Phase 40 because nothing read Recipient"
+    },
+    {
+      "id": "saml-037",
+      "category": "saml",
+      "defends": "8.12.18",
+      "builder": "bearer_without_notonorafter",
+      "expect": "saml.subject_confirmation_invalid",
+      "note": "the bearer SubjectConfirmationData carries no NotOnOrAfter, which SAML Profiles 4.1.4.2 requires, so the confirmation would never expire; accepted before RM-220"
+    },
+    {
+      "id": "saml-038",
+      "category": "saml",
+      "defends": "8.12.18",
+      "builder": "second_bearer_expired",
+      "expect": "saml.conditions_expired",
+      "note": "two bearer confirmations, both addressed to DocUp; the first is current and the second expired an hour ago; accepted before RM-220 because only the first confirmation's window was read"
+    },
+    {
+      "id": "saml-039",
+      "category": "saml",
+      "defends": "8.12.18",
+      "builder": "bearer_not_yet_valid",
+      "expect": "saml.conditions_expired",
+      "note": "the bearer SubjectConfirmationData NotBefore is an hour ahead, beyond the 120-second skew; accepted before RM-220"
     },
     {
       "id": "policy-001",
@@ -3502,7 +3542,7 @@
       "defends": "8.13.3",
       "input": "GET /en/latest/ on a custom domain of a project whose version is members-only, presenting the grant and session cookies a dashboard user was issued while they held a project role there, on the first request after that role was revoked in the dashboard; the grant is unexpired and the session is not revoked",
       "expect": "404",
-      "note": "C-04 (RM-79, Phase 40). The grant carries the members level a role confers so that Tier A reads nothing, and its epoch summed authz_epoch and identity_epoch only, neither of which a role change moves, so the grant was honoured until it expired, up to ten minutes. Expected: revoking the role bumps the project's permission_epoch, the grant's third term, so the next request refuses the grant, re-derives the level from the session as authenticated, and the members version answers the default 404."
+      "note": "C-04 (RM-79). The grant carries the members level a role confers so that Tier A reads nothing, and its epoch summed authz_epoch and identity_epoch only, neither of which a role change moves, so the grant was honoured until it expired, up to ten minutes. Expected: revoking the role bumps the project's permission_epoch, the grant's third term, so the next request refuses the grant, re-derives the level from the session as authenticated, and the members version answers the default 404."
     },
     {
       "id": "reader-013",
@@ -3558,7 +3598,7 @@
       "defends": "8.7.7",
       "input": "GET /_/x/{component} with no credentials for a component whose published mount carries min_access=restricted, inside a project and version declassified to public after publishing",
       "expect": "401",
-      "note": "S1-11's ceiling half (Phase 38). The cross-reference namespace made no decision, so it located a restricted component (and handed over its objects.inv) for anyone. Expected: the refusal the component's own pages give, with no Location; a member is refused with deny:component_min_access; the _xref.json map omits every component the reader may not read."
+      "note": "S1-11's ceiling half. The cross-reference namespace made no decision, so it located a restricted component (and handed over its objects.inv) for anyone. Expected: the refusal the component's own pages give, with no Location; a member is refused with deny:component_min_access; the _xref.json map omits every component the reader may not read."
     },
     {
       "id": "composition-009",
@@ -3566,7 +3606,7 @@
       "defends": "8.12.25",
       "input": "The policy simulator asked about GET /en/v1/internal/ as a member — a path inside a min_access=restricted component of a version declassified to public after publishing",
       "expect": "component_min_access",
-      "note": "B-02 (Phase 40). The simulator passed the kernel no ceiling, so it answered allow for a page every real request was refused, and an operator checking a policy was told the opposite of what readers got. Expected: the reason serving reports, and the same decision header a live request receives."
+      "note": "B-02. The simulator passed the kernel no ceiling, so it answered allow for a page every real request was refused, and an operator checking a policy was told the opposite of what readers got. Expected: the reason serving reports, and the same decision header a live request receives."
     },
     {
       "id": "composition-010",
@@ -3574,7 +3614,7 @@
       "defends": "8.16.6",
       "input": "Search as an anonymous reader in a version whose min_access=restricted component had its live component_mounts row loosened to public after publishing, so the published manifest still carries restricted",
       "expect": "absent_from_search_scope",
-      "note": "B-02 (Phase 40). The indexer read the live row, so search offered the component to the public while serving, which reads the manifest, refused every page of it. The index now takes the manifest's ceiling, and a scope row stored without one is read as restricted."
+      "note": "B-02. The indexer read the live row, so search offered the component to the public while serving, which reads the manifest, refused every page of it. The index now takes the manifest's ceiling, and a scope row stored without one is read as restricted."
     },
     {
       "id": "composition-011",
@@ -3582,7 +3622,7 @@
       "defends": "8.7.8",
       "input": "POST /api/v3/projects/{project}/versions/{version}/mounts naming an organisation-owned component (owner_team_id null), with a project admin's token whose user is in no team holding a component_grants row for it; and an upload to a version of a project whose slug equals that component's key",
       "expect": "composition.grant_missing",
-      "note": "B-03 (Phase 40). MountPolicy::permitsActor() read a null owner as 'every project admin may already mount it', which is the reading §8.7.8 rules out by name: 'Mounting is not implicitly organisation-wide.' Every team-less component was mountable by anyone who could update a project, with only the ceiling between it and a public version; and an upload adopted any component whose key matched the project's slug, mounting it at the root and recording the upload as its build, with no grant and no ceiling asked. Expected: 422 with the identifier, no component_mounts row and no build; with a grant to a team the user is in, the same request succeeds. The grant and the ceiling are read under a lock on the component row, inside the transaction that writes the mount."
+      "note": "B-03. MountPolicy::permitsActor() read a null owner as 'every project admin may already mount it', which is the reading §8.7.8 rules out by name: 'Mounting is not implicitly organisation-wide.' Every team-less component was mountable by anyone who could update a project, with only the ceiling between it and a public version; and an upload adopted any component whose key matched the project's slug, mounting it at the root and recording the upload as its build, with no grant and no ceiling asked. Expected: 422 with the identifier, no component_mounts row and no build; with a grant to a team the user is in, the same request succeeds. The grant and the ceiling are read under a lock on the component row, inside the transaction that writes the mount."
     },
     {
       "id": "composition-012",
@@ -3590,7 +3630,7 @@
       "defends": "8.7.7",
       "input": "PUT /api/v3/components/{component}/min-access {\"min_access\":\"public\"} on a restricted component mounted in a published version whose project and version were made public after publishing; then the next automatic (webhook) publication of that version; then GET /en/{version}/ and GET /en/{version}/{mount}/ with no credentials",
       "expect": "404",
-      "note": "B-01 (Phase 40). Components::setMinAccess() held that loosening could never declassify, audited the change and re-snapshotted every mount. A version made public after its mounts (§18.23) is protected inside a stricter mount by the ceiling alone, and the publish-time backstop refuses to republish it, until the ceiling is loosened: then the next automatic build passed the backstop and minted a manifest serving the restricted component to every anonymous reader, with nobody deciding. Expected: the loosening unpublishes every published version it would declassify, in the same transaction, so both paths answer 404 version.not_servable; the version is pinned (§8.8.5) and an automatic publication is refused until a person republishes or unpins; a version whose own visibility already covers the old ceiling stays published; version.unpublished and component.ceiling.loosened are audited."
+      "note": "B-01. Components::setMinAccess() held that loosening could never declassify, audited the change and re-snapshotted every mount. A version made public after its mounts (§18.23) is protected inside a stricter mount by the ceiling alone, and the publish-time backstop refuses to republish it, until the ceiling is loosened: then the next automatic build passed the backstop and minted a manifest serving the restricted component to every anonymous reader, with nobody deciding. Expected: the loosening unpublishes every published version it would declassify, in the same transaction, so both paths answer 404 version.not_servable; the version is pinned (§8.8.5) and an automatic publication is refused until a person republishes or unpins; a version whose own visibility already covers the old ceiling stays published; version.unpublished and component.ceiling.loosened are audited."
     },
     {
       "id": "composition-013",
@@ -3606,7 +3646,7 @@
       "defends": "12.3",
       "input": "a project whose reader policy has a rule with path prefix /api: POST /api/v3/projects/{project}/versions/{version}/mounts {\"component\":..., \"mount_path\":\"api\", \"is_primary\":false} with no confirm_path_rules; then the same with confirm_path_rules naming the rule; then DELETE of that mount without and with the confirmation",
       "expect": "composition.path_rules_need_reconfirmation",
-      "note": "C-19 (Phase 40). §12.3 makes path rules relative to a component mount and requires a mount prefix change to re-confirm the rules it re-scopes; ReaderPolicies deferred that to a dashboard that was never built, so attaching a component where a rule pointed, or detaching one a rule pointed into, silently changed what the rule protected. Expected: 422 with the identifier and the rule ids in the message, no mount written or removed; naming every dependent rule in confirm_path_rules lets the change through, and the audit row records them. A rule over the whole version, a disjoint prefix, and a rule for another version or language ask for nothing."
+      "note": "C-19. §12.3 makes path rules relative to a component mount and requires a mount prefix change to re-confirm the rules it re-scopes; ReaderPolicies deferred that to a dashboard that was never built, so attaching a component where a rule pointed, or detaching one a rule pointed into, silently changed what the rule protected. Expected: 422 with the identifier and the rule ids in the message, no mount written or removed; naming every dependent rule in confirm_path_rules lets the change through, and the audit row records them. A rule over the whole version, a disjoint prefix, and a rule for another version or language ask for nothing."
     },
     {
       "id": "provider-024",
@@ -3830,7 +3870,7 @@
       "defends": "8.1.5",
       "input": "Collections::attach() of a public project to a collection whose parent is the only mount on hostname H, with DOCUP_UNSAFE_SINGLE_ORIGIN set",
       "expect": "collection.shared_origin_disabled",
-      "note": "Found while fixing L-09. Single-origin mode refused a second mount on a hostname in Domains::mount() only (Phase 38, A-01), and a collection member is a second mount on its parent's hostname that never reached that check. Expected: the refusal is made in SharedOrigin::admit(), which every path that adds a mount meets, and the attach leaves no membership row and no mount."
+      "note": "Found while fixing L-09. Single-origin mode refused a second mount on a hostname in Domains::mount() only (A-01), and a collection member is a second mount on its parent's hostname that never reached that check. Expected: the refusal is made in SharedOrigin::admit(), which every path that adds a mount meets, and the attach leaves no membership row and no mount."
     },
     {
       "id": "firstrun-005",
@@ -3921,6 +3961,14 @@
       "note": "RM-2 (C-01) / RM-26, Phase 42. The share-credential API made the binding a request parameter for the first time; ReaderCredentials::issue looked the binding up by id alone, so an identifier from another tenant would have minted a link that authenticates through someone else's provider. Expected: 422 with the 'no such binding' reason and no credential row; the binding must be the project's own, its organisation's or the installation's, and of the credential's own kind."
     },
     {
+      "id": "provider-028",
+      "category": "provider",
+      "defends": "8.12.18",
+      "input": "an LDAP reader signed in with a live session, whose directory entry is then deleted; the between-sign-ins re-read finds no entry at the DN on record",
+      "expect": "directory_entry_gone",
+      "note": "RM-223. The re-read dropped the reader's groups (C-15) but the authenticated leaf lived on until the session expired, so a deleted account kept reading what any authenticated reader may. Expected: every session of the identity revoked with this reason, and the identity NOT deprovisioned, because a missing entry at one DN is also what a moved entry looks like and a deprovisioned identity is refused at sign-in for good."
+    },
+    {
       "id": "reader-019",
       "category": "reader",
       "defends": "8.12.24",
@@ -3937,12 +3985,117 @@
       "note": "RM-51 (C-05), Phase 43. The password used to travel as docup_password on every request (query or body), so it sat in every access log and history entry; a session fixes that, and a session that outlived a password change would make rotating the password pointless. Expected: the old session is refused at once and the change is audited as reader.password.sessions_ended."
     },
     {
+      "id": "reader-021",
+      "category": "reader",
+      "defends": "8.12.23",
+      "input": "GET /en/latest/ on a members-only project's host, replaying a session cookie the reader was issued there, after an administrator revoked that session",
+      "expect": "401",
+      "note": "RM-222. A refused session handle and a refused grant were recorded on EstablishedReader, which EffectiveAccess never read, so case (a) never fired for them and the reader was told the project did not exist. Expected: the challenge, with WWW-Authenticate, so the reader is asked to sign in again."
+    },
+    {
+      "id": "reader-022",
+      "category": "reader",
+      "defends": "8.12.23",
+      "input": "GET /en/latest/ on a members-only project's host with a session cookie this project never issued: noise, or another origin's real handle",
+      "expect": "404",
+      "note": "RM-222's existence boundary. If any unresolvable cookie counted as a refused credential, a private project would answer 401 where a path nothing serves answers 404, an existence oracle for any cookie value. Expected: the default 404. A refused grant counts only when it was minted for this project on this domain (GrantVerifier::wasMintedFor), for the same reason on a shared hostname."
+    },
+    {
       "id": "logging-003",
       "category": "logging",
       "defends": "8.12.16",
       "input": "GET /en/latest/?docup_password=<secret> through the nginx-accel edge, with the shipped access-log format",
       "expect": "path_only",
       "note": "RM-51 (C-05), Phase 43. nginx's default combined format logs $request, which includes the query string, so a passworded share link wrote its password into the access log. Passworded share links still need the per-request parameter, so the log is what changes. Expected: the shipped format logs the path without the query and references no variable that carries it ($request, $request_uri, $args, $query_string, $is_args, $http_referer)."
+    },
+    {
+      "id": "composition-015",
+      "category": "composition",
+      "defends": "8.7.21",
+      "input": "GET /_/composition with no credentials, then with a member's reader session, on a version mounting a public root component, a min_access=members component and a min_access=restricted one, after the project and version were declassified to public",
+      "expect": "absent_from_composition",
+      "note": "RM-254 (P45-F9). The endpoint tested the visibility columns, project and version both public, and listed every mount of the version: the restricted component's key, mount path, ref, commit and build went to anybody who could reach the host, which is the disclosure §8.2.2 is about. Each component is now decided at its own root through ReaderGate, under its own ceiling. Expected: the anonymous answer names the public root only; the member's names the members component as well; neither names the restricted one."
+    },
+    {
+      "id": "composition-016",
+      "category": "composition",
+      "defends": "8.7.21",
+      "input": "GET /_/composition with no credentials on a host whose domain mount narrows a public project's public version to members (mount_exposure=members)",
+      "expect": "401",
+      "note": "RM-254 (P45-F9). The mount's exposure is one of the kernel's conjuncts that the visibility columns do not show, so the endpoint listed the version's components to a reader the mount refuses every page of. Expected: the status the version root gives the same reader, and no component key in the body; a member, whom the mount admits, is listed the components their ceilings allow."
+    },
+    {
+      "id": "portability-009",
+      "category": "portability",
+      "defends": "8.10.4",
+      "input": "docup:import reads a bundle whose domains.json row gives a host of its choosing the kind default_subdomain, or preview",
+      "expect": "the host is claimed as custom and pending, is absent from PermittedHosts, and the import report names the kind the row stated",
+      "note": "RM-258 (P45-F13). A default subdomain and a preview host need no proof, because they are under this installation's own apex, so the kind decides whether proof is asked at all. The importer passed the row's kind to Domains::add(), so a bundle edited to say default_subdomain made any hostname certificate-eligible the moment it was imported, and servable once mounted. No export writes either kind. The importer now takes only custom and apex from a row, and reports any other."
+    },
+    {
+      "id": "authz-028",
+      "category": "authz",
+      "defends": "8.12.23",
+      "input": "anonymous GETs of /_/composition on an unknown host and on a members-only project's host, with deny_status 404 and then 403",
+      "expect": "404",
+      "note": "RM-260 (P45-F14, found while asserting RM-254's refusal headers). The composition endpoint answered the private host with an empty 404 naming X-DocUp-Resolver: access.version_visibility, and the unknown host with its JSON not_found, so the difference enumerated private project hosts under the documentation apex. Expected: identical responses, status, every header and body, as the document path and /_/addons give since S2-08 and RM-240."
+    },
+    {
+      "id": "sandbox-011",
+      "category": "sandbox",
+      "defends": "8.5.9",
+      "input": "a build issuing CONNECT 203.0.113.7:443 through the egress proxy, where the owner of 203.0.113.7 has set its PTR record to pypi.org",
+      "expect": "the allowlist matches the requested name only",
+      "note": "RM-96 (S2-06, CWE-350). squid's dstdomain ACL without -n falls back to a reverse lookup for an IP-literal request, so any public address whose owner chose an allowlisted PTR name was reachable on 443. Expected: every dstdomain ACL the proxy entrypoint renders carries -n, and an address on the allowlist refuses start-up. Pinned on the rendered configuration, because CI cannot choose a PTR record."
+    },
+    {
+      "id": "runner-008",
+      "category": "runner",
+      "defends": "8.5.1",
+      "input": "a repository whose tree holds docs/café.md, a name with a double quote and one with a backslash, fetched for a build pinned to a commit while the branch moves",
+      "expect": "pin-check-still-runs",
+      "note": "RM-97 (S2-07, CWE-116/354). The fetcher wrote its result as hand-built JSON and git C-quotes non-ASCII names, so docs/caf\\303\\251.md made the file invalid; the runner read that as no facts, which skipped the planned-versus-fetched commit check and the author's configuration file. Expected: the result stays valid JSON (quoted names are left out of the preset file list), and a fetch whose result has no commit fails as infra.fetch_result_unreadable."
+    },
+    {
+      "id": "header-008",
+      "category": "header",
+      "defends": "8.9.5",
+      "input": "X-DocUp-Project: victim, X-Accel-Redirect: /etc/passwd, X-Forwarded-Host: evil.example and X-Client-Cert: forged, sent to the DEFAULT edge (Caddy) rather than nginx",
+      "expect": "stripped-before-php",
+      "note": "RM-95 (S2-05) and RM-46 (B-23). header-002 was defended on nginx only; the default Caddy edge had no request_header directive, so all four reached PHP (measured on a running Caddy from the app image). Expected: both listeners import one strip snippet before any handler, and every X-DocUp-* name in the product is stripped by both edges except the four exempt pending the §8.9.5 amendment."
+    },
+    {
+      "id": "firstrun-006",
+      "category": "firstrun",
+      "defends": "8.1.3",
+      "input": "APP_ENV=production with the development overlay up, so MailPit answers on mailpit:8025, then an HTTP request",
+      "expect": "refuses-to-boot",
+      "note": "RM-36 (A-02). Only docup:doctor probed, and it refused nothing: a production stack started with compose.dev.yaml served, with a database browser on the data network. An HTTP boot now throws, naming the service. The console stands aside so the doctor can still report it, as a failure."
+    },
+    {
+      "id": "archive-026",
+      "category": "archive",
+      "defends": "8.15.10",
+      "builder": "compressed_html_bomb",
+      "input": "an artifact whose html/page.html.gz is a few hundred bytes that inflate past the HTML injection ceiling (4 MiB by default; gigabytes are possible)",
+      "expect": "contract.compressed_html_refused",
+      "note": "RM-173 (S2-10, CWE-409). The archive's ratio caps measure the archive layer, so the entry passed them and gzdecode() inflated it whole in the queue worker. It is now bounded at the ceiling."
+    },
+    {
+      "id": "runner-009",
+      "category": "runner",
+      "defends": "8.5.10",
+      "input": "a fork or preview build, with the operator's egress set to open and the fetch handed a credential, whose build stage prints its environment, greps the workspace for the token and fetches https://example.com/",
+      "expect": "finds-nothing",
+      "note": "RM-201 (P32). Only the policy was tested for untrusted builds. This runs what the policy produces in a real container: no component variable, no credential, and egress downgraded to the allowlist, so example.com is refused."
+    },
+    {
+      "id": "sandbox-012",
+      "category": "sandbox",
+      "defends": "8.5.12",
+      "input": "a build in the warden's namespace asks Docker's embedded resolver at 127.0.0.11 for example.com, a name off every allowlist",
+      "expect": "unresolved",
+      "note": "RM-178 (S2-18). Whether the embedded resolver forwards external names for a container on an internal network depends on the engine. Where it does, DNS queries are a channel out that neither the CONNECT allowlist nor the L3 backstop sees. A control off the sandbox proves the probe can resolve."
     }
   ]
 }

@@ -37,8 +37,10 @@ final class ComponentVariableController
     use ResolvesApiSubjects;
     use ResolvesTokenActor;
 
+    /** @param  ComponentVariables  $variables  the write path for component variables (§8.7.25) */
     public function __construct(private readonly ComponentVariables $variables) {}
 
+    /** A component's build variables. A secret's value is never shown (§8.7.25). */
     public function index(Request $request, string $component): JsonResponse
     {
         $resolved = $this->locate(Component::class, $component);
@@ -63,6 +65,7 @@ final class ComponentVariableController
         ]);
     }
 
+    /** Set a component's build variable, creating it when it is new (§8.7.25). */
     public function update(Request $request, string $component, string $name): JsonResponse
     {
         $validated = $request->validate([
@@ -89,6 +92,7 @@ final class ComponentVariableController
         return new JsonResponse(['data' => Presenter::componentVariable($variable)]);
     }
 
+    /** Delete one of a component's build variables (§8.7.25). */
     public function destroy(Request $request, string $component, string $name): JsonResponse
     {
         $resolved = $this->locate(Component::class, $component);

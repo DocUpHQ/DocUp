@@ -21,6 +21,7 @@ use App\Models\Domain;
 use App\Models\Project;
 use App\Readers\HandoffRefused;
 use App\Readers\ReaderHandoff;
+use App\Readers\ReaderInput;
 use App\Readers\ReaderRejection;
 use App\Serving\RoutingSnapshotLoader;
 use App\Support\Uuid;
@@ -96,6 +97,16 @@ final readonly class LdapSignInController
     /** The longest username this form will carry to a directory. */
     private const int MAX_USERNAME = 256;
 
+    /**
+     * @param  RoutingSnapshotLoader  $snapshots  the host's routing snapshot, the serving path's
+     *                                            one database read (§8.9.1)
+     * @param  Bindings  $bindings  the project's authentication bindings
+     * @param  OrganisationContext  $context  reads across organisations
+     * @param  LdapAuthenticator  $authenticator  the LDAP sign-in (§8.12.18)
+     * @param  ReaderHandoff  $handoff  §8.12.10's handoff between the dashboard and a documentation
+     *                                  origin
+     * @param  ReaderThrottle  $throttle  counts failed attempts per credential and address
+     */
     public function __construct(
         private RoutingSnapshotLoader $snapshots,
         private Bindings $bindings,
@@ -108,9 +119,14 @@ final readonly class LdapSignInController
     /** The form, after the same three checks the OIDC start leg makes. */
     public function create(Request $request): SymfonyResponse|InertiaResponse
     {
-        $domainId = (string) $request->query('domain', '');
-        $challenge = (string) $request->query('challenge', '');
-        $returnPath = (string) $request->query('return', '/');
+        /*
+         * 🛑 §8.12.23: each value is a non-empty string or none. A `(string)`
+         * cast of `?domain[]=x` is "Array to string conversion", which PHP
+         * raises as an error and Laravel answers with a 500.
+         */
+        $domainId = ReaderInput::string($request->query('domain')) ?? '';
+        $challenge = ReaderInput::string($request->query('challenge')) ?? '';
+        $returnPath = ReaderInput::string($request->query('return')) ?? '/';
 
         /*
          * 🛑 A reader arriving from the documentation origin brings the three
@@ -158,9 +174,7 @@ final readonly class LdapSignInController
          *
          * 🛑 The branding is the **installation's**, from
          * {@see CredentialPageBranding::resolve()} — which takes no arguments,
-         * so this controller has nothing tenant-scoped it could pass. Phase 26b
-         * wrote this page to the rule before the mechanism existed and recorded
-         * it as owed; this is the mechanism, and
+         * so this controller has nothing tenant-scoped it could pass, and
          * `CredentialBrandingRefusalTest` asserts the whole response body
          * carries no tenant string whichever domain the reader arrived from.
          */
@@ -200,8 +214,9 @@ final readonly class LdapSignInController
             return ReaderRejection::notFound();
         }
 
-        $username = (string) $request->input('username', '');
-        $password = (string) $request->input('password', '');
+        // §8.12.23: a field given as a list is a field left empty, never cast.
+        $username = ReaderInput::string($request->input('username')) ?? '';
+        $password = ReaderInput::string($request->input('password')) ?? '';
         $binding = $resolved['binding'];
 
         /*

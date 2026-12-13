@@ -11,6 +11,7 @@ use App\Builds\Toolchain\ToolchainPlan;
 use App\Composition\CompositionRefused;
 use App\Composition\CompositionRejection;
 use App\Config\DocupConfig;
+use App\Config\HtmlContext;
 use Symfony\Component\Yaml\Yaml;
 
 /**
@@ -52,10 +53,12 @@ final readonly class AntoraPlaybook
      * @param  list<SourceSlot>  $slots  every contributing source, primary first
      * @param  DocupConfig  $primary  the primary component's configuration, which
      *                                §8.7.3 makes the owner of the root
+     * @param  array<string, string>  $refs  the ref each source was pinned at (§8.5.1),
+     *                                       keyed by the hex of its source id
      *
      * @throws CompositionRefused when the primary names no start page
      */
-    public function generate(array $slots, DocupConfig $primary, string $uiBundle): GeneratedComposition
+    public function generate(array $slots, DocupConfig $primary, string $uiBundle, array $refs = []): GeneratedComposition
     {
         $startPage = $primary->antoraStartPage();
 
@@ -97,6 +100,12 @@ final readonly class AntoraPlaybook
                 $entry['start_path'] = $startPath;
             }
 
+            $editUrl = $this->editUrlFor($slot, $refs[bin2hex($slot->source->id)] ?? '');
+
+            if ($editUrl !== '') {
+                $entry['edit_url'] = $editUrl;
+            }
+
             $sources[] = $entry;
         }
 
@@ -117,12 +126,35 @@ final readonly class AntoraPlaybook
     }
 
     /**
+     * 🛑 §8.4.7, per source (RM-247): where a source's "Edit this page"
+     * links point, or '' for no link.
+     *
+     * The build's own context is empty in this mode, because one
+     * repository's link would be wrong for every other repository's pages.
+     * So each source names its own repository, at the ref it was pinned at.
+     * Antora's `{path}` counts from the source's repository root, which is
+     * the slot, because {@see self::prepareCommands()} makes one repository
+     * per slot.
+     *
+     * A source with no pinned ref, or a clone URL naming no owner, gets no
+     * link rather than a broken one.
+     */
+    private function editUrlFor(SourceSlot $slot, string $ref): string
+    {
+        if ($ref === '') {
+            return '';
+        }
+
+        return HtmlContext::fromCloneUrl($slot->repository->clone_url, $ref)->editUrlTemplate();
+    }
+
+    /**
      * 🛑 One throwaway git repository per checkout.
      *
      * Antora reads a git repository, not a directory, and §8.5.7 removes
      * `.git` before the build stage mounts the workspace — "a credential
      * cache waiting to be written to, a remote URL to exfiltrate to". The
-     * `antora` preset has made one since Phase 09 for the single-source
+     * `antora` preset makes one for the single-source
      * case; `single_pass` needs one per slot, and the loop is here rather
      * than in the preset because the slot list is the plan's, not the
      * preset's.

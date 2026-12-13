@@ -10,6 +10,7 @@ namespace App\Http\Middleware;
 use App\Auth\Providers\Drivers\IpAllowlistDriver;
 use App\Readers\ReaderResolver;
 use App\Serving\IgnoredForwarding;
+use App\Support\TrustedProxies;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -18,16 +19,15 @@ use Symfony\Component\HttpFoundation\Response;
  * 🛑 Which addresses in front of the application are DocUp's own, so that
  * `$request->ip()` is the **reader's** address rather than the edge's.
  *
- * ## 🛑 What Phase 26b found, and what it cost
+ * ## 🛑 What an unconfigured proxy list costs
  *
- * Nothing configured trusted proxies at all. `$request->ip()` therefore
- * returned `REMOTE_ADDR` — the edge container — while
- * {@see IpAllowlistDriver} and
- * {@see OnlyFromLoopback} both read it believing it to be the client's. The
- * comment in {@see ReaderResolver} said so in as many words: "this
- * is the `TrustProxies`-resolved address". There was no such resolution.
+ * With no trusted proxies, `$request->ip()` returns `REMOTE_ADDR` — the edge
+ * container — while {@see IpAllowlistDriver} and
+ * {@see OnlyFromLoopback} both read it believing it to be the client's, as
+ * {@see ReaderResolver} says in as many words: "this is the
+ * `TrustProxies`-resolved address".
  *
- * So §8.12.17's `ip_allowlist` gate was comparing the **edge's** address
+ * So §8.12.17's `ip_allowlist` gate would compare the **edge's** address
  * against the operator's allowlist. Two outcomes, and the second is the
  * dangerous one:
  *
@@ -81,9 +81,14 @@ final class TrustEdgeProxies
         | Request::HEADER_X_FORWARDED_PORT
         | Request::HEADER_X_FORWARDED_PROTO;
 
+    /**
+     * Trust forwarding headers from DocUp's own proxies only, so the client address is the reader's.
+     *
+     * @param  \Closure(Request): Response  $next
+     */
     public function handle(Request $request, \Closure $next): Response
     {
-        $proxies = self::configured($request);
+        $proxies = self::configured();
 
         /*
          * 🛑 An empty list is set **explicitly** rather than skipped, and it
@@ -105,85 +110,19 @@ final class TrustEdgeProxies
     }
 
     /**
-     * The configured proxies, in the spelling Symfony actually honours.
+     * The configured proxies: explicit addresses and CIDRs only (§8.9.5).
      *
-     * 🛑 **`*` is Laravel's convention, not Symfony's, and passing it straight
-     * through is a silent no-op.** Measured rather than assumed, and the first
-     * version of this method got it wrong: `setTrustedProxies(['*'], …)` trusts
-     * **nothing** — the header is ignored and `ip()` stays the peer. So does
-     * `['REMOTE_ADDR']`, which the documentation for older versions suggests.
-     * Laravel's own `TrustProxies` middleware is where the translation lives,
-     * which is why the shape worked there and not here.
-     *
-     * A setting that silently does nothing is worse than one that is absent:
-     * the operator reads the name, believes it, and the gate they configured
-     * compares the wrong address. So the three spellings an operator might
-     * reach for are each mapped to something that works:
-     *
-     * | Configured | Trusts | Why an operator would pick it |
-     * |---|---|---|
-     * | empty | nothing | no `ip_allowlist` binding; the safe default |
-     * | `*` | the address directly in front | the shipped compose topology |
-     * | `private` | any RFC1918 / private address | several hops, all internal |
-     * | a CIDR list | exactly those | a known, pinned load balancer |
-     *
-     * 🛑 `*` is correct **only** where the application is unreachable except
-     * through that proxy — the shipped compose topology, where the application
-     * port is not published. On a host where the port is reachable, any client
-     * becomes "the address directly in front" and can then set its own: name
-     * the CIDR instead. `config/docup.php` says so where an operator will read
-     * it.
+     * 🛑 `*` and `private` are refused at boot (RM-107, S2-13), and read as
+     * "trust nothing" if they appear after boot, by {@see TrustedProxies}.
+     * They used to be mapped to the direct peer and to Symfony's private
+     * ranges. In the shipped Caddy topology the application is the edge and
+     * its ports are published, so `*` trusted the client itself, and any
+     * client could set its own address.
      *
      * @return list<string>
      */
-    private static function configured(Request $request): array
+    private static function configured(): array
     {
-        $configured = config('docup.edge.trusted_proxies');
-
-        if (! is_string($configured)) {
-            return [];
-        }
-
-        $configured = trim($configured);
-
-        if ($configured === '') {
-            /* Trust nothing: `ip()` is the direct peer and the header is ignored. */
-            return [];
-        }
-
-        if ($configured === '*') {
-            /*
-             * 🛑 Resolved to the actual peer, which is what Laravel's own
-             * middleware does with `*`. `$request->server->get('REMOTE_ADDR')`
-             * rather than `$request->ip()`, because `ip()` consults the trusted
-             * proxies this call is in the middle of setting.
-             */
-            $peer = $request->server->get('REMOTE_ADDR');
-
-            return is_string($peer) && $peer !== '' ? [$peer] : [];
-        }
-
-        if ($configured === 'private') {
-            /*
-             * Symfony's own magic value for "any private address", which suits
-             * a topology with several internal hops: a public client cannot
-             * have a private source address, so trusting the range cannot
-             * trust a client.
-             */
-            /*
-             * 🛑 The literal string, which is Symfony's documented interface
-             * rather than a constant to import. `setTrustedProxies()`'s own
-             * docblock: "'private_ranges' or 'PRIVATE_SUBNETS' [is replaced] by
-             * IpUtils::PRIVATE_RANGES". `IpUtils::PRIVATE_SUBNETS` exists as an
-             * array constant, but passing the array would skip the replacement
-             * and tie this file to that list's contents.
-             */
-            return ['PRIVATE_SUBNETS'];
-        }
-
-        return array_values(array_filter(array_map(
-            'trim',
-            explode(',', $configured),
-        ), static fn (string $cidr): bool => $cidr !== ''));
+        return TrustedProxies::configured();
     }
 }

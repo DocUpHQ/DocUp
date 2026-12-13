@@ -14,7 +14,7 @@ declare(strict_types=1);
 return [
 
     /*
-    | §8.2.4 invitation acceptance (Phase 42, O-01).
+    | §8.2.4 invitation acceptance (O-01).
     */
     'invitation' => [
         'title' => 'Accept your invitation',

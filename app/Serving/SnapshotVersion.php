@@ -78,6 +78,7 @@ final class SnapshotVersion
         return $this->kind === 'preview';
     }
 
+    /** Whether the version may serve: active, published, and pointing at a manifest. */
     public function isServable(): bool
     {
         return $this->active && $this->published && $this->publishedManifestId !== null;

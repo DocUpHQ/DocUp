@@ -629,7 +629,7 @@ test('§8.11.9: a canonical that is not an absolute http(s) URL is ignored', asy
 })
 
 /*
- * §8.14.7's logo and footer (Phase 43, RM-57 D1-05). Until Phase 43 an
+ * §8.14.7's logo and footer (RM-57 D1-05). Until Phase 43 an
  * uploaded logo and a theme's footer reached the payload and nothing drew
  * them.
  */

@@ -19,9 +19,9 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
  * > "`TrustHosts` MUST be an explicit literal list (its default trusts
  * > subdomains of `APP_URL`)."
  *
- * Until Phase 38 this was Laravel's `TrustHosts`, configured globally with the
+ * Not Laravel's `TrustHosts`, configured globally with the
  * dashboard origin and the default `subdomains: true` (S2-02). Two defects
- * followed from that one line:
+ * would follow from that one line:
  *
  * 1. Symfony compiles each trusted host as an **unanchored** regular
  *    expression whose dots match any character, and Laravel adds every

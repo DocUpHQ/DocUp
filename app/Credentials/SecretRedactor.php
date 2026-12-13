@@ -152,15 +152,13 @@ final class SecretRedactor implements ProcessorInterface
     /**
      * An exception, scrubbed but still debuggable.
      *
-     * 🛑 **Amended in place, Phase 36, 2026-12-08 (§1.1).** This used to be
-     * `$this->scrub($value->getMessage())`, which replaced the whole exception
-     * with one line of text — so from Phase 05 until now every stack trace
-     * DocUp logged was silently discarded. Nothing failed, because a log that
-     * says `"exception": "401 for [redacted]"` looks like a working log. It was
-     * found by §15.1's structured-log tests, which asserted that an exception
-     * keeps its trace.
+     * 🛑 **Not `$this->scrub($value->getMessage())`.** That replaces the whole
+     * exception with one line of text, and every stack trace DocUp logs is
+     * silently discarded. Nothing fails, because a log that says
+     * `"exception": "401 for [redacted]"` looks like a working log; §15.1's
+     * structured-log tests assert that an exception keeps its trace.
      *
-     * The original instinct was right and the remedy was too blunt: an
+     * Its instinct is right and its remedy too blunt: an
      * exception message genuinely can carry a credential. So the message is
      * still scrubbed — and so is every other string here — but the structure
      * survives.

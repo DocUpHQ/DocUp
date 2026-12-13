@@ -51,6 +51,7 @@ final readonly class ResolvedTheme
         return $pair->for($scheme);
     }
 
+    /** Whether the cascade resolved a value for the named token. */
     public function has(string $name): bool
     {
         return array_key_exists($name, $this->tokens);

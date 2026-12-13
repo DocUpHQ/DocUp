@@ -1,0 +1,398 @@
+<?php
+
+// SPDX-FileCopyrightText: 2026 The DocUp contributors
+// SPDX-License-Identifier: Apache-2.0
+
+declare(strict_types=1);
+
+namespace Tests\Feature\Builds;
+
+use App\Auth\OrganisationContext;
+use App\Builds\BuildPipeline;
+use App\Builds\BuildTrigger;
+use App\Builds\Log\BuildLogArchive;
+use App\Builds\Runner\Spool;
+use App\Builds\Stage;
+use App\Composition\Components;
+use App\Composition\CompositionRejection;
+use App\Egress\DnsResolver;
+use App\Egress\Transport;
+use App\Models\Build;
+use App\Models\BuildRequest;
+use App\Models\Component;
+use App\Models\ComponentMount;
+use App\Models\Organisation;
+use App\Models\Project;
+use App\Models\ProjectVersion;
+use App\Models\Repository;
+use App\Source\Provider;
+use App\Source\RepositoryConnector;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Support\FakeDnsResolver;
+use Tests\Support\FakeRunner;
+use Tests\Support\FakeTransport;
+use Tests\TestCase;
+
+/**
+ * BuildPipeline::run() from the trigger to the published version, with a
+ * stand-in runner answering the spool (§8.5.1, §8.5.6).
+ *
+ * EndToEndBuildTest does this against the real runner and a real repository,
+ * and skips without them. The stages after the fetch are the pipeline's own
+ * decisions — refuse an empty output, publish, record the outcome, reuse a
+ * fragment — and they need no container to be checked, so they are checked
+ * here in every run, the mutation job included (§9.4).
+ */
+final class PipelineThroughAFakeRunnerTest extends TestCase
+{
+    use DatabaseTransactions;
+
+    private const CLONE_URL = 'https://github.com/acme/handbook';
+
+    private const COMMIT = 'a1b2c3d4e5f60718293a4b5c6d7e8f9001122334';
+
+    private FakeRunner $runner;
+
+    private ProjectVersion $version;
+
+    private Component $component;
+
+    private Repository $repository;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Storage::fake('artifacts');
+
+        config()->set('builds.enabled', true);
+        config()->set('builds.spool', sys_get_temp_dir().'/docup-fake-runner-'.bin2hex(random_bytes(6)));
+
+        $spool = Spool::fromConfig();
+        $spool->ensure();
+        $spool->writeSelfTest(true, 'supplied by '.self::class);
+        $this->app->instance(Spool::class, $spool);
+
+        // The Plan stage resolves the branch to a commit over the network
+        // (RefResolver); this is the advertisement a git server would send.
+        $transport = (new FakeTransport)->raw(
+            self::CLONE_URL.'/info/refs?service=git-upload-pack',
+            self::advertisement(self::COMMIT, 'main'),
+            200,
+            ['content-type' => ['application/x-git-upload-pack-advertisement']],
+        );
+        $this->app->instance(Transport::class, $transport);
+        $this->app->instance(DnsResolver::class, (new FakeDnsResolver)->stable('github.com', ['140.82.112.3']));
+
+        $context = app(OrganisationContext::class);
+        $context->spanAllOrganisations();
+
+        $organisation = Organisation::query()->create([
+            'name' => 'Fake Runner Co',
+            'slug' => 'fakerun-'.bin2hex(random_bytes(4)),
+        ]);
+
+        $context->for($organisation->id);
+
+        $slug = 'fakerun-'.bin2hex(random_bytes(3));
+
+        $project = Project::query()->create(['slug' => $slug, 'name' => 'Handbook', 'visibility' => 'public']);
+
+        $this->version = new ProjectVersion;
+        $this->version->forceFill([
+            'organisation_id' => $organisation->id,
+            'project_id' => $project->id,
+            'slug' => 'latest',
+            'kind' => 'channel',
+            'language' => 'en',
+            'visibility' => 'public',
+        ])->save();
+
+        $project->forceFill(['default_version_id' => $this->version->id])->save();
+
+        $this->component = Component::query()->create(['key' => $slug, 'name' => 'Handbook', 'min_access' => 'public']);
+
+        $mount = new ComponentMount;
+        $mount->forceFill([
+            'organisation_id' => $organisation->id,
+            'project_version_id' => $this->version->id,
+            'component_id' => $this->component->id,
+            'mount_path' => '',
+            'is_primary' => true,
+            'min_access_snapshot' => 'public',
+        ])->save();
+
+        $connector = app(RepositoryConnector::class);
+        $this->repository = $repository = $connector->connect(
+            organisationId: $organisation->id,
+            url: self::CLONE_URL,
+            provider: Provider::GitHub,
+            providerRepoId: '424242',
+        );
+        $repository->forceFill(['default_branch' => 'main'])->save();
+        $connector->attach($repository, $this->component, '');
+
+        $this->runner = (new FakeRunner($spool, self::COMMIT))->start();
+    }
+
+    protected function tearDown(): void
+    {
+        $this->runner->stop();
+
+        app(OrganisationContext::class)->forget();
+
+        parent::tearDown();
+    }
+
+    public function test_a_build_runs_every_stage_and_publishes_what_the_runner_exported(): void
+    {
+        [$request, $build] = $this->build();
+
+        $this->assertSame('published', $build->state, $this->explain($build));
+        $this->assertNotNull($build->finished_at, 'Finalise stamps the finish');
+
+        $request->refresh();
+        $this->assertSame('completed', $request->state);
+        $this->assertSame($build->id, $request->build_id, 'the request names the build that settled it');
+
+        [$states, $reasons] = $this->steps($build);
+
+        foreach ([Stage::Admit, Stage::Plan, Stage::Fetch, Stage::ValidateConfig, Stage::Build,
+            Stage::Collect, Stage::Store, Stage::Publish, Stage::Finalise] as $stage) {
+            $this->assertSame('succeeded', $states[$stage->value] ?? null, $stage->value.' did not succeed');
+        }
+
+        // The inferred toolchain has nothing to install, so no environment job.
+        $this->assertSame('skipped', $states[Stage::Environment->value] ?? null);
+        $this->assertSame('skipped.nothing_to_install', $reasons[Stage::Environment->value] ?? null);
+        $this->assertSame('skipped', $states[Stage::Compose->value] ?? null);
+        $this->assertSame('skipped.single_component', $reasons[Stage::Compose->value] ?? null);
+        $this->assertSame('skipped', $states[Stage::Index->value] ?? null);
+        $this->assertSame('skipped.search_index_phase_29', $reasons[Stage::Index->value] ?? null);
+
+        $log = $this->log($build);
+        $this->assertStringContainsString('publish: ok', $log);
+        $this->assertStringContainsString('published — the version now serves this build', $log);
+
+        // The runner was asked for a build whose output directory comes back.
+        $built = array_values(array_filter($this->runner->jobs(), static fn (array $job): bool => $job['stage'] === Stage::Build->value));
+        $this->assertCount(1, $built);
+        $this->assertTrue($built[0]['export']);
+
+        // The edit links point at the repository the build came from, at the
+        // ref it was built from (§8.5.15).
+        $this->assertSame(self::CLONE_URL.'/edit/main/{path}', $built[0]['edit_url']);
+
+        $this->version->refresh();
+        $this->assertNotNull($this->version->published_manifest_id, 'publishing moved the version to this build');
+
+        // §8.5.19: the build is remembered as a fragment later builds may reuse,
+        // and linked to it as a miss.
+        $fragment = DB::table('fragments')->where('build_id', $build->id)->first();
+        $this->assertNotNull($fragment, 'the build was not remembered as a fragment');
+        $this->assertTrue((bool) $fragment->cacheable);
+        $this->assertSame(0, (int) $fragment->refcount);
+        $this->assertSame(
+            [0],
+            DB::table('build_fragments')->where('build_id', $build->id)->pluck('was_hit')->map(static fn ($hit): int => (int) $hit)->all(),
+        );
+    }
+
+    /**
+     * A second component reading the same source at the same commit has its
+     * own content key, so its own build, and the same fragment digest, so no
+     * build container (§8.5.19, §8.7.9). The same component again would be
+     * refused before a build as unchanged, which is a different path.
+     */
+    public function test_a_second_component_over_the_same_source_reuses_the_fragment(): void
+    {
+        [, $first] = $this->build();
+        $this->assertSame('published', $first->state, $this->explain($first));
+
+        $before = count($this->runner->jobs());
+
+        $other = Component::query()->create([
+            'key' => 'again-'.bin2hex(random_bytes(3)),
+            'name' => 'Handbook again',
+            'min_access' => 'public',
+        ]);
+        app(Components::class)->attachSource($other, $this->repository, '', module: 'second');
+
+        $two = new ProjectVersion;
+        $two->forceFill([
+            'organisation_id' => $this->version->organisation_id,
+            'project_id' => $this->version->project_id,
+            'slug' => 'two',
+            'kind' => 'release',
+            'language' => 'en',
+            'visibility' => 'public',
+        ])->save();
+
+        [$request, $second] = $this->build($two, $other);
+
+        $this->assertNotSame($first->id, $second->id);
+        $this->assertSame('published', $second->state, $this->explain($second));
+        $this->assertSame('completed', $request->refresh()->state);
+
+        [$states, $reasons] = $this->steps($second);
+
+        // 🛑 §8.5.19: a hit never reaches the build container at all.
+        $this->assertSame('skipped', $states[Stage::Environment->value] ?? null);
+        $this->assertSame('skipped.fragment_cache_hit', $reasons[Stage::Environment->value] ?? null);
+        $this->assertSame('skipped', $states[Stage::Build->value] ?? null);
+        $this->assertSame('skipped.fragment_cache_hit', $reasons[Stage::Build->value] ?? null);
+
+        $later = array_slice($this->runner->jobs(), $before);
+        $this->assertNotContains(Stage::Build->value, array_column($later, 'stage'), 'the hit still ran a build');
+
+        $this->assertStringContainsString(
+            'fragment cache hit: reusing build '.bin2hex($first->id).' (§8.5.19)',
+            $this->log($second),
+        );
+
+        $this->assertSame(
+            1,
+            (int) DB::table('fragments')->where('build_id', $first->id)->value('refcount'),
+            'the hit was not counted against the fragment it reused',
+        );
+
+        foreach ([Stage::Collect, Stage::Store, Stage::Publish, Stage::Finalise] as $stage) {
+            $this->assertSame('succeeded', $states[$stage->value] ?? null, $stage->value.' must still run on a hit');
+        }
+
+        $two->refresh();
+        $this->assertNotNull($two->published_manifest_id, 'the second version serves the reused bytes');
+    }
+
+    /**
+     * @return iterable<string, array{'empty'|'missing'}>
+     */
+    public static function noOutput(): iterable
+    {
+        yield 'no archive at all' => ['missing'];
+        yield 'an empty archive' => ['empty'];
+    }
+
+    /** @param  'empty'|'missing'  $how */
+    #[DataProvider('noOutput')]
+    public function test_a_build_whose_output_directory_came_back_empty_fails_at_collect(string $how): void
+    {
+        $this->runner->exports($how);
+
+        [$request, $build] = $this->build();
+
+        $this->assertSame('failed', $build->state);
+
+        [$states, $reasons] = $this->steps($build);
+
+        $this->assertSame('succeeded', $states[Stage::Build->value] ?? null, 'the build itself succeeded');
+        $this->assertSame('failed', $states[Stage::Collect->value] ?? null);
+        $this->assertStringContainsString('no_output_directory', (string) ($reasons[Stage::Collect->value] ?? ''));
+        $this->assertNotSame('succeeded', $states[Stage::Publish->value] ?? null, 'nothing was published');
+
+        $this->version->refresh();
+        $this->assertNull($this->version->published_manifest_id);
+        $this->assertNotSame('completed', $request->refresh()->state);
+    }
+
+    /**
+     * A source whose repository was deleted is refused before a build, in
+     * each of SPEC 8.7.12's two modes, and with each mode's own identifier:
+     * the remedy differs ("attach a repository" against "mount something").
+     *
+     * @return iterable<string, array{string, string}>
+     */
+    public static function modes(): iterable
+    {
+        yield 'one component, one source' => ['mount', 'rejected.no_repository_attached'];
+        yield 'single pass' => ['single_pass', CompositionRejection::SinglePassNoSources->value];
+    }
+
+    #[DataProvider('modes')]
+    public function test_a_deleted_repository_is_refused_before_any_build(string $policy, string $outcome): void
+    {
+        $this->version->project?->forceFill(['merge_policy' => $policy])->save();
+
+        // Soft-deleted, as an operator's removal leaves it: the source row is
+        // still active, and only its repository is gone.
+        $this->repository->delete();
+
+        $request = app(BuildTrigger::class)->record(
+            version: $this->version,
+            trigger: 'manual',
+            componentId: $this->component->id,
+        );
+
+        $this->assertNull(app(BuildPipeline::class)->run($request, waitSeconds: 20));
+
+        $request->refresh();
+        $this->assertSame('rejected', $request->state);
+        $this->assertSame($outcome, $request->outcome_identifier);
+        $this->assertSame([], $this->runner->jobs(), 'nothing reached the runner');
+    }
+
+    /**
+     * Trigger and run one build, as the queue job would.
+     *
+     * @return array{BuildRequest, Build}
+     */
+    private function build(?ProjectVersion $version = null, ?Component $component = null): array
+    {
+        $request = app(BuildTrigger::class)->record(
+            version: $version ?? $this->version,
+            trigger: 'manual',
+            componentId: ($component ?? $this->component)->id,
+        );
+
+        $build = app(BuildPipeline::class)->run($request, waitSeconds: 20);
+
+        $this->assertInstanceOf(Build::class, $build, 'refused before a build: '.$request->refresh()->outcome_identifier.' '.$this->runner->errors());
+
+        return [$request, $build];
+    }
+
+    /**
+     * @return array{array<string, string>, array<string, string|null>}
+     */
+    private function steps(Build $build): array
+    {
+        $states = [];
+        $reasons = [];
+
+        foreach ($build->steps()->get() as $step) {
+            $states[$step->stage->value] = $step->state;
+            $reasons[$step->stage->value] = $step->failure_identifier;
+        }
+
+        return [$states, $reasons];
+    }
+
+    private function log(Build $build): string
+    {
+        $page = app(BuildLogArchive::class)->read($build, 1, 10000);
+
+        return implode("\n", array_map(static fn ($line): string => $line->text, $page->lines));
+    }
+
+    private function explain(Build $build): string
+    {
+        [$states, $reasons] = $this->steps($build);
+
+        return json_encode(['steps' => $states, 'reasons' => $reasons, 'runner' => $this->runner->errors()], JSON_PRETTY_PRINT)
+            ."\n".$this->log($build);
+    }
+
+    /** A smart-HTTP ref advertisement for one branch, in pkt-line framing. */
+    private static function advertisement(string $sha, string $branch): string
+    {
+        $line = static fn (string $payload): string => sprintf('%04x', strlen($payload) + 4).$payload;
+
+        return $line("# service=git-upload-pack\n").'0000'
+            .$line("{$sha} HEAD\0symref=HEAD:refs/heads/{$branch}\n")
+            .$line("{$sha} refs/heads/{$branch}\n")
+            .'0000';
+    }
+}

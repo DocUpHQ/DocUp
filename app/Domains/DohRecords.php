@@ -38,6 +38,12 @@ final readonly class DohRecords implements DnsRecords
 
     private const TYPE_AAAA = 28;
 
+    /**
+     * @param  HardenedEgressClient  $client  the only way out (§4.3/7)
+     * @param  string  $endpoint  the resolver's DNS-over-HTTPS URL, which answers
+     *                            in `application/dns-json`
+     * @param  string  $label  the resolver's name in a verification record
+     */
     public function __construct(
         private HardenedEgressClient $client,
         private string $endpoint,

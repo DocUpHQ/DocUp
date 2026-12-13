@@ -85,6 +85,11 @@ final readonly class GarbageCollector
      */
     public const int CEILING = 500;
 
+    /**
+     * @param  ArtifactStore  $store  the objects, and the quarantine they move to first
+     * @param  ArtifactReaper  $reaper  what a failed build left behind
+     * @param  Retention  $retention  how long quarantined objects wait before they go
+     */
     public function __construct(
         private ArtifactStore $store,
         private ArtifactReaper $reaper,

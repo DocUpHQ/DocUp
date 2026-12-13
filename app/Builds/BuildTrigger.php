@@ -29,12 +29,17 @@ use Illuminate\Database\UniqueConstraintViolationException;
  * deduplication becomes eight slightly different checks, seven of which are
  * wrong by the time anyone notices.
  *
- * Phase 06 creates `manual` and `api` requests. The webhook kinds arrive with
- * §8.19.3's signature verification in Phase 11, and they arrive as *callers
- * of this class* rather than as a second way to start a build.
+ * Manual and API requests, and the webhook kinds with §8.19.3's signature
+ * verification, all arrive as *callers of this class* rather than as a second
+ * way to start a build.
  */
 final readonly class BuildTrigger
 {
+    /**
+     * @param  BuildGovernor  $governor  whether webhook triggering is disabled
+     *                                   for the project (§8.5.17)
+     * @param  RequestId|null  $correlation  null for the container's
+     */
     public function __construct(
         /**
          * §8.5.17's governor, asked only about webhook-shaped triggers.
@@ -153,6 +158,21 @@ final readonly class BuildTrigger
         return ! $project instanceof Project || $this->governor->permitsWebhookTrigger($project);
     }
 
+    /**
+     * Record a request to build a version. A provider's delivery that was
+     * recorded already returns its first request, so a redelivered webhook
+     * builds once. §8.5.17's governor refuses a webhook trigger here, and only
+     * a webhook trigger: the refusal is recorded, and a manual build is never
+     * stopped by it.
+     *
+     * @param  string  $trigger  what asked: `manual`, `api`, `schedule`, or one
+     *                           of the webhook kinds
+     * @param  string|null  $componentId  the one component to build; null for all of them
+     * @param  string|null  $integrationId  the integration a webhook came through
+     * @param  string|null  $deliveryId  the provider's delivery identifier
+     * @param  string|null  $actorId  the person who asked; null for the system
+     * @param  bool  $payloadTruncated  whether the webhook's payload was cut to fit
+     */
     public function record(
         ProjectVersion $version,
         string $trigger,

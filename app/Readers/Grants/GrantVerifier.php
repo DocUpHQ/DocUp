@@ -64,6 +64,7 @@ final readonly class GrantVerifier
      */
     private const int LEEWAY = 0;
 
+    /** @param  GrantKeys  $keys  the public key a grant names by its `kid` */
     public function __construct(private GrantKeys $keys) {}
 
     /**
@@ -73,8 +74,8 @@ final readonly class GrantVerifier
      * §8.19.3's architecture test asserts one call site for webhook signature
      * verification by grepping `app/` for `->verify(`, so a method of that name
      * anywhere in the application collides with a gate about something else
-     * entirely. Phase 21 hit the same shape with the identifier
-     * `publiclyCacheable` and resolved it the same way: rename, never weaken
+     * entirely. The identifier `publiclyCacheable` met the same shape and was
+     * renamed the same way: rename, never weaken
      * the gate. The name is also more honest — this returns the grant usable
      * for *this* request, which is strictly more than a signature check.
      *
@@ -97,13 +98,10 @@ final readonly class GrantVerifier
     ): ?Grant {
         $now ??= time();
 
+        // A token that does not verify and a verified claim set that does not
+        // parse are refused alike.
         $claims = $this->decode($token);
-
-        if ($claims === null) {
-            return null;
-        }
-
-        $grant = self::fromClaims($claims);
+        $grant = $claims === null ? null : self::fromClaims($claims);
 
         if ($grant === null) {
             return null;
@@ -155,18 +153,33 @@ final readonly class GrantVerifier
     }
 
     /**
-     * Whether a presented token is structurally a grant this installation
-     * minted — the input to §8.12.23's case (a).
+     * Whether a presented token is a grant this installation minted **for
+     * this project on this domain**: the input to §8.12.23's case (a).
      *
      * 🛑 Deliberately **weaker** than {@see self::grantFor()}: it answers "was a
-     * credential presented", not "is it good". A reader whose grant expired
-     * sixty seconds ago presented a credential and should be challenged rather
-     * than told the resource does not exist; a reader sending nineteen bytes of
-     * noise presented nothing a challenge would help with.
+     * credential for this resource presented", not "is it good". A reader
+     * whose grant the epoch has overtaken (a revoked role, a withdrawn link)
+     * presented a credential and may be challenged; nineteen bytes of noise
+     * presented nothing a challenge would help with.
+     *
+     * 🛑 **For this project and domain, and that is an existence boundary**
+     * (RM-222). A genuine grant for project A, replayed on project B's mount
+     * of a shared hostname, must not make B answer 401 where a path nothing
+     * serves answers 404. That difference would tell anyone holding one grant
+     * which private projects exist beside it. The same line the share-link
+     * driver draws at "proof of the link".
+     *
+     * @param  string  $domainId  raw 16 bytes
+     * @param  string  $projectId  raw 16 bytes
      */
-    public function looksLikeGrant(string $token): bool
+    public function wasMintedFor(string $token, string $domainId, string $projectId): bool
     {
-        return $this->decode($token) !== null;
+        $claims = $this->decode($token);
+        $grant = $claims === null ? null : self::fromClaims($claims);
+
+        return $grant !== null
+            && hash_equals($grant->domainId, $domainId)
+            && hash_equals($grant->projectId, $projectId);
     }
 
     /**
@@ -205,7 +218,7 @@ final readonly class GrantVerifier
              * library distinguishes an expired token from a bad signature from
              * malformed JSON, and acting on that distinction here would make
              * the response vary with what an attacker sent — which §8.12.23
-             * forbids in as many words. {@see self::looksLikeGrant()} is the
+             * forbids in as many words. {@see self::wasMintedFor()} is the
              * one place a weaker question is asked, and it asks it of the same
              * code.
              */
@@ -274,8 +287,7 @@ final readonly class GrantVerifier
         /*
          * 🛑 A UUID claim as the **raw 16 bytes** every id column holds.
          *
-         * Named `$bytes` rather than `$text`, which is what it was called when
-         * Phase 24 found the bug below: a closure named for its input while
+         * Named `$bytes` rather than `$text`: a closure named for its input while
          * returning the other representation is a closure that gets reused on a
          * claim where the other representation is wrong.
          */
@@ -303,7 +315,7 @@ final readonly class GrantVerifier
 
         if (! is_numeric($epoch) || ! is_numeric($issued) || ! is_numeric($expires)) {
             /*
-             * 🛑 `is_numeric` then cast, never `is_int`. Phase 20's finding,
+             * 🛑 `is_numeric` then cast, never `is_int`,
              * and it applies with full force to a JSON claim: `json_decode`
              * gives an int here, but a grant that round-tripped through a
              * cache, a queue payload or an edge's own JSON writer can arrive as
@@ -343,7 +355,7 @@ final readonly class GrantVerifier
          * ever refuses.
          */
         /*
-         * 🛑 **UUID text, not bytes, and Phase 24 found this the hard way.**
+         * 🛑 **UUID text, not bytes.**
          *
          * §8.12.6's requirement leaf is JSON an operator or an API wrote —
          * `{"leaf": "binding", "binding_id": "<uuid>"}` — and
@@ -354,19 +366,11 @@ final readonly class GrantVerifier
          * every request after a reader's first, because the first mints the
          * grant and the rest present it.
          *
-         * The shape of the bug is Phase 23's, arriving by the other road: that
-         * phase found `ProviderOutcome` storing raw bytes against the same
-         * text and fixed the session path. This path was written in Phase 22,
-         * before any binding existed, so `bnd` was always empty and the
-         * mismatch could not show — the docblock on
-         * {@see Grant::$satisfiedBindings} says so in as many words ("Empty
-         * throughout Phase 22"). A field that is always empty is a field whose
-         * type nothing checks.
-         *
-         * Found by Phase 24's two-realm exit criterion: a reader's **second**
-         * read of their own project 404'd with `requirement_unsatisfied` while
-         * the first allowed. The two paths disagreeing is the only symptom this
-         * class of bug has.
+         * A field that is always empty is a field whose type nothing checks, and
+         * the session path stores the same text for the same reason. The two paths
+         * disagreeing — a reader's **second** read of their own project refused
+         * with `requirement_unsatisfied` while the first allowed — is the only
+         * symptom this class of bug has.
          */
         $bindings = [];
 

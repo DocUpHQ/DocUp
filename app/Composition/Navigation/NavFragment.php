@@ -57,11 +57,13 @@ final readonly class NavFragment
     /** @param  list<NavNode>  $nodes */
     private function __construct(public array $nodes) {}
 
+    /** A fragment with no nodes. */
     public static function empty(): self
     {
         return new self([]);
     }
 
+    /** Whether the fragment has no nodes. */
     public function isEmpty(): bool
     {
         return $this->nodes === [];
@@ -248,6 +250,7 @@ final readonly class NavFragment
         ];
     }
 
+    /** The fragment as canonical JSON, so that equal fragments are equal bytes. */
     public function toJson(): string
     {
         return CanonicalJson::encode($this->toArray());

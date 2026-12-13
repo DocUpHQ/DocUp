@@ -83,6 +83,11 @@ final readonly class LdapAuthenticator
      */
     private const string NO_SUCH_DN = 'cn=,dc=invalid';
 
+    /**
+     * @param  ReaderProvisioning  $provisioning  the reader a bind vouches for, and
+     *                                            their groups
+     * @param  OrganisationContext  $context  identities are read across organisations
+     */
     public function __construct(
         private ReaderProvisioning $provisioning,
         private OrganisationContext $context,
@@ -327,6 +332,8 @@ final readonly class LdapAuthenticator
             identity: $identity,
             claims: $claims,
             groupsClaim: $groupsAttribute,
+            // Null when the DN holds no entry, which ends the reader's sessions (RM-223).
+            entry: $attributes,
             now: $now,
         );
 

@@ -44,6 +44,7 @@ final readonly class RunOutcome
         public bool $oomKilled = false,
     ) {}
 
+    /** Whether the container exited 0 and nothing classified the run as a failure. */
     public function succeeded(): bool
     {
         return $this->exitCode === 0 && $this->failureClass === null;

@@ -20,6 +20,7 @@ use App\Projects\Projects;
 use App\Redirects\RedirectKind;
 use App\Redirects\RedirectRefused;
 use App\Redirects\Redirects;
+use App\Serving\RoutingSnapshotLoader;
 use App\Support\Uuid;
 use App\Versions\DefaultVersionPointer;
 use App\Versions\TranslationGroup;
@@ -63,6 +64,15 @@ use Illuminate\Support\Facades\DB;
  */
 final readonly class BundleImporter
 {
+    /**
+     * @param  VersionOperations  $versions  renames and bulk changes to versions (§8.6.6, §8.6.7)
+     * @param  Projects  $projects  the one write path for projects
+     * @param  DefaultVersionPointer  $pointer  the project's default version pointer (§8.6.14)
+     * @param  TranslationGroup  $translations  a version's translation group (§8.6.12)
+     * @param  Redirects  $redirects  the one write path for redirect rules
+     * @param  Collections  $collections  the write side of collections (§8.2.5)
+     * @param  Domains  $domains  hostnames: claim, prove, serve and release
+     */
     public function __construct(
         private VersionOperations $versions,
         private Projects $projects = new Projects,
@@ -151,13 +161,23 @@ final readonly class BundleImporter
 
             $this->pointAtDefault($project, $row, $versionsBySlug[$slug], $report);
             $this->createRedirects($bundle, $project, $report);
-            $this->claimDomains($organisation, $bundle, $report);
 
             $report->project([
                 'project' => $project->slug,
                 'versions' => count($versionsBySlug[$slug]),
                 'artifacts' => 'not re-ingested; §4.3 makes ArtifactIngestor the sole writer',
             ]);
+        }
+
+        /*
+         * Once per bundle, not once per project: `domains.json` is the
+         * bundle's, and a second pass would claim every host again, giving
+         * the operator two pending rows and two tokens for one hostname
+         * (RM-258). Only when a project arrived, so a bundle refused in full
+         * leaves no stray claims behind.
+         */
+        if ($bySlug !== []) {
+            $this->claimDomains($organisation, $bundle, $report);
         }
 
         $this->attachCollections($organisation, $bundle, $bySlug, $options, $report);
@@ -180,7 +200,7 @@ final readonly class BundleImporter
                 actorId: $options->actorId,
                 versioningScheme: VersioningScheme::of($this->text($row, 'versioning_scheme')),
             );
-        } catch (ProjectRefused $refused) {
+        } catch (ProjectRefused|DomainRefused $refused) {
             $report->finding($slug, 'not imported: '.$refused->identifier());
 
             return null;
@@ -381,7 +401,17 @@ final readonly class BundleImporter
         }
     }
 
-    /** 🛑 Every exported domain comes back as a claim needing fresh proof. */
+    /**
+     * 🛑 Every exported domain comes back as a claim needing fresh proof.
+     *
+     * 🛑 So only `custom` and `apex` are taken from the row (RM-258).
+     * {@see RoutingSnapshotLoader::canServe()} and `PermittedHosts` ask proof
+     * of those two kinds only, because a `default_subdomain` or `preview` host
+     * is under this installation's own apex. A row naming either would have
+     * been offered a certificate, and served once mounted, with no proof
+     * (§8.10.4). {@see BundleExporter} writes neither, so a row that does was
+     * edited after export, and the report names it.
+     */
     private function claimDomains(Organisation $organisation, BundleReader $bundle, ImportReport $report): void
     {
         foreach ($bundle->rows('domains.json') as $row) {
@@ -391,12 +421,23 @@ final readonly class BundleImporter
                 continue;
             }
 
+            $stated = $this->text($row, 'kind') ?? 'custom';
+            $kind = in_array($stated, ['custom', 'apex'], true) ? $stated : 'custom';
+
             try {
-                $domain = $this->domains->add($organisation->id, $host, $this->text($row, 'kind') ?? 'custom');
+                $domain = $this->domains->add($organisation->id, $host, $kind);
             } catch (DomainRefused $refused) {
                 $report->finding($host, 'not claimed: '.$refused->identifier());
 
                 continue;
+            }
+
+            if ($kind !== $stated) {
+                $report->finding(
+                    $domain->host,
+                    'the bundle called this host a '.$stated.', which no export writes; claimed as '
+                        .$domain->kind.', so it needs proof like any other',
+                );
             }
 
             $report->finding(

@@ -38,8 +38,13 @@ use Illuminate\Http\Request;
  */
 final class UnsubscribeController extends Controller
 {
+    /** @param  Suppressions  $suppressions  the addresses that must not be mailed (§8.18.4) */
     public function __construct(private readonly Suppressions $suppressions) {}
 
+    /**
+     * Unsubscribe from a mail's link, with no session: the link's signature is the whole
+     * authorisation (§8.18.4).
+     */
     public function __invoke(Request $request, string $user, ?string $event = null): JsonResponse
     {
         $bytes = Uuid::tryToBytes($user);

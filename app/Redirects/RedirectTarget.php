@@ -26,8 +26,8 @@ use App\Models\Domain;
  * organisation that moved its guide from `docs.example.com` to
  * `handbook.example.com` genuinely needs the redirect, and refusing it means
  * they keep the old project alive forever or point a rule at `/` and lose
- * the page. Phase 18 already built the predicate that makes the permissive
- * reading safe — a **proven** claim is `domains.claimed_host IS NOT NULL`
+ * the page. The predicate that makes the permissive
+ * reading safe exists — a **proven** claim is `domains.claimed_host IS NOT NULL`
  * for a domain that organisation owns — so the check is a lookup, not a
  * judgement.
  *

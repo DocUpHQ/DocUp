@@ -11,7 +11,7 @@
 # green tick is believed.
 #
 # So: weekly, on a tag, on demand, and on a pull request that changes the
-# stack itself or the supply chain it reads (Phase 39, CI-04; the trigger says
+# stack itself or the supply chain it reads (CI-04; the trigger says
 # which paths, and why application code is not one of them). The things that
 # genuinely must run per change are in `gate.yml` - Pint, Larastan, the
 # suites, the architecture tests, the abuse corpus, the sandbox suite, the
@@ -51,7 +51,7 @@
 #                   cannot score". Making it a gate would mean failing builds
 #                   over a metric the project cannot move in a single commit.
 #
-# 🛑 WHAT FAILS A RUN (Phase 39, CI-05). Until Phase 39, nothing did: every
+# 🛑 WHAT FAILS A RUN (CI-05). Until then, nothing did: every
 # exit status was discarded, the results went only to the security tab, and
 # nobody was asked to look there. Now each scanner fails on a finding that
 # its committed baseline does not accept, and a failure nobody is watching
@@ -81,9 +81,9 @@ on:
   workflow_dispatch:
 
   # 🛑 A pull request that changes the stack, or the supply chain only this
-  # stack reads, and no other pull request (Phase 39, CI-04).
+  # stack reads, and no other pull request (CI-04).
   #
-  # Until Phase 39 nothing ran this workflow but a schedule that had not yet
+  # Until CI-04 nothing ran this workflow but a schedule that had not yet
   # fired, so none of its jobs had ever executed: a broken scanner, a stale
   # baseline or a vulnerable base image reached `main` unproven. Each path is
   # either the stack's own configuration or an input it is the only reader
@@ -192,8 +192,7 @@ jobs:
           # the base commit, and a shallow clone does not have it.
           fetch-depth: 0
 
-      # 🛑 A NEW finding fails the run, and nothing else does (Phase 39,
-      # CI-05).
+      # 🛑 A NEW finding fails the run, and nothing else does (CI-05).
       #
       # On a pull request, new means absent from the base commit:
       # `--baseline-commit` scans both and reports the difference. A finding
@@ -205,7 +204,7 @@ jobs:
       # is scanned and every finding counts, because there is no earlier
       # commit to compare with. There the committed baseline is in the code:
       # a finding the project accepts carries `nosemgrep: <rule-id>` and the
-      # reason on its line, where review reads it. Until Phase 39 this step
+      # reason on its line, where review reads it. Until CI-05 this step
       # avoided such comments by discarding the exit status (`|| true`) and
       # sending everything to the security tab for triage. That left nothing
       # that could fail, and a dismissal in the security tab is reviewed by
@@ -315,11 +314,11 @@ jobs:
           tools: composer:v2
 
       - name: Provide an environment file before anything boots the app
-        run: cp .env.example .env
+        run: cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env
 
       # With Composer's token, for the reason `gate.yml` gives at its head:
       # unauthenticated downloads from `api.github.com` are rate-limited per
-      # runner address, and four consecutive gate runs in Phase 26a failed on
+      # runner address, and four consecutive gate runs failed on
       # it. This step only, never the job (CI-16).
       - name: Install dependencies
         env:
@@ -337,11 +336,11 @@ jobs:
       # a file path, HTML) across call boundaries.
       #
       # 🛑 Against the committed baseline, so a NEW flow fails the run and
-      # the flows already triaged do not (Phase 39, CI-05). The `|| true` this
+      # the flows already triaged do not (CI-05). The `|| true` this
       # replaced discarded every result.
       #
-      # `psalm-baseline.xml` holds the 61 flows Psalm found on 2026-12-10, and
-      # accepting a flow into it is a triage decision, recorded with its
+      # `psalm-baseline.xml` holds the 29 of the 61 flows Psalm found on
+      # 2026-12-10 that are not yet fixed, and accepting a flow into it is a triage decision, recorded with its
       # reason in `resources/assurance/taint-triage.md`. Psalm matches an
       # entry by file, issue type and the code it flags, not by line, so an
       # edit above a triaged flow does not resurface it. Fixing a flow leaves
@@ -396,7 +395,7 @@ jobs:
           set -euo pipefail
           # `$report`, `$run` and `$result` are PHP's, so the single quotes
           # that keep them from the shell are the point; ShellCheck cannot
-          # tell PHP from a forgotten double quote (SC2016, Phase 39, CI-12).
+          # tell PHP from a forgotten double quote (SC2016, CI-12).
           # shellcheck disable=SC2016
           unaccepted="$(php -r '
             $report = json_decode((string) file_get_contents($argv[1]), true, 512, JSON_THROW_ON_ERROR);
@@ -465,7 +464,7 @@ jobs:
           sarif_file: trivy-fs.sarif
           category: trivy-filesystem
 
-      # 🛑 The gate (Phase 39, CI-05): the same scan, failing on anything
+      # 🛑 The gate (CI-05): the same scan, failing on anything
       # `.trivyignore.yaml` does not accept. Each acceptance there names what
       # it accepts, why, and the date it lapses, after which Trivy reports the
       # finding again. `ignore-unfixed` here and not in the report: a
@@ -496,7 +495,7 @@ jobs:
       fail-fast: false
       matrix:
         # 🛑 EVERY image an installation runs, not only the two that answer
-        # requests (Phase 39, CI-10). An installation on the nginx profile runs
+        # requests (CI-10). An installation on the nginx profile runs
         # the FPM image, and every installation runs the runner, the egress
         # proxy, the warden, the fetcher and the four build images. The build
         # images execute a project's own build, and the fetcher holds its
@@ -589,7 +588,7 @@ jobs:
       # it must still reach the security tab - a job that failed before
       # uploading would block the release AND hide what blocked it.
       #
-      # 🛑 With no ignore file, and explicitly none (Phase 39, CI-05): an
+      # 🛑 With no ignore file, and explicitly none (CI-05): an
       # acceptance in `.trivyignore.yaml` can quiet the gate below, never
       # this. Trivy reads `.trivyignore` by default, and its documentation
       # says it will read `.trivyignore.yaml` by default once that format is
@@ -610,7 +609,7 @@ jobs:
           severity: CRITICAL
           ignore-unfixed: true
 
-      # 🛑 The gate (Phase 39, CI-05), on every run: a fixable HIGH or
+      # 🛑 The gate (CI-05), on every run: a fixable HIGH or
       # CRITICAL, or a secret, in shipped bytes that `.trivyignore.yaml` does
       # not accept.
       - name: A finding not in the baseline fails the run
@@ -679,7 +678,7 @@ jobs:
           retention-days: 90
 
   # ===========================================================================
-  # The schedule's own watchdog (Phase 39, CI-04)
+  # The schedule's own watchdog (CI-04)
   # ===========================================================================
   #
   # 🛑 GitHub disables a public repository's scheduled workflows after 60 days
@@ -736,7 +735,7 @@ jobs:
           fi
 
   # ===========================================================================
-  # A failure reaches a person (Phase 39, CI-05)
+  # A failure reaches a person (CI-05)
   # ===========================================================================
   #
   # A pull request shows its own red check. The schedule, a tag and a manual

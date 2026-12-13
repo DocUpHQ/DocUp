@@ -25,6 +25,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
+use Inertia\Testing\AssertableInertia;
 use Symfony\Component\HttpFoundation\Response;
 use Tests\Support\AbuseCorpus;
 use Tests\Support\ArchiveWriter;
@@ -339,6 +340,208 @@ final class PasswordSignInTest extends TestCase
     }
 
     /**
+     * 🛑 §8.12.23: a value given as a list is read as no value. It is not
+     * cast to "Array", which PHP raises as an error and Laravel answers with
+     * a 500.
+     *
+     * Without a domain or a challenge the form has nothing to resolve, so it
+     * refuses. A return path given as a list is read as none, as an absent one
+     * is, and a password given as a list is a wrong password.
+     */
+    public function test_a_value_given_as_a_list_is_read_as_none(): void
+    {
+        $start = $this->getExactly("https://{$this->host}/_/auth/start?return=/en/latest/");
+        parse_str((string) parse_url((string) $start->headers->get('Location'), PHP_URL_QUERY), $query);
+
+        foreach (['domain', 'challenge'] as $name) {
+            $this->assertSame(
+                404,
+                $this->getExactly($this->dashboardUrl('/_/auth/password?'.http_build_query([$name => [$query[$name] ?? '']] + $query)))->getStatusCode(),
+                "🛑 a {$name} given as a list",
+            );
+        }
+
+        $form = $this->getExactly($this->dashboardUrl('/_/auth/password?'.http_build_query(['return' => ['/en/latest/']] + $query)));
+        $this->assertSame(200, $form->getStatusCode(), '🛑 a return path given as a list');
+
+        $post = TestResponse::fromBaseResponse($this->app->handle(Request::create(
+            $this->dashboardUrl('/_/auth/password'),
+            'POST',
+            ['password' => ['wrong']],
+            self::cookiesOf($form),
+            [],
+            ['REMOTE_ADDR' => '127.0.0.1'],
+        )));
+
+        $this->assertSame(302, $post->getStatusCode(), '🛑 a password given as a list');
+        $this->assertSame($this->dashboardUrl('/_/auth/password'), $post->headers->get('Location'));
+    }
+
+    /**
+     * §8.14.12: the form says only what it must. No label, the operator's
+     * hint, its own action, no username, and no failure on a first visit;
+     * and it carries the shared branding and its own CSRF token for the
+     * native post.
+     */
+    public function test_the_form_carries_its_action_and_hint_and_asks_no_username(): void
+    {
+        [$form] = $this->credentialPage();
+
+        $form->assertInertia(static fn (AssertableInertia $page): AssertableInertia => $page
+            ->component('Auth/ReaderSignIn')
+            ->where('label', '')
+            ->where('hint', 'Ask your account manager.')
+            ->where('action', '/_/auth/password')
+            ->where('askUsername', false)
+            ->where('failed', false)
+            ->where('csrfToken', static fn (mixed $token): bool => is_string($token) && strlen($token) === 40)
+            ->has('branding')
+            ->has('t')
+            ->etc());
+    }
+
+    /**
+     * 🛑 A post is checked against a sign-in this browser started. With none
+     * it is refused, and a sign-in that succeeded is spent: the same post a
+     * second time mints nothing. The redirect that carries the code is
+     * private, never stored, and sends no `Referer`.
+     */
+    public function test_a_post_needs_a_live_pending_sign_in_and_spends_it(): void
+    {
+        $this->assertSame(404, $this->postExactly($this->dashboardUrl('/_/auth/password'), ['password' => self::PASSWORD], [])->getStatusCode(), '🛑 no pending sign-in');
+
+        [, $dashboard] = $this->credentialPage();
+        $post = $this->postExactly($this->dashboardUrl('/_/auth/password'), ['password' => self::PASSWORD], $dashboard);
+
+        $this->assertStringStartsWith("https://{$this->host}/_/auth/callback?code=", (string) $post->headers->get('Location'));
+        $this->assertStringContainsString('no-store', (string) $post->headers->get('Cache-Control'));
+        $this->assertStringContainsString('private', (string) $post->headers->get('Cache-Control'));
+        $this->assertSame('no-referrer', $post->headers->get('Referrer-Policy'));
+        $this->assertSame('noindex, nofollow', $post->headers->get('X-Robots-Tag'));
+
+        $again = $this->postExactly($this->dashboardUrl('/_/auth/password'), ['password' => self::PASSWORD], array_merge($dashboard, self::cookiesOf($post)));
+
+        $this->assertSame(404, $again->getStatusCode(), '🛑 a spent sign-in mints nothing');
+    }
+
+    /**
+     * 🛑 A password is checked only within its bounds. One longer than 1,024
+     * bytes is refused before it is hashed, so it is not counted as a guess:
+     * after five of them from one address, the right password still works.
+     * The five would have held the address, had they been checked.
+     */
+    public function test_an_over_long_password_is_refused_before_it_counts_as_a_guess(): void
+    {
+        [, $dashboard] = $this->credentialPage();
+
+        for ($attempt = 1; $attempt <= 5; $attempt++) {
+            $post = $this->postExactly($this->dashboardUrl('/_/auth/password'), ['password' => str_repeat('p', 1025)], $dashboard);
+            $this->assertSame($this->dashboardUrl('/_/auth/password'), $post->headers->get('Location'), "attempt {$attempt}");
+        }
+
+        $post = $this->postExactly($this->dashboardUrl('/_/auth/password'), ['password' => self::PASSWORD], $dashboard);
+
+        $this->assertStringStartsWith("https://{$this->host}/_/auth/callback?code=", (string) $post->headers->get('Location'), '🛑 the over-long posts were not guesses');
+    }
+
+    /**
+     * 🛑 The form and the post each resolve the sign-in from the domain row,
+     * and refuse with the same 404 whatever they cannot resolve:
+     *
+     * - a domain that does not exist, or whose host serves nothing yet;
+     * - a path no mount on the domain covers;
+     * - a project with no usable password binding, even when another binding
+     *   guards it;
+     * - a project deleted between the routing snapshot's read and the
+     *   page's own, the race the last check closes.
+     */
+    public function test_a_sign_in_that_does_not_resolve_is_refused(): void
+    {
+        $unverified = 'unverified-'.bin2hex(random_bytes(3)).'.example';
+        $prefixed = 'prefixed-'.bin2hex(random_bytes(3)).'.example';
+        $this->domainFor($unverified, '', verified: false);
+        $this->domainFor($prefixed, 'manual');
+        Cache::flush();
+
+        $form = fn (string $domain, string $return = '/en/latest/'): int => $this->getExactly(
+            $this->dashboardUrl('/_/auth/password?'.http_build_query(['domain' => $domain, 'challenge' => str_repeat('a', 43), 'return' => $return])),
+        )->getStatusCode();
+
+        $this->assertSame(404, $form(Uuid::toText(Uuid::v7())), '🛑 a domain that does not exist');
+        $this->assertSame(404, $form($this->domainIdFor($unverified)), '🛑 a host that serves nothing yet');
+        $this->assertSame(404, $form($this->domainIdFor($prefixed), '/elsewhere/'), '🛑 a path no mount covers');
+        $this->assertSame(200, $form($this->domainIdFor($prefixed), '/manual/en/latest/'), 'the control');
+
+        $deleted = false;
+        DB::connection()->beforeExecuting(function (string $query) use (&$deleted): void {
+            if (! $deleted && str_starts_with($query, 'select * from `projects` where `projects`.`id` = ?')) {
+                $deleted = true;
+                DB::table('projects')->where('id', $this->project->id)->update(['deleted_at' => now()]);
+            }
+        });
+
+        $this->assertSame(404, $form($this->domainIdFor($this->host)), '🛑 a project deleted in the window');
+        $this->assertTrue($deleted, 'the deletion was made in the window');
+    }
+
+    /**
+     * 🛑 A binding disabled between the form and the post is refused on the
+     * post, which is the leg that checks a password against it. Another
+     * binding guarding the project does not stand in for it.
+     */
+    public function test_a_binding_disabled_after_the_form_refuses_the_post(): void
+    {
+        [, $dashboard] = $this->credentialPage();
+
+        $this->context->spanAllOrganisations();
+        $bindings = app(Bindings::class);
+        $other = $bindings->create(
+            scopeType: 'project',
+            scopeId: $this->project->id,
+            type: 'ip_allowlist',
+            name: 'Office network',
+            config: ['ranges' => ['198.51.100.0/24']],
+            organisationId: $this->organisation->id,
+        );
+        DB::table('auth_provider_bindings')->where('id', $other)->update(['state' => BindingState::Active->value]);
+        $bindings->transition($this->bindingId, BindingState::Disabled);
+        $this->context->forget();
+        Cache::flush();
+
+        $post = $this->postExactly($this->dashboardUrl('/_/auth/password'), ['password' => self::PASSWORD], $dashboard);
+
+        $this->assertSame(404, $post->getStatusCode(), '🛑 the disabled binding checked no password');
+    }
+
+    /**
+     * 🛑 §8.12.10: a handoff is minted only for a domain of the project's own
+     * organisation. A host another organisation holds, which mounts this
+     * project from before §8.10.20 refused such mounts (RM-249), serves the
+     * form and checks the password, and the handoff then refuses it.
+     */
+    public function test_a_sign_in_through_another_organisations_host_mints_nothing(): void
+    {
+        $other = Organisation::query()->create([
+            'name' => 'Someone Else',
+            'slug' => 'else-'.bin2hex(random_bytes(4)),
+        ]);
+        $host = 'held-'.bin2hex(random_bytes(3)).'.example';
+        $this->domainFor($host, '', organisationId: $other->id);
+        Cache::flush();
+
+        $form = $this->getExactly($this->dashboardUrl('/_/auth/password?'.http_build_query([
+            'domain' => $this->domainIdFor($host),
+            'challenge' => str_repeat('a', 43),
+            'return' => '/en/latest/',
+        ])));
+        $this->assertSame(200, $form->getStatusCode(), 'the form is served');
+
+        $post = $this->postExactly($this->dashboardUrl('/_/auth/password'), ['password' => self::PASSWORD], self::cookiesOf($form));
+
+        $this->assertSame(404, $post->getStatusCode(), '🛑 a cross-organisation handoff is refused');
+    }
+
+    /**
      * The whole journey; returns the documentation host's cookies.
      *
      * @return array<string, string>
@@ -455,6 +658,44 @@ final class PasswordSignInTest extends TestCase
             'created_at' => now(),
             'updated_at' => now(),
         ]);
+    }
+
+    /**
+     * A custom domain for this project at the given prefix: verified unless
+     * told otherwise. The domain row is this organisation's unless another is
+     * named; the mount is always the project's own.
+     */
+    private function domainFor(string $host, string $prefix, bool $verified = true, ?string $organisationId = null): void
+    {
+        $domainId = Uuid::v7();
+        DB::table('domains')->insert([
+            'id' => $domainId,
+            'organisation_id' => $organisationId ?? $this->organisation->id,
+            'host' => $host,
+            'kind' => 'custom',
+            'state' => $verified ? 'active' : 'pending',
+            'verified_at' => $verified ? now() : null,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        DB::table('domain_mounts')->insert([
+            'id' => Uuid::v7(),
+            'organisation_id' => $this->organisation->id,
+            'domain_id' => $domainId,
+            'project_id' => $this->project->id,
+            'path_prefix' => $prefix,
+            'mode' => 'serve',
+            'mount_exposure' => 'inherit',
+            'position' => 0,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+    }
+
+    /** The domain row's id for a host, as text. */
+    private function domainIdFor(string $host): string
+    {
+        return Uuid::toText((string) DB::table('domains')->where('host', $host)->value('id'));
     }
 
     private function docsApex(): string

@@ -15,12 +15,13 @@ use Illuminate\Http\Request;
 
 /**
  * Run a binding's probe from the Access screen (§8.12.19's automated half;
- * Phase 42, RM-2). The verdict is recorded on the binding and shown with it.
+ * RM-2). The verdict is recorded on the binding and shown with it.
  */
 final class AccessBindingProbeController
 {
     use AuthorisesAccessConfiguration;
 
+    /** Probe a binding from the Access screen, and record the verdict on it (§8.12.19). */
     public function __invoke(Request $request, string $organisationSlug, Project $project, string $binding, Bindings $bindings): RedirectResponse
     {
         $this->authoriseAccess($request, $project);

@@ -106,6 +106,20 @@ final readonly class AddonsController
      */
     private const int MAX_PATH_BYTES = 2048;
 
+    /**
+     * @param  RoutingSnapshotLoader  $snapshots  the host's routing snapshot, the serving path's
+     *                                            one database read (§8.9.1)
+     * @param  Resolver  $resolver  the one mount matcher (§4.3/7)
+     * @param  ManifestReader  $manifests  a version's manifest, and the files it lists
+     * @param  ReaderGate  $gate  §8.12.21's gate: load the policy, decide, record
+     * @param  ReaderResolver  $readers  the reader a request presents
+     * @param  AddonsPayload  $payload  the addons payload, assembled (§8.15.2)
+     * @param  PageExistence  $pages  whether a page exists in another version (§8.6.11)
+     * @param  Translations  $translations  where a page exists across its translation group
+     *                                      (§8.6.12)
+     * @param  CanonicalLocations  $canonical  a project's canonical mount (§8.10.3)
+     * @param  OrganisationContext  $organisations  scopes each read to one organisation
+     */
     public function __construct(
         private RoutingSnapshotLoader $snapshots,
         private Resolver $resolver,
@@ -119,6 +133,10 @@ final readonly class AddonsController
         private OrganisationContext $organisations,
     ) {}
 
+    /**
+     * The request-scoped data the reader chrome shows, for the request's own host and path
+     * (§8.15.2).
+     */
     public function __invoke(Request $request): Response
     {
         $snapshot = $this->snapshots->load((string) $request->getHost());
@@ -404,7 +422,7 @@ final readonly class AddonsController
                 surface: AccessSurface::Addons,
                 /*
                  * 🛑 The version root's component, because the root is the
-                 * path being asked about (B-02, Phase 40). Until then this
+                 * path being asked about (B-02). Until then this
                  * call passed no ceiling, so a version whose primary component
                  * is `restricted` was listed to readers it refuses page by page.
                  */

@@ -24,7 +24,7 @@ use Illuminate\Database\Query\Grammars\MySqlGrammar;
  * Every primary key in this schema is a `BINARY(16)` UUIDv7 held as raw bytes
  * (ADR 0006), so the first migration that inserts a row — which is every
  * migration calling `DataClassification::annotate()`, and that is nearly all of
- * them — throws. Demonstrated in Phase 36 against the real framework:
+ * them — throws. Demonstrated against the real framework:
  * `php artisan migrate --pretend` aborts on `classify_phase_01_columns`.
  *
  * So §10.9's "`migrate --pretend` plus a pre-upgrade size estimator" cannot be

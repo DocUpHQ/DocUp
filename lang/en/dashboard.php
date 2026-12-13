@@ -20,7 +20,7 @@ return [
     ],
 
     /*
-    | Phase 43 (RM-19 D1-01): the theme screen's flash messages and errors.
+    | The theme screen's flash messages and errors (RM-19 D1-01).
     */
     'theme' => [
         'not_json' => 'The tokens must be a JSON object of token names and values.',
@@ -30,7 +30,7 @@ return [
     ],
 
     /*
-    | Phase 43 (RM-55 D1-03, RM-111 A-12): the reader-chrome settings screen.
+    | The reader-chrome settings screen (RM-55 D1-03, RM-111 A-12).
     */
     'reader_chrome' => [
         'saved' => 'Saved. Readers see the change on their next page load.',

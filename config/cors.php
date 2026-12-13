@@ -7,7 +7,7 @@ declare(strict_types=1);
 
 /*
 |--------------------------------------------------------------------------
-| 🛑 Cross-origin resource sharing: none (§9.3.4, Phase 38, D1-11)
+| 🛑 Cross-origin resource sharing: none (§9.3.4, D1-11)
 |--------------------------------------------------------------------------
 |
 | > "Wildcard CORS MUST NOT be emitted on documentation or documentation

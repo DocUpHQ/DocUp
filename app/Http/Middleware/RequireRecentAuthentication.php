@@ -51,13 +51,10 @@ final class RequireRecentAuthentication
      * names the area so a reader can check the list against the requirement
      * rather than against the code.
      *
-     * This list was four entries until Phase 37, carrying a note that domains
-     * and share grants would "join this list when they exist, in Phases 10 and
-     * 21". Both phases shipped; nobody came back. Phase 37's ASVS matrix found
-     * it while mapping V7.5.1, because that requirement asks the question from
-     * outside - "is full re-authentication required before modifying sensitive
-     * attributes" - and answering it meant reading §8.13.5's list rather than
-     * this one.
+     * The list follows §8.13.5's, not notes promising later entries: ASVS
+     * V7.5.1 asks the question from outside - "is full re-authentication
+     * required before modifying sensitive attributes" - and answering it means
+     * reading §8.13.5's list rather than this one.
      *
      * The two added entries are latent today: no dashboard route mutates a
      * domain or a share grant yet, and the API is token-authenticated, where
@@ -75,6 +72,15 @@ final class RequireRecentAuthentication
         'installation.audit.export',    // audit export
     ];
 
+    /**
+     * Ask for re-authentication when the last one is older than the window
+     * (§8.13.5).
+     *
+     * @param  \Closure(Request): Response  $next
+     * @param  string|null  $for  the window: minutes, a capability, or null for
+     *                            the routine one; an unrecognised value gets the
+     *                            short window
+     */
     public function handle(Request $request, \Closure $next, ?string $for = null): Response
     {
         if (! Auth::check()) {

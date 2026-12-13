@@ -16,6 +16,11 @@ namespace App\Builds\Runner;
  */
 final readonly class CgroupSample
 {
+    /**
+     * @param  int  $oomKills  processes the kernel killed for memory
+     * @param  int  $pidLimitHits  times the process limit refused a fork
+     * @param  bool  $sampled  whether the counters were read at all
+     */
     public function __construct(
         /** `memory.events:oom_kill` (v2) or `memory.oom_control`'s `oom_kill` (v1). */
         public int $oomKills = 0,
@@ -53,6 +58,7 @@ final readonly class CgroupSample
         );
     }
 
+    /** Whether nothing hit a limit: no memory kill and no refused fork. */
     public function isClean(): bool
     {
         return $this->oomKills === 0 && $this->pidLimitHits === 0;

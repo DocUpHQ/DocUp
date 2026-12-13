@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Access;
 
 use App\Auth\Providers\Bindings;
+use App\Auth\Providers\Ldap\DirectoryGroups;
 use App\Auth\Providers\ReaderPresentation;
 use App\Models\ReaderIdentity;
 use App\Models\User;
@@ -69,6 +70,12 @@ use App\Support\Uuid;
  */
 final readonly class PolicySimulator
 {
+    /**
+     * The serving path's own collaborators, so a simulation takes each step a
+     * real request takes: the snapshot, the resolver, the gate, the reader, the
+     * policy, its bindings and the manifest. A simulator with its own copy of
+     * any of them would be answering for a different system.
+     */
     public function __construct(
         private RoutingSnapshotLoader $snapshots,
         private Resolver $resolver,
@@ -116,7 +123,7 @@ final readonly class PolicySimulator
         $snapshot = $this->snapshots->load($host);
         $route = $this->resolver->resolveRoute($snapshot, $path);
 
-        [$label, $groups] = $this->describe($identity);
+        [$label, $groups, $lapsed] = $this->describe($identity, $now);
 
         if ($route->kind !== RouteKind::Resolved || $route->mount === null || $route->version === null) {
             /*
@@ -134,6 +141,7 @@ final readonly class PolicySimulator
                 redirectTo: $route->redirectTo,
                 identityLabel: $label,
                 identityGroups: $groups,
+                identityGroupsLapsed: $lapsed,
             );
         }
 
@@ -141,7 +149,7 @@ final readonly class PolicySimulator
         $version = $route->version;
         $project = $mount->project;
 
-        $established = $this->establish($identity, $mount);
+        $established = $this->establish($identity, $mount, $now);
         $context = $established->context;
 
         $decision = $this->gate->simulate(
@@ -160,7 +168,7 @@ final readonly class PolicySimulator
             surface: $surface,
             /*
              * 🛑 The ceiling serving applies, matched the way serving matches
-             * it (B-02, Phase 40). The simulator passed none until then, and
+             * it (B-02). The simulator passed none until then, and
              * told an operator "allowed" for a page in a `restricted`
              * component that every real request was refused.
              */
@@ -183,6 +191,7 @@ final readonly class PolicySimulator
             unsimulatable: $this->unsimulatable($project, $version->slug, $route->language, $route->remainder, $now),
             identityLabel: $label,
             identityGroups: $groups,
+            identityGroupsLapsed: $lapsed,
             /*
              * 🛑 §8.12.19's degradation, reported. The decision below it is
              * still the real one — §8.12.14 forbids a path that bypasses the
@@ -216,7 +225,7 @@ final readonly class PolicySimulator
      * stable pseudonym across simulations. Neither is wanted and neither is
      * needed, because nothing is logged.
      */
-    private function establish(SimulatedIdentity $identity, SnapshotMount $mount): EstablishedReader
+    private function establish(SimulatedIdentity $identity, SnapshotMount $mount, int $now): EstablishedReader
     {
         $project = $mount->project;
 
@@ -250,6 +259,12 @@ final readonly class PolicySimulator
              * simulation presents none.
              */
             credentialRejected: false,
+            /*
+             * The instant simulated, not the clock (RM-217): directory groups
+             * that will have lapsed by then must not reach `members` here when
+             * they will not reach it on the serving path.
+             */
+            now: $now,
         );
     }
 
@@ -283,15 +298,17 @@ final readonly class PolicySimulator
      * read as "that identity may not read this", which is a statement about
      * somebody else's reader that this operator is not entitled to.
      *
-     * @return array{0: string|null, 1: list<string>} the display label and the
-     *                                                reconciled groups
+     * @param  int  $now  the instant simulated, unix seconds
+     * @return array{0: string|null, 1: list<string>, 2: bool} the display
+     *                                                         label, the reconciled groups, and whether a
+     *                                                         directory has stopped vouching for them by `$now`
      *
      * @throws SimulationRefused
      */
-    private function describe(SimulatedIdentity $identity): array
+    private function describe(SimulatedIdentity $identity, int $now): array
     {
         if ($identity->kind === SimulatedIdentityKind::Anonymous) {
-            return [null, []];
+            return [null, [], false];
         }
 
         if ($identity->kind === SimulatedIdentityKind::Member) {
@@ -307,7 +324,7 @@ final readonly class PolicySimulator
              * dashboard member's own name is already on every page of the
              * dashboard this is rendered in.
              */
-            return [$user->name, []];
+            return [$user->name, [], false];
         }
 
         /*
@@ -335,7 +352,17 @@ final readonly class PolicySimulator
             throw SimulationRefused::deprovisioned();
         }
 
-        return [$reader->display_label, $this->groupsOf($reader)];
+        /*
+         * 🛑 Shown as lapsed rather than hidden or shown plain (RM-217). The
+         * verdict already ignores them; displaying them unmarked beside a
+         * verdict that ignores them would make the operator doubt the verdict.
+         * Through the same rule serving uses, so the label and the verdict
+         * cannot disagree.
+         */
+        $groups = $this->groupsOf($reader);
+        $lapsed = $groups !== [] && ! DirectoryGroups::stillConfirmed($reader->directory_checked_at?->getTimestamp(), $now);
+
+        return [$reader->display_label, $groups, $lapsed];
     }
 
     /**

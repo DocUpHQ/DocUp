@@ -21,9 +21,9 @@ use App\Auth\AccessLevel;
  *
  * The transport builds one of these, {@see EffectiveAccess} consumes it, and
  * because the decision function can only see what is on this object there is no
- * path by which a client-supplied header could change an outcome. Phase 22
- * fills it from `docs_sessions` and a verified grant; Phase 21 constructs it
- * directly, which is also what makes the generated decision table possible.
+ * path by which a client-supplied header could change an outcome. Serving fills
+ * it from `docs_sessions` and a verified grant; the decision table constructs it
+ * directly, which is what makes the generated table possible.
  *
  * 🛑 `level` is §12.3's "reader's established context", and it is **not** a
  * function of the resource. `restricted` is: §12.3 defines it as "only a reader
@@ -59,7 +59,7 @@ final class ReaderContext
      *                                       which.
      * @param  array<string, CredentialScope>  $scopes  per-leaf scopes, keyed by
      *                                                  {@see AccessLeaf} value.
-     *                                                  🛑 Phase 23 added this
+     *                                                  🛑 This exists
      *                                                  because one field is
      *                                                  wrong for a reader who
      *                                                  presents two scoped
@@ -119,8 +119,8 @@ final class ReaderContext
      * scopes, and which one applies depends on which leaf the matched rule
      * named — not on which the transport happened to store.
      *
-     * Falls back to {@see self::$scope} so Phase 21 and Phase 22's
-     * single-credential contexts keep working unchanged.
+     * Falls back to {@see self::$scope} so a single-credential context keeps
+     * working unchanged.
      */
     public function scopeFor(AccessLeaf $leaf): ?CredentialScope
     {
@@ -211,12 +211,9 @@ final class ReaderContext
      * admitted them, because §20.3's log and §8.12.25's simulator both key off
      * it.
      *
-     * 🛑 **Phase 22 found Phase 21 getting this wrong, and the error was
-     * invisible while it was correct.** `EffectiveAccess` defaulted the
-     * satisfying leaf to `public` whenever no policy existed, which was true of
-     * every reader Phase 21 could construct — they were all anonymous, because
-     * §17 put reader identities in Phase 22. The moment a member could read, a
-     * `members`-only 200 started reporting `by=public`: an operator reading the
+     * 🛑 **Never default the satisfying leaf to `public` when no policy exists.**
+     * That is true of every anonymous reader and false of everyone else: a
+     * `members`-only 200 would report `by=public`, and an operator reading the
      * decision header or the audit log would see the public terminal named on a
      * response no anonymous reader could ever have obtained.
      *
@@ -249,5 +246,27 @@ final class ReaderContext
     public function isAuthenticated(): bool
     {
         return $this->level->order() >= AccessLevel::Authenticated->order();
+    }
+
+    /**
+     * The same reader, marked as having presented a credential that was
+     * refused (§8.12.23 case (a)), which is what lets a refusal be a 401.
+     *
+     * For a refusal found before the providers ran, a refused grant or
+     * session handle, which the providers cannot see (RM-222).
+     */
+    public function withCredentialRejected(): self
+    {
+        return new self(
+            level: $this->level,
+            satisfiedLeaves: $this->satisfiedLeaves,
+            satisfiedBindings: $this->satisfiedBindings,
+            credentialPresented: true,
+            credentialRejected: true,
+            scope: $this->scope,
+            subject: $this->subject,
+            scopes: $this->scopes,
+            breakGlassId: $this->breakGlassId,
+        );
     }
 }

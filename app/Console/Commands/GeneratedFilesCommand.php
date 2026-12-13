@@ -15,8 +15,7 @@ use App\Support\Uuid;
 use Illuminate\Console\Command;
 
 /**
- * Rebuild §8.11.6's four generated files for every domain mount (Phase 40,
- * RM-243).
+ * Rebuild §8.11.6's four generated files for every domain mount (RM-243).
  *
  * A publish rebuilds them, and so does every change to who may read a project
  * ({@see RegenerateAfterAuthorisation}). This command is for the one

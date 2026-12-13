@@ -62,6 +62,7 @@ final readonly class BotFilter
      */
     public const int MAX_LENGTH = 512;
 
+    /** @param  Repository  $cache  remembers each user agent's verdict, so a returning crawler is classified once */
     public function __construct(private Repository $cache) {}
 
     /**

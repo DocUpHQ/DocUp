@@ -291,11 +291,10 @@ final class SamlExchangeTest extends TestCase
     /**
      * 🛑 One attempt, and no way to release the row for a second.
      *
-     * The asymmetry with OIDC is the point: OIDC allows a retry because its
-     * token-endpoint leg can fail before anything is spent, while a SAML
-     * assertion arrives complete and its id reaches the replay cache before any
-     * DocUp-side fault can occur. So a released row would offer a retry that
-     * could only ever be refused as `AssertionReplayed`.
+     * A SAML assertion arrives complete and its id reaches the replay cache
+     * before any DocUp-side fault can occur, so a released row would offer a
+     * retry that could only ever be refused as `AssertionReplayed`. OIDC is
+     * held to the same rule since RM-219.
      *
      * Asserted as the **absence of a method**, because that is the design
      * decision: a `recordAttempt()` here would tell the next reader that a

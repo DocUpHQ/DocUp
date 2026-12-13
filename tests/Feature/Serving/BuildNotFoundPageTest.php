@@ -260,7 +260,7 @@ final class BuildNotFoundPageTest extends TestCase
     }
 
     /**
-     * 🛑 §8.14.7's 404 content (Phase 43, RM-57 D1-05): a theme's own heading
+     * 🛑 §8.14.7's 404 content (RM-57 D1-05): a theme's own heading
      * and body are on DocUp's built-in page, as escaped text.
      */
     public function test_the_built_in_carries_the_themes_own_404_text(): void

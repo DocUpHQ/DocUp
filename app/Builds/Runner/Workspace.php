@@ -19,7 +19,7 @@ use App\Builds\RunSpecification;
  * directory this process can `stat`. §8.5.18 requires an **enforced** disk
  * limit, explicitly contrasted with "Read the Docs' unenforced soft
  * limits", and the two ways to hand the kernel that job were both measured
- * and both refused in Phase 07 — `--storage-opt size=` needs
+ * and both refused — `--storage-opt size=` needs
  * overlay-on-xfs with pquota, and a `type=tmpfs` volume is remounted empty
  * for every container, which loses the checkout between stages.
  *

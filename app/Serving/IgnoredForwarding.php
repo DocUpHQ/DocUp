@@ -7,7 +7,6 @@ declare(strict_types=1);
 
 namespace App\Serving;
 
-use App\Http\Middleware\TrustEdgeProxies;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Symfony\Component\HttpFoundation\IpUtils;
@@ -20,7 +19,7 @@ use Symfony\Component\HttpFoundation\IpUtils;
  * operator added in front of the application makes every visitor the proxy's
  * one address, and every per-client limit becomes one bucket for the whole
  * internet: five wrong guesses from a stranger close a password-protected
- * project to everyone. {@see TrustEdgeProxies} reports
+ * project to everyone. `App\Http\Middleware\TrustEdgeProxies` reports
  * what it sees here and `docup:doctor` fails on it.
  */
 final class IgnoredForwarding

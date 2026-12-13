@@ -29,6 +29,7 @@ use Illuminate\Support\ServiceProvider;
  */
 final class AuthServiceProvider extends ServiceProvider
 {
+    /** Register every §12.2 capability as a gate ability of the same name. */
     public function boot(): void
     {
         $resolver = $this->app->make(RoleResolver::class);

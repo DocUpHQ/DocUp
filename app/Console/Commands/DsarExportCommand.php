@@ -11,6 +11,7 @@ use App\DataProtection\DataSubject;
 use App\DataProtection\DsarExport;
 use App\DataProtection\PersonalDataRegister;
 use App\DataProtection\SubjectLookup;
+use App\Operations\OperatorAudit;
 use Illuminate\Console\Command;
 
 /**
@@ -39,6 +40,7 @@ final class DsarExportCommand extends Command
 
     protected $description = 'Export every personal-data column held about one subject (SPEC 8.22.7)';
 
+    /** Export every personal-data column held about one subject (§8.22.7). */
     public function handle(SubjectLookup $lookup, DsarExport $export): int
     {
         $needle = $this->argument('subject');
@@ -68,6 +70,10 @@ final class DsarExportCommand extends Command
 
             return self::FAILURE;
         }
+
+        // §8.22.4: recorded before the subject's data is gathered. The
+        // address stays out of the payload (§8.22.5); the subject id names them.
+        OperatorAudit::record('dsar.exported', $subject->value, subjectId: $found['id']);
 
         $bundle = $export->forSubject($subject, $found['id'], $found['email']);
 

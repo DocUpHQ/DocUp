@@ -19,7 +19,7 @@ use Illuminate\Http\Request;
 
 /**
  * Publish a project's draft theme revision, superseding the live one (§8.14.6;
- * Phase 42, RM-26).
+ * RM-26).
  *
  * 🛑 §8.14.5's gate is in {@see ThemeRevisions::publish()}:
  * below 3:1 the publication is refused (422 `contrast_too_low`) unless the
@@ -31,6 +31,7 @@ final class ThemeRevisionPublicationController
     use ResolvesApiSubjects;
     use ResolvesTokenActor;
 
+    /** Publish the draft theme revision, superseding the live one (§8.14.6). */
     public function __invoke(Request $request, string $project, string $themeRevision): JsonResponse
     {
         $resolved = $this->locate(Project::class, $project);

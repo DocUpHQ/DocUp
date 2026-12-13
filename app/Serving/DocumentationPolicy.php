@@ -24,20 +24,15 @@ use App\Branding\ThemeAssets;
  * > §8.14.16: "Documentation `frame-ancestors` MUST be a per-project token
  * > defaulting to `'self'`, with an explicit origin allowlist and never `*`."
  *
- * ## Why it ships now and not in Phase 27
+ * ## Why `frame-ancestors` is emitted here
  *
- * Phase 27 built and validated the token and emitted nothing, and said so in the
- * token's own `purpose` text: "Stored and validated; not yet enforced … Until
- * then this value protects nothing." The reason recorded there was that emitting
- * it needs the resolved value in the routing snapshot, which it now has
- * ({@see ResolvedFrameAncestors}).
- *
- * The other reason is that there was nothing to protect. §8.15.5 forbids iframed
- * chrome on clickjacking grounds — and the attack it names is the mirror of this
- * one: chrome inside an attacker's frame, with the reader's authentication state
- * and the version switcher under somebody else's cursor. Phase 28 is the phase
- * that puts chrome in the DOM, so it is the phase where `frame-ancestors`
- * defends something real.
+ * Emitting the token needs the resolved value in the routing snapshot
+ * rather than a theme resolution per request (§9.2), and the snapshot
+ * carries it ({@see ResolvedFrameAncestors}). What it protects is the
+ * chrome: §8.15.5 forbids iframed chrome on clickjacking grounds — and
+ * the attack it names is the mirror of this one: chrome inside an
+ * attacker's frame, with the reader's authentication state and the
+ * version switcher under somebody else's cursor.
  *
  * ## 🛑 Three directives by default, and the fourth that is forbidden
  *
@@ -61,7 +56,7 @@ use App\Branding\ThemeAssets;
  * `connect-src 'self'` — exists to "kill CSS exfiltration by headers, not by
  * parser cleverness". 🛑 The vector it addresses arrives with §8.14.9's
  * per-project custom CSS, which §18.22's pre-decided consequence says not to
- * build and which Phase 27 did not build. So strict mode is **off by default**
+ * build, and which is not built. So strict mode is **off by default**
  * and is an installation-wide flag rather than a per-project one: the thing it
  * protects against is an installation policy decision, and a per-project opt-in
  * would let one tenant's choice imply a guarantee for another's.

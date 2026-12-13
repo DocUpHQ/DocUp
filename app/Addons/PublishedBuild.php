@@ -18,7 +18,7 @@ use App\Support\Uuid;
  * ## Why this class exists rather than a query
  *
  * "The newest `builds` row for this version" is the obvious answer and it is
- * **wrong**, which cost a debugging session in Phase 28 and is worth the file.
+ * **wrong**, and that is worth the file.
  * Two builds of one version created in the same millisecond tie on
  * `created_at`, so `orderByDesc('created_at')` returns whichever the database
  * felt like — and the re-ingest job then reported its own output as still
@@ -39,6 +39,7 @@ use App\Support\Uuid;
  */
 final readonly class PublishedBuild
 {
+    /** @param  ManifestReader  $manifests  a version's manifest, and the files it lists */
     public function __construct(private ManifestReader $manifests) {}
 
     /**

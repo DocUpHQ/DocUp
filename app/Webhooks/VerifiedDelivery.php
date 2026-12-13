@@ -38,6 +38,13 @@ final readonly class VerifiedDelivery
         public ?PullRequestEvent $pullRequest = null,
     ) {}
 
+    /**
+     * A delivery refused, with what was learned before the refusal.
+     *
+     * @param  WebhookIntegration|null  $integration  the integration it named; null when none was found
+     * @param  string|null  $deliveryId  the provider's delivery identifier; null when absent
+     * @param  string|null  $event  the event's name; null when absent
+     */
     public static function refused(
         WebhookRejection $rejection,
         ?WebhookIntegration $integration = null,
@@ -72,6 +79,7 @@ final readonly class VerifiedDelivery
         return new self(null, $integration, [], $deliveryId, $event, $pullRequest);
     }
 
+    /** Whether the delivery was accepted. */
     public function wasAccepted(): bool
     {
         return $this->rejection === null;

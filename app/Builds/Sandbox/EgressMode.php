@@ -26,8 +26,8 @@ enum EgressMode: string
     case Allowlist = 'allowlist';
 
     /**
-     * No network namespace at all. Phase 06's position, kept because it is
-     * the right one for a stage that genuinely needs nothing — §8.5.6's
+     * No network namespace at all: the right position for a stage that genuinely
+     * needs nothing — §8.5.6's
      * `build` stage with a pre-baked toolchain reaches no index.
      */
     case None = 'none';

@@ -247,6 +247,24 @@ anchored to an independently configured store, and `audit:verify` and
 trust the database it is in is not evidence, and that is the gap the anchor
 closes without a pipeline.
 
+## Quotas
+
+Each quota is enforced when something is written, never by a nightly count. A
+refusal carries its own identifier, so a provisioning script can branch on it.
+
+| Variable | Bounds | Default | Refusal |
+|---|---|---|---|
+| `DOCUP_QUOTA_ORG_ARTIFACT_BYTES` | artifact bytes per organisation, at ingest | unlimited | `contract.quota_exceeded` |
+| `DOCUP_QUOTA_VERSIONS_PER_PROJECT` | versions per project, at ingest | unlimited | `contract.quota_exceeded` |
+| `DOCUP_QUOTA_REDIRECTS_PER_PROJECT` | redirect rules per project; at most 500 | 200 | `redirect.too_many_rules` |
+| `DOCUP_QUOTA_DOMAINS_PER_PROJECT` | hostnames a project is mounted on | unlimited | `domain.quota_exceeded` |
+| `DOCUP_QUOTA_PROJECTS_PER_ORGANISATION` | live projects per organisation | unlimited | `project.quota_exceeded` |
+
+A hostname a project is already mounted on, at a second path prefix, is not a
+second domain. A deleted project gives its slot back. The redirect API's
+`limits.max_rules_per_project` reports the redirect figure this installation
+enforces.
+
 ## Retention
 
 Build logs, audit events and swept artifacts each have their own retention,

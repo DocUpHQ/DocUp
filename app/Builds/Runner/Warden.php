@@ -42,6 +42,7 @@ final class Warden
     /** Marks the proxy container so the runner never has to guess its name. */
     public const PROXY_LABEL_KEY = 'docup.role';
 
+    /** @param  Docker  $docker  the one place the runtime's CLI runs */
     public function __construct(
         private readonly Docker $docker = new Docker,
     ) {}
@@ -177,6 +178,7 @@ final class Warden
         return (int) $matches[1];
     }
 
+    /** Remove a build's proxy container, running or not. */
     public function stop(string $name): void
     {
         $this->docker->capture(['rm', '--force', $name]);

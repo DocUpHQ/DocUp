@@ -9,6 +9,7 @@ namespace App\Console\Commands;
 
 use App\Auth\OrganisationContext;
 use App\Models\Project;
+use App\Operations\OperatorAudit;
 use App\Portability\BundleExporter;
 use App\Portability\PortabilityRefused;
 use App\Portability\StaticExporter;
@@ -49,6 +50,7 @@ final class ExportCommand extends Command
 
     protected $description = 'Export a portable bundle or a static HTML tree (SPEC 8.21.3, SPEC 8.21.4)';
 
+    /** Export a portable bundle or a static HTML tree (§8.21.3, §8.21.4). */
     public function handle(
         OrganisationContext $context,
         BundleExporter $bundles,
@@ -71,6 +73,13 @@ final class ExportCommand extends Command
 
             return self::FAILURE;
         }
+
+        // §8.22.4: recorded before anything is written.
+        OperatorAudit::record('installation.exported', 'projects', [
+            'format' => $this->option('static') === true ? 'static' : 'bundle',
+            'projects' => count($projects),
+            'include_private' => $this->option('include-private') === true,
+        ]);
 
         try {
             $result = $this->option('static') === true

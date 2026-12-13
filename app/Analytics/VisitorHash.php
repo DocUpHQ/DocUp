@@ -48,7 +48,7 @@ use Illuminate\Http\Request;
  * still names a single network card.
  *
  * So: IPv4 keeps 24 bits and IPv6 keeps 64, discarding the whole interface
- * identifier. §8.17.2 is amended in place to say so (Phase 31, 2026-12-06),
+ * identifier. §8.17.2 is amended in place to say so (2026-12-06),
  * because implementing more than a requirement says is still a divergence from
  * it, and a reader of the specification is entitled to find the behaviour the
  * product has.
@@ -58,7 +58,7 @@ use Illuminate\Http\Request;
  * `$request->ip()` behind the edge returns the edge container's address unless
  * the proxy headers have been resolved. On the documentation origin that does
  * not happen by default, because §8.1.4 gives that origin no middleware group —
- * which is exactly the defect Phase 30 found in §8.12.17's `ip_allowlist` gate,
+ * which is the defect §8.12.17's `ip_allowlist` gate once had,
  * where the consequence was that an operator allowlisted the address from their
  * logs and the gate was then satisfied for every reader on the internet.
  *
@@ -87,6 +87,7 @@ final readonly class VisitorHash
      */
     private const string SEPARATOR = "\0";
 
+    /** @param  DailySalt  $salts  the visitor hash's daily salt (§8.17.3) */
     public function __construct(private DailySalt $salts) {}
 
     /**

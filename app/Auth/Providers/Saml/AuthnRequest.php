@@ -169,7 +169,7 @@ final readonly class AuthnRequest
 
         /*
          * 🛑 DocUp's parameters merged **over** the endpoint's own, for the
-         * reason Phase 24 gives at the same place: a provider's own query
+         * reason the OIDC request gives at the same place: a provider's own query
          * parameter must not be able to shadow one DocUp sets.
          */
         $query = http_build_query(
@@ -210,8 +210,8 @@ final readonly class AuthnRequest
         }
 
         /*
-         * A **host**, not a URL — the trap Phase 22 hit when `startUrl()` built
-         * a schemeless `Location` that browsers read as a path.
+         * A **host**, not a URL: a schemeless `Location` built from it is read by
+         * browsers as a path.
          */
         return 'https://'.$host.'/_/auth/saml/acs';
     }

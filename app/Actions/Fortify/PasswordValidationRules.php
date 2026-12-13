@@ -22,8 +22,7 @@ trait PasswordValidationRules
      * `Password::default()`, which - with no `Password::defaults()` configured
      * anywhere in the application - is Laravel's bare eight-character minimum
      * and nothing else. No context-word list, no common-password check, no
-     * stated maximum. Phase 37's ASVS matrix found it while mapping V6.2.4,
-     * which is a LEVEL 1 requirement.
+     * stated maximum, which fails ASVS V6.2.4, a LEVEL 1 requirement.
      *
      * The policy now lives in one class that the operator documentation and a
      * test both read, so it cannot drift from what is published about it.

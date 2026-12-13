@@ -43,6 +43,11 @@ final class BuildLogAppended implements ShouldBroadcast
     use Dispatchable;
     use SerializesModels;
 
+    /**
+     * @param  string  $buildHex  the build's id as hex, which names its channel
+     * @param  int  $next  the sequence number a client should read from
+     * @param  bool  $complete  whether the log is finished
+     */
     public function __construct(
         /** The build, as 32 hex characters. */
         public readonly string $buildHex,
@@ -59,6 +64,7 @@ final class BuildLogAppended implements ShouldBroadcast
         return new PrivateChannel('builds.'.$this->buildHex);
     }
 
+    /** The event's name on the channel. */
     public function broadcastAs(): string
     {
         return 'log.appended';

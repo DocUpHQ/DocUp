@@ -24,10 +24,10 @@ use App\Auth\Providers\Oidc\OidcTestLogin;
 use App\Auth\Providers\Oidc\ProviderMetadata;
 use App\Auth\Providers\Oidc\TokenEndpoint;
 use App\Models\Domain;
-use App\Models\Project;
-use App\Readers\HandoffRefused;
-use App\Readers\ReaderHandoff;
+use App\Readers\ReaderInput;
 use App\Readers\ReaderRejection;
+use App\Readers\ReaderSso;
+use App\Support\LocalPath;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -63,6 +63,18 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final readonly class OidcCallbackController
 {
+    /**
+     * @param  Bindings  $bindings  the project's authentication bindings
+     * @param  Discovery  $discovery  the OIDC provider's discovery document
+     * @param  OidcExchange  $exchange  the OIDC `state` and `nonce` that survive the round trip
+     * @param  TokenEndpoint  $tokens  the back-channel code exchange
+     * @param  IdTokenVerifier  $verifier  an ID token's validation (§8.12.18)
+     * @param  ReaderProvisioning  $provisioning  the reader a sign-in vouches for, provisioned as
+     *                                            its binding says (§8.13.7)
+     * @param  ReaderSso  $sso  the half of a reader's SSO sign-in every protocol shares
+     * @param  OrganisationContext  $context  reads across organisations
+     * @param  OidcTestLogin  $testLogins  the human test login for an OIDC binding (§8.12.19)
+     */
     public function __construct(
         private Bindings $bindings,
         private Discovery $discovery,
@@ -70,11 +82,15 @@ final readonly class OidcCallbackController
         private TokenEndpoint $tokens,
         private IdTokenVerifier $verifier,
         private ReaderProvisioning $provisioning,
-        private ReaderHandoff $handoff,
+        private ReaderSso $sso,
         private OrganisationContext $context,
         private OidcTestLogin $testLogins,
     ) {}
 
+    /**
+     * Check the provider's answer to an OIDC sign-in, and sign the reader in when every check
+     * passes (§8.12.18).
+     */
     public function __invoke(Request $request): Response
     {
         /*
@@ -90,10 +106,11 @@ final readonly class OidcCallbackController
             return ReaderRejection::notFound();
         }
 
-        $state = (string) $request->query('state', '');
-        $code = (string) $request->query('code', '');
+        /* 🛑 §8.12.23: each read as a string or as nothing; see ReaderInput. */
+        $state = ReaderInput::string($request->query('state'));
+        $code = ReaderInput::string($request->query('code'));
 
-        if ($state === '' || $code === '') {
+        if ($state === null || $code === null) {
             /*
              * 🛑 A provider that refused — the reader cancelled, or consent was
              * declined — arrives here with `error` and no `code`. That is not a
@@ -187,7 +204,7 @@ final readonly class OidcCallbackController
              * 🛑 Wrapped in its own try, because §8.13.7's provisioning is
              * shared with SAML and therefore speaks `ProvisioningRefused`
              * rather than this protocol's vocabulary. The translation is
-             * {@see self::asOidc()} and it keeps Phase 24's audit actions
+             * {@see self::asOidc()} and it keeps the OIDC audit actions
              * byte-identical — an operator's saved
              * `oidc.provisioning_disabled.refused` query still matches.
              */
@@ -213,43 +230,21 @@ final readonly class OidcCallbackController
             return ReaderRejection::notFound();
         }
 
-        [$domain, $project] = $this->context->acrossAllOrganisations(
-            static fn (): array => [
-                Domain::query()->whereKey($exchange['domain_id'])->first(),
-                Project::query()->whereKey($exchange['project_id'])->first(),
-            ],
+        $url = $this->sso->handOff(
+            identity: $identity,
+            domainId: $exchange['domain_id'],
+            projectId: $exchange['project_id'],
+            challenge: $exchange['handoff_challenge'],
+            returnPath: $exchange['return_path'],
         );
 
-        if (! $domain instanceof Domain || ! $project instanceof Project) {
-            return ReaderRejection::notFound();
-        }
-
-        try {
-            /*
-             * 🛑 §8.12.10's handoff code, for the identity rather than a user.
-             * The challenge is the one the documentation origin stored in its
-             * own `__Host-` cookie, so the code is redeemable only by the
-             * browser that began the flow — which is what makes this redirect
-             * safe to put in a URL.
-             */
-            $minted = $this->handoff->mint(
-                subject: $identity,
-                domain: $domain,
-                project: $project,
-                challenge: $exchange['handoff_challenge'],
-                returnPath: $exchange['return_path'],
-            );
-        } catch (HandoffRefused) {
+        if ($url === null) {
             return ReaderRejection::notFound();
         }
 
         OidcAudit::succeeded($binding, $identity->id);
 
-        return (new RedirectResponse($minted['url']))->withHeaders([
-            'Cache-Control' => 'private, no-store',
-            'Referrer-Policy' => 'no-referrer',
-            'X-Robots-Tag' => 'noindex, nofollow',
-        ]);
+        return ReaderSso::redirect($url);
     }
 
     /**
@@ -265,14 +260,17 @@ final readonly class OidcCallbackController
 
         try {
             $completed = $this->context->acrossAllOrganisations(fn (): array => $this->testLogins->complete($state, $code));
-            $back = $completed['return_path'];
+            // 🛑 Held to a same-origin path here, at the redirect, as well as
+            // where OidcTestLogin stores and reads it: the sink does not trust
+            // that every way a path reaches it went through those two.
+            $back = LocalPath::of($completed['return_path']);
             $status = 'binding-test-login-passed';
         } catch (OidcRefused $refused) {
             OidcAudit::refused($refused, null, null);
             $status = 'binding-test-login-failed';
         }
 
-        return (new RedirectResponse(($back ?? route('dashboard', absolute: false)).'?status='.$status))->withHeaders([
+        return (new RedirectResponse(LocalPath::withQuery($back ?? route('dashboard', absolute: false), ['status' => $status])))->withHeaders([
             'Cache-Control' => 'private, no-store',
             'Referrer-Policy' => 'no-referrer',
         ]);

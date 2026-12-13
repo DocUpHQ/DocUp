@@ -54,7 +54,7 @@ final class ChromeInjector
      * artifacts are immutable, so the only remedy is a deliberate re-ingest of
      * a known set.
      *
-     * 🛑 **2 since Phase 28**, and the bump is what this constant was for. The
+     * 🛑 **2**, and the bump is what this constant is for. The
      * tags did not change; the **insertion point** did. Version 1 inserted
      * before the first `</head>` wherever it appeared, including inside a
      * comment or inside a `<script>` string — see {@see self::headCloseAt()}
@@ -86,8 +86,10 @@ final class ChromeInjector
      */
     private const HTML_EXTENSIONS = ['html', 'htm', 'xhtml'];
 
+    /** @param  int  $maxBytes  the largest page the chrome goes into; a larger one is refused as too large (§8.15.4) */
     public function __construct(private readonly int $maxBytes) {}
 
+    /** An injector with `artifacts.chrome.max_html_bytes`, or 4 MiB when that is not a number. */
     public static function fromConfig(): self
     {
         $max = config('artifacts.chrome.max_html_bytes');
@@ -146,8 +148,8 @@ final class ChromeInjector
      * `</head >` are both legal and both occur, and a naive fixed-string search
      * produces false failures on valid documents."
      *
-     * This is that search, with one refinement Phase 28 added after the abuse
-     * corpus found two real documents the plain pattern **corrupts**:
+     * This is that search, with one refinement, because the abuse corpus holds two
+     * real documents the plain pattern **corrupts**:
      *
      * 🛑 **1. A `</head>` inside a `<script>` string.** A page documenting HTML
      * templating writes `<script>var s = "</head>";</script>` in its head. The

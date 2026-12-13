@@ -10,7 +10,6 @@ namespace App\Auth\Providers;
 use App\Access\CredentialScope;
 use App\Audit\ActorType;
 use App\Audit\Audit;
-use App\Http\Middleware\ConvertShareLink;
 use App\Models\Project;
 use App\Support\SecretToken;
 use App\Support\Uuid;
@@ -81,10 +80,11 @@ final readonly class ReaderCredentials
      * The query parameter a share link arrives in (§8.12.16). Named here, with
      * the credentials it carries, so the commands and screens that print a
      * link and the middleware that reads one share a single spelling; see
-     * {@see ConvertShareLink} for why it is not `token`.
+     * `App\Http\Middleware\ConvertShareLink` for why it is not `token`.
      */
     public const string SHARE_PARAMETER = 'docup_share';
 
+    /** @param  ReaderThrottle  $throttle  counts wrong passwords per credential and address */
     public function __construct(private ReaderThrottle $throttle) {}
 
     /**
@@ -94,6 +94,8 @@ final readonly class ReaderCredentials
      * @param  list<string>  $versionSlugs  empty means every version the rule admits
      * @param  list<string>  $pathPrefixes  empty means every path
      * @param  int|null  $expiresAt  unix seconds; 🛑 required for a share link
+     * @param  string|null  $password  a share link's only (§8.12.16); an empty
+     *                                 one is none
      * @return array{id: string, secret: string}
      *
      * @throws BindingRefused
@@ -111,7 +113,7 @@ final readonly class ReaderCredentials
         ?string $actorId = null,
     ): array {
         /*
-         * 🛑 §8.1.5's "disable private-document sharing" (Phase 38, A-01).
+         * 🛑 §8.1.5's "disable private-document sharing" (A-01).
          * First, because under the flag there is no kind of reader credential
          * this method could usefully issue.
          */
@@ -135,14 +137,34 @@ final readonly class ReaderCredentials
             );
         }
 
+        /*
+         * An empty password is no password: stored as none, and audited as
+         * none. The audit record once said `yes` for one, beside a row that
+         * held no hash.
+         */
+        $password = $password === '' ? null : $password;
+
+        /*
+         * §8.12.16 puts a password on a share link, never on a reader token,
+         * and the table holds the same rule
+         * (`reader_credentials_password_on_link`). It is refused here, before
+         * anything is read, because the table's refusal reaches an API caller
+         * as a 500 rather than as a refusal it can read.
+         */
+        if ($kind === 'reader_token' && $password !== null) {
+            throw BindingRefused::of(
+                BindingRejection::ConfigInvalid,
+                'a reader token takes no password; a password is for a share link (§8.12.16)',
+            );
+        }
+
         $binding = DB::table('auth_provider_bindings')
             ->where('id', $bindingId)
             ->first(['id', 'shareable', 'type', 'state', 'scope_type', 'scope_id', 'organisation_id']);
 
         /*
-         * 🛑 Phase 42: a binding the project can reach, and one of the
-         * credential's own kind. Until the API exposed this method nothing
-         * but first-party code chose the binding; a request now names it, and
+         * 🛑 A binding the project can reach, and one of the credential's own kind.
+         * An API request names the binding, and
          * an identifier from another organisation must be "no such binding",
          * never a credential minted against someone else's provider.
          */
@@ -199,7 +221,7 @@ final readonly class ReaderCredentials
              * to be overridden above Laravel's default — so there is one
              * parameter set and `docup:doctor` checks it once.
              */
-            'password_hash' => $password === null || $password === '' ? null : Hash::make($password),
+            'password_hash' => $password === null ? null : Hash::make($password),
             /* Already lists by the signature's own type, so no `array_values`. */
             'version_selector' => (string) json_encode($versionSlugs),
             'path_patterns' => (string) json_encode($pathPrefixes),
@@ -329,7 +351,7 @@ final readonly class ReaderCredentials
     /**
      * §8.12.19's human test login for a share-link or reader-token binding:
      * does this secret (and, for a passworded link, this password) belong to
-     * a live credential **on this binding**? (Phase 42, RM-2.)
+     * a live credential **on this binding**? (RM-2.)
      *
      * The same hash, revocation, expiry and use-limit checks as
      * {@see self::resolve()}, kept in this class because it is the sole
@@ -566,11 +588,11 @@ final readonly class ReaderCredentials
      */
     private static function stringList(mixed $json): array
     {
-        if (! is_string($json)) {
-            return [];
-        }
-
-        $decoded = json_decode($json, true, 4);
+        /*
+         * Both columns are NOT NULL JSON, so a string always arrives. Anything
+         * else, like anything that does not decode to a list, is no list.
+         */
+        $decoded = is_string($json) ? json_decode($json, true, 4) : null;
 
         if (! is_array($decoded)) {
             return [];
@@ -602,8 +624,8 @@ final readonly class ReaderCredentials
     }
 
     /**
-     * A project's credentials, revoked ones included, as rows (Phase 42's
-     * API). Here because this namespace is the one reader of
+     * A project's credentials, revoked ones included, as rows, for the API. Here
+     * because this namespace is the one reader of
      * `reader_credentials`; the presenter never answers a hash.
      *
      * @return list<\stdClass>

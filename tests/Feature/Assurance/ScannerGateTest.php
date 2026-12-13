@@ -13,10 +13,10 @@ use Symfony\Component\Yaml\Yaml;
 
 /**
  * 🛑 Every scanner fails on a finding its committed baseline does not accept,
- * and a failure nobody is watching reaches a person (§9.4; §17 Phase 39,
+ * and a failure nobody is watching reaches a person (§9.4;
  * CI-05).
  *
- * Until Phase 39 every exit status in `scanners.yml` was discarded. Semgrep
+ * Until CI-05 every exit status in `scanners.yml` was discarded. Semgrep
  * and Psalm ended in `|| true`, the Trivy scans set `exit-code: 0`, and the
  * results went only to the security tab, which nobody was asked to read. That
  * stack was a report, not a gate, and its green tick meant only that the

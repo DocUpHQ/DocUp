@@ -48,6 +48,7 @@ final readonly class DocupConfig
         return new self('', [], hash('sha256', ''));
     }
 
+    /** Whether the repository has a configuration file at all. */
     public function isPresent(): bool
     {
         return $this->filename !== '';
@@ -214,6 +215,7 @@ final readonly class DocupConfig
         return is_string($configuration) ? $configuration : null;
     }
 
+    /** Whether the toolchain's warnings fail the build: only when the file says `true`. */
     public function failOnWarning(string $toolchain): bool
     {
         return $this->path($toolchain, 'fail_on_warning') === true;

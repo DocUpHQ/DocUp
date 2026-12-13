@@ -78,6 +78,9 @@ final class IpAddressClassifier
         ['64:ff9b:1::/48', AddressClass::Reserved, 'NAT64 local use; the embedded address is not at a fixed offset'],
         ['100::/64', AddressClass::Reserved, 'discard-only'],
         ['2001:db8::/32', AddressClass::Reserved, 'documentation'],
+        ['3fff::/20', AddressClass::Reserved, 'documentation, the second block (RFC 9637)'],
+        ['2001:10::/28', AddressClass::Reserved, 'ORCHID, deprecated; never routable'],
+        ['2001:20::/28', AddressClass::Reserved, 'ORCHIDv2; overlay identifiers, never routable'],
         ['fc00::/7', AddressClass::UniqueLocal, 'unique local addresses'],
         ['fe80::/10', AddressClass::LinkLocal, 'link-local'],
         ['fec0::/10', AddressClass::Private, 'deprecated site-local, still configured on real networks'],
@@ -116,6 +119,17 @@ final class IpAddressClassifier
             }
         }
 
+        /*
+         * 🛑 RM-177 (S2-16): IPv6 is allowed, not denied. Only 2000::/3 is
+         * global unicast. Everything outside it, whether assigned since this
+         * table was written (5f00::/16, SRv6) or not assigned yet, is
+         * refused. A deny list keeps up only with the assignments its author
+         * knew of.
+         */
+        if (strlen($packed) === 16 && (ord($packed[0]) & 0xE0) !== 0x20) {
+            return AddressClass::Reserved;
+        }
+
         return AddressClass::Public;
     }
 
@@ -139,6 +153,12 @@ final class IpAddressClassifier
     {
         // ::ffff:0:0/96 — IPv4-mapped.
         if (str_starts_with($packed, "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff")) {
+            return substr($packed, 12, 4);
+        }
+
+        // ::ffff:0:0:0/96 — IPv4-translated (SIIT, RFC 2765). A translator
+        // delivers it to the embedded IPv4 address (RM-177).
+        if (str_starts_with($packed, "\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff\x00\x00")) {
             return substr($packed, 12, 4);
         }
 

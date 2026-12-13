@@ -15,6 +15,8 @@ use App\Search\LiteralTerm;
 use App\Search\SearchEngine;
 use App\Search\SearchGenerations;
 use App\Search\SearchQuery;
+use App\Search\SearchRefused;
+use App\Search\SearchRejection;
 use App\Search\SearchResult;
 use App\Search\SearchScopes;
 use App\Search\SearchTransport;
@@ -142,7 +144,7 @@ final class SearchArchitectureTest extends TestCase
             // never on a reader's behalf.
             'app/Console/Commands/SearchIndexCommand.php',
             'app/Console/Commands/SearchRetentionCommand.php',
-            'app/Console/Commands/DoctorCommand.php',
+            'app/Console/Doctor/Checks/SearchCheck.php',
             'app/Http/Controllers/Projects/SearchSettingsController.php',
         ];
 
@@ -446,6 +448,82 @@ final class SearchArchitectureTest extends TestCase
             $this->code(base_path('app/Egress/MeilisearchTransport.php')),
             'a protocol-relative path would be a URL',
         );
+    }
+
+    /**
+     * 🛑 §13.4: Meilisearch's Enterprise Edition features are unreachable,
+     * "enforced by an architecture test, not merely not using them" (Phase
+     * 45, RM-155 L-07).
+     *
+     * Three halves. Every call the engine makes is on the transport's list,
+     * and the engine makes exactly as many calls as the list was written
+     * for, so a new call is a change somebody makes to this test on purpose.
+     * Every Enterprise endpoint, and anything else off the list, is refused.
+     * And the refusal comes before a connection: the host below does not
+     * resolve, so a request that got as far as curl would fail as
+     * unreachable, not as refused.
+     */
+    public function test_the_search_transport_cannot_reach_an_enterprise_feature(): void
+    {
+        $calls = [
+            ['GET', '/health'],
+            ['GET', '/indexes/docup_search'],
+            ['POST', '/indexes'],
+            ['PATCH', '/indexes/docup_search/settings'],
+            ['GET', '/indexes/docup_search/settings/filterable-attributes'],
+            ['POST', '/indexes/docup_search/documents'],
+            ['PUT', '/indexes/docup_search/documents'],
+            ['POST', '/indexes/docup_search/documents/delete'],
+            ['GET', '/indexes/docup_search/stats'],
+            ['POST', '/indexes/docup_search/search'],
+            ['GET', '/tasks/42'],
+        ];
+
+        foreach ($calls as [$method, $path]) {
+            $this->assertTrue(MeilisearchTransport::permits($method, $path), $method.' '.$path);
+        }
+
+        $this->assertSame(
+            count($calls),
+            substr_count($this->code(base_path('app/Search/Engines/MeilisearchEngine.php')), '->send('),
+            'the engine makes a call this test has not listed: add it here and to the transport\'s list, after checking it is not an Enterprise Edition feature',
+        );
+
+        foreach ([
+            ['PATCH', '/network'],
+            ['GET', '/network'],
+            ['POST', '/snapshots'],
+            ['POST', '/multi-search'],
+            ['PATCH', '/experimental-features'],
+            ['DELETE', '/indexes/docup_search'],
+            ['GET', '/indexes/docup_search/search'],
+            ['POST', '/indexes/docup_search/search?useNetwork=true'],
+            ['GET', '/tasks/not-a-number'],
+            ['GET', '/keys'],
+        ] as [$method, $path]) {
+            $this->assertFalse(MeilisearchTransport::permits($method, $path), $method.' '.$path.' is not a call this installation makes');
+        }
+
+        config([
+            'docup.search.meilisearch.url' => 'http://meilisearch.invalid:7700',
+            'docup.search.meilisearch.key' => 'test-only-'.bin2hex(random_bytes(8)),
+        ]);
+        $transport = app(MeilisearchTransport::class);
+
+        foreach ([
+            ['PATCH', '/network', ['sharding' => true], 'not a community endpoint this installation calls'],
+            ['POST', '/snapshots', null, 'not a community endpoint this installation calls'],
+            ['POST', '/indexes/docup_search/search', ['q' => 'x', 'useNetwork' => true], 'a search parameter that reaches past this instance'],
+            ['POST', '/indexes/docup_search/search', ['q' => 'x', 'federationOptions' => ['remote' => 'elsewhere']], 'a search parameter that reaches past this instance'],
+        ] as [$method, $path, $payload, $reason]) {
+            try {
+                $transport->send($method, $path, $payload);
+                $this->fail($method.' '.$path.' was sent');
+            } catch (SearchRefused $refused) {
+                $this->assertSame(SearchRejection::EngineRefused, $refused->rejection, $method.' '.$path);
+                $this->assertSame($reason, $refused->context['reason'] ?? null, $method.' '.$path);
+            }
+        }
     }
 
     /**

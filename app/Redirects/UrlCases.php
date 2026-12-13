@@ -14,10 +14,9 @@ namespace App\Redirects;
  * **One table, three readers.** The cases are declared here so that the
  * operator documentation, the test suite and this comment cannot disagree:
  * `GeneratedBlocks` renders them into the operator guide, and
- * `UrlCasesTest` drives the engine with them. Phase 17 found what happens
- * when a documented table and the code that implements it are two things —
- * §8.7.13's mode matrix was prose that had drifted — so this one is
- * generated from the same source the assertions read.
+ * `UrlCasesTest` drives the engine with them. A documented table kept
+ * apart from the code that implements it drifts, so this one is generated
+ * from the same source the assertions read.
  *
  * 🛑 Each case names the §8.11 clause it demonstrates, because the point of
  * a table of twelve is not twelve examples: it is that each of §8.11's

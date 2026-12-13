@@ -11,9 +11,9 @@ use PHPUnit\Framework\TestCase;
 use Symfony\Component\Yaml\Yaml;
 
 /**
- * 🛑 §9.3.6 in every workflow, not one (Phase 39, CI-07).
+ * 🛑 §9.3.6 in every workflow, not one (CI-07).
  *
- * `ScannerStackTest` pinned `scanners.yml`'s actions to commit SHAs in Phase 37,
+ * `ScannerStackTest` pinned `scanners.yml`'s actions to commit SHAs first,
  * and that was the only file anything checked. The 2026-12-10 review counted 28
  * tag references in `gate.yml` and `release.yml`, among them the release job,
  * which holds `contents: write` and `id-token: write`: a moved upstream tag would
@@ -144,8 +144,8 @@ final class WorkflowSupplyChainTest extends TestCase
      *
      * The other direction keeps the reason it exists: on `gate.yml`, every
      * `composer install` on the runner has it, because unauthenticated
-     * downloads from `api.github.com` failed four consecutive gate runs in
-     * Phase 26a. Keeping that list complete is this test's job.
+     * downloads from `api.github.com` failed four consecutive gate runs.
+     * Keeping that list complete is this test's job.
      */
     public function test_the_composer_token_reaches_only_the_install_steps(): void
     {
@@ -168,7 +168,7 @@ final class WorkflowSupplyChainTest extends TestCase
                     }
 
                     if ($name === 'gate.yml' && str_starts_with(ltrim($run), 'composer install')) {
-                        $this->assertTrue($carries, "{$name}: job `{$job}` step {$index} installs without Composer's token, which is how Phase 26a's runs failed");
+                        $this->assertTrue($carries, "{$name}: job `{$job}` step {$index} installs without Composer's token, which is how the gate's runs failed on the rate limit");
                     }
                 }
             }

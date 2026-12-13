@@ -41,8 +41,10 @@ final readonly class StylesheetStore
     /** Under its own prefix, so a listing separates generated CSS from uploads. */
     private const PREFIX = 'css';
 
+    /** @param  Filesystem  $disk  where each content-addressed stylesheet is written, once */
     public function __construct(private Filesystem $disk) {}
 
+    /** The store on the theme-asset disk. */
     public static function make(): self
     {
         return new self(Storage::disk('theme-assets'));
@@ -63,6 +65,7 @@ final readonly class StylesheetStore
         }
     }
 
+    /** A stylesheet by its content hash, or null when none is stored. */
     public function get(string $contentHash): ?string
     {
         $path = self::path($contentHash);

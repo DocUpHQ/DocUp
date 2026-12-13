@@ -47,6 +47,7 @@ final readonly class ComponentEnvironment
         public array $secret,
     ) {}
 
+    /** A component with no variables and no secrets. */
     public static function none(): self
     {
         return new self([], []);

@@ -57,7 +57,7 @@
 --
 -- then give the same value to the scheduler as DB_MAINTENANCE_PASSWORD
 -- (compose.yaml says where it may and may not live). The scheduler runs
--- partition work and the audit log's retention as this account (Phase 38).
+-- partition work and the audit log's retention as this account.
 CREATE USER IF NOT EXISTS 'docup_maintenance'@'%' IDENTIFIED BY 'docup-maintenance';
 
 -- ALTER, CREATE and INSERT are what MySQL requires for ALTER TABLE … ADD
@@ -75,7 +75,7 @@ GRANT SELECT, INSERT, CREATE, ALTER, DROP ON `access_decisions` TO 'docup_mainte
 -- What this covers: UPDATE and DELETE, which is how a log gets quietly
 -- rewritten. On its own it does not stop DROP TABLE, TRUNCATE or ALTER, and
 -- whoever can drop a trigger can remove the protection.
--- 30-application-principal.sql closes that half (Phase 38, D2-03). It takes
+-- 30-application-principal.sql closes that half (D2-03). It takes
 -- CREATE, DROP, ALTER, INDEX and TRIGGER away from the application's user, so
 -- the application cannot remove these triggers or touch the tables' definitions.
 -- Apply the two together.

@@ -40,6 +40,11 @@ use Illuminate\Support\Carbon;
  */
 final readonly class PreviewPurge
 {
+    /**
+     * @param  VersionOperations  $versions  renames and bulk changes to versions (§8.6.6, §8.6.7)
+     * @param  OrganisationContext  $context  reads across organisations, and then within the one in
+     *                                        question
+     */
     public function __construct(
         private VersionOperations $versions,
         private OrganisationContext $context,

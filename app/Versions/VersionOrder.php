@@ -109,11 +109,11 @@ final readonly class VersionOrder
     private function pinChannels(Project $project, array $versions): array
     {
         /*
-         * 🛑 **Deduplicated, and finding out why is Phase 28's.** `latest` and
+         * 🛑 **Deduplicated.** `latest` and
          * `stable` very often resolve to the **same** version — a project with
          * one release stream, which is most of them on their first day — and
-         * without `array_unique` that version was appended once per pointer.
-         * The flyout then listed it twice, with the same slug and the same URL.
+         * without `array_unique` that version would be appended once per pointer.
+         * The flyout would then list it twice, with the same slug and the same URL.
          *
          * Nothing caught it for eighteen phases because nothing rendered a
          * flyout: §8.6.5's order had a unit test over distinct versions and the

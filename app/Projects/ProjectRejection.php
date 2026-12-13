@@ -45,7 +45,7 @@ enum ProjectRejection: string
 
     /**
      * 🛑 §8.1.5: under `DOCUP_UNSAFE_SINGLE_ORIGIN` every project is public, so
-     * a write that would make one anything else is refused (Phase 38, A-01).
+     * a write that would make one anything else is refused (A-01).
      * Refused rather than corrected: an operator who asked for `members` and
      * silently got `public` would believe the project private.
      */
@@ -53,9 +53,15 @@ enum ProjectRejection: string
 
     /**
      * A reader-chrome or version-order setting outside its vocabulary
-     * (Phase 43, RM-55 D1-03, RM-111 A-12): an unknown `chrome_mode` or
+     * (RM-55 D1-03, RM-111 A-12): an unknown `chrome_mode` or
      * comparator, a takeover selector outside the conservative grammar, or a
      * version order that is not a list of this project's slugs.
      */
     case SettingRefused = 'project.setting_refused';
+
+    /**
+     * §8.8.10's projects-per-organisation quota (RM-45): the organisation
+     * already holds the installation's limit of live projects.
+     */
+    case QuotaExceeded = 'project.quota_exceeded';
 }

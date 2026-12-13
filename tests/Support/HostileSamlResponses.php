@@ -191,6 +191,41 @@ final class HostileSamlResponses
         return $this->signResponse($xml);
     }
 
+    /**
+     * A response the caller reshapes before it is signed.
+     *
+     * The checks after the signatures are reached only by a response that
+     * survives both, so a hostile shape aimed at one of them has to be signed
+     * after it is made. `$reshape` gets the document, the Response and its
+     * Assertion while both are still unsigned.
+     *
+     * @param  callable(\DOMDocument, \DOMElement, \DOMElement): void  $reshape
+     */
+    public function reshaped(
+        callable $reshape,
+        ?string $requestId = 'docup-request-1',
+        ?int $now = null,
+        bool $signAssertion = true,
+        bool $signResponse = true,
+    ): string {
+        $document = new \DOMDocument;
+        $document->loadXML($this->skeleton($requestId, $now));
+
+        $response = $document->documentElement;
+        $assertion = $document->getElementsByTagNameNS(self::ASSERTION, 'Assertion')->item(0);
+
+        if ($response === null || ! $assertion instanceof \DOMElement) {
+            throw new \RuntimeException('the skeleton did not parse');
+        }
+
+        $reshape($document, $response, $assertion);
+
+        $xml = (string) $document->saveXML();
+        $xml = $signAssertion ? $this->signAssertion($xml, 'assertion-1') : $xml;
+
+        return $signResponse ? $this->signResponse($xml) : $xml;
+    }
+
     // ----------------------------------------- §17's seven, and the rest
 
     /** `saml-001`: no signature anywhere. */
@@ -291,6 +326,31 @@ final class HostileSamlResponses
      */
     public function signature_wrapping_reference(?string $requestId = 'docup-request-1'): string
     {
+        return $this->copiedSignatureWrap($requestId, 'assertion-forged');
+    }
+
+    /**
+     * 🛑 The XSW variant no id comparison can catch: the forgery carries the
+     * genuine assertion's **id** as well as a copy of its signature.
+     *
+     * The reference names the element being read, so the reference check
+     * passes. It resolves to the first element with that id, which is the
+     * genuine assertion hidden earlier in the document, so the digest and the
+     * signature both verify. Only comparing the node the signature covered
+     * with the node the claims come from, by identity, refuses it.
+     */
+    public function signature_wrapping_same_id(?string $requestId = 'docup-request-1'): string
+    {
+        return $this->copiedSignatureWrap($requestId, 'assertion-1');
+    }
+
+    /**
+     * The genuine assertion moved into `<Extensions>`, and in its place a
+     * forgery for `attacker@evil.test` with id `$forgedId` and a copy of the
+     * genuine signature.
+     */
+    private function copiedSignatureWrap(?string $requestId, string $forgedId): string
+    {
         $now = time();
 
         $genuine = $this->signAssertion($this->skeleton($requestId, $now), 'assertion-1');
@@ -325,11 +385,11 @@ final class HostileSamlResponses
 
         /*
          * The forgery, carrying a **copy** of the real signature — which still
-         * references `assertion-1`, not `assertion-forged`.
+         * references `assertion-1`, whatever the forgery's own id.
          */
         $forged = $this->assertionElement($document, $requestId, $now, [
             'NameID' => 'attacker@evil.test',
-        ], 'assertion-forged');
+        ], $forgedId);
 
         $forged->appendChild($signature->cloneNode(true));
 
@@ -422,6 +482,30 @@ final class HostileSamlResponses
     public function wrong_recipient(?string $requestId = 'docup-request-1'): string
     {
         return $this->valid($requestId, overrides: ['Recipient' => 'https://evil.test/_/auth/saml/acs']);
+    }
+
+    /** `saml-037`: a bearer confirmation with no `NotOnOrAfter`, so no end. */
+    public function bearer_without_notonorafter(?string $requestId = 'docup-request-1'): string
+    {
+        return $this->valid($requestId, overrides: ['BearerNotOnOrAfter' => '']);
+    }
+
+    /**
+     * `saml-038`: the first bearer confirmation is current, a second one
+     * (addressed to DocUp, so only its window is wrong) expired an hour ago.
+     */
+    public function second_bearer_expired(?string $requestId = 'docup-request-1'): string
+    {
+        return $this->valid($requestId, overrides: [
+            'AdditionalRecipient' => self::acs(),
+            'AdditionalNotOnOrAfter' => self::instant(time() - 3600),
+        ]);
+    }
+
+    /** `saml-039`: a bearer confirmation that only starts in an hour. */
+    public function bearer_not_yet_valid(?string $requestId = 'docup-request-1'): string
+    {
+        return $this->valid($requestId, overrides: ['BearerNotBefore' => self::instant(time() + 3600)]);
     }
 
     /** `saml-008`: `NotOnOrAfter` is in the past. */
@@ -686,7 +770,20 @@ final class HostileSamlResponses
         $confirmation->setAttribute('Method', 'urn:oasis:names:tc:SAML:2.0:cm:bearer');
 
         $confirmationData = $document->createElementNS(self::ASSERTION, 'saml:SubjectConfirmationData');
-        $confirmationData->setAttribute('NotOnOrAfter', self::instant($now + 300));
+
+        /*
+         * `BearerNotOnOrAfter` replaces the bearer window's end, and an empty
+         * one leaves it out; `BearerNotBefore` adds a start (RM-220).
+         */
+        $bearerEnd = $overrides['BearerNotOnOrAfter'] ?? self::instant($now + 300);
+
+        if ($bearerEnd !== '') {
+            $confirmationData->setAttribute('NotOnOrAfter', $bearerEnd);
+        }
+
+        if (isset($overrides['BearerNotBefore'])) {
+            $confirmationData->setAttribute('NotBefore', $overrides['BearerNotBefore']);
+        }
 
         /*
          * 🛑 `Recipient` follows `Destination` unless overridden on its own, so
@@ -720,7 +817,7 @@ final class HostileSamlResponses
             $second->setAttribute('Method', 'urn:oasis:names:tc:SAML:2.0:cm:bearer');
 
             $secondData = $document->createElementNS(self::ASSERTION, 'saml:SubjectConfirmationData');
-            $secondData->setAttribute('NotOnOrAfter', self::instant($now + 300));
+            $secondData->setAttribute('NotOnOrAfter', $overrides['AdditionalNotOnOrAfter'] ?? self::instant($now + 300));
             $secondData->setAttribute('Recipient', $overrides['AdditionalRecipient']);
 
             if ($requestId !== null) {

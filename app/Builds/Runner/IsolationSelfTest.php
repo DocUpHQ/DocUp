@@ -42,6 +42,11 @@ final class IsolationSelfTest
     /** Each check prints `<name> <OK|FAIL> <detail>`; this parses that. */
     private const MARKER = 'docup-selftest';
 
+    /**
+     * @param  Docker  $cli  the one place the runtime's CLI runs
+     * @param  Warden  $warden  the proxy a real build gets, so the test probes
+     *                          what a build would meet
+     */
     public function __construct(
         private readonly Docker $cli = new Docker,
         private readonly Warden $warden = new Warden,

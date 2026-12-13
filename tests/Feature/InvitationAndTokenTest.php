@@ -512,7 +512,6 @@ final class InvitationAndTokenTest extends TestCase
             [Capability::ProjectView],
         );
 
-        $this->assertNotNull($token->expires_at);
         $this->assertSame(
             now()->addDays(ApiTokens::DEFAULT_LIFETIME_DAYS)->toDateString(),
             $token->expires_at->toDateString(),
@@ -925,6 +924,37 @@ final class InvitationAndTokenTest extends TestCase
         /* Outside it. */
         $this->assertNull(app(ApiTokens::class)->find($plaintext, '192.0.2.1'));
         $this->assertNull(app(ApiTokens::class)->find($plaintext, '198.51.100.8'));
+    }
+
+    /**
+     * 🛑 RM-69 (S1-09): over HTTP, behind a trusted proxy, the binding sees
+     * the CLIENT's address.
+     *
+     * The API's stack never ran `TrustEdgeProxies`, so behind the edge
+     * `$request->ip()` was the edge's own address on every API request. A
+     * bound token then failed from its own office, or, if the edge's address
+     * was bound, passed from anywhere. The per-IP API limits keyed on the edge
+     * the same way.
+     */
+    public function test_a_bound_token_over_http_is_judged_by_the_forwarded_client_address(): void
+    {
+        [, $plaintext] = app(ApiTokens::class)->mint(
+            $this->admin,
+            $this->organisation,
+            'office only',
+            [Capability::OrganisationView],
+            cidrAllowlist: '203.0.113.0/24',
+        );
+
+        config(['docup.edge.trusted_proxies' => '10.0.0.5']);
+
+        $through = fn (string $client) => $this->withServerVariables(['REMOTE_ADDR' => '10.0.0.5'])
+            ->withHeader('X-Forwarded-For', $client)
+            ->withToken($plaintext)
+            ->getJson('/api/v3/organisation');
+
+        $through('203.0.113.20')->assertOk();
+        $through('192.0.2.1')->assertUnauthorized();
     }
 
     /**

@@ -15,7 +15,7 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * §8.19.1's "audit export": the token's organisation's audit chain, page by
- * page (Phase 42, RM-26 O-05).
+ * page (RM-26 O-05).
  *
  * 🛑 **The records are the chain, not a summary of it.** Each carries its
  * `sequence`, `prev_hash` and `hash` in the representation
@@ -36,6 +36,10 @@ final class AuditEventController
 
     private const int MAX_LIMIT = 1000;
 
+    /**
+     * A page of the token's organisation's audit chain, after a sequence number and between two
+     * dates (§8.19.1).
+     */
     public function index(Request $request): JsonResponse
     {
         $validated = $request->validate([

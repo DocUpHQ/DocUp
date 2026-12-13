@@ -44,6 +44,7 @@ use Illuminate\Support\Facades\DB;
  */
 final readonly class PulledGauges
 {
+    /** @param  CarbonImmutable|null  $now  a fixed clock for tests; null reads the clock */
     public function __construct(private ?CarbonImmutable $now = null) {}
 
     /**

@@ -36,11 +36,13 @@ final class AcmeChallenges
 
     private const PREFIX = 'tls:acme-challenge:';
 
+    /** Answer a token's well-known path with its key authorisation, until it is withdrawn or {@see self::TTL_SECONDS} pass. */
     public function publish(string $token, string $keyAuthorization): void
     {
         Cache::put(self::key($token), $keyAuthorization, self::TTL_SECONDS);
     }
 
+    /** The key authorisation for a token, or null when none is published. */
     public function answer(string $token): ?string
     {
         $value = Cache::get(self::key($token));
@@ -48,6 +50,7 @@ final class AcmeChallenges
         return is_string($value) ? $value : null;
     }
 
+    /** Stop answering for a token once its challenge is settled. */
     public function withdraw(string $token): void
     {
         Cache::forget(self::key($token));

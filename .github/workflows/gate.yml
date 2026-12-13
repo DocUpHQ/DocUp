@@ -17,13 +17,13 @@ name: gate
 # 🛑 A release runs the whole gate, and waits for it (§15.2, §17).
 #
 # Phase 36's exit criterion is that the restore drill "proves it on every
-# RELEASE". Phase 37 added a `v*` trigger here so that a tag ran the gate, and
+# RELEASE". A `v*` trigger was added here so that a tag ran the gate, and
 # the 2026-12-10 review found that was not enough (CI-03): `release.yml` also
 # triggered on the tag, ran beside this workflow rather than after it, and
 # could publish a signed release in forty seconds while the drill was still
 # restoring.
 #
-# Since Phase 39 the release CALLS this workflow (`workflow_call`) and its
+# Since CI-03 the release CALLS this workflow (`workflow_call`) and its
 # publishing job needs it, so the commit being released is the commit the full
 # gate passed on: the restore drill, the private-asset containment self-test,
 # the build-network isolation self-test, the suite. The `v*` trigger is gone
@@ -50,7 +50,7 @@ permissions:
 # this repository, expiring with the job, and already the token
 # `actions/checkout` used — so this grants nothing that was not already granted.
 #
-# 🛑 On the install steps only, not the workflow (Phase 39, CI-16). It was
+# 🛑 On the install steps only, not the workflow (CI-16). It was
 # workflow-wide until then, "because a per-step version is a list somebody
 # forgets to extend", and so every step of every job held the token: `npm ci`
 # with its lifecycle scripts, and the pull request's own test code. A test
@@ -82,10 +82,10 @@ concurrency:
 
 jobs:
 
-  # 🛑 On both PHP versions DocUp is held to (Phase 39, CI-19). ADR 0007 makes
+  # 🛑 On both PHP versions DocUp is held to (CI-19). ADR 0007 makes
   # 8.4 the floor, as composer.json's `php` constraint states, and the images
   # an operator runs ship 8.5 (deploy/Dockerfile, deploy/Dockerfile.fpm). Until
-  # Phase 39 this ran on 8.4 alone, so the suite never ran on the version that
+  # CI-19 this ran on 8.4 alone, so the suite never ran on the version that
   # is deployed. The integration jobs still run inside the images, on 8.5
   # only, and the other runner jobs on the floor only; this is the job that
   # runs the whole suite on both. GateIntegrityTest holds the matrix to those
@@ -158,8 +158,12 @@ jobs:
       # to separate, so the assertion throws and `composer install` exits 1.
       # That is the guard working correctly; CI simply has to give it an
       # environment before it runs. Do not move this below the install step.
+      # S2-11 (RM-174): .env.example ships the database passwords empty, and
+      # compose refuses to start without them. Every job fills in CI's own
+      # fixture values, the user phpunit.xml pins and the root password the
+      # service containers use. No installation inherits them.
       - name: Provide an environment file before anything boots the app
-        run: cp .env.example .env
+        run: cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env
 
       - name: Install dependencies
         env:
@@ -317,7 +321,7 @@ jobs:
           echo "::error title=Test failures::${encoded}"
           exit 1
 
-      # 🛑 §9.3.6 says `--abandoned=fail`, and until Phase 39 this said
+      # 🛑 §9.3.6 says `--abandoned=fail`, and until CI-13 this said
       # `report` (CI-13): an abandoned dependency, which nobody will patch
       # when its next advisory lands, was printed and passed, while the
       # scheduled audit in `audit.yml` already used `fail`. Composer 2.10 and
@@ -331,25 +335,34 @@ jobs:
   # one control on the thresholds, because the failure mode is a phase under
   # time pressure lowering the bar instead of fixing the code, and that phase
   # is reviewing its own PR. CODEOWNERS cannot be a second control while there
-  # is one maintainer (SPEC 9.4, amended in Phase 39).
+  # is one maintainer (SPEC 9.4, as amended).
   #
-  # Floors must not fall and ceilings must not rise (Phase 39, CI-14). Until
-  # then it compared four numbers, and an ignored PHPStan error, a suppressed
-  # Psalm finding or a skipped test lowered the bar without moving any of
-  # them; config/docup.php now carries a ceiling on each, which
-  # GateCeilingsTest holds equal to what the tree contains. What this job
+  # It compares what every gate COVERS, not four numbers. A gate can be
+  # weakened without moving a threshold, and more cheaply: a namespace
+  # deleted from the level-9 paths, an `ignoreErrors` entry, a namespace
+  # exempted from an architecture preset, a class dropped from the mutation
+  # run, uncovered mutants let out of its score (Q-03). Or an
+  # ignored PHPStan error, a suppressed Psalm finding, a baselined taint flow
+  # or a skipped test, each held by a ceiling in config/docup.php that
+  # GateCeilingsTest holds equal to the tree (CI-14).
+  # `.github/scripts/gate-scope.php` reads all of it at both revisions:
+  # floors must not fall, ceilings and exemption counts must not rise, and
+  # lists of paths, classes and presets must not lose an entry. What this job
   # cannot see, GateIntegrityTest holds on every run: that the gate's jobs and
   # steps are all still here, and that none of them was made unable to fail.
+  #
+  # On a push it compares with the commit the push replaced, so a direct push
+  # is held to the same rule as a pull request.
   #
   # 🛑 The limit, plainly: on a pull request this job, and those tests, run as
   # the pull request wrote them, so one PR can lower a gate and edit the
   # check. What stops that PR is the ruleset on `main` requiring these checks
-  # by name and refusing a bypass (CI-01). A PR that edits this job or those
-  # tests is the one to read line by line.
+  # by name and refusing a bypass (CI-01). A PR that edits this job, that
+  # script or those tests is the one to read line by line.
   thresholds:
     name: gate thresholds did not decrease
     runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000')
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -357,72 +370,16 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      - name: Compare thresholds against the base branch
+      - name: Set up PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.4'
+          coverage: none
+
+      - name: Compare every gate's scope against the base
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: |
-          set -euo pipefail
-          : "${BASE:?the pull request has no base commit}"
-
-          # A file absent at one end reads as no numbers, so a removed file
-          # is a removed number below rather than an error that hides why.
-          show() {
-            if git cat-file -e "$1:$2" 2>/dev/null; then
-              git show "$1:$2"
-            fi
-          }
-
-          # Each gate number at one revision, as floor_<name>=<n> or
-          # ceiling_<name>=<n>. A value that is not a plain integer alone on
-          # its line is not read at all, so it shows up as removed.
-          numbers() {
-            {
-              show "$1" phpstan.neon        | sed -n 's/^ *level: *\([0-9][0-9]*\) *$/floor_phpstan_level=\1/p'
-              show "$1" phpstan-strict.neon | sed -n 's/^ *level: *\([0-9][0-9]*\) *$/floor_phpstan_strict_level=\1/p'
-              for key in mutation_min_score corpus_min_cases; do
-                show "$1" config/docup.php | sed -n "s/^ *'${key}' => \([0-9][0-9]*\),\$/floor_${key}=\1/p"
-              done
-              for key in phpstan_ignores psalm_suppressions psalm_taint_baseline test_skips; do
-                show "$1" config/docup.php | sed -n "s/^ *'${key}' => \([0-9][0-9]*\),\$/ceiling_${key}=\1/p"
-              done
-            } | LC_ALL=C sort
-          }
-
-          before="$(mktemp)"
-          after="$(mktemp)"
-          numbers "$BASE" > "$before"
-          numbers HEAD > "$after"
-
-          echo "--- base ---"; cat "$before"
-          echo "--- head ---"; cat "$after"
-
-          failed=0
-
-          # A number stated twice could be compared against either copy.
-          for side in "$before" "$after"; do
-            for key in $(cut -d= -f1 "$side" | uniq -d); do
-              echo "::error::gate number [$key] is stated more than once"
-              failed=1
-            done
-          done
-
-          # A number new at HEAD has nothing to compare against; it is held
-          # from the next pull request on.
-          while IFS='=' read -r key was; do
-            now="$(sed -n "s/^${key}=//p" "$after" | head -1)"
-            if [ -z "$now" ]; then
-              echo "::error::gate number [$key] was REMOVED, or is no longer a plain integer (was $was)"
-              failed=1
-            elif [[ $key == floor_* ]] && [ "$now" -lt "$was" ]; then
-              echo "::error::gate floor [$key] DECREASED: $was -> $now (SPEC 9.4)"
-              failed=1
-            elif [[ $key == ceiling_* ]] && [ "$now" -gt "$was" ]; then
-              echo "::error::gate ceiling [$key] INCREASED: $was -> $now (SPEC 9.4)"
-              failed=1
-            fi
-          done < "$before"
-
-          exit "$failed"
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: php .github/scripts/gate-scope.php compare "$BASE" HEAD
 
   # 🛑 SPEC 8.22.7: CI fails when an unclassified column is introduced. This is
   # what makes the erasure and export promises provable rather than asserted.
@@ -464,7 +421,7 @@ jobs:
       # post-autoload-dump boots the application and the SPEC 8.1.4 assertion
       # needs origins to exist.
       - name: Provide an environment file before anything boots the app
-        run: cp .env.example .env
+        run: cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env
 
       - name: Install dependencies
         env:
@@ -480,7 +437,7 @@ jobs:
           php artisan migrate --force
           php artisan docup:classify --check
 
-  # 🛑 §17 (Phase 37) and §9.3.1: the ASVS 5.0.0 conformance matrix is a GATE,
+  # 🛑 §17 and §9.3.1: the ASVS 5.0.0 conformance matrix is a GATE,
   # not a release artefact.
   #
   # The exit criterion is that every applicable requirement maps to a passing
@@ -512,7 +469,7 @@ jobs:
           tools: composer:v2
 
       - name: Provide an environment file before anything boots the app
-        run: cp .env.example .env
+        run: cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env
 
       - name: Install dependencies
         env:
@@ -541,7 +498,7 @@ jobs:
           test -s /tmp/asvs.json
           ./vendor/bin/pest tests/Feature/Docs/AssurancePageTest.php
 
-  # 🛑 §17 (Phase 37): "The abuse corpus and the sandbox-escape suite gate CI."
+  # 🛑 §17: "The abuse corpus and the sandbox-escape suite gate CI."
   # Its own job rather than a line inside the baseline run, because attribution
   # is the point: when a 3,000-test suite goes red, "the corpus case defending
   # §8.5.9 stopped passing" is a different piece of news from "something is
@@ -604,7 +561,7 @@ jobs:
           ini-values: upload_max_filesize=1G, post_max_size=1G, memory_limit=512M
 
       - name: Provide an environment file before anything boots the app
-        run: cp .env.example .env
+        run: cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env
 
       - name: Install dependencies
         env:
@@ -642,8 +599,27 @@ jobs:
           # list, and `pest` with no arguments runs the whole suite and
           # passes. A gate whose failure mode is "silently measured nothing"
           # is worse than no gate.
-          if [ "${#drivers[@]}" -lt 20 ]; then
-            echo "::error::only ${#drivers[@]} corpus drivers found; there were 38 at Phase 37"
+          # The floor is committed configuration (Q-03), so the
+          # `thresholds` job fails when it is lowered.
+          #
+          # `$app` is PHP's, so the single quotes that keep it from the shell
+          # are the point; ShellCheck cannot tell PHP from a forgotten double
+          # quote (SC2016, CI-12).
+          # shellcheck disable=SC2016
+          floor="$(
+            php -r 'require "vendor/autoload.php";
+              $app = require "bootstrap/app.php";
+              $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+              echo (int) config("docup.gates.security_critical.corpus_min_drivers");'
+          )"
+
+          if [ -z "$floor" ] || [ "$floor" -lt 1 ]; then
+            echo "::error::could not read docup.gates.security_critical.corpus_min_drivers"
+            exit 1
+          fi
+
+          if [ "${#drivers[@]}" -lt "$floor" ]; then
+            echo "::error::only ${#drivers[@]} corpus drivers found, under the floor of ${floor}; there were 38 at Phase 37"
             exit 1
           fi
 
@@ -770,6 +746,9 @@ jobs:
             # The dashboard as a browser reaches it. Chrome resolves every
             # `.localhost` name to loopback, so no hosts file is needed.
             dashboard: http://docup.localhost:8080
+            # The edge's TLS port, for the passworded reader's browser journey
+            # (RM-25), which is https throughout.
+            tls_port: '8443'
             # FrankenPHP IS the edge, so there is no separate service to start,
             # and `runner` is Phase 06's build sandbox with no part in this.
             services: db cache app
@@ -777,6 +756,10 @@ jobs:
             compose: compose.nginx.yaml
             base: http://localhost:8090
             dashboard: http://docup.localhost:8090
+            # This nginx edge listens on plain http only, so the https reader
+            # journey cannot run on it. `none` is that, said by name: the test
+            # skips with that reason, and an unset port would fail it.
+            tls_port: none
             services: db cache app edge
 
     steps:
@@ -787,7 +770,7 @@ jobs:
       - name: Compose an environment
         run: |
           set -euo pipefail
-          cp .env.example .env
+          cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env
 
           {
             # Written directly rather than with `artisan key:generate`, which
@@ -922,11 +905,17 @@ jobs:
           node-version: '24'
           cache: npm
 
-      - name: Sign in through the rendered login page in a real browser (RM-21, RM-24)
+      - name: Sign in through the rendered login page, and as a passworded reader, in a real browser (RM-21, RM-24, RM-25)
         env:
           DOCUP_E2E: '1'
           DOCUP_BROWSER_BASE: ${{ matrix.dashboard }}
           DOCUP_BROWSER_SEED: docker compose -f ${{ matrix.compose }} exec -T app php tests/Browser/seed-sign-in.php
+          # RM-25: a passworded reader in a real browser, end to end through
+          # this edge. The seed stores a development certificate for the two
+          # hosts in DocUp's certificate store, which Caddy serves at handshake
+          # (§8.10.14).
+          DOCUP_BROWSER_TLS_PORT: ${{ matrix.tls_port }}
+          DOCUP_PASSWORD_READER_SEED: docker compose -f ${{ matrix.compose }} exec -T app php tests/Browser/seed-password-reader.php
           # RM-58: one unsafe mode on, so "every active mode shows its banner
           # on every dashboard page" is checked against a mode that is active.
           # Raw-HTML branding is inert here; nothing in this job brands a page.
@@ -1004,7 +993,7 @@ jobs:
           ini-values: upload_max_filesize=1G, post_max_size=1G, memory_limit=512M
 
       - name: Provide an environment file before anything boots the app
-        run: cp .env.example .env
+        run: cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env
 
       - name: Install dependencies
         env:
@@ -1051,7 +1040,7 @@ jobs:
           docker build -q -t docup/build-node:1   -f deploy/Dockerfile.node   .
           docker build -q -t docup/build-mdbook:1 -f deploy/Dockerfile.mdbook .
 
-          # 🛑 busybox:stable, pinned by digest (Phase 39, CI-10). The
+          # 🛑 busybox:stable, pinned by digest (CI-10). The
           # runner's workspace export and its isolation self-test run
           # `busybox:stable` by that name, so the pinned image is tagged with
           # it: `docker run` uses a local tag and pulls nothing, and a moved
@@ -1178,7 +1167,7 @@ jobs:
       # 🛑 DOCUP_E2E=1 turns a skip into a failure. Without it this job
       # could report green having exercised nothing at all, which is the
       # exact state Phase 06 shipped in and recorded as owed.
-      - name: Phase 07 and Phase 09 exit criteria, and the end-to-end build
+      - name: The sandbox and build exit criteria, and the end-to-end build
         env:
           DOCUP_E2E: '1'
           NO_COLOR: '1'
@@ -1214,7 +1203,7 @@ jobs:
           # incomplete by omission. They are echoed below so a red log
           # shows the environment rather than inviting an inference.
           #
-          # 🛑 And the list was incomplete by omission (Phase 39, CI-14).
+          # 🛑 And the list was incomplete by omission (CI-14).
           # DOCUP_E2E and NO_COLOR are set on this step, not the job, and
           # were not passed, so DOCUP_E2E stopped at `sudo` and the tests
           # never saw it. The run before the fix skipped none of the 191,
@@ -1224,7 +1213,7 @@ jobs:
           #
           # `$argv` below is PHP's, so the single quotes that keep it from the
           # shell are the point; ShellCheck cannot tell PHP from a forgotten
-          # double quote (SC2016, Phase 39, CI-12).
+          # double quote (SC2016, CI-12).
           # shellcheck disable=SC2016
           php -r 'printf("%s: DB_HOST=%s DOCUP_CGROUP_ROOT=%s".PHP_EOL, $argv[1], getenv("DB_HOST") ?: "(unset)", getenv("DOCUP_CGROUP_ROOT") ?: "(unset)");' -- 'before sudo'
           sudo env "PATH=$PATH" "DB_HOST=${DB_HOST}" "DOCUP_CGROUP_ROOT=${DOCUP_CGROUP_ROOT}" \
@@ -1253,37 +1242,79 @@ jobs:
           docker ps -a --filter label=docup.owner=build-runner || true
 
   # ---------------------------------------------------------------------------
-  # 🛑 SPEC 17 Phase 24's exit criterion, against a REAL Keycloak.
-  # ---------------------------------------------------------------------------
-  # 🛑 SPEC 9.4's mutation score, which this repository has owed since Phase 04.
+  # 🛑 SPEC 9.4's mutation score:
   #
   # > "**Security-critical phases:** additionally a mutation score ≥75% on
   # > changed domain code"
   #
-  # The build log carried it as "needs Infection, which is not installed" for
-  # eight phases. That reason went out of date: the project is on
-  # `pestphp/pest ^5`, and Pest 5 has mutation testing built in. The threshold
-  # has been committed in `config/docup.php` the whole time, and the
-  # `thresholds` job already fails when it decreases -- so the configuration,
-  # the check and the tool were all present and only the step was missing.
+  # Until Phase 45 (Q-02) the scope was six classes named in this file, so a
+  # change to `EffectiveAccess`, the `Resolver` or the ingestor was never
+  # measured. `mutation-scope` now builds the plan from `config/docup.php`:
   #
-  # 🛑 Its own job, and for a reason the other integration jobs share: it needs
+  #   - every permanent group, the core deciders among them, on every run;
+  #   - one `changed` group: each class the diff touches in a security-critical
+  #     namespace, with the tests that name it and its area's test folders.
+  #
+  # Each group is one job of the matrix below, so the groups run side by side
+  # instead of one after another.
+  #
+  # 🛑 Uncovered mutants count. Until Phase 45 the run dropped them from the
+  # score, and a mutant on a line no test reaches is exactly what this gate
+  # exists to find. Its last step fails when more are reported than
+  # `mutation_max_uncovered` allows, which is 0.
+  #
+  # Its own jobs, and for a reason the other integration jobs share: they need
   # `coverage: pcov`, which the baseline gate deliberately sets to `none`
-  # because coverage instrumentation slows every test in the suite. A failure
-  # here should also name the gate rather than the suite.
-  #
-  # 🛑 The class list is DELIBERATELY SHORT and is meant to grow. A first step
-  # that covered every namespace would either take an hour or go red on code
-  # nobody is changing, and neither teaches a phase anything. It starts with
-  # the one class Phase 26b added that is pure decision logic over untrusted
-  # input -- the CIDR matcher behind an API token's address binding, whose
-  # wrong answer is either an admitted stranger or a locked-out operator.
-  # A later phase adds its own classes beside it; the threshold is shared.
+  # because coverage instrumentation slows every test in the suite.
   # ---------------------------------------------------------------------------
-  mutation:
-    name: mutation score on changed domain code
+  mutation-scope:
+    name: mutation scope from the diff
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.scope.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.4'
+          coverage: none
+
+      - name: The classes to mutate
+        id: scope
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: php .github/scripts/mutation-scope.php "$BASE" HEAD
+
+  mutation:
+    name: mutation score (${{ matrix.group.name }})
+    needs: mutation-scope
+    runs-on: ubuntu-latest
+    # Measured. A group's run time is its surviving mutants, each re-running
+    # every test that covers its line, and a changed group grows with the
+    # diff. Six changed Serving classes needed more than 45 minutes:
+    # RoutingSnapshotLoader took 24 by itself and DocumentController 16. The
+    # cancelled job was a red check with no score in it. Splitting a group
+    # into jobs scored one by one would change which mutants a score is
+    # computed over, which is §9.4's open question (RM-28), not a setting.
+    #
+    # 🛑 And measured on a slow runner, not a fast one. The same changed
+    # Search group, 328 mutants with the same tests, took 57 minutes on one
+    # run and was cancelled at 90 on the next with 21 mutants left: its
+    # tests took 37 s on the first runner and 62 s on the second. Hosted
+    # runners differ by that much, so a limit set from a fast run is a coin
+    # toss on the next one. 150 is the slow case with room; the score is
+    # the same whichever runner computes it.
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(needs.mutation-scope.outputs.matrix) }}
 
     services:
       mysql:
@@ -1304,9 +1335,12 @@ jobs:
       NO_COLOR: '1'
 
     steps:
+      # The whole history: the score is taken over the lines the diff
+      # changed, so the base commit must be here to diff against.
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Set up PHP
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
@@ -1318,14 +1352,32 @@ jobs:
           # mutation as `UNCOVERED` rather than failing when it is absent --
           # which would be a gate that passed while measuring nothing.
           coverage: pcov
+          # The tests job's limits. A group's tests are some of that job's
+          # tests, and `HandoffHeaderParityTest` asserts PHP accepts an upload
+          # as large as the archive cap the API documents.
+          ini-values: upload_max_filesize=1G, post_max_size=1G
 
       - name: Provide an environment file before anything boots the app
-        run: cp .env.example .env
+        run: cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env
 
       - name: Install dependencies
         env:
           COMPOSER_AUTH: '{"github-oauth":{"github.com":"${{ secrets.GITHUB_TOKEN }}"}}'
         run: composer install --no-interaction --prefer-dist --no-progress
+
+      # Built, not stubbed, for the tests job's reason: a group's tests include
+      # ones that render the dashboard, and without the manifest they fail
+      # before a single mutant runs.
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Build the front end
+        run: |
+          npm ci
+          npm run build
 
       - name: Prepare the application
         run: |
@@ -1333,116 +1385,84 @@ jobs:
           php artisan key:generate
           php artisan migrate --force --no-interaction
 
-      # 🛑 `--min` comes from the committed threshold rather than being written
-      # here, so the `thresholds` job's "a threshold must not decrease" check
-      # governs this gate too. A number in the workflow would be a second copy
-      # that could drift below the first.
+      # 🛑 SPEC 9.4's score, over the executable lines the diff changed
+      # (as amended, RM-28: the maintainer's Proposals A and C).
+      # Pest runs every mutant; .github/scripts/mutation-score.php then
+      # scores those on the changed lines, leaving out constants, enum cases
+      # and property defaults, which no test can reach. It reports the whole
+      # class's score beside it, and its header says why it fails closed.
+      #
+      # 🛑 NO `--min` ON PEST, DELIBERATELY. Pest's `--min` scores every
+      # mutant in the group's files, which is what the amendment replaced: a
+      # one-line change would carry a 1,500-line class, and fail on code it
+      # never touched.
+      #
+      # Both numbers come from the committed configuration rather than being
+      # written here, so the `thresholds` job's "a threshold must not
+      # decrease" check governs this gate too. A number in the workflow would
+      # be a second copy that could drift below the first.
       #
       # 🛑 AND THERE IS NO `--coverage` HERE, DELIBERATELY. It belongs on a
       # coverage run and looks like it belongs on this one, so the next person
-      # to read this will add it; the first version of this job did. Pest
-      # registers `Pest\Mutate\Plugins\Mutate` BEFORE `Pest\Plugins\Coverage`
-      # and `MinScoreOption::remove()` returns false -- so the mutation plugin
-      # reads `--min` and then LEAVES IT in the argument list, where the
-      # coverage plugin pops it as a *coverage* threshold. With `--coverage`
-      # present that plugin then goes looking for a report the mutation run
-      # never writes and the step dies on
-      # `Coverage not found in path: vendor/pestphp/pest/.temp/coverage.php`
-      # AFTER printing a passing score. Mutation testing needs the coverage
-      # DRIVER, which `coverage: pcov` above provides; it does not need the
-      # flag, and the plugin appends its own `--coverage-php` when the flag is
-      # absent.
+      # to read this will add it; the first version of this job did. With
+      # `--coverage` present, Pest's coverage plugin goes looking for a report
+      # the mutation run never writes, and the step dies on
+      # `Coverage not found in path: vendor/pestphp/pest/.temp/coverage.php`.
+      # Mutation testing needs the coverage DRIVER, which `coverage: pcov`
+      # above provides; it does not need the flag, and the plugin appends its
+      # own `--coverage-php` when the flag is absent.
       - name: SPEC 9.4's mutation score
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          CLASSES: ${{ matrix.group.classes }}
+          FILES: ${{ matrix.group.paths }}
+          TESTS: ${{ matrix.group.tests }}
         run: |
-          set -o pipefail
+          set -euo pipefail
 
           # `$app` is PHP's, so the single quotes that keep it from the shell
           # are the point; ShellCheck cannot tell PHP from a forgotten double
-          # quote (SC2016, Phase 39, CI-12).
+          # quote (SC2016, CI-12).
           # shellcheck disable=SC2016
-          min="$(
+          read -r min max < <(
             php -r 'require "vendor/autoload.php";
               $app = require "bootstrap/app.php";
               $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
-              echo (int) config("docup.gates.security_critical.mutation_min_score");'
-          )"
+              echo (int) config("docup.gates.security_critical.mutation_min_score"), " ",
+                (int) config("docup.gates.security_critical.mutation_max_uncovered"), "\n";'
+          )
 
           if [ -z "$min" ] || [ "$min" -lt 1 ]; then
             echo "::error::could not read docup.gates.security_critical.mutation_min_score"
             exit 1
           fi
 
-          echo "minimum mutation score: ${min}%"
+          echo "minimum mutation score on the changed executable lines: ${min}%"
+          echo "uncovered mutants allowed on them: ${max}"
+          echo "classes: ${CLASSES}"
+          echo "files: ${FILES}"
+          echo "tests: ${TESTS}"
 
-          # 🛑 ONE `--class` WITH A COMMA-SEPARATED LIST, not two flags.
+          read -r -a tests <<< "$TESTS"
+
+          # 🛑 THE GROUP'S FILES, AS `--path`, AND NO `--class`. Pest matches
+          # a `--class` value by prefix, and only where `class` or `trait`
+          # precedes the name: `App\Auth\Role` mutated three classes no
+          # group named, and never the `Role` enum it did name (RM-257).
+          # With no `--class`, Pest mutates exactly the files listed.
           #
-          # Pest's `--class` does NOT accumulate: a second occurrence REPLACES
-          # the first, silently. Measured while adding Phase 27's target —
-          # `--class='App\Auth\CidrRange' --class='App\Branding\ContrastGate'`
-          # reported 70 mutations, exactly ContrastGate's own count, so the
-          # CidrRange half of this gate would have stopped being measured while
-          # the job carried on passing. The comma form reports 175.
-          #
-          # 🛑 Each phase that is security-critical under SPEC 9.4 adds its
-          # own class and its covering tests here. Phase 27's is
-          # `App\Branding\ContrastGate`: SPEC 8.14.5's refusal below 3:1 is the
-          # control the whole phase turns on, it is pure arithmetic, and a
-          # surviving mutation in it is a theme shipped below the floor with a
-          # passing report. Measured at 81.4% on its own and 82.9% with
-          # CidrRange.
-          #
-          # 🛑 Phase 28's is `App\Artifacts\ChromeInjector`. SPEC 8.15.3's
-          # insertion point is the control that phase turns on, and a surviving
-          # mutation in it is a CORRUPTED DOCUMENT WITH A PASSING COVERAGE
-          # RECORD — which is not hypothetical: the abuse corpus found exactly
-          # that defect by hand, twice, in the search the requirement specifies.
-          #
-          # Measuring it first reported 63.25% and found three real gaps rather
-          # than confirming coverage: nothing asserted the ORDER of SPEC 8.15.1's
-          # two tags or that there are exactly two, nothing asserted the
-          # navigational-stub exemption's two bounds, and nothing asserted which
-          # characters may follow `<script` or `</head`. All three are
-          # behavioural rules that had no test.
-          # tests/Unit/Artifacts/ChromeInjectorTest.php closes them; the class
-          # now measures 82.9% on its own, and all three together 82.9%.
-          #
-          # 🛑 Phase 29 adds three, and they are the three places where a
-          # surviving mutation is a DISCLOSURE rather than a wrong answer:
-          #
-          #   App\Search\QueryParser      — SPEC 8.16.12 forbids a client filter
-          #                                 expression "in any form", and this is the
-          #                                 only place a reader's string is read. A
-          #                                 surviving mutation in the slug narrowing
-          #                                 or the scope-prefix handling is a scope a
-          #                                 reader supplied reaching a driver.
-          #   App\Search\SearchRanking     — SPEC 8.16.3's ranking AND SPEC 8.16.3's
-          #                                 `search.ignore`. A surviving mutation in
-          #                                 the ignore matching indexes a page an
-          #                                 author excluded, which is the one half of
-          #                                 this class that is not merely relevance.
-          #   App\Search\SearchGenerations — SPEC 8.12.21's gate, which is two
-          #                                 integers and a `<`. A surviving mutation
-          #                                 that made a stale index look current
-          #                                 serves documents the new policy refuses,
-          #                                 and SPEC 10.8 gives the epoch "fail
-          #                                 closed" precisely because the other
-          #                                 direction is a disclosure.
-          #
-          # All three are pure: no I/O for a surviving mutation to hide behind.
+          # 🛑 ONE FLAG WITH A COMMA-SEPARATED LIST, not one flag per file.
+          # Pest's options do NOT accumulate: a second occurrence REPLACES
+          # the first, silently. Measured with `--class`: two flags reported
+          # 70 mutations, exactly the second class's own count, and the comma
+          # form reported 175.
           ./vendor/bin/pest \
             --mutate \
-            --covered-only \
-            --min="$min" \
-            --class='App\Auth\CidrRange,App\Branding\ContrastGate,App\Artifacts\ChromeInjector,App\Search\QueryParser,App\Search\SearchRanking,App\Search\SearchGenerations' \
-            tests/Feature/InvitationAndTokenTest.php \
-            tests/Feature/Providers/ProviderCorpusTest.php \
-            tests/Unit/Branding \
-            tests/Unit/Artifacts/ChromeInjectorTest.php \
-            tests/Feature/Addons/AddonsCorpusTest.php \
-            tests/Unit/Search \
-            tests/Feature/Search/SearchCorpusTest.php \
-            tests/Feature/Search/ExitCriteriaTest.php \
+            --path="$FILES" \
+            "${tests[@]}" \
             --colors=never 2>&1 | tee /tmp/mutation.log
+
+          php .github/scripts/mutation-score.php /tmp/mutation.log "$BASE" "$min" "$max"
 
       - name: The score, on failure
         if: failure()
@@ -1486,7 +1506,7 @@ jobs:
       - name: Compose an environment
         run: |
           set -euo pipefail
-          cp .env.example .env
+          cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env
           {
             printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)"
             printf 'APP_ENV=local\n'
@@ -1579,7 +1599,7 @@ jobs:
 
       # 🛑 DOCUP_LDAP_E2E=1 turns a skip into a failure, which is the whole
       # reason this job exists.
-      - name: SPEC 17's Phase 26b exit criterion 1, end to end
+      - name: An LDAP group removal drops access, end to end
         run: |
           set -o pipefail
           docker compose -f compose.yaml -f compose.ldap.yaml exec -T \
@@ -1591,6 +1611,7 @@ jobs:
         run: docker compose -f compose.yaml -f compose.ldap.yaml logs --tail 200
 
   # ---------------------------------------------------------------------------
+  # 🛑 SPEC 17 Phase 24's exit criterion, against a REAL Keycloak.
   #
   # > "Two projects on one installation authenticate readers against two
   # > different Keycloak realms in one browser session."
@@ -1618,7 +1639,7 @@ jobs:
       - name: Compose an environment
         run: |
           set -euo pipefail
-          cp .env.example .env
+          cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env
           {
             printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)"
             printf 'APP_ENV=local\n'
@@ -1741,7 +1762,7 @@ jobs:
           # token stay in the file (they are for this job's stack alone).
           grep -E '_HOST(_[A-Z]+)?=' /tmp/oidc-hosts.env
 
-      - name: Two realms, one browser session (SPEC 17 Phase 24)
+      - name: Two realms, one browser session
         run: |
           set -euo pipefail
           # shellcheck disable=SC2046
@@ -1769,20 +1790,6 @@ jobs:
           docker compose -f compose.yaml -f compose.oidc.yaml logs --tail 120 app
           docker compose -f compose.yaml -f compose.oidc.yaml logs --tail 60 keycloak
 
-  # 🛑 Phase 19's TLS automation, against a REAL certificate authority and the
-  # stack's own proxy.
-  #
-  # Two of the phase's exit criteria are claims about things nothing but a
-  # running system can answer: "an internal ACME directory issues for an
-  # air-gapped name", and SPEC 18.17's "the edge consults a database-backed
-  # certificate manager at handshake and falls back to on-demand ACME on a
-  # negative answer, rather than failing the handshake". A stub would assert
-  # what we believe RFC 8555 and Caddy do; Pebble and Caddy assert what they
-  # do — and they disagreed with the obvious implementation twice, over a
-  # missing User-Agent and over 404 versus 204.
-  #
-  # DOCUP_E2E=1 (set in compose.tls.yaml) turns every skip in tests/Feature/Tls
-  # into a failure, so this job cannot go green having exercised nothing.
   # ---------------------------------------------------------------------------
   # 🛑 SPEC 17's Phase 29 exit criterion 4, against a REAL engine.
   #
@@ -1824,7 +1831,7 @@ jobs:
       - name: Compose an environment
         run: |
           set -euo pipefail
-          cp .env.example .env
+          cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env
           {
             printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)"
             printf 'APP_ENV=local\n'
@@ -1901,17 +1908,42 @@ jobs:
       # 🛑 DOCUP_SEARCH_E2E=1 turns a skip into a failure, which is the whole
       # reason this job exists. The driver itself comes from
       # compose.meilisearch.yaml's `app` environment.
-      - name: SPEC 17's Phase 29 exit criterion 4, on the real engine
+      - name: The engine contract, on the real engine
         run: |
           set -o pipefail
           docker compose -f compose.yaml -f compose.meilisearch.yaml exec -T \
             -e DB_DATABASE=docup_test -e DOCUP_SEARCH_E2E=1 -e NO_COLOR=1 app \
             ./vendor/bin/pest tests/Feature/Search/EngineContractTest.php --colors=never
 
+      # D1-15 (RM-146): on the default driver nothing reads the
+      # engine's URL, so "no response names the engine" can only fail here.
+      - name: SPEC 8.16.6's credential, on the real engine
+        run: |
+          set -o pipefail
+          docker compose -f compose.yaml -f compose.meilisearch.yaml exec -T \
+            -e DB_DATABASE=docup_test -e NO_COLOR=1 app \
+            ./vendor/bin/pest tests/Feature/Search/SearchEndpointTest.php \
+            --filter=test_no_search_engine_credential_is_reachable_from_a_browser --colors=never
+
       - name: Logs, on failure
         if: failure()
         run: docker compose -f compose.yaml -f compose.meilisearch.yaml logs --tail 200
 
+  # ---------------------------------------------------------------------------
+  # 🛑 Phase 19's TLS automation, against a REAL certificate authority and the
+  # stack's own proxy.
+  #
+  # Two of the phase's exit criteria are claims about things nothing but a
+  # running system can answer: "an internal ACME directory issues for an
+  # air-gapped name", and SPEC 18.17's "the edge consults a database-backed
+  # certificate manager at handshake and falls back to on-demand ACME on a
+  # negative answer, rather than failing the handshake". A stub would assert
+  # what we believe RFC 8555 and Caddy do; Pebble and Caddy assert what they
+  # do — and they disagreed with the obvious implementation twice, over a
+  # missing User-Agent and over 404 versus 204.
+  #
+  # DOCUP_E2E=1 (set in compose.tls.yaml) turns every skip in tests/Feature/Tls
+  # into a failure, so this job cannot go green having exercised nothing.
   tls:
     name: TLS automation and certificate sources
     runs-on: ubuntu-latest
@@ -1925,7 +1957,7 @@ jobs:
       - name: Compose an environment
         run: |
           set -euo pipefail
-          cp .env.example .env
+          cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env
           {
             printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)"
             printf 'APP_ENV=local\n'
@@ -2031,7 +2063,7 @@ jobs:
           echo "::error::the edge never answered"
           exit 1
 
-      - name: Phase 19 exit criteria
+      - name: TLS automation and certificate sources, end to end
         env:
           NO_COLOR: '1'
         run: |
@@ -2169,8 +2201,14 @@ jobs:
           coverage: none
           tools: composer:v2
 
+      # `docup:backup` and `docup:restore` record audit events (§8.22.4), and
+      # an installation without an audit key refuses to record one. A
+      # throwaway key, as in every other job: backup and restore share this
+      # file, so the restored chain is checked under the key that wrote it.
       - name: Provide an environment file before anything boots the app
-        run: cp .env.example .env
+        run: |
+          cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env
+          printf 'DOCUP_AUDIT_KEY=%s\n' "$(openssl rand -hex 32)" >> .env
 
       - name: Install dependencies
         env:
@@ -2320,12 +2358,36 @@ jobs:
             exit 1
           fi
 
+          # 🛑 §8.22.4: `docup:restore` records itself on the chain it
+          # restored, so the restored `audit_events` is the source's plus
+          # exactly one `installation.restored` event. That event is checked
+          # by count, and every other row is compared like any other table:
+          # through a copy without it, because CHECKSUM TABLE takes no WHERE.
+          # The copy names its columns because `id_text` is generated.
+          restore_events="$(mysql -h 127.0.0.1 -u root -pdocup-root -N -B -e \
+            "SELECT COUNT(*) FROM docup_restored.audit_events WHERE action = 'installation.restored'")"
+          if [ "$restore_events" -ne 1 ]; then
+            echo "::error::the restored chain holds ${restore_events} installation.restored events, not the one the restore records"
+            exit 1
+          fi
+          columns="$(mysql -h 127.0.0.1 -u root -pdocup-root -N -B -e \
+            "SELECT GROUP_CONCAT(COLUMN_NAME ORDER BY ORDINAL_POSITION) FROM information_schema.COLUMNS
+             WHERE TABLE_SCHEMA='docup_restored' AND TABLE_NAME='audit_events' AND EXTRA NOT LIKE '%GENERATED%'")"
+          mysql -h 127.0.0.1 -u root -pdocup-root -e "
+            CREATE TABLE docup_restored.audit_events_before_restore LIKE docup_restored.audit_events;
+            INSERT INTO docup_restored.audit_events_before_restore (${columns})
+              SELECT ${columns} FROM docup_restored.audit_events WHERE action <> 'installation.restored';"
+
           mismatched=0
           for t in $(mysql -h 127.0.0.1 -u root -pdocup-root -N -B -e \
             "SELECT TABLE_NAME FROM information_schema.TABLES
              WHERE TABLE_SCHEMA='docup_test' AND TABLE_TYPE='BASE TABLE' ORDER BY TABLE_NAME"); do
+            restored="$t"
+            if [ "$t" = audit_events ]; then
+              restored=audit_events_before_restore
+            fi
             a="$(mysql -h 127.0.0.1 -u root -pdocup-root -N -B -e "CHECKSUM TABLE docup_test.$t" | cut -f2)"
-            b="$(mysql -h 127.0.0.1 -u root -pdocup-root -N -B -e "CHECKSUM TABLE docup_restored.$t" | cut -f2)"
+            b="$(mysql -h 127.0.0.1 -u root -pdocup-root -N -B -e "CHECKSUM TABLE docup_restored.$restored" | cut -f2)"
             if [ "$a" != "$b" ]; then
               echo "::error::$t differs: source=$a restored=$b"
               mismatched=$((mismatched + 1))

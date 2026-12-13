@@ -45,10 +45,9 @@ use Illuminate\Support\Facades\DB;
  * 🛑 **Not yet enforced**, stated so nobody reads it in: one authentication
  * profile, because nothing writes `domain_mounts.auth_profile_id`, so every
  * mount carries the installation's default and there is no second profile to
- * refuse; the operator acknowledgement, which {@see self::acknowledge()} can
- * record and nothing yet asks for; and the tenant CSS and JavaScript ban,
- * which {@see self::permitsTenantAssets()} answers and the theme pipeline
- * does not yet ask.
+ * refuse. The operator acknowledgement is recorded with the flag (RM-226),
+ * and the tenant CSS and JavaScript ban holds because DocUp has neither; see
+ * the note above {@see self::record()}.
  *
  * The flag itself is derived from the mount count and maintained here,
  * because MySQL cannot generate a column from another table's row count.
@@ -84,10 +83,9 @@ final class SharedOrigin
      *
      * Called inside the transaction that wrote the new mount, after the write
      * and before its audit entry. A refusal therefore rolls the mount back
-     * with it. Until Phase 40 the check ran after the row was saved and
-     * outside any transaction, so a refused mount stayed in the table with no
-     * audit entry and no routing bump, and was served once the hostname's
-     * snapshot was next built (L-09).
+     * with it: checked after the save and outside any transaction, a refused
+     * mount would stay in the table with no audit entry and no routing bump,
+     * and be served once the hostname's snapshot was next built (L-09).
      *
      * @throws DomainRefused
      */
@@ -142,31 +140,15 @@ final class SharedOrigin
         return $domain->shared_origin === ($count > 1);
     }
 
-    /**
-     * 🛑 Whether a hostname may carry tenant CSS or JavaScript.
-     *
-     * §8.10.20 forbids both on a shared origin. Tenant CSS on a page that
-     * shares an origin with another tenant's documentation is a styling
-     * primitive pointed at somebody else's content, and tenant JavaScript is
-     * the same thing without the pretence.
+    /*
+     * 🛑 §8.10.20 also forbids tenant CSS and JavaScript on a shared origin.
+     * DocUp has neither: §8.8.9's custom CSS was not built (recorded in place,
+     * RM-144) and there is no tenant script at all, so the ban holds by their
+     * absence. A `permitsTenantAssets()` gate stood here with no caller until
+     * RM-226, which read as enforcement where there was nothing to enforce.
+     * Whoever adds either feature gates it on `Domain::$shared_origin`, and
+     * a project's CSS on a page beside another project's documentation is why.
      */
-    public static function permitsTenantAssets(Domain $domain): bool
-    {
-        return ! $domain->shared_origin;
-    }
-
-    /**
-     * 🛑 §8.10.20's operator acknowledgement.
-     *
-     * Recorded rather than prompted-for, and the distinction matters: the
-     * question is not "do you agree?" but "is it written down that somebody
-     * was told?". `docup:doctor` can then report a shared origin nobody has
-     * acknowledged, which is the state worth noticing.
-     */
-    public static function acknowledge(Domain $domain): void
-    {
-        $domain->forceFill(['shared_origin_acknowledged_at' => now()])->save();
-    }
 
     /**
      * The flag, written when the stored row disagrees with the derivation.
@@ -178,24 +160,41 @@ final class SharedOrigin
      * `includeSubDomains` on the row's word. Read under the lock the writer
      * took, so the value is the latest committed one even in a transaction
      * whose snapshot is older, such as an import's.
+     *
+     * 🛑 §8.10.20's operator acknowledgement is written with the flag
+     * (RM-226): stamped by the operator's mount that makes the hostname
+     * shared, and cleared when it stops being shared, so a hostname shared
+     * again is acknowledged again. It is recorded rather than prompted for,
+     * because the question is whether it is written down that somebody
+     * shared the origin, and the mount that does it is that somebody's act.
+     * `docup:doctor` names a shared hostname with no acknowledgement, which
+     * is the state worth noticing, as a row shared before RM-226 is.
      */
     private static function record(Domain $domain, bool $shared): void
     {
         $stored = (bool) DB::table('domains')->where('id', $domain->id)->lockForUpdate()->value('shared_origin');
 
         if ($stored !== $shared) {
-            $domain->newModelQuery()->whereKey($domain->id)->update(['shared_origin' => $shared]);
+            $acknowledged = $shared ? now() : null;
+
+            $domain->newModelQuery()->whereKey($domain->id)->update([
+                'shared_origin' => $shared,
+                'shared_origin_acknowledged_at' => $acknowledged,
+            ]);
+
+            $domain->forceFill(['shared_origin_acknowledged_at' => $acknowledged])
+                ->syncOriginalAttribute('shared_origin_acknowledged_at');
         }
 
         $domain->forceFill(['shared_origin' => $shared])->syncOriginalAttribute('shared_origin');
     }
 
     /**
-     * 🛑 §8.1.5's "disable shared-origin domain mounts" (Phase 38, A-01).
+     * 🛑 §8.1.5's "disable shared-origin domain mounts" (A-01).
      *
-     * Here rather than in {@see Domains::mount()}, where Phase 38 put it,
-     * because a collection member is a second mount on its parent's hostname
-     * too, and that path never reached the check.
+     * Here rather than in {@see Domains::mount()}, because a collection member
+     * is a second mount on its parent's hostname too, and that path does not
+     * go through it.
      *
      * @throws DomainRefused
      */
@@ -233,9 +232,9 @@ final class SharedOrigin
      * 🛑 §8.10.20's "one privacy level across those mounts", compared on what
      * a reader without credentials actually gets (L-09).
      *
-     * Until Phase 40 this compared the stored `mount_exposure` strings, whose
-     * default is `inherit`. A public project and a restricted one, both
-     * mounted with the default, compared equal, and that pair is exactly what
+     * Not the stored `mount_exposure` strings, whose default is `inherit`: a
+     * public project and a restricted one, both mounted with the default,
+     * would compare equal, and that pair is exactly what
      * the rule exists to refuse: built documentation is attacker-controlled
      * script (§14), so on one origin the public project's pages can fetch the
      * restricted project's pages in a signed-in reader's browser and send
@@ -349,6 +348,104 @@ final class SharedOrigin
                 }
             }
         }
+    }
+
+    /**
+     * 🛑 The projects on this hostname that refuse a reader with no
+     * credential somewhere, asked as {@see self::assertOnePrivacyLevel()}
+     * asks (RM-236 P40-F26).
+     *
+     * §8.10.21's `passthrough` hands every response to a device outside the
+     * installation, so it is safe only where every byte the hostname can
+     * serve is one an anonymous reader may read. The `visibility` column is
+     * one input to that answer, not the answer.
+     *
+     * - A version can be narrower than its project.
+     * - A mount's exposure can narrow both.
+     * - A reader policy can turn anonymous readers away from a project the
+     *   column calls public (§8.12.19's zero-rule policy).
+     * - A restricted primary component refuses at the version root.
+     *
+     * Each of these would put a signed-in reader's page in a shared cache.
+     *
+     * A project whose row cannot be read counts as refusing, which is the
+     * direction that cannot let a private byte through.
+     *
+     * @return list<string> the slugs of the refusing projects, in no particular order
+     */
+    public static function projectsRefusingAnonymousReaders(Domain $domain): array
+    {
+        /** @var list<DomainMount> $mounts */
+        $mounts = DomainMount::query()->where('domain_id', $domain->id)->get()->all();
+
+        if ($mounts === []) {
+            return [];
+        }
+
+        $projects = self::projectsOf($mounts);
+        $gate = app(ReaderGate::class);
+        $manifests = app(ManifestReader::class);
+
+        /** @var array<string, true> $refusing */
+        $refusing = [];
+
+        foreach ($mounts as $mount) {
+            $project = $projects[$mount->project_id] ?? null;
+            $visibility = $project === null
+                ? AccessLevel::Restricted
+                : (AccessLevel::tryFrom($project['visibility']) ?? AccessLevel::Restricted);
+
+            if ($project === null || MountExposure::effective($visibility, $mount->mount_exposure) !== AccessLevel::Public) {
+                $refusing[$mount->project_id] = true;
+
+                continue;
+            }
+
+            foreach (self::versionsServedBy($domain, $mount) as $version) {
+                $admitted = $gate->anonymousMayRead(
+                    projectId: $mount->project_id,
+                    projectVisibility: $project['visibility'],
+                    versionVisibility: $version->visibility,
+                    mountExposure: $mount->mount_exposure,
+                    versionSlug: $version->slug,
+                    authzEpoch: $project['authz_epoch'],
+                    componentCeiling: $manifests->ceilingForPath(
+                        is_string($version->published_manifest_id) ? $version->published_manifest_id : null,
+                        '',
+                    ),
+                    language: $version->language,
+                );
+
+                if (! $admitted) {
+                    $refusing[$mount->project_id] = true;
+
+                    break;
+                }
+            }
+        }
+
+        if ($refusing === []) {
+            return [];
+        }
+
+        $slugs = [];
+
+        foreach (DB::table('projects')->whereIn('id', array_keys($refusing))->get(['id', 'slug']) as $row) {
+            $slugs[(string) $row->id] = (string) $row->slug;
+        }
+
+        $names = [];
+
+        foreach (array_keys($refusing) as $projectId) {
+            /*
+             * A refusing project whose row has gone still refuses, so it is
+             * named by its key, in hex because the key is binary, rather than
+             * dropped from the list.
+             */
+            $names[] = $slugs[(string) $projectId] ?? bin2hex((string) $projectId);
+        }
+
+        return $names;
     }
 
     /**

@@ -55,6 +55,9 @@ use App\Previews\Announce\AnnouncementState;
  */
 final readonly class PreviewProgress
 {
+    /**
+     * @param  PreviewAnnouncer  $announcer  the pull request's status check and comment (§8.20.5)
+     */
     public function __construct(private PreviewAnnouncer $announcer) {}
 
     /**

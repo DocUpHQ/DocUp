@@ -42,6 +42,7 @@ final class AuditAnchorCommand extends Command
 
     protected $description = 'Write daily signed anchors over the audit chains (SPEC 8.22.1)';
 
+    /** Write daily signed anchors over the audit chains (§8.22.1). */
     public function handle(AnchorDigest $digest): int
     {
         if (! Audit::hasKey()) {

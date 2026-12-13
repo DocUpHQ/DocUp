@@ -67,10 +67,14 @@ esac
 # written the other way round — accept by default, drop the known-bad — is
 # the thing an attacker only has to find one gap in.
 #
-# `127.0.0.11` is Docker's embedded resolver. Name resolution has to work or
-# every build fails at its first `pip install`, and the resolver is inside
-# the namespace rather than on the network, so permitting it grants nothing
-# the proxy would not also have to resolve.
+# `127.0.0.11` is Docker's embedded resolver, and it is reached over `lo`, so
+# the `lo` rule already admits it. The resolver is inside the namespace, but
+# what it forwards is not. Whether it answers an external name for a
+# container on an `internal: true` network depends on the engine. Where it
+# does, a query for `<data>.attacker.example` is a channel out that neither
+# the proxy nor this chain sees (RM-178, S2-18).
+# SandboxIsolationTest::test_a_build_cannot_resolve_an_external_name is the
+# §8.5.12 probe for it, with a control proving the probe can resolve.
 #
 # 🛑 The named counter is not instrumentation, it is evidence. A build that
 # ignores http_proxy and opens a socket itself is dropped here — and from

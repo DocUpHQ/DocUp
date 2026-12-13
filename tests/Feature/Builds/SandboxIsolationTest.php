@@ -13,6 +13,7 @@ use App\Builds\Runner\Spool;
 use App\Builds\Runner\Warden;
 use App\Builds\Stage;
 use Illuminate\Support\Facades\Artisan;
+use Tests\Support\AbuseCorpus;
 use Tests\Support\RequiresBuildImages;
 use Tests\TestCase;
 
@@ -239,6 +240,51 @@ final class SandboxIsolationTest extends TestCase
             }
 
             $docker->capture(['rm', '--force', $sibling]);
+        }
+    }
+
+    /**
+     * 🛑 RM-178 (S2-18, §8.5.12): a build cannot resolve an external name.
+     *
+     * Docker's embedded resolver at 127.0.0.11 forwards to the host's
+     * resolvers on some engines even for a container on an `internal: true`
+     * network. Where it does, every query for `<data>.attacker.example` is a
+     * channel out that neither the CONNECT allowlist nor the L3 backstop
+     * sees. A build needs no DNS: the proxy is addressed by IP, and the
+     * proxy resolves the name a CONNECT asks for.
+     */
+    public function test_a_build_cannot_resolve_an_external_name(): void
+    {
+        $this->assertSame('unresolved', AbuseCorpus::expect('sandbox-012'));
+        $this->requireSandbox();
+
+        $docker = new Docker;
+        $warden = new Warden;
+        $probe = 'if timeout 6 nslookup example.com >/dev/null 2>&1; then echo RESOLVED; else echo UNRESOLVED; fi';
+
+        // The control: off the sandbox, the same probe resolves, so an
+        // UNRESOLVED below is the sandbox and not a broken probe or a host
+        // with no network.
+        [, $control] = $docker->capture([
+            'run', '--rm', '--label', 'docup.owner=build-runner', 'busybox:stable', 'sh', '-c', $probe,
+        ]);
+
+        if (! str_contains($control, 'RESOLVED') || str_contains($control, 'UNRESOLVED')) {
+            $this->skipOrFailForImages('this host resolves nothing even off the sandbox, so the probe proves nothing');
+        }
+
+        $wardenName = $warden->start(bin2hex(random_bytes(16)), Stage::Build, $warden->proxyAddress());
+
+        try {
+            [, $output] = $docker->capture([
+                'run', '--rm', '--network', 'container:'.$wardenName, '--cap-drop', 'ALL',
+                '--label', 'docup.owner=build-runner',
+                'busybox:stable', 'sh', '-c', $probe,
+            ]);
+
+            $this->assertStringContainsString('UNRESOLVED', $output, 'a sandboxed build resolved an external name through the embedded resolver');
+        } finally {
+            $warden->stop($wardenName);
         }
     }
 

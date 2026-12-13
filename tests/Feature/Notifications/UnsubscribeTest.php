@@ -20,7 +20,9 @@ use App\Notifications\SuppressionReason;
 use App\Notifications\Suppressions;
 use App\Notifications\UnsubscribeLinks;
 use App\Support\Uuid;
+use Illuminate\Contracts\Encryption\Encrypter;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Mail\Message;
@@ -110,10 +112,28 @@ final class UnsubscribeTest extends TestCase
         $this->assertSame(1, $outcome->suppressed);
     }
 
-    /** RFC 8058's one-click: a mail provider POSTs, and the POST must act. */
+    /**
+     * 🛑 RFC 8058's one-click: a mail provider POSTs with no CSRF token, and
+     * the POST must act (RM-170, S1-03).
+     *
+     * Laravel's CSRF middleware passes every request while unit tests run, so
+     * this test used to pass whether or not the route was exempt. Here the
+     * check is enforced, and a POST route that keeps it is refused 419 under
+     * the same binding: the control that shows the check really ran.
+     */
     public function test_the_one_click_post_records_the_stop_without_a_csrf_token(): void
     {
-        $this->postJson(UnsubscribeLinks::for($this->owner))->assertOk();
+        $this->app->bind(PreventRequestForgery::class, static fn ($app): PreventRequestForgery => new class($app, $app->make(Encrypter::class)) extends PreventRequestForgery
+        {
+            protected function runningUnitTests(): bool
+            {
+                return false;
+            }
+        });
+
+        $this->post(route('reader.password.store'))->assertStatus(419);
+
+        $this->post(UnsubscribeLinks::for($this->owner))->assertOk();
 
         $this->assertSame(
             1,

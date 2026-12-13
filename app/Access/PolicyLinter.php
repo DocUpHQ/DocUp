@@ -89,6 +89,13 @@ final readonly class PolicyLinter
      */
     public const int MAX_PROBE_TOKENS = 10;
 
+    /**
+     * @param  ReaderPolicies  $policies  each project's policy, read as the gate
+     *                                    reads it
+     * @param  Bindings  $bindings  the bindings a policy's rules can be satisfied by
+     * @param  OrganisationContext  $context  the lint reads and records across
+     *                                        organisations
+     */
     public function __construct(
         private ReaderPolicies $policies,
         private Bindings $bindings,

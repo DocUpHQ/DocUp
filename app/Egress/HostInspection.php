@@ -49,6 +49,7 @@ final readonly class HostInspection
         return new self($rejection, null, $addresses, $ttl, $offendingAddress, $offendingClass);
     }
 
+    /** Whether the host was refused; the rejection and the offending address say why. */
     public function isRefused(): bool
     {
         return $this->rejection !== null;

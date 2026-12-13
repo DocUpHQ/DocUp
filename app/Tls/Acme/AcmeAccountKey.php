@@ -33,6 +33,7 @@ use App\Tls\Csr;
  */
 final readonly class AcmeAccountKey
 {
+    /** @param  EnvelopeCipher  $cipher  seals the account's private key at rest, and opens it to sign */
     public function __construct(private EnvelopeCipher $cipher) {}
 
     /**

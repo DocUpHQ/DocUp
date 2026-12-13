@@ -36,8 +36,10 @@ final class WebhookEndpointRotationController
     use ResolvesApiSubjects;
     use ResolvesTokenActor;
 
+    /** @param  Endpoints  $endpoints  the one write path for outgoing webhook endpoints */
     public function __construct(private readonly Endpoints $endpoints) {}
 
+    /** Rotate an outgoing endpoint's signing secret (§8.19.4). */
     public function __invoke(Request $request, string $endpoint): JsonResponse
     {
         $resolved = $this->locate(WebhookEndpoint::class, $endpoint);

@@ -14,14 +14,14 @@ namespace App\Composition;
  * > `track_branch`, `track_tag_pattern`, `track_semver_range`,
  * > `latest_release` and `mirror_label`."
  *
- * Nine cases for seven selectors. {@see self::LatestSuccess} is Phase 03's
+ * Nine cases for seven selectors. {@see self::LatestSuccess} is the
  * default and means "whatever built last": §8.7.5 lists what a project
  * composing several repositories needs, it does not require the trivial
  * single-repository case to choose one of them, and making it choose would
  * mean every new project picked a tracking strategy before it had anything
  * to track.
  *
- * {@see self::PinnedCommit} is Phase 32's, and §8.7.5 is amended in place
+ * {@see self::PinnedCommit} serves §8.20.1's previews, and §8.7.5 is amended in place
  * to record why: **a ref name is namespaced to a repository and a commit id
  * is not.** §8.20.1's preview re-pins the affected mount at the pull
  * request's head, and a head named by ref is resolved inside the *base*

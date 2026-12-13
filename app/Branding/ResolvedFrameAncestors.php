@@ -21,13 +21,9 @@ use Illuminate\Support\Facades\DB;
  * > §8.14.16: "Documentation `frame-ancestors` MUST be a per-project token
  * > defaulting to `'self'`, with an explicit origin allowlist and never `*`."
  *
- * Phase 27 built and validated the token and said plainly that nothing emitted
- * it: "A security setting an operator can change and that does nothing is worse
- * than one that is absent, because they would believe their documentation was
- * protected." The token's own `purpose` text — printed in the operator
- * documentation — said "Stored and validated; not yet enforced". Phase 28
- * enforces it, because this is the phase that puts chrome in the DOM and
- * therefore the phase with something to protect from being framed.
+ * The token is enforced, not only stored and validated: a security setting an
+ * operator can change and that does nothing is worse than one that is absent,
+ * because they would believe their documentation was protected.
  *
  * ## 🛑 Why the value is denormalised onto the project
  *
@@ -68,6 +64,7 @@ final readonly class ResolvedFrameAncestors
     /** §8.14.16's default, and the value a never-reconciled project reads as. */
     public const string DEFAULT = "'self'";
 
+    /** @param  OrganisationContext  $context  reads across organisations */
     public function __construct(private OrganisationContext $context) {}
 
     /**

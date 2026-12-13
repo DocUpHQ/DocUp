@@ -43,6 +43,10 @@ final class RunnerCommand extends Command
 
     protected $description = 'Run build containers from the spool (SPEC 8.5.13). Holds the runtime socket; holds no credentials.';
 
+    /**
+     * Run build containers from the spool (§8.5.13). Holds the runtime socket; holds no
+     * credentials.
+     */
     public function handle(RunnerDriver $driver, Spool $spool, IsolationSelfTest $selfTest): int
     {
         $spool->ensure();

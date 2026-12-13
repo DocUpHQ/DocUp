@@ -129,7 +129,7 @@ final readonly class BindingContext
      * project-scoped binding, and `organisationId` is NULL only at installation
      * scope. A third field would be a third place for the three to disagree.
      *
-     * Added in Phase 24 because an installation-scoped binding's group
+     * Here because an installation-scoped binding's group
      * reconciliation has to re-decide every project it governs, and "which
      * projects" is a question about scope — so the derivation is written once
      * here instead of at the call site where it would read as a guess.

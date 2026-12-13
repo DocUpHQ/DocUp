@@ -22,12 +22,12 @@ namespace App\Support;
  * an epoch nobody can reason about at 3am, which is the only time anybody reads
  * about cache invalidation.
  *
- * 🛑 **Eight since Phase 40 (RM-50).** Phase 30 amended §10.8 with an eighth
- * row, `search_policy_generation`, and the code registry kept seven, so the
- * test that asserts every epoch declares §10.8's five answers could not see
- * the one §8.12.21's search gate turns on. A counter in the specification's
- * table and missing from this enum is the uncoordinated counter §10.8 exists to
- * prevent.
+ * 🛑 **Eight (RM-50).** §10.8's table has an eighth row,
+ * `search_policy_generation`, and a registry of seven would leave the test
+ * that asserts every epoch declares §10.8's five answers unable to see the
+ * one §8.12.21's search gate turns on. A counter in the specification's
+ * table and missing from this enum is the uncoordinated counter §10.8
+ * exists to prevent.
  *
  * **Declared is not the same as implemented.** §17 gives the registry to
  * Phase 04 and says it is "extended by each epoch's owning phase". Declaring an
@@ -84,7 +84,7 @@ enum Epoch: string
             self::Identity => 'reader deprovision, group change, session revoke',
             /*
              * 🛑 Wider than §10.8's "role assignment change", and the two
-             * additions are amendments proposed in Phase 40 rather than
+             * additions are proposed amendments rather than
              * liberties. §8.2.9's inheritance flag adds or removes every
              * organisation role on a project without touching a row, and
              * §8.7.8 makes team membership a permission. §8.13.3 regenerates
@@ -109,7 +109,7 @@ enum Epoch: string
              * 🛑 Not §10.8's "dashboard permission cache", because there is
              * none: RoleResolver reads `role_assignments` on every request.
              * What keys on it is the session identifier §8.13.3 regenerates
-             * and, since Phase 40, the grant whose `members` level a role
+             * and the grant whose `members` level a role
              * confers. An amendment to §10.8's row is proposed to match.
              */
             self::Permission => 'dashboard session identifier, grant `ep`',
@@ -175,11 +175,10 @@ enum Epoch: string
             self::Authz => 'P21',
             self::Identity => 'P22',
             /*
-             * P40, not P02. Phase 02 created `users.permission_epoch` and the
-             * session it was meant to key, and nothing moved it until Phase 40
+             * P40, not P02. P02 created `users.permission_epoch` and the
+             * session it was meant to key, and nothing moved it until P40
              * (RM-79). The registry names the phase that owns the behaviour,
-             * and naming one that never had it is the mistake the
-             * SearchGeneration note below records.
+             * and a phase that only reserved a column never had it.
              */
             self::Permission => 'P40',
             self::SearchGeneration => 'P29',
@@ -219,37 +218,29 @@ enum Epoch: string
      * 🛑 Honest about the gap rather than silent. A registry that lists an
      * epoch reads as a working control, so one with a column, a declaration and
      * nothing that moves it has to say so: an unenforced control that looks
-     * enforced is worse than an absent one. Since Phase 40 every case is live,
+     * enforced is worse than an absent one. Every case is live today,
      * and the method stays so that the next epoch §10.8 adds is declared before
      * it is built, and admits it.
      */
     public function isImplemented(): bool
     {
         return match ($this) {
-            // 🛑 Phase 21 made `authz_epoch` and `policy_generation` live;
-            // Phase 22 makes `identity_epoch` live, because it is the phase
-            // that creates something to revoke. `App\Readers\ReaderSessions`
-            // bumps it on every session revoke, and §8.12.15's "takes effect on
-            // the next request" is that bump meeting the combined epoch inside
-            // a presented grant.
+            // 🛑 `identity_epoch`: `App\Readers\ReaderSessions` bumps it on every
+            // session revoke, and §8.12.15's "takes effect on the next request" is
+            // that bump meeting the combined epoch inside a presented grant.
             //
-            // 🛑 Phase 29 makes `search_generation` live: `Invalidation::
-            // advanceSearchGeneration()` is the one writer, called by
-            // `App\Search\Indexer` at the end of a pass, and §8.16.7's "no
-            // window in which both generations answer" is that single UPDATE.
-            // Its owning phase was listed as P16 until this phase found it:
-            // §17 puts search in Phase 29 and Phase 16 only reserved the
-            // column, so the registry was naming a phase that never owned it.
-            // The same UPDATE writes `search_policy_generation`, which was live
-            // from then and missing from this enum until Phase 40 (RM-50).
+            // 🛑 `search_generation`: `Invalidation::advanceSearchGeneration()` is
+            // the one writer, called by `App\Search\Indexer` at the end of a pass,
+            // and §8.16.7's "no window in which both generations answer" is that
+            // single UPDATE. The same UPDATE writes `search_policy_generation`
+            // (RM-50).
             //
-            // 🛑 Phase 40 (RM-79) makes `permission_epoch` live, owed since
-            // Phase 02. `App\Auth\RoleAssignments` is the one writer of
-            // `role_assignments` and bumps it on every grant and revoke;
+            // 🛑 `permission_epoch` (RM-79): `App\Auth\RoleAssignments` is the one
+            // writer of `role_assignments` and bumps it on every grant and revoke;
             // `App\Organisations\Teams` and the §8.2.9 inheritance flag bump it
             // too. The dashboard compares it on every request
-            // (`RegenerateSessionOnPrivilegeChange`), and the grant carries it
-            // as the third term of the combined epoch.
+            // (`RegenerateSessionOnPrivilegeChange`), and the grant carries it as
+            // the third term of the combined epoch.
             self::Routing, self::Serving, self::Authz, self::Identity, self::Permission,
             self::PolicyGeneration, self::SearchGeneration, self::SearchPolicyGeneration => true,
         };

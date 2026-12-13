@@ -1,9 +1,10 @@
 # Taint analysis triage
 
-Psalm `--taint-analysis`, first run at the Phase 37 release gate (§9.4) and
-baselined in Phase 39. 61 flows, every one triaged below with its disposition
-and the reason, plus one fixed in Phase 37. `psalm-baseline.xml` accepts
-exactly those 61, and CI fails on any flow that is not in it.
+Psalm `--taint-analysis`, first run at the release gate (§9.4) and
+baselined by CI-05. 61 flows, every one triaged below with its disposition
+and the reason, plus one fixed when it was first run. On 2026-12-13, 32 of
+them were fixed at their sinks (see *Fixed*), so `psalm-baseline.xml` now
+accepts the 29 that remain, and CI fails on any flow that is not in it.
 
 **Run:** Psalm 7.33.0 on PHP 8.5.13, `--taint-analysis`. The baseline was set
 on 2026-12-10 (81dc312). A re-run in the app container on 2026-12-11
@@ -36,18 +37,18 @@ could only have come from the second kind, and both led to a change:
 
 | rule | findings | fixed | compensated | not a finding |
 |---|---|---|---|---|
-| `TaintedHeader` | 29 | 0 | 22 | 7 |
+| `TaintedHeader` | 29 | 28 | 1 | 0 |
 | `TaintedFile` | 9 | 0 | 4 | 5 |
 | `TaintedSSRF` | 8 | 0 | 7 | 1 |
 | `TaintedTimingComparison` | 7 | 1 | 0 | 6 |
-| `TaintedUrlScheme` | 6 | 0 | 2 | 4 |
+| `TaintedUrlScheme` | 6 | 4 | 2 | 0 |
 | `TaintedHtml` | 2 | 0 | 0 | 2 |
 | `TaintedUrlComponent` | 1 | 0 | 1 | 0 |
-| **total** | **62** | **1** | **36** | **25** |
+| **total** | **62** | **33** | **15** | **14** |
 
 For every rule, compensated plus not a finding is the number of `<code>`
-entries `psalm-baseline.xml` holds for it: 61 in all. The fixed flow is no
-longer reported, so the baseline does not hold it. Psalm matches an entry by
+entries `psalm-baseline.xml` holds for it: 29 in all. The fixed flows are no
+longer reported, so the baseline does not hold them. Psalm matches an entry by
 file, rule and the code it flags, and counts them: four flows into one line are
 four entries, and a fifth fails the gate. `TaintedRedirect` has no row because
 Psalm no longer reports one; see `AuthStartController:141` under *Not a
@@ -83,16 +84,16 @@ The lesson is the one this phase keeps relearning: **a control is not verified
 until it has been measured.** An annotation that asserts a value is safe reads
 exactly like one that works.
 
-🛑 **Phase 39: 56 became 61, and nothing on the dropped path changed.** The
-Phase 39 run no longer reported `AuthStartController:141`, and it reported
+🛑 **At the baseline, 56 became 61, and nothing on the dropped path changed.** The
+baseline run no longer reported `AuthStartController:141`, and it reported
 `NginxAccelHandoff:48` and `CaddyInterceptHandoff:53` four times each rather
-than once: 56 − 1 + 6, and against Phase 37's re-run that is the whole
-difference. Anything else that differs from Phase 37's tables is the
+than once: 56 − 1 + 6, and against the first run's re-run that is the whole
+difference. Anything else that differs from the first run's tables is the
 `LogoutController` move and the `DomainLedger` fix above, or a miscount there,
-corrected below. No commit since Phase 37's re-run touched a file on the
+corrected below. No commit since the first run's re-run touched a file on the
 dropped flow's path, and Psalm, its plugins and `psalm.xml` are unchanged. What
 did change: Laravel 13.45.0 to 13.46.0 and Guzzle 8.6.2 to 8.6.5 (0761a47), and
-nine Phase 38 commits across 42 files in `app/`. Psalm identifies a finding by
+nine commits across 42 files in `app/`. Psalm identifies a finding by
 sink, predecessor, source and taint, lets the first call to reach it report it,
 and merges flows where many states converge (`TaintFlowResolution.php:65`,
 `:4340`, `:4358–4359`). So a change anywhere can add or drop a flow reported
@@ -118,11 +119,74 @@ reader must re-derive that argument before dismissing it.
 
 **Changed:** both comparisons use `hash_equals`.
 
+### `TaintedHeader` ×28, `TaintedUrlScheme` ×4 — guarded at the sink (2026-12-13)
+
+**The flows.** These are the §8.9.8 byte handoff (`NginxAccelHandoff`,
+`CaddyInterceptHandoff`, ×8 each) and the serving path's `Location`
+(`DocumentController`, ×6). Also here are the cache headers of the 304s,
+the analytics beacon, the theme assets, the installation index and the
+schema (×7, until now *not a finding*), and the translation notice's
+`href`s (`TranslationNotice`, ×4, until now *not a finding*).
+
+**Why they were accepted before.** A resolved path reaching a header is what
+the handoff *is*. §4.3/2 keeps documentation bytes off PHP, so PHP names an
+internal location and the edge serves the file. The real source is the request
+path, read raw by `RejectNonCanonicalPath::rawPath()`. §8.9.6's
+`CanonicalPath::reject()` refuses a control byte, raw or percent-encoded, on
+every documentation route before its controller. So no CR or LF could reach a
+header. That control stays.
+
+**Why they are fixed now.** Merging the CI gate (RM-17) into the next branch
+showed 15 *new* flows into the same sinks. One was a new source
+(`RequireTokenCapability::throughBuild()`), and the rest were existing sources
+reaching them by new paths. Each addition to one of these shared sinks was a
+new baseline entry that someone had to judge. A guard at the sink holds for
+every path:
+
+- `App\Support\HeaderValue` refuses CR, LF and NUL in a header value. It is
+  applied to the handoff's internal location and every header passed through
+  it (`NginxAccelHandoff.php`, `CaddyInterceptHandoff.php`), to
+  `DocumentController::redirect()`'s `Location`, and to every value
+  `CacheDirectives::headers()` returns. That last one is why the cache-header
+  flows went too. Its `@psalm-taint-escape header` is backed by
+  `HeaderValueTest`, which runs every header-splitting byte through it.
+- `App\Support\LocalPath` admits only a same-origin path: one leading
+  slash, no second slash or backslash, no whitespace or control byte, and no
+  `.` or `..` segment, raw or encoded. It escapes `redirect`, `url_scheme`
+  and `url_path`, backed by `LocalPathTest`. `OidcTestLogin` stores and returns
+  the return path through it. Its regex used to have no `D` flag, so `"/x\n"`
+  passed. `OidcCallbackController` checks the path again at the redirect.
+- `App\Support\HttpsUrl` admits an `https` URL to a bare host, with no
+  userinfo, whose path passes `LocalPath`. It escapes `url_scheme`, backed
+  by `HttpsUrlTest`. `TranslationNotice` links only an `href` that it or
+  `LocalPath` admits. Its hrefs are a canonical origin plus a path, or a
+  path alone.
+- `LocalPath::withQuery()` sets the test login's `?status=` so that a stored
+  path cannot override it, by a second `status`, an encoded name, `status[]`
+  or a fragment (`TaintedUrlComponent`, one of the 15).
+- `ThemeController` redirects to the named route instead of
+  `$request->url()`. `DriverRegistry` types its config read `mixed`: the
+  plugin had typed it as the shipped empty default (`EmptyArrayAccess`).
+
+**Verified by re-running**, as this file insists. A run with the baseline
+reported nothing new. A run without it reported 29 flows where the baseline
+held 61. The 32 that went are exactly the entries removed from
+`psalm-baseline.xml`, and nothing else changed. The ceiling
+`psalm_taint_baseline` went from 61 to 29 in the same change. 🛑 Removing them
+is part of the fix, not tidying: Psalm matches a baseline entry by file, rule
+and code. Leaving them would have quietly re-accepted these exact flows the
+day a guard was removed.
+
+**Enforced:** the private-asset containment self-test (§8.12.22,
+`deploy/containment-self-test.sh`) still fetches a known private asset through
+the real edge with no credentials and fails on any 200. `HandoffHeaderParityTest`
+still holds the two edges to the same handoff.
+
 ## Compensated
 
 ### `TaintedUrlComponent` ×1, `TaintedUrlScheme` ×2 — the reader return path
 
-`LogoutController:88`, `AuthCallbackController:251` (×2). Phase 37 also counted
+`LogoutController:88`, `AuthCallbackController:251` (×2). The first run also counted
 `AuthStartController:141` here; Psalm no longer reports it (*Not a finding*).
 
 A reader's `?return=` parameter reaches a `RedirectResponse` and, in the
@@ -209,8 +273,13 @@ configured DoH endpoint (`DohRecords.php:155`). The header flow Psalm reports is
 the `?domain=` artefact, by way of `X-DocUp-Delivery`
 (`OutgoingWebhooks.php:232`). The real one is a tenant's forge token in
 `Authorization` (`GitHubDialect.php:90`), and `formatHeaders()` throws on a CR
-or LF in any name or value (`PinnedCurlTransport.php:254–255`):
+or LF in any name or value (`PinnedCurlTransport.php:263–264`):
 `HardenedEgressClientTest::test_it_refuses_an_injected_header`.
+
+**Re-baselined, 2026-12-13 (RM-177).** The baselined snippet is the whole
+`curl_setopt_array` call. RM-177 added `CURLOPT_PROXY => ''` to it, which only
+narrows where the request can go. The sources and the sink are as triaged
+above, so the three entries were re-pinned to the new text, not re-triaged.
 
 **The TLS prober** opens its own socket, inside `app/Egress`, to a custom
 domain's host, which a tenant chose (`TlsProber.php:74`). It asks
@@ -227,55 +296,6 @@ own `EgressOptions` anywhere outside `app/Egress`. So there is no second
 outbound path by any of those. `stream_socket_client` is not on the list
 (*Owed*).
 
-### `TaintedHeader` ×21 — the §8.9.8 byte handoff and the serving path's headers
-
-`NginxAccelHandoff:48`, `CaddyInterceptHandoff:53` (×4 each, the
-`X-Accel-Redirect` value); `NginxAccelHandoff:63`, `CaddyInterceptHandoff:56`
-(×4 each, the headers passed through it); `DocumentController:823` (×4,
-`Location`); `DocumentController:1077` (`X-DocUp-Notice`).
-
-A resolved path reaches a response header, which is what the handoff **is**:
-§4.3/2 keeps documentation bytes off the PHP path, so PHP emits a header naming
-an internal location and the edge serves the file. The value is a path the
-resolver produced, not a request header — §8.9.4 forbids a trusted
-project-resolution request header in any environment, and an architecture test
-asserts no such header exists.
-
-**The real source is the request path,** read raw by
-`RejectNonCanonicalPath::rawPath()` (`RejectNonCanonicalPath.php:76–78`) and
-never decoded. It reaches the storage key (`'html/'.$within`,
-`Resolver.php:266`, handed off at `DocumentController.php:555`), the canonical
-`Link` header that rides the handoff (`DocumentController.php:547`, `:552`,
-`:606–613`), the slash and version redirects (`DocumentController.php:364`,
-`Resolver.php:368–371`, `:441–444`) and the untranslated notice's `requested=`
-(`Resolver.php:385`, `TranslationNotice.php:77`). Phase 37's run reported only
-the `?domain=` artefact here; the request path first appears in Phase 39's. The
-logout `?return=` and the state cookie that Psalm also names arrive through the
-shared properties above.
-
-**The controls:**
-
-- 🛑 §8.9.6: `CanonicalPath::reject()` runs on every documentation route before
-  its controller (`routes/docs.php:225`, `:522`). It refuses a control byte,
-  raw or percent-encoded (`CanonicalPath.php:123`, `:233`), a backslash
-  (`:127`) and `//` (`:134`), and admits no raw byte outside `RAW_ALLOWED`
-  (`:53`, `:194`). So no CR, LF, space, `<`, `>`, `"` or `;` reaches a header,
-  and every `Location` is a same-origin path. Corpus cases `path-004` and
-  `path-007`, in
-  `CanonicalPathTest::test_a_hostile_path_is_refused_with_the_status_the_corpus_commits_to`.
-- §8.9.7 and §8.8.1: a storage key is built only for a path the build's
-  manifest lists (`Resolver.php:259`, `:279`), and in one place,
-  `ManifestReader::storageKeyFor()` (`ManifestReader.php:350`).
-- §8.9.8: Caddy serves the handoff only inside `intercept` and drops the header
-  from the reply (`deploy/Caddyfile:131–138`, `:192`); nginx serves it from an
-  `internal` location (`deploy/nginx.conf:68`). A reader cannot ask for the
-  store directly. `HandoffHeaderParityTest`.
-
-**Enforced:** the private-asset containment self-test (§8.12.22,
-`deploy/containment-self-test.sh`) fetches a known private asset through the
-real edge with no credentials and fails on any 200. It is one of the three
-suites that run on every change however narrow.
-
 ## Not a finding
 
 | finding | why not |
@@ -285,20 +305,16 @@ suites that run on every change however narrow.
 | `TaintedTimingComparison` `Restore:158` | Compares the key fingerprints a backup's manifest recorded with the running environment's (`keyFindings()`, `Restore.php:141–158`). A fingerprint is a truncated HMAC of a fixed context string (`KeyFingerprint.php:49`): it names a key without revealing it, and the comparison runs in an operator's CLI. |
 | `TaintedTimingComparison` `VersionSlug:167`, `:182` | Slug collision check. Slugs are public — they are in the URL. |
 | `TaintedTimingComparison` `ReaderProvisioning:335` | Compares a display label and a timestamp to detect directory drift. Not secrets. |
-| `TaintedUrlScheme` `TranslationNotice:107` ×4 | Each `href` is a canonical origin, `'https://'.$row->host` (`CanonicalLocations.php:101`), plus a page path (`DocumentController.php:695`, `AddonsController.php:474`), passed through `escape()`. The scheme is a literal, so no input can choose it. |
 | `TaintedHtml` `PolicyReachabilityChanged:93`, `:108` | `MailMessage::line()` renders through Laravel's Markdown mailer, which escapes. The content is a policy-rule label set by a project administrator, delivered to project administrators. The reported source is the `?domain=` artefact. |
-| `TaintedHeader` `DocumentController:495`, `DownloadController:249` | The 304 answers. Every value is the server's: cache tags that are opaque ids (`CachePolicy.php:458`, §9.3.3), an ETag from the manifest's sha256 (`DocumentController.php:472`, `DownloadController.php:225`) and, for a document, the access decision's enum (`ReaderGate.php:373–382`). The reported source is the `?domain=` artefact. |
-| `TaintedHeader` `AnalyticsBeaconController:266` | A cache policy with no tag (`CachePolicy::forAbsence()`) and, on a refusal, an `AnalyticsRefusal` value (`:250–266`). Nothing from the beacon reaches a header. |
-| `TaintedHeader` `ThemeFontController:72`, `ThemeStylesheetController:68`, `IndexController:85`, `SchemaController:47` | Literal headers and a cache policy with no tags (`CachePolicy.php:214–219`, `:327–332`, `:339–347`; `CacheDirectives.php:60–67`). Phase 37 grouped these with the byte handoff, but no path reaches them. |
-| `TaintedFile` `TarArchiveWriter:51`, `ChromeReingest:171`; `TaintedSSRF` `TarArchiveWriter:51` | The writer's path is always built by the server: the spool's `<build hex>-build.tar` (`BuildPipeline.php:1888`, `:1913`) or `sys_get_temp_dir()` plus `/reingest-<build uuid>.tar` (`ReingestChromeCommand.php:113`, `ChromeReingest.php:154`), which `:171` unlinks. Phase 37 listed these as compensated without a trace; this is the trace. |
+| `TaintedFile` `TarArchiveWriter:51`, `ChromeReingest:171`; `TaintedSSRF` `TarArchiveWriter:51` | The writer's path is always built by the server: the spool's `<build hex>-build.tar` (`BuildPipeline.php:1888`, `:1913`) or `sys_get_temp_dir()` plus `/reingest-<build uuid>.tar` (`ReingestChromeCommand.php:113`, `ChromeReingest.php:154`), which `:171` unlinks. The first run listed these as compensated without a trace; this is the trace. |
 | `TaintedFile` `GeneratedStore:95`, `:104`, `:123` | §8.11.6's keys are `generated/<mount uuid>/<int revision>/<file>` (`GeneratedStore.php:72–81`, `:120`). `put()` is given literal names. `get()` is reached only for a name every route to it admits (`routes/docs.php:343`, `:349`, `:553`, `:558`) and the controller re-checks against `GeneratedStore::FILES` (`GeneratedFileController.php:81`), so input selects one of four constants and supplies nothing. |
 
 ### `AuthStartController:141` — no longer reported
 
-Phase 37 counted it as `TaintedRedirect`, compensated by the return-path guard.
+The first run counted it as `TaintedRedirect`, compensated by the return-path guard.
 Psalm no longer reports it, so it is in neither the baseline nor the table, and
 it was not fixed: `git log -L` shows the redirect last changed in 7aa252c
-(Phase 25). The flow Phase 37 saw was not the `?return=` one. It ran 65 steps
+(§8.12). The flow the first run saw was not the `?return=` one. It ran 65 steps
 from `?domain=` (`HandoffController.php:65`) through `Uuid` and seven unrelated
 classes, from `AnalyticsRecorder` to `DogfoodProvisioner`, and back into
 `ReaderHandoff::startUrl()`. The redirect cannot leave DocUp anyway:
@@ -316,11 +332,20 @@ summary.
   list `stream_socket_client(`, so a second raw socket outside `app/Egress`
   would pass it. Not a vulnerability today: the only such call outside
   `app/Egress` is the runner's Unix socket (`CredentialChannel.php:157`).
-- 27 of the 61 flows are the `Uuid` artefact. Marking `App\Support\Uuid`'s
+- 27 of the 61 flows baselined on 2026-12-10 were the `Uuid` artefact; how
+  many of the 29 left still are has not been counted. Marking `App\Support\Uuid`'s
   helpers `@psalm-taint-specialize` should let Psalm follow them per call site,
   so those entries would become real flows or disappear. It is a code change
   and a re-baseline, so it is not done here.
-- Psalm's `errorLevel` is 8 with 70 individually listed suppressed handlers
-  (`psalm.xml`). The suppressions are type-inference noise, not taint rules — no
-  taint rule is suppressed anywhere — but the list has never been re-derived
-  since it was built from a real run.
+- Psalm's `errorLevel` is 8 with individually listed suppressed handlers,
+  never re-derived since the list was built from a real run. **Measured on
+  2026-12-13:** with every handler removed, the tree reported only
+  `MissingOverrideAttribute` and `NoValue` besides the taint flows, so 68 of
+  the 70 suppressed nothing. Six were removed. That is exactly the room the
+  six `@psalm-taint-escape` annotations on the sink guards above needed, since
+  `psalm_suppressions` (74) counts both. **Proposed, for the maintainer:**
+  remove the other 62 and lower the ceiling to 12. That needs
+  `ScannerStackTest`'s "more than 20 handlers" evidence replaced, because
+  `errorLevel="8"`, which the same test already asserts, is what keeps the
+  type-checking half off. It was not changed here, because a gate test is
+  not loosened inside the change it would let through.

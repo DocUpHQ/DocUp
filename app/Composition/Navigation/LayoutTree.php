@@ -72,8 +72,8 @@ final readonly class LayoutTree
     /**
      * No layout: the mounts in the order the manifest lists them.
      *
-     * 🛑 This is the shape every project has had since Phase 03 and the one
-     * a single-component project keeps forever. §8.7.6's two layers are
+     * 🛑 This is the shape a single-component project keeps forever. §8.7.6's
+     * two layers are
      * worth their complexity only when there is something to arrange; a
      * project with one component gets its fragment, unwrapped, and no
      * heading it did not ask for.

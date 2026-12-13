@@ -11,10 +11,10 @@ use PHPUnit\Framework\TestCase;
 use Symfony\Component\Yaml\Yaml;
 
 /**
- * 🛑 §9.3.6, §17 Phase 39 (CI-11): secret scanning that runs, fails on a
+ * 🛑 §9.3.6 (CI-11): secret scanning that runs, fails on a
  * finding, and cannot be quietly widened.
  *
- * Before Phase 39 the only credential checks were the weekly scanners'
+ * Before CI-11 the only credential checks were the weekly scanners'
  * secret rules (Semgrep's, and Trivy's, which does not fail the run), over the
  * current tree. No pull request was scanned, and no commit in the history.
  * The 2026-12-10 review ran a full-history scan by hand and found the abuse

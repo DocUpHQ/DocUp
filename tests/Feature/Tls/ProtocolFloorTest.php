@@ -19,6 +19,7 @@ use App\Tls\IssuedCertificate;
 use App\Tls\PermittedHosts;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
+use Tests\Support\FailsUnderEndToEnd;
 use Tests\TestCase;
 
 /**
@@ -45,6 +46,8 @@ use Tests\TestCase;
  */
 final class ProtocolFloorTest extends TestCase
 {
+    use FailsUnderEndToEnd;
+
     /**
      * Protocols that must not negotiate.
      *
@@ -73,7 +76,7 @@ final class ProtocolFloorTest extends TestCase
         parent::setUp();
 
         if (! $this->proxyIsListening()) {
-            $this->markTestSkipped('nothing is listening on 127.0.0.1:443 in this container');
+            $this->skipOrFailEndToEnd('nothing is listening on 127.0.0.1:443 in this container');
         }
 
         config(['cache.default' => 'redis']);

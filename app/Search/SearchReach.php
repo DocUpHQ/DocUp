@@ -21,11 +21,9 @@ use Illuminate\Support\Facades\DB;
  * > cross-project search within a collection, a public search API, and search
  * > analytics."
  *
- * Phase 29 built the index and narrowed every cross-project request to nothing,
- * saying so in {@see SearchScopes} rather than ignoring it. This class is the
- * other half: it turns §8.16.12's scope *requests* into a set of mounts, and
- * then hands that set to {@see SearchScopes}, which authorises every version of
- * every one of them through the one function.
+ * This class turns §8.16.12's scope *requests* into a set of mounts, and
+ * then hands that set to {@see SearchScopes}, which authorises every
+ * version of every one of them through the one function.
  *
  * ## 🛑 Reach is not access, and keeping them apart is the design
  *
@@ -78,6 +76,7 @@ final readonly class SearchReach
      */
     public const int MAX_MOUNTS = 64;
 
+    /** @param  OrganisationContext  $context  reads across organisations */
     public function __construct(private OrganisationContext $context) {}
 
     /**
@@ -87,8 +86,7 @@ final readonly class SearchReach
      * name a scope, and never silently absent when one does: a reader who asks
      * for `collection:x` while reading a project outside `x` gets nothing at all
      * rather than their own project's results, because answering a different
-     * question than the one asked is the failure Phase 29 recorded for this
-     * exact filter.
+     * question than the one asked is the worst failure a filter can have.
      *
      * @param  RoutingSnapshot|null  $snapshot  the host's own snapshot, which is
      *                                          the only source of mounts here.
@@ -96,15 +94,13 @@ final readonly class SearchReach
      *                                          — the artisan command and the
      *                                          operator UI — and then every
      *                                          cross-project request reaches
-     *                                          nothing, exactly as it did in
-     *                                          Phase 29. A caller that cannot
+     *                                          nothing. A caller that cannot
      *                                          see which projects share the host
      *                                          cannot tell whether it is
      *                                          answering the question that was
      *                                          asked, and silently searching one
      *                                          project instead of a collection
-     *                                          is the failure Phase 29 recorded
-     *                                          for this filter.
+     *                                          answers a different question.
      * @param  SnapshotMount  $resolved  the mount the reader's path resolved to
      * @param  list<ScopeRequest>  $requests  §8.16.12's scope filters, as parsed
      * @return list<SnapshotMount> empty when the request reaches nothing, which
@@ -139,7 +135,7 @@ final readonly class SearchReach
         if ($accessible) {
             /*
              * 🛑 §8.16.12's `self:me` — "the reader's own accessible set" —
-             * which Phase 29 recorded as satisfied by construction within one
+             * which is satisfied by construction within one
              * project and meaningful only here.
              *
              * Every mount on the host is reached, and every version of every one
@@ -217,7 +213,7 @@ final readonly class SearchReach
      * 🛑 A project other than the resolved one is reachable **only** where the
      * two share a collection, because §8.16.10 gives cross-project search as
      * "cross-project search **within a collection**" and nothing wider. A
-     * `project:` filter is otherwise exactly what Phase 29 made it: a narrowing
+     * `project:` filter is otherwise a narrowing
      * of the resolved project, or nothing.
      *
      * @param  list<SnapshotMount>  $siblings  every mount on the host

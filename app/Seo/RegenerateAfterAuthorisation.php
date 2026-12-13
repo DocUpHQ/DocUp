@@ -13,13 +13,13 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * 🛑 §8.12.21's generated files, rebuilt when the authorised view changes
- * (Phase 40, RM-243).
+ * (RM-243).
  *
  * `sitemap.xml`, `llms.txt` and `llms-full.txt` are built from what an
- * anonymous reader may read. Until Phase 40 only a publish rebuilt them, so a
- * project made members-only, a version made private or a rule protecting
- * `/internal` left every URL and title they listed public until the next
- * publish — which, for a project withdrawn on purpose, may be never.
+ * anonymous reader may read. Rebuilt on publish alone, a project made
+ * members-only, a version made private or a rule protecting `/internal`
+ * would leave every URL and title they list public until the next publish
+ * — which, for a project withdrawn on purpose, may be never.
  *
  * Every one of those changes moves `projects.authz_epoch`, and every one goes
  * through `App\Support\Invalidation::bumpAuthz()`, which calls

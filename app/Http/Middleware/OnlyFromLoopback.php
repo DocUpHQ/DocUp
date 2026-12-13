@@ -37,6 +37,11 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final class OnlyFromLoopback
 {
+    /**
+     * Answer a bare 404 to any address but loopback (§20.2).
+     *
+     * @param  \Closure(Request): Response  $next
+     */
     public function handle(Request $request, \Closure $next): Response
     {
         $ip = (string) $request->ip();
@@ -55,6 +60,7 @@ final class OnlyFromLoopback
         return $next($request);
     }
 
+    /** Whether an address is loopback: 127.0.0.0/8, ::1, or 127.0.0.0/8 mapped into IPv6. */
     public static function isLoopback(string $ip): bool
     {
         $packed = @inet_pton($ip);

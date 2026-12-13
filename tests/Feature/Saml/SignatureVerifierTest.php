@@ -11,6 +11,7 @@ use App\Auth\Providers\Saml\SafeXml;
 use App\Auth\Providers\Saml\SamlRefused;
 use App\Auth\Providers\Saml\SamlRejection;
 use App\Auth\Providers\Saml\SignatureVerifier;
+use RobRichards\XMLSecLibs\XMLSecurityDSig;
 use Tests\Support\HostileSamlResponses;
 use Tests\TestCase;
 
@@ -73,6 +74,7 @@ final class SignatureVerifierTest extends TestCase
             $this->idp->unsigned(),
             fn ($response) => $response,
             '🛑 §8.12.18: a signature is required, not merely checked when present',
+            message: 'no enveloped signature on <Response>',
         );
     }
 
@@ -102,6 +104,7 @@ final class SignatureVerifierTest extends TestCase
             $this->fail('an unsigned assertion verified');
         } catch (SamlRefused $refused) {
             $this->assertSame(SamlRejection::SignatureMissing, $refused->rejection);
+            $this->assertSame('no enveloped signature on <Assertion>', $refused->getMessage());
         }
     }
 
@@ -175,6 +178,7 @@ final class SignatureVerifierTest extends TestCase
                 $refused->rejection,
                 '🛑 §17: the strip-and-hide variant is refused, with its own event',
             );
+            $this->assertSame('no enveloped signature on <Assertion>', $refused->getMessage());
         }
     }
 
@@ -221,6 +225,7 @@ final class SignatureVerifierTest extends TestCase
                 $refused->rejection,
                 '🛑 §17: a wrapped signature gets its own audit event',
             );
+            $this->assertSame('the signature references `#assertion-1`, not this <Assertion>', $refused->getMessage());
         }
     }
 
@@ -232,6 +237,7 @@ final class SignatureVerifierTest extends TestCase
             $this->idp->alg_none(),
             fn ($response) => $response,
             '🛑 an HMAC signature means the verification key can mint',
+            message: 'the signature declares `http://www.w3.org/2000/09/xmldsig#hmac-sha1`',
         );
     }
 
@@ -254,6 +260,7 @@ final class SignatureVerifierTest extends TestCase
             $xml,
             fn ($response) => $response,
             '🛑 a signature over a SHA-1 digest is a SHA-1 signature',
+            message: 'the signature digests with `http://www.w3.org/2000/09/xmldsig#sha1`',
         );
     }
 
@@ -268,6 +275,7 @@ final class SignatureVerifierTest extends TestCase
             fn ($response) => $response,
             'the certificate decides, and this is the wrong one',
             certificate: $other->certificate(),
+            message: 'the signature on <Response> does not verify',
         );
     }
 
@@ -290,6 +298,263 @@ final class SignatureVerifierTest extends TestCase
             $xml,
             fn ($response) => $response,
             'a value changed after signing must not verify',
+            message: 'the signed digest does not match <Response>',
+        );
+    }
+
+    // ------------------------------------ the shape of the signature itself
+
+    /**
+     * 🛑 A signature carries exactly one reference.
+     *
+     * A second reference is a second thing signed, and only one of them is the
+     * element whose claims are read, so a decoy could ride along with a
+     * genuine reference. The algorithms are checked before the cryptography,
+     * so the extra reference is refused as itself rather than as a digest that
+     * fails.
+     */
+    public function test_a_signature_carrying_two_references_is_refused(): void
+    {
+        $xml = $this->tampered($this->idp->valid(), static function (\DOMXPath $xpath): void {
+            $reference = self::node($xpath, '/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference');
+
+            $reference->parentNode?->appendChild($reference->cloneNode(true));
+        });
+
+        $this->assertRefusal(
+            SamlRejection::SignatureWrapped,
+            $xml,
+            fn ($response) => $response,
+            '🛑 §8.12.18: one reference, to the element itself',
+            message: 'the signature carries 2 references; exactly one is required',
+        );
+    }
+
+    /** A signature that names no algorithm names none of the allowed ones. */
+    public function test_a_signature_naming_no_algorithm_is_refused(): void
+    {
+        $xml = $this->tampered($this->idp->valid(), static function (\DOMXPath $xpath): void {
+            self::remove($xpath, '/samlp:Response/ds:Signature/ds:SignedInfo/ds:SignatureMethod');
+        });
+
+        $this->assertRefusal(
+            SamlRejection::AlgorithmNotAllowed,
+            $xml,
+            fn ($response) => $response,
+            'an absent algorithm is not an allowed one',
+            message: 'the signature declares ``',
+        );
+    }
+
+    /** And a reference that names no digest algorithm, likewise. */
+    public function test_a_reference_naming_no_digest_algorithm_is_refused(): void
+    {
+        $xml = $this->tampered($this->idp->valid(), static function (\DOMXPath $xpath): void {
+            self::remove($xpath, '/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference/ds:DigestMethod');
+        });
+
+        $this->assertRefusal(
+            SamlRejection::AlgorithmNotAllowed,
+            $xml,
+            fn ($response) => $response,
+            'an absent digest algorithm is not an allowed one',
+            message: 'the signature digests with ``',
+        );
+    }
+
+    /**
+     * 🛑 An element with no `ID` has nothing a signature could reference.
+     *
+     * Refused as malformed, before the reference is compared: compared, `#`
+     * against the reference would read as wrapping, which it is not.
+     */
+    public function test_an_element_without_an_id_is_refused(): void
+    {
+        $xml = $this->tampered($this->idp->valid(), static function (\DOMXPath $xpath): void {
+            self::node($xpath, '/samlp:Response')->removeAttribute('ID');
+        });
+
+        $this->assertRefusal(
+            SamlRejection::ResponseMalformed,
+            $xml,
+            fn ($response) => $response,
+            'no id, no enveloped signature',
+            message: '<Response> carries no ID for a signature to reference',
+        );
+    }
+
+    /**
+     * 🛑 The signature verified is the element's own, even when another one
+     * comes first.
+     *
+     * The Response's signature is moved after its Assertion, so the first
+     * `Signature` anywhere below the Response is the Assertion's. A verifier
+     * that took the first one it found would verify the Assertion's signature
+     * and call the Response signed.
+     */
+    public function test_another_signature_first_below_the_element_is_refused(): void
+    {
+        $xml = $this->tampered($this->idp->valid(), static function (\DOMXPath $xpath): void {
+            self::node($xpath, '/samlp:Response')->appendChild(self::node($xpath, '/samlp:Response/ds:Signature'));
+        });
+
+        $this->assertRefusal(
+            SamlRejection::SignatureWrapped,
+            $xml,
+            fn ($response) => $response,
+            '🛑 the signature inspected and the signature verified are one signature',
+            message: 'the first signature below <Response> is not its own',
+        );
+    }
+
+    /**
+     * 🛑 XSW with the genuine id, refused as wrapping.
+     *
+     * The forgery carries the genuine assertion's id and a copy of its
+     * signature, so its reference names it. Resolving that id to the first
+     * element carrying it would verify the digest and the signature over the
+     * genuine assertion hidden in `<Extensions>`, and admit
+     * `attacker@evil.test`. An id that names two elements is refused before
+     * either is verified, and as the wrapping it is, not as a failed digest.
+     */
+    public function test_a_forgery_carrying_the_genuine_id_and_signature_is_refused(): void
+    {
+        $document = SafeXml::parse($this->idp->signature_wrapping_same_id());
+        $response = $document->documentElement;
+
+        $this->assertNotNull($response);
+
+        $read = SafeXml::child($response, HostileSamlResponses::ASSERTION, 'Assertion');
+
+        $this->assertNotNull($read);
+        $this->assertSame('assertion-1', $read->getAttribute('ID'), 'the forgery should carry the genuine id');
+        $this->assertStringContainsString('evil.test', $read->textContent, 'the forgery should name the attacker');
+
+        try {
+            $this->verifier->assertCovers($read, $this->idp->certificate());
+            $this->fail('🛑 a forgery carrying the genuine id and signature was accepted');
+        } catch (SamlRefused $refused) {
+            $this->assertSame(SamlRejection::SignatureWrapped, $refused->rejection);
+            $this->assertSame('the reference `#assertion-1` names 2 elements', $refused->getMessage());
+        }
+    }
+
+    /**
+     * And an `Id`, which xmlseclibs resolves as readily as an `ID`, counts as
+     * a second element carrying the referenced id.
+     */
+    public function test_an_id_carried_twice_in_either_spelling_is_refused(): void
+    {
+        $xml = $this->tampered($this->idp->valid(), static function (\DOMXPath $xpath): void {
+            $response = self::node($xpath, '/samlp:Response');
+            $decoy = $response->ownerDocument?->createElementNS(HostileSamlResponses::PROTOCOL, 'samlp:Extensions');
+
+            if (! $decoy instanceof \DOMElement) {
+                throw new \RuntimeException('the fixture did not parse');
+            }
+
+            $decoy->setAttribute('Id', 'response-1');
+            $response->appendChild($decoy);
+        });
+
+        $this->assertRefusal(
+            SamlRejection::SignatureWrapped,
+            $xml,
+            fn ($response) => $response,
+            '🛑 an id is the element it names only while it names one',
+            message: 'the reference `#response-1` names 2 elements',
+        );
+    }
+
+    /**
+     * 🛑 The identity check, which stands if the library ever resolves a
+     * reference to a node other than the element.
+     *
+     * No document reaches it today: the reference must name the element's own
+     * id, the id must name one element, and xmlseclibs 4 refuses a reference
+     * that resolves to several. So the library is stood in for, reporting a
+     * validated node the way a regressed one might, and the check is called
+     * directly. It must refuse any node that is not the element whose claims
+     * are read, and no node, and two.
+     */
+    public function test_a_validated_node_that_is_not_the_element_is_refused(): void
+    {
+        $document = SafeXml::parse($this->idp->valid());
+        $response = $document->documentElement;
+
+        $this->assertNotNull($response);
+
+        $assertion = SafeXml::child($response, HostileSamlResponses::ASSERTION, 'Assertion');
+
+        $this->assertNotNull($assertion);
+
+        $check = new \ReflectionMethod(SignatureVerifier::class, 'assertValidatedNodeIs');
+
+        $cases = [
+            'another element' => [['response-1' => $assertion], 'another <Assertion>'],
+            'no node' => [null, 'no single element'],
+            'two nodes' => [['response-1' => $response, 'assertion-1' => $assertion], 'no single element'],
+        ];
+
+        foreach ($cases as $case => [$reported, $covers]) {
+            try {
+                $check->invoke($this->verifier, self::libraryReporting($reported), $response);
+                $this->fail("🛑 {$case} was accepted as the signed element");
+            } catch (SamlRefused $refused) {
+                $this->assertSame(SamlRejection::SignatureWrapped, $refused->rejection, $case);
+                $this->assertSame(
+                    "the signature covers {$covers}, not the <Response> whose claims would be read",
+                    $refused->getMessage(),
+                    $case,
+                );
+            }
+        }
+
+        /* And the element itself, reported alone, passes. */
+        $check->invoke($this->verifier, self::libraryReporting(['response-1' => $response]), $response);
+    }
+
+    /** A signature with no value does not verify. xmlseclibs throws; DocUp refuses. */
+    public function test_a_signature_without_its_value_does_not_verify(): void
+    {
+        $xml = $this->tampered($this->idp->valid(), static function (\DOMXPath $xpath): void {
+            self::remove($xpath, '/samlp:Response/ds:Signature/ds:SignatureValue');
+        });
+
+        $this->assertRefusal(
+            SamlRejection::SignatureInvalid,
+            $xml,
+            fn ($response) => $response,
+            'no value is not a valid signature',
+            message: 'the signature on <Response> does not verify',
+        );
+    }
+
+    /**
+     * The binding's key must come as an X.509 certificate.
+     *
+     * The same key as a bare public key would verify these signatures, so the
+     * refusal can only come from reading it as a certificate, which is what
+     * the binding stores and what its fingerprint is taken over.
+     */
+    public function test_a_bare_public_key_is_not_a_certificate(): void
+    {
+        $key = openssl_pkey_get_public($this->idp->certificate());
+
+        $this->assertNotFalse($key);
+
+        $details = openssl_pkey_get_details($key);
+
+        $this->assertIsArray($details);
+        $this->assertIsString($details['key']);
+
+        $this->assertRefusal(
+            SamlRejection::ConfigInvalid,
+            $this->idp->valid(),
+            fn ($response) => $response,
+            'a key is not a certificate',
+            certificate: $details['key'],
+            message: 'the binding\'s certificate is not a usable X.509 certificate',
         );
     }
 
@@ -298,12 +563,17 @@ final class SignatureVerifierTest extends TestCase
     /**
      * @param  callable(\DOMElement): \DOMElement  $pick  the element to verify
      */
+    /**
+     * @param  string|null  $message  the refusal's exact text, which is what the
+     *                                audit log records and an operator reads
+     */
     private function assertRefusal(
         SamlRejection $expected,
         string $xml,
         callable $pick,
         string $because,
         ?string $certificate = null,
+        ?string $message = null,
     ): void {
         $document = SafeXml::parse($xml);
         $response = $document->documentElement;
@@ -315,6 +585,75 @@ final class SignatureVerifierTest extends TestCase
             $this->fail($because.' — but it verified');
         } catch (SamlRefused $refused) {
             $this->assertSame($expected, $refused->rejection, $because);
+
+            if ($message !== null) {
+                $this->assertSame($message, $refused->getMessage(), $because);
+            }
         }
+    }
+
+    /**
+     * `$xml` after `$change`, which gets the document and an XPath with the
+     * `samlp`, `saml` and `ds` prefixes bound. For changes made after signing.
+     *
+     * @param  callable(\DOMXPath): void  $change
+     */
+    private function tampered(string $xml, callable $change): string
+    {
+        $document = new \DOMDocument;
+        $document->loadXML($xml);
+
+        $xpath = new \DOMXPath($document);
+        $xpath->registerNamespace('samlp', HostileSamlResponses::PROTOCOL);
+        $xpath->registerNamespace('saml', HostileSamlResponses::ASSERTION);
+        $xpath->registerNamespace('ds', SignatureVerifier::DSIG);
+
+        $change($xpath);
+
+        return (string) $document->saveXML();
+    }
+
+    /** The first element `$query` names. A fixture without one fails the test. */
+    private static function node(\DOMXPath $xpath, string $query): \DOMElement
+    {
+        $nodes = $xpath->query($query);
+        $node = $nodes === false ? null : $nodes->item(0);
+
+        if (! $node instanceof \DOMElement) {
+            throw new \RuntimeException("the fixture has no {$query}");
+        }
+
+        return $node;
+    }
+
+    /**
+     * xmlseclibs, reporting `$nodes` as the nodes its references validated.
+     *
+     * @param  array<int|string, \DOMNode>|null  $nodes
+     */
+    private static function libraryReporting(?array $nodes): XMLSecurityDSig
+    {
+        return new class($nodes) extends XMLSecurityDSig
+        {
+            /** @param  array<int|string, \DOMNode>|null  $nodes */
+            public function __construct(private readonly ?array $nodes)
+            {
+                parent::__construct();
+            }
+
+            /** @return array<int|string, \DOMNode>|null */
+            public function getValidatedNodes()
+            {
+                return $this->nodes;
+            }
+        };
+    }
+
+    /** Remove the first element `$query` names. */
+    private static function remove(\DOMXPath $xpath, string $query): void
+    {
+        $node = self::node($xpath, $query);
+
+        $node->parentNode?->removeChild($node);
     }
 }

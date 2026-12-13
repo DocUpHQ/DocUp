@@ -48,6 +48,7 @@ final class BrandingSyncCommand extends Command
 
     protected $description = 'Record §8.14.1’s token registry in token_definitions (§10.7)';
 
+    /** Record §8.14.1's token registry in token_definitions (§10.7). */
     public function handle(): int
     {
         $expected = [];

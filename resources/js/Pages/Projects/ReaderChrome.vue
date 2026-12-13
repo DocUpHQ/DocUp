@@ -5,7 +5,7 @@ import { computed, reactive } from 'vue'
 import { router, usePage } from '@inertiajs/vue3'
 
 // 🛑 SPEC 8.15's per-project reader-chrome settings and SPEC 8.6.5's version order
-// (Phase 43, RM-55 D1-03, RM-111 A-12). Every rule is the server's: the
+// (RM-55 D1-03, RM-111 A-12). Every rule is the server's: the
 // selector grammar, the vocabularies and the order's slugs are checked by the
 // same writer API v3's project update calls, so this page only collects input.
 const props = defineProps({

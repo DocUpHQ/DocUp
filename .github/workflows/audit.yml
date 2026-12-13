@@ -1,11 +1,11 @@
 # SPDX-FileCopyrightText: 2026 The DocUp contributors
 # SPDX-License-Identifier: Apache-2.0
 #
-# 🛑 §9.3.6, §17 Phase 39 (CI-06, CI-05, L-06): the published advisories that
+# 🛑 §9.3.6 (CI-06, CI-05, L-06): the published advisories that
 # affect what DocUp locks, every day, failing loudly and telling a person.
 #
 # Why daily and not only per change: an advisory is published against code
-# that has not changed. Closing Phase 38 found the lock file shipping seven
+# that has not changed. An audit on 2026-12-11 found the lock file shipping seven
 # advisories published the day before (#207). The gate's baseline job runs
 # `composer audit`, but only when something is pushed, and it audits nothing
 # on the npm side, where L-06's `ws` advisory was. A quiet `main` waits for

@@ -19,6 +19,11 @@ final class TeamRefused extends \RuntimeException implements Refusal
         parent::__construct($rejection->value.($detail === '' ? '' : ': '.$detail));
     }
 
+    /**
+     * Refuse for one of {@see TeamRejection}'s reasons.
+     *
+     * @param  string  $detail  appended to the identifier after a colon; empty adds nothing
+     */
     public static function of(TeamRejection $rejection, string $detail = ''): self
     {
         return new self($rejection, $detail);

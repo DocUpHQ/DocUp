@@ -7,9 +7,12 @@ declare(strict_types=1);
 
 namespace App\Actions\Fortify;
 
+use App\Audit\ActorType;
+use App\Audit\Audit;
 use App\Auth\EmailChanges;
 use App\Auth\SessionStamps;
 use App\Models\User;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -18,11 +21,11 @@ use Laravel\Fortify\Contracts\UpdatesUserProfileInformation;
 
 final class UpdateUserProfileInformation implements UpdatesUserProfileInformation
 {
-    /*
+    /**
      * Injected rather than fetched with `app()`: Larastan resolves an `app()`
      * call at analysis time to type it, and resolving this service builds the
      * notifier's graph, which needs an application key CI's analysis job does
-     * not have (Phase 42, the baseline gate's "No application encryption key").
+     * not have (the baseline gate's "No application encryption key").
      *
      * 🛑 And the session is the REQUEST's, never `session()`. Larastan types a
      * call forwarded through a manager by building the manager's default
@@ -31,6 +34,8 @@ final class UpdateUserProfileInformation implements UpdatesUserProfileInformatio
      * That, not the injection above, was the baseline gate's failure;
      * reproduced with APP_KEY empty and the session defaults
      * (SESSION_DRIVER=database, SESSION_ENCRYPT=true).
+     *
+     * @param  EmailChanges  $changes  an address change, confirmed by the new address first
      */
     public function __construct(private readonly EmailChanges $changes) {}
 
@@ -64,7 +69,7 @@ final class UpdateUserProfileInformation implements UpdatesUserProfileInformatio
          * 🛑 The published stub branched on `$user instanceof MustVerifyEmail`
          * and called updateVerifiedUser(). DocUp's User does NOT implement that
          * contract, because email verification is deliberately disabled in
-         * config/fortify.php — Phase 02 has no mail templates (§8.18), and
+         * config/fortify.php — DocUp sends no verification mail (§8.18), and
          * enabling verification would hold every invited member at an
          * unsendable email.
          *
@@ -91,7 +96,26 @@ final class UpdateUserProfileInformation implements UpdatesUserProfileInformatio
          * answers ({@see EmailChanges}). Until then the old address stays the
          * account's recovery channel.
          */
-        $user->forceFill(['name' => $input['name']])->save();
+        $renamed = (string) $user->name !== (string) $input['name'];
+
+        /*
+         * §8.22.4: a new name and its audit event commit together. The name
+         * stays out of the payload: §8.22.5 keeps personal data out of a
+         * hashed payload, which could never be erased.
+         */
+        DB::transaction(static function () use ($user, $input, $renamed): void {
+            $user->forceFill(['name' => $input['name']])->save();
+
+            if ($renamed) {
+                Audit::record(
+                    action: 'user.name.changed',
+                    actorType: ActorType::User,
+                    actorId: $user->id,
+                    subjectType: 'user',
+                    subjectId: $user->id,
+                );
+            }
+        });
 
         if ($changingEmail) {
             $this->changes->request($user, (string) $input['email']);
@@ -101,7 +125,7 @@ final class UpdateUserProfileInformation implements UpdatesUserProfileInformatio
 
     // 🛑 updateVerifiedUser() removed. It was only reachable from the
     // MustVerifyEmail branch above, which can never be true here, and it called
-    // sendEmailVerificationNotification() — a notification Phase 02 has no
+    // sendEmailVerificationNotification() — a notification DocUp has no
     // template for (§8.18). Left in place it would have been read as "changing
     // your email re-verifies it", which is not what this installation does.
 }

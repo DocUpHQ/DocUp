@@ -37,6 +37,12 @@ use App\Tls\Acme\Jws;
  */
 final readonly class AcmeCertificateSource implements CertificateSource
 {
+    /**
+     * @param  AcmeAccount  $account  the account the certificate is ordered under
+     * @param  AcmeAccountKey  $keys  opens the account's key
+     * @param  HardenedEgressClient  $egress  the only way out (§4.3/7)
+     * @param  AcmeChallenges  $challenges  where HTTP-01 key authorisations are answered
+     */
     public function __construct(
         private AcmeAccount $account,
         private AcmeAccountKey $keys,

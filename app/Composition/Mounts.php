@@ -23,9 +23,8 @@ use Illuminate\Support\Facades\DB;
 /**
  * The write side of §8.7.2's composition edge.
  *
- * Phase 03 created `component_mounts` with all three of §8.7.3's unique
- * constraints and nothing that wrote to it except a test fixture. This is
- * that write path, and it exists so the two rules a unique index cannot
+ * The write path for `component_mounts`, beside all three of §8.7.3's unique
+ * constraints, so the two rules a unique index cannot
  * express — §8.7.7's ceiling and §8.7.8's grant — are asked before a row is
  * inserted rather than discovered afterwards.
  *
@@ -39,6 +38,11 @@ use Illuminate\Support\Facades\DB;
  */
 final readonly class Mounts
 {
+    /**
+     * @param  MountPolicy  $policy  §8.7.7's ceiling and §8.7.8's grant, asked before a mount
+     *                               exists
+     * @param  ReaderPolicies  $policies  each project's reader policy
+     */
     public function __construct(
         private MountPolicy $policy = new MountPolicy,
         private ReaderPolicies $policies = new ReaderPolicies,
@@ -51,13 +55,12 @@ final readonly class Mounts
      * grant and §8.7.7's ceiling are read inside the transaction that
      * inserts the row, with the component row locked first and re-read
      * under the lock — so a grant revoked, or a ceiling changed, cannot land
-     * between the answer and the insert it permits. Phase 13 asked both
-     * questions before any transaction existed, which made each of them a
-     * check-then-act race against the write it guarded. The locked row is
-     * the one {@see Components::setMinAccess()} writes, so a mount and a
-     * ceiling change on one component are serialised on it rather than
-     * interleaved, and the snapshot written here is the ceiling the other
-     * left behind.
+     * between the answer and the insert it permits. Asked outside the
+     * transaction, each would be a check-then-act race against the write it
+     * guards. The locked row is the one {@see Components::setMinAccess()}
+     * writes, so a mount and a ceiling change on one component are serialised
+     * on it rather than interleaved, and the snapshot written here is the
+     * ceiling the other left behind.
      *
      * @param  string  $mountPath  '' for the primary mount at the version root
      * @param  SelectorKind  $selector  §8.7.5; the mount's version selector
@@ -71,7 +74,8 @@ final readonly class Mounts
      *
      * @throws CompositionRefused
      * @throws ModelNotFoundException when the component was deleted while the
-     *                                mount was being made
+     *                                mount was being made, or belongs to
+     *                                another organisation than the version
      */
     public function attach(
         ProjectVersion $version,
@@ -133,7 +137,20 @@ final readonly class Mounts
          * deciding either from a model read before the lock would put the
          * race straight back.
          */
-        $component = Component::query()->whereKey($given->id)->lockForUpdate()->firstOrFail();
+        $component = Component::query()
+            ->whereKey($given->id)
+            /*
+             * 🛑 A mount never crosses organisations (§8.2.1). The tenancy
+             * scope already hides another organisation's component from a
+             * scoped caller; this is the second control, on the write path
+             * itself, for a caller that spans every organisation, such as a
+             * console command or a job (RM-233). Not found, as
+             * the scope would answer, so the refusal reveals nothing about
+             * another organisation.
+             */
+            ->where('organisation_id', $version->organisation_id)
+            ->lockForUpdate()
+            ->firstOrFail();
 
         $project = $version->project;
 
@@ -345,11 +362,6 @@ final readonly class Mounts
              * override the system MUST auto-generate redirect rows for
              * every shadowed path identified from the affected builds'
              * file manifests."
-             *
-             * Phase 13 refused a second mount outright, naming this
-             * requirement and two others as the reason. All three ship
-             * together in this phase, which is why the blanket refusal is
-             * gone and this one is here instead.
              *
              * The override does NOT skip the work — it moves it to publish,
              * where {@see CompositionCollisions} can see the actual file

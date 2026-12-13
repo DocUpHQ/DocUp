@@ -37,7 +37,7 @@ final class BedrockTest extends TestCase
      * visitors**", so an anonymous visitor now gets that page.
      *
      * ~~A SIGNED-IN user keeps Phase 01's behaviour exactly.~~ **SUPERSEDED
-     * (Phase 42, 2026-12-11, RM-24).** Sending a signed-in user to `/login`
+     * (2026-12-11, RM-24).** Sending a signed-in user to `/login`
      * made a cycle: the guest guard on `/login` sends them back to `/`. They
      * now go to the landing page, and `Feature\Auth\SignInJourneyTest`
      * follows every hop. `Feature\Installation\ProjectIndexTest` owns the

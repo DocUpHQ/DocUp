@@ -89,6 +89,36 @@
 	acme_ca {$DOCUP_EDGE_ACME_DIRECTORY:https://acme-v02.api.letsencrypt.org/directory}
 }
 
+# SPEC 8.9.5's inbound strip, one definition for both listeners. Caddy's
+# `request_header -Name*` deletes every header whose name starts with Name.
+#
+# 🛑 X-DocUp-* is stripped by name, not by family, and four names pass. The
+# generic webhook's X-DocUp-Signature, -Delivery and -Event are written by the
+# sender and verified by HMAC (SPEC 8.19.3), so stripping them would break a
+# shipped trigger. X-DocUp-Assertion is the name config/docup.php suggests
+# for a terminator's shared secret. Stripping the family as SPEC 8.9.5 words
+# it waits on an amendment to that section (RM-95). Until then,
+# tests/Feature/Edge/InboundHeaderStripTest.php fails on any X-DocUp-* name
+# in the product that this list and nginx's do not both strip, or exempt
+# with a reason.
+(strip_inbound_trust_headers) {
+	request_header -X-Accel-*
+	request_header -X-Forwarded-Host
+	request_header -X-Client-Cert
+	request_header -X-DocUp-Analytics
+	request_header -X-DocUp-Capability
+	request_header -X-DocUp-Decision
+	request_header -X-DocUp-Log-Complete
+	request_header -X-DocUp-Log-Next
+	request_header -X-DocUp-Maintenance
+	request_header -X-DocUp-Notice
+	request_header -X-DocUp-Probe
+	request_header -X-DocUp-Project
+	request_header -X-DocUp-Refusal
+	request_header -X-DocUp-Resolver
+	request_header -X-DocUp-Version
+}
+
 # -------------------------------------------------------------------------------
 # SPEC 8.10.16: "Adding, verifying, activating, suspending or removing a domain
 # MUST take effect with **no proxy restart, config render or reload** in the
@@ -103,6 +133,9 @@
 # -------------------------------------------------------------------------------
 :443 {
 	root /app/public
+
+	# 🛑 SPEC 8.9.5, inbound: see the same line in the :80 block for why.
+	import strip_inbound_trust_headers
 
 	tls {
 		# 🛑 SPEC 8.10.14's database-served certificates, at handshake time.
@@ -182,6 +215,18 @@
 
 :80 {
 	root /app/public
+
+	# 🛑 SPEC 8.9.5: "The edge MUST strip inbound X-Accel-*, X-DocUp-*,
+	# X-Forwarded-Host and X-Client-Cert unconditionally" (RM-95, S2-05).
+	# Each is a name the edge or the application could one day treat as
+	# something the edge itself said: X-Accel-* is nginx's handoff family,
+	# X-DocUp-* is this product's own, X-Forwarded-Host is the
+	# GHSA-mp38-vprc-7hf5 class SPEC 8.9.4 names, and X-Client-Cert is a
+	# terminator's certificate. A client's copy is removed here, before any
+	# handler, so nothing behind this line can read one. What this file sets
+	# itself, inside `intercept`, is set after and is not affected. The
+	# snippet says which X-DocUp-* names pass, and why.
+	import strip_inbound_trust_headers
 
 	# -----------------------------------------------------------------------
 	# The artifact byte handoff (SPEC 8.9.8).

@@ -40,6 +40,10 @@ use Illuminate\Database\Eloquent\Scope;
  */
 trait BelongsToOrganisation
 {
+    /**
+     * Scope every query to the declared organisation, unless the context spans
+     * them all, and stamp it on a new row that names none (§8.2.1).
+     */
     public static function bootBelongsToOrganisation(): void
     {
         static::addGlobalScope(new class implements Scope
@@ -72,17 +76,17 @@ trait BelongsToOrganisation
              * explicit null is a **declaration** and a missing key is an
              * **omission**, and only the omission is this hook's business.
              *
-             * 🛑 Phase 26b is why. §8.12.4 makes `ldap`, `mtls` and
+             * 🛑 Installation-scope federation is why. §8.12.4 makes `ldap`, `mtls` and
              * `header_trust` installation-scope only, an installation-scoped
              * binding has no organisation, and
              * {@see \App\Auth\Providers\Federation\ReaderProvisioning}
              * deliberately writes the binding's organisation -- null -- because
              * §8.12.1 keys a reader identity on `(binding_id, subject_hash)`
-             * with no organisation in it. The old null check turned that
+             * with no organisation in it. A null check would turn that
              * declaration into `require()`, which throws inside the
              * `acrossAllOrganisations()` span the provisioning runs in: an
              * installation-scoped binding could not provision a reader at all,
-             * and the error named the tenancy context rather than the cause.
+             * and the error would name the tenancy context rather than the cause.
              *
              * 🛑 What this does NOT weaken: the schema stays the authority on
              * whether null is allowed. `reader_identities.organisation_id` is

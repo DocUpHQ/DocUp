@@ -24,6 +24,16 @@ namespace App\Artifacts;
  */
 final class IngestCaps
 {
+    /**
+     * §8.8.2's caps on one archive.
+     *
+     * @param  int  $files  the most entries
+     * @param  int  $totalBytes  the most bytes, expanded, across every entry
+     * @param  int  $fileBytes  the most bytes, expanded, in one entry
+     * @param  float  $compressionRatio  the most one entry may expand by, expanded
+     *                                   size to stored size
+     * @param  int  $archiveBytes  the most bytes the archive itself may hold
+     */
     public function __construct(
         public readonly int $files,
         public readonly int $totalBytes,

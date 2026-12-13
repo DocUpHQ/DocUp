@@ -16,13 +16,13 @@ use Illuminate\Support\Facades\DB;
 /**
  * The §20.3 classes `docup:purge` sweeps itself, as bounded batched deletes.
  *
- * 🛑 Three of these had no sweep at all before Phase 35 — `sessions`,
- * `build_steps` and `domain_tombstones` — and a fourth, `access_decisions`, is
- * partitioned for a `DROP PARTITION` that nothing issued. §20.3 published a
- * retention period for each of them from Phase 00. A published period nothing
- * enforces is the quietly-false compliance claim §8.22.8 names in its own
- * rationale, so closing these is the point of the clause rather than a tidy-up
- * beside it.
+ * 🛑 Three of these — `sessions`, `build_steps` and `domain_tombstones` —
+ * have no other sweep, and a fourth, `access_decisions`, is partitioned
+ * for a `DROP PARTITION` that nothing else issues. §20.3 publishes a
+ * retention period for each of them. A published period nothing enforces
+ * is the quietly-false compliance claim §8.22.8 names in its own
+ * rationale, so sweeping these is the point of the clause rather than a
+ * tidy-up beside it.
  *
  * ## Bounded, like every other sweep here
  *
@@ -41,6 +41,10 @@ final class RetentionSweep
     /** Statements per table per run, so one night cannot run unbounded. */
     public const int MAX_BATCHES = 200;
 
+    /**
+     * @param  Retention  $retention  the retention figure in force for each class (§20.3)
+     * @param  Partitions  $partitions  adds the partitions a table will need (§10.9)
+     */
     public function __construct(
         private readonly Retention $retention,
         private readonly Partitions $partitions,
@@ -263,7 +267,7 @@ final class RetentionSweep
         if ($doomed !== [] && ! $dryRun) {
             /*
              * 🛑 As the maintenance principal, not as this application
-             * (§8.22.1, Phase 38). The application's database user holds no
+             * (§8.22.1). The application's database user holds no
              * ALTER or DROP any more, so this statement cannot run on its
              * connection. That is the point: the same privilege would let it
              * drop the audit log's triggers. `docup:purge` runs in the

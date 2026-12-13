@@ -14,7 +14,6 @@ use App\Auth\MfaEnforcement;
 use App\Auth\Role;
 use App\Auth\RoleResolver;
 use App\Auth\SessionStamps;
-use App\Http\Middleware\RequireRecentAuthentication;
 use App\Models\BreakGlassGrant;
 use App\Models\Project;
 use App\Models\User;
@@ -37,7 +36,7 @@ use Illuminate\Support\Facades\DB;
  * Five requirements in one sentence, and the reason they are all enforced here
  * rather than in a controller is the one {@see ApiTokens} gives for
  * minting: a second activation path is a second place to forget one of them.
- * The route also carries {@see RequireRecentAuthentication}, which is defence
+ * The route also carries `App\Http\Middleware\RequireRecentAuthentication`, which is defence
  * in depth and better UX — it redirects to the confirmation page rather than
  * throwing — but the service does not trust it.
  *
@@ -98,6 +97,14 @@ final readonly class BreakGlass
     /** The column's width, and what keeps the field answerable in a review. */
     public const int MAX_REASON = 500;
 
+    /**
+     * @param  RoleResolver  $roles  the actor's roles, which decide whether a
+     *                               window may be opened or closed
+     * @param  Session  $session  the actor's own session, whose second-factor and
+     *                            confirmation stamps a window needs
+     * @param  Notifications  $notifications  how the installation's owners hear
+     *                                        that a window was opened
+     */
     public function __construct(
         private RoleResolver $roles,
         private Session $session,
@@ -130,12 +137,11 @@ final readonly class BreakGlass
         $grant = DB::transaction(function () use ($actor, $project, $reason, $now): BreakGlassGrant|BreakGlassRejection {
             /*
              * 🛑 §8.12.20's "3/hour" is counted under this actor's row lock,
-             * in the transaction that inserts the grant (C-17, Phase 40).
+             * in the transaction that inserts the grant (C-17).
              *
-             * Counted before the transaction, as it was until Phase 40, two
-             * concurrent requests from one owner could both read two grants
-             * and both insert a third, so the limit was a check-then-act
-             * race: three per hour per request rather than per person. The
+             * Counted before the transaction, two concurrent requests from one owner
+             * could both read two grants and both insert a third, so the limit would be a
+             * check-then-act race: three per hour per request rather than per person. The
              * `users` row is the lock because the limit is per person, and
              * every open by this person takes it first, so the second waits
              * for the first to commit and then counts its grant.
@@ -225,9 +231,9 @@ final readonly class BreakGlass
          * 🛑 The holder, or any installation owner, and nobody else (C-17).
          *
          * Closing narrows access, which is why it takes no step-up. It does
-         * not make it everybody's to do: until Phase 40 any signed-in member
-         * of the organisation who could name a grant could end an owner's
-         * window in the middle of an incident. The holder may close their
+         * not make it everybody's to do: otherwise any signed-in member of the
+         * organisation who could name a grant could end an owner's window in the
+         * middle of an incident. The holder may close their
          * own window even after losing the owner role, because closing only
          * ever narrows.
          */
@@ -298,6 +304,39 @@ final readonly class BreakGlass
         return is_string($id) ? $id : null;
     }
 
+    /**
+     * Whether to offer this person the control at all (RM-239).
+     *
+     * Only the first of {@see self::open()}'s preconditions, and only for the
+     * dashboard's sake: the page offers the control to installation owners and
+     * to nobody else. It decides nothing. {@see self::open()} still checks all
+     * five, and a refusal there is what the page shows.
+     */
+    public function mayOffer(User $actor): bool
+    {
+        return in_array(Role::InstallationOwner, $this->roles->rolesAnywhere($actor), true);
+    }
+
+    /**
+     * The windows open on a project now, newest first, for the dashboard
+     * (RM-239): an owner in an incident needs to see what is already open, and
+     * close it, without calling the route by hand.
+     *
+     * @return list<BreakGlassGrant>
+     */
+    public function openOn(Project $project, ?int $now = null): array
+    {
+        $now ??= time();
+
+        return array_values(BreakGlassGrant::query()
+            ->where('project_id', $project->id)
+            ->whereNull('closed_at')
+            ->where('expires_at', '>', date('Y-m-d H:i:s.v', $now))
+            ->orderByDesc('opened_at')
+            ->get()
+            ->all());
+    }
+
     /** How many windows this person has opened in the last hour. */
     public function openedInTheLastHour(User $actor, ?int $now = null): int
     {
@@ -318,7 +357,7 @@ final readonly class BreakGlass
          * `rolesAnywhere` with no organisation, which resolves installation
          * scope — an installation owner's assignment is not organisation-bound.
          */
-        if (! in_array(Role::InstallationOwner, $this->roles->rolesAnywhere($actor), true)) {
+        if (! $this->mayOffer($actor)) {
             $this->refuse($actor, BreakGlassRejection::NotAnInstallationOwner);
         }
     }
@@ -331,7 +370,7 @@ final readonly class BreakGlass
         }
 
         /*
-         * 🛑 And this session used it (C-17, Phase 40). Enrolment is a fact
+         * 🛑 And this session used it (C-17). Enrolment is a fact
          * about the account; §8.12.20's "behind MFA" is about the person at
          * the keyboard. Read from the session, like step-up below, so a
          * caller cannot vouch for it.
@@ -357,7 +396,7 @@ final readonly class BreakGlass
         $confirmedAt = $this->session->get(SessionStamps::CONFIRMED_AT);
 
         $fresh = is_int($confirmedAt)
-            && $now - $confirmedAt < RequireRecentAuthentication::SENSITIVE_MINUTES * 60;
+            && $now - $confirmedAt < SessionStamps::SENSITIVE_MINUTES * 60;
 
         if (! $fresh) {
             $this->refuse($actor, BreakGlassRejection::StepUpRequired);

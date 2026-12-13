@@ -76,11 +76,9 @@ final class TelemetryPayload
             /*
              * The release, or `unknown`.
              *
-             * 🛑 Not invented. DocUp has no release identifier at runtime until
-             * §17's Phase 36 builds `docup:upgrade` and the release process
-             * stamps one; reporting a number this code made up would be worse
-             * than reporting that it does not know. `DOCUP_RELEASE` is read
-             * when the release process sets it.
+             * 🛑 Not invented. `DOCUP_RELEASE` is read when the release process
+             * sets it; where it does not, reporting a number this code made up
+             * would be worse than reporting that it does not know.
              */
             'release' => $this->release(),
             'php' => PHP_VERSION,

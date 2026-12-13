@@ -36,6 +36,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Session;
+use Inertia\Testing\AssertableInertia;
 use Laravel\Fortify\Events\TwoFactorAuthenticationConfirmed;
 use PragmaRX\Google2FA\Google2FA;
 use Tests\Support\AbuseCorpus;
@@ -100,7 +101,7 @@ final class BreakGlassTest extends TestCase
         parent::tearDown();
     }
 
-    // ----------------------------------------- C-17 (Phase 40): the design notes
+    // ----------------------------------------- C-17: the design notes
 
     /**
      * 🛑 §8.12.20's "behind MFA" is asked of the SESSION (C-17, §9.4's
@@ -335,6 +336,71 @@ final class BreakGlassTest extends TestCase
         $this->assertNotNull(BreakGlassGrant::query()->withoutGlobalScopes()->findOrFail($grant->id)->closed_at);
     }
 
+    /**
+     * 🛑 RM-239: the control is on the project page, for installation owners
+     * and nobody else, and it shows the windows already open.
+     *
+     * An owner in an incident used to have to call the route by hand, with a
+     * CSRF token and a step-up, at the moment they could least afford to.
+     */
+    public function test_the_project_page_offers_the_control_to_an_owner_only(): void
+    {
+        /*
+         * The page's shell, not the built front end: the abuse-corpus job runs
+         * this file with no `npm run build`, and the props are what is tested.
+         */
+        $this->withoutVite();
+
+        $grant = app(BreakGlass::class)->open($this->owner, $this->project, $this->reason());
+        $member = $this->userWith(Role::OrgAdmin, mfa: true);
+
+        $this->context->forget();
+
+        $page = '/o/'.$this->organisation->slug.'/projects/'.$this->project->slug;
+
+        $this->actingAs($this->owner)
+            ->withSession($this->signedInSession())
+            ->get($page)
+            ->assertOk()
+            ->assertInertia(fn (AssertableInertia $view) => $view
+                ->component('Projects/Show')
+                ->where('breakGlass.window_minutes', BreakGlass::WINDOW_MINUTES)
+                ->where('breakGlass.min_reason', BreakGlass::MIN_REASON)
+                ->where('breakGlass.opened_this_hour', 1)
+                ->has('breakGlass.open', 1)
+                ->where('breakGlass.open.0.uuid', (string) $grant->uuid)
+                ->where('breakGlass.open.0.mine', true)
+                ->where('breakGlass.open.0.reason', $this->reason()));
+
+        $this->actingAs($member)
+            ->withSession($this->signedInSession())
+            ->get($page)
+            ->assertOk()
+            ->assertInertia(fn (AssertableInertia $view) => $view
+                ->component('Projects/Show')
+                ->where('breakGlass', null));
+    }
+
+    /**
+     * RM-239: a refusal through the dashboard carries its identifier beside
+     * its message, as the JSON client's does, so the page can say which
+     * precondition failed.
+     */
+    public function test_a_refusal_through_the_dashboard_carries_its_reason(): void
+    {
+        $this->context->forget();
+        Session::forget(SessionStamps::SECOND_FACTOR_AT);
+
+        $this->actingAs($this->owner)
+            ->withSession($this->signedInSession(secondFactor: false))
+            ->from('/o/'.$this->organisation->slug.'/projects/'.$this->project->slug)
+            ->post($this->openUrl(), ['reason' => $this->reason()])
+            ->assertRedirect()
+            ->assertSessionHasErrors(['refusal' => BreakGlassRejection::SecondFactorNotProven->value]);
+
+        $this->assertSame(0, DB::table('break_glass_grants')->where('user_id', $this->owner->id)->count());
+    }
+
     // -------------------------------------------- §8.12.20's five preconditions
 
     /** 🛑 A fully-qualified owner opens a window, and everything is recorded. */
@@ -426,6 +492,38 @@ final class BreakGlassTest extends TestCase
         Session::put(SessionStamps::CONFIRMED_AT, time() - 60);
         $this->assertTrue(
             app(BreakGlass::class)->open($this->owner, $this->project, $this->reason())->isOpen(),
+        );
+    }
+
+    /**
+     * 🛑 The window's edges, to the second: a confirmation exactly five
+     * minutes old is stale, and one a second younger is not.
+     *
+     * The test above stands a second outside the window and four minutes
+     * inside it, so a window that kept its own last second, or one that
+     * closed a few seconds early, would pass it. The strict edge matches
+     * `SessionStamps::confirmedWithin()`, which the other step-up checks use.
+     * `$now` is passed rather than read, so a clock tick between writing the
+     * stamp and checking it cannot carry a case across the edge.
+     */
+    public function test_the_step_up_window_closes_at_exactly_five_minutes(): void
+    {
+        $now = time();
+
+        Session::put(SessionStamps::CONFIRMED_AT, $now - 5 * 60);
+
+        try {
+            app(BreakGlass::class)->open($this->owner, $this->project, $this->reason(), $now);
+            $this->fail('a confirmation exactly five minutes old opened the window');
+        } catch (BreakGlassRefused $refused) {
+            $this->assertSame(BreakGlassRejection::StepUpRequired, $refused->rejection);
+        }
+
+        Session::put(SessionStamps::CONFIRMED_AT, $now - 5 * 60 + 1);
+
+        $this->assertTrue(
+            app(BreakGlass::class)->open($this->owner, $this->project, $this->reason(), $now)->isOpen(),
+            'a confirmation one second inside the window did not open it',
         );
     }
 

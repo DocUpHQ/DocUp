@@ -7,7 +7,6 @@ declare(strict_types=1);
 
 namespace App\Auth;
 
-use App\Http\Middleware\RequireMfaEnrolment;
 use App\Models\Organisation;
 use App\Models\User;
 
@@ -30,7 +29,7 @@ use App\Models\User;
  * 4. If all three, are they asking for something they must be allowed to reach
  *    anyway, so they can fix it?
  *
- * This class owns 1–3. {@see RequireMfaEnrolment} owns 4,
+ * This class owns 1–3. `App\Http\Middleware\RequireMfaEnrolment` owns 4,
  * because only the transport knows what was asked for.
  *
  * ## 🛑 The installation switch dominates
@@ -53,14 +52,19 @@ use App\Models\User;
  * ## 🛑 Passkeys are deliberately absent
  *
  * §8.13.4 says "with passkeys where the library proves production-ready (§18)"
- * and §18 carries **no passkey row** — not an unverified one, none at all. Phase
- * 02's `config/fortify.php` already recorded the consequence by leaving
- * `Features::passkeys()` commented out. Phase 26a proposes the amendment that
- * adds the §18 assumption rather than inventing a verdict for an assumption
- * nobody wrote. TOTP is the mandatory path and is what this enforces.
+ * and §18 carries **no passkey row** — not an unverified one, none at all. So
+ * `config/fortify.php` leaves `Features::passkeys()` commented out, and the
+ * amendment proposed is to add the §18 assumption rather than invent a verdict
+ * for an assumption nobody wrote. TOTP is the mandatory path and is what this
+ * enforces.
  */
 final readonly class MfaEnforcement
 {
+    /**
+     * @param  RoleResolver  $roles  the roles that decide whether a person must enrol
+     * @param  OrganisationContext  $context  roles and organisations are read
+     *                                        across organisations
+     */
     public function __construct(
         private RoleResolver $roles,
         private OrganisationContext $context,
@@ -194,9 +198,10 @@ final readonly class MfaEnforcement
      * scope would filter the `organisations` read to the *current* tenant,
      * while the question is deliberately about every organisation this person
      * belongs to — they do not stop being an administrator of A while they are
-     * looking at B. So the ids come from {@see RoleResolver}, the sole reader of
-     * `role_assignments` (an architecture test enforces it), and the switch is
-     * read across the span the question needs.
+     * looking at B. So the ids come from {@see RoleResolver}, which resolves
+     * roles (`ConfinedTablesTest` confines reads of `role_assignments` to the
+     * classes it names), and the switch is read across the span the question
+     * needs.
      *
      * @return list<string> raw 16 bytes
      */

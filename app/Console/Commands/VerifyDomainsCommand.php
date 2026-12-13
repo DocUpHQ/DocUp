@@ -14,11 +14,10 @@ use Illuminate\Console\Command;
 /**
  * `docup:domains:verify` — §8.10.6's daily re-verification.
  *
- * 🛑 Scheduled, and the scheduler has to actually be running. Phase 11's
- * build log records finding that nothing in the compose file ever ran
- * `schedule:work`, so §8.22.1's audit anchor had never fired in a
- * deployment; the same hole here would mean a hostname whose DNS was
- * withdrawn keeps serving for ever. `docup:doctor` reports the scheduler,
+ * 🛑 Scheduled, and the scheduler has to actually be running. A deployment
+ * whose compose file never runs `schedule:work` never fires §8.22.1's audit
+ * anchor either, and here it would mean a hostname whose DNS was withdrawn
+ * keeps serving for ever. `docup:doctor` reports the scheduler,
  * which is the check that makes this command's absence visible.
  *
  * Re-verification is **not** what suspends a domain on its own: it runs one
@@ -34,6 +33,7 @@ final class VerifyDomainsCommand extends Command
 
     protected $description = "Re-verify custom domains' DNS proof (§8.10.6)";
 
+    /** Re-verify custom domains' DNS proof (§8.10.6). */
     public function handle(): int
     {
         $limit = $this->option('limit');

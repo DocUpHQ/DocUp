@@ -33,6 +33,7 @@ enum ExtractedFrom: string
     /** §8.16.4: Sphinx's `-b json` output. */
     case Sphinx = 'sphinx';
 
+    /** What the sections were extracted from, in the operator's words. */
     public function label(): string
     {
         return match ($this) {

@@ -18,6 +18,7 @@ use Illuminate\Support\ServiceProvider;
  */
 final class SchemaServiceProvider extends ServiceProvider
 {
+    /** Register the schema macros the §9.1 identifier policy is written with. */
     public function boot(): void
     {
         /**

@@ -7,13 +7,11 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Assurance;
 
-use Illuminate\Process\Factory;
-use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Yaml\Yaml;
 
 /**
- * 🛑 The gate is still the gate (Phase 39, CI-14).
+ * 🛑 The gate is still the gate (CI-14).
  *
  * The `thresholds` job compared four numbers, and nothing noticed a job or a
  * step removed, a step allowed to fail, or the architecture step gone. This
@@ -31,8 +29,10 @@ use Symfony\Component\Yaml\Yaml;
  *   path filter, and holds read access only;
  * - the baseline runs on the PHP floor and on the PHP the images ship
  *   (CI-19);
- * - the `thresholds` job's own script fails a lowered floor and a raised
- *   ceiling, run here with a stand-in `git`.
+ * - the `thresholds` job runs `gate-scope.php`'s comparison, against the
+ *   base on a pull request and against the commit a push replaced. What
+ *   that comparison refuses, a floor lowered or a ceiling raised among
+ *   them, GateScopeTest holds.
  *
  * 🛑 The limit, plainly. A pull request that weakens the gate can edit this
  * test in the same diff, and on that pull request both run as it wrote them.
@@ -49,7 +49,7 @@ final class GateIntegrityTest extends TestCase
 
     private const string WORKFLOW = self::ROOT.'/.github/workflows/gate.yml';
 
-    private const string THRESHOLDS = 'Compare thresholds against the base branch';
+    private const string THRESHOLDS = 'Compare every gate\'s scope against the base';
 
     /**
      * Every job, and the check names it reports. These are the names the
@@ -67,7 +67,11 @@ final class GateIntegrityTest extends TestCase
         'dco' => ['every commit is signed off'],
         'edge' => ['edge driver (caddy-intercept)', 'edge driver (nginx-accel)'],
         'sandbox' => ['build sandbox and its exit criteria'],
-        'mutation' => ['mutation score on changed domain code'],
+        'mutation-scope' => ['mutation scope from the diff'],
+        // The groups come from the diff at run time, so the names do too.
+        // None is a check the ruleset requires: a name it waited on could be
+        // one no run reports.
+        'mutation' => ['mutation score (${{ matrix.group.name }})'],
         'ldap' => ['LDAP against a real OpenLDAP'],
         'oidc' => ['OIDC against a real Keycloak'],
         'meilisearch' => ['Meilisearch runs the identical suite'],
@@ -76,12 +80,26 @@ final class GateIntegrityTest extends TestCase
     ];
 
     /**
-     * The jobs that run on pull requests only, because each compares a pull
-     * request with its base. On a push there is no base to compare with.
+     * The jobs that run on a condition, and the condition. Each compares a
+     * change with its base. `dco` has no base on a push. `thresholds`
+     * compares a push with the commit it replaced (Q-03), and only
+     * a new branch has none.
      *
-     * @var list<string>
+     * @var array<string, string>
      */
-    private const array PULL_REQUEST_ONLY = ['thresholds', 'dco'];
+    private const array CONDITIONS = [
+        'thresholds' => "github.event_name == 'pull_request' || (github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000')",
+        'dco' => "github.event_name == 'pull_request'",
+    ];
+
+    /**
+     * The one job that waits on another: the mutation groups are the scope
+     * job's output (Q-02). If the scope job fails, it is a red
+     * check of its own, so nothing is skipped silently.
+     *
+     * @var array<string, string>
+     */
+    private const array NEEDS = ['mutation' => 'mutation-scope'];
 
     /**
      * The steps that decide each job, and the lines each must still run, in
@@ -113,7 +131,7 @@ final class GateIntegrityTest extends TestCase
             'Dependency audit' => ['composer audit --locked --abandoned=fail'],
         ],
         'thresholds' => [
-            self::THRESHOLDS => [],
+            self::THRESHOLDS => ['php .github/scripts/gate-scope.php compare "$BASE" HEAD'],
         ],
         'data-classification' => [
             'Migrate and check column coverage' => ['php artisan migrate --force', 'php artisan docup:classify --check'],
@@ -131,7 +149,10 @@ final class GateIntegrityTest extends TestCase
             'Run every test that defends a corpus case' => [
                 'set -euo pipefail',
                 'grep -rl \'AbuseCorpus\' tests --include=\'*.php\' | grep -v \'^tests/Support/\' | sort',
-                'if [ "${#drivers[@]}" -lt 20 ]; then',
+                'echo (int) config("docup.gates.security_critical.corpus_min_drivers");\'',
+                'if [ -z "$floor" ] || [ "$floor" -lt 1 ]; then',
+                'exit 1',
+                'if [ "${#drivers[@]}" -lt "$floor" ]; then',
                 'exit 1',
                 './vendor/bin/pest --colors=never "${drivers[@]}"',
             ],
@@ -161,37 +182,37 @@ final class GateIntegrityTest extends TestCase
                 'test -f /var/lib/docup/spool/self-test.json',
                 'grep -q \'"passed":true\' /var/lib/docup/spool/self-test.json',
             ],
-            'Phase 07 and Phase 09 exit criteria, and the end-to-end build' => [
+            'The sandbox and build exit criteria, and the end-to-end build' => [
                 'set -o pipefail',
                 'sudo env "PATH=$PATH" "DB_HOST=${DB_HOST}" "DB_DATABASE=${DB_DATABASE}" "DOCUP_WORKSPACE_ROOT=${DOCUP_WORKSPACE_ROOT}" "DOCUP_RUNNER_SPOOL=${DOCUP_RUNNER_SPOOL}" "DOCUP_SANDBOX_NETWORK=${DOCUP_SANDBOX_NETWORK}" "DOCUP_BUILD_ISOLATION=${DOCUP_BUILD_ISOLATION}" "DOCUP_SANDBOX_EGRESS=${DOCUP_SANDBOX_EGRESS}" "DOCUP_CGROUP_ROOT=${DOCUP_CGROUP_ROOT}" "DOCUP_E2E=${DOCUP_E2E}" "NO_COLOR=${NO_COLOR}" ./vendor/bin/pest tests/Feature/Builds --colors=never 2>&1 | tee /tmp/sandbox.log',
             ],
         ],
         'mutation' => [
             'SPEC 9.4\'s mutation score' => [
-                'set -o pipefail',
-                'echo (int) config("docup.gates.security_critical.mutation_min_score");\'',
+                'set -euo pipefail',
                 'if [ -z "$min" ] || [ "$min" -lt 1 ]; then',
                 'exit 1',
-                './vendor/bin/pest --mutate --covered-only --min="$min" --class=\'App\\Auth\\CidrRange,App\\Branding\\ContrastGate,App\\Artifacts\\ChromeInjector,App\\Search\\QueryParser,App\\Search\\SearchRanking,App\\Search\\SearchGenerations\' tests/Feature/InvitationAndTokenTest.php tests/Feature/Providers/ProviderCorpusTest.php tests/Unit/Branding tests/Unit/Artifacts/ChromeInjectorTest.php tests/Feature/Addons/AddonsCorpusTest.php tests/Unit/Search tests/Feature/Search/SearchCorpusTest.php tests/Feature/Search/ExitCriteriaTest.php --colors=never 2>&1 | tee /tmp/mutation.log',
+                './vendor/bin/pest --mutate --path="$FILES" "${tests[@]}" --colors=never 2>&1 | tee /tmp/mutation.log',
+                'php .github/scripts/mutation-score.php /tmp/mutation.log "$BASE" "$min" "$max"',
             ],
         ],
         'ldap' => [
-            'SPEC 17\'s Phase 26b exit criterion 1, end to end' => [
+            'An LDAP group removal drops access, end to end' => [
                 'set -o pipefail',
                 'docker compose -f compose.yaml -f compose.ldap.yaml exec -T -e DB_DATABASE=docup_test -e DOCUP_LDAP_E2E=1 -e NO_COLOR=1 app ./vendor/bin/pest tests/Feature/Ldap --colors=never',
             ],
         ],
         'oidc' => [
-            'Two realms, one browser session (SPEC 17 Phase 24)' => ['set -euo pipefail', 'bash deploy/verify-oidc.sh'],
+            'Two realms, one browser session' => ['set -euo pipefail', 'bash deploy/verify-oidc.sh'],
         ],
         'meilisearch' => [
-            'SPEC 17\'s Phase 29 exit criterion 4, on the real engine' => [
+            'The engine contract, on the real engine' => [
                 'set -o pipefail',
                 'docker compose -f compose.yaml -f compose.meilisearch.yaml exec -T -e DB_DATABASE=docup_test -e DOCUP_SEARCH_E2E=1 -e NO_COLOR=1 app ./vendor/bin/pest tests/Feature/Search/EngineContractTest.php --colors=never',
             ],
         ],
         'tls' => [
-            'Phase 19 exit criteria' => [
+            'TLS automation and certificate sources, end to end' => [
                 'set -o pipefail',
                 'docker compose -f compose.yaml -f compose.tls.yaml exec -T -e DOCUP_E2E=1 -e NO_COLOR=1 app ./vendor/bin/pest tests/Feature/Tls tests/Unit/Tls --colors=never 2>&1 | tee /tmp/tls.log',
             ],
@@ -254,23 +275,6 @@ final class GateIntegrityTest extends TestCase
         '/\bset\s+\+o\s+(?:errexit|pipefail)\b/' => '`set +o`',
     ];
 
-    private string $fixtures;
-
-    protected function setUp(): void
-    {
-        parent::setUp();
-
-        $this->fixtures = sys_get_temp_dir().'/docup-thresholds-'.bin2hex(random_bytes(6));
-        mkdir($this->fixtures.'/bin', 0o755, true);
-    }
-
-    protected function tearDown(): void
-    {
-        self::remove($this->fixtures);
-
-        parent::tearDown();
-    }
-
     /** 🛑 Every job is still there, under the check names the ruleset requires. */
     public function test_every_job_reports_the_checks_the_ruleset_requires(): void
     {
@@ -316,13 +320,15 @@ final class GateIntegrityTest extends TestCase
         $this->assertArrayNotHasKey('defaults', $workflow, 'a default shell can drop `-e` from every step');
 
         foreach (self::jobs() as $id => $job) {
-            foreach (['continue-on-error', 'defaults', 'needs'] as $key) {
+            foreach (['continue-on-error', 'defaults'] as $key) {
                 $this->assertArrayNotHasKey($key, $job, "job `{$id}` sets `{$key}`");
             }
 
+            $this->assertSame(self::NEEDS[$id] ?? null, $job['needs'] ?? null, "job `{$id}` waits on a job it did not wait on");
+
             $this->assertSame('ubuntu-latest', $job['runs-on'] ?? null, "job `{$id}` runs somewhere else");
             $this->assertSame(
-                in_array($id, self::PULL_REQUEST_ONLY, true) ? "github.event_name == 'pull_request'" : null,
+                self::CONDITIONS[$id] ?? null,
                 $job['if'] ?? null,
                 "job `{$id}` runs on a condition it did not have",
             );
@@ -406,7 +412,7 @@ final class GateIntegrityTest extends TestCase
     /**
      * 🛑 A flag that turns skips into failures reaches the tests. `sudo`
      * resets the environment, so a flag set on the step stops there unless
-     * `sudo env` passes it on, and until Phase 39 the sandbox job's did not.
+     * `sudo env` passes it on, and until CI-19 the sandbox job's did not.
      */
     public function test_an_e2e_flag_reaches_the_suite_through_sudo(): void
     {
@@ -519,228 +525,15 @@ final class GateIntegrityTest extends TestCase
         $this->assertSame(0, $phpunit->getElementsByTagName('groups')->length, 'phpunit.xml selects or excludes groups');
     }
 
-    /** The step takes the base commit from the environment, not the script. */
+    /**
+     * The step takes the base from the environment, not the script: on a
+     * pull request its base, on a push the commit the push replaced.
+     */
     public function test_the_thresholds_step_takes_its_base_from_the_environment(): void
     {
         $step = self::step('thresholds', self::THRESHOLDS);
 
-        $this->assertSame(['BASE' => '${{ github.event.pull_request.base.sha }}'], $step['env'] ?? null);
-    }
-
-    /**
-     * 🛑 Unchanged, the job passes, and it read every number the gate
-     * commits, as config/docup.php and the PHPStan files state them.
-     */
-    public function test_the_thresholds_job_reads_every_committed_number(): void
-    {
-        [$exit, $output] = $this->compare(self::tree(), self::tree());
-
-        $this->assertSame(0, $exit, $output);
-
-        $levels = [];
-
-        foreach (['phpstan.neon' => 'floor_phpstan_level', 'phpstan-strict.neon' => 'floor_phpstan_strict_level'] as $file => $key) {
-            preg_match('/^ *level: *(\d+) *$/m', self::tree()[$file], $level);
-            $levels[$key] = (int) ($level[1] ?? -1);
-        }
-
-        $expected = [
-            ...$levels,
-            'floor_mutation_min_score' => self::committed('mutation_min_score'),
-            'floor_corpus_min_cases' => self::committed('corpus_min_cases'),
-            'ceiling_phpstan_ignores' => self::committed('phpstan_ignores'),
-            'ceiling_psalm_suppressions' => self::committed('psalm_suppressions'),
-            'ceiling_psalm_taint_baseline' => self::committed('psalm_taint_baseline'),
-            'ceiling_test_skips' => self::committed('test_skips'),
-        ];
-        ksort($expected);
-
-        [, $head] = explode("--- head ---\n", $output, 2) + [1 => ''];
-        preg_match_all('/^(\w+)=(\d+)$/m', $head, $read, PREG_SET_ORDER);
-
-        $numbers = [];
-
-        foreach ($read as [, $key, $value]) {
-            $numbers[$key] = (int) $value;
-        }
-        ksort($numbers);
-
-        $this->assertSame($expected, $numbers);
-    }
-
-    /**
-     * Moves of one number, and whether the job lets them through.
-     *
-     * @return iterable<string, array{0: string, 1: int, 2: int, 3: string}>
-     */
-    public static function moves(): iterable
-    {
-        yield 'a floor lowered' => ['corpus_min_cases', -1, 1, '::error::gate floor [floor_corpus_min_cases] DECREASED'];
-        yield 'a PHPStan level lowered' => ['level', -1, 1, '::error::gate floor [floor_phpstan_level] DECREASED'];
-        yield 'a ceiling raised' => ['test_skips', 1, 1, '::error::gate ceiling [ceiling_test_skips] INCREASED'];
-        yield 'a floor raised' => ['mutation_min_score', 1, 0, ''];
-        yield 'a ceiling lowered' => ['psalm_suppressions', -1, 0, ''];
-    }
-
-    /** 🛑 A floor may rise and a ceiling may fall; neither may go the other way. */
-    #[DataProvider('moves')]
-    public function test_the_thresholds_job_holds_each_number_in_one_direction(string $number, int $by, int $exit, string $error): void
-    {
-        [$code, $output] = $this->compare(self::tree(), self::moved(self::tree(), $number, $by));
-
-        $this->assertSame($exit, $code, $output);
-        $this->assertStringContainsString($error, $output);
-    }
-
-    /**
-     * 🛑 A number that goes is a number lowered: deleted, made something other
-     * than a plain integer, or its file deleted.
-     */
-    public function test_the_thresholds_job_fails_a_number_that_is_no_longer_read(): void
-    {
-        $removed = self::tree();
-        $removed['config/docup.php'] = (string) preg_replace("/^ *'test_skips' => \\d+,\\n/m", '', $removed['config/docup.php']);
-
-        $computed = self::tree();
-        $computed['config/docup.php'] = (string) preg_replace("/^( *'psalm_suppressions' => )(\\d+),\$/m", "\$1env('PSALM_SUPPRESSIONS', \$2),", $computed['config/docup.php']);
-
-        $deleted = self::tree();
-        unset($deleted['phpstan-strict.neon']);
-
-        foreach (['ceiling_test_skips' => $removed, 'ceiling_psalm_suppressions' => $computed, 'floor_phpstan_strict_level' => $deleted] as $key => $head) {
-            [$exit, $output] = $this->compare(self::tree(), $head);
-
-            $this->assertSame(1, $exit, $output);
-            $this->assertStringContainsString("::error::gate number [{$key}] was REMOVED", $output);
-        }
-    }
-
-    /** 🛑 A number stated twice could be compared against either copy. */
-    public function test_the_thresholds_job_fails_a_number_stated_twice(): void
-    {
-        $head = self::tree();
-        $head['config/docup.php'] = (string) preg_replace("/^( *'test_skips' => \\d+,)\$/m", "\$1\n            'test_skips' => 0,", $head['config/docup.php']);
-
-        [$exit, $output] = $this->compare(self::tree(), $head);
-
-        $this->assertSame(1, $exit, $output);
-        $this->assertStringContainsString('::error::gate number [ceiling_test_skips] is stated more than once', $output);
-    }
-
-    /**
-     * A number new at the head has nothing to compare with, and passes; the
-     * next pull request is held to it. This is the pull request that added
-     * the ceilings.
-     */
-    public function test_the_thresholds_job_passes_a_number_new_at_the_head(): void
-    {
-        $base = self::tree();
-        $base['config/docup.php'] = (string) preg_replace("/^ *'(?:phpstan_ignores|psalm_suppressions|test_skips)' => \\d+,\\n/m", '', $base['config/docup.php']);
-
-        [$exit, $output] = $this->compare($base, self::tree());
-
-        $this->assertSame(0, $exit, $output);
-        $this->assertStringContainsString('ceiling_test_skips=', $output);
-    }
-
-    /**
-     * Runs the thresholds step with `base` and `HEAD` as the two trees, and a
-     * stand-in `git` that answers the two calls the step makes from them.
-     *
-     * @param  array<string, string>  $base
-     * @param  array<string, string>  $head
-     * @return array{0: int, 1: string}
-     */
-    private function compare(array $base, array $head): array
-    {
-        foreach (['base' => $base, 'HEAD' => $head] as $revision => $tree) {
-            // A fresh tree each time: a file left by the last comparison
-            // would stand in for one this comparison deleted.
-            self::remove("{$this->fixtures}/{$revision}");
-
-            foreach ($tree as $path => $contents) {
-                $file = "{$this->fixtures}/{$revision}/{$path}";
-
-                if (! is_dir(dirname($file))) {
-                    mkdir(dirname($file), 0o755, true);
-                }
-
-                file_put_contents($file, $contents);
-            }
-        }
-
-        file_put_contents($this->fixtures.'/bin/git', <<<'SH'
-            #!/usr/bin/env bash
-            case "$1 $2" in
-              'cat-file -e') spec="$3" ;;
-              show\ *)       spec="$2" ;;
-              *) echo "unexpected git $*" >&2; exit 2 ;;
-            esac
-            file="$FIXTURES/${spec%%:*}/${spec#*:}"
-            [ -f "$file" ] || exit 128
-            if [ "$1" = show ]; then cat "$file"; fi
-            SH);
-        chmod($this->fixtures.'/bin/git', 0o755);
-
-        $result = (new Factory)
-            ->env([
-                'BASE' => 'base',
-                'FIXTURES' => $this->fixtures,
-                'PATH' => $this->fixtures.'/bin:'.(string) getenv('PATH'),
-            ])
-            ->run(['bash', '-c', (string) (self::step('thresholds', self::THRESHOLDS)['run'] ?? '')]);
-
-        return [(int) $result->exitCode(), $result->output().$result->errorOutput()];
-    }
-
-    /**
-     * The three files the thresholds job reads, as committed.
-     *
-     * @return array<string, string>
-     */
-    private static function tree(): array
-    {
-        $tree = [];
-
-        foreach (['phpstan.neon', 'phpstan-strict.neon', 'config/docup.php'] as $file) {
-            $tree[$file] = (string) file_get_contents(self::ROOT.'/'.$file);
-        }
-
-        return $tree;
-    }
-
-    /**
-     * The tree with one number moved: `level` is phpstan.neon's level, any
-     * other name a number in config/docup.php.
-     *
-     * @param  array<string, string>  $tree
-     * @return array<string, string>
-     */
-    private static function moved(array $tree, string $number, int $by): array
-    {
-        [$file, $pattern] = $number === 'level'
-            ? ['phpstan.neon', '/^( *level: *)(\d+)()$/m']
-            : ['config/docup.php', "/^( *'{$number}' => )(\\d+)(,)\$/m"];
-
-        $tree[$file] = (string) preg_replace_callback(
-            $pattern,
-            static fn (array $match): string => $match[1].((int) $match[2] + $by).$match[3],
-            $tree[$file],
-            -1,
-            $count,
-        );
-
-        self::assertSame(1, $count, "the fixture has no `{$number}` to move");
-
-        return $tree;
-    }
-
-    /** A number as config/docup.php commits it; GateCeilingsTest holds the form. */
-    private static function committed(string $key): int
-    {
-        preg_match("/^ *'{$key}' => (\\d+),\$/m", self::tree()['config/docup.php'], $value);
-
-        return (int) ($value[1] ?? -1);
+        $this->assertSame(['BASE' => "\${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}"], $step['env'] ?? null);
     }
 
     /**
@@ -861,27 +654,6 @@ final class GateIntegrityTest extends TestCase
         $jobs = self::workflow()['jobs'] ?? [];
 
         return $jobs;
-    }
-
-    /** Deletes a directory and everything under it, if it exists. */
-    private static function remove(string $directory): void
-    {
-        if (! is_dir($directory)) {
-            return;
-        }
-
-        $tree = new \RecursiveIteratorIterator(
-            new \RecursiveDirectoryIterator($directory, \FilesystemIterator::SKIP_DOTS),
-            \RecursiveIteratorIterator::CHILD_FIRST,
-        );
-
-        foreach ($tree as $entry) {
-            if ($entry instanceof \SplFileInfo) {
-                $entry->isDir() ? rmdir($entry->getPathname()) : unlink($entry->getPathname());
-            }
-        }
-
-        rmdir($directory);
     }
 
     /** @return array<string, mixed> */

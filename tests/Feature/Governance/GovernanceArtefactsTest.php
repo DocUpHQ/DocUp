@@ -187,7 +187,7 @@ final class GovernanceArtefactsTest extends TestCase
         $release = Yaml::parseFile(base_path('.github/workflows/release.yml'));
 
         /*
-         * 🛑 Since Phase 39 (CI-03) the release CALLS the gate and publishing
+         * 🛑 Since CI-03 the release CALLS the gate and publishing
          * needs it. Until then both workflows triggered on `v*` and ran side by
          * side, which is what this test asserted, and the release published in
          * forty seconds while the drill was still restoring. Agreeing on a

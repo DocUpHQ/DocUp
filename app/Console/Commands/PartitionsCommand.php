@@ -51,14 +51,14 @@ use Illuminate\Support\Facades\Log;
  * is not an alert: it is the record that lets `docup:audit:verify` tell a
  * retired prefix from deleted history.
  *
- * ## 🛑 The maintenance principal's job (§8.22.1, Phase 38)
+ * ## 🛑 The maintenance principal's job (§8.22.1)
  *
  * Every statement here that changes a table runs as {@see MaintenancePrincipal},
  * and compose gives that account's credentials to the scheduler alone. The job
  * does both halves of partition management in order, extend and then trim:
  * first the horizon, then §20.3's audit retention, which retires audit
- * partitions and anchors past 400 days by default. Before Phase 38 the retention
- * registry delegated that half here and nothing did it.
+ * partitions and anchors past 400 days by default. The retention registry
+ * delegates that half here, so nothing else does it.
  */
 final class PartitionsCommand extends Command
 {
@@ -69,18 +69,21 @@ final class PartitionsCommand extends Command
 
     protected $description = 'Keep the partition horizon ahead of now, retire the audit log past retention, and alert when either cannot (SPEC 10.9, 8.22.1, 20.3)';
 
+    /**
+     * Keep the partition horizon ahead of now, retire the audit log past retention, and alert when
+     * either cannot (§10.9, §8.22.1, §20.3).
+     */
     public function handle(Partitions $partitions, MaintenanceMode $maintenance, AuditRetention $auditRetention): int
     {
         /*
          * 🛑 The maintenance window is read, not assumed.
          *
-         * §10.9 puts the write-blocking repair "in the maintenance window", and
-         * until Phase 36 the application had no way to know when that was —
-         * which is why `docup:search-retention` reports the same class of work
-         * and waits to be asked. It knows now: an operator who has run
-         * `docup:maintenance` has declared the window, so the scheduled run may
-         * take the expensive repair while it is open. Outside it the repair is
-         * deferred and reported, never taken quietly.
+         * §10.9 puts the write-blocking repair "in the maintenance window". An
+         * operator who has run `docup:maintenance` has declared the window, so the
+         * scheduled run may take the expensive repair while it is open. Outside it
+         * the repair is deferred and reported, never taken quietly, as
+         * `docup:search-retention` reports the same class of work and waits to be
+         * asked.
          */
         $window = $maintenance->active();
         $permitted = $window || $this->option('rebuild') === true;

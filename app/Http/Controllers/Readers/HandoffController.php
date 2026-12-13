@@ -13,6 +13,7 @@ use App\Models\Project;
 use App\Models\User;
 use App\Readers\HandoffRefused;
 use App\Readers\ReaderHandoff;
+use App\Readers\ReaderInput;
 use App\Readers\ReaderRejection;
 use App\Serving\RoutingSnapshotLoader;
 use App\Support\Uuid;
@@ -47,12 +48,20 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final readonly class HandoffController
 {
+    /**
+     * @param  RoutingSnapshotLoader  $snapshots  the host's routing snapshot, the serving path's
+     *                                            one database read (§8.9.1)
+     * @param  ReaderHandoff  $handoff  §8.12.10's handoff between the dashboard and a documentation
+     *                                  origin
+     * @param  OrganisationContext  $context  reads across organisations
+     */
     public function __construct(
         private RoutingSnapshotLoader $snapshots,
         private ReaderHandoff $handoff,
         private OrganisationContext $context,
     ) {}
 
+    /** Mint the handoff code for a signed-in reader, on the dashboard origin (§8.12.10, step 2). */
     public function __invoke(Request $request): Response
     {
         $user = $request->user();
@@ -62,9 +71,14 @@ final readonly class HandoffController
             return ReaderRejection::notFound();
         }
 
-        $domainId = Uuid::tryToBytes((string) $request->query('domain', ''));
-        $challenge = (string) $request->query('challenge', '');
-        $returnPath = ReaderHandoff::safeReturnPath((string) $request->query('return', '/'));
+        /*
+         * 🛑 §8.12.23: each value is a non-empty string or none. A `(string)`
+         * cast of `?domain[]=x` is "Array to string conversion", which PHP
+         * raises as an error and Laravel answers with a 500.
+         */
+        $domainId = Uuid::tryToBytes(ReaderInput::string($request->query('domain')) ?? '');
+        $challenge = ReaderInput::string($request->query('challenge')) ?? '';
+        $returnPath = ReaderHandoff::safeReturnPath(ReaderInput::string($request->query('return')) ?? '/');
 
         if ($domainId === null) {
             return ReaderRejection::notFound();

@@ -43,8 +43,12 @@ use Illuminate\Http\JsonResponse;
  */
 final readonly class EpochFeedController
 {
+    /** @param  EpochFeed  $feed  every project's authorisation epoch (§8.12.13) */
     public function __construct(private EpochFeed $feed) {}
 
+    /**
+     * Every project's authorisation epoch, for an edge that caches decisions (§8.12.13, Tier C).
+     */
     public function __invoke(): JsonResponse
     {
         return new JsonResponse($this->feed->document(), 200, [

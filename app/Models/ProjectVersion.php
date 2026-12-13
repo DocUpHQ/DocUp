@@ -29,7 +29,7 @@ use Illuminate\Support\Str;
  * that applies "from the first phase that serves anything". A `current_build_id`
  * with a later migration to a manifest pointer is the un-retrofittable change
  * Phase 00 forbids, on the hottest path in the product — so the degenerate
- * single-component manifest exists in Phase 03 rather than being deferred until
+ * single-component manifest exists from the start rather than being deferred until
  * composition needs it.
  *
  * 🛑 **`language` is part of the identity**, which is why §10.4 makes the unique
@@ -196,7 +196,7 @@ final class ProjectVersion extends Model
             // §10.4's unique key is (project_id, language, slug), so a slug
             // alone is ambiguous across languages. Ordered rather than
             // arbitrary; a language-qualified route is §8.6's business and
-            // arrives with the resolver in Phase 04.
+            // the resolver's.
             ->orderBy('language')
             ->first();
 
@@ -274,10 +274,7 @@ final class ProjectVersion extends Model
          * Slug alone is ambiguous across languages — `(project_id, language,
          * slug)` is the unique key — so this returns the first match in a
          * stable order rather than pretending the lookup is exact. A
-         * language-qualified route is §8.6's business and arrives with the
-         * resolver in Phase 04; until something serves URLs, the only callers
-         * are the publish API, which addresses a version it just created or was
-         * given the id of.
+         * language-qualified route is §8.6's business, and the resolver's.
          */
         return self::query()
             ->where('slug', $value)

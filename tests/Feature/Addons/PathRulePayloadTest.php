@@ -32,7 +32,7 @@ use Tests\Support\ArchiveWriter;
 use Tests\TestCase;
 
 /**
- * 🛑 §8.12.9's flyout, through the real `/_/addons` endpoint (C-02, Phase 40).
+ * 🛑 §8.12.9's flyout, through the real `/_/addons` endpoint (C-02).
  *
  * > "Path-scoped rules MUST be documented as **best-effort**: search, sitemap,
  * > `llms.txt`, flyout and manifests are filtered […]"

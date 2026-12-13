@@ -16,7 +16,7 @@ parameters:
         - app/Auth
         - app/Artifacts
         - app/Config
-        # Phase 05. SPEC 9.4 names serving, authentication, artifact and
+        # SPEC 9.4 names serving, authentication, artifact and
         # configuration; source connection is added because a type error in
         # the SSRF deny list or the credential envelope is a security bug by
         # the same argument. Raising a gate is permitted; lowering one is not.
@@ -24,7 +24,7 @@ parameters:
         - app/Source
         - app/Credentials
         - app/Logging
-        # Phase 06. The build pipeline renders the argv a container runtime
+        # The build pipeline renders the argv a container runtime
         # executes and carries the one credential that reaches a sandbox,
         # so SPEC 9.4's argument applies with full force: a type error here
         # is a security bug rather than a crash.
@@ -36,7 +36,7 @@ parameters:
         # raising a gate for code a phase did not touch is how a phase ends
         # up either ignoring findings or growing a second scope.
         - app/Builds
-        # Phase 11, and §9.4's argument applies here more plainly than
+        # §9.4's argument applies here more plainly than
         # anywhere it has yet been applied. `app/Webhooks` is the
         # application's ONLY unauthenticated write path: a type error in a
         # signature comparison, a replay check or a provider payload is a
@@ -44,7 +44,7 @@ parameters:
         # it because §8.6.15's `delete_version` is the one operation in
         # DocUp that destroys reader-visible URLs.
         - app/Webhooks
-        # Phase 33. §9.4 does not name notifications, and the reason this is
+        # §9.4 does not name notifications, and the reason this is
         # here anyway is one method: `NotificationEvent::deliverableToWebhook()`
         # decides which of §8.18.1's events may LEAVE the installation over
         # §8.19.4's channel, and two of them carry bearer credentials. A type
@@ -53,32 +53,32 @@ parameters:
         # lowering one is not.
         - app/Notifications
         - app/Automation
-        # Phase 13. §8.7.7 calls an unchecked component mount "a
+        # §8.7.7 calls an unchecked component mount "a
         # declassification primitive in a product whose headline feature is
         # per-project authentication", which is §9.4's criterion stated by
         # the requirement itself: a type error in the ceiling comparison is
         # a security bug, not a crash.
         - app/Composition
-        # Phase 16. §8.12.8 says composition "MUST NEVER widen access,
+        # §8.12.8 says composition "MUST NEVER widen access,
         # **without exception**", and `App\Collections\MountExposure` is the
         # write-time half of that refusal — §9.4's criterion again, stated by
         # the requirement: a type error in the narrowing comparison publishes
         # a private project at a collection URL.
         - app/Collections
-        # Phase 18. §8.10.4 puts proof of control before "any byte served for
+        # §8.10.4 puts proof of control before "any byte served for
         # a custom hostname" and §8.10.5's generated column is what stops a
         # squatter blocking the owner — §9.4's criterion stated by the
         # requirement: a type error here serves one tenant's readers another
         # tenant's site.
         - app/Domains
-        # Phase 19. §8.10.11's permission endpoint is the only thing between
+        # §8.10.11's permission endpoint is the only thing between
         # an unauthenticated TLS handshake and a certificate authority, and
         # §8.10.14's store hands private keys to the edge — §9.4's criterion
         # stated twice over: a type error that made a denial look like a
         # grant spends the installation's issuance budget, and one in the
         # store's AAD serves a hostname a key that is not its own.
         - app/Tls
-        # Phase 20. §8.11.2 says a redirect target must not become "an open
+        # §8.11.2 says a redirect target must not become "an open
         # redirect or a traffic-exfiltration primitive", and `RedirectTarget`
         # is the only thing standing between an operator's typo and one —
         # §9.4's criterion stated by the requirement. §8.11.4's regex
@@ -91,14 +91,14 @@ parameters:
         # put a hidden version in a sitemap would publish something §8.6
         # deliberately unadvertised.
         - app/Seo
-        # Phase 21. §9.4's criterion needs no restating here: §12.3 makes one
+        # §9.4's criterion needs no restating here: §12.3 makes one
         # function the sole decider of every reader request, so a type error in
         # it is the disclosure the whole of §8.12 exists to prevent. It is also
         # the namespace where level 9's value is highest, because the code is
         # pure — there is no I/O for a type error to hide behind, and every
         # finding is a finding about the logic.
         - app/Access
-        # Phase 22. §8.12.11's grant is the one credential in the product that
+        # §8.12.11's grant is the one credential in the product that
         # mints read access to every private project, and §8.12.12 forbids the
         # minting key reaching any edge component — so a type error in the
         # verifier's claim handling, the audience comparison or the epoch
@@ -112,7 +112,7 @@ parameters:
         - app/Models
         - app/Http/Middleware
 
-        # 🛑 Phase 36. `app/Metrics` is deliberately NOT here, and the reason
+        # 🛑 `app/Metrics` is deliberately NOT here, and the reason
         # is worth recording because the opposite looks more diligent.
         #
         # §9.4's criterion is that a type error in the namespace is a SECURITY
@@ -128,7 +128,7 @@ parameters:
         # different from what every entry above claims, and the list is only
         # useful while every entry is true.
 
-        # 🛑 Phase 27. §9.4's named namespaces are "serving, authentication,
+        # 🛑 §9.4's named namespaces are "serving, authentication,
         # artifact and configuration", and app/Branding is a **configuration**
         # namespace by the only definition that matters here: it parses
         # operator- and tenant-supplied values and emits them into a stylesheet
@@ -147,7 +147,7 @@ parameters:
         # stored under a content address that claims DocUp produced it.
         - app/Branding
 
-        # 🛑 Phase 28. §9.4's named namespaces again, and app/Addons is a
+        # 🛑 §9.4's named namespaces again, and app/Addons is a
         # **serving** namespace by the same definition app/Serving is: it
         # answers an authorised request on the documentation origin, and §8.15.2
         # requires that answer to be "authorised identically to the HTML".
@@ -161,11 +161,11 @@ parameters:
         # 200, which is the §9.3.2 shape of failure applied to a list instead of
         # to a cache directive.
         #
-        # Raising a gate, not lowering one. Phase 27 made the same argument for
-        # app/Branding one layer out.
+        # Raising a gate, not lowering one: app/Branding is enrolled on the same
+        # argument, one layer out.
         - app/Addons
 
-        # 🛑 Phase 29. §9.4's named namespaces are "serving, authentication,
+        # 🛑 §9.4's named namespaces are "serving, authentication,
         # artifact and configuration", and app/Search is a **serving** namespace
         # by the same definition app/Addons is: it answers an authorised request
         # on the documentation origin, and §8.16.6 requires that answer to be
@@ -178,7 +178,7 @@ parameters:
         # `AuthorisedScope::documentKeys()` is a private project's documentation
         # handed to an anonymous searcher behind a correct-looking 200. That is
         # §9.3.2's failure shape applied to a result set, which is the same
-        # argument Phase 28 made for the flyout's list of version slugs.
+        # argument as for the flyout's list of version slugs.
         #
         # §8.12.21's gate has the same character one layer down: the comparison
         # in `SearchGenerations::lagsPolicy()` is two integers, and a type error
@@ -189,9 +189,9 @@ parameters:
         # Raising a gate, not lowering one.
         - app/Search
 
-        # 🛑 Phase 31. §9.4's named namespaces are "serving, authentication,
+        # 🛑 §9.4's named namespaces are "serving, authentication,
         # artifact and configuration", and app/Analytics is a **configuration**
-        # namespace by the definition Phase 27 used for app/Branding: every
+        # namespace by the definition used for app/Branding: every
         # threshold in it is operator-supplied and every one of them governs
         # what is retained about a reader.
         #
@@ -212,7 +212,7 @@ parameters:
         # app/Analytics, where level 8 had nothing to say about it. Raising a
         # gate, not lowering one.
         - app/Analytics
-        # Phase 32. §8.20.2 is the reason, and it is a one-line requirement
+        # §8.20.2 is the reason, and it is a one-line requirement
         # with a large blast radius: "Preview builds MUST receive no
         # credentials and no user-defined environment variables." The value
         # that decides it is `version_previews.from_fork`, written once at
@@ -224,7 +224,7 @@ parameters:
         # documentation on a host designed to be unguessable rather than
         # unreadable.
         - app/Previews
-        # Phase 35. §9.4 names "configuration" as a level-9 namespace and this
+        # §9.4 names "configuration" as a level-9 namespace and this
         # is §8.22.8's one configuration block, read by every retention
         # decision in the product. Its whole job is to turn an operator's
         # untyped environment value into a number of days that something
@@ -233,14 +233,14 @@ parameters:
         # and the nightly job then destroys everything older than yesterday
         # while reporting that it worked. Level 8 has nothing to say about
         # that coercion; it shipped once in app/Analytics for exactly this
-        # reason and that namespace was enrolled in Phase 31 because of it.
+        # reason, and that is why the namespace is enrolled.
         #
         # §8.22.6's mandatory purge is in the same namespace and has the same
         # character: a loosely typed figure here is the difference between a
         # soft-deleted row being destroyed at thirty days and being destroyed
         # at one.
         - app/Retention
-        # Phase 35. §8.22.9's erasure is IRREVERSIBLE and there is no
+        # §8.22.9's erasure is IRREVERSIBLE and there is no
         # recovery window: `docup:erase --confirm` destroys now. A type error
         # here has two failure directions and both are permanent — erasing
         # the wrong subject, or reporting an erasure that silently skipped a
@@ -253,32 +253,31 @@ parameters:
         # rests on — "verified complete … by an automated column-coverage
         # test" — and the register the test reads is a typed constant here.
         - app/DataProtection
-        # Phase 35, raised here rather than at Phase 00 because Phase 35's
-        # exit criterion put a new reader in this namespace: `AnchorDigest`
+        # Level 9 because of one reader in this namespace: `AnchorDigest`
         # decides whether two stores of the same anchor agree, and a `mixed`
         # that compares loosely equal is exactly how such a check passes
         # while proving nothing. The three errors raising it surfaced were
         # untyped `DB::selectOne()` property reads in the chain writer, fixed
         # in the same commit rather than ignored.
         - app/Audit
-        # Phase 35. Every case in this namespace decides whether a security
+        # Every case in this namespace decides whether a security
         # control is REMOVED. The parse is the whole class: a `mixed` that is
         # loosely true is how `(bool) "no"` opened a code-execution hatch for
         # the four phases before this one, and level 8 is content with a
         # `mixed` compared to a literal.
         - app/Unsafe
-        # Phase 35. §8.22.10's invariant is a comparison between a declared
+        # §8.22.10's invariant is a comparison between a declared
         # default and a declared open value, both read out of configuration as
         # `mixed`. Level 8 is content with `mixed === mixed`, which is the one
         # check in this namespace that must not be loose: a security control
         # absent by default is what the clause forbids.
         - app/Features
-        # Phase 35. The payload is a promise about BYTES that leave the
+        # The payload is a promise about BYTES that leave the
         # installation ("never hostnames, domains or email addresses"), and a
         # loosely typed value reaching the encoder is how a domain gets into
         # one. Level 9 refuses the `mixed` that would carry it.
         - app/Telemetry
-        # Phase 36. A restore is irreversible with no recovery window and it
+        # A restore is irreversible with no recovery window and it
         # reads EVERY value out of a manifest and a schema the running code did
         # not produce: `mixed` from `json_decode`, `mixed` from
         # `information_schema`, `mixed` from a row. Level 8 is content to let one

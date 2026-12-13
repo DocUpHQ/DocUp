@@ -34,9 +34,12 @@ final class Invitations
     /** §8.2.4 fixes this at 14 days. */
     public const EXPIRY_DAYS = 14;
 
-    /*
+    /**
      * A default rather than a required argument, because `RtdImporter`
      * defaults its own constructor argument to `new Invitations`.
+     *
+     * @param  RoleAssignments  $assignments  grants the invited role when an invitation is accepted
+     * @param  RoleResolver  $roles  what the inviter holds, which bounds what they may invite to
      */
     public function __construct(
         private readonly RoleAssignments $assignments = new RoleAssignments,
@@ -122,7 +125,7 @@ final class Invitations
     /**
      * The open invitation a code names, or null — without accepting it.
      *
-     * Phase 42's acceptance page needs to say what is being accepted, and
+     * The acceptance page needs to say what is being accepted, and
      * whether the invited address already has an account, before the person
      * decides. A lookup, not a claim: nothing is stamped, and a spent,
      * revoked or expired invitation answers null exactly like an unknown code,
@@ -182,7 +185,7 @@ final class Invitations
 
             /*
              * Through the table's one writer, so the grant bumps
-             * `permission_epoch` (Phase 40, RM-79): the newcomer's readers are
+             * `permission_epoch` (RM-79): the newcomer's readers are
              * re-decided on their next request, as a revoke would be.
              */
             $assignment = $this->assignments->grant(

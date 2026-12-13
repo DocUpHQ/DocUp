@@ -1,15 +1,14 @@
 # SPDX-FileCopyrightText: 2026 The DocUp contributors
 # SPDX-License-Identifier: Apache-2.0
 #
-# Release provenance (§15.6, Phase 01 exit criteria), published only through
-# the gate (§17 Phase 39).
+# Release provenance (§15.6), published only through the gate (CI-03).
 #
 # Produces, for every tag, the source archive and two Software Bills of
 # Materials in the two formats procurement actually asks for, CycloneDX and
 # SPDX. It signs all three, attests each SBOM against the archive, verifies
 # every bundle in the same run, and only then publishes.
 #
-# 🛑 THE SHAPE OF THIS FILE IS A SECURITY BOUNDARY (Phase 39: CI-03, CI-07,
+# 🛑 THE SHAPE OF THIS FILE IS A SECURITY BOUNDARY (CI-03, CI-07,
 # CI-08, CI-09). Until then a `v*` tag started `gate`, `scanners` and this
 # workflow as three independent runs, and this one published a signed,
 # non-draft release in about forty seconds, long before the gate's thirteen
@@ -51,7 +50,7 @@
 # nothing about what the file is for. Kyverno, Conftest and the rest consume
 # attestations, not detached signatures, because a predicate type is something
 # a rule can match on. 🛑 The attestation's SUBJECT is the `git archive` of the
-# tag (CI-08). Until Phase 39 it was the SBOM itself, so the claim was about
+# tag (CI-08). Until then it was the SBOM itself, so the claim was about
 # the document making it and bound nothing an operator builds.
 #
 # 🛑 `attest-blob` / `verify-blob-attestation`, NOT `attest` /
@@ -61,7 +60,7 @@
 # own host, so there is no digest in any registry to attach anything to. The
 # blob pair is the same in-toto envelope, the same Sigstore bundle and the same
 # keyless certificate, carried in a file instead of a registry. §17's exit
-# criterion named the OCI command and was amended in place (§1.1, Phase 36).
+# criterion named the OCI command and was amended in place (§1.1).
 #
 # 🛑 The verify steps are not ceremony. A signing step that silently produced
 # an unverifiable signature would leave the release looking signed, which is
@@ -69,7 +68,7 @@
 # verifying in the same job is what makes the claim testable.
 #
 # 🛑 Verification names ONE signer: this file, on the tag being released, run
-# by a tag push, at the tagged commit (CI-08). Until Phase 39 it accepted any
+# by a tag push, at the tagged commit (CI-08). Until then it accepted any
 # workflow on any ref of the repository, so a feature branch could have made a
 # bundle that verified as a release. Signing is keyless (Sigstore, via the
 # Actions OIDC token): there is no private key to store, rotate or lose
@@ -113,7 +112,7 @@ jobs:
       fail-fast: false
       matrix:
         # 🛑 EVERY image an installation runs, the same list as scanners.yml
-        # and for the reasons it gives there (Phase 39, CI-10): the nginx
+        # and for the reasons it gives there (CI-10): the nginx
         # profile runs the FPM image, and every installation runs the runner,
         # the proxy, the warden, the fetcher and the build images.
         # ImageSupplyChainTest holds the two lists to each other.
@@ -167,8 +166,8 @@ jobs:
           fi
           docker build -f "$DOCKERFILE" -t "$IMAGE" .
 
-      # §9.4 (amended, Phase 37): a CRITICAL in shipped bytes blocks a tag.
-      # Until Phase 39 this ran only in `scanners.yml`, beside a release that
+      # §9.4 (as amended): a CRITICAL in shipped bytes blocks a tag.
+      # Until CI-10 this ran only in `scanners.yml`, beside a release that
       # had already been published. `ignore-unfixed`, because a finding with no
       # fix to take would block every release until upstream ships one.
       #

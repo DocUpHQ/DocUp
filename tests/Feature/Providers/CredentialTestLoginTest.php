@@ -21,7 +21,7 @@ use Illuminate\Testing\PendingCommand;
 use Tests\TestCase;
 
 /**
- * 🛑 §8.12.19's human test login for the credential drivers (Phase 42, RM-2).
+ * 🛑 §8.12.19's human test login for the credential drivers (RM-2).
  *
  * > "`verifying → active` requires a passed probe **and** a human test login."
  *

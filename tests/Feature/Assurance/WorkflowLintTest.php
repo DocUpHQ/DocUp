@@ -11,10 +11,10 @@ use PHPUnit\Framework\TestCase;
 use Symfony\Component\Yaml\Yaml;
 
 /**
- * 🛑 §9.3.6, §17 Phase 39 (CI-12): workflows, Dockerfiles and new
+ * 🛑 §9.3.6 (CI-12): workflows, Dockerfiles and new
  * dependencies are linted on every pull request, and a finding fails it.
  *
- * Before Phase 39 the workflows and Dockerfiles were looked at only by the
+ * Before CI-12 the workflows and Dockerfiles were looked at only by the
  * weekly scanners (CodeQL's `actions` analysis, Semgrep's rules, and Trivy's
  * misconfiguration scan, which does not fail the run), after a change had
  * merged. The lock-file audit runs on a pull request only when a lock file
@@ -147,7 +147,7 @@ final class WorkflowLintTest extends TestCase
         $this->assertStringContainsString('if [ -n "$excepted" ]; then', $script, 'the excepted file is not linted at all');
         $this->assertStringContainsString('"/repo/${excepted}"', $exception, 'the exception lints a file other than the one it names');
 
-        // 🛑 SPEC §19 (Phase 39): three rules are accepted everywhere, and
+        // 🛑 SPEC §19: three rules are accepted everywhere, and
         // only these. Accepting a fourth is a change to the gate, so it fails
         // here until the decision and this list change with it.
         $this->assertSame(['DL3008', 'DL3018', 'DL3059'], self::ignored($main), 'hadolint: the rules switched off are not the three SPEC §19 accepts');

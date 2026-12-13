@@ -21,10 +21,9 @@ use App\Auth\Providers\Saml\SamlRefused;
 use App\Auth\Providers\Saml\SamlRejection;
 use App\Models\Domain;
 use App\Models\Project;
-use App\Readers\HandoffRefused;
-use App\Readers\ReaderHandoff;
+use App\Readers\ReaderInput;
 use App\Readers\ReaderRejection;
-use Illuminate\Http\RedirectResponse;
+use App\Readers\ReaderSso;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -68,21 +67,32 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final readonly class SamlAcsController
 {
+    /**
+     * @param  Bindings  $bindings  the project's authentication bindings
+     * @param  SamlExchange  $exchange  the SAML request a response must answer
+     * @param  ResponseValidator  $validator  §8.12.18's SAML checks, none of them optional
+     * @param  ReaderProvisioning  $provisioning  the reader a sign-in vouches for, provisioned as
+     *                                            its binding says (§8.13.7)
+     * @param  ReaderSso  $sso  the half of a reader's SSO sign-in every protocol shares
+     * @param  OrganisationContext  $context  reads across organisations
+     */
     public function __construct(
         private Bindings $bindings,
         private SamlExchange $exchange,
         private ResponseValidator $validator,
         private ReaderProvisioning $provisioning,
-        private ReaderHandoff $handoff,
+        private ReaderSso $sso,
         private OrganisationContext $context,
     ) {}
 
+    /** Judge a SAML response, and sign the reader in when every check passes (§8.12.18). */
     public function __invoke(Request $request): Response
     {
-        $relayState = (string) $request->input('RelayState', '');
-        $encoded = (string) $request->input('SAMLResponse', '');
+        /* 🛑 §8.12.23: each read as a string or as nothing; see ReaderInput. */
+        $relayState = ReaderInput::string($request->input('RelayState'));
+        $encoded = ReaderInput::string($request->input('SAMLResponse'));
 
-        if ($relayState === '' || $encoded === '') {
+        if ($relayState === null || $encoded === null) {
             /*
              * 🛑 A plain 404 with **no audit event**. A POST missing either
              * field is a crawler, a stale bookmark or a provider misconfigured
@@ -211,43 +221,21 @@ final readonly class SamlAcsController
             return ReaderRejection::notFound();
         }
 
-        [$domain, $project] = $this->context->acrossAllOrganisations(
-            static fn (): array => [
-                Domain::query()->whereKey($exchange['domain_id'])->first(),
-                Project::query()->whereKey($exchange['project_id'])->first(),
-            ],
+        $url = $this->sso->handOff(
+            identity: $identity,
+            domainId: $exchange['domain_id'],
+            projectId: $exchange['project_id'],
+            challenge: $exchange['handoff_challenge'],
+            returnPath: $exchange['return_path'],
         );
 
-        if (! $domain instanceof Domain || ! $project instanceof Project) {
-            return ReaderRejection::notFound();
-        }
-
-        try {
-            /*
-             * 🛑 §8.12.10's handoff code, for the identity rather than a user.
-             * The challenge is the one the documentation origin stored in its
-             * own `__Host-` cookie, so the code is redeemable only by the
-             * browser that began the flow — which is what makes this redirect
-             * safe to put in a URL.
-             */
-            $minted = $this->handoff->mint(
-                subject: $identity,
-                domain: $domain,
-                project: $project,
-                challenge: $exchange['handoff_challenge'],
-                returnPath: $exchange['return_path'],
-            );
-        } catch (HandoffRefused) {
+        if ($url === null) {
             return ReaderRejection::notFound();
         }
 
         SamlAudit::succeeded($binding, $identity->id);
 
-        return (new RedirectResponse($minted['url']))->withHeaders([
-            'Cache-Control' => 'private, no-store',
-            'Referrer-Policy' => 'no-referrer',
-            'X-Robots-Tag' => 'noindex, nofollow',
-        ]);
+        return ReaderSso::redirect($url);
     }
 
     /**

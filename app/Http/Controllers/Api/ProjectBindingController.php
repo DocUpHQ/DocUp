@@ -18,7 +18,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 /**
- * §8.19.1's "authentication bindings", at project scope (Phase 42, RM-2,
+ * §8.19.1's "authentication bindings", at project scope (RM-2,
  * RM-26): list, create, read and delete. The secrets, probe, state machine and
  * test login each have a single-action controller beside this one.
  *
@@ -38,8 +38,10 @@ final class ProjectBindingController
     use ResolvesApiSubjects;
     use ResolvesTokenActor;
 
+    /** @param  Bindings  $bindings  the project's authentication bindings */
     public function __construct(private readonly Bindings $bindings) {}
 
+    /** A project's authentication bindings (§8.12.19). */
     public function index(Request $request, string $project): JsonResponse
     {
         $resolved = $this->locate(Project::class, $project);
@@ -90,6 +92,7 @@ final class ProjectBindingController
         return new JsonResponse(['data' => Presenter::binding($this->found($resolved, Uuid::toText($id)))], 201);
     }
 
+    /** One of a project's authentication bindings (§8.12.19). */
     public function show(Request $request, string $project, string $binding): JsonResponse
     {
         $resolved = $this->locate(Project::class, $project);

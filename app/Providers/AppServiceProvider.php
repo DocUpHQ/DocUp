@@ -15,12 +15,14 @@ use App\Domains\DomainVerifier;
 use App\Egress\MeilisearchTransport;
 use App\Features\Features;
 use App\Http\Middleware\AuthenticateApiToken;
+use App\Listeners\RecordAccountEvent;
 use App\Listeners\StampAuthenticatedSession;
 use App\Listeners\StampSecondFactor;
 use App\Logging\RequestId;
 use App\Metrics\Stopwatch;
 use App\Models\ApiToken;
 use App\Notifications\AttachUnsubscribeHeader;
+use App\Operations\DevelopmentServices;
 use App\Search\Engines\MeilisearchEngine;
 use App\Search\Engines\MysqlFulltextEngine;
 use App\Search\SearchDriver;
@@ -28,8 +30,11 @@ use App\Search\SearchEngine;
 use App\Search\SearchTransport;
 use App\Session\SessionManager;
 use App\Support\Origins;
+use App\Support\TrustedProxies;
 use App\Unsafe\UnsafeMode;
 use Illuminate\Auth\Events\Login;
+use Illuminate\Auth\Events\Logout;
+use Illuminate\Auth\Events\PasswordResetLinkSent;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Http\Request;
@@ -38,7 +43,10 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
+use Laravel\Fortify\Events\RecoveryCodesGenerated;
 use Laravel\Fortify\Events\TwoFactorAuthenticationConfirmed;
+use Laravel\Fortify\Events\TwoFactorAuthenticationDisabled;
+use Laravel\Fortify\Events\TwoFactorAuthenticationEnabled;
 use Laravel\Fortify\Events\ValidTwoFactorAuthenticationCodeProvided;
 
 final class AppServiceProvider extends ServiceProvider
@@ -47,7 +55,7 @@ final class AppServiceProvider extends ServiceProvider
     {
         /*
          * 🛑 The session manager that keeps binary strings through JSON
-         * session serialization (Phase 42). Without it the signed-in person's
+         * session serialization. Without it the signed-in person's
          * raw 16-byte key came back corrupted on the request after sign-in,
          * and nobody could use the dashboard. {@see \App\Session\BinarySafeJson} has the
          * whole story. Rebinding `session` reaches every consumer, because
@@ -169,6 +177,13 @@ final class AppServiceProvider extends ServiceProvider
         });
     }
 
+    /**
+     * Listen for events, refuse an unsafe origin or debug setting, harden the
+     * framework's defaults and define the rate limiters.
+     *
+     * @throws \RuntimeException when the dashboard and documentation origins share a
+     *                           registrable domain, or debug is on at a reachable origin
+     */
     public function boot(): void
     {
         // §8.13.3: regenerate and stamp on every authentication path.
@@ -180,6 +195,20 @@ final class AppServiceProvider extends ServiceProvider
             StampSecondFactor::class,
         );
 
+        // §8.22.4: the account changes that Laravel and Fortify make, not DocUp.
+        Event::listen(
+            [
+                Login::class,
+                Logout::class,
+                PasswordResetLinkSent::class,
+                TwoFactorAuthenticationEnabled::class,
+                TwoFactorAuthenticationConfirmed::class,
+                TwoFactorAuthenticationDisabled::class,
+                RecoveryCodesGenerated::class,
+            ],
+            RecordAccountEvent::class,
+        );
+
         /*
          * §8.18.4's unsubscribe headers. Registered globally and gated inside
          * the listener on {@see AttachUnsubscribeHeader::during()}, so only
@@ -189,7 +218,9 @@ final class AppServiceProvider extends ServiceProvider
         Event::listen(MessageSending::class, AttachUnsubscribeHeader::class);
 
         $this->assertOriginSeparation();
+        $this->refuseLooseProxyTrust();
         $this->refuseDebugOnAReachableOrigin();
+        $this->refuseReachableDevelopmentServices();
         $this->hardenFrameworkDefaults();
         $this->defineRateLimiters();
     }
@@ -282,6 +313,25 @@ final class AppServiceProvider extends ServiceProvider
     }
 
     /**
+     * 🛑 §8.9.5: refuse to boot unless the trusted proxies are explicit
+     * addresses or CIDRs (RM-107, S2-13).
+     *
+     * On every boot, artisan included, so `DOCUP_TRUSTED_PROXIES=*` is found
+     * by the operator who set it, at deploy time, rather than by a client
+     * that sets its own `X-Forwarded-For`.
+     *
+     * @throws \RuntimeException when the setting is a wildcard or malformed
+     */
+    private function refuseLooseProxyTrust(): void
+    {
+        try {
+            TrustedProxies::parse(config('docup.edge.trusted_proxies'));
+        } catch (\InvalidArgumentException $refused) {
+            throw new \RuntimeException($refused->getMessage(), 0, $refused);
+        }
+    }
+
+    /**
      * 🛑 SPEC 8.1.4: refuse to boot when the dashboard and documentation origins
      * share a registrable domain. This runs on every boot, including artisan, so
      * a misconfiguration cannot lie dormant until the first reader arrives.
@@ -306,7 +356,7 @@ final class AppServiceProvider extends ServiceProvider
 
     /**
      * 🛑 Debug mode on an origin another machine can reach refuses to boot
-     * (Phase 38, S2-03; {@see Origins::assertDebugIsLocal()} has the why).
+     * (S2-03; {@see Origins::assertDebugIsLocal()} has the why).
      *
      * 🛑 **Debug is switched off before the refusal is thrown.** The exception
      * is rendered by the same handler that renders every other error, and that
@@ -343,10 +393,39 @@ final class AppServiceProvider extends ServiceProvider
     }
 
     /**
+     * 🛑 §8.1.3: production refuses to boot while MailPit or phpMyAdmin is
+     * reachable (RM-36, A-02).
+     *
+     * A production stack started with the development overlay would otherwise
+     * serve, with a database browser on the data network. HTTP only, for the
+     * same reason as {@see self::refuseDebugOnAReachableOrigin()}: the
+     * worker, the scheduler and an artisan command answer to their own
+     * operator, and `docup:doctor` has to stay runnable to report this very
+     * finding, which it does as a failure.
+     *
+     * @throws \RuntimeException when either service is reachable in production
+     */
+    private function refuseReachableDevelopmentServices(): void
+    {
+        if ($this->app->runningInConsole() || ! $this->app->environment('production')) {
+            return;
+        }
+
+        $reachable = $this->app->make(DevelopmentServices::class)->reachable();
+
+        if ($reachable !== []) {
+            throw new \RuntimeException(
+                'DocUp refuses to start in production while '.implode(' and ', $reachable)
+                .' is reachable (§8.1.3). Start the stack without compose.dev.yaml.',
+            );
+        }
+    }
+
+    /**
      * Close the framework defaults SPEC 9.3.8 names as landmines.
      *
      * The host allowlist is RequireDashboardHost, on the dashboard and API
-     * groups (Phase 38, S2-02), not Laravel's global TrustHosts; what belongs
+     * groups (S2-02), not Laravel's global TrustHosts; what belongs
      * here is everything expressible as a runtime default. Argon2id parameters
      * are raised in config/hashing.php, because Laravel's default of m=1024 is
      * roughly 19x below the OWASP floor of 19456 KiB (SPEC 8.12.16).
@@ -354,7 +433,7 @@ final class AppServiceProvider extends ServiceProvider
     private function hardenFrameworkDefaults(): void
     {
         /*
-         * Not on a `.localhost` dashboard (Phase 38, S2-03). `.env.example` now
+         * Not on a `.localhost` dashboard (S2-03). `.env.example` now
          * ships production, and the README's trial serves plain HTTP on
          * `http://docup.localhost:8080`: forcing the scheme there would point
          * every generated link and asset at TLS on a port that does not speak

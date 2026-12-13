@@ -24,6 +24,14 @@ final readonly class RedirectMatch
         public int $hops,
     ) {}
 
+    /**
+     * A rule matched.
+     *
+     * @param  string  $target  where the reader is sent
+     * @param  int  $status  the HTTP status
+     * @param  string  $rule  the identifier the operator sees, such as `exact#3`
+     * @param  int  $hops  how many rules were followed to reach the target
+     */
     public static function to(string $target, int $status, string $rule, int $hops = 1): self
     {
         return new self($target, $status, $rule, $hops);

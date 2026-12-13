@@ -121,6 +121,7 @@ final class VersionSlug
         return mb_substr($slug, 0, self::MAX_LENGTH, 'UTF-8');
     }
 
+    /** Whether a slug is reserved: by name, or because it is shaped like a language code. */
     public static function isReserved(string $slug): bool
     {
         return in_array($slug, self::RESERVED, true) || self::isLanguageCodeShaped($slug);

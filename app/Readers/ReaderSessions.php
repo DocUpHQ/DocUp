@@ -52,15 +52,14 @@ use Illuminate\Support\Facades\DB;
  * the staleness at one grant TTL, which is §8.12.11's ≤10 minutes, and the
  * epoch below bounds it at one request for every change somebody makes.
  *
- * 🛑 §10.8 assigns role-assignment changes to `permission_epoch`, and since
- * Phase 40 (RM-79) a role change is bounded at one request like a policy edit
- * or a session revoke: {@see RoleAssignments} bumps the counter of every
- * project the role reaches, the counter is a term of the grant's combined
- * epoch, and the refused grant sends the next request here, where the role is
- * re-derived. Phase 22 recorded the gap rather than bump
- * `identity_epoch` for it, because §10.8's registry exists so that each
- * epoch's trigger list is true, and widening one to cover another's job is how
- * the registry stops being evidence.
+ * 🛑 §10.8 assigns role-assignment changes to `permission_epoch`, and a
+ * role change is bounded at one request like a policy edit or a session
+ * revoke (RM-79): {@see RoleAssignments} bumps the counter of every project
+ * the role reaches, the counter is a term of the grant's combined epoch,
+ * and the refused grant sends the next request here, where the role is
+ * re-derived. `identity_epoch` is not bumped for it, because §10.8's
+ * registry exists so that each epoch's trigger list is true, and widening
+ * one to cover another's job is how the registry stops being evidence.
  */
 final readonly class ReaderSessions
 {
@@ -76,6 +75,10 @@ final readonly class ReaderSessions
 
     public const int ABSOLUTE_SECONDS = 24 * 3600;
 
+    /**
+     * @param  RoleResolver  $roles  a member's roles on the project a request is for
+     * @param  OrganisationContext  $context  sessions are read across organisations
+     */
     public function __construct(
         private RoleResolver $roles,
         private OrganisationContext $context,
@@ -239,11 +242,11 @@ final readonly class ReaderSessions
      * them — §8.12.5 is explicit that a portal-session reader "already holds
      * whatever roles they hold; the binding grants nothing".
      *
-     * Added in Phase 24 so `{binding}` can mean a *particular* binding. §12.3
-     * lets a rule name one, and before this every session satisfied every
-     * session-backed rule: a project with a portal and an OIDC provider could
-     * not tell its own members from the provider's readers, which is the whole
-     * reason §8.12.17 names the two drivers separately.
+     * So `{binding}` can mean a *particular* binding. §12.3 lets a rule name
+     * one, and without this every session would satisfy every session-backed
+     * rule: a project with a portal and an OIDC provider could not tell its
+     * own members from the provider's readers, which is the whole reason
+     * §8.12.17 names the two drivers separately.
      *
      * 🛑 One indexed read, on the session's own reader identity, and only
      * when there is one. A member's session costs nothing extra.
@@ -260,8 +263,8 @@ final readonly class ReaderSessions
     /**
      * The session's reader identity, as the two facts the serving path needs.
      *
-     * 🛑 **One query for both**, where Phase 24 and Phase 26b each wanted their
-     * own. `bindingFor()` needed the binding and the group elevation below
+     * 🛑 **One query for both**, where each caller could have had its
+     * own. `bindingFor()` needs the binding and the group elevation below
      * needs the groups, and they are two columns of the same row on the hottest
      * path in the product — so this is the read and both callers share it.
      *
@@ -323,41 +326,33 @@ final readonly class ReaderSessions
      * 🛑 C-15: whether the identity's groups are still vouched for by a
      * directory DocUp can ask again.
      *
-     * The rule and its bound belong to {@see DirectoryGroups}; this only reads
-     * the one column it needs from the row {@see self::identityFor()} already
-     * fetched. A timestamp that will not parse is treated as the oldest there
-     * is, so a malformed value lapses the groups rather than keeping them.
+     * The rule, its bound and the reading of the column all belong to
+     * {@see DirectoryGroups}; this only passes the one column it needs from the
+     * row {@see self::identityFor()} already fetched.
      *
      * @param  array{binding_id?: string, reader_groups?: string, directory_checked_at?: string}  $identity
+     * @param  int  $now  unix seconds: the request's, or the instant a
+     *                    simulation asks about (RM-217)
      */
-    private static function groupsStillConfirmed(array $identity): bool
+    private static function groupsStillConfirmed(array $identity, int $now): bool
     {
-        $stored = $identity['directory_checked_at'] ?? null;
-
-        if ($stored === null) {
-            return DirectoryGroups::stillConfirmed(null, time());
-        }
-
-        $checkedAt = strtotime($stored);
-
-        return DirectoryGroups::stillConfirmed($checkedAt === false ? 0 : $checkedAt, time());
+        return DirectoryGroups::stillConfirmedAt($identity['directory_checked_at'] ?? null, $now);
     }
 
     /**
-     * 🛑 §12.3's `members` rung, by **group** — the half of its own definition
-     * that nothing implemented until Phase 26b.
+     * 🛑 §12.3's `members` rung, by **group** — the second half of its own
+     * definition.
      *
      * §12.3 defines `members` as "a reader whose identity maps to a role
-     * assignment **or group** on this organisation". Phase 24 built the group
-     * half's write side — §8.13.7 reconciles `reader_groups` on every login,
-     * added **and** removed — and Phase 26a found that no decision path ever
-     * read the column. So an operator could map an IdP group to a reader group,
-     * watch it land on the identity, and find their `members` rule still
-     * refusing every reader it was written for.
+     * assignment **or group** on this organisation". §8.13.7 reconciles
+     * `reader_groups` on every login, added **and** removed, and this is the
+     * read side: without it an operator could map an IdP group to a reader
+     * group, watch it land on the identity, and find their `members` rule
+     * still refusing every reader it was written for.
      *
-     * 🛑 Phase 26b needs it for its own first exit criterion: "an LDAP group
-     * removal drops access on the next decision" is a statement about groups
-     * deciding access, which they could not do.
+     * 🛑 §17's Phase 26b exit criterion, "an LDAP group removal drops access
+     * on the next decision", is a statement about groups deciding access,
+     * which they cannot do without this.
      *
      * **Any** mapped group is enough, and that is the faithful reading rather
      * than a lenient one: a `provider_group_mappings` row is organisation-scoped
@@ -391,13 +386,25 @@ final readonly class ReaderSessions
         return false;
     }
 
-    public function contextFor(SessionRecord $session, ?Project $project = null): ReaderContext
+    /**
+     * The rung of §12.3 a session stands on: `member` for a dashboard user with
+     * a role on the project, or a provider's reader whose directory groups are
+     * still confirmed; `authenticated` otherwise; and `anonymous` when the
+     * session's user no longer exists.
+     *
+     * @param  Project|null  $project  null for the session's own project
+     * @param  int|null  $now  unix seconds; null for now. §8.12.25's
+     *                         simulator passes the instant it asks about, so
+     *                         directory groups lapsed by then are not counted
+     *                         (RM-217)
+     */
+    public function contextFor(SessionRecord $session, ?Project $project = null, ?int $now = null): ReaderContext
     {
         if ($session->userId === null) {
             /*
              * A provider-authenticated reader (P23).
              *
-             * 🛑 **AMENDED (Phase 26b).** P23's note here read: "`authenticated`
+             * 🛑 **AMENDED.** P23's note here read: "`authenticated`
              * and never more: §12.3's `members` rung is about this
              * installation's own role assignments, and a reader vouched for by
              * somebody else's directory holds none of them." Half of that is
@@ -417,7 +424,7 @@ final readonly class ReaderSessions
              */
             $identity = $this->identityFor($session);
 
-            return self::hasGroups($identity) && self::groupsStillConfirmed($identity)
+            return self::hasGroups($identity) && self::groupsStillConfirmed($identity, $now ?? time())
                 ? ReaderContext::member($session->id)
                 : ReaderContext::authenticated($session->id);
         }
@@ -602,8 +609,7 @@ final readonly class ReaderSessions
      *
      * §8.12.15: "Session inventory and per-session revocation are required
      * because **SCIM offboarding** needs them" — and this is the method that
-     * sentence was asking for. Until Phase 26b nothing offboarded, so nothing
-     * called it.
+     * sentence asks for.
      *
      * 🛑 Here rather than in `App\Auth\Providers\Federation`, and an
      * architecture test is what insisted: "only the readers namespace reads the
@@ -724,6 +730,35 @@ final readonly class ReaderSessions
      * database's clock where every other expiry decision in the serving path
      * reads the application's.
      */
+    /**
+     * Whether this handle was ever issued for this project on this domain,
+     * live or not: §8.12.23 case (a)'s proof that a refused session handle
+     * was a credential for this resource ({@see ReaderResolver}, RM-222).
+     *
+     * Asked only after {@see self::resolve()} found nothing live, so a
+     * reader with a working session never pays for it.
+     *
+     * @param  string  $projectId  raw 16 bytes
+     * @param  string  $domainId  raw 16 bytes
+     */
+    public function wasIssued(string $handle, string $projectId, string $domainId): bool
+    {
+        $hashes = DB::table('docs_sessions')
+            ->where('handle_hash_prefix', SecretToken::prefix($handle))
+            ->where('project_id', $projectId)
+            ->where('domain_id', $domainId)
+            ->limit(8)
+            ->pluck('handle_hash');
+
+        foreach ($hashes as $hash) {
+            if (is_string($hash) && SecretToken::matches($handle, $hash)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private function lookup(
         string $column,
         string $presented,

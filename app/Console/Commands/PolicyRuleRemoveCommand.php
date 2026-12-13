@@ -15,7 +15,7 @@ use Illuminate\Console\Command;
 
 /**
  * `docup:policy:rule-remove` — remove one rule from a project's reader policy
- * (Phase 42, RM-22). The removal moves the policy generation and the
+ * (RM-22). The removal moves the policy generation and the
  * authorisation epoch, so no cached decision outlives the rule.
  */
 final class PolicyRuleRemoveCommand extends Command
@@ -29,6 +29,7 @@ final class PolicyRuleRemoveCommand extends Command
 
     protected $description = 'Remove a rule from a project\'s reader policy (§8.12.9)';
 
+    /** Remove a rule from a project's reader policy (§8.12.9). */
     public function handle(ReaderPolicies $policies, OrganisationContext $context): int
     {
         $project = $this->resolveProject($context, (string) $this->argument('project'));

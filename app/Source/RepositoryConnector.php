@@ -34,6 +34,7 @@ use App\Models\RepositoryCredential;
  */
 final readonly class RepositoryConnector
 {
+    /** @param  GitUrlPolicy  $policy  §8.3.4's repository URL rules */
     public function __construct(private GitUrlPolicy $policy) {}
 
     /**

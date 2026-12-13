@@ -41,17 +41,21 @@ use App\Webhooks\PushEvent;
  */
 final readonly class AutomationEngine
 {
+    /**
+     * @param  VersionOperations  $versions  renames and bulk changes to versions (§8.6.6, §8.6.7)
+     * @param  BuildRequestSink|null  $builds  where a `build` action's request goes; null for the
+     *                                         container's
+     * @param  DefaultVersionPointer  $pointer  the project's default version pointer (§8.6.14)
+     */
     public function __construct(
         private VersionOperations $versions,
         private ?BuildRequestSink $builds = null,
 
         /*
          * 🛑 §8.6.14's "settable by an automation rule" half, routed through
-         * the class that owns the column rather than written here. Phase 34
-         * found this method writing `default_version_id` directly with no
-         * `routing_epoch` bump — the same defect, in the same `match`, that
-         * the comment above `MakePublic` records having already been fixed
-         * once for `visibility`.
+         * the class that owns the column rather than written here: a direct write of
+         * `default_version_id` skips the `routing_epoch` bump, the defect the comment
+         * above `MakePublic` records for `visibility`.
          *
          * Defaulted rather than required so the five existing construction
          * sites keep working, which is the idiom {@see VersionOperations}
@@ -235,10 +239,9 @@ final readonly class AutomationEngine
             /*
              * 🛑 Through {@see DefaultVersionPointer::set()}, which is
              * §8.6.14's own wording: the pointer is "settable by an operator
-             * **and** by an automation rule". Phase 34 found that the
-             * automation half wrote the column here with no audit row of its
-             * own and no `routing_epoch` bump, so `/` went on redirecting to
-             * the previous default until the snapshot expired.
+             * **and** by an automation rule". Written here, the column would get no audit
+             * row and no `routing_epoch` bump, and `/` would go on redirecting to the
+             * previous default until the snapshot expired.
              */
             AutomationAction::SetDefault => $this->pointer->set($project, $version, $actorId),
             AutomationAction::Build => $this->builds?->requestBuild($version, 'repository_fanout'),

@@ -10,6 +10,7 @@ namespace App\Console\Commands;
 use App\Operations\Backup;
 use App\Operations\BackupItem;
 use App\Operations\BackupKind;
+use App\Operations\OperatorAudit;
 use Illuminate\Console\Command;
 
 /**
@@ -36,12 +37,17 @@ final class BackupCommand extends Command
 
     protected $description = 'Write the SPEC 15.2 backup set: artifacts, then the database, with a manifest';
 
+    /** Write the §15.2 backup set: artifacts, then the database, with a manifest. */
     public function handle(Backup $backup): int
     {
         $destination = $this->destination();
 
         /** @var list<string> $skip */
         $skip = array_values(array_map('strval', (array) $this->option('skip-table')));
+
+        // §8.22.4: a backup set holds everything, so it is recorded before
+        // the first byte of it is written. The event is in the set it opens.
+        OperatorAudit::record('installation.backed_up', 'installation', ['skipped_tables' => count($skip)]);
 
         try {
             $manifest = $backup->write($destination, $this->option('checksums') === true, $skip);

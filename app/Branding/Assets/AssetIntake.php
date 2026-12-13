@@ -54,8 +54,10 @@ final readonly class AssetIntake
     /** 🛑 WOFF2's magic number. The only font container DocUp accepts (§8.14.2). */
     private const WOFF2_SIGNATURE = 'wOF2';
 
+    /** @param  AssetStore  $store  the content-addressed branding assets (§8.14.11) */
     public function __construct(private AssetStore $store) {}
 
+    /** The intake, storing into the theme-asset disk. */
     public static function make(): self
     {
         return new self(AssetStore::make());

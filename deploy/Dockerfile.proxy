@@ -18,13 +18,14 @@
 # This image is in the egress zone and the sandbox zone, and in no other:
 # it is the only thing a build container may send a packet to (§8.5.9).
 
-# The tag names the line and the digest the bytes (Phase 39, CI-10; §9.3.6);
-# deploy/Dockerfile says why. Resolved on 2026-12-10.
-FROM alpine:3.21@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab
+# The tag names the line and the digest the bytes (CI-10; §9.3.6);
+# deploy/Dockerfile says why. Alpine 3.24.4, resolved on 2026-12-13 (RM-210):
+# 3.21 left support on 2026-11-01, so its scan passed by construction.
+FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 
-# `apk upgrade` first, for the reason deploy/Dockerfile.fetch gives: no newer
-# 3.21 image is coming, so busybox's fix for CVE-2026-140044 reaches this one
-# only from the 3.21 repository (Phase 39, CI-10; §9.3.6).
+# `apk upgrade` first, for the reason deploy/Dockerfile.fetch gives: a fix
+# that lands between base images reaches this one only from the repository
+# (CI-10; §9.3.6).
 #
 # `squid` alone: no ssl helpers, no auth helpers, no cachemgr CGI. Each of
 # those is a listener or a credential path this proxy has no use for.
@@ -51,7 +52,7 @@ RUN chmod 0755 /usr/local/bin/docup-proxy /usr/local/bin/docup-proxy-healthcheck
 
 # Squid drops to this user itself; declaring it means the process is never
 # root even for the moment before it does. By number, not name (hadolint
-# DL3066, Phase 39): a name means something only inside this image, and a
+# DL3066): a name means something only inside this image, and a
 # host or an orchestrator checking that the process is not root can read a
 # number without it.
 USER 31:31

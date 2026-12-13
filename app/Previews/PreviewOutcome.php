@@ -19,6 +19,11 @@ use App\Models\VersionPreview;
  */
 final readonly class PreviewOutcome
 {
+    /**
+     * @param  VersionPreview  $preview  the pull request's preview row
+     * @param  ProjectVersion|null  $version  the version it serves; null when there is none
+     * @param  PreviewEffect  $effect  what the operation did
+     */
     public function __construct(
         public VersionPreview $preview,
         public ?ProjectVersion $version,

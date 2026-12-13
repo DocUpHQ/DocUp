@@ -25,7 +25,7 @@ use Tests\Support\ArchiveWriter;
 use Tests\TestCase;
 
 /**
- * 🛑 §8.8.6's soft landing, served (Phase 43, RM-44 B-21).
+ * 🛑 §8.8.6's soft landing, served (RM-44 B-21).
  *
  * > "The previous manifest stays resolvable for 5 minutes after a flip, so a
  * > page loaded before the flip can still fetch its relative assets."

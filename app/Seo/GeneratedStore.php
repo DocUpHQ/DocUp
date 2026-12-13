@@ -46,8 +46,10 @@ final readonly class GeneratedStore
     /** The four files §8.11.6 names, and nothing else. */
     public const array FILES = ['robots.txt', 'sitemap.xml', 'llms.txt', 'llms-full.txt'];
 
+    /** @param  string  $disk  the filesystem disk, written under its own `generated/` prefix (§8.11.6) */
     public function __construct(private string $disk) {}
 
+    /** The store on the disk the artifacts' driver names, or `artifacts` when none is configured. */
     public static function fromConfig(): self
     {
         $driver = config('artifacts.driver');

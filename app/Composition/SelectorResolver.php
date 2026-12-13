@@ -95,6 +95,7 @@ final readonly class SelectorResolver
         };
     }
 
+    /** The mount's selector, `latest_success` when the stored value names none this release knows. */
     public function kindOf(ComponentMount $mount): SelectorKind
     {
         return SelectorKind::tryFrom($mount->selector_kind) ?? SelectorKind::LatestSuccess;

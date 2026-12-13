@@ -24,6 +24,11 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final class SetLocale
 {
+    /**
+     * Apply the dashboard's locale, which documentation locale routing never reads (§9.5.2).
+     *
+     * @param  \Closure(Request): Response  $next
+     */
     public function handle(Request $request, \Closure $next): Response
     {
         $locale = $this->resolve($request);

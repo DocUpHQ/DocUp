@@ -35,6 +35,11 @@ use Illuminate\Notifications\Notification;
  */
 final class BuildFailed extends Notification
 {
+    /**
+     * @param  Build  $build  the build that failed
+     * @param  Project  $project  its project
+     * @param  ProjectVersion  $version  the version it was building
+     */
     public function __construct(
         private readonly Build $build,
         private readonly Project $project,
@@ -49,6 +54,7 @@ final class BuildFailed extends Notification
         return ['mail'];
     }
 
+    /** The mail, quoting the failure catalogue's sentence for the build's identifier. */
     public function toMail(object $notifiable): MailMessage
     {
         $identifier = (string) ($this->build->failure_identifier ?? 'user.build_command_failed');

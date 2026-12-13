@@ -24,7 +24,7 @@ use Pest\Arch\Repositories\ObjectsRepository;
 | the process lives. `php artisan test` runs the whole suite in one process, so
 | without this every later test runs on top of trees that no later test reads.
 |
-| Measured at the Phase 40 gate: 590 MB is in use when this file's tests end,
+| Measured once: 590 MB is in use when this file's tests end,
 | and dropping the singleton takes it back to 71 MB, so the trees are about
 | 520 MB. Before this release existed, the full suite died at phpunit.xml's
 | 768M in the file after this one. phpunit.xml records why that limit is not raised,
@@ -54,6 +54,11 @@ arch()->preset()->php();
 arch()->preset()->security();
 
 arch()->preset()->laravel()
+    // 🛑 This list's reach is wider than its comments. Pest applies a preset's
+    // ignoring() to EVERY rule in the preset, not only to the rule a comment
+    // names. The rules this list would otherwise switch off are restated after
+    // the strict preset, and nothing is exempted from them there.
+    //
     // The preset expects enums under App\Enums. DocUp's enums for the §12.2
     // capability matrix live in App\Auth instead, deliberately: §9.4 raises
     // PHPStan to level 9 for app/Auth specifically, because a type error in
@@ -106,7 +111,7 @@ arch()->preset()->laravel()
         // cannot live inside any one of the concerns it coordinates, and
         // App\Enums would file it by the fact that it is an enum.
         'App\Support',
-        // Phase 05, and the same reason a fourth, fifth and sixth time.
+        // The same reason, for three namespaces.
         // phpstan-strict.neon raises app/Egress, app/Source and
         // app/Credentials to level 9, on §9.4's own argument: a type error in
         // an SSRF deny list or a credential envelope is a security bug rather
@@ -123,7 +128,7 @@ arch()->preset()->laravel()
         'App\Egress',
         'App\Source',
         'App\Credentials',
-        // Phase 06, same argument again. Stage, FailureClass and
+        // The same argument again. Stage, FailureClass and
         // EnvironmentScope are the build pipeline's vocabulary and mean
         // nothing outside it; BuildFailure carries a FailureClass, so a
         // shared App\Exceptions would import the build namespace into a
@@ -131,10 +136,10 @@ arch()->preset()->laravel()
         // are also public contract — operators alert on the identifiers — so
         // they belong beside the code that produces them.
         'App\Builds',
-        // Phase 09, and the argument has not changed. phpstan-strict.neon
+        // The same argument. phpstan-strict.neon
         // raises app/Config to level 9 on §9.4's grounds — a type error in
         // configuration parsing is a security bug rather than a crash, which
-        // is why `app/Config/README.md` has said so since Phase 01. Moving
+        // is why `app/Config/README.md` says so. Moving
         // ConfigRejection to App\Enums would move it OUT of the namespace the
         // higher bar covers, and its values are §8.1.11 public contract:
         // `config.unknown_key` reaches an operator's alert rule, so it
@@ -145,7 +150,7 @@ arch()->preset()->laravel()
         // would import the configuration namespace into a namespace
         // everything else depends on.
         'App\Config',
-        // Phase 29, and the argument has not changed once in twenty phases.
+        // The same argument.
         // phpstan-strict.neon raises app/Search to level 9 on §9.4's grounds:
         // `AuthorisedScope` is the only thing between a reader and every
         // section in the installation, so a type error there is a disclosure
@@ -160,7 +165,7 @@ arch()->preset()->laravel()
         // would import the search namespace into a namespace everything else
         // depends on.
         'App\Search',
-        // Phase 31, and the argument is the SECOND one in this list rather
+        // Here the argument is the SECOND one in this list rather
         // than the first. §9.4 does not raise app/Analytics to level 9 — it
         // names the serving, authentication, artifact and configuration
         // namespaces, and analytics is none of them — so the level-9 reason
@@ -174,7 +179,7 @@ arch()->preset()->laravel()
         // produces them, and App\Enums would file them by the least
         // interesting thing about them.
         'App\Analytics',
-        // Phase 10, same argument once more. `RefKind`, `VersionComparator`
+        // The same argument once more. `RefKind`, `VersionComparator`
         // and `VersionRejection` are the version model's vocabulary and mean
         // nothing outside §8.6 — `RefKind::versionKind()` exists precisely to
         // keep "a git ref's kind" and "a version's kind" as two ideas, which
@@ -186,17 +191,17 @@ arch()->preset()->laravel()
         // `version.slug_reserved` reaches an operator's tooling, which is
         // the kind of thing that belongs beside the code producing it.
         'App\Versions',
-        // Phase 32, and the same argument for the tenth namespace.
+        // The same argument.
         // `PreviewEffect` is §8.20's vocabulary and means nothing outside it:
         // its three cases exist because an opened preview posts a comment, a
         // re-pointed one edits the comment it already posted and a closed one
         // says the documentation is gone — three different things to say to a
         // provider, which a shared App\Enums would file as "a preview state".
-        // `PreviewRefused` carries a reason identifier that reaches a
-        // provider status check, so a shared App\Exceptions would import the
-        // preview namespace into a namespace everything else depends on.
+        // `PreviewRefused`'s §8.19.1 identifier is §8.20's reason vocabulary,
+        // so a shared App\Exceptions would import the preview namespace into
+        // a namespace everything else depends on.
         'App\Previews',
-        // Phase 11, and the argument is unchanged for a seventh namespace.
+        // The same argument.
         // `AutomationTrigger` and `AutomationAction` are §8.6.8's vocabulary
         // and mean nothing outside it — `AutomationAction::isValidFor()`
         // exists precisely to express §8.6.15's pairing of `delete_version`
@@ -211,7 +216,7 @@ arch()->preset()->laravel()
         // would separate the identifiers from the code that produces them
         // and the schemes from the thing that distinguishes them.
         'App\Webhooks',
-        // Phase 33, and the argument is unchanged for a thirteenth namespace.
+        // The same argument.
         // `NotificationEvent` is §8.18.1's event catalogue, and the catalogue
         // is deliberately ONE list reaching all four of §8.18.3's channels —
         // email, signed outgoing webhook, chat integration and the `log`
@@ -224,7 +229,7 @@ arch()->preset()->laravel()
         // in an endpoint's `events` list and in an operator's alert rule, so
         // they belong beside the code that produces them.
         'App\Notifications',
-        // Phase 13, and the argument is unchanged for a ninth namespace.
+        // The same argument.
         // `CompositionRejection`'s values are §8.1.11 public contract —
         // `composition.min_access_ceiling_exceeded` reaches an operator's
         // tooling — and `CompositionRefused` carries one, so a shared
@@ -234,7 +239,7 @@ arch()->preset()->laravel()
         // declassification primitive, so moving either would take it OUT of
         // the namespace the higher bar covers.
         'App\Composition',
-        // Phase 16, and the argument is unchanged for a tenth namespace.
+        // The same argument.
         // `CollectionRejection`'s values are §8.1.11 public contract —
         // `collection.alias_collides_with_version` reaches the Read the Docs
         // importer's report and an operator's tooling — and
@@ -245,7 +250,7 @@ arch()->preset()->laravel()
         // exception", so moving either would take it OUT of the namespace
         // the higher bar covers.
         'App\Collections',
-        // Phase 18, and the argument is unchanged for an eleventh namespace.
+        // The same argument.
         // `DomainRejection`'s values are §8.1.11 public contract —
         // `domain.host_claimed` and `domain.tombstoned` reach an operator's
         // tooling and the API's error bodies — and `DomainRefused` carries
@@ -257,7 +262,7 @@ arch()->preset()->laravel()
         // which a shared App\Enums would file as one. phpstan-strict.neon
         // also raises app/Domains to level 9.
         'App\Domains',
-        // Phase 19, and the argument is unchanged for a twelfth namespace.
+        // The same argument.
         // `CertificateRejection`'s values are §8.1.11 public contract —
         // `certificate.budget_exhausted` and
         // `certificate.permission_endpoint_deadlock` reach an operator's
@@ -271,8 +276,7 @@ arch()->preset()->laravel()
         // ideas, which a shared App\Enums would file as one.
         // phpstan-strict.neon also raises app/Tls to level 9.
         'App\Tls',
-        // Phase 20, and the argument is unchanged for a thirteenth
-        // namespace. `RedirectRejection`'s values are §8.1.11 public
+        // The same argument. `RedirectRejection`'s values are §8.1.11 public
         // contract — `redirect.target_not_proven` and
         // `redirect.cycle_detected` reach an operator's form, the API's
         // error bodies and the operator guide's own table of refusals — and
@@ -285,7 +289,7 @@ arch()->preset()->laravel()
         // one. phpstan-strict.neon also raises app/Redirects to level 9.
         'App\Redirects',
         /*
-         * Phase 34, and the argument is the same one a fourteenth time.
+         * The same argument.
          * `PortabilityRejection`'s values are §8.1.11 public contract —
          * `portability.bundle_unsupported` is what `docup:import` answers a
          * bundle it cannot read — and `PortabilityRefused` carries one, so a
@@ -299,8 +303,8 @@ arch()->preset()->laravel()
          */
         'App\Portability',
         /*
-         * Phase 21, and here the argument is stronger than for any of the
-         * thirteen before it. §12.3 requires `EffectiveAccess` to be the
+         * Here the argument is stronger than for any namespace above.
+         * §12.3 requires `EffectiveAccess` to be the
          * **sole** call site for a reader access decision, enforced by an
          * architecture test — and that test is written on the namespace
          * (`app/Access` is the allowlisted path). Moving `AccessLeaf`,
@@ -324,7 +328,7 @@ arch()->preset()->laravel()
          */
         'App\Access',
         /*
-         * Phase 22, for the same reason as App\Access and one of its own.
+         * For the same reason as App\Access, and one of its own.
          *
          * `KeyState` is an enum and `HandoffRefused` an exception, so the
          * preset would file them under App\Enums and App\Exceptions. Both
@@ -347,7 +351,7 @@ arch()->preset()->laravel()
          */
         'App\Readers',
         /*
-         * Phase 27, for the same reason as App\Access and App\Readers.
+         * For the same reason as App\Access and App\Readers.
          *
          * `TokenRejection` is an enum and `TokenRefused` an exception, so the
          * preset would file them under App\Enums and App\Exceptions. Both
@@ -368,8 +372,7 @@ arch()->preset()->laravel()
          */
         'App\Branding',
         /*
-         * Phase 28, and the argument has not changed for a fifteenth
-         * namespace. `BannerKind` is §8.15.6's three notification banners, and
+         * The same argument. `BannerKind` is §8.15.6's three notification banners, and
          * it carries the thing §8.15.6 actually asks for: each case's **stated
          * trigger condition**, in the docblock beside the case, with
          * `enabledFor()` putting the per-project toggle on the kind rather than
@@ -383,8 +386,7 @@ arch()->preset()->laravel()
          */
         'App\Addons',
         /*
-         * Phase 33, and the argument has not changed for a sixteenth and
-         * seventeenth namespace. §8.19.1 puts the error bodies of
+         * The same argument, for two namespaces. §8.19.1 puts the error bodies of
          * `ProjectRejection` and `OrganisationRejection` into the public REST
          * contract — `project.slug_taken` and `project.still_mounted` are what
          * a provisioning script branches on — so they are §8.1.11 public
@@ -403,7 +405,7 @@ arch()->preset()->laravel()
         'App\Projects',
         'App\Organisations',
         /*
-         * Phase 35. `RetentionClass` and `RetentionUnit` are enums, so the
+         * `RetentionClass` and `RetentionUnit` are enums, so the
          * preset would file them under App\Enums.
          *
          * 🛑 §8.22.8 asks for **one** retention table, and the enum IS the
@@ -423,7 +425,7 @@ arch()->preset()->laravel()
          */
         'App\Retention',
         /*
-         * Phase 35. `DataSubject` and `ErasureAction` are enums, so the preset
+         * `DataSubject` and `ErasureAction` are enums, so the preset
          * would file them under App\Enums.
          *
          * 🛑 Both only mean anything beside the register they annotate.
@@ -442,7 +444,7 @@ arch()->preset()->laravel()
          */
         'App\DataProtection',
         /*
-         * Phase 36. `Sli` and `MetricType` are enums, so the preset would file
+         * `Sli` and `MetricType` are enums, so the preset would file
          * them under App\Enums.
          *
          * 🛑 `Sli` IS §15.1's named SLI list — nine cases that are the
@@ -515,10 +517,8 @@ arch()->preset()->strict()
     // Each exemption names its reason, so a later reader can remove it
     // deliberately rather than wonder what it was protecting.
     ->ignoring([
-        // Laravel's generated providers predate our strict-types pass.
-        'App\Providers',
         /*
-         * 🛑 Phase 42: the session manager overrides Illuminate's PROTECTED
+         * 🛑 The session manager overrides Illuminate's PROTECTED
          * `buildSession()` and `buildEncryptedSession()`, because that is the
          * only seam that decides which store class every driver gets. A
          * public override would widen the framework's API for no caller.
@@ -526,12 +526,12 @@ arch()->preset()->strict()
          */
         'App\Session\SessionManager',
         /*
-         * 🛑 Phase 06: the strict preset forbids `sleep`/`usleep`, and these
+         * 🛑 The strict preset forbids `sleep`/`usleep`, and these
          * two genuinely wait.
          *
          * The runner is a separate process holding the container-runtime
-         * socket with NO database access (SPEC 8.5.13, and Phase 06's exit
-         * criterion that its environment carries no credentials), so the
+         * socket with NO database access (SPEC 8.5.13, and its environment
+         * carries no credentials), so the
          * worker and the runner exchange work through a spool directory. A
          * directory has no readiness signal, so waiting on one is a poll, and
          * a poll without a sleep is a busy loop that burns a core.
@@ -539,12 +539,12 @@ arch()->preset()->strict()
          * The exemption is two named classes, not the namespace: everything
          * else in App\Builds is still held to the rule. It can be removed
          * when the exchange gains something to block on — inotify, or the
-         * unix socket Phase 07's trust-zone work may bring with it.
+         * a unix socket.
          */
         'App\Builds\BuildPipeline',
         'App\Console\Commands\RunnerCommand',
         /*
-         * 🛑 Phase 07, same rule and a different wait: the warden has to be
+         * 🛑 The same rule and a different wait: the warden has to be
          * observed to have installed its nftables ruleset before a build
          * container joins its namespace (ADR 0011 records why assuming it
          * is not good enough — the first warden enforced nothing and looked
@@ -557,7 +557,7 @@ arch()->preset()->strict()
          */
         'App\Builds\Runner\Warden',
         /*
-         * 🛑 Phase 19, same rule and a third genuine wait. RFC 8555 gives a
+         * 🛑 The same rule and a third genuine wait. RFC 8555 gives a
          * client no way to be told that an authorization has been
          * validated: the protocol's own model is "POST-as-GET the
          * authorization again until its status changes", which is a poll,
@@ -572,7 +572,7 @@ arch()->preset()->strict()
          */
         'App\Tls\Acme\AcmeClient',
         /*
-         * 🛑 Phase 29, same rule and a fourth genuine wait. Meilisearch
+         * 🛑 The same rule and a fourth genuine wait. Meilisearch
          * indexes **asynchronously**: a document write returns a `taskUid`
          * and the document is not searchable until that task succeeds, and
          * the API offers no way to be told — its own model is "GET the task
@@ -590,7 +590,7 @@ arch()->preset()->strict()
          */
         'App\Search\Engines\MeilisearchEngine',
         /*
-         * 🛑 Phase 34, same rule and a fifth genuine wait. Read the Docs
+         * 🛑 The same rule and a fifth genuine wait. Read the Docs
          * API v3 rate-limits at sixty requests a minute authenticated and
          * FIVE anonymous, and publishes no header to pace against — so the
          * only way not to be refused is to space the requests out. A
@@ -631,6 +631,121 @@ arch()->preset()->strict()
         'App\Artifacts\S3ArtifactStore',
     ]);
 
+/*
+| 🛑 The rules the two lists above must not switch off (RM-88).
+|
+| The laravel list was written for where enums and exceptions live. Because
+| Pest applies it to every rule of the preset, it also stopped checking 36
+| namespaces for `dd()`, `env()` and `exit`, and for code reaching into
+| App\Http. Three domain classes did reach into App\Http, and nothing said so.
+| Each rule below is one the preset holds everywhere else, restated with
+| nothing exempted. Four of the preset's rules are not restated, because the
+| list exists for them:
+|
+|   - enums live in App\Enums, and nothing else is an enum;
+|   - exceptions live in App\Exceptions, and nothing else is Throwable;
+|   - App\Features holds Pennant feature classes with a resolve() method.
+|     DocUp's App\Features is §8.22.10's flag registry: two enums and the
+|     class that reads them;
+|   - everything in App\Notifications extends Notification. DocUp's holds the
+|     whole notification concern: audiences, events, suppressions and
+|     unsubscribe links beside the notifications themselves.
+|
+| The strict list exempts single classes, each for one named reason. The rules
+| none of those reasons touches come last, restated for every class in App.
+*/
+arch('no debug output, env() or exit in application code')
+    ->expect(['dd', 'ddd', 'dump', 'env', 'exit', 'ray'])
+    ->not->toBeUsed();
+
+arch('App\Http is used only by the HTTP layer and the providers')
+    ->expect('App\Http')
+    ->toOnlyBeUsedIn(['App\Http', 'App\Providers']);
+
+arch('nothing outside App\Models extends Model')
+    ->expect('App')
+    ->not->toExtend('Illuminate\Database\Eloquent\Model')
+    ->ignoring('App\Models');
+
+arch('nothing outside App\Http\Requests extends FormRequest')
+    ->expect('App')
+    ->not->toExtend('Illuminate\Foundation\Http\FormRequest')
+    ->ignoring('App\Http\Requests');
+
+arch('nothing outside App\Console\Commands extends Command')
+    ->expect('App')
+    ->not->toExtend(Command::class)
+    ->ignoring('App\Console\Commands');
+
+arch('nothing outside App\Mail extends Mailable')
+    ->expect('App')
+    ->not->toExtend('Illuminate\Mail\Mailable')
+    ->ignoring('App\Mail');
+
+arch('nothing outside App\Notifications extends Notification')
+    ->expect('App')
+    ->not->toExtend('Illuminate\Notifications\Notification')
+    ->ignoring('App\Notifications');
+
+arch('nothing outside App\Providers extends ServiceProvider')
+    ->expect('App')
+    ->not->toExtend('Illuminate\Support\ServiceProvider')
+    ->ignoring('App\Providers');
+
+arch('nothing outside App\Providers is named like a service provider')
+    ->expect('App')
+    ->not->toHaveSuffix('ServiceProvider')
+    ->ignoring('App\Providers');
+
+arch('nothing outside App\Http\Controllers is named like a controller')
+    ->expect('App')
+    ->not->toHaveSuffix('Controller')
+    ->ignoring('App\Http\Controllers');
+
+arch('no application code calls into a service provider')
+    ->expect('App\Providers')
+    ->not->toBeUsed();
+
+arch('every file in App declares strict types')
+    ->expect('App')
+    ->toUseStrictTypes();
+
+arch('nothing in App compares loosely')
+    ->expect('App')
+    ->toUseStrictEquality();
+
+arch('nothing sleeps but the five waits the strict list names')
+    ->expect(['sleep', 'usleep'])
+    ->not->toBeUsed()
+    ->ignoring([
+        'App\Builds\BuildPipeline',
+        'App\Console\Commands\RunnerCommand',
+        'App\Builds\Runner\Warden',
+        'App\Tls\Acme\AcmeClient',
+        'App\Search\Engines\MeilisearchEngine',
+        'App\Portability\RtdApiSource',
+    ]);
+
+arch('a class exempt from strict because it waits is held to the rest of strict')
+    ->expect([
+        'App\Builds\BuildPipeline',
+        'App\Console\Commands\RunnerCommand',
+        'App\Builds\Runner\Warden',
+        'App\Tls\Acme\AcmeClient',
+        'App\Search\Engines\MeilisearchEngine',
+        'App\Portability\RtdApiSource',
+    ])
+    ->toBeFinal()
+    ->not->toHaveProtectedMethods();
+
+arch('a class exempt from strict for a protected framework seam is still final')
+    ->expect([
+        'App\Session\SessionManager',
+        'App\Artifacts\LocalArtifactStore',
+        'App\Artifacts\S3ArtifactStore',
+    ])
+    ->toBeFinal();
+
 // 🛑 Restating these is the whole point of the exemption above: dropping a
 // namespace from a preset must not quietly stop checking the rules that still
 // hold there. Without this, 'App\Models' would be unchecked rather than
@@ -655,9 +770,8 @@ arch()
 /*
 | DocUp's own structural expectations. SPEC 4.3/7 requires one ArtifactIngestor,
 | one Resolver, one EffectiveAccess and one HardenedEgressClient, each the sole
-| call site. Those classes arrive in Phases 03, 04, 21 and 05; what can be
-| expressed now is that the support layer they will depend on stays final and
-| side-effect free.
+| call site, which ArchitectureTest holds. What this rule adds is that the
+| support layer they depend on stays final and side-effect free.
 */
 
 arch()
@@ -723,7 +837,7 @@ arch()
         'App\Serving\ArtifactHandoff',
         'App\Serving\FileKind',
         'App\Serving\HostKind',
-        // Phase 12. §8.4.5's three offline formats, and the enum IS the
+        // §8.4.5's three offline formats, and the enum IS the
         // allowlist: the format arrives as a URL segment from an
         // unauthenticated reader and decides both a storage path and a
         // filename extension, so `tryFrom` returning null is the refusal.

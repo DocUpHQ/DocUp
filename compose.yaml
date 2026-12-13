@@ -58,7 +58,7 @@ services:
       DB_PORT: "3306"
       DB_DATABASE: ${DB_DATABASE:-docup}
       DB_USERNAME: ${DB_USERNAME:-docup}
-      DB_PASSWORD: ${DB_PASSWORD:-docup}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is not set; see .env.example}
       REDIS_HOST: cache
       CACHE_STORE: redis
       SESSION_DRIVER: database
@@ -105,7 +105,7 @@ services:
 
   # --- MySQL 8.4 LTS (SPEC 11.1; 8.0 reached EOL in April 2026) ---
   db:
-    # Tag for the reader and Dependabot, digest for the bytes (Phase 39, CI-10).
+    # Tag for the reader and Dependabot, digest for the bytes (CI-10).
     image: mysql:8.4@sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378
     restart: unless-stopped
     # 🛑 SPEC 11.2: the `data` zone, and nothing else. `internal: true` on
@@ -122,8 +122,8 @@ services:
     environment:
       MYSQL_DATABASE: ${DB_DATABASE:-docup}
       MYSQL_USER: ${DB_USERNAME:-docup}
-      MYSQL_PASSWORD: ${DB_PASSWORD:-docup}
-      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-docup-root}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is not set; see .env.example}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?DB_ROOT_PASSWORD is not set; see .env.example}
     volumes:
       - db:/var/lib/mysql
       # 🛑 SPEC 8.22.1: makes the audit log append-only to the application and
@@ -147,7 +147,10 @@ services:
       - ./deploy/mysql/init:/opt/docup/mysql:ro
       - ./deploy/mysql/entrypoint:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-p${DB_ROOT_PASSWORD:-docup-root}"]
+      # No password: `mysqladmin ping` exits 0 whenever the server answers,
+      # even with "Access denied", and 1 when nothing listens. A password
+      # here would sit in `docker inspect` and in `ps` (S2-11).
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -175,7 +178,7 @@ services:
   # --- Valkey (SPEC 11.1: mandatory, and Valkey rather than Redis on the
   #     governance grounds recorded in that section) ---
   cache:
-    # Tag for the reader and Dependabot, digest for the bytes (Phase 39, CI-10).
+    # Tag for the reader and Dependabot, digest for the bytes (CI-10).
     image: valkey/valkey:8-alpine@sha256:bed06242130285d540e3ab29a3a4128b72a05aeef0753d89320d5c1bd9a3998f
     restart: unless-stopped
     networks: [data]
@@ -241,7 +244,7 @@ services:
       DB_HOST: db
       DB_DATABASE: ${DB_DATABASE:-docup}
       DB_USERNAME: ${DB_USERNAME:-docup}
-      DB_PASSWORD: ${DB_PASSWORD:-docup}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is not set; see .env.example}
       REDIS_HOST: cache
       QUEUE_CONNECTION: database
       DOCUP_APP_HOST: ${DOCUP_APP_HOST}
@@ -302,14 +305,14 @@ services:
       DB_HOST: db
       DB_DATABASE: ${DB_DATABASE:-docup}
       DB_USERNAME: ${DB_USERNAME:-docup}
-      DB_PASSWORD: ${DB_PASSWORD:-docup}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is not set; see .env.example}
       REDIS_HOST: cache
       CACHE_STORE: redis
       QUEUE_CONNECTION: database
       DOCUP_APP_HOST: ${DOCUP_APP_HOST}
       DOCUP_DOCS_APEX: ${DOCUP_DOCS_APEX}
       DOCUP_AUDIT_KEY: ${DOCUP_AUDIT_KEY}
-      # 🛑 SPEC 8.22.1 (Phase 38, D2-03): the maintenance principal's password,
+      # 🛑 SPEC 8.22.1 (D2-03): the maintenance principal's password,
       # here and in no other service. Partition DDL and the audit log's 400-day
       # retention (SPEC 20.3) run in this process, as docup_maintenance, the
       # only account allowed to drop an audit partition or delete an anchor.
@@ -320,7 +323,7 @@ services:
       # .env included, so a password written into .env is readable by the
       # app container too. Keep DB_MAINTENANCE_PASSWORD out of .env, in the
       # environment of the shell that runs `docker compose up`, until the
-      # image stops mounting the source (S2-04, Phase 41). The default is the
+      # image stops mounting the source (S2-04). The default is the
       # development password from deploy/mysql/init/10-audit-append-only.sql.
       DB_MAINTENANCE_PASSWORD: ${DB_MAINTENANCE_PASSWORD:-docup-maintenance}
 
@@ -379,7 +382,7 @@ services:
       DB_PORT: "3306"
       DB_DATABASE: ${DB_DATABASE:-docup}
       DB_USERNAME: ${DB_USERNAME:-docup}
-      DB_PASSWORD: ${DB_PASSWORD:-docup}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is not set; see .env.example}
       REDIS_HOST: cache
       CACHE_STORE: redis
       # The hosts the plan is built from, as the app has them.

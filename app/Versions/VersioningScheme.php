@@ -21,21 +21,20 @@ namespace App\Versions;
  * the table it happens to be stored in would separate it from the thing it is
  * about; `PresetsTest` already carries the argument for this namespace.
  *
- * ## 🛑 Why this enum exists in Phase 34, and what it does NOT do
+ * ## 🛑 Why this enum exists, and what it does NOT do
  *
  * Six files in `app/` compare the scheme as a **raw string literal** —
  * `Resolver`, `PreviewHosts`, `CrossReferenceController`, `DocumentController`
  * and two flyouts — reading it out of the routing snapshot, where it is a
- * `string` by the time they see it. Phase 34 needed a typed way to *set* the
+ * `string` by the time they see it. The write path needs a typed way to *set* the
  * column, because `docup:import:rtd` maps Read the Docs' three versioning
- * schemes onto these three and nothing in `app/` had ever written the column
- * at all.
+ * schemes onto these three.
  *
  * Adding an enum that only the write path uses would create a second
  * representation of one fact, which is the exact shape this build keeps
  * finding defects in. Rewriting the six readers to take an enum would change
  * `SnapshotProject`'s accessor on the hot path, in a level-9 namespace, for a
- * phase that is about importing.
+ * change that is about importing.
  *
  * So this enum is the **declaration**, and
  * `ArchitectureTest::test_every_versioning_scheme_literal_is_a_declared_one`

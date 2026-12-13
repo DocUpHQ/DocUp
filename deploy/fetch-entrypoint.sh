@@ -49,6 +49,17 @@ set -eu
 
 MODE="${5:-full}"
 
+# Every value the result file carries is either one of these tokens or
+# something git computed. The file list below is the one exception, and it
+# is made safe there (RM-97).
+case "$MODE" in
+    full|probe|checkout) ;;
+    *)
+        echo "docup-fetch: unknown pass '${MODE}'" >&2
+        exit 2
+        ;;
+esac
+
 CLONE_URL="${1:?clone url}"
 REF="${2:?ref}"
 TARGET="${3:?target directory}"
@@ -314,11 +325,27 @@ fi
 # because the deepest thing any shipped preset looks for is
 # `docs/.vitepress/config.ts` - an unbounded listing of a monorepo would be
 # megabytes of JSON for an answer that is four paths long.
-FILE_LIST=$(git -C "$TARGET" ls-tree -r --name-only HEAD -- "${PREFIX}" 2>/dev/null \
-    | if [ -n "$PREFIX" ]; then sed "s|^${PREFIX}||"; else cat; fi \
-    | awk -F/ 'NF <= 3' \
+#
+# 🛑 RM-97 (S2-07): this list is written into JSON by hand, so it must hold
+# nothing that needs escaping. With core.quotePath on, git C-quotes every
+# name containing a byte outside printable ASCII, a double quote or a
+# backslash, and only those, so a quoted name starts with a double quote.
+# Those names are dropped. One "docs/caf\303\251.md" escape used to make
+# the whole file invalid JSON. The runner then read no facts at all, which
+# silently skipped §8.5.1's pin check and the author's configuration file.
+# Nothing a preset detects on has such a name, and a name that is not
+# listed here is still checked out. quotePath is set explicitly, so the
+# guarantee does not depend on the git configuration this runs under.
+# Names over 255 bytes are dropped too, so the result has a size the
+# runner can bound (DockerRunnerDriver::MAX_FACTS_BYTES).
+# The prefix is stripped as a literal string. It used to be a sed pattern,
+# where the root component's "./" matched any one character and a slash,
+# so "x/y.md" was listed as "y.md".
+FILE_LIST=$(git -c core.quotePath=true -C "$TARGET" ls-tree -r --name-only HEAD -- "${PREFIX}" 2>/dev/null \
+    | grep -v '^"' \
+    | awk -v p="$PREFIX" 'index($0, p) == 1 { $0 = substr($0, length(p) + 1) } { print }' \
+    | awk -F/ 'NF <= 3 && length($0) <= 255' \
     | head -n 400 \
-    | sed 's/"/\\"/g' \
     | awk '{ printf "%s\"%s\"", (NR>1 ? "," : ""), $0 }')
 
 cat > "$RESULT" <<JSON

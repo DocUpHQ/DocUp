@@ -40,6 +40,21 @@ final readonly class Redirects
     public const int MAX_RULES_PER_PROJECT = 500;
 
     /**
+     * §8.8.10's redirect quota, "default 200", as `artifacts.quotas` sets it.
+     *
+     * 🛑 RM-45 (B-22): the setting was read by nothing, and every project got
+     * the constant above. The constant is now the ceiling: a configured value
+     * above it is held to it, for the reason the constant gives.
+     */
+    public static function ruleLimit(): int
+    {
+        $configured = config('artifacts.quotas.redirects_per_project');
+        $limit = is_numeric($configured) ? (int) $configured : 200;
+
+        return max(0, min($limit, self::MAX_RULES_PER_PROJECT));
+    }
+
+    /**
      * 🛑 §8.11.2's four status codes, and the pair that matters is 307/308:
      * they preserve the method and the body where 301/302 are permitted to
      * rewrite a POST into a GET. Read the Docs has only 301/302, which is why
@@ -48,7 +63,7 @@ final readonly class Redirects
      * A constant rather than a literal inside {@see self::assertStatus()}
      * because §8.19.1's endpoint publishes the set a client may send, and the
      * published set and the enforced set must be the same declaration — two
-     * reads of one fact is the shape that has failed repeatedly in Phase 33.
+     * reads of one fact drift apart.
      *
      * @var list<int>
      */
@@ -72,10 +87,12 @@ final readonly class Redirects
 
         $stored = $this->storedRules($project);
 
-        if (count($stored) >= self::MAX_RULES_PER_PROJECT) {
+        $limit = self::ruleLimit();
+
+        if (count($stored) >= $limit) {
             throw RedirectRefused::of(
                 RedirectRejection::TooManyRules,
-                self::MAX_RULES_PER_PROJECT.' rules is the cap for one project',
+                $limit.' rules is the cap for one project (§8.8.10)',
             );
         }
 
@@ -86,13 +103,12 @@ final readonly class Redirects
          * {@see self::normaliseTarget()} two methods down already says it:
          * for `clean_url` and `html_extension` the operator supplies a
          * **scope**, not a destination, and "validating it as a target would
-         * refuse `/`, which is the commonest scope there is". The cycle
-         * detector did not know that, because the knowledge was not shared —
-         * so it read `/ → /` as a self-loop and `redirect.cycle_detected`
-         * made **both** of §8.11.2's URL-style kinds impossible to create,
-         * at any scope, since Phase 20. Found by §8.21.1's importer, where
-         * `html_to_clean_url` is one of the six types Read the Docs offers
-         * and the one a theme switch produces.
+         * refuse `/`, which is the commonest scope there is". The cycle detector
+         * has to share that knowledge: without it, `/ → /` reads as a self-loop
+         * and `redirect.cycle_detected` makes **both** of §8.11.2's URL-style
+         * kinds impossible to create, at any scope — including the
+         * `html_to_clean_url` §8.21.1's importer meets, one of the six types Read
+         * the Docs offers and the one a theme switch produces.
          *
          * The termination argument for these two is runtime, not static, and
          * it is now a property of the engine rather than a hope: §8.11.3
@@ -176,6 +192,7 @@ final readonly class Redirects
         return $rule;
     }
 
+    /** Delete a rule, then bump the project's epoch and record the change. */
     public function delete(RedirectRule $rule): void
     {
         $project = Project::query()->find($rule->project_id);
@@ -212,8 +229,8 @@ final readonly class Redirects
                  * this runs on the serving path where no organisation is
                  * current and none can be — a request is a hostname and a
                  * path. The scope would raise "No organisation context
-                 * declared (§8.2.1)", which is exactly the trap Phase 19's
-                 * `PermittedHosts` hit on the handshake path. The project id
+                 * declared (§8.2.1)", which is exactly the trap
+                 * `PermittedHosts` meets on the handshake path. The project id
                  * is already the boundary here: it came out of the routing
                  * snapshot, which resolved it from the host.
                  *

@@ -35,7 +35,7 @@ use Illuminate\Http\Request;
  * `binding.test_login_unavailable` (SAML, LDAP, mTLS) or
  * `binding.transition_not_permitted` (not in `verifying`).
  *
- * Phase 42 (RM-2, RM-26): one action, so one controller, as the resource
+ * One action, so one controller (RM-2, RM-26), as the resource
  * verbs leave no name for it ({@see ProjectBindingController} has the rest).
  */
 final class BindingTestLoginController
@@ -43,12 +43,22 @@ final class BindingTestLoginController
     use ResolvesApiSubjects;
     use ResolvesTokenActor;
 
+    /**
+     * @param  Bindings  $bindings  the project's authentication bindings
+     * @param  OidcTestLogin  $testLogins  the human test login for an OIDC binding (§8.12.19)
+     * @param  CredentialTestLogin  $credentialTests  the human test login for a credential binding
+     *                                                (§8.12.19)
+     */
     public function __construct(
         private readonly Bindings $bindings,
         private readonly OidcTestLogin $testLogins,
         private readonly CredentialTestLogin $credentialTests,
     ) {}
 
+    /**
+     * Test the binding: an OIDC binding answers the provider URL a person opens to finish the
+     * login, and any other kind checks the credential or password given (§8.12.19).
+     */
     public function __invoke(Request $request, string $project, string $binding): JsonResponse
     {
         $resolved = $this->locate(Project::class, $project);

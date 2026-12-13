@@ -124,7 +124,7 @@ final class AccessPageTest extends TestCase
      * 🛑 §8.12.9: "Path-scoped rules MUST be documented as **best-effort** […]
      * For a hard boundary, split into another version or project."
      *
-     * C-02 (Phase 40) found the caveat documented nowhere. The page now says
+     * C-02 found the caveat documented nowhere. The page now says
      * which lists a path rule filters, what it cannot reach, and where the hard
      * boundary is; each of the three is asserted, so the caveat cannot be
      * edited down to a reassurance.

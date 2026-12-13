@@ -15,14 +15,14 @@ use Symfony\Component\HttpFoundation\Response;
 
 /**
  * 🛑 §8.14.16's dashboard Content-Security-Policy, anti-framing and HSTS
- * (Phase 38, D1-02 and S2-21).
+ * (D1-02 and S2-21).
  *
  * > "Dashboard CSP MUST be nonce-based with no `unsafe-inline`, and
  * > `frame-ancestors 'none'`."
  *
- * Until Phase 38 the dashboard sent no CSP and no anti-framing header at all,
- * so its admin actions could be framed (clickjacking), and nothing limited what
- * an injected script could load. `SameSite=Lax` does not help against a frame
+ * Without them the dashboard's admin actions could be framed
+ * (clickjacking), and nothing would limit what an injected script could
+ * load. `SameSite=Lax` does not help against a frame
  * on the same site, and on §8.1.5's single-origin installation the
  * documentation, which is attacker-authored, is the same site.
  *

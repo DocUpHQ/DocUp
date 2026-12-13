@@ -96,6 +96,18 @@ return Application::configure(basePath: dirname(__DIR__))
 
             require __DIR__.'/../routes/docs.php';
 
+            /*
+             * 🛑 The probes, outside the `web` group's session stack, with the
+             * four request-shaping middleware they still need named one by
+             * one (RM-169). See routes/probes.php.
+             */
+            Route::middleware([
+                TrustEdgeProxies::class,
+                DashboardSecurityHeaders::class,
+                RequireDashboardHost::class,
+                DashboardMaintenance::class,
+            ])->group(__DIR__.'/../routes/probes.php');
+
             Route::middleware('web')->group(__DIR__.'/../routes/web.php');
 
             require __DIR__.'/../routes/api.php';
@@ -114,6 +126,14 @@ return Application::configure(basePath: dirname(__DIR__))
         channels: __DIR__.'/../routes/channels.php',
         health: '/up',
     )
+    /*
+     * Listeners are registered by hand in AppServiceProvider, each beside the
+     * reason it exists. Discovery registered every class in app/Listeners a
+     * second time, so each ran twice per event. That is harmless for a session
+     * stamp, but an audit listener run twice writes two rows for one change
+     * (§8.22.4).
+     */
+    ->withEvents(discover: false)
     ->withMiddleware(function (Middleware $middleware): void {
         /*
          * 🛑 SPEC 15.1's correlation identifier, GLOBAL and prepended.
@@ -155,7 +175,7 @@ return Application::configure(basePath: dirname(__DIR__))
              */
             DashboardSecurityHeaders::class,
             /*
-             * 🛑 §8.9.5's literal host check (Phase 38, S2-02), on the
+             * 🛑 §8.9.5's literal host check (S2-02), on the
              * dashboard group and the API group and nowhere else. Inside the
              * headers, so its refusal carries them; ahead of everything else,
              * so a request for the dashboard on any other host is refused
@@ -187,7 +207,7 @@ return Application::configure(basePath: dirname(__DIR__))
             // §8.13.3: on the whole group, because an idle or expired session
             // must end on ANY request, not only the routes someone remembered.
             EnforceSessionLifetime::class,
-            // §8.13.3's privilege-change regeneration (Phase 40, RM-79): the
+            // §8.13.3's privilege-change regeneration (RM-79): the
             // permission epoch "compared on every request", so the whole group
             // for the same reason. After the lifetime check, because an
             // expired session is ended rather than given a new identifier.
@@ -216,6 +236,17 @@ return Application::configure(basePath: dirname(__DIR__))
             ThrottlePasswordResets::class,
         ]);
 
+        /*
+         * 🛑 §8.9.5: `allowSameSite: false`, stated rather than defaulted
+         * (RM-46, B-23). The documentation origin and the dashboard's are
+         * siblings under one site (§8.9.2), and a documentation page runs
+         * whatever script its author wrote. With same-site allowed, that
+         * script could POST to the dashboard and pass on `Sec-Fetch-Site`
+         * alone, with no token. Laravel's default is the same today. A
+         * framework upgrade can change a default; it does not edit this.
+         */
+        $middleware->preventRequestForgery(originOnly: false, allowSameSite: false);
+
         // 🛑 An alias, not appended globally. Declaring the §8.2.1 tenancy
         // context on every request would mean guessing a tenant for routes
         // that have none — login, the health check — and a guessed tenant is
@@ -230,9 +261,11 @@ return Application::configure(basePath: dirname(__DIR__))
              * with the dashboard. Documentation reads do not pass through here.
              */
             'docup.maintenance' => DashboardMaintenance::class,
-            // §8.9.5 (Phase 38, S2-02): routes/api.php names it second.
+            // RM-69 (S1-09): routes/api.php names it first, before anything reads the client's address.
+            'docup.trust_proxies' => TrustEdgeProxies::class,
+            // §8.9.5 (S2-02): routes/api.php names it after the proxy trust and the headers.
             'docup.dashboard_host' => RequireDashboardHost::class,
-            // §8.14.16 (Phase 38, D1-02, S2-21): routes/api.php names it first.
+            // §8.14.16 (D1-02, S2-21): routes/api.php names it first.
             'docup.security_headers' => DashboardSecurityHeaders::class,
             'tenant' => ResolveOrganisation::class,
             'stepup' => RequireRecentAuthentication::class,

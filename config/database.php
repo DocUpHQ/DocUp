@@ -77,7 +77,7 @@ return [
         ],
 
         /*
-        | 🛑 §8.22.1's maintenance principal (Phase 38, D2-03).
+        | 🛑 §8.22.1's maintenance principal (D2-03).
         |
         | The application's own user holds no privilege that can change a
         | table's definition, so the partition work that needs one runs here:

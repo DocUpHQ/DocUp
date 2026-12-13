@@ -17,11 +17,16 @@
 # a binary, it resolves nothing out of the site's tree, and its playbook names
 # content rather than code.
 
-# The tag names the line and the digest the bytes (Phase 39, CI-10; §9.3.6);
-# deploy/Dockerfile says why. Resolved on 2026-12-10.
-FROM node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498
+# The tag names the line and the digest the bytes (CI-10; §9.3.6);
+# deploy/Dockerfile says why.
+#
+# 🛑 Node 24, the LTS line §11.1 names (RM-179, A-18). This was node:22, while
+# the README's asset build and package.json's `engines` already said 24.
+# Resolved on 2026-12-13: node 24.22.0.
+FROM node:24-alpine@sha256:44fce696f38ba8c987c4db89954051000bbd05ffd8d8659ba15ed4a8602e937f
 
-# 🛑 npm itself, newer than the one Node 22 bundles (Phase 39, CI-10; §9.3.6).
+# 🛑 npm itself, pinned exactly (CI-10; §9.3.6). It was first pinned to
+# replace the one Node 22 bundled.
 # npm runs in every Docusaurus, VitePress and Starlight build, and its own
 # dependencies with it. Node 22.24.0 bundles npm 10.9.9, in which the first
 # image scan found a CRITICAL in cross-spawn and HIGHs in brace-expansion,
@@ -34,7 +39,7 @@ FROM node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdc
 RUN npm install -g --no-audit --no-fund npm@11.21.3 \
  && npm cache clean --force
 
-# 🛑 Antora, from a lock file (Phase 39, CI-10; §9.3.6).
+# 🛑 Antora, from a lock file (CI-10; §9.3.6).
 #
 # `npm install -g` pinned Antora's own two packages and resolved everything
 # beneath them inside Antora 3.1's ranges, which hold isomorphic-git at 1.25
@@ -81,10 +86,15 @@ RUN apk add --no-cache git
 # the zip of the html tree this build already produced. The same package and
 # the same preset command in all four images, so the one format that does
 # not depend on the generator cannot quietly work for Sphinx alone.
-RUN apk add --no-cache bash zip \
+# 🛑 `apk upgrade` first, for the reason deploy/Dockerfile.fetch gives (CI-10;
+# §9.3.6). The node:24-alpine digest is Alpine 3.24.2, and the first scan of
+# it found busybox, openssl, musl and zlib each fixed in the repository and
+# not yet in the image (RM-179).
+RUN apk upgrade --no-cache \
+ && apk add --no-cache bash zip \
  && bash -c 'set -euo pipefail'
 
-# 🛑 Never root, and never writable. node:22-alpine already ships a `node`
+# 🛑 Never root, and never writable. node:24-alpine already ships a `node`
 # user at uid 1000; DocUp runs every build container as 10001 (SPEC 8.5.8) and
 # the workspace is owned by that uid, so the image gets its own.
 RUN addgroup -g 10001 docup && adduser -D -u 10001 -G docup docup
