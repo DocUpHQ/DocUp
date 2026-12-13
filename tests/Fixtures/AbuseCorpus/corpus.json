@@ -4076,6 +4076,7 @@
       "id": "archive-026",
       "category": "archive",
       "defends": "8.15.10",
+      "builder": "compressed_html_bomb",
       "input": "an artifact whose html/page.html.gz is a few hundred bytes that inflate past the HTML injection ceiling (4 MiB by default; gigabytes are possible)",
       "expect": "contract.compressed_html_refused",
       "note": "RM-173 (S2-10, CWE-409). The archive's ratio caps measure the archive layer, so the entry passed them and gzdecode() inflated it whole in the queue worker. It is now bounded at the ceiling."

@@ -360,6 +360,24 @@ final class HostileArchives
         return $path;
     }
 
+    /**
+     * RM-173 (S2-10): a `.html.gz` sidecar of a few kilobytes that inflates
+     * one byte past the HTML injection ceiling.
+     *
+     * The member is stored, not compressed, by the tar, so every archive-layer
+     * ratio cap passes it. Only the bound on the inflation itself refuses it.
+     */
+    public static function buildCompressedHtmlBomb(string $stem): string
+    {
+        $ceiling = (int) config('artifacts.chrome.max_html_bytes');
+        $page = '<html><head></head><body>'.str_repeat('0', $ceiling + 1 - 39).'</body></html>';
+
+        return (new ArchiveWriter)
+            ->add('html/index.html', self::HTML)
+            ->add('html/page.html.gz', (string) gzencode($page, 9))
+            ->toTarGz($stem.'.tar.gz');
+    }
+
     /** Rewrite one member's declared size in place, checksum included. */
     private static function declareSize(string $path, string $member, int $declared): void
     {

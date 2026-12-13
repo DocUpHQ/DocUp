@@ -578,48 +578,64 @@ final class ArtifactIngestor
         // contains root-absolute references". Null when the build has none.
         $notFoundRootAbsolute = null;
 
-        foreach ($paths as $path => $entry) {
-            $format = $this->formatOf($path);
+        try {
+            foreach ($paths as $path => $entry) {
+                $format = $this->formatOf($path);
 
-            if ($path === self::NOTFOUND_PAGE) {
-                $notFoundRootAbsolute = $this->notFoundRootAbsolute($reader, $entry);
+                if ($path === self::NOTFOUND_PAGE) {
+                    $notFoundRootAbsolute = $this->notFoundRootAbsolute($reader, $entry);
+                }
+
+                // assertOutputContract() already refused an unknown directory. This
+                // is the narrowing that proves it to the analyser rather than
+                // asserting it in a comment.
+                if ($format === null) {
+                    throw IngestRejected::because(RejectionCode::UnknownOutputDirectory, $path);
+                }
+
+                [$digest, $bytes, $buffered] = $this->prepare($reader, $entry, $path, $buildIdText, $coverage, $references);
+
+                $actualTotal += $bytes;
+
+                /*
+                 * Re-checked against what will actually be stored. Injection adds
+                 * about 120 bytes per document — DocUp's own change, not
+                 * attacker-supplied — and the cap is a cap on what lands on the
+                 * disk, so the injected size is the one that counts.
+                 */
+                $this->assertTotalWithin($actualTotal, 'stored');
+
+                $manifest->add($path, $digest, $bytes);
+
+                $perFormat[$format] ??= ['files' => 0, 'bytes' => 0, 'digests' => []];
+                $perFormat[$format]['files']++;
+                $perFormat[$format]['bytes'] += $bytes;
+                $perFormat[$format]['digests'][] = $path.':'.$digest;
+
+                /*
+                 * A buffered document is written from the buffer, because its bytes
+                 * are no longer the archive's. Everything else is streamed again,
+                 * so a 1 GB asset never becomes a 1 GB allocation.
+                 */
+                $this->store->put(
+                    $this->keyFor($buildId, $path),
+                    $buffered ?? $reader->stream($entry),
+                );
             }
-
-            // assertOutputContract() already refused an unknown directory. This
-            // is the narrowing that proves it to the analyser rather than
-            // asserting it in a comment.
-            if ($format === null) {
-                throw IngestRejected::because(RejectionCode::UnknownOutputDirectory, $path);
-            }
-
-            [$digest, $bytes, $buffered] = $this->prepare($reader, $entry, $path, $buildIdText, $coverage, $references);
-
-            $actualTotal += $bytes;
-
+        } catch (IngestRejected $rejected) {
             /*
-             * Re-checked against what will actually be stored. Injection adds
-             * about 120 bytes per document — DocUp's own change, not
-             * attacker-supplied — and the cap is a cap on what lands on the
-             * disk, so the injected size is the one that counts.
+             * 🛑 §8.8.2: nothing of a refused tree stays in the store. Most
+             * refusals come from the first pass, before a byte is written. A
+             * refusal from inside this loop, such as a sidecar inflating past
+             * the injection ceiling (RM-173) or the stored total passing its
+             * cap, comes after earlier files were written. So the build's
+             * prefix goes with the refusal. The build id is this ingest's own
+             * and never published (a re-ingest publishes as a new build), so
+             * nothing else lives under it.
              */
-            $this->assertTotalWithin($actualTotal, 'stored');
+            $this->store->deletePrefix($this->store->prefixFor($buildId));
 
-            $manifest->add($path, $digest, $bytes);
-
-            $perFormat[$format] ??= ['files' => 0, 'bytes' => 0, 'digests' => []];
-            $perFormat[$format]['files']++;
-            $perFormat[$format]['bytes'] += $bytes;
-            $perFormat[$format]['digests'][] = $path.':'.$digest;
-
-            /*
-             * A buffered document is written from the buffer, because its bytes
-             * are no longer the archive's. Everything else is streamed again,
-             * so a 1 GB asset never becomes a 1 GB allocation.
-             */
-            $this->store->put(
-                $this->keyFor($buildId, $path),
-                $buffered ?? $reader->stream($entry),
-            );
+            throw $rejected;
         }
 
         $outputs = [];
