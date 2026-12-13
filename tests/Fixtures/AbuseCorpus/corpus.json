@@ -4063,6 +4063,14 @@
       "input": "X-DocUp-Project: victim, X-Accel-Redirect: /etc/passwd, X-Forwarded-Host: evil.example and X-Client-Cert: forged, sent to the DEFAULT edge (Caddy) rather than nginx",
       "expect": "stripped-before-php",
       "note": "RM-95 (S2-05) and RM-46 (B-23). header-002 was defended on nginx only; the default Caddy edge had no request_header directive, so all four reached PHP (measured on a running Caddy from the app image). Expected: both listeners import one strip snippet before any handler, and every X-DocUp-* name in the product is stripped by both edges except the four exempt pending the §8.9.5 amendment."
+    },
+    {
+      "id": "firstrun-006",
+      "category": "firstrun",
+      "defends": "8.1.3",
+      "input": "APP_ENV=production with the development overlay up, so MailPit answers on mailpit:8025, then an HTTP request",
+      "expect": "refuses-to-boot",
+      "note": "RM-36 (A-02). Only docup:doctor probed, and it refused nothing: a production stack started with compose.dev.yaml served, with a database browser on the data network. An HTTP boot now throws, naming the service. The console stands aside so the doctor can still report it, as a failure."
     }
   ]
 }

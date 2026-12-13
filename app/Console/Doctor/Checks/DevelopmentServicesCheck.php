@@ -9,12 +9,16 @@ namespace App\Console\Doctor\Checks;
 
 use App\Console\Doctor\DoctorCheck;
 use App\Console\Doctor\DoctorReport;
+use App\Operations\DevelopmentServices;
 
 /**
  * The doctor's "Development services" check (SPEC 8.1.3).
  */
 final class DevelopmentServicesCheck implements DoctorCheck
 {
+    /** @param DevelopmentServices $services the probe the boot refusal also uses (RM-36) */
+    public function __construct(private DevelopmentServices $services) {}
+
     public function run(DoctorReport $report): void
     {
         if (! app()->environment('production')) {
@@ -23,16 +27,7 @@ final class DevelopmentServicesCheck implements DoctorCheck
             return;
         }
 
-        $reachable = [];
-
-        foreach (['mailpit' => 8025, 'phpmyadmin' => 80] as $host => $port) {
-            $socket = @fsockopen($host, $port, $errno, $errstr, 0.3);
-
-            if ($socket !== false) {
-                fclose($socket);
-                $reachable[] = $host;
-            }
-        }
+        $reachable = $this->services->reachable();
 
         if ($reachable !== []) {
             $report->fail(

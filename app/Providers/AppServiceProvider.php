@@ -22,6 +22,7 @@ use App\Logging\RequestId;
 use App\Metrics\Stopwatch;
 use App\Models\ApiToken;
 use App\Notifications\AttachUnsubscribeHeader;
+use App\Operations\DevelopmentServices;
 use App\Search\Engines\MeilisearchEngine;
 use App\Search\Engines\MysqlFulltextEngine;
 use App\Search\SearchDriver;
@@ -219,6 +220,7 @@ final class AppServiceProvider extends ServiceProvider
         $this->assertOriginSeparation();
         $this->refuseLooseProxyTrust();
         $this->refuseDebugOnAReachableOrigin();
+        $this->refuseReachableDevelopmentServices();
         $this->hardenFrameworkDefaults();
         $this->defineRateLimiters();
     }
@@ -387,6 +389,35 @@ final class AppServiceProvider extends ServiceProvider
             config()->set('app.debug', false);
 
             throw $refused;
+        }
+    }
+
+    /**
+     * 🛑 §8.1.3: production refuses to boot while MailPit or phpMyAdmin is
+     * reachable (RM-36, A-02).
+     *
+     * A production stack started with the development overlay would otherwise
+     * serve, with a database browser on the data network. HTTP only, for the
+     * same reason as {@see self::refuseDebugOnAReachableOrigin()}: the
+     * worker, the scheduler and an artisan command answer to their own
+     * operator, and `docup:doctor` has to stay runnable to report this very
+     * finding, which it does as a failure.
+     *
+     * @throws \RuntimeException when either service is reachable in production
+     */
+    private function refuseReachableDevelopmentServices(): void
+    {
+        if ($this->app->runningInConsole() || ! $this->app->environment('production')) {
+            return;
+        }
+
+        $reachable = $this->app->make(DevelopmentServices::class)->reachable();
+
+        if ($reachable !== []) {
+            throw new \RuntimeException(
+                'DocUp refuses to start in production while '.implode(' and ', $reachable)
+                .' is reachable (§8.1.3). Start the stack without compose.dev.yaml.',
+            );
         }
     }
 
