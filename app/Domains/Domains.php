@@ -605,38 +605,73 @@ final readonly class Domains
         $projectId = $mount->project_id;
         $wasCanonical = $mount->mode === 'canonical';
 
-        $promoted = DB::transaction(function () use ($domain, $mount, $projectId, $wasCanonical): ?DomainMount {
-            // 🛑 First, before the DELETE: SharedOrigin::lock() says why.
-            SharedOrigin::lock($domain);
-
-            $mount->delete();
+        $promoted = DB::transaction(function () use ($domain, $mount, $projectId, $wasCanonical, $actorId): ?DomainMount {
+            $promoted = $this->detach($domain, $mount, $projectId, $wasCanonical);
 
             /*
-             * 🛑 §8.10.20's derived flag, in the transaction that changed the
-             * mount set. {@see SharedOrigin::reconcile()} never refuses: re-running
-             * the mount-time checks after the delete had committed would throw for a
-             * hostname whose remaining mounts already disagree, and skip the routing
-             * bump and the audit entry below.
+             * 🛑 §8.22.4 (RM-230): the audit entry and the ledger record commit
+             * with the change they record. Written after the commit, a failure
+             * between the two left an unmount with no record of it.
              */
-            SharedOrigin::reconcile($domain);
+            /*
+             * 🛑 The **audit** log, not the domain ledger, and the distinction is
+             * the enum's. `domain_events.event` is a closed set describing a
+             * hostname's own lifecycle — claimed, verified, released, reclaimed,
+             * `mode_changed` — and a detachment is none of those: the hostname is
+             * unchanged, a project stopped being served on it. Widening that enum
+             * to carry mount bookkeeping would make a hash-chained lifecycle record
+             * into a general-purpose event table. §8.22.1's dashboard audit log is
+             * where an operator's configuration changes belong, which is also where
+             * {@see \App\Composition\Mounts} records the component equivalents.
+             */
+            Audit::record(
+                action: 'domain.unmounted',
+                actorType: $actorId === null ? ActorType::System : ActorType::User,
+                organisationId: $mount->organisation_id,
+                actorId: $actorId,
+                subjectType: 'domain_mount',
+                subjectId: $mount->id,
+                payload: [
+                    'host' => $domain->host,
+                    'project' => Uuid::toText($projectId),
+                    'path_prefix' => $mount->path_prefix,
+                    'was_canonical' => $wasCanonical,
+                ],
+            );
 
-            if (! $wasCanonical) {
-                return null;
+            /*
+             * The promotion, on the other hand, IS a `mode_changed` — the ledger's
+             * own words for it — because it changes which hostname is the canonical
+             * answer for a project, which is exactly what §10.5 says this chain
+             * records.
+             */
+            if ($wasCanonical && $promoted instanceof DomainMount) {
+                /*
+                 * The **promoted** mount's own hostname, which is usually not the
+                 * one just detached: the chain is read by host, and recording the
+                 * detached host here would file the promotion under the hostname it
+                 * did not happen on.
+                 */
+                $successorDomain = $promoted->domain;
+                $successorHost = $successorDomain instanceof Domain
+                    ? $successorDomain->host
+                    : $domain->host;
+
+                $this->ledger->record(
+                    $mount->organisation_id,
+                    $promoted->domain_id,
+                    $successorHost,
+                    'mode_changed',
+                    [
+                        'project' => Uuid::toText($projectId),
+                        'to' => 'canonical',
+                        'because' => 'the canonical mount was detached',
+                    ],
+                    $actorId,
+                );
             }
 
-            $successor = DomainMount::query()
-                ->where('project_id', $projectId)
-                ->orderBy('position')
-                ->orderBy('id')
-                ->first();
-
-            if (! $successor instanceof DomainMount) {
-                return null;
-            }
-
-            $successor->forceFill(['mode' => 'canonical'])->save();
-
-            return $successor;
+            return $promoted;
         });
 
         /*
@@ -651,63 +686,45 @@ final readonly class Domains
 
         $this->bumpRouting($domain);
 
-        /*
-         * 🛑 The **audit** log, not the domain ledger, and the distinction is
-         * the enum's. `domain_events.event` is a closed set describing a
-         * hostname's own lifecycle — claimed, verified, released, reclaimed,
-         * `mode_changed` — and a detachment is none of those: the hostname is
-         * unchanged, a project stopped being served on it. Widening that enum
-         * to carry mount bookkeeping would make a hash-chained lifecycle record
-         * into a general-purpose event table. §8.22.1's dashboard audit log is
-         * where an operator's configuration changes belong, which is also where
-         * {@see \App\Composition\Mounts} records the component equivalents.
-         */
-        Audit::record(
-            action: 'domain.unmounted',
-            actorType: $actorId === null ? ActorType::System : ActorType::User,
-            organisationId: $mount->organisation_id,
-            actorId: $actorId,
-            subjectType: 'domain_mount',
-            subjectId: $mount->id,
-            payload: [
-                'host' => $domain->host,
-                'project' => Uuid::toText($projectId),
-                'path_prefix' => $mount->path_prefix,
-                'was_canonical' => $wasCanonical,
-            ],
-        );
+    }
+
+    /**
+     * The detachment itself: lock, delete, reconcile, and promote a successor
+     * when the canonical mount went. Inside unmount()'s transaction.
+     */
+    private function detach(Domain $domain, DomainMount $mount, string $projectId, bool $wasCanonical): ?DomainMount
+    {
+        // 🛑 First, before the DELETE: SharedOrigin::lock() says why.
+        SharedOrigin::lock($domain);
+
+        $mount->delete();
 
         /*
-         * The promotion, on the other hand, IS a `mode_changed` — the ledger's
-         * own words for it — because it changes which hostname is the canonical
-         * answer for a project, which is exactly what §10.5 says this chain
-         * records.
+         * 🛑 §8.10.20's derived flag, in the transaction that changed the
+         * mount set. {@see SharedOrigin::reconcile()} never refuses: re-running
+         * the mount-time checks after the delete had committed would throw for a
+         * hostname whose remaining mounts already disagree, and skip the routing
+         * bump and the audit entry below.
          */
-        if ($wasCanonical && $promoted instanceof DomainMount) {
-            /*
-             * The **promoted** mount's own hostname, which is usually not the
-             * one just detached: the chain is read by host, and recording the
-             * detached host here would file the promotion under the hostname it
-             * did not happen on.
-             */
-            $successorDomain = $promoted->domain;
-            $successorHost = $successorDomain instanceof Domain
-                ? $successorDomain->host
-                : $domain->host;
+        SharedOrigin::reconcile($domain);
 
-            $this->ledger->record(
-                $mount->organisation_id,
-                $promoted->domain_id,
-                $successorHost,
-                'mode_changed',
-                [
-                    'project' => Uuid::toText($projectId),
-                    'to' => 'canonical',
-                    'because' => 'the canonical mount was detached',
-                ],
-                $actorId,
-            );
+        if (! $wasCanonical) {
+            return null;
         }
+
+        $successor = DomainMount::query()
+            ->where('project_id', $projectId)
+            ->orderBy('position')
+            ->orderBy('id')
+            ->first();
+
+        if (! $successor instanceof DomainMount) {
+            return null;
+        }
+
+        $successor->forceFill(['mode' => 'canonical'])->save();
+
+        return $successor;
     }
 
     /**

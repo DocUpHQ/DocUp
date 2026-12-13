@@ -1065,6 +1065,28 @@ final class CustomDomainTest extends TestCase
         );
     }
 
+    /**
+     * 🛑 RM-230 (§8.22.4): an unmount the audit log cannot record is not made.
+     * The entry used to be written after the commit, so a failure there left
+     * a mount gone with no record of who removed it.
+     */
+    public function test_an_unmount_the_audit_log_cannot_take_is_not_made(): void
+    {
+        $domain = $this->domains->add($this->organisation->id, 'unmount.acme.example');
+        $mount = $this->domains->mount($domain, $this->project, pathPrefix: 'gone');
+
+        config(['docup.audit.key' => null]);
+
+        try {
+            $this->domains->unmount($mount);
+            $this->fail('an unmount was made that the audit log could not record');
+        } catch (AuditKeyMissing) {
+            // expected
+        }
+
+        $this->assertSame(1, DomainMount::query()->whereKey($mount->id)->count(), 'the mount was removed without its audit entry');
+    }
+
     /** 🛑 §8.22.4's "one transaction": a claim the audit log cannot record is not made. */
     public function test_a_claim_the_audit_log_cannot_take_is_not_made(): void
     {
