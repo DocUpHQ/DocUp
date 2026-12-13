@@ -206,6 +206,37 @@ final class DirectoryGroupsTest extends TestCase
         $this->assertSame(AccessLevel::Members, $this->levelOf($this->sessionFor($identity)));
     }
 
+    /**
+     * 🛑 RM-224: and because nothing ages them, a binding that stops mapping
+     * groups must clear them itself. A binding switched to `create_reader`
+     * otherwise left its readers at `members` for good, its sign-ins no longer
+     * reconciling anything. The next sign-in under the new mode clears them,
+     * and a session established before it is re-decided at once.
+     */
+    public function test_a_sign_in_under_a_mode_that_maps_no_groups_clears_them(): void
+    {
+        $identity = $this->reader();
+        $session = $this->sessionFor($identity);
+        $this->assertSame(AccessLevel::Members, $this->levelOf($session));
+
+        $audited = fn (): int => DB::table('audit_events')
+            ->where('action', 'reader.identity.groups_reconciled')
+            ->where('subject_id', $identity->id)
+            ->count();
+        $before = $audited();
+
+        app(ReaderProvisioning::class)->provision(
+            binding: $this->binding($this->bindingId, ['provisioning' => ProvisioningMode::CreateReader->value]),
+            mode: ProvisioningMode::CreateReader,
+            claims: ['sub' => 'dana', 'memberOf' => [self::READERS_GROUP]],
+            groupsClaim: 'memberOf',
+        );
+
+        $this->assertSame([], $this->groupsOf($identity), '🛑 RM-224: the stale groups survived the switch');
+        $this->assertSame(AccessLevel::Authenticated, $this->levelOf($session));
+        $this->assertSame($before + 1, $audited(), 'the clearing is audited, as every reconciliation is');
+    }
+
     // ------------------------------------------------------------ the re-read
 
     /** Not due: the directory is not asked, and nothing is recorded. */
