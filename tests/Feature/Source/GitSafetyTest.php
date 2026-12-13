@@ -16,11 +16,13 @@ use Tests\TestCase;
  * §8.3.4's git configuration and §8.3.5's submodule rule.
  *
  * 🛑 **These are assertions about configuration**, and §18.18's lesson says
- * that is weak evidence on its own. It is stated plainly rather than dressed
- * up: the application refuses hostile URLs before any git runs
- * (`ExitCriteriaRefusalsTest`), and the fetcher's copy of these flags is held
- * to this set by {@see self::test_the_fetcher_enforces_the_same_configuration()},
- * but neither drives a real git at a hostile remote (RM-265).
+ * that is weak evidence on its own. The application refuses hostile URLs
+ * before any git runs (`ExitCriteriaRefusalsTest`), and the fetcher's copy of
+ * these flags is held to this set by
+ * {@see self::test_the_fetcher_enforces_the_same_configuration()}. Neither
+ * drives git: `HostileRemoteTest` does, running the git in the fetch image
+ * with this configuration at `ext::`, `file://` and the other transports it
+ * refuses (RM-265).
  *
  * What these tests *do* buy is a committed expectation: a change that drops
  * `protocol.allow=never` to make something work fails here rather than
