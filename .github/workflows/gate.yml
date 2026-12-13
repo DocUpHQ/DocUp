@@ -1160,7 +1160,15 @@ jobs:
     # cancelled job was a red check with no score in it. Splitting a group
     # into jobs scored one by one would change which mutants a score is
     # computed over, which is §9.4's open question (RM-28), not a setting.
-    timeout-minutes: 90
+    #
+    # 🛑 And measured on a slow runner, not a fast one. The same changed
+    # Search group, 328 mutants with the same tests, took 57 minutes on one
+    # run and was cancelled at 90 on the next with 21 mutants left: its
+    # tests took 37 s on the first runner and 62 s on the second. Hosted
+    # runners differ by that much, so a limit set from a fast run is a coin
+    # toss on the next one. 150 is the slow case with room; the score is
+    # the same whichever runner computes it.
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
