@@ -1158,7 +1158,14 @@ jobs:
     name: mutation score (${{ matrix.group.name }})
     needs: mutation-scope
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Measured. A group's run time is its surviving mutants, each re-running
+    # every test that covers its line, and a changed group grows with the
+    # diff. Six changed Serving classes needed more than 45 minutes:
+    # RoutingSnapshotLoader took 24 by itself and DocumentController 16. The
+    # cancelled job was a red check with no score in it. Splitting a group
+    # into jobs scored one by one would change which mutants a score is
+    # computed over, which is §9.4's open question (RM-28), not a setting.
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
