@@ -8,11 +8,13 @@ declare(strict_types=1);
 namespace Tests\Feature\Session;
 
 use App\Models\User;
+use App\Session\AddresslessDatabaseSessionHandler;
 use App\Session\EncryptedStore;
 use App\Session\SessionManager;
 use App\Session\Store;
 use Illuminate\Auth\SessionGuard;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Http\Request;
 use Illuminate\Session\Store as IlluminateStore;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\DB;
@@ -101,6 +103,46 @@ final class BinarySessionTest extends TestCase
             1,
             DB::table('sessions')->where('id', $read->getId())->where('user_id', $person->id)->count(),
         );
+    }
+
+    /**
+     * 🛑 RM-216 (P40-F6, §8.22.2): the session row holds no raw address and no
+     * user agent, even when the request carries both.
+     */
+    public function test_the_session_row_holds_no_address_or_user_agent(): void
+    {
+        $this->app->instance('request', Request::create('/', 'GET', server: [
+            'REMOTE_ADDR' => '203.0.113.77',
+            'HTTP_USER_AGENT' => 'RM-216 probe agent',
+        ]));
+
+        $person = User::factory()->create();
+        $this->actingAs($person);
+
+        $store = $this->manager()->driver('database');
+        $store->start();
+        $store->put('probe', 'value');
+        $store->save();
+
+        $row = DB::table('sessions')->where('id', $store->getId())->first();
+
+        $this->assertNotNull($row, 'the database handler wrote no row');
+        $this->assertSame($person->id, $row->user_id, 'the control: the row is this request\'s');
+        $this->assertNull($row->ip_address);
+        $this->assertNull($row->user_agent);
+    }
+
+    /**
+     * The override itself: it returns the handler, for the parent's chained
+     * call, and leaves the payload as it found it.
+     */
+    public function test_the_handler_adds_no_request_information(): void
+    {
+        $handler = new AddresslessDatabaseSessionHandler(DB::connection(), 'sessions', 120, $this->app);
+        $payload = ['payload' => 'x', 'last_activity' => 1];
+
+        $this->assertSame($handler, $handler->addRequestInformation($payload));
+        $this->assertSame(['payload' => 'x', 'last_activity' => 1], $payload);
     }
 
     /**

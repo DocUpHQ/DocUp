@@ -273,8 +273,13 @@ configured DoH endpoint (`DohRecords.php:155`). The header flow Psalm reports is
 the `?domain=` artefact, by way of `X-DocUp-Delivery`
 (`OutgoingWebhooks.php:232`). The real one is a tenant's forge token in
 `Authorization` (`GitHubDialect.php:90`), and `formatHeaders()` throws on a CR
-or LF in any name or value (`PinnedCurlTransport.php:254–255`):
+or LF in any name or value (`PinnedCurlTransport.php:263–264`):
 `HardenedEgressClientTest::test_it_refuses_an_injected_header`.
+
+**Re-baselined, 2026-12-13 (RM-177).** The baselined snippet is the whole
+`curl_setopt_array` call. RM-177 added `CURLOPT_PROXY => ''` to it, which only
+narrows where the request can go. The sources and the sink are as triaged
+above, so the three entries were re-pinned to the new text, not re-triaged.
 
 **The TLS prober** opens its own socket, inside `app/Egress`, to a custom
 domain's host, which a tenant chose (`TlsProber.php:74`). It asks

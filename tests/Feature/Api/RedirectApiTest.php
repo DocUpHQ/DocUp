@@ -213,10 +213,8 @@ final class RedirectApiTest extends TestCase
             $body['kinds'],
         );
         $this->assertSame(Redirects::PERMITTED_STATUSES, $body['statuses']);
-        $this->assertSame(
-            Redirects::MAX_RULES_PER_PROJECT,
-            $body['limits']['max_rules_per_project'],
-        );
+        // §8.8.10's default, which is what an installation enforces (RM-45).
+        $this->assertSame(200, $body['limits']['max_rules_per_project']);
     }
 
     /**

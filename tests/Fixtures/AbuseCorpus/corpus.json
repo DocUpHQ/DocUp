@@ -4071,6 +4071,31 @@
       "input": "APP_ENV=production with the development overlay up, so MailPit answers on mailpit:8025, then an HTTP request",
       "expect": "refuses-to-boot",
       "note": "RM-36 (A-02). Only docup:doctor probed, and it refused nothing: a production stack started with compose.dev.yaml served, with a database browser on the data network. An HTTP boot now throws, naming the service. The console stands aside so the doctor can still report it, as a failure."
+    },
+    {
+      "id": "archive-026",
+      "category": "archive",
+      "defends": "8.15.10",
+      "builder": "compressed_html_bomb",
+      "input": "an artifact whose html/page.html.gz is a few hundred bytes that inflate past the HTML injection ceiling (4 MiB by default; gigabytes are possible)",
+      "expect": "contract.compressed_html_refused",
+      "note": "RM-173 (S2-10, CWE-409). The archive's ratio caps measure the archive layer, so the entry passed them and gzdecode() inflated it whole in the queue worker. It is now bounded at the ceiling."
+    },
+    {
+      "id": "runner-009",
+      "category": "runner",
+      "defends": "8.5.10",
+      "input": "a fork or preview build, with the operator's egress set to open and the fetch handed a credential, whose build stage prints its environment, greps the workspace for the token and fetches https://example.com/",
+      "expect": "finds-nothing",
+      "note": "RM-201 (P32). Only the policy was tested for untrusted builds. This runs what the policy produces in a real container: no component variable, no credential, and egress downgraded to the allowlist, so example.com is refused."
+    },
+    {
+      "id": "sandbox-012",
+      "category": "sandbox",
+      "defends": "8.5.12",
+      "input": "a build in the warden's namespace asks Docker's embedded resolver at 127.0.0.11 for example.com, a name off every allowlist",
+      "expect": "unresolved",
+      "note": "RM-178 (S2-18). Whether the embedded resolver forwards external names for a container on an internal network depends on the engine. Where it does, DNS queries are a channel out that neither the CONNECT allowlist nor the L3 backstop sees. A control off the sandbox proves the probe can resolve."
     }
   ]
 }

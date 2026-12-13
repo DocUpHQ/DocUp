@@ -58,4 +58,10 @@ enum ProjectRejection: string
      * version order that is not a list of this project's slugs.
      */
     case SettingRefused = 'project.setting_refused';
+
+    /**
+     * §8.8.10's projects-per-organisation quota (RM-45): the organisation
+     * already holds the installation's limit of live projects.
+     */
+    case QuotaExceeded = 'project.quota_exceeded';
 }

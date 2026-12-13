@@ -67,7 +67,7 @@ enum RedirectRejection: string
     /** The position is taken, or outside the per-project cap. */
     case PositionRefused = 'redirect.position_refused';
 
-    /** §8.11.2's per-project rule cap. */
+    /** §8.8.10's per-project redirect quota, held under §8.11.2's ceiling. */
     case TooManyRules = 'redirect.too_many_rules';
 
     /** The identifier §8.5.15 spells, which the case's value already is. */

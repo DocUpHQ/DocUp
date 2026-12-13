@@ -16,6 +16,8 @@ use App\Models\Domain;
 use App\Models\DomainMount;
 use App\Models\Organisation;
 use App\Models\Project;
+use App\Projects\ProjectRefused;
+use App\Projects\ProjectRejection;
 use App\Projects\Projects;
 use App\Serving\RoutingSnapshotLoader;
 use App\Serving\SnapshotMount;
@@ -218,6 +220,36 @@ final class DefaultSubdomainTest extends TestCase
     private function domain(string $host): Domain
     {
         return $this->context->acrossAllOrganisations(static fn (): Domain => Domain::query()->where('host', $host)->firstOrFail());
+    }
+
+    /**
+     * 🛑 RM-45 (B-22, §8.8.10): the projects-per-organisation quota exists,
+     * and a deleted project gives its slot back.
+     */
+    public function test_the_projects_per_organisation_quota_refuses_one_project_more(): void
+    {
+        $projects = app(Projects::class);
+        $live = Project::query()->where('organisation_id', $this->organisation->id)->count();
+        config()->set('artifacts.quotas.projects_per_organisation', $live + 1);
+
+        $made = $projects->create($this->organisation->id, 'quota-'.bin2hex(random_bytes(3)), 'Within', defaultSubdomain: false);
+
+        try {
+            $projects->create($this->organisation->id, 'quota-'.bin2hex(random_bytes(3)), 'Over', defaultSubdomain: false);
+            $this->fail('a project past the quota was created');
+        } catch (ProjectRefused $refused) {
+            $this->assertSame(ProjectRejection::QuotaExceeded, $refused->rejection);
+            $this->assertSame('project.quota_exceeded', $refused->identifier());
+        }
+
+        // A soft-deleted project holds no slot.
+        $made->delete();
+        $projects->create($this->organisation->id, 'quota-'.bin2hex(random_bytes(3)), 'Freed', defaultSubdomain: false);
+
+        // The control: unlimited by default.
+        config()->set('artifacts.quotas.projects_per_organisation', null);
+        $projects->create($this->organisation->id, 'quota-'.bin2hex(random_bytes(3)), 'Unbounded', defaultSubdomain: false);
+        $this->assertSame($live + 2, Project::query()->where('organisation_id', $this->organisation->id)->count());
     }
 
     /**
