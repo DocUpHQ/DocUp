@@ -2071,9 +2071,15 @@ jobs:
           # unanalysable migration nobody declared fails here rather than on
           # an operator's installation.
           #
-          # A release stamp is required: docup:upgrade refuses an unstamped
-          # build, because it has no version to apply the jump rule to.
-          DOCUP_RELEASE=1.0.0 php artisan docup:upgrade --strict
+          # A release stamp is required: docup:upgrade refuses a tree that is
+          # not a release, because it has no version to apply the jump rule
+          # to. A tag's tree carries its own number in RELEASE (RM-261), and
+          # the contract ledger is read against that number. Any other tree
+          # says "unreleased", so the drill stamps its own copy.
+          if [ "$(tr -d '[:space:]' < RELEASE)" = unreleased ]; then
+            printf '1.0.0\n' > RELEASE
+          fi
+          php artisan docup:upgrade --strict
 
           php artisan migrate --force
           php artisan db:seed --force

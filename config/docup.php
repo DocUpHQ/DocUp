@@ -5,6 +5,8 @@
 
 declare(strict_types=1);
 
+use App\Operations\ReleaseLine;
+
 return [
 
     /*
@@ -570,15 +572,17 @@ return [
     ],
 
     /*
-     * The release identifier, stamped by the release process.
+     * The release identifier: what the `RELEASE` file at the root of the tree
+     * says, or null when the tree is not a release.
      *
-     * 🛑 Absent at runtime until §17's Phase 36 builds `docup:upgrade` and the
-     * release process sets this, and `TelemetryPayload` reports `unknown`
-     * rather than a number this code invented. A telemetry payload claiming a
-     * version DocUp cannot actually determine would be worse than one
-     * admitting it does not know.
+     * 🛑 Read from the tree and never from the environment (RM-261). A tagged
+     * release carries its number there and the release workflow refuses a tag
+     * that does not match, so an operator who checks out a release has the
+     * stamp `docup:upgrade` needs without setting anything. Between releases
+     * the file says `unreleased`, and `docup:upgrade` refuses the tree while
+     * telemetry reports `unknown` rather than a number this code invented.
      */
-    'release' => env('DOCUP_RELEASE'),
+    'release' => ReleaseLine::stampIn(base_path('RELEASE')),
 
     /*
     |---------------------------------------------------------------------------

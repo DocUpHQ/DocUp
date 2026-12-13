@@ -7,11 +7,15 @@ rare.
 
 ## The short version
 
+Take a backup, check out the release you are upgrading to, rebuild, then:
+
 ```
 php artisan docup:backup --destination=/srv/docup/backups/$(date +%F)
 php artisan docup:upgrade            # reports what it would do, changes nothing
 php artisan docup:upgrade --confirm  # does it
 ```
+
+[What is not here](#what-is-not-here) gives the whole order.
 
 The first `docup:upgrade` is a **dry run**. That is the default on purpose: the
 pre-flight checks are the useful part, and a command you type to find out what
@@ -27,7 +31,7 @@ It **refuses**, and runs nothing, when:
 
 | Refusal | Why it is fatal |
 |---|---|
-| This build carries no release stamp | There is no version to upgrade to. `DOCUP_RELEASE` is set by the release process; an unstamped image is a development build, and you rebuild those rather than upgrading them. |
+| This tree carries no release stamp | There is no version to upgrade to. A release tag carries its number in the `RELEASE` file at the root of the tree, and the release process refuses a tag the file does not match. Anywhere else the file says `unreleased`: a development tree is rebuilt, not upgraded. Check out a release tag. |
 | The jump is wider than two minor versions | See [Supported jumps](#supported-jumps). |
 | The jump is a major one, or backwards | Majors have their own upgrade notes. Backwards is a restore, not an upgrade. |
 | An earlier upgrade never recorded an outcome | Something killed it part way, so the schema is in a state nothing has verified. Resolve that first. |
@@ -201,15 +205,18 @@ php artisan docup:generated-files
 
 ## What is not here
 
-`docup:upgrade` does not pull images, does not edit your compose file and does
-not restart containers. It migrates the database and manages the window around
-doing so. The order for a container deployment is:
+`docup:upgrade` does not fetch the new release, does not edit your compose file
+and does not rebuild or restart containers. It migrates the database and manages
+the window around doing so. DocUp publishes no image: `docker compose` builds
+your own checkout. The order is:
 
 1. `docup:backup`
-2. pull the new image
-3. start it
-4. `docup:upgrade --confirm` **from the new image**, because the migrations ship
+2. check out the new release's tag, for example `git fetch --tags` then
+   `git checkout v1.6.0`
+3. rebuild and restart: `docker compose up -d --build`
+4. `docup:upgrade --confirm` **from the new tree**, because the migrations ship
    with the code, and [as the database's owner](#run-it-as-the-databases-owner)
 
-Running the migrations from the old image would run the old migration set, which
-is not an upgrade.
+Running the migrations from the old tree would run the old migration set, which
+is not an upgrade. The tag also carries the release's number, in the `RELEASE`
+file, and `docup:upgrade` reads it from there: you do not set it.

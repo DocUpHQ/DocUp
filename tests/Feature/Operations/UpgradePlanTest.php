@@ -390,10 +390,13 @@ final class UpgradePlanTest extends TestCase
     {
         config()->set('docup.release', null);
 
-        $this->assertStringContainsString(
-            'no release stamp',
-            implode("\n", UpgradePlan::build($this->migrator())->refusals()),
-        );
+        $refusals = implode("\n", UpgradePlan::build($this->migrator())->refusals());
+
+        $this->assertStringContainsString('no release stamp', $refusals);
+
+        // And it says where a stamp comes from, which the old refusal got wrong (RM-261).
+        $this->assertStringContainsString('RELEASE file', $refusals);
+        $this->assertStringNotContainsString('DOCUP_RELEASE', $refusals);
 
         config()->set('docup.release', 'nightly');
 

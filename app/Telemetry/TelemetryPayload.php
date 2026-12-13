@@ -76,9 +76,10 @@ final class TelemetryPayload
             /*
              * The release, or `unknown`.
              *
-             * 🛑 Not invented. `DOCUP_RELEASE` is read when the release process
-             * sets it; where it does not, reporting a number this code made up
-             * would be worse than reporting that it does not know.
+             * 🛑 Not invented. A checked-out release tag names itself in the
+             * tree's `RELEASE` file; any other tree does not, and reporting a
+             * number this code made up would be worse than reporting that it
+             * does not know.
              */
             'release' => $this->release(),
             'php' => PHP_VERSION,

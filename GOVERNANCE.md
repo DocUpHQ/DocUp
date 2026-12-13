@@ -33,6 +33,7 @@ this is the same guarantee at the legal layer.
 | | |
 |---|---|
 | Versioning | semantic, `MAJOR.MINOR.PATCH` |
+| Release identifier | the `RELEASE` file at the root of the tree: the release's number in the tagged commit, `unreleased` in every other. The release workflow refuses a tag the file does not match, and `docup:upgrade` reads its stamp from it. |
 | Minor cadence | roughly every 8 weeks, when there is something worth shipping |
 | Patch cadence | as needed; a security patch does not wait for a cadence |
 | `main` | always releasable |
@@ -42,6 +43,10 @@ this is the same guarantee at the legal layer.
 "Roughly every 8 weeks" is deliberately not a promise of a release every 8
 weeks. A project that ships on a calendar ships what is ready on the day; the
 cadence is the *upper* bound on how long a merged fix waits.
+
+To cut a release, commit `RELEASE` as the release's number and tag that
+commit. The next commit sets it back to `unreleased`. A number left in place
+would make every later development tree claim to be that release.
 
 ### Supported versions
 
