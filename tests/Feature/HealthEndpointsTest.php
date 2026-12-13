@@ -8,6 +8,12 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Builds\Runner\Spool;
+use App\Http\Middleware\RequireDashboardHost;
+use Illuminate\Contracts\Http\Kernel as HttpKernel;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
+use Illuminate\Session\Middleware\StartSession;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Route;
 use Tests\TestCase;
 
 /**
@@ -120,6 +126,51 @@ final class HealthEndpointsTest extends TestCase
             }
 
             $this->assertStringNotContainsString('mysql:host', $body);
+        }
+    }
+
+    /**
+     * 🛑 RM-169 (S1-02): an anonymous probe starts no session and writes no
+     * `sessions` row.
+     *
+     * In the `web` group every hit on `/_/health` wrote a row to the
+     * credential store and set a session cookie, so the liveness probe
+     * depended on the session store and an anonymous client could grow it.
+     */
+    public function test_a_probe_starts_no_session(): void
+    {
+        config(['session.driver' => 'database']);
+        $before = DB::table('sessions')->count();
+
+        foreach (['/_/health', '/_/health/ready', '/_/schema/docup-yaml/v1.json'] as $path) {
+            $response = $this->get($path);
+
+            $this->assertContains($response->getStatusCode(), [200, 503], $path);
+            $this->assertSame([], $response->headers->getCookies(), $path.' set a cookie');
+        }
+
+        $this->assertSame($before, DB::table('sessions')->count(), '🛑 a probe wrote a session row');
+    }
+
+    /**
+     * The probes run without the session stack and CSRF, but `/metrics` still
+     * answers on the dashboard origin only (§20.2): the explicit list in
+     * bootstrap/app.php keeps the dashboard-host check.
+     */
+    public function test_the_probes_keep_the_host_check_and_nothing_session_shaped(): void
+    {
+        // The HTTP kernel registers the groups; without it they gather as empty.
+        $this->app->make(HttpKernel::class);
+
+        foreach (['health.live', 'health.ready', 'health.self-test', 'schema.docup-yaml.v1', 'metrics'] as $name) {
+            $route = Route::getRoutes()->getByName($name);
+            $this->assertNotNull($route, $name);
+
+            $gathered = Route::gatherRouteMiddleware($route);
+
+            $this->assertNotContains(StartSession::class, $gathered, $name.' starts a session');
+            $this->assertNotContains(PreventRequestForgery::class, $gathered, $name);
+            $this->assertContains(RequireDashboardHost::class, $gathered, $name.' lost the dashboard-host check');
         }
     }
 }

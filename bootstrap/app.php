@@ -96,6 +96,18 @@ return Application::configure(basePath: dirname(__DIR__))
 
             require __DIR__.'/../routes/docs.php';
 
+            /*
+             * 🛑 The probes, outside the `web` group's session stack, with the
+             * four request-shaping middleware they still need named one by
+             * one (RM-169). See routes/probes.php.
+             */
+            Route::middleware([
+                TrustEdgeProxies::class,
+                DashboardSecurityHeaders::class,
+                RequireDashboardHost::class,
+                DashboardMaintenance::class,
+            ])->group(__DIR__.'/../routes/probes.php');
+
             Route::middleware('web')->group(__DIR__.'/../routes/web.php');
 
             require __DIR__.'/../routes/api.php';
