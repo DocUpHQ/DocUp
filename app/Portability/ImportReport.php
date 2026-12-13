@@ -42,6 +42,11 @@ final class ImportReport
     /** @var list<array<string, string>> */
     private array $findings = [];
 
+    /**
+     * @param  string  $source  where the import read from, as the operator named it
+     * @param  string  $organisation  the organisation it imported into
+     * @param  bool  $dryRun  whether it only said what it would write
+     */
     public function __construct(
         public readonly string $source,
         public readonly string $organisation,
@@ -54,6 +59,13 @@ final class ImportReport
         $this->projects[] = $facts;
     }
 
+    /**
+     * Record a collection membership.
+     *
+     * @param  string  $slug  the collection's slug
+     * @param  string  $alias  the member's alias in it
+     * @param  string  $child  the member project's slug
+     */
     public function collection(string $slug, string $alias, string $child): void
     {
         $this->collections[] = ['collection' => $slug, 'alias' => $alias, 'project' => $child];
@@ -70,6 +82,7 @@ final class ImportReport
         $this->findings[] = ['subject' => $subject, 'detail' => $detail];
     }
 
+    /** Whether there is anything the operator has to decide about. */
     public function hasFindings(): bool
     {
         return $this->findings !== [];

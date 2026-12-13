@@ -30,8 +30,10 @@ final class CollectionController
     use ResolvesApiSubjects;
     use ResolvesTokenActor;
 
+    /** @param  Collections  $collections  the write side of collections (§8.2.5) */
     public function __construct(private readonly Collections $collections) {}
 
+    /** The token's organisation's collections (§8.2.5). */
     public function index(Request $request): JsonResponse
     {
         /** @var list<Collection> $collections */
@@ -43,6 +45,7 @@ final class CollectionController
         ]);
     }
 
+    /** Create a collection (§8.2.5). */
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -72,11 +75,13 @@ final class CollectionController
         return new JsonResponse(['data' => Presenter::collection($collection)], 201);
     }
 
+    /** One collection (§8.2.5). */
     public function show(Request $request, string $collection): JsonResponse
     {
         return new JsonResponse(['data' => Presenter::collection($this->locate(Collection::class, $collection))]);
     }
 
+    /** Change a collection's prefix convention, and nothing else (§8.2.6). */
     public function update(Request $request, string $collection): JsonResponse
     {
         $validated = $request->validate([
@@ -94,6 +99,7 @@ final class CollectionController
         return new JsonResponse(['data' => Presenter::collection($resolved->refresh())]);
     }
 
+    /** Delete a collection (§8.2.5). */
     public function destroy(Request $request, string $collection): JsonResponse
     {
         $this->collections->delete($this->locate(Collection::class, $collection), $this->actor($request));

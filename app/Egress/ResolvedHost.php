@@ -24,11 +24,13 @@ final readonly class ResolvedHost
         public ?int $ttl = null,
     ) {}
 
+    /** A host that resolved to no address. */
     public static function none(): self
     {
         return new self([], null);
     }
 
+    /** Whether resolution found no address at all. */
     public function isEmpty(): bool
     {
         return $this->addresses === [];

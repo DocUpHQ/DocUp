@@ -33,6 +33,11 @@ final readonly class ReaderHandoffState
 {
     private const int MAX_COOKIE_BYTES = 4096;
 
+    /**
+     * @param  string  $verifier  the PKCE verifier for the challenge the start leg sent
+     * @param  string  $returnPath  where the reader goes once signed in
+     * @param  int  $attempt  which start this is, for §18.10's loop breaker
+     */
     public function __construct(
         public string $verifier,
         public string $returnPath,
@@ -104,7 +109,7 @@ final readonly class ReaderHandoffState
             return null;
         }
 
-        // 🛑 `is_numeric` then cast, not `is_int` — Phase 20's finding.
+        // 🛑 `is_numeric` then cast, not `is_int`: a JSON round trip can change a number's type.
         $n = is_numeric($attempt) ? (int) $attempt : 1;
 
         return new self(

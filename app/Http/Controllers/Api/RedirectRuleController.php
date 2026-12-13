@@ -42,8 +42,10 @@ final class RedirectRuleController
     use ResolvesApiSubjects;
     use ResolvesTokenActor;
 
+    /** @param  Redirects  $redirects  the one write path for redirect rules */
     public function __construct(private readonly Redirects $redirects) {}
 
+    /** A project's redirect rules (§8.11.2). */
     public function index(Request $request, string $project): JsonResponse
     {
         $resolved = $this->locate(Project::class, $project);
@@ -76,6 +78,7 @@ final class RedirectRuleController
         ]);
     }
 
+    /** Add a redirect rule to a project (§8.11.2). */
     public function store(Request $request, string $project): JsonResponse
     {
         $validated = $request->validate([
@@ -120,6 +123,7 @@ final class RedirectRuleController
         return new JsonResponse(['data' => Presenter::redirectRule($rule)], 201);
     }
 
+    /** One of a project's redirect rules (§8.11.2). */
     public function show(Request $request, string $project, string $rule): JsonResponse
     {
         $resolved = $this->locate(Project::class, $project);
@@ -154,6 +158,7 @@ final class RedirectRuleController
         return new JsonResponse(['data' => Presenter::redirectRule($updated)]);
     }
 
+    /** Delete one of a project's redirect rules (§8.11.2). */
     public function destroy(Request $request, string $project, string $rule): JsonResponse
     {
         $resolved = $this->locate(Project::class, $project);

@@ -23,7 +23,7 @@ use Tests\TestCase;
 
 /**
  * §20.3's 400-day audit retention, run as §8.22.1's maintenance principal
- * (Phase 38, D2-03).
+ * (D2-03).
  *
  * 🛑 No `DatabaseTransactions`. Retention drops partitions on the maintenance
  * connection, and that DDL waits for the metadata lock of any transaction

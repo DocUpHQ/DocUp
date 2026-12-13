@@ -46,6 +46,7 @@ final readonly class EngineCapabilities
         return new self($driver, $supported, $notes);
     }
 
+    /** Whether the engine supports the capability; one it does not declare, it does not. */
     public function supports(EngineCapability $capability): bool
     {
         return $this->supported[$capability->value] ?? false;

@@ -7,8 +7,6 @@ declare(strict_types=1);
 
 namespace App\Metrics;
 
-use App\Http\Middleware\RecordServingMetrics;
-
 /**
  * 🛑 The two §9.2 latencies, accumulated in memory and flushed after the
  * response.
@@ -18,7 +16,7 @@ use App\Http\Middleware\RecordServingMetrics;
  * for resolution, and spending a slice of that on the instrument is both a
  * distortion and a cost. So the hot path records into this object, which is an
  * array and an addition, and
- * {@see RecordServingMetrics} flushes it from
+ * `App\Http\Middleware\RecordServingMetrics` flushes it from
  * `terminate()`, after the response has been handed to the client.
  *
  * ## Why an accumulator rather than a timer

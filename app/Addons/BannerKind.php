@@ -25,8 +25,7 @@ use App\Models\Project;
  * this is where they are, so the documentation cannot drift from the code.
  *
  * 🛑 A fourth value, {@see self::PageUntranslated}, carries §8.6.13's banner —
- * which is a notification by the same mechanism and was recorded as owed by
- * Phase 27 ("§8.6.13's banner inside P28's closed shadow root"). It is **not**
+ * which is a notification by the same mechanism. It is **not**
  * one of §8.15.6's three and has no per-project toggle, because §8.6.13 makes
  * it mandatory: "A missing page in a non-default language MUST return 404 plus
  * a notification banner, never a silent fallback". A toggle would be a switch
@@ -84,13 +83,10 @@ enum BannerKind: string
      * host — §8.1.4 requires pull-request previews to "occupy a **third**
      * distinct registrable domain", and §8.20.1 repeats it.
      *
-     * 🛑 The host, not a column, and that is a deliberate choice rather than a
-     * placeholder for Phase 32. The preview domain *is* the definition of a
-     * preview in §8.20.1, so the trigger is correct before Phase 32 creates its
-     * first ephemeral version and correct afterwards with nothing to re-wire.
-     * A `pull_request` column added here would be schema invented for a phase
-     * that has not run, and §8.20.1 would still be the thing that decided the
-     * answer.
+     * 🛑 The host, not a column. The preview domain *is* the definition of a
+     * preview in §8.20.1, so the trigger is correct for every ephemeral version with
+     * nothing to re-wire. A `pull_request` column added here would be a second
+     * answer to a question §8.20.1 already decides.
      */
     case PullRequest = 'addons.pull_request';
 

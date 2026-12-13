@@ -21,8 +21,8 @@ use Illuminate\Support\Facades\Session;
  * becomes authenticated when the victim logs in.
  *
  * Driven by the `Login` event rather than written into a controller, because
- * there is more than one way in: a form login now, invitation acceptance and an
- * IdP callback in Phase 25. A stamp that lives in one controller is a stamp the
+ * there is more than one way in: a form login, invitation acceptance and an
+ * IdP callback. A stamp that lives in one controller is a stamp the
  * other paths lack. The §8.13.3 middleware treats a missing stamp as expired,
  * so a path that somehow bypassed this fails closed rather than producing an
  * immortal session.
@@ -52,7 +52,7 @@ final class StampAuthenticatedSession
         /*
          * 🛑 §8.13.3's "permission epoch compared on every request" needs
          * something to compare against, and the identifier issued here is the
-         * one the epoch describes (Phase 40, RM-79). Stamped after
+         * one the epoch describes (RM-79). Stamped after
          * `regenerate()`, so it belongs to the new identifier rather than to
          * the one a fixation attack might have planted.
          */

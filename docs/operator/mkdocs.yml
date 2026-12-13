@@ -31,26 +31,15 @@ nav:
   - Running it: operations.md
   - Incident runbooks: incidents.md
 
-# 🛑 Phase 27 recorded three pages as owed here - `saml.md`, `directories.md`
-# and `assurance.md` were in `.docup.yaml`'s nav and missing from this one, so
-# a reader of the MkDocs build could not reach them. Phase 37 closed that while
-# adding `sessions.md`, and `DogfoodManualTest` now asserts the two navs name
-# the same set rather than leaving the next drift to be noticed by eye.
+# 🛑 This manual's page list is declared in four places: here, `.docup.yaml`,
+# the root `mkdocs.yml` and `DogfoodPlan::guides()`. `DogfoodManualTest` ties
+# them together: this nav against `.docup.yaml`, and `.docup.yaml` and the
+# root `mkdocs.yml` against the plan. A page added to one and not the others
+# fails a test rather than waiting to be noticed by eye.
 #
-# The consequence is narrower than it looks and worth stating so nobody fixes
-# the wrong thing: SPEC 8.7.6 makes the `.docup.yaml` nav authoritative for the
-# PUBLISHED site, so readers reach all three. What this nav drives is MkDocs'
-# own sidebar when the guide is built locally — so the pages are reachable and
-# unlisted in the local preview. Left as owed rather than fixed in passing,
-# because each belongs in a section this nav does not have and guessing where
-# an identity-federation page goes is how a manual grows a "Miscellaneous".
-#
-# Phase 29 added `search.md` to BOTH, because the phase wrote it.
-# Phase 31 added `analytics.md` to BOTH, for the same reason.
-# Phase 33 added `webhooks.md` to all FOUR, which is the number this manual's
-# page list is declared in: here, `.docup.yaml`, the root `mkdocs.yml` and
-# `DogfoodPlan::guides()`. Only the last two are compared by a test
-# (`DogfoodManualTest`), which is why the three pages above drifted.
+# SPEC 8.7.6 makes the `.docup.yaml` nav authoritative for the PUBLISHED
+# site. What this nav drives is MkDocs' own sidebar when the guide is built
+# locally.
 
 # 🛑 Flat .html URLs, not MkDocs' default directory URLs.
 #
@@ -58,5 +47,4 @@ nav:
 # fragment MkDocs emits (SPEC 8.7.6), so the two have to agree about what a
 # page URL looks like — and under `use_directory_urls: true` they would not:
 # the declared `installing.html` would name a file MkDocs never wrote.
-# Phase 17 found this by writing the manual; see the build log.
 use_directory_urls: false

@@ -49,6 +49,7 @@ final readonly class DeliveryHeaders
         $this->headers = $normalised;
     }
 
+    /** A header's value, by name in any case; null when it was not sent. */
     public function get(string $name): ?string
     {
         return $this->headers[strtolower($name)] ?? null;

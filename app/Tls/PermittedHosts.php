@@ -131,9 +131,9 @@ final class PermittedHosts
         /*
          * 🛑 The filter is `canServe()`'s, restated as SQL rather than
          * reimplemented: suspended never, and a custom or apex host only
-         * once proven. Phase 18 made `Domain::canServe()` delegate to the
+         * once proven. `Domain::canServe()` delegates to the
          * resolver's own predicate so the dashboard and the serving path
-         * could not disagree; this query is the third reader, so it is
+         * cannot disagree; this query is the third reader, so it is
          * asserted against that predicate by a test rather than trusted to
          * stay in step.
          *

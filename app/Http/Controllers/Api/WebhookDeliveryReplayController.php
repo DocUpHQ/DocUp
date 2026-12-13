@@ -34,8 +34,10 @@ final class WebhookDeliveryReplayController
     use ResolvesApiSubjects;
     use ResolvesTokenActor;
 
+    /** @param  OutgoingWebhooks  $webhooks  signs, sends and retries outgoing webhooks (§8.19.4) */
     public function __construct(private readonly OutgoingWebhooks $webhooks) {}
 
+    /** Send a dead-lettered delivery again (§8.19.4). */
     public function __invoke(Request $request, string $endpoint, string $delivery): JsonResponse
     {
         $resolvedEndpoint = $this->locate(WebhookEndpoint::class, $endpoint);

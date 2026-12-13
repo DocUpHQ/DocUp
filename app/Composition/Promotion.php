@@ -37,6 +37,10 @@ use Illuminate\Support\Facades\DB;
  */
 final readonly class Promotion
 {
+    /**
+     * @param  SelectorResolver  $selectors  §8.7.5's selectors, resolved against the builds that
+     *                                       exist
+     */
     public function __construct(private SelectorResolver $selectors = new SelectorResolver) {}
 
     /**

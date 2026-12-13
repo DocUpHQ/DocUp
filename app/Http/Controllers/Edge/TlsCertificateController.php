@@ -27,8 +27,8 @@ use Illuminate\Http\Response;
  *
  * 🛑 **"I have none" is `204 No Content`, and it is NOT `404`.** This is
  * §18.17 — "the edge … falls back to on-demand ACME on a negative answer,
- * rather than failing the handshake" — and Phase 19 measured it against a
- * running Caddy instead of assuming it. The two negative answers behave
+ * rather than failing the handshake" — measured against a
+ * running Caddy rather than assumed. The two negative answers behave
  * completely differently and Caddy's documentation describes neither:
  *
  *   `404` → `tls.handshake: external certificate manager … got HTTP 404`,
@@ -50,6 +50,7 @@ use Illuminate\Http\Response;
  */
 final class TlsCertificateController
 {
+    /** The certificate for a hostname, at handshake time, for the edge alone (§8.10.14). */
     public function __invoke(Request $request, CertificateStore $store): Response
     {
         $name = $request->query('server_name');

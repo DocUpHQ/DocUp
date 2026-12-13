@@ -42,7 +42,9 @@ use Illuminate\Support\Carbon;
  * @property string|null $scope_id
  * @property list<string> $capabilities
  * @property string $token_hash_prefix
- * @property Carbon|null $expires_at
+ * @property Carbon $expires_at never null: §8.13.6's expiry is mandatory,
+ *                              and the column has been NOT NULL since it
+ *                              was created
  * @property Carbon|null $last_used_at
  * @property Carbon|null $revoked_at
  * @property string|null $cidr_allowlist
@@ -68,10 +70,10 @@ final class ApiToken extends Model
         ];
     }
 
+    /** Whether the token is neither revoked nor expired. */
     public function isUsable(): bool
     {
         return $this->revoked_at === null
-            && $this->expires_at !== null
             && $this->expires_at->isFuture();
     }
 
@@ -89,8 +91,8 @@ final class ApiToken extends Model
      * (the `TrustEdgeProxies` middleware — named in prose rather than with
      * `{@see}`, because Pint turns that into an import and the Laravel
      * architecture preset rightly refuses a model that depends on
-     * middleware); before Phase 26b it
-     * was the edge's. A binding compared against an address nobody resolved is
+     * middleware); without it, it
+     * is the edge's. A binding compared against an address nobody resolved is
      * a binding that admits whoever the proxy happens to be, so "no address"
      * is a refusal rather than a pass.
      */
@@ -119,7 +121,7 @@ final class ApiToken extends Model
      * The binding, as a list.
      *
      * Stored as one comma-separated string in a `varchar(255)` because
-     * §10's schema put it there in Phase 02 and a bounded list of ranges is
+     * §10's schema puts it there and a bounded list of ranges is
      * not a table. Canonicalised at mint, so what is split here is what the
      * operator was shown.
      *
@@ -172,16 +174,15 @@ final class ApiToken extends Model
      * 🛑 Whether this token's **scope** reaches the subject of an action
      * (§8.13.6, §8.19.2).
      *
-     * 🛑 **This is the second column Phase 26b's lesson applies to.** The note
-     * on {@see self::allowsAddress()} records `cidr_allowlist` being "written
-     * at mint and read by nothing", so a token bound to an office range was
-     * usable from anywhere. `scope_type` and `scope_id` were in that same
-     * state until Phase 33: stored, audited, shown to the operator, and
-     * consulted by no request. A credential an operator deliberately narrowed
-     * to one project was an organisation-wide credential, and the only thing
-     * that kept the usual case honest was that a `project_admin`'s *roles*
-     * happen to be project-scoped too — so the hole opened exactly when an
-     * `org_admin` did the careful thing and minted a narrow token for CI.
+     * 🛑 **The second column the CIDR lesson applies to.** A `cidr_allowlist`
+     * written at mint and read by nothing makes a token bound to an office
+     * range usable from anywhere ({@see self::allowsAddress()}). Unread,
+     * `scope_type` and `scope_id` would be stored, audited, shown to the
+     * operator, and consulted by no request: a credential deliberately
+     * narrowed to one project would be an organisation-wide credential. A
+     * `project_admin`'s *roles* happen to be project-scoped too, so the hole
+     * would open exactly when an `org_admin` did the careful thing and minted
+     * a narrow token for CI.
      *
      * 🛑 Scope is checked **in addition to** capability, never instead of it.
      * Capability asks "may this action be taken at all"; scope asks "on this

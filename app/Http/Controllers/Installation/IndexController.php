@@ -38,6 +38,10 @@ use Illuminate\Http\Response;
  */
 final class IndexController
 {
+    /**
+     * @param  PublicProjectIndex  $index  the visibility-filtered project index (§8.2.7)
+     * @param  InstallationFiles  $files  the documentation apex's generated files (§8.2.7)
+     */
     public function __construct(
         private readonly PublicProjectIndex $index,
         private readonly InstallationFiles $files,

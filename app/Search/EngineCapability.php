@@ -45,7 +45,10 @@ enum EngineCapability: string
     /** Per-field weighting beyond what a FULLTEXT index can express. */
     case FieldWeights = 'field_weights';
 
-    /** §8.16.10's result highlighting — Phase 30's surface, the engine's ability. */
+    /**
+     * §17's result highlighting. {@see SearchHighlighter} computes it from the
+     * section text every driver returns, so no driver lacks it (RM-255).
+     */
     case Highlighting = 'highlighting';
 
     /** One line for the published matrix. */

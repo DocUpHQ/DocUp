@@ -43,6 +43,7 @@ final class DomainController
     use ResolvesApiSubjects;
     use ResolvesTokenActor;
 
+    /** @param  Domains  $domains  hostnames: claim, prove, serve and release */
     public function __construct(private readonly Domains $domains) {}
 
     /** Every hostname in the token's organisation. */
@@ -76,6 +77,7 @@ final class DomainController
             $this->organisationFromToken($request),
             (string) $validated['host'],
             (string) ($validated['kind'] ?? 'custom'),
+            $this->actor($request),
         );
 
         return new JsonResponse([
@@ -84,6 +86,7 @@ final class DomainController
         ], 201);
     }
 
+    /** One hostname, with where its verification stands (§8.10). */
     public function show(Request $request, string $domain): JsonResponse
     {
         $resolved = $this->locate(Domain::class, $domain);
@@ -99,7 +102,7 @@ final class DomainController
     {
         $resolved = $this->locate(Domain::class, $domain);
 
-        $tombstone = $this->domains->release($resolved);
+        $tombstone = $this->domains->release($resolved, $this->actor($request));
 
         return new JsonResponse([
             'data' => [

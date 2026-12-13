@@ -335,15 +335,43 @@ final class HostileArchives
             ->add('html/liar.html', str_repeat('x', 32))
             ->toTar($stem.'.tar');
 
+        self::declareSize($path, 'html/liar.html', 4096);
+
+        return $path;
+    }
+
+    /**
+     * A 3 KB tar whose last member declares a mebibyte it does not contain.
+     *
+     * 🛑 Nothing per member can see it: a tar member carries no compressed
+     * size, so every one reports 1:1, and the reader stops at the end of the
+     * file without complaint. Only the whole archive's ratio — a mebibyte
+     * declared by three kilobytes — gives it away, before a byte is read.
+     */
+    public static function buildSparseMember(string $stem): string
+    {
+        $path = (new ArchiveWriter)
+            ->add('html/index.html', self::HTML)
+            ->add('html/sparse.bin', str_repeat('x', 32))
+            ->toTar($stem.'.tar');
+
+        self::declareSize($path, 'html/sparse.bin', 1_048_576);
+
+        return $path;
+    }
+
+    /** Rewrite one member's declared size in place, checksum included. */
+    private static function declareSize(string $path, string $member, int $declared): void
+    {
         $bytes = (string) file_get_contents($path);
-        $offset = strpos($bytes, 'html/liar.html');
+        $offset = strpos($bytes, $member);
 
         if ($offset === false) {
             throw new \RuntimeException('Could not find the member to corrupt.');
         }
 
         // The size field sits 124 bytes into the header, 12 bytes wide.
-        $bytes = substr_replace($bytes, sprintf("%011o\0", 4096), $offset + 124, 12);
+        $bytes = substr_replace($bytes, sprintf("%011o\0", $declared), $offset + 124, 12);
 
         // The checksum must still verify, or the reader refuses the header for
         // the wrong reason and the test proves nothing.
@@ -357,7 +385,5 @@ final class HostileArchives
 
         $bytes = substr_replace($bytes, sprintf("%06o\0 ", $checksum), $offset + 148, 8);
         file_put_contents($path, $bytes);
-
-        return $path;
     }
 }

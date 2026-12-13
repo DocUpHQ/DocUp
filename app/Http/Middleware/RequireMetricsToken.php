@@ -40,8 +40,14 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final class RequireMetricsToken
 {
+    /** @param  MetricsToken  $token  the scrape credential (§15.1) */
     public function __construct(private readonly MetricsToken $token) {}
 
+    /**
+     * Answer a bare 404 unless the request carries the metrics token (§15.1).
+     *
+     * @param  \Closure(Request): Response  $next
+     */
     public function handle(Request $request, \Closure $next): Response
     {
         if (! $this->token->matches(self::presented($request))) {

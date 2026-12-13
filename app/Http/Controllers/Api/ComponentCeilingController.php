@@ -38,6 +38,7 @@ final class ComponentCeilingController
     use ResolvesApiSubjects;
     use ResolvesTokenActor;
 
+    /** @param  Components  $components  components and their identity (§8.7.1) */
     public function __construct(private readonly Components $components) {}
 
     /** @throws CompositionRefused 422, when a mount sits above the new ceiling */

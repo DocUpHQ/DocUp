@@ -10,8 +10,10 @@ namespace Tests\Feature\Saml;
 use App\Auth\OrganisationContext;
 use App\Auth\Providers\Bindings;
 use App\Auth\Providers\BindingState;
+use App\Auth\Providers\Federation\ReaderSubject;
 use App\Auth\Providers\Saml\SamlExchange;
 use App\Auth\Providers\Saml\SamlRejection;
+use App\Http\Controllers\Readers\SamlAcsController;
 use App\Models\Domain;
 use App\Models\Organisation;
 use App\Models\Project;
@@ -43,6 +45,11 @@ use Tests\TestCase;
  * 🛑 So every case here checks three things together: the reader gets §8.12.23's
  * `deny_status` **with no body**, the chain gets this rejection's **own**
  * action, and the exchange is **spent**.
+ *
+ * It drives {@see SamlAcsController} through its route and names it here,
+ * because `mutation-scope.php` finds a changed class's tests by name
+ * (§9.4). Without the name, a change to the controller would not run this
+ * file under the mutation gate.
  */
 final class SamlAcsTest extends TestCase
 {
@@ -429,12 +436,26 @@ final class SamlAcsTest extends TestCase
      * A crawler, a stale bookmark or a provider configured for the wrong
      * binding is not a security event, and an operator reading a burst of
      * `saml.*.refused` needs them all to mean something went wrong.
+     *
+     * A field given as a list is a field missing (§8.12.23). It is not cast
+     * to "Array" and answered with a 500.
      */
     public function test_an_empty_post_is_a_plain_404_with_no_event(): void
     {
         $before = DB::table('audit_events')->count();
+        $encoded = base64_encode('<samlp:Response/>');
 
-        $this->assertSame(404, $this->post('/_/auth/saml/acs', [])->getStatusCode());
+        $posts = [
+            'an empty POST' => [],
+            'a POST without its RelayState' => ['SAMLResponse' => $encoded],
+            'a POST without its SAMLResponse' => ['RelayState' => 'relay'],
+            'a SAMLResponse given as a list' => ['SAMLResponse' => [$encoded], 'RelayState' => 'relay'],
+            'a RelayState given as a list' => ['SAMLResponse' => $encoded, 'RelayState' => ['relay']],
+        ];
+
+        foreach ($posts as $case => $fields) {
+            $this->assertSame(404, $this->post('/_/auth/saml/acs', $fields)->getStatusCode(), $case);
+        }
 
         $this->assertSame(
             $before,
@@ -451,6 +472,118 @@ final class SamlAcsTest extends TestCase
      * stopped working. §8.12.18's `InResponseTo` is the control that replaces
      * the token, and the test above proves it binds.
      */
+    /**
+     * 🛑 A SAMLResponse that is not base64 is refused with its own event.
+     * Both fields are present, so unlike an empty POST this is somebody's
+     * attempt, and §17 asks for the evidence.
+     */
+    public function test_a_response_that_is_not_base64_is_refused_with_its_own_event(): void
+    {
+        $opened = $this->open();
+
+        $response = $this->send(['SAMLResponse' => '!!! not base64 !!!', 'RelayState' => $opened['relay_state']]);
+
+        $this->assertSame(404, $response->getStatusCode());
+        $this->assertSame('', $response->getContent());
+        $this->assertAudited([SamlRejection::ResponseMalformed->auditAction()]);
+    }
+
+    /**
+     * 🛑 §8.12.19: a binding disabled while the reader was at the identity
+     * provider admits nobody, however good the response.
+     */
+    public function test_a_binding_disabled_mid_login_is_refused(): void
+    {
+        $opened = $this->open();
+        app(Bindings::class)->transition($this->bindingId, BindingState::Disabled);
+        Cache::flush();
+
+        $response = $this->acs($this->idp->valid($opened['in_response_to']), $opened['relay_state']);
+
+        $this->assertSame(404, $response->getStatusCode());
+        $this->assertAudited([SamlRejection::ConfigInvalid->auditAction()]);
+        $this->assertSucceeded(0);
+    }
+
+    /**
+     * A binding whose certificate or identity provider was removed while
+     * the reader was away cannot check the response, so it is refused
+     * rather than checked against nothing.
+     */
+    public function test_a_binding_stripped_of_its_certificate_mid_login_is_refused(): void
+    {
+        $opened = $this->open();
+        $this->reconfigure(['certificate' => null]);
+
+        $response = $this->acs($this->idp->valid($opened['in_response_to']), $opened['relay_state']);
+
+        $this->assertSame(404, $response->getStatusCode());
+        $this->assertAudited([SamlRejection::ConfigInvalid->auditAction()]);
+        $this->assertSucceeded(0);
+    }
+
+    /**
+     * 🛑 §8.13.7: a binding that does not provision readers admits nobody it
+     * has not already met. The refusal is audited as a SAML refusal.
+     */
+    public function test_a_binding_that_provisions_nobody_refuses_a_stranger(): void
+    {
+        $opened = $this->open();
+        $this->reconfigure(['provisioning' => 'disabled']);
+
+        $response = $this->acs($this->idp->valid($opened['in_response_to']), $opened['relay_state']);
+
+        $this->assertSame(404, $response->getStatusCode());
+        $this->assertAudited([SamlRejection::ProvisioningDisabled->auditAction()]);
+        $this->assertSame(0, DB::table('reader_identities')->where('binding_id', $this->bindingId)->count());
+    }
+
+    /**
+     * A domain that stopped serving while the reader was away gets no
+     * hand-off, and the login is not recorded as a success.
+     */
+    public function test_a_domain_suspended_mid_login_gets_no_handoff(): void
+    {
+        $opened = $this->open();
+        DB::table('domains')->where('id', $this->domain->id)->update(['state' => 'suspended']);
+        Cache::flush();
+
+        $response = $this->acs($this->idp->valid($opened['in_response_to']), $opened['relay_state']);
+
+        $this->assertSame(404, $response->getStatusCode());
+        $this->assertSucceeded(0);
+        $this->assertSame(0, DB::table('reader_handoff_codes')->count());
+    }
+
+    /**
+     * 🛑 §8.12.1: the reader is keyed on the NameID. An attribute named
+     * `sub` cannot replace it, and the attributes after it are still read:
+     * a single value as itself, which is how `name` becomes the label.
+     */
+    public function test_the_name_id_keys_the_reader_and_an_attribute_cannot_replace_it(): void
+    {
+        $opened = $this->open();
+        $xml = $this->idp->reshaped(static function (\DOMDocument $document, \DOMElement $response, \DOMElement $assertion): void {
+            $statement = $document->createElementNS(HostileSamlResponses::ASSERTION, 'saml:AttributeStatement');
+
+            foreach (['sub' => 'someone-else', 'name' => 'Ada Lovelace'] as $name => $value) {
+                $attribute = $document->createElementNS(HostileSamlResponses::ASSERTION, 'saml:Attribute');
+                $attribute->setAttribute('Name', $name);
+                $attribute->appendChild($document->createElementNS(HostileSamlResponses::ASSERTION, 'saml:AttributeValue', $value));
+                $statement->appendChild($attribute);
+            }
+
+            $assertion->appendChild($statement);
+        }, $opened['in_response_to']);
+
+        $this->assertSame(302, $this->acs($xml, $opened['relay_state'])->getStatusCode());
+
+        $identity = DB::table('reader_identities')->where('binding_id', $this->bindingId)->first();
+        $this->assertNotNull($identity);
+        $this->assertSame(ReaderSubject::candidates($this->bindingId, HostileSamlResponses::SUBJECT)[0], $identity->subject_hash, '🛑 the NameID, not the attribute');
+        $this->assertSame('Ada Lovelace', $identity->display_label);
+    }
+
     public function test_the_acs_does_not_require_a_csrf_token(): void
     {
         $opened = $this->open();
@@ -531,6 +664,45 @@ final class SamlAcsTest extends TestCase
      *
      * @param  callable(string): string  $build  the response, given a request id
      */
+    /**
+     * @param  array<string, string>  $fields  posted as they are, encoded or not
+     * @return TestResponse<Response>
+     */
+    private function send(array $fields): TestResponse
+    {
+        $request = Request::create('https://'.$this->dashboard().'/_/auth/saml/acs', 'POST', $fields, [], [], ['REMOTE_ADDR' => '127.0.0.1']);
+
+        return TestResponse::fromBaseResponse($this->app->handle($request));
+    }
+
+    /**
+     * Changes the binding's stored configuration in place, as an operator's
+     * edit mid-login would, and drops the cached copy.
+     *
+     * @param  array<string, string|null>  $changes  a null removes the key
+     */
+    private function reconfigure(array $changes): void
+    {
+        $config = json_decode((string) DB::table('auth_provider_bindings')->where('id', $this->bindingId)->value('config'), true);
+        $this->assertIsArray($config);
+
+        foreach ($changes as $key => $value) {
+            if ($value === null) {
+                unset($config[$key]);
+            } else {
+                $config[$key] = $value;
+            }
+        }
+
+        DB::table('auth_provider_bindings')->where('id', $this->bindingId)->update(['config' => (string) json_encode($config)]);
+        Cache::flush();
+    }
+
+    private function assertSucceeded(int $expected): void
+    {
+        $this->assertSame($expected, DB::table('audit_events')->where('action', 'saml.login.succeeded')->count());
+    }
+
     private function assertRefusal(SamlRejection $expected, callable $build): void
     {
         $opened = $this->open();

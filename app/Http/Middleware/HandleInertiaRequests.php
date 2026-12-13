@@ -44,10 +44,7 @@ final class HandleInertiaRequests extends Middleware
      * lives with the registry entry that knows what the flag costs
      * ({@see UnsafeMode::banner()}), not with the component that paints it.
      *
-     * 🛑 Read from the registry rather than written here. Until Phase 35 this
-     * method covered two of §20.4's five modes — it tested
-     * `docup.unsafe.single_origin` and asked {@see SandboxPolicy::banner()},
-     * and the other three flags produced no banner at all. A banner set
+     * 🛑 Read from the registry rather than written here. A banner set
      * assembled by hand omits whatever was added after it was written, which
      * is the failure mode §8.22.11's "one registry" exists to remove.
      *

@@ -164,6 +164,7 @@ final class OrganisationContext
         return $this->declared;
     }
 
+    /** Whether a context was declared, and it is the one that spans every organisation. */
     public function spansAllOrganisations(): bool
     {
         return $this->declared && $this->unscoped;

@@ -21,6 +21,11 @@ use Illuminate\Support\Carbon;
  */
 final readonly class UploadedCertificateSource implements CertificateSource
 {
+    /**
+     * @param  string  $chainPem  the leaf certificate and its chain, PEM
+     * @param  string  $privateKeyPem  the leaf's private key, PEM
+     * @param  Carbon|null  $now  a fixed clock for tests; null reads the clock
+     */
     public function __construct(
         private string $chainPem,
         private string $privateKeyPem,

@@ -14,12 +14,13 @@ use App\Auth\Providers\BindingRejection;
 use App\Auth\Providers\Bindings;
 use App\Auth\Providers\BindingState;
 use App\Models\User;
+use App\Support\LocalPath;
 use App\Support\SecretToken;
 use App\Support\Uuid;
 use Illuminate\Support\Facades\DB;
 
 /**
- * 🛑 §8.12.19's human test login, for an OIDC binding (Phase 42, RM-2 C-01).
+ * 🛑 §8.12.19's human test login, for an OIDC binding (RM-2 C-01).
  *
  * > "`verifying → active` requires a passed probe **and** a human test login."
  *
@@ -47,6 +48,11 @@ final readonly class OidcTestLogin
     /** Ten minutes: long enough to sign in at a provider, short enough not to matter. */
     public const int TTL_SECONDS = 600;
 
+    /**
+     * The same collaborators a reader's sign-in uses, so a test login proves the
+     * path readers take: the binding, the issuer's metadata, the token exchange,
+     * the ID token's verification and the nonce.
+     */
     public function __construct(
         private Bindings $bindings,
         private Discovery $discovery,
@@ -251,12 +257,11 @@ final readonly class OidcTestLogin
     }
 
     /**
-     * 🛑 A same-origin path or nothing. `//host` and `/\host` are other
-     * origins to a browser, so a path is kept only when it starts with one
-     * slash followed by something else.
+     * 🛑 A same-origin path or nothing ({@see LocalPath}), on the way in and
+     * again on the way out, so a row written before this rule is held to it.
      */
     private static function localPath(mixed $path): ?string
     {
-        return is_string($path) && preg_match('#^/(?![/\\\\])[^\\s]*$#', $path) === 1 ? $path : null;
+        return LocalPath::of($path);
     }
 }

@@ -16,9 +16,9 @@ use App\Auth\Role;
  * > "Namespaced capability strings … mapped to fixed roles only, enumerable
  * > from code and rendered as a table in the operator documentation."
  *
- * Until Phase 40 (C-19) the strings were enumerable and the table was never
- * rendered, so an operator deciding which role to give somebody had to read
- * `Role::capabilities()`. Generated for the reason every other block in
+ * Rendered (C-19) so that an operator deciding which role to give somebody
+ * does not have to read `Role::capabilities()`. Generated for the reason
+ * every other block in
  * {@see GeneratedBlocks} is: a hand-written matrix beside the map it
  * describes is two maps, and the page is the one that goes stale. A role
  * granted a capability in code and not on the page is the dangerous

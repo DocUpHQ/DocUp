@@ -82,6 +82,7 @@ final class AcmeAccount extends Model
         );
     }
 
+    /** Whether the CA has registered the account and given it a URL. */
     public function isRegistered(): bool
     {
         return $this->state === 'registered' && $this->account_url !== null;

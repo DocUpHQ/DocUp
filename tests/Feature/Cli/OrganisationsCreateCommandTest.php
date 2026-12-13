@@ -20,7 +20,7 @@ use Illuminate\Testing\PendingCommand;
 use Tests\TestCase;
 
 /**
- * `docup:organisations:create` (Phase 42, RM-22 O-01): a tenant from a
+ * `docup:organisations:create` (RM-22 O-01): a tenant from a
  * terminal, with an administrator inside it.
  *
  * 🛑 The administrator is the point. {@see Organisations::create()}

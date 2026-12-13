@@ -20,6 +20,7 @@ use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\Response;
 use Tests\Support\ArchiveWriter;
@@ -147,6 +148,27 @@ final class BrokenLinkTest extends TestCase
          * and why this table needs no salt.
          */
         $this->assertObjectNotHasProperty('visitor_hash', $rows[0]);
+    }
+
+    /**
+     * 🛑 Reported, never raised. A 404 that became a 500 because the rollup
+     * table was locked, full or mid-migration would turn every broken link
+     * into an error page; the reader still gets the 404, and the operator the
+     * exception.
+     */
+    public function test_a_broken_link_that_cannot_be_recorded_is_still_a_404(): void
+    {
+        Exceptions::fake();
+        DB::connection()->beforeExecuting(static function (string $query): void {
+            if (str_contains($query, 'broken_links')) {
+                throw new \RuntimeException('broken_links is locked');
+            }
+        });
+
+        $response = $this->document('/en/v1/moved.html');
+
+        $this->assertSame(404, $response->getStatusCode());
+        Exceptions::assertReported(static fn (\RuntimeException $e): bool => $e->getMessage() === 'broken_links is locked');
     }
 
     /** The same link followed twice is one row and two hits. */

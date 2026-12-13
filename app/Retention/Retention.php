@@ -28,7 +28,7 @@ namespace App\Retention;
  *    a privacy notice.
  * 3. {@see rows()} is the whole table, for the report.
  *
- * The clamp generalises the one `AnalyticsRetention` shipped in Phase 31,
+ * The clamp generalises `AnalyticsRetention`'s,
  * including its narrowing rule: a value that is not numeric at all is NOT cast,
  * because `(int) 'ninety'` is 0 and a clamp would raise that to the minimum — a
  * one-day retention nobody asked for, destroying an installation's data nightly
@@ -57,8 +57,8 @@ final class Retention
      *   and §18.26 has not measured whether twenty is affordable. Pruning on a
      *   guess deletes the manifest a rollback needs.
      *
-     * ~~`quarantined_objects` — §15's two-phase collection is Phase 36.~~
-     * **CLOSED (Phase 36, 2026-12-08).** §8.8.9's collector now runs inside
+     * ~~`quarantined_objects` — §15's two-phase collection was not yet built.~~
+     * **CLOSED (2026-12-08).** §8.8.9's collector now runs inside
      * `docup:purge` and expires quarantined objects on the deadline stored at
      * sweep time, so the ceiling drops from 2 to 1. Amended in place per §1.1:
      * a deferral that was honoured is worth as much on the record as one that
@@ -74,7 +74,7 @@ final class Retention
      * the application container by design. A class it owns is reported as
      * delegated rather than as unswept: this sweep never deletes those rows.
      * `AuditRetention` retires them from `partitions:maintain`, on the
-     * maintenance principal's own connection (Phase 38).
+     * maintenance principal's own connection.
      */
     public const string MAINTENANCE_PRINCIPAL = 'maintenance-principal';
 

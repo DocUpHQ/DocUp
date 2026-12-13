@@ -1,7 +1,7 @@
 # app/Composition
 
 🛑 **PHPStan level 9 applies here**, not the repository-wide level 8 (SPEC 9.4),
-raised in Phase 13 on SPEC 8.7.7's own words: an unchecked mount is "a
+raised on SPEC 8.7.7's own words: an unchecked mount is "a
 declassification primitive in a product whose headline feature is per-project
 authentication".
 
@@ -25,10 +25,9 @@ the documentation are one statement with two readers rather than two statements
 that drift. Change `ModeBehaviour::table()` and run the test; it will tell you
 what this file should say.
 
-Both columns are **behaviour** as of Phase 15. Phase 14 shipped `mount` and wrote
-the `single_pass` column as a statement of intent, which is what SPEC 8.7.13 asks
-for — the difference has to be explicit before anyone builds against it. Phase 15
-built it, and `ModeBehaviour::implementedIn()` now answers true for both.
+Both columns are **behaviour**, and `ModeBehaviour::implementedIn()` answers
+true for both: SPEC 8.7.13 asks for the difference to be explicit before
+anyone builds against it.
 
 | Behaviour | `mount` (default, serve-time) | `single_pass` (opt-in, build-time) |
 |---|---|---|
@@ -51,7 +50,7 @@ for a capability nobody asked for."
 > so a contributing repository cannot redirect sources or add a fourth
 > repository."
 
-🛑 **This table is generated from `App\Composition\SinglePass\Composer::PRECEDENCE`.**
+🛑 **This table is generated from `App\Composition\SinglePass\Composer::precedence()`.**
 It is a **closed** table: every shipped preset has an entry, and a preset with no
 generator is **refused** rather than built. That is the whole of the mode's safety
 argument in one place — a toolchain DocUp cannot write the source list for is a
@@ -86,11 +85,9 @@ Two properties, and neither is "Antora is well behaved":
 `SinglePassCompositionTest` asserts it from the other side: a fixture whose own
 playbook lists a fourth content source builds a site with three.
 
-## Phase 17 moves this
+## The operator manual
 
-SPEC 8.7.13 says "the operator documentation", and this repository has no
-published manual yet — Phase 17 is where DocUp's own documentation is split
-across three repositories and served by the installation itself. This file is the
-convention the other namespaces already use (`app/Serving/README.md`,
-`app/Artifacts/README.md`), and both tables move into the manual then; the
-generators and their tests move with them.
+SPEC 8.7.13 says "the operator documentation". The operator manual's
+`composition.md` carries the tables for operators; this file is the convention
+the other namespaces use (`app/Serving/README.md`, `app/Artifacts/README.md`),
+and `ModeBehaviourTest` holds it to the code.

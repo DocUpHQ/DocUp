@@ -191,6 +191,41 @@ final class HostileSamlResponses
         return $this->signResponse($xml);
     }
 
+    /**
+     * A response the caller reshapes before it is signed.
+     *
+     * The checks after the signatures are reached only by a response that
+     * survives both, so a hostile shape aimed at one of them has to be signed
+     * after it is made. `$reshape` gets the document, the Response and its
+     * Assertion while both are still unsigned.
+     *
+     * @param  callable(\DOMDocument, \DOMElement, \DOMElement): void  $reshape
+     */
+    public function reshaped(
+        callable $reshape,
+        ?string $requestId = 'docup-request-1',
+        ?int $now = null,
+        bool $signAssertion = true,
+        bool $signResponse = true,
+    ): string {
+        $document = new \DOMDocument;
+        $document->loadXML($this->skeleton($requestId, $now));
+
+        $response = $document->documentElement;
+        $assertion = $document->getElementsByTagNameNS(self::ASSERTION, 'Assertion')->item(0);
+
+        if ($response === null || ! $assertion instanceof \DOMElement) {
+            throw new \RuntimeException('the skeleton did not parse');
+        }
+
+        $reshape($document, $response, $assertion);
+
+        $xml = (string) $document->saveXML();
+        $xml = $signAssertion ? $this->signAssertion($xml, 'assertion-1') : $xml;
+
+        return $signResponse ? $this->signResponse($xml) : $xml;
+    }
+
     // ----------------------------------------- §17's seven, and the rest
 
     /** `saml-001`: no signature anywhere. */
@@ -291,6 +326,31 @@ final class HostileSamlResponses
      */
     public function signature_wrapping_reference(?string $requestId = 'docup-request-1'): string
     {
+        return $this->copiedSignatureWrap($requestId, 'assertion-forged');
+    }
+
+    /**
+     * 🛑 The XSW variant no id comparison can catch: the forgery carries the
+     * genuine assertion's **id** as well as a copy of its signature.
+     *
+     * The reference names the element being read, so the reference check
+     * passes. It resolves to the first element with that id, which is the
+     * genuine assertion hidden earlier in the document, so the digest and the
+     * signature both verify. Only comparing the node the signature covered
+     * with the node the claims come from, by identity, refuses it.
+     */
+    public function signature_wrapping_same_id(?string $requestId = 'docup-request-1'): string
+    {
+        return $this->copiedSignatureWrap($requestId, 'assertion-1');
+    }
+
+    /**
+     * The genuine assertion moved into `<Extensions>`, and in its place a
+     * forgery for `attacker@evil.test` with id `$forgedId` and a copy of the
+     * genuine signature.
+     */
+    private function copiedSignatureWrap(?string $requestId, string $forgedId): string
+    {
         $now = time();
 
         $genuine = $this->signAssertion($this->skeleton($requestId, $now), 'assertion-1');
@@ -325,11 +385,11 @@ final class HostileSamlResponses
 
         /*
          * The forgery, carrying a **copy** of the real signature — which still
-         * references `assertion-1`, not `assertion-forged`.
+         * references `assertion-1`, whatever the forgery's own id.
          */
         $forged = $this->assertionElement($document, $requestId, $now, [
             'NameID' => 'attacker@evil.test',
-        ], 'assertion-forged');
+        ], $forgedId);
 
         $forged->appendChild($signature->cloneNode(true));
 

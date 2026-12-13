@@ -159,7 +159,7 @@ final class TlsIssuanceDoctorTest extends TestCase
         $this->assertNull($this->check('TLS endpoints'));
 
         $source = (string) file_get_contents(
-            base_path('app/Console/Commands/DoctorCommand.php'),
+            base_path('app/Console/Doctor/Checks/TlsIssuanceCheck.php'),
         );
 
         $this->assertStringContainsString('deliberately NOT checked', $source);

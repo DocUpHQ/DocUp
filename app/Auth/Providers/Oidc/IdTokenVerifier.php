@@ -84,6 +84,7 @@ final readonly class IdTokenVerifier
      */
     public const int LEEWAY_SECONDS = 60;
 
+    /** @param  JwksStore  $keys  the issuer's key for a token's `kid` and algorithm */
     public function __construct(private JwksStore $keys) {}
 
     /**
@@ -92,9 +93,7 @@ final readonly class IdTokenVerifier
      * 🛑 **Named `claimsFor` rather than `verify`**, for the reason
      * `GrantVerifier::grantFor()` is: §8.19.3's sole-call-site test greps all
      * of `app/` for `->verify(` so that no controller can verify a webhook
-     * signature outside `WebhookIngestor`. Phase 22 renamed its own verifier
-     * for the same collision and its build log predicted this one — "noted for
-     * P24/P25, which both write verifiers".
+     * signature outside `WebhookIngestor`.
      *
      * The collision is a blunt instrument and the gate is the right one to
      * keep: a grep that can be satisfied by renaming is still a grep nobody

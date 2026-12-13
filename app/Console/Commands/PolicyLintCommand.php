@@ -59,6 +59,7 @@ final class PolicyLintCommand extends Command
     protected $description
         = 'Re-validate every reader access rule and alert on reachability changes (SPEC 8.12.22)';
 
+    /** Re-validate every reader access rule and alert on reachability changes (§8.12.22). */
     public function handle(
         PolicyLinter $linter,
         ReaderPolicies $policies,

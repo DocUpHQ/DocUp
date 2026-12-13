@@ -30,6 +30,10 @@ final class ZipArchiveReader implements ArchiveReader
     /** @var list<ArchiveEntry>|null */
     private ?array $entries = null;
 
+    /**
+     * @param  string  $path  the archive on local disk
+     * @param  IngestCaps  $caps  the caps every entry is held to as it is read
+     */
     public function __construct(
         private readonly string $path,
         private readonly IngestCaps $caps,

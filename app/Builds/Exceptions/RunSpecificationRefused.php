@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace App\Builds\Exceptions;
 
+use App\Support\Refusal;
+
 /**
  * A run specification the runner will not execute (§8.5.13).
  *
@@ -22,7 +24,7 @@ namespace App\Builds\Exceptions;
  * typed specification keeps working; what is added is the code, not a new
  * failure path.
  */
-final class RunSpecificationRefused extends \InvalidArgumentException
+final class RunSpecificationRefused extends \InvalidArgumentException implements Refusal
 {
     private function __construct(
         /** The second half of a §8.5.15 identifier, under the `rejected` class. */
@@ -45,5 +47,13 @@ final class RunSpecificationRefused extends \InvalidArgumentException
     public static function unknownField(string $field): self
     {
         return new self('run_specification_refused', "unknown run specification field: {$field}");
+    }
+
+    /**
+     * §8.5.15's identifier, under the `rejected` class the spool records it in.
+     */
+    public function identifier(): string
+    {
+        return 'rejected.'.$this->reason;
     }
 }

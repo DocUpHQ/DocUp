@@ -72,6 +72,47 @@ notices.
 
 A push that touches nothing under those paths does not trigger a build.
 
+## Edit this page
+
+Every build is told where its pages came from: the repository, the ref being
+built, and the directory of your generator's configuration, counted from the
+repository's root. So a component kept in `docs-site/` links each page to
+`docs-site/…` on the branch that was built, not to a hard-coded `main`.
+
+| Generator | What DocUp sets | Your file |
+|---|---|---|
+| Sphinx | `html_context` through `sphinx-build -A`: `display_github` (or `gitlab`, `bitbucket`), the host, owner, repository, ref and `conf_py_path` | untouched |
+| MkDocs | `repo_url` and `edit_uri_template`, in a configuration that inherits yours | untouched |
+| mdBook | `output.html.git-repository-url` and `edit-url-template`, through mdBook's environment overrides | untouched |
+| Antora | each page's edit URL, through an Antora extension | untouched |
+| Docusaurus | `editUrl` on the docs and blog, in a configuration that loads yours | untouched |
+| Starlight, VitePress | the variables below, for your configuration to read | yours |
+
+These values win over the same keys in your own configuration, because they
+describe the source this build was made from. Themes decide whether to show
+the link: sphinx-rtd-theme and MkDocs' default theme always do, and Material
+for MkDocs does once you enable its `content.action.edit` feature.
+
+For Docusaurus, DocUp builds with a configuration that loads yours, as
+Docusaurus would, and sets `editUrl` on the classic preset's docs and blog
+and on any docs or blog plugin you list. If that fails, the build goes on
+without the links, and its log says why.
+
+Starlight and VitePress keep their configuration in code, and DocUp does not
+rewrite your code before running it. Read the variables instead:
+
+| Variable | Example |
+|---|---|
+| `DOCUP_VCS_URL` | `https://github.com/acme/handbook` |
+| `DOCUP_EDIT_URL_TEMPLATE` | `https://github.com/acme/handbook/edit/v2/{path}`, with `{path}` from the repository's root |
+| `DOCUP_CONF_EDIT_URL_TEMPLATE` | `https://github.com/acme/handbook/edit/v2/docs-site/{path}`, with `{path}` from your configuration's directory |
+| `DOCUP_CONF_PATH` | `/docs-site/` |
+
+Each is empty when the clone URL does not name an owner and a repository, so
+set a link only when the variable is set. Fill `{path}` in a template rather
+than appending a path to `DOCUP_VCS_URL`: Bitbucket's template continues
+after `{path}` with `?mode=edit`.
+
 ## Reading the log
 
 Build logs stream line by line while the build runs and are capped at the head

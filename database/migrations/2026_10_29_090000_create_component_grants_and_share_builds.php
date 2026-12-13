@@ -83,7 +83,7 @@ return new class extends Migration
          * nobody may mount it", would make existing components unmountable
          * the moment this migration ran.
          *
-         * AMENDED (Phase 40, 2026-12-11): the reading above was B-03. §8.7.8
+         * AMENDED (2026-12-11): the reading above was B-03. §8.7.8
          * says "Mounting is not implicitly organisation-wide", so a null owner
          * now means every team needs a grant
          * ({@see \App\Composition\MountPolicy::permitsActor()}). Existing

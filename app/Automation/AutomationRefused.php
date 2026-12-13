@@ -19,6 +19,11 @@ final class AutomationRefused extends \RuntimeException implements Refusal
         parent::__construct($rejection->value.($detail === '' ? '' : ': '.$detail));
     }
 
+    /**
+     * Refuse for one of {@see AutomationRejection}'s reasons.
+     *
+     * @param  string  $detail  appended to the identifier after a colon; empty adds nothing
+     */
     public static function of(AutomationRejection $rejection, string $detail = ''): self
     {
         return new self($rejection, $detail);

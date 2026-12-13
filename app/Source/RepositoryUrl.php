@@ -21,7 +21,7 @@ namespace App\Source;
  * would send operators to find a workaround. It is instead rewritten to its
  * `ssh://` equivalent **before** validation, so that the string this class
  * validates is the string git would act on. Parsing one form and executing
- * another is the §8.9.6 class of bug that Phase 04 spent a day on.
+ * another is the §8.9.6 class of bug.
  */
 final readonly class RepositoryUrl
 {
@@ -105,7 +105,7 @@ final readonly class RepositoryUrl
         $host = strtolower((string) $parts['host']);
 
         if (preg_match('/^[a-z0-9.\-\[\]:]+$/', $host) !== 1) {
-            // Punycode is accepted as-is; §8.10.7's confusable rules are Phase 18.
+            // Punycode is accepted as-is; §8.10.7's confusable rules govern documentation hosts.
             throw new SourceRefused(SourceRejection::NonAsciiHost);
         }
 

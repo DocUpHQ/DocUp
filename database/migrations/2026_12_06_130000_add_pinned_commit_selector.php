@@ -9,7 +9,7 @@ use Illuminate\Database\Migrations\Migration;
 use Illuminate\Support\Facades\DB;
 
 /**
- * §8.7.5 gains a ninth selector: `pinned_commit` (Phase 32).
+ * §8.7.5 gains a ninth selector: `pinned_commit`.
  *
  * 🛑 A ref name is namespaced to a repository; a commit id is not. §8.20.1
  * re-pins a preview's affected mount at the pull request's head, and a head

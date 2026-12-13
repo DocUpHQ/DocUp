@@ -68,6 +68,7 @@ final class DomainTombstone extends Model
         ];
     }
 
+    /** Whether §8.10.9's hold has ended, so any organisation may claim the hostname. */
     public function hasLapsed(): bool
     {
         return $this->expires_at !== null && $this->expires_at->isPast();

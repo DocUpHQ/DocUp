@@ -33,6 +33,7 @@ use App\Support\Uuid;
  */
 final class Subscriptions
 {
+    /** @param  OrganisationContext  $context  reads across organisations */
     public function __construct(private readonly OrganisationContext $context) {}
 
     /**

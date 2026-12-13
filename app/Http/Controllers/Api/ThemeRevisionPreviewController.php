@@ -19,7 +19,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 /**
- * 🛑 §8.14.6's preview, on one version (Phase 43, RM-19 D1-01).
+ * 🛑 §8.14.6's preview, on one version (RM-19 D1-01).
  *
  * > "Theme revisions MUST support **draft and preview before publish**."
  *
@@ -38,6 +38,7 @@ final class ThemeRevisionPreviewController
 {
     use ResolvesApiSubjects;
 
+    /** Preview a theme revision on one version before it is published (§8.14.6). */
     public function __invoke(Request $request, string $project, string $themeRevision): JsonResponse
     {
         $resolved = $this->locate(Project::class, $project);

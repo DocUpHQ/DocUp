@@ -47,7 +47,7 @@ use App\Search\SectionBatch;
  * attributes, maintained from `search_mount_scopes` by
  * {@see self::declareFilters()}. They are there because §8.16.8 requires them
  * declared, and they are genuinely useful for §8.16.10's project and collection
- * filters, which are Phase 30's.
+ * filters.
  *
  * They are **not** the authorisation filter. The filter this driver sends is
  * built from {@see AuthorisedScope}'s `(build_id, build_generation)` pairs,
@@ -146,6 +146,10 @@ final readonly class MeilisearchEngine implements SearchEngine
     /** How often it asks, in microseconds. */
     private const int TASK_POLL_US = 50_000;
 
+    /**
+     * @param  SearchTransport  $transport  the wire to the engine, which takes a path and never a
+     *                                      URL
+     */
     public function __construct(private SearchTransport $transport) {}
 
     public function driver(): SearchDriver

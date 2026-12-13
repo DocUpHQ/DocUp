@@ -20,7 +20,7 @@ use Illuminate\Support\Facades\DB;
  * they have, gets a syntax error on line one of their disaster recovery. The
  * alternative is Oracle's apt repository, which is a third-party repository
  * added to the runtime image in the phase whose other half is supply-chain
- * attestation (§17, Phase 36). Neither belongs here.
+ * attestation (§17). Neither belongs here.
  *
  * So the hard parts are asked of the server instead of reimplemented:
  * `SHOW CREATE TABLE` returns the authoritative DDL, which is what carries the

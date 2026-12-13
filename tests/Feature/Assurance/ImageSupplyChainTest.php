@@ -13,10 +13,10 @@ use Symfony\Component\Yaml\Yaml;
 
 /**
  * 🛑 Every image DocUp builds on or runs is the image that was reviewed, and
- * every image an installation runs is scanned (§9.3.6, §8.5.14; §17 Phase 39,
+ * every image an installation runs is scanned (§9.3.6, §8.5.14;
  * CI-10).
  *
- * Until Phase 39 every base image was a tag, so the bytes behind it changed
+ * Until CI-10 every base image was a tag, so the bytes behind it changed
  * whenever its publisher pushed. A security release could arrive unseen, and
  * so could anything else pushed under that tag. Composer was copied from an
  * image no `FROM` line named, so Dependabot could not see it. The runner
@@ -389,7 +389,7 @@ final class ImageSupplyChainTest extends TestCase
      * pipe can then be killed by SIGPIPE while it writes the rest. Under
      * `pipefail` that fails the step. A build would then fail at random on a
      * check that had passed, which is what Dockerfile.fpm's extension check
-     * would have done once it gained `pipefail` (Phase 39, CI-12).
+     * would have done once it gained `pipefail` (CI-12).
      */
     public function test_no_pipe_under_pipefail_ends_in_a_reader_that_stops_early(): void
     {

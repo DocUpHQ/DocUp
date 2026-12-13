@@ -38,6 +38,10 @@ use Illuminate\Support\Collection;
  */
 final readonly class TlsProber
 {
+    /**
+     * @param  TlsHandshake  $handshake  connects to the host as a client would
+     * @param  Carbon|null  $now  a fixed clock for tests; null reads the clock
+     */
     public function __construct(
         private TlsHandshake $handshake,
         private ?Carbon $now = null,

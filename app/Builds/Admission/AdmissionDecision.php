@@ -27,11 +27,18 @@ final readonly class AdmissionDecision
         public int $position,
     ) {}
 
+    /** A build that may start now. */
     public static function admit(): self
     {
         return new self(true, null, 0);
     }
 
+    /**
+     * A build that must wait.
+     *
+     * @param  string  $reason  the stable identifier of what it waits for
+     * @param  int  $position  its place in the queue, never less than 1
+     */
     public static function wait(string $reason, int $position): self
     {
         return new self(false, $reason, max(1, $position));

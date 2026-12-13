@@ -31,6 +31,7 @@ use App\Support\Uuid;
  */
 final readonly class CredentialVault
 {
+    /** @param  EnvelopeCipher  $cipher  seals each secret at rest, and opens it (§9.1.7) */
     public function __construct(private EnvelopeCipher $cipher) {}
 
     /**

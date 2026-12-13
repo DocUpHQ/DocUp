@@ -52,6 +52,7 @@ final readonly class GrantMinter
     /** The default, well inside the ceiling, when no rule narrows it. */
     public const int DEFAULT_TTL_SECONDS = 300;
 
+    /** @param  GrantKeys  $keys  the active signing key */
     public function __construct(private GrantKeys $keys) {}
 
     /**
@@ -139,7 +140,7 @@ final readonly class GrantMinter
             level: $decision->established,
             satisfiedBy: $decision->satisfiedBy,
             /*
-             * 🛑 Empty throughout Phase 22 and carried anyway — see {@see Grant}
+             * 🛑 Carried even when empty — see {@see Grant}
              * for why a grant without it would be refused by a rule naming a
              * binding while the session behind it was allowed.
              */
@@ -197,7 +198,7 @@ final readonly class GrantMinter
 
         if ($grant->satisfiedBindings !== []) {
             /*
-             * Only when non-empty, which through Phase 22 is never — the grant
+             * Only when non-empty: the grant
              * rides in a cookie on every request to a documentation origin and
              * an always-empty array is bytes nobody reads.
              */

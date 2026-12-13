@@ -38,6 +38,7 @@ final class Backup
     /** Written when `--checksums` is passed; the input to `restore --verify`. */
     public const string CHECKSUMS = 'checksums.sha256';
 
+    /** @param  DatabaseDump  $dump  the database half of a backup (§15.2) */
     public function __construct(private readonly DatabaseDump $dump) {}
 
     /**

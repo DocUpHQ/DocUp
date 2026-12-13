@@ -75,6 +75,7 @@ final class PolicyReachabilityChanged extends Notification
         return ['mail'];
     }
 
+    /** The alert, widenings first. */
     public function toMail(object $notifiable): MailMessage
     {
         $widened = array_values(array_filter(

@@ -41,6 +41,7 @@ final readonly class ProviderProfile
         public PayloadParser $parser,
     ) {}
 
+    /** The provider's headers, signature scheme and payload reader. */
     public static function for(Provider $provider): self
     {
         return match ($provider) {
@@ -148,11 +149,13 @@ final readonly class ProviderProfile
         };
     }
 
+    /** The delivery's identifier, from the first of the provider's headers that was sent. */
     public function deliveryId(DeliveryHeaders $headers): ?string
     {
         return $headers->first(...$this->deliveryIdHeaders);
     }
 
+    /** The event's name, from the first of the provider's headers that was sent. */
     public function event(DeliveryHeaders $headers): ?string
     {
         return $headers->first(...$this->eventHeaders);

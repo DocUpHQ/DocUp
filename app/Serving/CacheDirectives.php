@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace App\Serving;
 
+use App\Support\HeaderValue;
+
 /**
  * The cache headers one response carries, on both axes (§9.3.2, §9.3.3).
  *
@@ -156,14 +158,16 @@ final class CacheDirectives
      */
     public function headers(): array
     {
+        // 🛑 Each value through HeaderValue: a cache tag is an id today, and
+        // this keeps a later tag that is not from ending the header.
         $headers = [
-            'Cache-Control' => $this->cacheControl,
-            'CDN-Cache-Control' => $this->cdnCacheControl,
-            'Vary' => implode(', ', $this->vary),
+            'Cache-Control' => HeaderValue::of($this->cacheControl),
+            'CDN-Cache-Control' => HeaderValue::of($this->cdnCacheControl),
+            'Vary' => HeaderValue::of(implode(', ', $this->vary)),
         ];
 
         if ($this->cacheTags !== []) {
-            $headers['Cache-Tag'] = implode(',', $this->cacheTags);
+            $headers['Cache-Tag'] = HeaderValue::of(implode(',', $this->cacheTags));
         }
 
         return $headers;

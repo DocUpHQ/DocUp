@@ -11,6 +11,8 @@ use App\Audit\ActorType;
 use App\Audit\Audit;
 use App\Auth\AccessLevel;
 use App\Collections\CollectionAlias;
+use App\Domains\DefaultSubdomain;
+use App\Domains\DomainRefused;
 use App\Models\DomainMount;
 use App\Models\Project;
 use App\Models\ProjectVersion;
@@ -26,12 +28,10 @@ use Illuminate\Support\Facades\DB;
 /**
  * Creating, renaming, re-scoping and deleting projects (§8.2).
  *
- * 🛑 **This class exists because nothing created a project.** Before Phase 33
- * the only `Project` rows in the product came from factories: the dashboard had
- * `index` and `show`, and §8.19.1's API had the publish endpoints and no
- * resource surface. So the invariants a project write has to honour — the slug
- * grammar, the per-organisation uniqueness, §8.12.13's epoch bump on a
- * visibility change — lived either nowhere or in one web controller.
+ * 🛑 **The one writer of a project.** The invariants a project write has
+ * to honour — the slug grammar, the per-organisation uniqueness,
+ * §8.12.13's epoch bump on a visibility change — live here rather than in
+ * a web controller, so the dashboard and §8.19.1's API meet the same ones.
  *
  * 🛑 {@see self::setVisibility()} was **moved** here out of
  * `ProjectVisibilityController` rather than copied, and that is the whole point
@@ -46,6 +46,15 @@ use Illuminate\Support\Facades\DB;
 final class Projects
 {
     /**
+     * @param  DefaultSubdomain  $subdomains  the one writer of a default
+     *                                        subdomain, called by
+     *                                        {@see self::create()}
+     */
+    public function __construct(
+        private readonly DefaultSubdomain $subdomains = new DefaultSubdomain,
+    ) {}
+
+    /**
      * Create a project.
      *
      * 🛑 `$versioningScheme` is settable **here and nowhere else**, and that
@@ -55,15 +64,32 @@ final class Projects
      * decision, not an edit, exactly as {@see self::update()} says of the
      * slug. A project being created has no URLs to keep.
      *
-     * Phase 34 added it because nothing in `app/` had ever written the column:
-     * `RoutingSnapshotLoader` selects it and five files branch on it, and
-     * every project ever created took the migration's default. Read the Docs
-     * has the same three schemes, so an imported single-version project whose
-     * documentation serves at `/install.html` needed the column set or every
-     * one of its URLs would have 404ed behind a `/en/latest/` prefix it never
-     * had.
+     * The column's writer. `RoutingSnapshotLoader` selects it and five files
+     * branch on it, and without a writer every project takes the migration's
+     * default. Read the Docs has the same three schemes, so an imported
+     * single-version project whose documentation serves at `/install.html`
+     * needs the column set, or every one of its URLs would 404 behind a
+     * `/en/latest/` prefix it never had.
+     *
+     * 🛑 The project's default subdomain is written here, in the same
+     * transaction (§8.10.2/2, RM-253). The routing snapshot matches a host
+     * against `domains` rows, so a project created with no row has no URL at
+     * all. Every creation path reaches this method: API v3, both importers,
+     * and any dashboard form added later.
+     *
+     * @param  bool  $defaultSubdomain  false only where the caller gives the
+     *                                  project its first mount itself, in the
+     *                                  same operation. A Read the Docs
+     *                                  subproject is the case: its canonical
+     *                                  URL is under its superproject's host
+     *                                  (§8.21.2), and a default subdomain
+     *                                  created first would take the canonical
+     *                                  mode from it.
      *
      * @throws ProjectRefused
+     * @throws DomainRefused when the default subdomain is refused, such as a
+     *                       host another organisation released inside
+     *                       §8.10.9's 90 days. Nothing is created then.
      */
     public function create(
         string $organisationId,
@@ -73,12 +99,13 @@ final class Projects
         AccessLevel $visibility = AccessLevel::Members,
         ?string $actorId = null,
         VersioningScheme $versioningScheme = VersioningScheme::LangAndVersion,
+        bool $defaultSubdomain = true,
     ): Project {
         $this->assertSlugUsable($slug);
 
         /*
-         * 🛑 §8.1.5's "mechanically force every project public" (Phase 38,
-         * A-01), at creation. Forced rather than refused, unlike
+         * 🛑 §8.1.5's "mechanically force every project public" (A-01),
+         * at creation. Forced rather than refused, unlike
          * {@see self::setVisibility()}: the default here is `members`, so a
          * refusal would refuse every project created without a visibility, and
          * the audit row below records the level the project was created with.
@@ -87,7 +114,7 @@ final class Projects
             $visibility = AccessLevel::Public;
         }
 
-        return DB::transaction(function () use ($organisationId, $slug, $name, $description, $visibility, $actorId, $versioningScheme): Project {
+        return DB::transaction(function () use ($organisationId, $slug, $name, $description, $visibility, $actorId, $versioningScheme, $defaultSubdomain): Project {
             $project = new Project;
 
             try {
@@ -123,6 +150,19 @@ final class Projects
                  */
                 payload: ['slug' => $slug, 'visibility' => $visibility->value],
             );
+
+            /*
+             * 🛑 §8.10.2/2: "from the moment a project exists". Inside the
+             * transaction, so a refused host leaves no project behind with no
+             * URL. {@see DefaultSubdomain::ensureFor()} declines without
+             * throwing when no documentation apex is configured, or when
+             * another organisation already holds the host; the project is
+             * then created without one, and is served wherever its
+             * organisation mounts it.
+             */
+            if ($defaultSubdomain) {
+                $this->subdomains->ensureFor($project, $actorId);
+            }
 
             return $project;
         });
@@ -273,10 +313,10 @@ RE;
      * resolving, so renaming one is a redirect decision rather than an edit
      * (§8.21.2 holds the Read-the-Docs compatibility case for it).
      *
-     * Phase 43 adds §8.15's per-project reader-chrome settings (RM-55 D1-03)
-     * and §8.6.5's ordering (RM-111 A-12), which until then had no writer at
-     * all: `chrome_mode`, the three banner toggles, the search takeover and
-     * its selector, the comparator, the pin toggle and the explicit order.
+     * §8.15's per-project reader-chrome settings (RM-55 D1-03) and §8.6.5's
+     * ordering (RM-111 A-12) are written here and nowhere else: `chrome_mode`,
+     * the three banner toggles, the search takeover and its selector, the
+     * comparator, the pin toggle and the explicit order.
      * Each is checked HERE rather than in an endpoint, so the API and the
      * dashboard meet the same refusal.
      *
@@ -359,7 +399,7 @@ RE;
     /**
      * §8.2.10's kill switch (§8.12.13, §8.13.5).
      *
-     * 🛑 Both epochs, inside the same transaction (§10.8, Phase 21).
+     * 🛑 Both epochs, inside the same transaction (§10.8).
      *
      * §10.8 lists "visibility change" among the four things that bump
      * `authz_epoch`, and §8.12.13 calls a change to this column "an
@@ -383,7 +423,7 @@ RE;
     public function setVisibility(Project $project, AccessLevel $level, ?string $actorId = null): Project
     {
         /*
-         * 🛑 §8.1.5 (Phase 38, A-01): while `DOCUP_UNSAFE_SINGLE_ORIGIN` is set
+         * 🛑 §8.1.5 (A-01): while `DOCUP_UNSAFE_SINGLE_ORIGIN` is set
          * no project may be made anything but public. The dashboard and the API
          * both write through here, so this is the one place to refuse it.
          */

@@ -37,8 +37,12 @@ final class HeaderPolicyController
     use ResolvesApiSubjects;
     use ResolvesTokenActor;
 
+    /**
+     * @param  HeaderPolicies  $policies  the write path for a domain's response headers (§8.10.22)
+     */
     public function __construct(private readonly HeaderPolicies $policies) {}
 
+    /** A domain's response headers, and the names that may be set (§8.10.22). */
     public function index(Request $request, string $domain): JsonResponse
     {
         $resolved = $this->locate(Domain::class, $domain);
@@ -72,6 +76,7 @@ final class HeaderPolicyController
         ]);
     }
 
+    /** Set one response header on a domain (§8.10.22). */
     public function update(Request $request, string $domain, string $name): JsonResponse
     {
         $validated = $request->validate([
@@ -90,6 +95,7 @@ final class HeaderPolicyController
         return new JsonResponse(['data' => Presenter::headerPolicy($policy)]);
     }
 
+    /** Remove one response header from a domain (§8.10.22). */
     public function destroy(Request $request, string $domain, string $name): JsonResponse
     {
         $resolved = $this->locate(Domain::class, $domain);

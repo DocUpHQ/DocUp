@@ -55,6 +55,7 @@ final class ReingestChromeCommand extends Command
 
     protected $description = 'Re-apply §8.15.1’s chrome tags to artifacts stamped with an older injector (§8.15.4)';
 
+    /** Re-apply §8.15.1's chrome tags to artifacts stamped with an older injector (§8.15.4). */
     public function handle(ChromeReingest $reingest): int
     {
         $stale = $reingest->stale();

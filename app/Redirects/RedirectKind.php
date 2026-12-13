@@ -50,7 +50,7 @@ enum RedirectKind: string
      * carried. One rule covers `/en/v1/`, `/en/v2/` and `/ja/latest/`, and
      * goes on covering `/en/v3/` the day it exists.
      *
-     * 🛑 **CORRECTED IN PLACE (Phase 34, 2026-12-07).** ~~This is the type
+     * 🛑 **CORRECTED IN PLACE (2026-12-07).** ~~This is the type
      * Read the Docs has no equivalent of~~ — it is not. Read the Docs' *Page*
      * redirect is exactly this type: its own documentation says "Page
      * Redirects let you redirect a page across all versions of your
@@ -107,11 +107,10 @@ enum RedirectKind: string
      * 🛑 Two kinds, asked here rather than compared at each call site, which
      * is the device this build keeps having to reach for: `Redirects` asks
      * twice — once to refuse a splat where there is no remainder, once to
-     * refuse a target that drops one — and before Phase 34 both were written
-     * as `=== self::Prefix`. Adding the second kind at one of the two call
-     * sites and not the other would have stored a version-agnostic section
-     * rule whose target silently discarded the remainder, sending every page
-     * under the section to one page.
+     * refuse a target that drops one. Written as `=== self::Prefix` at each,
+     * a kind added at one of the two call sites and not the other would store
+     * a version-agnostic section rule whose target silently discards the
+     * remainder, sending every page under the section to one page.
      */
     public function carriesSplat(): bool
     {

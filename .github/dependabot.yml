@@ -1,12 +1,12 @@
 # SPDX-FileCopyrightText: 2026 The DocUp contributors
 # SPDX-License-Identifier: Apache-2.0
 #
-# 🛑 §9.3.6, §17 Phase 39 (CI-06, CI-07): every ecosystem DocUp ships or runs
+# 🛑 §9.3.6 (CI-06, CI-07): every ecosystem DocUp ships or runs
 # is watched, so a fix upstream becomes a pull request here without anyone
 # having to look for it.
 #
-# Until Phase 39 nothing did. The 2026-12-10 review found no update automation
-# at all, and closing Phase 38 found the lock file shipping seven advisories
+# Until CI-06 nothing did. The 2026-12-10 review found no update automation
+# at all, and a later audit found the lock file shipping seven advisories
 # published the day before (#207). The scheduled audit in `audit.yml` is the
 # other half: Dependabot proposes, the audit fails loudly when nobody merged.
 #
@@ -15,7 +15,7 @@
 # soon as an advisory is published, independently of this file, once the
 # repository's Dependabot security updates are on.
 #
-# 🛑 A week's cooldown on every entry (Phase 39, CI-12). A version is
+# 🛑 A week's cooldown on every entry (CI-12). A version is
 # proposed only once it has been public for seven days, so a compromised
 # release that is caught and withdrawn within the week never reaches a pull
 # request here. §9.3.6 gives Composer and npm a release cooldown of their own;
@@ -94,7 +94,7 @@ updates:
   # All eight compose files. The fetcher takes every root file matching
   # `(docker-)?compose(-\w+)?(\.[\w-]+)?\.ya?ml` (dependabot-core,
   # docker/lib/dependabot/docker_compose/file_fetcher.rb, read 2026-12-10).
-  # Phase 39's exit criterion, a Dependabot pull request per ecosystem, is what
+  # The exit criterion of SPEC 17's CI work, a Dependabot pull request per ecosystem, is what
   # shows the rest.
   - package-ecosystem: docker-compose
     directory: /

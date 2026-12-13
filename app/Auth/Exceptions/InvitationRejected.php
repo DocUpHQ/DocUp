@@ -23,11 +23,19 @@ use App\Models\Invitation;
  */
 final class InvitationRejected extends \RuntimeException
 {
+    /**
+     * A code that names no invitation. Worded as {@see self::wrongRecipient()}
+     * is, so the answer cannot confirm that a guessed code exists.
+     */
     public static function unknownCode(): self
     {
         return new self('That invitation is not valid.');
     }
 
+    /**
+     * A real code presented by someone it was not sent to. Worded as an unknown
+     * code is, so it tells the presenter nothing the code did not.
+     */
     public static function wrongRecipient(): self
     {
         // Identical wording to unknownCode() on purpose. See the class note.
@@ -60,6 +68,7 @@ final class InvitationRejected extends \RuntimeException
         return new self("You may not grant the [{$role->value}] role here.");
     }
 
+    /** An invitation at a scope that needs a subject, an organisation or a project, and names none. */
     public static function scopeNeedsSubject(Scope $scope): self
     {
         return new self(

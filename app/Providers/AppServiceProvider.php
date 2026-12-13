@@ -15,6 +15,7 @@ use App\Domains\DomainVerifier;
 use App\Egress\MeilisearchTransport;
 use App\Features\Features;
 use App\Http\Middleware\AuthenticateApiToken;
+use App\Listeners\RecordAccountEvent;
 use App\Listeners\StampAuthenticatedSession;
 use App\Listeners\StampSecondFactor;
 use App\Logging\RequestId;
@@ -30,6 +31,8 @@ use App\Session\SessionManager;
 use App\Support\Origins;
 use App\Unsafe\UnsafeMode;
 use Illuminate\Auth\Events\Login;
+use Illuminate\Auth\Events\Logout;
+use Illuminate\Auth\Events\PasswordResetLinkSent;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Http\Request;
@@ -38,7 +41,10 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
+use Laravel\Fortify\Events\RecoveryCodesGenerated;
 use Laravel\Fortify\Events\TwoFactorAuthenticationConfirmed;
+use Laravel\Fortify\Events\TwoFactorAuthenticationDisabled;
+use Laravel\Fortify\Events\TwoFactorAuthenticationEnabled;
 use Laravel\Fortify\Events\ValidTwoFactorAuthenticationCodeProvided;
 
 final class AppServiceProvider extends ServiceProvider
@@ -47,7 +53,7 @@ final class AppServiceProvider extends ServiceProvider
     {
         /*
          * 🛑 The session manager that keeps binary strings through JSON
-         * session serialization (Phase 42). Without it the signed-in person's
+         * session serialization. Without it the signed-in person's
          * raw 16-byte key came back corrupted on the request after sign-in,
          * and nobody could use the dashboard. {@see \App\Session\BinarySafeJson} has the
          * whole story. Rebinding `session` reaches every consumer, because
@@ -169,6 +175,13 @@ final class AppServiceProvider extends ServiceProvider
         });
     }
 
+    /**
+     * Listen for events, refuse an unsafe origin or debug setting, harden the
+     * framework's defaults and define the rate limiters.
+     *
+     * @throws \RuntimeException when the dashboard and documentation origins share a
+     *                           registrable domain, or debug is on at a reachable origin
+     */
     public function boot(): void
     {
         // §8.13.3: regenerate and stamp on every authentication path.
@@ -178,6 +191,20 @@ final class AppServiceProvider extends ServiceProvider
         Event::listen(
             [ValidTwoFactorAuthenticationCodeProvided::class, TwoFactorAuthenticationConfirmed::class],
             StampSecondFactor::class,
+        );
+
+        // §8.22.4: the account changes that Laravel and Fortify make, not DocUp.
+        Event::listen(
+            [
+                Login::class,
+                Logout::class,
+                PasswordResetLinkSent::class,
+                TwoFactorAuthenticationEnabled::class,
+                TwoFactorAuthenticationConfirmed::class,
+                TwoFactorAuthenticationDisabled::class,
+                RecoveryCodesGenerated::class,
+            ],
+            RecordAccountEvent::class,
         );
 
         /*
@@ -306,7 +333,7 @@ final class AppServiceProvider extends ServiceProvider
 
     /**
      * 🛑 Debug mode on an origin another machine can reach refuses to boot
-     * (Phase 38, S2-03; {@see Origins::assertDebugIsLocal()} has the why).
+     * (S2-03; {@see Origins::assertDebugIsLocal()} has the why).
      *
      * 🛑 **Debug is switched off before the refusal is thrown.** The exception
      * is rendered by the same handler that renders every other error, and that
@@ -346,7 +373,7 @@ final class AppServiceProvider extends ServiceProvider
      * Close the framework defaults SPEC 9.3.8 names as landmines.
      *
      * The host allowlist is RequireDashboardHost, on the dashboard and API
-     * groups (Phase 38, S2-02), not Laravel's global TrustHosts; what belongs
+     * groups (S2-02), not Laravel's global TrustHosts; what belongs
      * here is everything expressible as a runtime default. Argon2id parameters
      * are raised in config/hashing.php, because Laravel's default of m=1024 is
      * roughly 19x below the OWASP floor of 19456 KiB (SPEC 8.12.16).
@@ -354,7 +381,7 @@ final class AppServiceProvider extends ServiceProvider
     private function hardenFrameworkDefaults(): void
     {
         /*
-         * Not on a `.localhost` dashboard (Phase 38, S2-03). `.env.example` now
+         * Not on a `.localhost` dashboard (S2-03). `.env.example` now
          * ships production, and the README's trial serves plain HTTP on
          * `http://docup.localhost:8080`: forcing the scheme there would point
          * every generated link and asset at TLS on a port that does not speak

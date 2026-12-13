@@ -40,8 +40,10 @@ final class WebhookEndpointController
     use ResolvesApiSubjects;
     use ResolvesTokenActor;
 
+    /** @param  Endpoints  $endpoints  the one write path for outgoing webhook endpoints */
     public function __construct(private readonly Endpoints $endpoints) {}
 
+    /** The token's organisation's outgoing webhook endpoints (§8.19.4). */
     public function index(Request $request): JsonResponse
     {
         /** @var list<WebhookEndpoint> $endpoints */
@@ -133,6 +135,7 @@ final class WebhookEndpointController
         ], 201);
     }
 
+    /** One outgoing webhook endpoint (§8.19.4). */
     public function show(Request $request, string $endpoint): JsonResponse
     {
         return new JsonResponse([
@@ -140,6 +143,7 @@ final class WebhookEndpointController
         ]);
     }
 
+    /** Change an outgoing webhook endpoint (§8.19.4). */
     public function update(Request $request, string $endpoint): JsonResponse
     {
         $resolved = $this->locate(WebhookEndpoint::class, $endpoint);
@@ -178,6 +182,7 @@ final class WebhookEndpointController
         return new JsonResponse(['data' => Presenter::webhookEndpoint($resolved->refresh())]);
     }
 
+    /** Delete an outgoing webhook endpoint (§8.19.4). */
     public function destroy(Request $request, string $endpoint): JsonResponse
     {
         $this->endpoints->delete(

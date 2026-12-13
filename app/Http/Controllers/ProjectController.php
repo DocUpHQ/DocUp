@@ -35,8 +35,10 @@ use Inertia\Response;
  */
 final class ProjectController
 {
+    /** @param  BreakGlass  $breakGlass  what the project page offers an installation owner (RM-239) */
     public function __construct(private readonly BreakGlass $breakGlass) {}
 
+    /** The organisation's projects, by slug (§8.2.1). */
     public function index(Request $request): Response
     {
         /** @var Organisation $organisation */

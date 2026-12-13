@@ -70,35 +70,14 @@ enum Role: string
     public function capabilities(): array
     {
         return match ($this) {
+            // Everything an organisation administrator holds, in every
+            // organisation, and three installation capabilities first. One
+            // list rather than a copy of it, so the two cannot drift apart.
             self::InstallationOwner => [
                 Capability::InstallationSettingsUpdate,
                 Capability::InstallationUserManage,
                 Capability::InstallationOrganisationCreate,
-                Capability::OrganisationView,
-                Capability::OrganisationUpdate,
-                Capability::OrganisationDelete,
-                Capability::OrganisationMemberInvite,
-                Capability::OrganisationMemberRemove,
-                Capability::OrganisationRoleAssign,
-                Capability::OrganisationTeamManage,
-                Capability::OrganisationRepositoryManage,
-                Capability::OrganisationComponentManage,
-                Capability::OrganisationDomainManage,
-                Capability::OrganisationWebhookManage,
-                Capability::OrganisationCollectionManage,
-                Capability::ProjectView,
-                Capability::ProjectCreate,
-                Capability::ProjectUpdate,
-                Capability::ProjectVersionPublish,
-                Capability::ProjectDelete,
-                Capability::ProjectRoleAssign,
-                Capability::ProjectVisibilityUpdate,
-                Capability::ProjectPolicySimulate,
-                Capability::ProjectVersionRollback,
-                Capability::ProjectInheritanceOverride,
-                Capability::AuditRead,
-                Capability::TokenMint,
-                Capability::TokenRevoke,
+                ...self::OrgAdmin->capabilities(),
             ],
 
             // Reading the audit log is not the separated duty; exporting it is.
@@ -188,14 +167,8 @@ enum Role: string
             ],
 
             /*
-             * Phase 03 is what Phase 02's note here was waiting for. It read:
-             * "`project_writer` and `project_reader` differ only once there is
-             * something to write: publishing, versions and builds arrive in
-             * Phase 03 and later, and §4.3 forbids inventing a capability
-             * before the thing it governs exists."
-             *
-             * Publishing exists now, so the two roles finally differ by
-             * something other than requiresMfa(). A writer publishes; only a
+             * `project_writer` and `project_reader` differ by more than requiresMfa(). A
+             * writer publishes; only a
              * maintainer and above can roll back.
              */
             self::ProjectWriter => [

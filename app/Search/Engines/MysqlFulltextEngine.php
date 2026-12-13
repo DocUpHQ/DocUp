@@ -89,18 +89,16 @@ final readonly class MysqlFulltextEngine implements SearchEngine
     /**
      * 🛑 The most (build, generation) pairs put into one scope predicate.
      *
-     * A project-scoped search — the case this phase serves — has one pair per
+     * A project-scoped search — the common case — has one pair per
      * mount, so a handful. §8.16.12's `self:me` over the reader's whole
      * accessible set is the one that can grow, and a `IN` list of ten thousand
      * row constructors is a parse cost paid before the FULLTEXT index is even
      * consulted.
      *
      * Truncation **loses results**, which is why it is ordered deterministically
-     * and reported rather than silently applied: §8.16.10's cross-project
-     * search is Phase 30's deliverable and owns the design for an accessible set
-     * that does not fit in a predicate. Until then, an installation large
-     * enough to hit this is an installation §8.16.1 already recommends
-     * Meilisearch to.
+     * and reported rather than silently applied. An accessible set that does
+     * not fit in a predicate has no design here; an installation large enough
+     * to hit this is an installation §8.16.1 already recommends Meilisearch to.
      */
     private const int MAX_SCOPE_KEYS = 1_000;
 
@@ -121,6 +119,12 @@ final readonly class MysqlFulltextEngine implements SearchEngine
                 EngineCapability::ExactPhrase->value => true,
                 EngineCapability::ScopeFilters->value => true,
                 EngineCapability::FieldWeights->value => true,
+                /*
+                 * Not this engine's to lack. `SearchHighlighter` marks the
+                 * section text every driver returns, so a reader sees the
+                 * same marks whichever engine answered (RM-255).
+                 */
+                EngineCapability::Highlighting->value => true,
             ],
             [
                 EngineCapability::TypoTolerance->value => 'A misspelling returns nothing. InnoDB matches whole words against an exact index (§8.16.2).',
@@ -129,8 +133,6 @@ final readonly class MysqlFulltextEngine implements SearchEngine
                 EngineCapability::Proximity->value => 'Terms are ANDed; how near they are does not affect the score. An exact phrase is the way to '
                     .'ask for adjacency.',
                 EngineCapability::Stemming->value => 'A word matches only itself: `deploying` does not match `deploy` (§8.16.2).',
-                EngineCapability::Highlighting->value => 'No server-side highlighting. §8.16.10 puts highlighting in Phase 30, which can mark up the '
-                    .'stored section text client-side.',
             ],
         );
     }
@@ -305,12 +307,11 @@ final readonly class MysqlFulltextEngine implements SearchEngine
             return [];
         }
 
+        /*
+         * A scope that is not empty has at least one key, so the `IN` list
+         * below always has a pair.
+         */
         $keys = array_slice($scope->documentKeys(), 0, self::MAX_SCOPE_KEYS);
-
-        if ($keys === []) {
-            return [];
-        }
-
         $pairs = array_fill(0, count($keys), '(?, ?)');
 
         /*

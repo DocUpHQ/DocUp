@@ -34,6 +34,7 @@ use Illuminate\Support\Facades\DB;
  */
 final readonly class StepRecorder
 {
+    /** @param  string  $owner  this runner's name on the leases it takes */
     public function __construct(private string $owner) {}
 
     /** A stable identity for this process, so a reclaim can name who died. */
@@ -134,11 +135,21 @@ final readonly class StepRecorder
         return $renewed === 1;
     }
 
+    /**
+     * Settle a step as succeeded.
+     *
+     * @param  int|null  $exitCode  the step's exit code, recorded as given
+     */
     public function succeed(BuildStep $step, ?int $exitCode = 0): void
     {
         $this->settle($step, 'succeeded', ['exit_code' => $exitCode]);
     }
 
+    /**
+     * Settle a step as skipped, never failed (§8.5.4), keeping the reason.
+     *
+     * @param  string  $reason  why there was nothing to do
+     */
     public function skip(BuildStep $step, string $reason): void
     {
         /*
@@ -151,6 +162,7 @@ final readonly class StepRecorder
         $this->settle($step, 'skipped', ['failure_identifier' => $reason]);
     }
 
+    /** Settle a step as failed, with its failure's class and identifier. */
     public function fail(BuildStep $step, BuildFailure $failure): void
     {
         $this->settle($step, 'failed', $failure->columns());

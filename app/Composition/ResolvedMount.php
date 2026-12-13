@@ -42,6 +42,7 @@ final class ResolvedMount
         $this->mountPath = $mount->mount_path;
     }
 
+    /** The mounted component's key. */
     public function componentKey(): string
     {
         return $this->component->key;
@@ -84,8 +85,7 @@ final class ResolvedMount
      * §8.7.11's base path for this mount, or null under `relative`.
      *
      * Read through {@see ContentKey::mountPathFor()} so the value the
-     * container saw and the value the key was computed from cannot
-     * disagree — the Phase 13 note that made it one decision.
+     * container saw and the value the key was computed from cannot disagree.
      */
     public function basePath(): ?string
     {

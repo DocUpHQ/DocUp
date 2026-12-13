@@ -24,6 +24,7 @@ use Illuminate\Support\Facades\Storage;
  */
 abstract class FilesystemArtifactStore implements ArtifactStore
 {
+    /** @param  string  $disk  the filesystem disk the objects are kept on */
     public function __construct(protected readonly string $disk) {}
 
     /**

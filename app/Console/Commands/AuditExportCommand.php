@@ -9,6 +9,7 @@ namespace App\Console\Commands;
 
 use App\Audit\Audit;
 use App\Audit\AuditExporter;
+use App\Operations\OperatorAudit;
 use Illuminate\Console\Command;
 use Illuminate\Support\Carbon;
 
@@ -34,7 +35,7 @@ use Illuminate\Support\Carbon;
  * capability check because it has no authenticated actor — running it requires
  * shell access to the application container, which is a strictly higher bar.
  * The capability governs the dashboard download, which writes through the
- * same {@see AuditExporter} (Phase 42, RM-131).
+ * same {@see AuditExporter} (RM-131).
  */
 final class AuditExportCommand extends Command
 {
@@ -47,6 +48,7 @@ final class AuditExportCommand extends Command
 
     protected $description = 'Export the audit log as NDJSON (SPEC 8.22.1)';
 
+    /** Export the audit log as NDJSON (§8.22.1). */
     public function handle(AuditExporter $exporter): int
     {
         $from = $this->date('from');
@@ -68,6 +70,14 @@ final class AuditExportCommand extends Command
         }
 
         $organisation = $this->option('organisation');
+
+        // §8.22.4: recorded before the first event is written, as the
+        // dashboard's download records it before its stream starts.
+        OperatorAudit::record('audit.exported', 'audit_log', [
+            'from' => $from?->format('Y-m-d') ?? 'start',
+            'to' => $to?->format('Y-m-d') ?? 'now',
+            'organisation' => is_string($organisation) && $organisation !== '' ? $organisation : null,
+        ]);
 
         try {
             ['events' => $events, 'anchors' => $anchors] = $exporter->export(

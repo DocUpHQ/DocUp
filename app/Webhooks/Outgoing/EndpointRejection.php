@@ -76,6 +76,7 @@ enum EndpointRejection: string
     /** The delivery cannot be replayed: it has not failed. */
     case DeliveryNotReplayable = 'webhook.delivery_not_replayable';
 
+    /** The identifier §8.5.15 spells, which the case's value already is. */
     public function identifier(): string
     {
         return $this->value;

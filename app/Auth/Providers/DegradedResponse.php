@@ -51,7 +51,7 @@ final readonly class DegradedResponse
     public static function for(string $bindingName, ?string $language = null): Response
     {
         /*
-         * §9.5.3 (Phase 43, RM-20 D1-06): on a documentation host the reader's
+         * §9.5.3 (RM-20 D1-06): on a documentation host the reader's
          * page is in the documentation's language. The English page below,
          * with its administrators' link, stays for every caller with no
          * language to give.

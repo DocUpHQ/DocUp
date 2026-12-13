@@ -43,13 +43,15 @@ final readonly class FragmentDigest
      * so without this a fix to the script renderer would never reach any
      * repository whose sources had not changed.
      *
-     * 🛑 **2 since Phase 13**, because `base_path` joined the inputs. Every
-     * fragment digested under version 1 was computed without it, so a
-     * version-1 entry could satisfy a lookup that now means something
-     * narrower — which is the stale-fragment failure above, arriving
-     * through the fix for it. One bump invalidates the lot, once.
+     * 🛑 Also bumped when an input joins the digest. An entry digested
+     * without it could satisfy a lookup that now means something narrower,
+     * which is the stale-fragment failure above arriving through the fix
+     * for it. One bump invalidates the lot, once.
+     *
+     * The unit tests' `OutputContractTest` fails when what DocUp writes into
+     * a build changes and this has not moved.
      */
-    public const FRAGMENT_VERSION = 2;
+    public const FRAGMENT_VERSION = 4;
 
     /**
      * @param  string  $sourceDigest  the pinned commit and the source path
@@ -67,14 +69,12 @@ final readonly class FragmentDigest
         /**
          * 🛑 §8.7.11's `$DOCUP_BASE_PATH`, null under `relative`.
          *
-         * **Phase 13, and this was nearly a disclosure.** §8.5.19 keys the
-         * fragment on source, environment, configuration and public
-         * variables — and `$DOCUP_BASE_PATH` is none of those, so when
-         * Phase 13 added it the digest did not change while the OUTPUT
-         * did: `injected` bakes the prefix into every href. Two mounts of
-         * one component at two prefixes would have had identical fragment
-         * digests and different bytes, and the second would have been
-         * served the first's.
+         * **The base path is keyed, or two mounts share bytes.** §8.5.19 keys the
+         * fragment on source, environment, configuration and public variables, and
+         * `$DOCUP_BASE_PATH` is none of those, yet `injected` bakes the prefix into
+         * every href. Two mounts of one component at two prefixes would have identical
+         * fragment digests and different bytes, and the second would be served the
+         * first's.
          *
          * That is §8.5.19's own stated fear — "the digest is the content
          * key" — reached from a direction the requirement predates,
@@ -93,33 +93,41 @@ final readonly class FragmentDigest
     /**
      * The digest, as hex.
      *
-     * The public environment is sorted by name, because a map's iteration
-     * order is its insertion order and two builds that set the same two
-     * variables in a different order are the same build.
+     * Two builds that set the same two variables in a different order are
+     * the same build, and a map's iteration order is its insertion order.
+     * {@see CanonicalJson} sorts the keys of every level, the public
+     * environment's included, so the order cannot move the digest; a sort
+     * here as well would be a second rule for one fact.
      */
     public function hex(): string
     {
-        $publicEnv = $this->publicEnv;
-        ksort($publicEnv);
+        return hash('sha256', $this->canonical());
+    }
 
-        return hash('sha256', CanonicalJson::encode([
+    /** The raw 32 bytes, for the `fragment_digest BINARY(32)` column. */
+    public function bytes(): string
+    {
+        return hash('sha256', $this->canonical(), true);
+    }
+
+    /**
+     * The inputs as canonical JSON: what both encodings of the digest hash,
+     * so the two cannot describe different fragments.
+     */
+    private function canonical(): string
+    {
+        return CanonicalJson::encode([
             'source_digest' => $this->sourceDigest,
             'env_digest' => $this->envDigest,
             'config_digest' => $this->configDigest,
-            'public_env' => $publicEnv,
+            'public_env' => $this->publicEnv,
 
             // 🛑 §8.7.11's prefix. See the constructor for why this is a
             // fifth input where §8.5.19 lists four.
             'base_path' => $this->basePath,
 
             'fragment_version' => $this->fragmentVersion,
-        ]));
-    }
-
-    /** The raw 32 bytes, for the `fragment_digest BINARY(32)` column. */
-    public function bytes(): string
-    {
-        return (string) hex2bin($this->hex());
+        ]);
     }
 
     /**

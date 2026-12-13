@@ -55,6 +55,10 @@ use Illuminate\Support\Carbon;
  */
 final readonly class StaticExporter
 {
+    /**
+     * @param  BundleExporter  $bundles  writes a project's portable bundle (§8.21.3)
+     * @param  PublicReadability  $readability  whether an anonymous reader could read a version
+     */
     public function __construct(
         private BundleExporter $bundles,
         private PublicReadability $readability = new PublicReadability,

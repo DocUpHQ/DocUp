@@ -354,7 +354,7 @@ final class ReaderEndpointTest extends TestCase
         $this->assertSame(EpochFeed::INTERVAL_SECONDS, $body['interval']);
 
         /*
-         * 🛑 All three terms (Phase 40, RM-79). A feed that left out
+         * 🛑 All three terms (RM-79). A feed that left out
          * `permission_epoch` would publish 7 here while grants carry 9, so at
          * Tier C a revoked role's grant would never fall below the feed.
          */

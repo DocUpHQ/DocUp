@@ -31,6 +31,9 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final class DashboardMaintenance
 {
+    /**
+     * @param  MaintenanceMode  $maintenance  whether the dashboard is down for maintenance (§15.3)
+     */
     public function __construct(private readonly MaintenanceMode $maintenance) {}
 
     /**
@@ -45,6 +48,11 @@ final class DashboardMaintenance
      */
     private const array ANSWERS_DURING_MAINTENANCE = ['health.', 'metrics', 'dashboard.robots'];
 
+    /**
+     * Answer 503 while the dashboard is in maintenance, letting probes through (§15.3).
+     *
+     * @param  \Closure(Request): Response  $next
+     */
     public function handle(Request $request, \Closure $next): Response
     {
         $state = $this->maintenance->state();

@@ -6,7 +6,7 @@
 >
     <testsuites>
         <!--
-            🛑 Arch FIRST. The order is load-bearing (Phase 40).
+            🛑 Arch FIRST. The order is load-bearing.
 
             `php artisan test` runs every suite in one process. The four
             presets in tests/Arch/PresetsTest.php parse every file under app/
@@ -125,7 +125,7 @@
             Declared here, they were silently ignored and the suite ran
             against the development database.
 
-            🛑 FAILED ASSUMPTION (Phase 33, 2026-12-07). This comment used
+            🛑 FAILED ASSUMPTION (2026-12-07). This comment used
             to end "the variables below are ones nothing else sets, so they do
             take effect", and ~~FOUR~~ SIX of them are set by the application
             container, so they are silently ignored exactly as APP_ENV and

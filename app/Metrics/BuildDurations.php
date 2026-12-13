@@ -29,6 +29,7 @@ use App\Models\Build;
  */
 final readonly class BuildDurations
 {
+    /** @param  MetricStore  $store  the counters kept between scrapes (§15.1) */
     public function __construct(private MetricStore $store = new MetricStore) {}
 
     /**

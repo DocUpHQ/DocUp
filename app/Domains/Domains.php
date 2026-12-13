@@ -44,6 +44,13 @@ use Illuminate\Support\Facades\DB;
  */
 final readonly class Domains
 {
+    /**
+     * @param  DomainLedger  $ledger  each hostname's history: every claim,
+     *                                verification, activation and release
+     * @param  OrganisationContext|null  $context  null for the container's
+     * @param  ReaderPolicies  $policies  for §8.12.8's rule that a mount's
+     *                                    exposure never widens its project's
+     */
     public function __construct(
         private DomainLedger $ledger = new DomainLedger,
         private ?OrganisationContext $context = null,
@@ -59,10 +66,11 @@ final readonly class Domains
      * publishes the record, and {@see self::verify()} is a separate act.
      *
      * @param  string  $organisationId  raw 16 bytes
+     * @param  string|null  $actorId  raw 16 bytes, or null when the system made the change
      *
      * @throws DomainRefused
      */
-    public function add(string $organisationId, string $host, string $kind = 'custom'): Domain
+    public function add(string $organisationId, string $host, string $kind = 'custom', ?string $actorId = null): Domain
     {
         $normalised = Hostname::normalise($host);
 
@@ -71,16 +79,19 @@ final readonly class Domains
 
         $domain = new Domain;
 
-        $domain->forceFill([
-            'id' => Uuid::v7(),
-            'organisation_id' => $organisationId,
-            'host' => $normalised,
-            'kind' => $kind === 'custom' && Hostname::looksLikeApex($normalised) ? 'apex' : $kind,
-            'state' => 'pending',
-            'verification_token' => Challenge::token(),
-        ])->save();
+        // §8.22.4: the row and the ledger row that audits it commit together.
+        DB::transaction(function () use ($domain, $organisationId, $normalised, $kind, $actorId): void {
+            $domain->forceFill([
+                'id' => Uuid::v7(),
+                'organisation_id' => $organisationId,
+                'host' => $normalised,
+                'kind' => $kind === 'custom' && Hostname::looksLikeApex($normalised) ? 'apex' : $kind,
+                'state' => 'pending',
+                'verification_token' => Challenge::token(),
+            ])->save();
 
-        $this->ledger->record($organisationId, $domain->id, $normalised, 'claimed', ['kind' => $domain->kind]);
+            $this->ledger->record($organisationId, $domain->id, $normalised, 'claimed', ['kind' => $domain->kind], $actorId);
+        });
 
         /*
          * §8.10.16 names **adding** among the operations that must take
@@ -100,18 +111,17 @@ final readonly class Domains
      *
      * 🛑 `prove()`, not `verify()`, and the name is load-bearing. §8.19.3 has
      * exactly one call site for `SignatureScheme::verify()` and the gate that
-     * enforces it greps `app/` for the bare literal `->verify(` — a proxy whose
-     * own comment in `ArchitectureTest` records two previous phases renaming
-     * their method rather than widening the allowlist, because "an allowlist
-     * that grows by one legitimate case per phase stops being a gate". Phase 33
-     * is the third, and it was the first caller of this method inside `app/`:
-     * Phase 18 shipped the service with no HTTP surface, so nothing in `app/`
-     * had ever called it. Renaming here keeps the gate narrow and reads better
-     * against §8.10.4's own word, which is *proof*.
+     * enforces it greps `app/` for the bare literal `->verify(` — a proxy, and
+     * `ArchitectureTest` records why a method is renamed rather than the
+     * allowlist widened: "an allowlist that grows by one legitimate case per
+     * phase stops being a gate". Renaming here keeps the gate narrow and reads
+     * better against §8.10.4's own word, which is *proof*.
+     *
+     * @param  string|null  $actorId  raw 16 bytes, or null when the system made the change
      *
      * @throws DomainRefused when the proof is absent or the resolvers disagreed
      */
-    public function prove(Domain $domain, DomainVerifier $verifier): Domain
+    public function prove(Domain $domain, DomainVerifier $verifier, ?string $actorId = null): Domain
     {
         $result = $verifier->check($domain);
 
@@ -127,28 +137,31 @@ final readonly class Domains
         // and the index below is what actually decides it.
         $this->assertClaimable($domain->organisation_id, $domain->host, $domain->id);
 
-        try {
-            $domain->forceFill([
-                'state' => 'active',
-                'verification_method' => $result->method->value,
-                'verified_at' => now(),
-                'last_checked_at' => now(),
-                'check_failures' => 0,
-                'failing_since' => null,
-                'suspended_at' => null,
-                'next_check_at' => now()->addDay(),
-            ])->save();
-        } catch (UniqueConstraintViolationException) {
-            // 🛑 §8.10.5's index got there first: another organisation proved
-            // this hostname between the check above and this write.
-            throw DomainRefused::of(DomainRejection::HostClaimed, $domain->host);
-        }
+        // §8.22.4: the new state and the ledger rows that audit it commit together.
+        DB::transaction(function () use ($domain, $result, $actorId): void {
+            try {
+                $domain->forceFill([
+                    'state' => 'active',
+                    'verification_method' => $result->method->value,
+                    'verified_at' => now(),
+                    'last_checked_at' => now(),
+                    'check_failures' => 0,
+                    'failing_since' => null,
+                    'suspended_at' => null,
+                    'next_check_at' => now()->addDay(),
+                ])->save();
+            } catch (UniqueConstraintViolationException) {
+                // 🛑 §8.10.5's index got there first: another organisation proved
+                // this hostname between the check above and this write.
+                throw DomainRefused::of(DomainRejection::HostClaimed, $domain->host);
+            }
 
-        $this->ledger->record($domain->organisation_id, $domain->id, $domain->host, 'verified', [
-            'method' => $result->method->value,
-        ]);
+            $this->ledger->record($domain->organisation_id, $domain->id, $domain->host, 'verified', [
+                'method' => $result->method->value,
+            ], $actorId);
 
-        $this->ledger->record($domain->organisation_id, $domain->id, $domain->host, 'activated');
+            $this->ledger->record($domain->organisation_id, $domain->id, $domain->host, 'activated', [], $actorId);
+        });
 
         $this->bumpRouting($domain);
 
@@ -162,10 +175,12 @@ final readonly class Domains
      * may reclaim. Deleting the domain without the tombstone is the
      * cross-tenant takeover the requirement describes — the CNAME outlives
      * the row, and without a tombstone anybody may claim what it points at.
+     *
+     * @param  string|null  $actorId  raw 16 bytes, or null when the system made the change
      */
-    public function release(Domain $domain): DomainTombstone
+    public function release(Domain $domain, ?string $actorId = null): DomainTombstone
     {
-        return DB::transaction(function () use ($domain): DomainTombstone {
+        return DB::transaction(function () use ($domain, $actorId): DomainTombstone {
             $organisationId = $domain->organisation_id;
             $host = $domain->host;
 
@@ -201,7 +216,7 @@ final readonly class Domains
 
             $this->ledger->record($organisationId, null, $host, 'released', [
                 'expires_at' => $tombstone->expires_at?->toIso8601String(),
-            ]);
+            ], $actorId);
 
             $this->bumpRouting($domain);
 
@@ -221,10 +236,11 @@ final readonly class Domains
      * control of a hostname they merely watched.
      *
      * @param  string  $organisationId  raw 16 bytes
+     * @param  string|null  $actorId  raw 16 bytes, or null when the system made the change
      *
      * @throws DomainRefused
      */
-    public function reclaim(string $organisationId, string $host): Domain
+    public function reclaim(string $organisationId, string $host, ?string $actorId = null): Domain
     {
         $normalised = Hostname::normalise($host);
 
@@ -234,25 +250,29 @@ final readonly class Domains
             throw DomainRefused::of(DomainRejection::Tombstoned, $normalised);
         }
 
-        $domain = $this->add($organisationId, $normalised);
+        // §8.22.4: the domain, the spent tombstone and their ledger rows commit together.
+        return DB::transaction(function () use ($organisationId, $normalised, $tombstone, $actorId): Domain {
+            $domain = $this->add($organisationId, $normalised, actorId: $actorId);
 
-        if ($tombstone instanceof DomainTombstone) {
-            $this->acrossTenants(static fn () => $tombstone->delete());
+            if ($tombstone instanceof DomainTombstone) {
+                $this->acrossTenants(static fn () => $tombstone->delete());
 
-            $this->ledger->record($organisationId, $domain->id, $normalised, 'reclaimed');
-        }
+                $this->ledger->record($organisationId, $domain->id, $normalised, 'reclaimed', [], $actorId);
+            }
 
-        return $domain;
+            return $domain;
+        });
     }
 
     /**
      * Prove an organisation-level parent claim (§8.10.4).
      *
      * @param  string  $organisationId  raw 16 bytes
+     * @param  string|null  $actorId  raw 16 bytes, or null when the system made the change
      *
      * @throws DomainRefused
      */
-    public function claimParent(string $organisationId, string $apex): DomainClaim
+    public function claimParent(string $organisationId, string $apex, ?string $actorId = null): DomainClaim
     {
         $normalised = Hostname::normalise($apex);
 
@@ -260,38 +280,68 @@ final readonly class Domains
 
         $claim = new DomainClaim;
 
-        $claim->forceFill([
-            'id' => Uuid::v7(),
-            'organisation_id' => $organisationId,
-            'apex' => $normalised,
-            'token' => Challenge::token(),
-            'state' => 'pending',
-        ])->save();
+        // §8.22.4: the claim and its audit event commit together.
+        DB::transaction(static function () use ($claim, $organisationId, $normalised, $actorId): void {
+            $claim->forceFill([
+                'id' => Uuid::v7(),
+                'organisation_id' => $organisationId,
+                'apex' => $normalised,
+                'token' => Challenge::token(),
+                'state' => 'pending',
+            ])->save();
+
+            self::auditClaim('domain.parent_claimed', $claim, $actorId);
+        });
 
         return $claim;
     }
 
     /**
+     * @param  string|null  $actorId  raw 16 bytes, or null when the system made the change
+     *
      * @throws DomainRefused when the apex's TXT record is absent, or another
      *                       organisation proved it first
      */
-    public function proveParent(DomainClaim $claim, DomainVerifier $verifier): DomainClaim
+    public function proveParent(DomainClaim $claim, DomainVerifier $verifier, ?string $actorId = null): DomainClaim
     {
         if (! $verifier->checkClaim($claim)) {
             throw DomainRefused::of(DomainRejection::ProofMissing, Challenge::txtName($claim->apex));
         }
 
-        try {
-            $claim->forceFill([
-                'state' => 'verified',
-                'verified_at' => now(),
-                'last_checked_at' => now(),
-            ])->save();
-        } catch (UniqueConstraintViolationException) {
-            throw DomainRefused::of(DomainRejection::ParentClaimed, $claim->apex);
-        }
+        // §8.22.4: the proof and its audit event commit together.
+        DB::transaction(static function () use ($claim, $actorId): void {
+            try {
+                $claim->forceFill([
+                    'state' => 'verified',
+                    'verified_at' => now(),
+                    'last_checked_at' => now(),
+                ])->save();
+            } catch (UniqueConstraintViolationException) {
+                throw DomainRefused::of(DomainRejection::ParentClaimed, $claim->apex);
+            }
+
+            self::auditClaim('domain.parent_verified', $claim, $actorId);
+        });
 
         return $claim;
+    }
+
+    /**
+     * Record a parent claim's audit event. A parent claim has no `domain_events`
+     * row, so unlike a domain it is audited here and not through the ledger.
+     *
+     * @param  string|null  $actorId  raw 16 bytes, or null when the system made the change
+     */
+    private static function auditClaim(string $action, DomainClaim $claim, ?string $actorId): void
+    {
+        Audit::record(
+            action: $action,
+            actorType: $actorId === null ? ActorType::System : ActorType::User,
+            organisationId: $claim->organisation_id,
+            actorId: $actorId,
+            subjectType: 'domain_claim',
+            subjectId: $claim->id,
+        );
     }
 
     /**
@@ -355,11 +405,9 @@ final readonly class Domains
          * intersection and refused at write time otherwise."
          *
          * Here rather than in the endpoint, so that every caller that mounts a
-         * project meets the same refusal. Until Phase 40 nothing here refused
-         * it: the read side intersected, so a stored `public` never opened a
-         * `members` project, but an operator who saved it believed the project
-         * was public on this hostname, and the endpoint's own vocabulary
-         * turned `private` into a 500.
+         * project meets the same refusal. The read side intersects, so a stored
+         * `public` would never open a `members` project, but an operator who saved
+         * it would believe the project was public on this hostname.
          *
          * The vocabulary first, because an unknown value is no narrowing
          * question at all. Then the access namespace's own check, so the
@@ -384,11 +432,11 @@ final readonly class Domains
             ->exists();
 
         /*
-         * 🛑 §10.5's third mode, §8.11.1's host canonicalisation (Phase 43,
-         * RM-120 B-81): every request to this mount is answered with a 301 to
+         * 🛑 §10.5's third mode, §8.11.1's host canonicalisation (RM-120
+         * B-81): every request to this mount is answered with a 301 to
          * the project's canonical mount. It needs one to point at, so asking
          * for it first is refused rather than stored as a hostname that
-         * answers nothing, which is what the schema-only value did until now.
+         * answers nothing.
          */
         if ($redirect && ! $hasCanonical) {
             throw DomainRefused::of(
@@ -429,12 +477,11 @@ final readonly class Domains
          * 🛑 The row, §8.10.20's check of the hostname it joins and the audit
          * entry commit together or not at all (L-09, §8.22.4).
          *
-         * Until Phase 40 the row was saved first and checked afterwards,
-         * outside any transaction, so a refused mount stayed in the table
-         * with no audit entry and no routing bump, and was served once the
-         * hostname's snapshot was next built: a refusal that reported an
-         * error and did the thing anyway. §8.1.5's single-origin refusal is
-         * one of those checks now, made by {@see SharedOrigin::admit()} so
+         * Saved first and checked afterwards, outside any transaction, a refused
+         * mount would stay in the table with no audit entry and no routing bump,
+         * and be served once the hostname's snapshot was next built: a refusal
+         * that reported an error and did the thing anyway. §8.1.5's single-origin
+         * refusal is one of those checks, made by {@see SharedOrigin::admit()} so
          * that a collection member meets it too.
          */
         DB::transaction(function () use ($domain, $project, $mount, $pathPrefix, $exposure, $versionScope, $actorId): void {
@@ -443,23 +490,15 @@ final readonly class Domains
             try {
                 $mount->save();
             } catch (UniqueConstraintViolationException $collision) {
-                throw DomainRefused::of(
-                    str_contains($collision->getMessage(), 'canonical')
-                        ? DomainRejection::CanonicalMountExists
-                        : DomainRejection::SharedOriginCrossTenant,
-                    'refused by the database index',
-                );
+                throw DomainRefused::of(self::collisionRule($collision, $project, $domain), 'refused by the database index');
             }
 
             SharedOrigin::admit($domain);
 
             /*
-             * 🛑 Audited, and it was not before Phase 33. Putting a project on
-             * a hostname decides who can reach which documentation at which
-             * address — §8.22.1's audit log is for exactly that — and until
-             * then the only caller was `PreviewHosts`, so the omission had no
-             * operator-visible consequence and nothing made it visible. An
-             * endpoint makes it one.
+             * 🛑 Audited. Putting a project on a hostname decides who can reach which
+             * documentation at which address, and §8.22.1's audit log is for exactly
+             * that.
              */
             Audit::record(
                 action: 'domain.mounted',
@@ -480,7 +519,7 @@ final readonly class Domains
         });
 
         /*
-         * After the commit, where it ran before Phase 40 too. The bump ends by
+         * After the commit. The bump ends by
          * clearing a cache, which is not transactional: cleared before the
          * commit, it could be refilled by a concurrent request from the rows
          * as they stood before this mount existed.
@@ -498,6 +537,29 @@ final readonly class Domains
         $mount->refresh();
 
         return $mount;
+    }
+
+    /**
+     * The rule a mount broke when the database's unique index refused it.
+     *
+     * Named by the index that fired, as `Collections::attach()` learned to.
+     * The message carries the INSERT with its bindings, and a project's first
+     * mount binds `mode` to 'canonical', so matching the bare word named every
+     * collision on a first mount the canonical rule: a second organisation at
+     * a taken prefix included (RM-250).
+     */
+    private static function collisionRule(UniqueConstraintViolationException $collision, Project $project, Domain $domain): DomainRejection
+    {
+        if (str_contains($collision->getMessage(), 'domain_mounts_canonical_unique')) {
+            return DomainRejection::CanonicalMountExists;
+        }
+
+        // §8.10.20: a hostname is one organisation's.
+        if ($project->organisation_id !== $domain->organisation_id) {
+            return DomainRejection::SharedOriginCrossTenant;
+        }
+
+        return DomainRejection::PathPrefixTaken;
     }
 
     /**
@@ -549,10 +611,10 @@ final readonly class Domains
 
             /*
              * 🛑 §8.10.20's derived flag, in the transaction that changed the
-             * mount set. {@see SharedOrigin::reconcile()} never refuses: until
-             * Phase 40 this re-ran the mount-time checks after the delete had
-             * committed, so a hostname whose remaining mounts already disagreed
-             * threw here and skipped the routing bump and the audit entry below.
+             * mount set. {@see SharedOrigin::reconcile()} never refuses: re-running
+             * the mount-time checks after the delete had committed would throw for a
+             * hostname whose remaining mounts already disagree, and skip the routing
+             * bump and the audit entry below.
              */
             SharedOrigin::reconcile($domain);
 
@@ -641,6 +703,7 @@ final readonly class Domains
                     'to' => 'canonical',
                     'because' => 'the canonical mount was detached',
                 ],
+                $actorId,
             );
         }
     }

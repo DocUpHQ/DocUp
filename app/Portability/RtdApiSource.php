@@ -67,6 +67,14 @@ final class RtdApiSource implements RtdSource
 
     private const int PAGE_SIZE = 50;
 
+    /**
+     * @param  HardenedEgressClient  $client  the only way out (§4.3/7)
+     * @param  string  $host  the Read the Docs host, the community one unless given
+     * @param  string|null  $token  an API token; null reads anonymously, which sees
+     *                              public projects only
+     * @param  \Closure|null  $sleep  replaces the wait between rate-limited
+     *                                retries in tests; null sleeps
+     */
     public function __construct(
         private readonly HardenedEgressClient $client,
         private readonly string $host = self::COMMUNITY_HOST,

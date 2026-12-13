@@ -42,7 +42,7 @@ use Illuminate\Support\Facades\DB;
  * 🛑 **And so a membership change is a privilege change.** §8.13.3 regenerates
  * the dashboard session identifier "on privilege change", so every write to
  * `team_members` here bumps the member's `permission_epoch` in the same
- * transaction (Phase 40, RM-79). Only the people's counters move, never a
+ * transaction (RM-79). Only the people's counters move, never a
  * project's: §12.3 reads no team, so no reader's level depends on one.
  */
 final class Teams
@@ -50,6 +50,7 @@ final class Teams
     /** §10.8's trigger for this class's bumps, as `epoch.bumped` records it. */
     public const string MEMBERSHIP_CAUSE = 'team membership change';
 
+    /** @param  RoleResolver  $roles  the roles a person holds, as one union over the scope chain */
     public function __construct(private readonly RoleResolver $roles) {}
 
     /**
@@ -144,8 +145,8 @@ final class Teams
      * {@see TeamRejection::StillOwnsComponents} for the consequence the
      * refusal exists to prevent — `ON DELETE SET NULL` on
      * `components.owner_team_id` turns a team-owned component into an
-     * organisation-owned one, which no team may mount without a grant since
-     * Phase 40 (B-03), so ownership would change with nothing in the audit
+     * organisation-owned one, which no team may mount without a grant
+     * (B-03), so ownership would change with nothing in the audit
      * chain to say so.
      *
      * The team is soft-deleted (the model carries `SoftDeletes`), so the row

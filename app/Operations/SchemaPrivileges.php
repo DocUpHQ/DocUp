@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Which definition-changing privileges a database account holds on its schema
- * (§8.22.1, Phase 38, D2-03).
+ * (§8.22.1, D2-03).
  *
  * `deploy/mysql/init/30-application-principal.sql` takes these away from the
  * application's account, so that it cannot remove the audit log's triggers or

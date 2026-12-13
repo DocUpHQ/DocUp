@@ -24,6 +24,12 @@ namespace App\Builds;
  */
 final class BuildConfig
 {
+    /**
+     * A `builds.*` setting as a non-empty string.
+     *
+     * @param  string  $key  under `builds.`
+     * @param  string  $fallback  when the setting is missing, empty or not a string
+     */
     public static function string(string $key, string $fallback): string
     {
         $value = config('builds.'.$key);

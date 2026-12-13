@@ -33,7 +33,7 @@ final class TelemetryArchitectureTest extends TestCase
         'app/Telemetry/Telemetry.php',
         // `doctor` reports both postures, which is §15's job and not a gate:
         // it changes no behaviour, it prints a finding.
-        'app/Console/Commands/DoctorCommand.php',
+        'app/Console/Doctor/Checks/TelemetryCheck.php',
     ];
 
     #[Test]

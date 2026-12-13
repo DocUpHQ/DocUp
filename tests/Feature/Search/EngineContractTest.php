@@ -16,6 +16,7 @@ use App\Search\Engines\MeilisearchEngine;
 use App\Search\Indexer;
 use App\Search\SearchDriver;
 use App\Search\SearchEngine;
+use App\Search\SearchHighlighter;
 use App\Search\SearchOutcome;
 use App\Search\SearchQuery;
 use App\Search\SearchResult;
@@ -240,7 +241,7 @@ final class EngineContractTest extends TestCase
 
     /**
      * 🛑 §8.12.9: "search […] filtered" — a page a path rule refuses this
-     * reader is not one of their results, on every driver (C-02, Phase 40).
+     * reader is not one of their results, on every driver (C-02).
      *
      * Search decided each version once, at its root, and a rule written with
      * `path_patterns` never matches the root: a reader the proxy refused
@@ -462,6 +463,18 @@ final class EngineContractTest extends TestCase
                 );
             }
         }
+    }
+
+    /**
+     * Highlighting is DocUp's, not the engine's.
+     *
+     * {@see SearchHighlighter} marks the section text every driver returns,
+     * so a driver that reported it missing told an operator their readers get
+     * no highlighting when they do (RM-255).
+     */
+    public function test_the_driver_reports_the_highlighting_docup_computes(): void
+    {
+        $this->assertTrue($this->engine->capabilities()->supports(EngineCapability::Highlighting));
     }
 
     // --------------------------------------------------------------- helpers

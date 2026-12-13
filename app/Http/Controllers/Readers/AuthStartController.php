@@ -12,6 +12,7 @@ use App\Readers\PkceChallenge;
 use App\Readers\ReaderCookies;
 use App\Readers\ReaderHandoff;
 use App\Readers\ReaderHandoffState;
+use App\Readers\ReaderInput;
 use App\Readers\ReaderRejection;
 use App\Serving\RoutingSnapshotLoader;
 use Illuminate\Http\RedirectResponse;
@@ -35,12 +36,23 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final readonly class AuthStartController
 {
+    /**
+     * @param  RoutingSnapshotLoader  $snapshots  the host's routing snapshot, the serving path's
+     *                                            one database read (§8.9.1)
+     * @param  ReaderHandoff  $handoff  §8.12.10's handoff between the dashboard and a documentation
+     *                                  origin
+     * @param  Bindings  $bindings  the project's authentication bindings
+     */
     public function __construct(
         private RoutingSnapshotLoader $snapshots,
         private ReaderHandoff $handoff,
         private Bindings $bindings,
     ) {}
 
+    /**
+     * Begin a reader's sign-in from the documentation origin, keeping the PKCE verifier there
+     * (§8.12.10, step 1).
+     */
     public function __invoke(Request $request): Response
     {
         $snapshot = $this->snapshots->load((string) $request->getHost());
@@ -62,9 +74,10 @@ final readonly class AuthStartController
          * this origin; {@see ReaderHandoff::safeReturnPath()} is what keeps it
          * from becoming an origin, and §8.12.10's rule about the *return URL*
          * is satisfied by the other half — the origin comes from the domain
-         * row at redemption and is never carried here at all.
+         * row at redemption and is never carried here at all. A `return`
+         * given as a list is read as none (§8.12.23), never cast.
          */
-        $returnPath = ReaderHandoff::safeReturnPath((string) $request->query('return', '/'));
+        $returnPath = ReaderHandoff::safeReturnPath(ReaderInput::string($request->query('return')) ?? '/');
 
         /*
          * Which project? The one whose mount covers the path the reader was
@@ -84,7 +97,7 @@ final readonly class AuthStartController
          * a browser that follows the redirect and then discards the session
          * cookie produces an infinite bounce with a 302 at each end and nothing
          * that looks like an error. §18.10 is the unverified assumption behind
-         * that risk, and this is why Phase 22 does not rest on it.
+         * that risk, and this is why the handoff does not rest on it.
          */
         $state = ReaderHandoffState::fromCookie($request->cookies->get(ReaderCookies::STATE));
 
@@ -107,7 +120,7 @@ final readonly class AuthStartController
          * An active `oidc` or `saml` binding means the project's readers
          * authenticate at an identity provider, so the member handoff — which
          * is behind `auth` — would bounce them to a dashboard login they have
-         * no account for. With no such binding, nothing changes from Phase 22.
+         * no account for. With no such binding, the member handoff stands.
          *
          * 🛑 The PKCE verifier cookie is set either way and the final hop is
          * `/_/auth/callback` either way, so §8.12.10's mechanism is untouched:
@@ -131,11 +144,10 @@ final readonly class AuthStartController
         $viaProvider = null;
 
         /*
-         * 🛑 `ldap` and `password` too (Phase 43, RM-25 O-04). Their pages
-         * existed — LDAP's since Phase 26b — but this list named only the two
-         * drivers with an identity provider to visit, so a reader of an LDAP-
-         * or password-protected project who followed the sign-in link was
-         * sent to the member handoff and a dashboard login they have no account
+         * 🛑 `ldap` and `password` too (RM-25 O-04). A list naming only the two
+         * drivers with an identity provider to visit would send a reader of an
+         * LDAP- or password-protected project who followed the sign-in link to the
+         * member handoff and a dashboard login they have no account
          * for. Both are credential pages on the dashboard host (§8.14.12), and
          * both end in the same handoff code this origin is waiting for.
          */

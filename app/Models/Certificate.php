@@ -95,6 +95,7 @@ final class Certificate extends Model
         );
     }
 
+    /** Whether the certificate is its host's current one, neither superseded nor revoked. */
     public function isActive(): bool
     {
         return $this->state === 'active';

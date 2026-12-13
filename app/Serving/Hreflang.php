@@ -94,7 +94,7 @@ final class Hreflang
      * `rel=canonical` the same treatment: 🛑 nothing rewrites documentation on
      * the serving path (§4.3/2, §4.3/6, §8.9.8), so an annotation DocUp
      * computes cannot be written into the document's `<head>`. §8.11.6's
-     * sitemap carries the same set and is Phase 20's.
+     * sitemap carries the same set.
      *
      * @param  list<array{hreflang: string, href: string}>  $alternates
      */

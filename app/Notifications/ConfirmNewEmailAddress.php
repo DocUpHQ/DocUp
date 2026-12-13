@@ -17,6 +17,7 @@ use Illuminate\Notifications\Notification;
  */
 final class ConfirmNewEmailAddress extends Notification
 {
+    /** @param  string  $url  the signed link that confirms the new address */
     public function __construct(private readonly string $url) {}
 
     /**
@@ -27,6 +28,7 @@ final class ConfirmNewEmailAddress extends Notification
         return ['mail'];
     }
 
+    /** The mail carrying the confirmation link. */
     public function toMail(object $notifiable): MailMessage
     {
         $installation = config('app.name');

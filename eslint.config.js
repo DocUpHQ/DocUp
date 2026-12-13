@@ -6,7 +6,7 @@ import pluginVue from 'eslint-plugin-vue'
 import globals from 'globals'
 
 /*
- * The front end's linter (Phase 42, RM-163 Q-16). Until now nothing checked
+ * The front end's linter (RM-163 Q-16). Until now nothing checked
  * the dashboard's Vue pages or the chrome runtime before they shipped.
  *
  * Error prevention only: `flat/essential`, not `flat/recommended`. Layout is

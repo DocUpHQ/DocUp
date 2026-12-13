@@ -19,7 +19,7 @@ use Illuminate\Http\Request;
 
 /**
  * §8.19.1's "share credentials": §8.12.14's share links and §8.12.15's reader
- * tokens for one project (Phase 42, RM-2, RM-26).
+ * tokens for one project (RM-2, RM-26).
  *
  * 🛑 **The secret is answered once**, in the 201, beside the credential, and
  * never again: only its hash is stored (§9.1.4), so a lost link is revoked
@@ -31,8 +31,10 @@ final class ShareCredentialController
     use ResolvesApiSubjects;
     use ResolvesTokenActor;
 
+    /** @param  ReaderCredentials  $credentials  share links and reader tokens (§8.12.16) */
     public function __construct(private readonly ReaderCredentials $credentials) {}
 
+    /** A project's share links and reader tokens, without their secrets (§8.12.14, §8.12.15). */
     public function index(Request $request, string $project): JsonResponse
     {
         $resolved = $this->locate(Project::class, $project);
@@ -50,9 +52,10 @@ final class ShareCredentialController
      *
      * @throws BindingRefused 422 `credential.*` or
      *                        `binding.*`: a share link with no expiry, a
-     *                        binding not marked shareable, sharing disabled
-     *                        by single-origin mode, or a binding the
-     *                        project cannot reach
+     *                        password on a reader token, a binding not
+     *                        marked shareable, sharing disabled by
+     *                        single-origin mode, or a binding the project
+     *                        cannot reach
      */
     public function store(Request $request, string $project): JsonResponse
     {

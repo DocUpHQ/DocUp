@@ -17,7 +17,6 @@ use App\Auth\Providers\EdgeAssertion;
 use App\Auth\Providers\Ldap\DirectoryGroups;
 use App\Auth\Providers\ProviderResolver;
 use App\Auth\Providers\ReaderPresentation;
-use App\Http\Controllers\Readers;
 use App\Readers\Grants\GrantMinter;
 use App\Readers\Grants\GrantVerifier;
 use App\Serving\SnapshotProject;
@@ -28,12 +27,12 @@ use Symfony\Component\HttpFoundation\Cookie;
 /**
  * 🛑 The seam between a request's cookies and §12.3's one decision.
  *
- * {@see ReaderContext}'s own comment, written in Phase 21, says what this class
- * is for: "Phase 22 fills it from `docs_sessions` and a verified grant; Phase 21
- * constructs it directly". That is the whole of this class's job, and the reason
- * it is a class rather than a few lines in a controller is that **four surfaces
- * need it** (§8.12.21's proxy, download, search and addons) and a reader
- * established differently on any one of them would be a disclosure on that one.
+ * {@see ReaderContext} is filled from `docs_sessions` and a verified grant,
+ * and that is the whole of this class's job. The reason it is a class
+ * rather than a few lines in a controller is that **four surfaces need
+ * it** (§8.12.21's proxy, download, search and addons) and a reader
+ * established differently on any one of them would be a disclosure on
+ * that one.
  *
  * ## 🛑 §8.12.13's two tiers, from one code path
  *
@@ -60,6 +59,15 @@ use Symfony\Component\HttpFoundation\Cookie;
  */
 final readonly class ReaderResolver
 {
+    /**
+     * @param  GrantVerifier  $verifier  a grant the request presents
+     * @param  GrantMinter  $minter  a grant for an allowed decision
+     * @param  ReaderSessions  $sessions  the reader's session, when no grant answers
+     * @param  ProviderResolver  $providers  what a binding makes of the credentials
+     * @param  BreakGlass  $breakGlass  an open window, read and never opened here
+     * @param  DirectoryGroups  $directoryGroups  a directory reader's groups,
+     *                                            refreshed as the session ages
+     */
     public function __construct(
         private GrantVerifier $verifier,
         private GrantMinter $minter,
@@ -174,7 +182,7 @@ final readonly class ReaderResolver
         }
 
         /*
-         * 🛑 §8.1.5 (Phase 38, A-01): under `DOCUP_UNSAFE_SINGLE_ORIGIN` no
+         * 🛑 §8.1.5 (A-01): under `DOCUP_UNSAFE_SINGLE_ORIGIN` no
          * grant is minted. Every decision is the public's, so a grant would
          * record a session the decision ignored, for the edge to honour later.
          */
@@ -329,7 +337,7 @@ final readonly class ReaderResolver
      * drivers it drives are read-only today (no rate-limit slot, no use count,
      * no audit row), which is what makes it safe for a simulation to run the
      * real thing. A driver that later wants to record something must record it
-     * at its own call site in {@see Readers} and not
+     * at its own call site in `App\Http\Controllers\Readers` and not
      * here, or every simulation becomes a write.
      *
      * @param  SessionRecord|null  $session  null for a reader with no session,
@@ -346,7 +354,7 @@ final readonly class ReaderResolver
         ?int $now = null,
     ): EstablishedReader {
         /*
-         * 🛑 **Phase 23: the bindings run even when a session resolved.**
+         * 🛑 **The bindings run even when a session resolved.**
          *
          * The obvious shape is "session, or else providers", and it is wrong:
          * §12.3 lets a rule name a specific binding, so a dashboard member who
@@ -414,7 +422,7 @@ final readonly class ReaderResolver
             /*
              * 🛑 The session is passed **whole**, not just its level. See
              * {@see ProviderOutcome::toReaderContext()}: taking only the level
-             * lost the `{binding}` leaf a Phase 22 member holds on a project
+             * would lose the `{binding}` leaf a dashboard member holds on a project
              * with no bindings configured, which is the case §17 requires to
              * keep working.
              */
@@ -444,16 +452,14 @@ final readonly class ReaderResolver
 
     private static function password(Request $request): ?string
     {
-        $value = $request->input(self::PASSWORD_PARAMETER);
-
-        return is_string($value) && $value !== '' ? $value : null;
+        return ReaderInput::string($request->input(self::PASSWORD_PARAMETER));
     }
 
     private static function bearer(Request $request): ?string
     {
-        $header = $request->headers->get('Authorization');
+        $header = ReaderInput::string($request->headers->get('Authorization'));
 
-        if (! is_string($header) || $header === '') {
+        if ($header === null) {
             return null;
         }
 
@@ -477,8 +483,6 @@ final readonly class ReaderResolver
      */
     private static function cookie(Request $request, string $name): ?string
     {
-        $value = $request->cookies->get($name);
-
-        return is_string($value) && $value !== '' ? $value : null;
+        return ReaderInput::string($request->cookies->get($name));
     }
 }

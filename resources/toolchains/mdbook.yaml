@@ -29,8 +29,20 @@ formats:
   # a relative `--dest-dir` against that root - so the absolute $DOCUP_OUTPUT
   # is what keeps the output where SPEC 8.4.5 says it must be rather than
   # inside the checkout.
+  #
+  # 🛑 SPEC 8.4.7's edit links, through mdBook's own environment overrides
+  # (RM-244). `MDBOOK_OUTPUT__HTML__EDIT_URL_TEMPLATE` is
+  # `output.html.edit-url-template`, it wins over `book.toml`, and
+  # `book.toml` is not edited. mdBook's `{path}` starts at the book's root
+  # (`src/intro.md`), so the template is the one from the configuration's
+  # directory. This image has no Python, and needs none for this.
   html:
-    - mdbook build --dest-dir "$DOCUP_OUTPUT/html" "$DOCUP_CONFIGURATION_DIR"
+    - |
+      if [ -n "$DOCUP_CONF_EDIT_URL_TEMPLATE" ]; then
+        export MDBOOK_OUTPUT__HTML__GIT_REPOSITORY_URL="$DOCUP_VCS_URL"
+        export MDBOOK_OUTPUT__HTML__EDIT_URL_TEMPLATE="$DOCUP_CONF_EDIT_URL_TEMPLATE"
+      fi
+      mdbook build --dest-dir "$DOCUP_OUTPUT/html" "$DOCUP_CONFIGURATION_DIR"
 
   # SPEC 8.4.5's `htmlzip`, identical in all seven presets because it does
   # not depend on the generator: it is the zip of the html tree this build

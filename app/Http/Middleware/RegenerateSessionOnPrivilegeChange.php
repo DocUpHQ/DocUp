@@ -19,7 +19,7 @@ use Symfony\Component\HttpFoundation\Response;
 /**
  * §8.13.3's other half: "identifier regenerated on authentication **and on
  * privilege change**, with a permission epoch compared on every request"
- * (Phase 40, RM-79).
+ * (RM-79).
  *
  * Authentication was always covered: {@see StampAuthenticatedSession}
  * regenerates on the `Login` event. A privilege change is not an event this

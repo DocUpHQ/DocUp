@@ -60,6 +60,7 @@ final readonly class GrantKeys
 
     private const string CACHE_KEY = 'authz:grant-jwks';
 
+    /** @param  EnvelopeCipher  $cipher  seals each private key at rest, and opens it to sign */
     public function __construct(private EnvelopeCipher $cipher) {}
 
     /**

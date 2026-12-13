@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\DB;
  * §8.22.1's audit export, as NDJSON: a metadata line, the events in chain
  * order, then the signed anchors.
  *
- * One writer for both surfaces (Phase 42, RM-131 C-11): `docup:audit:export`
+ * One writer for both surfaces (RM-131 C-11): `docup:audit:export`
  * on the host, and the dashboard download that §8.13.2's
  * `installation.audit.export` now gates. Two writers would be two formats,
  * and a verifier that accepts one would sooner or later meet the other.

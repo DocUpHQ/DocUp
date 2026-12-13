@@ -39,7 +39,7 @@
 # normalising a byte in any of them would quietly turn an attack case into a
 # passing test. That is why `-text` stays.
 #
-# 🛑 `-diff` is gone (Phase 39, CI-11). It made Git report corpus.json, and
+# 🛑 `-diff` is gone (CI-11). It made Git report corpus.json, and
 # every other text file here, as "Binary files differ". A credential added to
 # the corpus was then invisible to every diff-based secret scanner and to
 # whoever read the change. An append-only corpus needs every addition read,

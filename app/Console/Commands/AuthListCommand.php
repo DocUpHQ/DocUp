@@ -41,6 +41,7 @@ final class AuthListCommand extends Command
 
     protected $description = 'List every authentication binding, its state and its warnings (§8.12.2)';
 
+    /** List every authentication binding, its state and its warnings (§8.12.2). */
     public function handle(OrganisationContext $context, ReaderPolicies $policies): int
     {
         /*

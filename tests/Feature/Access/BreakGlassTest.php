@@ -101,7 +101,7 @@ final class BreakGlassTest extends TestCase
         parent::tearDown();
     }
 
-    // ----------------------------------------- C-17 (Phase 40): the design notes
+    // ----------------------------------------- C-17: the design notes
 
     /**
      * 🛑 §8.12.20's "behind MFA" is asked of the SESSION (C-17, §9.4's
@@ -492,6 +492,38 @@ final class BreakGlassTest extends TestCase
         Session::put(SessionStamps::CONFIRMED_AT, time() - 60);
         $this->assertTrue(
             app(BreakGlass::class)->open($this->owner, $this->project, $this->reason())->isOpen(),
+        );
+    }
+
+    /**
+     * 🛑 The window's edges, to the second: a confirmation exactly five
+     * minutes old is stale, and one a second younger is not.
+     *
+     * The test above stands a second outside the window and four minutes
+     * inside it, so a window that kept its own last second, or one that
+     * closed a few seconds early, would pass it. The strict edge matches
+     * `SessionStamps::confirmedWithin()`, which the other step-up checks use.
+     * `$now` is passed rather than read, so a clock tick between writing the
+     * stamp and checking it cannot carry a case across the edge.
+     */
+    public function test_the_step_up_window_closes_at_exactly_five_minutes(): void
+    {
+        $now = time();
+
+        Session::put(SessionStamps::CONFIRMED_AT, $now - 5 * 60);
+
+        try {
+            app(BreakGlass::class)->open($this->owner, $this->project, $this->reason(), $now);
+            $this->fail('a confirmation exactly five minutes old opened the window');
+        } catch (BreakGlassRefused $refused) {
+            $this->assertSame(BreakGlassRejection::StepUpRequired, $refused->rejection);
+        }
+
+        Session::put(SessionStamps::CONFIRMED_AT, $now - 5 * 60 + 1);
+
+        $this->assertTrue(
+            app(BreakGlass::class)->open($this->owner, $this->project, $this->reason(), $now)->isOpen(),
+            'a confirmation one second inside the window did not open it',
         );
     }
 

@@ -10,7 +10,7 @@ namespace App\Versions;
 use App\Models\Project;
 
 /**
- * 🛑 §8.6.5's explicit custom order (Phase 43, RM-111 A-12): the project's
+ * 🛑 §8.6.5's explicit custom order (RM-111 A-12): the project's
  * `version_order`, a list of version slugs, newest first.
  *
  * §8.6.4 requires the **same** comparator to drive `stable` and the flyout,

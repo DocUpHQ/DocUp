@@ -123,7 +123,7 @@ final readonly class BitbucketCloudPayload implements PayloadParser
      * **12**. The split is consistent, it is on one page, and it means this
      * adapter cannot return a full object id however much the caller would
      * like one. {@see PullRequestEvent::isActionable()} accepts 7-40 hex
-     * because of this payload, and nothing in Phase 32 pins by SHA.
+     * because of this payload, and the preview mount pins by commit prefix, which twelve characters satisfy.
      *
      * 🛑 `pullrequest:updated` is also Bitbucket's `update`-shaped event: it
      * fires for a retarget or a title change as well as a push, and unlike

@@ -20,14 +20,14 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * 🛑 §20.3's audit-log retention, as §8.22.1's maintenance principal
- * (Phase 38, D2-03).
+ * (D2-03).
  *
  * > §20.3: `audit_events` — 400 days by default, never below 365.
  * > `audit_anchors` — "same as events … Anchors outlive nothing they anchor".
  *
- * Until Phase 38 the retention registry delegated both classes to the
- * maintenance principal and nothing implemented it, so the log grew without
- * bound while `retention:report` printed a 400-day figure.
+ * Without this class the retention registry would delegate both classes to a
+ * principal that implements nothing, and the log would grow without bound while
+ * `retention:report` printed a 400-day figure.
  *
  * ## 🛑 A purge is recorded in the chain before it happens
  *
@@ -47,7 +47,7 @@ use Illuminate\Support\Facades\DB;
  * drop with no checkpoint would leave a permanent, unexplainable gap.
  *
  * It also records the anchor cutoff it applied (`anchors_before`). The
- * independent digest (§8.22.1, Phase 35) is append-only and keeps every
+ * independent digest (§8.22.1) is append-only and keeps every
  * anchor ever made, so after anchor retention the verifier needs the same
  * kind of chained record to tell a retired anchor from a deleted one.
  *
@@ -64,6 +64,10 @@ final readonly class AuditRetention
     /** The checkpoint event's action, which the verifier looks for. */
     public const string CHECKPOINT = 'audit.retention.purged';
 
+    /**
+     * @param  Retention  $retention  the retention figure in force for each class (§20.3)
+     * @param  Partitions  $partitions  adds the partitions a table will need (§10.9)
+     */
     public function __construct(
         private Retention $retention,
         private Partitions $partitions,

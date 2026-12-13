@@ -70,6 +70,7 @@ enum AnalyticsRefusal: string
      */
     case NothingToRecord = 'nothing_to_record';
 
+    /** Whether the event is recorded, which only a permitted one is. */
     public function recorded(): bool
     {
         return $this === self::Permitted;

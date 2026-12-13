@@ -44,8 +44,10 @@ final readonly class EndpointSecrets
      */
     public const OVERLAP_HOURS = 24;
 
+    /** @param  EnvelopeCipher  $cipher  seals each secret at rest, and opens it (§9.1.7) */
     public function __construct(private EnvelopeCipher $cipher) {}
 
+    /** The secrets, sealed with the installation's envelope cipher. */
     public static function make(): self
     {
         return new self(EnvelopeCipher::fromConfig());

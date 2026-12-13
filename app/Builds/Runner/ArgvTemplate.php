@@ -40,11 +40,9 @@ use App\Builds\RunSpecification;
  * that survives contact with an operator running `docker inspect` to debug
  * something unrelated.
  *
- * The §8.5.8 hardening flags are set here even though sandbox hardening is
- * Phase 07's deliverable. They are one literal each and omitting them would
- * mean shipping a phase whose containers run with the host's default
- * capabilities — Phase 07 adds the network namespace, the nftables backstop,
- * the egress proxy and the boot self-test, which is where the real work is.
+ * The §8.5.8 hardening flags are set here, one literal each. The network
+ * namespace, the nftables backstop, the egress proxy and the boot self-test are
+ * the rest of the sandbox.
  */
 final readonly class ArgvTemplate
 {
@@ -179,9 +177,8 @@ final readonly class ArgvTemplate
         }
 
         /*
-         * §8.5.9, as one flag. Phase 06 could only choose between `none` and
-         * `bridge` because there was no proxy to point at; Phase 07's three
-         * modes are rendered by {@see SandboxPlacement}, and the one that
+         * §8.5.9, as one flag. The three modes are rendered by {@see SandboxPlacement},
+         * and the one that
          * matters - `container:<warden>` - puts this container inside a
          * network namespace whose nftables ruleset was installed before it
          * started and which it has no capability to change (ADR 0011).
@@ -211,7 +208,7 @@ final readonly class ArgvTemplate
          * trees rather than caches): never shared, created and removed by
          * the runner.
          *
-         * 🛑 A bind rather than a named volume, since Phase 07. The runner
+         * 🛑 A bind rather than a named volume. The runner
          * has to be able to measure this tree while the build runs to
          * enforce §8.5.18's disk limit, and it can only do that for a path
          * it can see — see {@see Workspace}, which records the two

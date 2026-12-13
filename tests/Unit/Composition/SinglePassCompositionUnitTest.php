@@ -7,12 +7,14 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Composition;
 
+use App\Builds\BuildPlan;
 use App\Builds\Toolchain\ToolchainPresets;
 use App\Composition\CompositionRefused;
 use App\Composition\CompositionRejection;
 use App\Composition\SinglePass\AntoraPlaybook;
 use App\Composition\SinglePass\Composer;
 use App\Composition\SinglePass\GeneratedComposition;
+use App\Composition\SinglePass\SourceSlot;
 use App\Config\ConfigParser;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Yaml\Yaml;
@@ -126,7 +128,33 @@ final class SinglePassCompositionUnitTest extends TestCase
             $this->fail('a composed Antora site with no start page must be refused');
         } catch (CompositionRefused $refused) {
             $this->assertSame(CompositionRejection::SinglePassStartPageMissing, $refused->rejection);
+            $this->assertSame(
+                'the primary component must declare `antora: { start_page: … }` in .docup.yaml '
+                    .'because Antora writes no site root without one (§8.4.5)',
+                $refused->detail,
+            );
         }
+    }
+
+    /**
+     * A source at its repository's root names no start path, and one below
+     * it names its own. The file is written two spaces to a level, which is
+     * what an operator reading a build's workspace expects to see.
+     */
+    public function test_a_source_at_its_repositorys_root_names_no_start_path(): void
+    {
+        $contents = (new AntoraPlaybook)->generate(
+            [SlotFactory::make('handbook', '', true), SlotFactory::make('glossary', 'docs', false)],
+            ConfigParser::parse("version: 2\ntoolchain: antora\nantora:\n  start_page: handbook::index.adoc\n", '.docup.yaml'),
+            'https://example.invalid/ui.zip',
+        )->contents;
+
+        /** @var array{content: array{sources: list<array<string, mixed>>}} $playbook */
+        $playbook = Yaml::parse($contents);
+
+        $this->assertArrayNotHasKey('start_path', $playbook['content']['sources'][0]);
+        $this->assertSame('docs', $playbook['content']['sources'][1]['start_path'] ?? null);
+        $this->assertStringContainsString("\ncontent:\n  sources:\n", $contents);
     }
 
     /**
@@ -157,14 +185,45 @@ final class SinglePassCompositionUnitTest extends TestCase
             } catch (CompositionRefused $refused) {
                 $this->assertSame(CompositionRejection::SinglePassUnsupportedToolchain, $refused->rejection);
 
-                // 🛑 And the refusal carries the documented reason, so an
+                // 🛑 And the refusal carries the documented reason, whole, so an
                 // operator reading a build log learns why rather than that.
-                $this->assertStringContainsString(
-                    substr(Composer::PRECEDENCE[$name], 0, 40),
-                    $refused->getMessage(),
+                $this->assertSame(
+                    ToolchainPresets::get($name)->name.' cannot be composed in a single pass: '.Composer::precedence()[$name],
+                    $refused->detail,
                 );
             }
         }
+    }
+
+    /**
+     * 🛑 §8.7.12's `mkdocs.yml` `!include` variant, by name (Phase 45, RM-200 P15).
+     *
+     * "A contributing repository's own `antora-playbook.yml` or `mkdocs.yml`
+     * `!include` cannot add a fourth source or redirect an existing one."
+     * For MkDocs the guarantee is a refusal, not a generator.
+     * `mkdocs-monorepo-plugin` composes through `!include`, which reads a
+     * path out of the included file. A contributor's `mkdocs.yml` could
+     * therefore name any directory as a source, so DocUp does not compose
+     * MkDocs in a single pass at all. This test pins that, and pins that
+     * the reason an operator reads names the vector.
+     */
+    public function test_mkdocs_include_cannot_add_or_redirect_a_source_because_it_is_refused(): void
+    {
+        try {
+            (new Composer)->compose(
+                ToolchainPresets::get('mkdocs'),
+                [SlotFactory::make('handbook', '', true), SlotFactory::make('glossary', '', false)],
+                ConfigParser::parse("version: 2\ntoolchain: mkdocs\n", '.docup.yaml'),
+                'https://example.invalid/ui.zip',
+            );
+
+            $this->fail('🛑 MkDocs was composed in a single pass, where a contributor\'s !include could name a source (§8.7.12)');
+        } catch (CompositionRefused $refused) {
+            $this->assertSame(CompositionRejection::SinglePassUnsupportedToolchain, $refused->rejection);
+            $this->assertStringContainsString('!include', $refused->getMessage());
+        }
+
+        $this->assertFalse((new Composer)->supports(ToolchainPresets::get('mkdocs')));
     }
 
     /** One throwaway git repository per slot, because Antora reads repositories. */
@@ -180,6 +239,56 @@ final class SinglePassCompositionUnitTest extends TestCase
         // 🛑 Fixed dates, so the commit — and therefore Antora's output —
         // is the same on every build of the same sources (§18.13).
         $this->assertStringContainsString('SOURCE_DATE_EPOCH', $prepare);
+    }
+
+    /**
+     * 🛑 §8.4.7 per source (RM-247): each content source names its own
+     * repository at the ref it was pinned at, and a source with no pinned ref
+     * gets no link rather than a broken one.
+     *
+     * The refs come from a {@see BuildPlan}, as the pipeline's do, so the
+     * plan and the generator are held to one key for a source.
+     */
+    public function test_each_source_links_to_its_own_repository_at_its_pinned_ref(): void
+    {
+        $handbook = SlotFactory::make('handbook', 'docs', true);
+        $glossary = SlotFactory::make('glossary', 'docs', false);
+        $reference = SlotFactory::make('reference', '', false);
+
+        /** @var array{content: array{sources: list<array<string, string>>}} $playbook */
+        $playbook = Yaml::parse((new AntoraPlaybook)->generate(
+            [$handbook, $glossary, $reference],
+            ConfigParser::parse("version: 2\ntoolchain: antora\nantora:\n  start_page: handbook::index.adoc\n", '.docup.yaml'),
+            'https://example.invalid/ui.zip',
+            (new BuildPlan(
+                versionId: random_bytes(16),
+                sources: [$this->pinned($handbook, 'main'), $this->pinned($glossary, 'release/$HOME')],
+                configDigest: '',
+                envDigest: '',
+            ))->refsBySource(),
+        )->contents);
+
+        [$first, $second, $third] = $playbook['content']['sources'];
+
+        $this->assertSame('https://github.com/docup/handbook/edit/main/{path}', $first['edit_url'] ?? null);
+        $this->assertSame('https://github.com/docup/glossary/edit/release/$HOME/{path}', $second['edit_url'] ?? null);
+        $this->assertArrayNotHasKey('edit_url', $third, 'no pinned ref, no link');
+    }
+
+    /**
+     * One source as the pipeline pins it.
+     *
+     * @return array{source_id: string, repository_id: string, ref: string, commit_sha: string, source_path: string}
+     */
+    private function pinned(SourceSlot $slot, string $ref): array
+    {
+        return [
+            'source_id' => $slot->source->id,
+            'repository_id' => $slot->repository->id,
+            'ref' => $ref,
+            'commit_sha' => str_repeat('a', 40),
+            'source_path' => $slot->source->source_path,
+        ];
     }
 
     /** @return array<string, mixed> */

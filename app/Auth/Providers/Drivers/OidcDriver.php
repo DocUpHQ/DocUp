@@ -56,6 +56,10 @@ use App\Auth\Providers\ReaderPresentation;
  */
 final class OidcDriver implements AuthComponent
 {
+    /**
+     * @param  Discovery  $discovery  the issuer's metadata
+     * @param  JwksStore  $keys  the issuer's signing keys
+     */
     public function __construct(
         private Discovery $discovery,
         private JwksStore $keys,

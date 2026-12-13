@@ -49,7 +49,7 @@ final class SessionStamps
      * says the person holding this session used it. §8.12.20 puts
      * break-glass "behind MFA", and a session that began before its owner
      * enrolled, or that a remember-me cookie restored, has never been behind
-     * it (C-17, Phase 40). Deliberately not in {@see self::fresh()}: a
+     * it (C-17). Deliberately not in {@see self::fresh()}: a
      * password sign-in is not a second factor, so only the two-factor
      * events write it ({@see StampSecondFactor}).
      */
@@ -58,7 +58,7 @@ final class SessionStamps
     /**
      * The user's `permission_epoch` when this session identifier was issued.
      * Drives §8.13.3's "identifier regenerated … on privilege change, with a
-     * permission epoch compared on every request" (Phase 40, RM-79).
+     * permission epoch compared on every request" (RM-79).
      *
      * 🛑 Not part of {@see self::fresh()}, because it is a fact about the user
      * rather than about the moment. A missing stamp is read as a privilege

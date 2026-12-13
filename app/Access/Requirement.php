@@ -192,9 +192,9 @@ final class Requirement
 
         /*
          * 🛑 The ordering lives in {@see AccessLeaf::strongestFirst()} and the
-         * reason it does is beside it. Phase 22 needed the same ordering for a
-         * reader the lattice admitted with no rule, and a second copy of a
-         * security ordering is how one of them goes stale.
+         * reason it does is beside it: a reader the lattice admits with no rule needs
+         * the same ordering, and a second copy of a security ordering is how one of them
+         * goes stale.
          */
         foreach (AccessLeaf::strongestFirst() as $leaf) {
             if (in_array($leaf, $satisfied, true)) {

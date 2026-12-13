@@ -82,6 +82,7 @@ final class ThemeRevision extends Model
         ];
     }
 
+    /** Whether this revision is the published one. */
     public function isPublished(): bool
     {
         return $this->state === 'published';

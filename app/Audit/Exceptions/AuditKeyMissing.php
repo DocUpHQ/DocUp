@@ -19,6 +19,7 @@ namespace App\Audit\Exceptions;
  */
 final class AuditKeyMissing extends \RuntimeException
 {
+    /** No audit key is set: the message says how to make one, and why it must not be APP_KEY. */
     public static function notConfigured(): self
     {
         return new self(

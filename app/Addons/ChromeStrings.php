@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Lang;
 
 /**
  * 🛑 §9.5.3: the reader chrome's own strings, in the DOCUMENTATION's language
- * (Phase 43, RM-20 D1-06).
+ * (RM-20 D1-06).
  *
  * resources/js/chrome/docup.js is a static file and cannot read `lang/`, so
  * the strings travel in the `/_/addons` payload, keyed and with `:name`

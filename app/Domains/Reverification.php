@@ -13,6 +13,7 @@ use App\Notifications\DomainFailing;
 use App\Notifications\NotificationEvent;
 use App\Notifications\Notifications;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 
 /**
  * 🛑 §8.10.6's daily re-verification and its state machine.
@@ -48,6 +49,12 @@ final readonly class Reverification
     /** How far backoff may push a recheck, so a domain is never abandoned. */
     public const MAX_BACKOFF_HOURS = 168;
 
+    /**
+     * @param  DomainVerifier  $verifier  the same check a domain's first proof passed
+     * @param  OrganisationContext|null  $context  null for the container's; the
+     *                                             sweep reads every organisation's
+     *                                             domains
+     */
     public function __construct(
         private DomainVerifier $verifier,
         private ?OrganisationContext $context = null,
@@ -98,6 +105,19 @@ final readonly class Reverification
     {
         $result = $this->verifier->check($domain);
 
+        // §8.22.4: the domain's new state and the ledger row that audits it
+        // commit together. The DNS lookup above stays outside, so a slow
+        // resolver never holds a transaction open.
+        return DB::transaction(fn () => $this->apply($domain, $result));
+    }
+
+    /**
+     * Write what one check found: the domain's new state, and a ledger row when the state changed.
+     *
+     * @return 'passed'|'failing'|'suspended'|'inconclusive'
+     */
+    private function apply(Domain $domain, VerificationResult $result): string
+    {
         if ($result->passed) {
             $recovered = $domain->state === 'failing';
 

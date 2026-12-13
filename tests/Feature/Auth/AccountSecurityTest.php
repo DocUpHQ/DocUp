@@ -233,6 +233,24 @@ final class AccountSecurityTest extends TestCase
         }
     }
 
+    /**
+     * 🛑 §8.12.23 (RM-248): an address given as a list is the form's own
+     * validation error. The login limiter reads the address before Fortify
+     * validates it, and a `(string)` cast of `email[]=x` raised "Array to
+     * string conversion", which Laravel answers with a 500.
+     */
+    public function test_an_address_given_as_a_list_is_the_forms_validation_error(): void
+    {
+        $person = User::factory()->create();
+
+        $this->from('/login')
+            ->post('/login', ['email' => [$person->email], 'password' => 'password'])
+            ->assertRedirect('/login')
+            ->assertSessionHasErrors('email');
+
+        $this->assertGuest();
+    }
+
     // ----------------------------------------------------------- RM-66
 
     public function test_an_email_change_without_a_fresh_step_up_is_refused(): void

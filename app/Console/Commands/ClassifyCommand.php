@@ -22,8 +22,8 @@ use Illuminate\Support\Facades\DB;
  * every time the schema grew, and the first column they forgot is the one that
  * matters.
  *
- * Phase 01 ships the register and this check. Phase 35 adds the export and
- * erasure commands that consume it.
+ * The export and erasure commands consume the register; this check keeps it
+ * complete.
  */
 final class ClassifyCommand extends Command
 {
@@ -53,6 +53,7 @@ final class ClassifyCommand extends Command
         'data_class_annotations',   // the register does not classify itself
     ];
 
+    /** Check that every database column carries a data classification (§8.22.7). */
     public function handle(): int
     {
         $database = (string) DB::connection()->getDatabaseName();

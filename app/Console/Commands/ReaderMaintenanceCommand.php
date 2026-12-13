@@ -33,24 +33,22 @@ use Illuminate\Console\Command;
  *   is a security surface an operator has to be able to read.
  * - **Spent handoff codes**, deleted. One row per sign-in, dead after thirty
  *   seconds, and no fact §8.22's chain does not already hold.
- * - **Long-expired reader credentials**, deleted (Phase 23). §8.12.16's share
+ * - **Long-expired reader credentials**, deleted. §8.12.16's share
  *   links and reader tokens are refused the moment they expire — the check is
  *   on the request that presents them — so this is retention, not
  *   authorisation. The thirty-day delay before deletion is deliberate: an
  *   operator asked "who had access to this and when did it lapse" needs the row
  *   to answer, and §8.22's chain holds the issue and the revoke but not the
  *   scope.
- * - 🛑 **Abandoned provider exchanges**, deleted (Phase 25). An `oidc` or
+ * - 🛑 **Abandoned provider exchanges**, deleted. An `oidc` or
  *   `saml` login writes one row before the reader leaves for the identity
  *   provider, and a reader who closes the tab leaves it behind — so the two
  *   tables grow by one row per *abandoned* login and never shrink.
  *
  *   🛑 This is retention and **not** authorisation: both `consume()` methods
  *   check the expiry inside the latch, so an unswept row authorises nothing.
- *   Phase 24 wrote `OidcExchange::sweep()` and never scheduled it, which went
- *   unnoticed because an unswept row is harmless — the kind of omission that
- *   surfaces as a table an operator finds two years later. Phase 25 would have
- *   doubled it.
+ *   A sweep nobody schedules goes unnoticed for that very reason — the kind
+ *   of omission that surfaces as a table an operator finds two years later.
  * - 🛑 **The key rotation advanced.** This is the one that matters: {@see KeyState}
  *   has four states and three of the transitions are time-based, so a key sits
  *   in `retiring` forever on an installation where nobody runs a command. The
@@ -63,6 +61,7 @@ final class ReaderMaintenanceCommand extends Command
 
     protected $description = 'Sweep expired reader sessions and handoff codes, and advance the grant key rotation';
 
+    /** Sweep expired reader sessions and handoff codes, and advance the grant key rotation. */
     public function handle(
         ReaderSessions $sessions,
         ReaderHandoff $handoff,

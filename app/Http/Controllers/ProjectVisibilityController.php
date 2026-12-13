@@ -32,6 +32,7 @@ use Illuminate\Validation\ValidationException;
  */
 final class ProjectVisibilityController
 {
+    /** @param  Projects  $projects  the one write path for projects */
     public function __construct(private readonly Projects $projects) {}
 
     /**
@@ -57,8 +58,8 @@ final class ProjectVisibilityController
         ]);
 
         /*
-         * 🛑 The write itself moved to {@see Projects::setVisibility()} in
-         * Phase 33, and the move is the requirement rather than tidiness.
+         * 🛑 The write itself is {@see Projects::setVisibility()}'s, and that is
+         * the requirement rather than tidiness.
          * §8.19.1: "every capability reachable in the dashboard MUST be
          * reachable through the API" — so this column now has two callers, and
          * what it has to do is not one line. It is the column write, the audit
@@ -80,7 +81,7 @@ final class ProjectVisibilityController
             );
         } catch (ProjectRefused $refused) {
             /*
-             * §8.1.5's single-origin refusal (Phase 38, A-01), shown on the
+             * §8.1.5's single-origin refusal (A-01), shown on the
              * field. The person asking already knows the project; what they
              * need is the reason the level they chose is unavailable.
              */

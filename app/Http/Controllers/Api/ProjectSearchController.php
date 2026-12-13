@@ -81,6 +81,13 @@ use Illuminate\Http\Request;
  */
 final readonly class ProjectSearchController
 {
+    /**
+     * @param  RoutingSnapshotLoader  $snapshots  the host's routing snapshot, the serving path's
+     *                                            one database read (§8.9.1)
+     * @param  CanonicalLocations  $canonical  a project's canonical mount (§8.10.3)
+     * @param  SearchQuery  $search  a reader's search: parse, authorise, match
+     * @param  OrganisationContext  $organisations  scopes each read to one organisation
+     */
     public function __construct(
         private RoutingSnapshotLoader $snapshots,
         private CanonicalLocations $canonical,

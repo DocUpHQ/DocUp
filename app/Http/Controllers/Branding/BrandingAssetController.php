@@ -68,6 +68,7 @@ final readonly class BrandingAssetController
         'svg' => 'image/svg+xml',
     ];
 
+    /** @param  AssetStore  $store  the content-addressed branding assets (§8.14.11) */
     public function __construct(private AssetStore $store) {}
 
     /**

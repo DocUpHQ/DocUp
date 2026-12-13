@@ -29,6 +29,7 @@ use Illuminate\Support\Facades\DB;
  */
 final class Restore
 {
+    /** @param  DatabaseRestore  $restore  applies a database dump (§15.2) */
     public function __construct(
         private readonly DatabaseRestore $restore,
     ) {}
@@ -326,7 +327,7 @@ final class Restore
      * 🛑 Can the account this runs as recreate the tables a restore replaces?
      *
      * Once `deploy/mysql/init/30-application-principal.sql` is applied it
-     * cannot, by design (§8.22.1, Phase 38): the application's own account
+     * cannot, by design (§8.22.1): the application's own account
      * holds no privilege that changes a table's definition, so that it cannot
      * remove the audit log's guards. A restore drops and recreates every
      * table, so it runs as the database's owner. Said before the first `DROP`,

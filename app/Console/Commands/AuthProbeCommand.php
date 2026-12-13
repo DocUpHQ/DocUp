@@ -44,6 +44,7 @@ final class AuthProbeCommand extends Command
 
     protected $description = 'Probe authentication bindings and record the verdict (§8.12.19)';
 
+    /** Probe authentication bindings and record the verdict (§8.12.19). */
     public function handle(Bindings $bindings, OrganisationContext $context): int
     {
         $targets = $context->acrossAllOrganisations(fn (): array => $this->targets());

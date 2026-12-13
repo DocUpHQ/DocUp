@@ -61,7 +61,7 @@ use Illuminate\Support\Facades\DB;
  * ## 🛑 Every statement that changes a layout runs as the maintenance principal
  *
  * §8.22.1 holds the application's database user to INSERT and SELECT on
- * `audit_events`, and Phase 38 took every definition-changing privilege away
+ * `audit_events`, and every definition-changing privilege is taken away
  * from it (D2-03). So `REORGANIZE` and `DROP PARTITION` go through
  * {@see MaintenancePrincipal}, whose grants cover these two tables and
  * nothing else. The reads that decide what to run stay on the default

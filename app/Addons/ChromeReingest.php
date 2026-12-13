@@ -72,6 +72,13 @@ final readonly class ChromeReingest
      */
     private const array EXCLUDED_PREFIXES = ['manifest/', 'provenance/'];
 
+    /**
+     * @param  ArtifactStore  $store  where artifact trees are kept
+     * @param  Publisher  $publisher  publication, rollback and pinning (§8.8.4–§8.8.8)
+     * @param  OrganisationContext  $context  reads across organisations, and then within the one in
+     *                                        question
+     * @param  PublishedBuild  $published  which build a version actually publishes
+     */
     public function __construct(
         private ArtifactStore $store,
         private Publisher $publisher,
@@ -183,7 +190,7 @@ final readonly class ChromeReingest
 
         /*
          * Null means the build produced no HTML at all, which is never stale:
-         * there is nothing in it carrying §8.15.1's tags. Phase 03 writes the
+         * there is nothing in it carrying §8.15.1's tags. Ingest writes the
          * null for exactly this reason — "so the re-ingest job's query does not
          * return artifacts with nothing to do".
          */

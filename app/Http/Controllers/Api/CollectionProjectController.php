@@ -31,8 +31,10 @@ final class CollectionProjectController
     use ResolvesApiSubjects;
     use ResolvesTokenActor;
 
+    /** @param  Collections  $collections  the write side of collections (§8.2.5) */
     public function __construct(private readonly Collections $collections) {}
 
+    /** The projects in a collection (§8.2.5). */
     public function index(Request $request, string $collection): JsonResponse
     {
         $resolved = $this->locate(Collection::class, $collection);
@@ -55,6 +57,7 @@ final class CollectionProjectController
         ]);
     }
 
+    /** Add a project to a collection, which routes it under the collection's prefix (§8.2.5). */
     public function store(Request $request, string $collection): JsonResponse
     {
         $validated = $request->validate([
@@ -76,6 +79,7 @@ final class CollectionProjectController
         return new JsonResponse(['data' => Presenter::collectionProject($membership)], 201);
     }
 
+    /** Take a project out of a collection (§8.2.5). */
     public function destroy(Request $request, string $collection, string $member): JsonResponse
     {
         $resolved = $this->locate(Collection::class, $collection);

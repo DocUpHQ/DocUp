@@ -21,7 +21,7 @@ use Illuminate\Http\Request;
 
 /**
  * §8.19.1's "theme revisions" at project scope: list, draft, read and publish
- * (Phase 42, RM-26 O-05).
+ * (RM-26 O-05).
  *
  * 🛑 **Every rule lives in {@see ThemeRevisions}.** A draft is validated when
  * it is saved (§8.14.6) and publication is refused below 3:1 unless an
@@ -29,15 +29,16 @@ use Illuminate\Http\Request;
  * as §8.14.2's reason codes, 422. This controller adds only the scope: the
  * project in the path, and a revision of that project or "not found".
  *
- * Publication is {@see ThemeRevisionPublicationController}'s. Preview, asset
- * upload and organisation-level revisions are Phase 43's (D1-01, D1-03), with
- * the dashboard's theme screens.
+ * Publication is {@see ThemeRevisionPublicationController}'s, preview
+ * {@see ThemeRevisionPreviewController}'s and asset upload
+ * {@see ThemeAssetController}'s (D1-01, D1-03).
  */
 final class ThemeRevisionController
 {
     use ResolvesApiSubjects;
     use ResolvesTokenActor;
 
+    /** A project's theme revisions (§8.14.6). */
     public function index(Request $request, string $project): JsonResponse
     {
         $resolved = $this->locate(Project::class, $project);
@@ -89,6 +90,7 @@ final class ThemeRevisionController
         return new JsonResponse(['data' => Presenter::themeRevision($revision)], 201);
     }
 
+    /** One of a project's theme revisions (§8.14.6). */
     public function show(Request $request, string $project, string $themeRevision): JsonResponse
     {
         $resolved = $this->locate(Project::class, $project);

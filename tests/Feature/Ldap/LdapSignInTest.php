@@ -9,6 +9,9 @@ namespace Tests\Feature\Ldap;
 
 use App\Artifacts\Publisher;
 use App\Auth\OrganisationContext;
+use App\Auth\Providers\Bindings;
+use App\Auth\Providers\Ldap\LdapConnection;
+use App\Http\Controllers\Readers\LdapSignInController;
 use App\Http\Controllers\Readers\SamlAcsController;
 use App\Models\Organisation;
 use App\Models\Project;
@@ -21,6 +24,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
+use Inertia\Testing\AssertableInertia;
 use Symfony\Component\HttpFoundation\Response;
 use Tests\Support\ArchiveWriter;
 use Tests\TestCase;
@@ -50,6 +54,9 @@ use Tests\TestCase;
  * - it carries no handoff challenge in its own URL;
  * - and the POST is CSRF-protected, unlike the SAML ACS beside it, because
  *   this form is served by DocUp to the origin it posts back to.
+ *
+ * It drives {@see LdapSignInController} through its routes and names it here,
+ * so a change to the controller runs this file in §9.4's mutation gate.
  */
 final class LdapSignInTest extends TestCase
 {
@@ -389,6 +396,189 @@ final class LdapSignInTest extends TestCase
         ])->assertRedirect();
     }
 
+    /**
+     * 🛑 §8.12.23: a value given as a list is read as no value, on both legs.
+     * It is not cast to "Array", which PHP raises as an error and Laravel
+     * answers with a 500.
+     *
+     * Without a domain or a challenge the form has nothing to resolve, so it
+     * refuses. A return path given as a list is read as none, as an absent one
+     * is. On the post, a username or a password given as a list gets the one
+     * refusal every failure gets.
+     */
+    public function test_a_value_given_as_a_list_is_read_as_none(): void
+    {
+        $this->bindAnLdapProvider();
+
+        $query = ['domain' => Uuid::toText($this->domainId), 'challenge' => self::CHALLENGE, 'return' => '/en/latest/'];
+
+        foreach (['domain', 'challenge'] as $name) {
+            $this->get('/_/auth/ldap?'.http_build_query([$name => [$query[$name]]] + $query))->assertNotFound();
+        }
+
+        $this->get('/_/auth/ldap?'.http_build_query(['return' => ['/en/latest/']] + $query))->assertOk();
+
+        foreach (['username' => ['username' => ['alice'], 'password' => 'secret'], 'password' => ['username' => 'alice', 'password' => ['secret']]] as $name => $fields) {
+            $response = $this->post('/_/auth/ldap', $fields);
+
+            $this->assertSame(302, $response->getStatusCode(), "🛑 a {$name} given as a list");
+            $this->assertStringEndsWith('/_/auth/ldap', (string) $response->headers->get('Location'));
+        }
+    }
+
+    /**
+     * 🛑 No username never reaches the directory. It is refused before the
+     * throttle and before any bind, so nothing is audited as a directory
+     * refusal and nothing counts towards the hold.
+     *
+     * The response cannot show this: a refusal before the directory and a
+     * refusal from it answer alike, on purpose. The audit log can. The control
+     * is a username that does reach the directory. This binding's host does
+     * not resolve, so the directory refuses it, and that refusal is audited.
+     */
+    public function test_no_username_is_refused_before_the_directory(): void
+    {
+        $this->bindAnLdapProvider();
+        $this->get($this->startUrl())->assertOk();
+
+        $refusals = static fn (): int => DB::table('audit_events')->where('action', 'like', '%.refused')->count();
+        $before = $refusals();
+
+        foreach (['an empty username' => '', 'a username given as a list' => ['alice']] as $case => $username) {
+            $this->post('/_/auth/ldap', ['username' => $username, 'password' => 'secret'])->assertRedirect();
+            $this->assertSame($before, $refusals(), "🛑 {$case} reached the directory");
+        }
+
+        $this->post('/_/auth/ldap', ['username' => 'alice', 'password' => 'secret'])->assertRedirect();
+
+        $this->assertSame($before + 1, $refusals(), 'the control: a username reaches the directory');
+    }
+
+    /**
+     * §8.14.12: the form carries the binding's label, the branding every
+     * credential page shares, its own CSRF token for the native post, and no
+     * failure on a first visit.
+     */
+    public function test_the_form_carries_what_a_native_post_needs(): void
+    {
+        $this->bindAnLdapProvider();
+
+        $this->get($this->startUrl())
+            ->assertOk()
+            ->assertInertia(static fn (AssertableInertia $page): AssertableInertia => $page
+                ->component('Auth/ReaderSignIn')
+                ->where('label', 'Corporate directory')
+                ->where('failed', false)
+                ->where('csrfToken', static fn (mixed $token): bool => is_string($token) && strlen($token) === 40)
+                ->has('branding')
+                ->has('t')
+                ->etc());
+    }
+
+    /**
+     * 🛑 §8.12.16's throttle on the bind. Five refusals from one address hold
+     * it: the sixth attempt is refused before the directory is asked, and the
+     * hold is audited, so an operator hears of the attack from the log rather
+     * than from the account's owner.
+     *
+     * The username is the longest allowed, 256 characters, so each attempt
+     * also shows that the bound lets it reach the directory.
+     */
+    public function test_five_refusals_hold_the_address_and_the_hold_is_audited(): void
+    {
+        $this->bindAnLdapProvider();
+        $this->get($this->startUrl())->assertOk();
+        $username = str_repeat('a', 256);
+
+        for ($attempt = 1; $attempt <= 5; $attempt++) {
+            $this->post('/_/auth/ldap', ['username' => $username, 'password' => 'not-it'])->assertRedirect();
+        }
+
+        $this->assertDatabaseMissing('audit_events', ['action' => 'ldap.login.throttled']);
+
+        $this->post('/_/auth/ldap', ['username' => $username, 'password' => 'not-it'])->assertRedirect();
+
+        $this->assertDatabaseHas('audit_events', ['action' => 'ldap.login.throttled']);
+    }
+
+    /**
+     * 🛑 The form and the post each resolve the sign-in from the domain row,
+     * and refuse with the same 404 whatever they cannot resolve:
+     *
+     * - a host that serves nothing yet;
+     * - a path no mount on the domain covers;
+     * - on the post, a binding disabled since the form, because the post is
+     *   the leg that would check a password against it;
+     * - a project deleted between the routing snapshot's read and the page's
+     *   own, the race the last check closes.
+     */
+    public function test_a_sign_in_that_does_not_resolve_is_refused(): void
+    {
+        $this->bindAnLdapProvider();
+        $unverified = 'unverified-'.bin2hex(random_bytes(3)).'.example';
+        $prefixed = 'prefixed-'.bin2hex(random_bytes(3)).'.example';
+        $this->domainFor($unverified, '', verified: false);
+        $this->domainFor($prefixed, 'manual');
+        Cache::flush();
+
+        $this->get($this->formFor($this->domainIdFor($unverified), '/en/latest/'))->assertNotFound();
+        $this->get($this->formFor($this->domainIdFor($prefixed), '/elsewhere/'))->assertNotFound();
+        $this->get($this->formFor($this->domainIdFor($prefixed), '/manual/en/latest/'))->assertOk();
+
+        DB::table('auth_provider_bindings')->where('type', 'ldap')->update(['state' => 'disabled']);
+        Cache::flush();
+
+        $this->post('/_/auth/ldap', ['username' => 'alice', 'password' => 'not-it'])->assertNotFound();
+
+        DB::table('auth_provider_bindings')->where('type', 'ldap')->update(['state' => 'active']);
+        Cache::flush();
+
+        $deleted = false;
+        DB::connection()->beforeExecuting(function (string $query) use (&$deleted): void {
+            if (! $deleted && str_starts_with($query, 'select * from `projects` where `projects`.`id` = ?')) {
+                $deleted = true;
+                DB::table('projects')->where('id', $this->project->id)->update(['deleted_at' => now()]);
+            }
+        });
+
+        $this->get($this->startUrl())->assertNotFound();
+        $this->assertTrue($deleted, 'the deletion was made in the window');
+    }
+
+    /**
+     * 🛑 The whole sign-in through this controller, against a real
+     * directory. The post binds, the success is audited, and §8.12.10's
+     * handoff takes the reader back to the documentation host with headers
+     * that keep the code out of every cache and every `Referer`. The pending
+     * sign-in is then spent: the same post again mints nothing.
+     *
+     * `LdapDirectoryTest` proves the bind by calling the authenticator. This
+     * is the only test of what the controller does once a bind succeeds. It
+     * needs the directory, so it runs in the LDAP job, which sets
+     * `DOCUP_LDAP_E2E=1`, and is skipped everywhere else.
+     */
+    public function test_a_reader_signs_in_through_the_form_against_a_real_directory(): void
+    {
+        if (! LdapConnection::available() || getenv('DOCUP_LDAP_E2E') !== '1') {
+            $this->markTestSkipped('no directory: the LDAP job runs this with DOCUP_LDAP_E2E=1');
+        }
+
+        $this->bindTheRealDirectory();
+        $this->get($this->startUrl())->assertOk();
+
+        $post = $this->post('/_/auth/ldap', ['username' => 'dana', 'password' => 'dana-password-for-tests-only']);
+
+        $this->assertStringStartsWith("https://{$this->host}/_/auth/callback?code=", (string) $post->headers->get('Location'));
+        $this->assertStringContainsString('no-store', (string) $post->headers->get('Cache-Control'));
+        $this->assertStringContainsString('private', (string) $post->headers->get('Cache-Control'));
+        $this->assertSame('no-referrer', $post->headers->get('Referrer-Policy'));
+        $this->assertSame('noindex, nofollow', $post->headers->get('X-Robots-Tag'));
+        $this->assertDatabaseHas('audit_events', ['action' => 'ldap.login.succeeded']);
+
+        $this->post('/_/auth/ldap', ['username' => 'dana', 'password' => 'dana-password-for-tests-only'])
+            ->assertNotFound();
+    }
+
     // ------------------------------------------------------------- the plumbing
 
     /**
@@ -414,6 +604,96 @@ final class LdapSignInTest extends TestCase
         $this->assertNotNull($route, 'no route named '.$name);
 
         return array_values(app('router')->gatherRouteMiddleware($route));
+    }
+
+    /** The form's URL for a domain and a return path, over a well-formed challenge. */
+    private function formFor(string $domainId, string $returnPath): string
+    {
+        return '/_/auth/ldap?'.http_build_query([
+            'domain' => $domainId,
+            'challenge' => self::CHALLENGE,
+            'return' => $returnPath,
+        ]);
+    }
+
+    /** A custom domain for this project at the given prefix, verified unless told otherwise. */
+    private function domainFor(string $host, string $prefix, bool $verified = true): void
+    {
+        $domainId = Uuid::v7();
+        DB::table('domains')->insert([
+            'id' => $domainId,
+            'organisation_id' => $this->organisation->id,
+            'host' => $host,
+            'kind' => 'custom',
+            'state' => $verified ? 'active' : 'pending',
+            'verified_at' => $verified ? now() : null,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        DB::table('domain_mounts')->insert([
+            'id' => Uuid::v7(),
+            'organisation_id' => $this->organisation->id,
+            'domain_id' => $domainId,
+            'project_id' => $this->project->id,
+            'path_prefix' => $prefix,
+            'mode' => 'serve',
+            'mount_exposure' => 'inherit',
+            'position' => 0,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+    }
+
+    /** The domain row's id for a host, as text. */
+    private function domainIdFor(string $host): string
+    {
+        return Uuid::toText((string) DB::table('domains')->where('host', $host)->value('id'));
+    }
+
+    /**
+     * An installation-scoped `ldap` binding to the directory the LDAP job
+     * runs, configured as `LdapDirectoryTest` configures it, with the service
+     * account's password sealed the way an operator sets it.
+     */
+    private function bindTheRealDirectory(): void
+    {
+        $bindingId = Uuid::v7();
+
+        DB::table('auth_provider_bindings')->insert([
+            'id' => $bindingId,
+            'organisation_id' => null,
+            'scope_type' => 'installation',
+            'scope_id' => null,
+            'type' => 'ldap',
+            'name' => 'Corporate directory',
+            'config' => json_encode([
+                'uri' => self::env('DOCUP_LDAP_URI', 'ldap://openldap:389'),
+                'base_dn' => self::env('DOCUP_LDAP_BASE_DN', 'dc=docup,dc=test'),
+                'user_filter' => '(&(objectClass=inetOrgPerson)(uid={username}))',
+                'bind_dn' => self::env('DOCUP_LDAP_BIND_DN', 'cn=svc-docup,dc=docup,dc=test'),
+                'subject_attribute' => 'uid',
+                'groups_attribute' => 'memberOf',
+                'display_attribute' => 'cn',
+                'provisioning' => 'create_reader_and_map_groups',
+            ], JSON_THROW_ON_ERROR),
+            'state' => 'active',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        app(Bindings::class)->setSecrets($bindingId, [
+            'bind_password' => self::env('DOCUP_LDAP_BIND_PASSWORD', 'svc-password-for-tests-only'),
+        ]);
+
+        Cache::flush();
+    }
+
+    /** An environment value, or the LDAP job's default for it. */
+    private static function env(string $name, string $fallback): string
+    {
+        $value = getenv($name);
+
+        return is_string($value) && $value !== '' ? $value : $fallback;
     }
 
     private function startUrl(?string $domainId = null, ?string $challenge = null): string

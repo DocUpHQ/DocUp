@@ -31,9 +31,45 @@ use Illuminate\Support\Facades\DB;
  * cannot itself be tenant-scoped. The reader has supplied only a hostname and
  * learns only whether it serves documentation — which is observable from DNS
  * anyway.
+ *
+ * @phpstan-type ProjectRow object{
+ *     id: string,
+ *     slug: string,
+ *     url_prefix: string|null,
+ *     versioning_scheme: string,
+ *     routing_epoch: int,
+ *     authz_epoch: int,
+ *     identity_epoch: int,
+ *     permission_epoch: int,
+ *     policy_generation: int,
+ *     visibility: string,
+ *     deny_status: string,
+ *     organisation_id: string,
+ *     chrome_mode: string,
+ *     default_version_id: string|null,
+ *     resolved_frame_ancestors: string|null,
+ *     analytics_enabled: int,
+ *     broken_link_reports_enabled: int
+ * }
+ * @phpstan-type VersionRow object{
+ *     id: string,
+ *     project_id: string,
+ *     slug: string,
+ *     language: string,
+ *     active: int,
+ *     listed: int,
+ *     published: int,
+ *     visibility: string,
+ *     kind: string,
+ *     published_manifest_id: string|null,
+ *     previous_manifest_id: string|null,
+ *     soft_landing_until: string|null,
+ *     translation_group_id: string|null
+ * }
  */
 final class RoutingSnapshotLoader
 {
+    /** @param  OrganisationContext  $context  hostnames are resolved across organisations, as the class comment explains */
     public function __construct(private readonly OrganisationContext $context) {}
 
     /**
@@ -166,57 +202,18 @@ final class RoutingSnapshotLoader
     /**
      * Every mount on a domain, with its project and that project's versions.
      *
-     * Three queries rather than one join, and deliberately: a join across
-     * mounts, projects and versions multiplies rows by the version count, so a
-     * project with four hundred versions would return four hundred copies of
-     * its own row for every mount. Three indexed queries are both less data and
-     * easier to read.
+     * One query per table rather than one join, and deliberately: a join
+     * across mounts, projects and versions multiplies rows by the version
+     * count, so a project with four hundred versions would return four hundred
+     * copies of its own row for every mount. A query per table is both less
+     * data and easier to read.
      *
      * @param  string  $domainId  raw 16 bytes
      * @return list<SnapshotMount>
      */
     private function mountsFor(string $domainId, HostKind $hostKind): array
     {
-        /*
-         * Columns named explicitly rather than `select *`, so the shape
-         * annotation below is a claim about what this query returns rather than
-         * about what the table happens to contain. A column added to
-         * `domain_mounts` by a later phase then does not silently widen what
-         * the serving path reads.
-         *
-         * @var list<object{
-         *     id: string,
-         *     project_id: string,
-         *     path_prefix: string,
-         *     mode: string,
-         *     mount_exposure: string,
-         *     is_indexable: int,
-         *     versioning_scheme_override: string|null,
-         *     version_scope: string|null
-         * }> $mountRows
-         */
-        $mountRows = DB::table('domain_mounts')
-            ->select([
-                'id',
-                'project_id',
-                'path_prefix',
-                'mode',
-                'mount_exposure',
-                'is_indexable',
-                'versioning_scheme_override',
-                'version_scope',
-                // §8.11.6's generated-artefact revision, carried in the
-                // snapshot because `robots.txt` is what a crawler asks for
-                // first and most.
-                'generated_revision',
-                // RM-243: the epoch that revision was built under, so a copy
-                // built from an older view of who may read is never served.
-                'generated_authz_epoch',
-            ])
-            ->where('domain_id', $domainId)
-            ->orderBy('position')
-            ->get()
-            ->all();
+        $mountRows = $this->mountRows($domainId);
 
         if ($mountRows === []) {
             return [];
@@ -227,210 +224,9 @@ final class RoutingSnapshotLoader
             $mountRows,
         )));
 
-        /**
-         * @var array<string, object{
-         *     id: string,
-         *     slug: string,
-         *     url_prefix: string|null,
-         *     versioning_scheme: string,
-         *     routing_epoch: int,
-         *     authz_epoch: int,
-         *     identity_epoch: int,
-         *     permission_epoch: int,
-         *     policy_generation: int,
-         *     visibility: string,
-         *     deny_status: string,
-         *     organisation_id: string,
-         *     chrome_mode: string,
-         *     default_version_id: string|null,
-         *     resolved_frame_ancestors: string|null,
-         *     analytics_enabled: int,
-         *     broken_link_reports_enabled: int
-         * }> $projects
-         */
-        $projects = DB::table('projects')
-            ->select([
-                'id',
-                'slug',
-                'organisation_id',
-                'url_prefix',
-                'versioning_scheme',
-                'routing_epoch',
-                /*
-                 * 🛑 §12's three authorisation facts, in the snapshot rather
-                 * than queried per request. §8.9.1 requires the resolver to run
-                 * "with no database queries", and §8.12.14 forbids a public
-                 * fast path that skips the decision — so every request makes a
-                 * decision, and the inputs to it have to be here or the
-                 * decision costs a query.
-                 *
-                 * `authz_epoch` is also the policy cache's key, so carrying it
-                 * is what makes a policy edit take effect on the next request
-                 * without a purge (§8.12.15).
-                 *
-                 * `permission_epoch` is the grant's third term (Phase 40,
-                 * RM-79). The minter and the verifier both read it from here,
-                 * so a dashboard role change is seen on the next request
-                 * without a query of its own.
-                 */
-                'authz_epoch',
-                'identity_epoch',
-                'permission_epoch',
-                'policy_generation',
-                'visibility',
-                'deny_status',
-                'chrome_mode',
-                'default_version_id',
-
-                /*
-                 * 🛑 §8.14.16's `frame-ancestors`, already resolved. §8.14.15's
-                 * documentation CSP carries it on every document response, and
-                 * a theme resolution per request is unavailable under §9.2 —
-                 * see App\Branding\ResolvedFrameAncestors. One more column on
-                 * a query that already runs costs nothing.
-                 */
-                'resolved_frame_ancestors',
-
-                /*
-                 * 🛑 §8.17's two switches, by the same argument as the one
-                 * above and one that is sharper: §9.3.5 names 404 bursts as a
-                 * rate-limited abuse class, and §8.17.7's broken-link capture
-                 * sits on exactly that path. Loading a `Project` model per
-                 * refused 404 to read a boolean would be a query an
-                 * unauthenticated flood controls — so the booleans ride along
-                 * on a query that already runs, and a project with analytics
-                 * off costs nothing at all.
-                 */
-                'analytics_enabled',
-                'broken_link_reports_enabled',
-            ])
-            ->whereIn('id', $projectIds)
-            ->whereNull('deleted_at')
-            ->get()
-            ->keyBy(static fn (object $row): string => (string) $row->id)
-            ->all();
-
-        /** @var array<string, list<SnapshotVersion>> $versions */
-        $versions = [];
-
-        /**
-         * @var list<object{
-         *     id: string,
-         *     project_id: string,
-         *     slug: string,
-         *     language: string,
-         *     active: int,
-         *     listed: int,
-         *     published: int,
-         *     visibility: string,
-         *     kind: string,
-         *     published_manifest_id: string|null,
-         *     previous_manifest_id: string|null,
-         *     soft_landing_until: string|null,
-         *     translation_group_id: string|null
-         * }> $versionRows
-         */
-        $versionRows = DB::table('project_versions')
-            ->select([
-                'id',
-                'project_id',
-                'slug',
-                'language',
-                'active',
-                'listed',
-                'published',
-                'visibility',
-                // §8.20.1's preview kind. Selected here because the serving
-                // path must know it without a second query: the cache
-                // directive and the robots header both depend on it.
-                'kind',
-                'published_manifest_id',
-                'previous_manifest_id',
-                'soft_landing_until',
-                // §8.6.12's group, loaded with the version rather than
-                // queried when a switcher asks: §8.9.1 wants resolution with
-                // no database queries, and the language switcher is rendered
-                // from the same snapshot the document was resolved against.
-                'translation_group_id',
-            ])
-            ->whereIn('project_id', $projectIds)
-            ->whereNull('deleted_at')
-            ->get()
-            ->all();
-
-        /*
-         * §8.6.6's 301 table, loaded with the versions rather than looked
-         * up on a miss. §8.9.1 requires resolution with no queries, and a
-         * history lookup only on a 404 would put a query behind every probe
-         * for a path that does not exist — which §8.11.8 says attackers send
-         * in volume.
-         *
-         * @var array<string, array<string, string>> $formerSlugs
-         */
-        $formerSlugs = [];
-
-        foreach (
-            DB::table('project_version_slug_history')
-                ->select(['project_id', 'language', 'slug', 'project_version_id'])
-                ->whereIn('project_id', $projectIds)
-                ->get() as $historyRow
-        ) {
-            $formerSlugs[(string) $historyRow->project_id][
-                (string) $historyRow->language.':'.(string) $historyRow->slug
-            ] = (string) $historyRow->project_version_id;
-        }
-
-        $allowPreviews = $hostKind === HostKind::Preview;
-
-        foreach ($versionRows as $row) {
-            /*
-             * 🛑 §8.20.1's containment, and the reason it is here rather
-             * than in the resolver.
-             *
-             * A preview version belongs to an ordinary project, so without
-             * this line `docs.customer.com/en/pr-41/` resolves — a pull
-             * request's documentation, possibly from a fork and certainly
-             * unreviewed, served on the customer's own branded domain. That
-             * is what §8.20.2's "never attachable to a custom domain" is
-             * protecting against, and no write path has to be involved for it
-             * to happen: mounting the *project* is enough.
-             *
-             * Excluded from the snapshot rather than rejected during
-             * resolution for two reasons. `Resolver` is frozen at the end of
-             * P04 (§17.4) and a behavioural change there needs an ADR. More
-             * importantly, the snapshot is what every other consumer reads
-             * too — search scoping, the version switcher, `sitemap.xml`,
-             * `hreflang`, the flyout — so a version that is absent from it is
-             * contained in all of them at once, by construction, instead of
-             * in each of them by a check somebody has to remember.
-             */
-            if (! $allowPreviews && (string) $row->kind === 'preview') {
-                continue;
-            }
-
-            $versions[(string) $row->project_id][] = new SnapshotVersion(
-                id: (string) $row->id,
-                slug: (string) $row->slug,
-                language: (string) $row->language,
-                active: (bool) $row->active,
-                listed: (bool) $row->listed,
-                published: (bool) $row->published,
-                visibility: (string) $row->visibility,
-                publishedManifestId: $row->published_manifest_id === null
-                    ? null
-                    : (string) $row->published_manifest_id,
-                previousManifestId: $row->previous_manifest_id === null
-                    ? null
-                    : (string) $row->previous_manifest_id,
-                softLandingExpiresAt: $row->soft_landing_until === null
-                    ? null
-                    : (strtotime((string) $row->soft_landing_until) ?: null),
-                translationGroupId: $row->translation_group_id === null
-                    ? null
-                    : (string) $row->translation_group_id,
-                kind: (string) $row->kind,
-            );
-        }
+        $projects = $this->projectRows($projectIds);
+        $versions = $this->versionsByProject($projectIds, $hostKind === HostKind::Preview);
+        $formerSlugs = $this->formerSlugs($projectIds);
 
         $mounts = [];
 
@@ -489,13 +285,263 @@ final class RoutingSnapshotLoader
     }
 
     /**
+     * The domain's mounts, in their `position` order.
+     *
+     * @param  string  $domainId  raw 16 bytes
+     * @return array<int, \stdClass>
+     */
+    private function mountRows(string $domainId): array
+    {
+        /*
+         * Columns named explicitly rather than `select *`, so the shape
+         * annotation below is a claim about what this query returns rather than
+         * about what the table happens to contain. A column added to
+         * `domain_mounts` by a later phase then does not silently widen what
+         * the serving path reads.
+         *
+         * @var list<object{
+         *     id: string,
+         *     project_id: string,
+         *     path_prefix: string,
+         *     mode: string,
+         *     mount_exposure: string,
+         *     is_indexable: int,
+         *     versioning_scheme_override: string|null,
+         *     version_scope: string|null
+         * }> $mountRows
+         */
+        $mountRows = DB::table('domain_mounts')
+            ->select([
+                'id',
+                'project_id',
+                'path_prefix',
+                'mode',
+                'mount_exposure',
+                'is_indexable',
+                'versioning_scheme_override',
+                'version_scope',
+                // §8.11.6's generated-artefact revision, carried in the
+                // snapshot because `robots.txt` is what a crawler asks for
+                // first and most.
+                'generated_revision',
+                // RM-243: the epoch that revision was built under, so a copy
+                // built from an older view of who may read is never served.
+                'generated_authz_epoch',
+            ])
+            ->where('domain_id', $domainId)
+            ->orderBy('position')
+            ->get()
+            ->all();
+
+        return $mountRows;
+    }
+
+    /**
+     * The mounted projects that are not deleted, keyed by raw id. A mount
+     * whose project is missing here serves nothing (see mountsFor()).
+     *
+     * @param  list<string>  $projectIds  raw 16 bytes each
+     * @return array<string, ProjectRow>
+     */
+    private function projectRows(array $projectIds): array
+    {
+        /** @var array<string, ProjectRow> $projects */
+        $projects = DB::table('projects')
+            ->select([
+                'id',
+                'slug',
+                'organisation_id',
+                'url_prefix',
+                'versioning_scheme',
+                'routing_epoch',
+                /*
+                 * 🛑 §12's three authorisation facts, in the snapshot rather
+                 * than queried per request. §8.9.1 requires the resolver to run
+                 * "with no database queries", and §8.12.14 forbids a public
+                 * fast path that skips the decision — so every request makes a
+                 * decision, and the inputs to it have to be here or the
+                 * decision costs a query.
+                 *
+                 * `authz_epoch` is also the policy cache's key, so carrying it
+                 * is what makes a policy edit take effect on the next request
+                 * without a purge (§8.12.15).
+                 *
+                 * `permission_epoch` is the grant's third term
+                 * (RM-79). The minter and the verifier both read it from here,
+                 * so a dashboard role change is seen on the next request
+                 * without a query of its own.
+                 */
+                'authz_epoch',
+                'identity_epoch',
+                'permission_epoch',
+                'policy_generation',
+                'visibility',
+                'deny_status',
+                'chrome_mode',
+                'default_version_id',
+
+                /*
+                 * 🛑 §8.14.16's `frame-ancestors`, already resolved. §8.14.15's
+                 * documentation CSP carries it on every document response, and
+                 * a theme resolution per request is unavailable under §9.2 —
+                 * see App\Branding\ResolvedFrameAncestors. One more column on
+                 * a query that already runs costs nothing.
+                 */
+                'resolved_frame_ancestors',
+
+                /*
+                 * 🛑 §8.17's two switches, by the same argument as the one
+                 * above and one that is sharper: §9.3.5 names 404 bursts as a
+                 * rate-limited abuse class, and §8.17.7's broken-link capture
+                 * sits on exactly that path. Loading a `Project` model per
+                 * refused 404 to read a boolean would be a query an
+                 * unauthenticated flood controls — so the booleans ride along
+                 * on a query that already runs, and a project with analytics
+                 * off costs nothing at all.
+                 */
+                'analytics_enabled',
+                'broken_link_reports_enabled',
+            ])
+            ->whereIn('id', $projectIds)
+            ->whereNull('deleted_at')
+            ->get()
+            ->keyBy(static fn (object $row): string => (string) $row->id)
+            ->all();
+
+        return $projects;
+    }
+
+    /**
+     * The mounted projects' versions, keyed by the project's raw id.
+     *
+     * @param  list<string>  $projectIds  raw 16 bytes each
+     * @param  bool  $allowPreviews  true only on a preview host (§8.20.1)
+     * @return array<string, list<SnapshotVersion>>
+     */
+    private function versionsByProject(array $projectIds, bool $allowPreviews): array
+    {
+        /** @var array<string, list<SnapshotVersion>> $versions */
+        $versions = [];
+
+        /** @var list<VersionRow> $versionRows */
+        $versionRows = DB::table('project_versions')
+            ->select([
+                'id',
+                'project_id',
+                'slug',
+                'language',
+                'active',
+                'listed',
+                'published',
+                'visibility',
+                // §8.20.1's preview kind. Selected here because the serving
+                // path must know it without a second query: the cache
+                // directive and the robots header both depend on it.
+                'kind',
+                'published_manifest_id',
+                'previous_manifest_id',
+                'soft_landing_until',
+                // §8.6.12's group, loaded with the version rather than
+                // queried when a switcher asks: §8.9.1 wants resolution with
+                // no database queries, and the language switcher is rendered
+                // from the same snapshot the document was resolved against.
+                'translation_group_id',
+            ])
+            ->whereIn('project_id', $projectIds)
+            ->whereNull('deleted_at')
+            ->get()
+            ->all();
+
+        foreach ($versionRows as $row) {
+            /*
+             * 🛑 §8.20.1's containment, and the reason it is here rather
+             * than in the resolver.
+             *
+             * A preview version belongs to an ordinary project, so without
+             * this line `docs.customer.com/en/pr-41/` resolves — a pull
+             * request's documentation, possibly from a fork and certainly
+             * unreviewed, served on the customer's own branded domain. That
+             * is what §8.20.2's "never attachable to a custom domain" is
+             * protecting against, and no write path has to be involved for it
+             * to happen: mounting the *project* is enough.
+             *
+             * Excluded from the snapshot rather than rejected during
+             * resolution for two reasons. `Resolver` is frozen at the end of
+             * P04 (§17.4) and a behavioural change there needs an ADR. More
+             * importantly, the snapshot is what every other consumer reads
+             * too — search scoping, the version switcher, `sitemap.xml`,
+             * `hreflang`, the flyout — so a version that is absent from it is
+             * contained in all of them at once, by construction, instead of
+             * in each of them by a check somebody has to remember.
+             */
+            if (! $allowPreviews && (string) $row->kind === 'preview') {
+                continue;
+            }
+
+            $versions[(string) $row->project_id][] = new SnapshotVersion(
+                id: (string) $row->id,
+                slug: (string) $row->slug,
+                language: (string) $row->language,
+                active: (bool) $row->active,
+                listed: (bool) $row->listed,
+                published: (bool) $row->published,
+                visibility: (string) $row->visibility,
+                publishedManifestId: $row->published_manifest_id === null
+                    ? null
+                    : (string) $row->published_manifest_id,
+                previousManifestId: $row->previous_manifest_id === null
+                    ? null
+                    : (string) $row->previous_manifest_id,
+                softLandingExpiresAt: $row->soft_landing_until === null
+                    ? null
+                    : (strtotime((string) $row->soft_landing_until) ?: null),
+                translationGroupId: $row->translation_group_id === null
+                    ? null
+                    : (string) $row->translation_group_id,
+                kind: (string) $row->kind,
+            );
+        }
+
+        return $versions;
+    }
+
+    /**
+     * §8.6.6's 301 table, loaded with the versions rather than looked
+     * up on a miss. §8.9.1 requires resolution with no queries, and a
+     * history lookup only on a 404 would put a query behind every probe
+     * for a path that does not exist — which §8.11.8 says attackers send
+     * in volume.
+     *
+     * @param  list<string>  $projectIds  raw 16 bytes each
+     * @return array<string, array<string, string>> each project's former
+     *                                              `language:slug`, to the version it named
+     */
+    private function formerSlugs(array $projectIds): array
+    {
+        $formerSlugs = [];
+
+        foreach (
+            DB::table('project_version_slug_history')
+                ->select(['project_id', 'language', 'slug', 'project_version_id'])
+                ->whereIn('project_id', $projectIds)
+                ->get() as $historyRow
+        ) {
+            $formerSlugs[(string) $historyRow->project_id][
+                (string) $historyRow->language.':'.(string) $historyRow->slug
+            ] = (string) $historyRow->project_version_id;
+        }
+
+        return $formerSlugs;
+    }
+
+    /**
      * §10.5's `version_scope`, as a list of slugs or null for every version.
      *
      * Malformed JSON resolves to null — "every version" — rather than to an
      * empty allowlist. The alternative fails closed and would be defensible,
      * but it would take a project offline because of a bad write to a
      * presentation column, and §10.5 makes null the documented "no restriction"
-     * value. A scope that must restrict is Phase 18's to validate at write time.
+     * value. A scope that must restrict is validated at write time, by `Domains::mount()`.
      *
      * @return list<string>|null
      */
@@ -539,7 +585,7 @@ final class RoutingSnapshotLoader
      * The cache key for a host's snapshot.
      *
      * Not used by {@see self::load()} itself, and no caller caches a snapshot
-     * today: §8.9.10 is AMENDED (Phase 43, 2026-12-12, RM-116 B-25) to an
+     * today: §8.9.10 is AMENDED (2026-12-12, RM-116 B-25) to an
      * uncached resolution, the snapshot loaded per request. The epoch is
      * inside the snapshot being loaded, so a snapshot cached under a key
      * derived from its own contents could never be invalidated; a cache that

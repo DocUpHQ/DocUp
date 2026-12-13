@@ -37,8 +37,10 @@ final class ProjectVisibilityController
     use ResolvesApiSubjects;
     use ResolvesTokenActor;
 
+    /** @param  Projects  $projects  the one write path for projects */
     public function __construct(private readonly Projects $projects) {}
 
+    /** Change a project's visibility, which has a capability of its own (§8.2, §12.2). */
     public function __invoke(Request $request, string $project): JsonResponse
     {
         $resolved = $this->locate(Project::class, $project);

@@ -26,6 +26,7 @@ use Illuminate\Support\Facades\DB;
  */
 final class ReadyController extends Controller
 {
+    /** Whether this instance should take traffic, which is not whether it is alive (§8.1.10). */
     public function __invoke(): JsonResponse
     {
         $checks = [

@@ -21,11 +21,11 @@ conventional:
   of which already exist.
 - **Attaching a member materialises a `domain_mounts` row.** §8.10.1 already
   makes "collection grouping" one of the seven hosting shapes that MUST be such
-  a row, and §17.4 froze §7.3's grammar at the end of Phase 04 — so nothing
+  a row, and §17.4 freezes §7.3's grammar — so nothing
   here adds a step to the resolver.
 
 `EffectiveAccess` is **not** here and must not arrive here. §4.3/7 and §12.3
-give every reader access decision one call site, in Phase 21.
+give every reader access decision one call site, and it is `EffectiveAccess`.
 `CollectionIndex` is the fail-closed anonymous subset of it — provably public
-by the two stored columns, everything else absent — and Phase 21 owes a test
-that the real decision's anonymous answer equals this one.
+by the two stored columns, everything else absent — and the real decision's
+anonymous answer must equal this one.

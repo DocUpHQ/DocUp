@@ -29,8 +29,10 @@ final class VersionPinController
 {
     use ResolvesTokenActor;
 
+    /** @param  Publisher  $publisher  publication, rollback and pinning (§8.8.4–§8.8.8) */
     public function __construct(private readonly Publisher $publisher) {}
 
+    /** Clear the pin a rollback left, so the version publishes again (§8.8.5). */
     public function destroy(Request $request, string $project, string $version): JsonResponse
     {
         $resolved = ProjectVersion::locate($project, $version);

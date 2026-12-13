@@ -19,6 +19,13 @@ namespace App\Domains;
  */
 final readonly class VerificationResult
 {
+    /**
+     * @param  bool  $passed  whether the proof was found
+     * @param  VerificationMethod  $method  where it was looked for
+     * @param  Outcome  $outcome  whether the resolvers answered at all, apart from
+     *                            what they said
+     * @param  string  $detail  what each resolver said, for the domain's record
+     */
     public function __construct(
         public bool $passed,
         public VerificationMethod $method,

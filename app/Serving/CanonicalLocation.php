@@ -22,6 +22,10 @@ namespace App\Serving;
  */
 final readonly class CanonicalLocation
 {
+    /**
+     * @param  string  $origin  `scheme://host`, with no trailing slash
+     * @param  string  $pathPrefix  the mount's prefix, `''` at the host root
+     */
     public function __construct(
         public string $origin,
         public string $pathPrefix,

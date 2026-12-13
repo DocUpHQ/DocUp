@@ -60,10 +60,9 @@ enum OidcRejection: string
      * idempotent — it mints a session.
      *
      * Raised by `OidcExchange::consume()` when the latch refuses a row whose
-     * `consumed_at` is already set. Until Phase 40 that shared
-     * {@see self::StateExpired}, so a replay was filed as a reader who took too
-     * long (C-14). It is its own event now, and `OidcAudit` records its source
-     * address in `security_events` (§8.22.2).
+     * `consumed_at` is already set. Its own event, not {@see self::StateExpired},
+     * so a replay is not filed as a reader who took too long (C-14), and `OidcAudit`
+     * records its source address in `security_events` (§8.22.2).
      */
     case NonceReplayed = 'oidc.nonce_replayed';
 

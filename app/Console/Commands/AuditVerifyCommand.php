@@ -78,6 +78,7 @@ final class AuditVerifyCommand extends Command
      */
     private array $purged = [];
 
+    /** Verify the audit hash chains and daily anchors (§8.22.1). */
     public function handle(AnchorDigest $digest): int
     {
         if (! Audit::hasKey()) {
@@ -251,7 +252,7 @@ final class AuditVerifyCommand extends Command
              * 🛑 §20.3's retention removes a chain's oldest events, so a chain
              * may legitimately start above 1. It is accepted only when a
              * retained checkpoint names exactly the sequence and the hash
-             * this first survivor links back to (Phase 38, D2-03). Then the
+             * this first survivor links back to (D2-03). Then the
              * link is checked against the checkpoint instead of against a row
              * that no longer exists. Any other missing prefix is reported as
              * a gap, as it always was.
@@ -513,7 +514,7 @@ final class AuditVerifyCommand extends Command
      * retires anchors with the events they anchor. An entry missing from the
      * database is excused only when its own chain carries a checkpoint whose
      * anchor cutoff is after the entry's day. Any other missing anchor is
-     * still the deletion Phase 35 built the digest to catch.
+     * still the deletion the digest exists to catch.
      *
      * @param  string  $reference  `chainhex:Y-m-d`, as {@see AnchorDigest} keys it
      */
@@ -549,8 +550,8 @@ final class AuditVerifyCommand extends Command
 
     // Named recordFailure(), NOT fail(): Illuminate\Console\Command declares a
     // public fail(), so a private override is a fatal error at class-load time.
-    // Phase 01 hit this in DoctorCommand and the build log records it; this is
-    // the second time, which is why the reason now sits beside the name.
+    // The mistake has been made twice, which is why the reason sits beside the
+    // name.
     private function recordFailure(string $chainKey, ?string $eventId, ?int $sequence, string $kind, string $detail): void
     {
         $this->failures[] = [

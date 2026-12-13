@@ -30,6 +30,11 @@ use Attribute;
 #[\Attribute(\Attribute::TARGET_CLASS)]
 final class Tenancy
 {
+    /**
+     * @param  TenancyPosture  $posture  how the model's queries are scoped
+     * @param  string|null  $because  why, required for any posture but
+     *                                `OrganisationScoped`
+     */
     public function __construct(
         public TenancyPosture $posture,
 

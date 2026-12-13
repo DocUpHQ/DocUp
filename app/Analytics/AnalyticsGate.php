@@ -81,6 +81,7 @@ use Illuminate\Http\Request;
  */
 final readonly class AnalyticsGate
 {
+    /** @param  BotFilter  $bots  user-agent bot filtering (§8.17.6) */
     public function __construct(private BotFilter $bots) {}
 
     /**

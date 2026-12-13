@@ -139,7 +139,7 @@ final class RedirectRuleTest extends TestCase
      * purpose, because `/b/:splat` is not a path. This is the case the hop cap
      * exists for, and five rules in a line is longer than the cap.
      *
-     * 🛑 **AMENDED IN PLACE (Phase 34, 2026-12-07) — this test used to assert
+     * 🛑 **AMENDED IN PLACE (2026-12-07) — this test used to assert
      * the cap against ONE rule, and that was the defect rather than the
      * behaviour.** It stood up `/loop/:splat` → `/loop/x/:splat` and asserted
      * a 404 on the grounds that every target matches the pattern again. It

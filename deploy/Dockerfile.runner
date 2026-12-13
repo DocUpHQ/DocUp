@@ -18,7 +18,7 @@
 # into it by mistake - defence that survives a compose edit.
 
 # 🛑 The one base image in deploy/ that is not pinned by digest, and the one
-# that cannot be (Phase 39, CI-10). `docup-app:latest` is on no registry. It is
+# that cannot be (CI-10). `docup-app:latest` is on no registry. It is
 # the name compose gives the image it builds from deploy/Dockerfile for the
 # `app` service of the `docup` project, on this machine, so its digest differs
 # on every machine and after every build and there is nothing to resolve one
@@ -31,7 +31,7 @@
 # name (.github/dependabot.yml).
 FROM docup-app:latest AS base
 
-# Root, and it stays root, which hadolint's DL3002 reports (Phase 39, CI-12).
+# Root, and it stays root, which hadolint's DL3002 reports (CI-12).
 # This container drives the host's Docker daemon through the mounted socket,
 # the socket belongs to root, and the build-network isolation self-test
 # (§8.5.12) runs here. A user in the socket's group would need that group's id
@@ -39,7 +39,7 @@ FROM docup-app:latest AS base
 # The application image this builds FROM runs as root too: deploy/Dockerfile
 # sets no USER.
 #
-# Both findings are real, and both belong to RM-29 (S2-04, Phase 41), which
+# Both findings are real, and both belong to RM-29 (S2-04), which
 # gives the runner an image of its own and a non-root user. Until then
 # workflow-lint.yml accepts DL3007 and DL3002 for this file alone, and the
 # acceptance lapses on 2027-03-10 (SPEC §19, decision 48). Root is written
@@ -51,8 +51,8 @@ USER 0:0
 # whole point: this container talks to the host's daemon over the socket and
 # must never be able to start one of its own.
 #
-# 🛑 The signing key is checked before apt is told to trust it (Phase 39,
-# CI-10). apt trusts every key in a `signed-by` file, so until this check,
+# 🛑 The signing key is checked before apt is told to trust it
+# (CI-10). apt trusts every key in a `signed-by` file, so until this check,
 # whatever download.docker.com served, or whatever answered in its place,
 # chose the key for this client and for every later update of it. The
 # fingerprint is the one Docker's own Debian install page published for this
@@ -96,7 +96,7 @@ RUN apt-get update \
 # its extension set: an image that cannot reach the client it exists to run is
 # a container that starts cleanly and fails on its first job.
 #
-# Both halves can fail the build since Phase 39 (CI-12). The `|| true` that
+# Both halves can fail the build since CI-12. The `|| true` that
 # ended this line forgave `docker --version` too, so the assertion above could
 # never fail. Neither half depends on where the image is built: the client
 # prints its version without a daemon, and no socket exists while an image

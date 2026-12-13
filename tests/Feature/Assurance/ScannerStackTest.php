@@ -33,7 +33,7 @@ use Symfony\Component\Yaml\Yaml;
  * guards, that Scorecard never gates, and that every action is pinned to a
  * commit SHA.
  *
- * Since Phase 39 (CI-04) they also guard that the stack runs at all. Until
+ * Since CI-04 they also guard that the stack runs at all. Until
  * then nothing had ever started it, and the schedule GitHub disables after
  * sixty idle days would have stopped it without a word.
  */
@@ -119,13 +119,13 @@ final class ScannerStackTest extends TestCase
     }
 
     /**
-     * 🛑 The stack runs per change only for what it guards (§9.4; Phase 39,
+     * 🛑 The stack runs per change only for what it guards (§9.4;
      * CI-04).
      *
      * §9.4 keeps it off the per-change path, and the reason stands: a
      * twenty-minute whole-program taint analysis on every commit is one
      * developers learn to ignore, and an ignored scanner's green tick is
-     * believed. But until Phase 39 that meant no pull request ran it at all,
+     * believed. But until CI-04 that meant no pull request ran it at all,
      * so none of its jobs had ever executed and a broken scanner, a stale
      * baseline or a vulnerable base image reached `main` unproven.
      *
@@ -222,7 +222,7 @@ final class ScannerStackTest extends TestCase
      * A newer push to a pull request cancels that pull request's older run,
      * and nothing else is ever cancelled.
      *
-     * Until Phase 39 every run cancelled its predecessor on the same ref, so a
+     * Until CI-04 every run cancelled its predecessor on the same ref, so a
      * manual run on `main` would have cancelled the scheduled run beside it,
      * and a cancelled scan fails nothing and reports nothing.
      */
@@ -268,7 +268,7 @@ final class ScannerStackTest extends TestCase
      *
      * trivy-action unsets `TRIVY_SEVERITY` for SARIF output unless
      * `limit-severities-for-sarif` is true (its `entrypoint.sh`, v0.36.0), so
-     * before Phase 39 the `severity:` lines on the SARIF steps did nothing and
+     * before CI-04 the `severity:` lines on the SARIF steps did nothing and
      * every LOW and UNKNOWN reached the security tab.
      */
     public function test_every_sarif_scan_reports_the_severities_it_names(): void
@@ -301,7 +301,7 @@ final class ScannerStackTest extends TestCase
     /**
      * 🛑 No `${{ }}` expression is expanded into a script.
      *
-     * The rule `release.yml` follows since Phase 39 (CI-09): a value reaches
+     * The rule `release.yml` follows since CI-09: a value reaches
      * a shell through `env:`, where it is data, never by expansion into the
      * script, where it is code. The values in this file are its own today;
      * the rule exists so that stays harmless when one of them is not.
@@ -331,7 +331,7 @@ final class ScannerStackTest extends TestCase
      * The taint analysis has what it needs to finish (CI-04).
      *
      * Its install step carries Composer's token, for the rate limit that
-     * failed four consecutive gate runs in Phase 26a. And nothing caps its
+     * failed four consecutive gate runs. And nothing caps its
      * memory: Psalm lifts `memory_limit` to unlimited unless told
      * `--use-ini-defaults`, and measured on this codebase it peaks near 1 GB
      * on a 16 GB runner, so a cap could only fail a run that would finish.
@@ -359,7 +359,7 @@ final class ScannerStackTest extends TestCase
         $this->assertArrayHasKey(
             'COMPOSER_AUTH',
             (array) ($install['env'] ?? []),
-            "the taint job installs without Composer's token, which is how Phase 26a's runs failed",
+            "the taint job installs without Composer's token, which is how the gate's runs failed on the rate limit",
         );
 
         $this->assertStringNotContainsString('--use-ini-defaults', $analyse, "Psalm is held to php.ini's memory limit");
@@ -459,7 +459,7 @@ final class ScannerStackTest extends TestCase
         );
 
         /*
-         * 🛑 No signing identity while nothing is published (Phase 39, CI-16).
+         * 🛑 No signing identity while nothing is published (CI-16).
          * Scorecard needs `id-token: write` only to publish its result to the
          * OpenSSF API, and `publish_results` is false, so the permission was a
          * credential the job could mint and never used.
@@ -491,8 +491,8 @@ final class ScannerStackTest extends TestCase
      * A tag is a moving pointer that whoever controls the action repository
      * can move, so `@v5` on an action with write access to the security
      * events of this repository is a supply-chain dependency on somebody
-     * else's release discipline. Phase 37 asserted it here, on the scanner
-     * workflow only; since Phase 39 WorkflowSupplyChainTest asserts it for
+     * else's release discipline. It was asserted here first, on the scanner
+     * workflow only; since CI-07 WorkflowSupplyChainTest asserts it for
      * every workflow, and this stays as the scanner stack's own record.
      */
     public function test_every_action_in_the_scanner_stack_is_pinned_to_a_sha(): void
@@ -566,7 +566,7 @@ final class ScannerStackTest extends TestCase
      * 🛑 A CRITICAL vulnerability in shipped bytes blocks a tag, whatever the
      * committed baseline accepts.
      *
-     * Until Phase 39 this was the one place in the stack where a finding
+     * Until CI-05 this was the one place in the stack where a finding
      * failed the build. Since CI-05 every scanner gates against a baseline,
      * and this step is the one no acceptance can quiet: it passes no ignore
      * file and points Trivy's default one at /dev/null (ScannerGateTest holds

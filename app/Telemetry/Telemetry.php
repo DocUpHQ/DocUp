@@ -50,6 +50,11 @@ use App\Features\Features;
  */
 final class Telemetry
 {
+    /**
+     * @param  Features  $features  the feature-flag registry (§8.22.10)
+     * @param  TelemetryPayload  $payload  the one documented payload (§8.22.12)
+     * @param  HardenedEgressClient  $egress  the only way out (§4.3/7)
+     */
     public function __construct(
         private readonly Features $features,
         private readonly TelemetryPayload $payload,

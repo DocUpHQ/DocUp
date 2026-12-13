@@ -9,7 +9,7 @@ namespace App\Serving;
 
 /**
  * The pages DocUp itself shows a reader on a documentation host: not found,
- * sign in, forbidden and unavailable (Phase 43, RM-25 O-04, RM-20 D1-06).
+ * sign in, forbidden and unavailable (RM-25 O-04, RM-20 D1-06).
  *
  * 🛑 **In the documentation's language** (§9.5.3), chosen by
  * {@see self::locale()} from the language segment of the URL the reader
@@ -81,7 +81,7 @@ final class ReaderPages
     /**
      * @param  array{heading: string, body: string}|null  $custom  §8.14.7's
      *                                                             tenant 404 content, plain text, used only where
-     *                                                             the project's existence is public (Phase 43, D1-05)
+     *                                                             the project's existence is public (D1-05)
      */
     public static function notFound(?string $language, ?array $custom = null): string
     {

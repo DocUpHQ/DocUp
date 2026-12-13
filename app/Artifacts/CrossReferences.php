@@ -98,11 +98,13 @@ final class CrossReferences
         }
     }
 
+    /** Whether the build declared no cross-reference at all. */
     public function isEmpty(): bool
     {
         return $this->references === [];
     }
 
+    /** How many distinct references were dropped past {@see self::MAX}. Dropping fails nothing (§8.7.16). */
     public function dropped(): int
     {
         return $this->dropped;

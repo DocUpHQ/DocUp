@@ -44,6 +44,7 @@ final readonly class IssuanceBreaker
     /** A day. Longer buys nothing: the consecutive bucket refills one a day. */
     public const int MAX_BACKOFF_MINUTES = 1440;
 
+    /** @param  Carbon|null  $now  a fixed clock for tests; null reads the clock */
     public function __construct(private ?Carbon $now = null) {}
 
     /** Whether issuance may be attempted for this hostname right now. */

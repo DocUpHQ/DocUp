@@ -28,10 +28,9 @@ use Symfony\Component\HttpFoundation\Response;
  * authority it was derived from, which is how a departed contributor keeps
  * write access to a documentation site.
  *
- * §8.13.3 defines a permission epoch for exactly this problem and comparing it
- * per request is still owed (recorded in the Phase 02 build-log entry). Until
- * then, re-resolving the holder's roles on each request is the live check, and
- * it is cheap because {@see RoleResolver} is memoised per request.
+ * §8.13.3 defines a permission epoch for exactly this problem. For a token,
+ * re-resolving the holder's roles on each request is the live check, and it
+ * is cheap because {@see RoleResolver} is memoised per request.
  */
 final class RequireTokenCapability
 {
@@ -50,6 +49,7 @@ final class RequireTokenCapability
      */
     public const PROJECT_BEARING_PARAMETERS = ['project', 'build'];
 
+    /** @param  RoleResolver  $roles  the roles a person holds, as one union over the scope chain */
     public function __construct(private readonly RoleResolver $roles) {}
 
     /**
@@ -94,12 +94,11 @@ final class RequireTokenCapability
          * 403 for another organisation's project, and 403 is the answer that
          * confirms the row exists.
          *
-         * It was 403 until Phase 03's cross-tenant test caught it, and the
-         * reason the slip was easy is that the leak is indirect: a missing
-         * project resolves to null, null resolves to the organisation-only
-         * capability set, and a project-scoped role is absent from that set — so
-         * the denial arrived for a plausible-looking reason that happened to be
-         * the wrong one.
+         * A cross-tenant test holds this, because the slip is easy and the leak
+         * indirect: a missing project resolves to null, null resolves to the
+         * organisation-only capability set, and a project-scoped role is absent
+         * from that set — so the denial arrives for a plausible-looking reason that
+         * happens to be the wrong one.
          */
         if ($this->addressesAProject($request) && ! $project instanceof Project) {
             return $this->notFound();

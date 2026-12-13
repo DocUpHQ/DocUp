@@ -27,12 +27,69 @@ steps:
   install: []
 
 formats:
+  # 🛑 SPEC 8.4.7's edit links, through MkDocs' own `INHERIT` (RM-244).
+  #
+  # MkDocs reads a four-key document from stdin that inherits the
+  # repository's file and sets `repo_url` and `edit_uri_template` over it.
+  # Nothing is written into the checkout and the repository's file is not
+  # edited. From stdin, MkDocs resolves `docs_dir`, `custom_dir` and hooks
+  # against the working directory, hence the `cd`: they resolve exactly as
+  # they would from the file. The values win over the repository's own, for
+  # the reason the Sphinx preset gives: they describe the source this build
+  # was made from.
+  #
+  # `edit_uri: ''` clears a repository's own `edit_uri`: MkDocs warns when
+  # both are set, and `--strict` turns the warning into a failed build. The
+  # template needs `docs_dir`, which the helper reads with the same tolerant
+  # loader as the nav step below, following `INHERIT`. Braces other than
+  # `{path}` are doubled because MkDocs fills the template with Python's
+  # `str.format`. Material for MkDocs shows the link once its
+  # `content.action.edit` feature is on; the default theme always does.
   html:
-    - >-
-      mkdocs build
-      --config-file "$DOCUP_CONFIGURATION"
-      --site-dir "$DOCUP_OUTPUT/html"
-      $DOCUP_STRICT
+    - |
+      cat > "$DOCUP_WORK_DIR/docup-edit.py" <<'DOCUP_EDIT_EOF'
+      import os, sys
+      import yaml
+
+      class Tolerant(yaml.SafeLoader):
+          pass
+
+      Tolerant.add_multi_constructor('', lambda loader, suffix, node: None)
+
+      def load(path):
+          with open(path, 'rb') as handle:
+              document = yaml.load(handle, Loader=Tolerant) or {}
+          return document if isinstance(document, dict) else {}
+
+      configuration = os.path.abspath(sys.argv[1])
+      document, path, seen = load(configuration), configuration, set()
+      docs_dir = document.get('docs_dir')
+      while docs_dir is None and isinstance(document.get('INHERIT'), str) and path not in seen:
+          seen.add(path)
+          path = os.path.normpath(os.path.join(os.path.dirname(path), document['INHERIT']))
+          document = load(path) if os.path.isfile(path) else {}
+          docs_dir = document.get('docs_dir')
+      if not isinstance(docs_dir, str):
+          docs_dir = 'docs'
+      docs = os.path.join(os.path.dirname(configuration), docs_dir)
+      prefix = os.path.relpath(docs, os.environ['DOCUP_REPOSITORY_PATH']).replace(os.sep, '/')
+      template = os.environ['DOCUP_EDIT_URL_TEMPLATE'].replace('{', '{{').replace('}', '}}')
+      template = template.replace('{{path}}', ('' if prefix == '.' else prefix + '/') + '{path}')
+      yaml.safe_dump({
+          'INHERIT': os.path.basename(configuration),
+          'repo_url': os.environ['DOCUP_VCS_URL'],
+          'edit_uri': '',
+          'edit_uri_template': template,
+      }, sys.stdout, default_flow_style=False, sort_keys=False)
+      DOCUP_EDIT_EOF
+    - |
+      if [ -n "$DOCUP_EDIT_URL_TEMPLATE" ]; then
+        ( cd "$DOCUP_CONFIGURATION_DIR" \
+          && python3 "$DOCUP_WORK_DIR/docup-edit.py" "$DOCUP_CONFIGURATION" \
+          | mkdocs build --config-file - --site-dir "$DOCUP_OUTPUT/html" $DOCUP_STRICT )
+      else
+        mkdocs build --config-file "$DOCUP_CONFIGURATION" --site-dir "$DOCUP_OUTPUT/html" $DOCUP_STRICT
+      fi
 
     # 🛑 SPEC 8.7.6's nav fragment, lifted from "the generator's own output
     # (MkDocs `nav`, ...)". Appended to the `html` step rather than given a

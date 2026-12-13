@@ -39,6 +39,7 @@ final class UnsafeReportCommand extends Command
 
     protected $description = 'Report the SPEC 20.4 unsafe-modes registry and audit any change of posture';
 
+    /** Report the §20.4 unsafe-modes registry and audit any change of posture. */
     public function handle(UnsafeModes $modes): int
     {
         $rows = $modes->rows();

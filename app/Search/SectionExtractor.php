@@ -24,7 +24,7 @@ use Dom\Text;
  *
  * ## 🛑 This parses a document, and §8.15.3 forbade exactly that. Why it is different here
  *
- * Phase 28's `ChromeInjector` is a **byte-level** search with no parser, and
+ * `ChromeInjector` is a **byte-level** search with no parser, and
  * §8.15.3 states the reason: "a parser normalises a document, and normalising
  * attacker-supplied markup changes what a browser renders in ways nobody
  * reviewed". That prohibition is about **the bytes that get served**. The
@@ -66,8 +66,8 @@ final readonly class SectionExtractor
     /**
      * 🛑 Bumped whenever extraction's **output** changes for the same input.
      *
-     * `ChromeInjector::VERSION` exists for the same reason and Phase 28 needed
-     * it within the week. The number is stored on every document, so an
+     * `ChromeInjector::VERSION` exists for the same reason. The number
+     * is stored on every document, so an
      * operator can see which rows predate a change and
      * `docup:search-index --force` can be told to re-extract only those.
      */

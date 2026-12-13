@@ -35,8 +35,8 @@ use Illuminate\Database\Eloquent\Model;
  * See {@see DeliveryLedger} for what a successful replay
  * actually achieves, which is less than it sounds.
  *
- * 🛑 **Both directions, one command, one number**, added in Phase 33 with
- * §8.19.4's outgoing deliveries. §20.3 has a single "Webhook deliveries" row
+ * 🛑 **Both directions, one command, one number**: incoming, and §8.19.4's
+ * outgoing deliveries. §20.3 has a single "Webhook deliveries" row
  * — 30 days, floor 7, ceiling 90, "including replay payloads" — so a second
  * command with a second configuration key would be the "scattered, mutually
  * inconsistent retention numbers" §8.22.8 exists to prevent. The outgoing log
@@ -51,11 +51,12 @@ final class PruneWebhookDeliveriesCommand extends Command
 
     protected $description = 'Remove webhook deliveries past the SPEC 20.3 retention window';
 
+    /** Remove webhook deliveries past the §20.3 retention window. */
     public function handle(OrganisationContext $context): int
     {
         /*
          * 🛑 Clamped to §20.3's stated range rather than trusted, and clamped
-         * in ONE place since Phase 35: an operator who sets 1 has not disabled
+         * in ONE place: an operator who sets 1 has not disabled
          * a cache, they have disabled a security control, and the floor is in
          * the specification precisely so that it is not a matter of taste.
          *

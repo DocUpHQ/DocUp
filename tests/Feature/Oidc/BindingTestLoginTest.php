@@ -18,6 +18,7 @@ use App\Auth\Role;
 use App\Auth\SessionStamps;
 use App\Egress\DnsResolver;
 use App\Egress\Transport;
+use App\Http\Controllers\Readers\OidcCallbackController;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\User;
@@ -36,7 +37,7 @@ use Tests\Support\OidcTokens;
 use Tests\TestCase;
 
 /**
- * 🛑 §8.12.19's human test login for an OIDC binding (Phase 42, RM-2 C-01).
+ * 🛑 §8.12.19's human test login for an OIDC binding (RM-2 C-01).
  *
  * `verifying → active` needs a passed probe **and** a human test login, and
  * until Phase 42 nothing could record the second. These tests drive the
@@ -46,6 +47,11 @@ use Tests\TestCase;
  *
  * CI's Keycloak job proves the same flow against a real provider
  * (`deploy/verify-oidc.sh`).
+ *
+ * It drives {@see OidcCallbackController} through its route and names it here,
+ * because `mutation-scope.php` finds a changed class's tests by name
+ * (§9.4). Without the name, a change to the controller would not run this
+ * file under the mutation gate.
  */
 final class BindingTestLoginTest extends TestCase
 {

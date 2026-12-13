@@ -151,6 +151,34 @@ final class ContrastGateTest extends TestCase
     }
 
     /**
+     * A pair whose foreground or background is missing is skipped, and only
+     * that pair: every other pair in the scheme is still judged.
+     *
+     * The token removed is the first pair's, so a gate that stopped at the
+     * first gap would judge nothing at all in that scheme and still report
+     * no refusal.
+     */
+    public function test_a_pair_with_a_missing_colour_is_skipped_and_the_rest_are_judged(): void
+    {
+        $defaults = $this->grammar->defaults();
+        $dark = $this->scheme($defaults, ColourScheme::Dark);
+        $first = ContrastMatrix::pairs()[0];
+        $pairs = count(ContrastMatrix::pairs());
+
+        foreach (['foreground', 'background'] as $side) {
+            $light = $this->scheme($defaults, ColourScheme::Light);
+            unset($light[$first[$side]]);
+            $sharing = count(array_filter(ContrastMatrix::pairs(), static fn (array $pair): bool => in_array($first[$side], [$pair['foreground'], $pair['background']], true)));
+
+            $report = ContrastGate::judge($light, $dark);
+
+            $lightFindings = array_filter($report->findings, static fn ($finding): bool => $finding->scheme === ColourScheme::Light);
+            $this->assertCount($pairs - $sharing, $lightFindings, "{$side} {$first[$side]} missing");
+            $this->assertCount($pairs, array_filter($report->findings, static fn ($finding): bool => $finding->scheme === ColourScheme::Dark), $side);
+        }
+    }
+
+    /**
      * 🛑 Every token the matrix names is a colour token the registry defines.
      *
      * {@see ContrastGate} skips a pair whose tokens it cannot find, which is
