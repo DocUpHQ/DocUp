@@ -27,6 +27,7 @@ use App\Models\Domain;
 use App\Readers\ReaderInput;
 use App\Readers\ReaderRejection;
 use App\Readers\ReaderSso;
+use App\Support\LocalPath;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -259,14 +260,17 @@ final readonly class OidcCallbackController
 
         try {
             $completed = $this->context->acrossAllOrganisations(fn (): array => $this->testLogins->complete($state, $code));
-            $back = $completed['return_path'];
+            // 🛑 Held to a same-origin path here, at the redirect, as well as
+            // where OidcTestLogin stores and reads it: the sink does not trust
+            // that every way a path reaches it went through those two.
+            $back = LocalPath::of($completed['return_path']);
             $status = 'binding-test-login-passed';
         } catch (OidcRefused $refused) {
             OidcAudit::refused($refused, null, null);
             $status = 'binding-test-login-failed';
         }
 
-        return (new RedirectResponse(($back ?? route('dashboard', absolute: false)).'?status='.$status))->withHeaders([
+        return (new RedirectResponse(LocalPath::withQuery($back ?? route('dashboard', absolute: false), ['status' => $status])))->withHeaders([
             'Cache-Control' => 'private, no-store',
             'Referrer-Policy' => 'no-referrer',
         ]);

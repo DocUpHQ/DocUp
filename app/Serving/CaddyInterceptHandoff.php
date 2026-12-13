@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Serving;
 
+use App\Support\HeaderValue;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -64,10 +65,10 @@ final class CaddyInterceptHandoff implements ArtifactHandoff
          */
         $response = new Response('', Response::HTTP_OK);
 
-        $response->headers->set('X-Accel-Redirect', self::INTERNAL_PREFIX.'/'.ltrim($storageKey, '/'));
+        $response->headers->set('X-Accel-Redirect', HeaderValue::of(self::INTERNAL_PREFIX.'/'.ltrim($storageKey, '/')));
 
         foreach ($headers as $name => $value) {
-            $response->headers->set($name, $value);
+            $response->headers->set($name, HeaderValue::of($value));
         }
 
         /*

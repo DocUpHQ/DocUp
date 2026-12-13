@@ -139,7 +139,11 @@ final class ThemeController
             return back()->withErrors(['tokens' => $refused->identifier().': '.$refused->userMessage()])->withInput();
         }
 
-        return redirect()->to($request->url().'?'.http_build_query(array_filter([
+        // Back to the theme screen by its route, not by the request's own URL:
+        // the target is then built from the route table, never from input.
+        $screen = route('organisations.projects.theme', ['organisation' => $organisationSlug, 'project' => $project]);
+
+        return redirect()->to($screen.'?'.http_build_query(array_filter([
             'preview' => Uuid::toText($revision->id),
             'version' => $validated['version'] ?? null,
         ], static fn (mixed $value): bool => is_string($value) && $value !== '')));
