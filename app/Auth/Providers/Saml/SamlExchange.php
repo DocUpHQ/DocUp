@@ -60,22 +60,20 @@ final readonly class SamlExchange
     public const int TTL_SECONDS = 600;
 
     /**
-     * 🛑 **One**, where `OidcExchange::MAX_ATTEMPTS` is two — and the
-     * difference is a real asymmetry between the protocols, not an oversight.
+     * 🛑 **One**, as `OidcExchange::MAX_ATTEMPTS` is one.
      *
-     * OIDC allows a second attempt because its exchange has a leg that can fail
-     * *before* anything is spent: the back-channel call to the token endpoint
-     * may time out, which is the provider's fault and not the reader's, so
-     * `OidcExchange::recordAttempt()` releases the row for one retry.
+     * OIDC once claimed a second attempt for a token-endpoint failure, through
+     * a `recordAttempt()` nothing called; it was removed (RM-219), because a
+     * retried authorisation code is a replay at the provider.
      *
-     * SAML has no such leg. The assertion arrives complete, and by the time
+     * SAML has no leg that could even be retried. The assertion arrives complete, and by the time
      * anything DocUp-side can fail — minting the handoff code, resolving the
      * domain — `ResponseValidator` has already written the assertion id to the
      * replay cache. A retry would therefore present the same assertion and be
      * refused as `AssertionReplayed`, so releasing the row would be theatre:
      * the reader would get a second attempt that cannot succeed.
      *
-     * 🛑 Which is why there is **no** `recordAttempt()` here. A method that
+     * 🛑 Which is why there is **no** `recordAttempt()` here, nor in OIDC. A method that
      * released a row for a retry that cannot work is worse than its absence,
      * because the next reader of this class would believe the retry path
      * existed.
