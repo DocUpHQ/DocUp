@@ -355,10 +355,10 @@ final class SandboxRefusalsTest extends TestCase
     /**
      * Every identifier-shaped expectation in the `sandbox` family.
      *
-     * Two of the ten cases expect prose rather than an identifier
-     * (`sandbox-009` and `sandbox-010` are demonstrated by
-     * `SandboxIsolationTest`, where the evidence is an nft counter and a
-     * non-zero exit). Those are excluded here by shape rather than by name, so
+     * Three cases expect prose rather than an identifier. `sandbox-009` and
+     * `sandbox-010` are demonstrated by `SandboxIsolationTest`, where the
+     * evidence is an nft counter and a non-zero exit. `sandbox-011` is pinned
+     * on the proxy's rendered configuration by `EgressProxyConfigTest`. Those are excluded here by shape rather than by name, so
      * the filter does not need maintaining.
      *
      * @return list<string>
