@@ -1,0 +1,551 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<files psalm-version="7.33.0@ae74e93a61ed197863932f08627f64735b2d9df6">
+  <file src="app/Addons/ChromeReingest.php">
+    <TaintedFile>
+      <code><![CDATA[unlink($archive)]]></code>
+    </TaintedFile>
+  </file>
+  <file src="app/Artifacts/ArchiveReaderFactory.php">
+    <TaintedFile>
+      <code><![CDATA[fopen($path, 'rb')]]></code>
+    </TaintedFile>
+    <TaintedSSRF>
+      <code><![CDATA[fopen($path, 'rb')]]></code>
+    </TaintedSSRF>
+  </file>
+  <file src="app/Artifacts/TarArchiveReader.php">
+    <TaintedFile>
+      <code><![CDATA[fopen($this->path, 'rb')]]></code>
+      <code><![CDATA[fopen('compress.zlib://'.$this->path, 'rb')]]></code>
+    </TaintedFile>
+    <TaintedSSRF>
+      <code><![CDATA[fopen($this->path, 'rb')]]></code>
+      <code><![CDATA[fopen('compress.zlib://'.$this->path, 'rb')]]></code>
+    </TaintedSSRF>
+  </file>
+  <file src="app/Artifacts/TarArchiveWriter.php">
+    <TaintedFile>
+      <code><![CDATA[fopen($path, 'wb')]]></code>
+    </TaintedFile>
+    <TaintedSSRF>
+      <code><![CDATA[fopen($path, 'wb')]]></code>
+    </TaintedSSRF>
+  </file>
+  <file src="app/Artifacts/ZipArchiveReader.php">
+    <TaintedFile>
+      <code><![CDATA[$this->path]]></code>
+    </TaintedFile>
+  </file>
+  <file src="app/Auth/Providers/Federation/ReaderProvisioning.php">
+    <TaintedTimingComparison>
+      <code><![CDATA[$identity->display_label !== $label]]></code>
+    </TaintedTimingComparison>
+  </file>
+  <file src="app/Auth/Providers/Federation/ReaderSubject.php">
+    <TaintedTimingComparison>
+      <code><![CDATA[in_array($digest, $digests, true)]]></code>
+    </TaintedTimingComparison>
+  </file>
+  <file src="app/Credentials/CredentialVault.php">
+    <TaintedTimingComparison>
+      <code><![CDATA[$credential->kek_fingerprint === $this->cipher->currentFingerprint()]]></code>
+    </TaintedTimingComparison>
+  </file>
+  <file src="app/Egress/PinnedCurlTransport.php">
+    <TaintedHeader>
+      <code><![CDATA[curl_setopt_array($handle, [
+            CURLOPT_URL => $url,
+            CURLOPT_CUSTOMREQUEST => $method,
+            CURLOPT_NOBODY => $method === 'HEAD',
+
+            /*
+             * 🛑 §8.3.9 resolve-then-pin. The URL keeps the hostname — so
+             * `Host`, SNI and certificate verification all use the real name —
+             * while the connection goes to the address AddressGuard already
+             * classified. Passing the IP in the URL instead would break
+             * certificate validation and virtual hosting; passing the hostname
+             * with no pin would let the resolver answer a second time, which
+             * is the window the guard exists to close.
+             */
+            CURLOPT_RESOLVE => [$host.':'.$port.':'.$pinnedAddress],
+
+            /*
+             * 🛑 §8.3.9 "disabled redirects". Belt and braces: the client
+             * refuses a 3xx on its own, and cURL is told it may not follow one
+             * even if that check were ever removed. The empty redirect
+             * protocol set makes a followed redirect impossible rather than
+             * merely unconfigured.
+             */
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_MAXREDIRS => 0,
+
+            // §8.3.9 scheme allowlist, enforced by libcurl as well as by us,
+            // so a scheme smuggled past the parser still cannot be spoken.
+            ...$this->protocolOptions($options),
+
+            // §8.3.9's 5-second budget, as a wall-clock ceiling on the whole
+            // transfer. A per-read timeout would let a slow-drip server hold
+            // a worker open indefinitely while never technically stalling.
+            CURLOPT_TIMEOUT => $options->timeoutSeconds,
+            CURLOPT_CONNECTTIMEOUT => $options->timeoutSeconds,
+            CURLOPT_NOSIGNAL => true,
+
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
+
+            /*
+             * A reused connection was pinned by whichever request opened it.
+             * Reuse would mean a later request to the same host travelling to
+             * an address this request never validated.
+             */
+            CURLOPT_FRESH_CONNECT => true,
+            CURLOPT_FORBID_REUSE => true,
+
+            // Never: these are the two options that would put a credential on
+            // the wire or in a log without the vault being involved.
+            CURLOPT_HTTPAUTH => CURLAUTH_NONE,
+            CURLOPT_UNRESTRICTED_AUTH => false,
+            CURLOPT_VERBOSE => false,
+
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_HTTPHEADER => $this->formatHeaders($headers),
+
+            /*
+             * 🛑 §8.3.9's 256 KiB cap, enforced **mid-transfer**. Checking the
+             * length after the fact is not a cap: by then the bytes are in the
+             * worker's memory, which is the resource the cap protects.
+             * `CURLOPT_MAXFILESIZE` is not a substitute either — it trusts
+             * `Content-Length`, and a hostile server simply omits it.
+             */
+            CURLOPT_WRITEFUNCTION => function (\CurlHandle $_, string $chunk) use (&$responseBody, &$exceededBody, $options): int {
+                if (strlen($responseBody) + strlen($chunk) > $options->maxResponseBytes) {
+                    $exceededBody = true;
+
+                    return 0;   // anything short of the chunk length aborts the transfer
+                }
+
+                $responseBody .= $chunk;
+
+                return strlen($chunk);
+            },
+
+            CURLOPT_HEADERFUNCTION => function (\CurlHandle $_, string $line) use (&$rawHeaders, &$headerBytes, &$exceededHeaders): int {
+                $headerBytes += strlen($line);
+
+                if ($headerBytes > self::MAX_HEADER_BYTES) {
+                    $exceededHeaders = true;
+
+                    return 0;
+                }
+
+                $rawHeaders[] = $line;
+
+                return strlen($line);
+            },
+        ])]]></code>
+    </TaintedHeader>
+    <TaintedSSRF>
+      <code><![CDATA[curl_setopt_array($handle, [
+            CURLOPT_URL => $url,
+            CURLOPT_CUSTOMREQUEST => $method,
+            CURLOPT_NOBODY => $method === 'HEAD',
+
+            /*
+             * 🛑 §8.3.9 resolve-then-pin. The URL keeps the hostname — so
+             * `Host`, SNI and certificate verification all use the real name —
+             * while the connection goes to the address AddressGuard already
+             * classified. Passing the IP in the URL instead would break
+             * certificate validation and virtual hosting; passing the hostname
+             * with no pin would let the resolver answer a second time, which
+             * is the window the guard exists to close.
+             */
+            CURLOPT_RESOLVE => [$host.':'.$port.':'.$pinnedAddress],
+
+            /*
+             * 🛑 §8.3.9 "disabled redirects". Belt and braces: the client
+             * refuses a 3xx on its own, and cURL is told it may not follow one
+             * even if that check were ever removed. The empty redirect
+             * protocol set makes a followed redirect impossible rather than
+             * merely unconfigured.
+             */
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_MAXREDIRS => 0,
+
+            // §8.3.9 scheme allowlist, enforced by libcurl as well as by us,
+            // so a scheme smuggled past the parser still cannot be spoken.
+            ...$this->protocolOptions($options),
+
+            // §8.3.9's 5-second budget, as a wall-clock ceiling on the whole
+            // transfer. A per-read timeout would let a slow-drip server hold
+            // a worker open indefinitely while never technically stalling.
+            CURLOPT_TIMEOUT => $options->timeoutSeconds,
+            CURLOPT_CONNECTTIMEOUT => $options->timeoutSeconds,
+            CURLOPT_NOSIGNAL => true,
+
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
+
+            /*
+             * A reused connection was pinned by whichever request opened it.
+             * Reuse would mean a later request to the same host travelling to
+             * an address this request never validated.
+             */
+            CURLOPT_FRESH_CONNECT => true,
+            CURLOPT_FORBID_REUSE => true,
+
+            // Never: these are the two options that would put a credential on
+            // the wire or in a log without the vault being involved.
+            CURLOPT_HTTPAUTH => CURLAUTH_NONE,
+            CURLOPT_UNRESTRICTED_AUTH => false,
+            CURLOPT_VERBOSE => false,
+
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_HTTPHEADER => $this->formatHeaders($headers),
+
+            /*
+             * 🛑 §8.3.9's 256 KiB cap, enforced **mid-transfer**. Checking the
+             * length after the fact is not a cap: by then the bytes are in the
+             * worker's memory, which is the resource the cap protects.
+             * `CURLOPT_MAXFILESIZE` is not a substitute either — it trusts
+             * `Content-Length`, and a hostile server simply omits it.
+             */
+            CURLOPT_WRITEFUNCTION => function (\CurlHandle $_, string $chunk) use (&$responseBody, &$exceededBody, $options): int {
+                if (strlen($responseBody) + strlen($chunk) > $options->maxResponseBytes) {
+                    $exceededBody = true;
+
+                    return 0;   // anything short of the chunk length aborts the transfer
+                }
+
+                $responseBody .= $chunk;
+
+                return strlen($chunk);
+            },
+
+            CURLOPT_HEADERFUNCTION => function (\CurlHandle $_, string $line) use (&$rawHeaders, &$headerBytes, &$exceededHeaders): int {
+                $headerBytes += strlen($line);
+
+                if ($headerBytes > self::MAX_HEADER_BYTES) {
+                    $exceededHeaders = true;
+
+                    return 0;
+                }
+
+                $rawHeaders[] = $line;
+
+                return strlen($line);
+            },
+        ])]]></code>
+      <code><![CDATA[curl_setopt_array($handle, [
+            CURLOPT_URL => $url,
+            CURLOPT_CUSTOMREQUEST => $method,
+            CURLOPT_NOBODY => $method === 'HEAD',
+
+            /*
+             * 🛑 §8.3.9 resolve-then-pin. The URL keeps the hostname — so
+             * `Host`, SNI and certificate verification all use the real name —
+             * while the connection goes to the address AddressGuard already
+             * classified. Passing the IP in the URL instead would break
+             * certificate validation and virtual hosting; passing the hostname
+             * with no pin would let the resolver answer a second time, which
+             * is the window the guard exists to close.
+             */
+            CURLOPT_RESOLVE => [$host.':'.$port.':'.$pinnedAddress],
+
+            /*
+             * 🛑 §8.3.9 "disabled redirects". Belt and braces: the client
+             * refuses a 3xx on its own, and cURL is told it may not follow one
+             * even if that check were ever removed. The empty redirect
+             * protocol set makes a followed redirect impossible rather than
+             * merely unconfigured.
+             */
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_MAXREDIRS => 0,
+
+            // §8.3.9 scheme allowlist, enforced by libcurl as well as by us,
+            // so a scheme smuggled past the parser still cannot be spoken.
+            ...$this->protocolOptions($options),
+
+            // §8.3.9's 5-second budget, as a wall-clock ceiling on the whole
+            // transfer. A per-read timeout would let a slow-drip server hold
+            // a worker open indefinitely while never technically stalling.
+            CURLOPT_TIMEOUT => $options->timeoutSeconds,
+            CURLOPT_CONNECTTIMEOUT => $options->timeoutSeconds,
+            CURLOPT_NOSIGNAL => true,
+
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
+
+            /*
+             * A reused connection was pinned by whichever request opened it.
+             * Reuse would mean a later request to the same host travelling to
+             * an address this request never validated.
+             */
+            CURLOPT_FRESH_CONNECT => true,
+            CURLOPT_FORBID_REUSE => true,
+
+            // Never: these are the two options that would put a credential on
+            // the wire or in a log without the vault being involved.
+            CURLOPT_HTTPAUTH => CURLAUTH_NONE,
+            CURLOPT_UNRESTRICTED_AUTH => false,
+            CURLOPT_VERBOSE => false,
+
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_HTTPHEADER => $this->formatHeaders($headers),
+
+            /*
+             * 🛑 §8.3.9's 256 KiB cap, enforced **mid-transfer**. Checking the
+             * length after the fact is not a cap: by then the bytes are in the
+             * worker's memory, which is the resource the cap protects.
+             * `CURLOPT_MAXFILESIZE` is not a substitute either — it trusts
+             * `Content-Length`, and a hostile server simply omits it.
+             */
+            CURLOPT_WRITEFUNCTION => function (\CurlHandle $_, string $chunk) use (&$responseBody, &$exceededBody, $options): int {
+                if (strlen($responseBody) + strlen($chunk) > $options->maxResponseBytes) {
+                    $exceededBody = true;
+
+                    return 0;   // anything short of the chunk length aborts the transfer
+                }
+
+                $responseBody .= $chunk;
+
+                return strlen($chunk);
+            },
+
+            CURLOPT_HEADERFUNCTION => function (\CurlHandle $_, string $line) use (&$rawHeaders, &$headerBytes, &$exceededHeaders): int {
+                $headerBytes += strlen($line);
+
+                if ($headerBytes > self::MAX_HEADER_BYTES) {
+                    $exceededHeaders = true;
+
+                    return 0;
+                }
+
+                $rawHeaders[] = $line;
+
+                return strlen($line);
+            },
+        ])]]></code>
+    </TaintedSSRF>
+  </file>
+  <file src="app/Egress/TlsHandshakeProbe.php">
+    <TaintedSSRF>
+      <code><![CDATA[stream_socket_client(
+            'ssl://'.$this->bracket($address).':'.$port,
+            $errno,
+            $error,
+            $this->timeoutSeconds,
+            STREAM_CLIENT_CONNECT,
+            $context,
+        )]]></code>
+      <code><![CDATA[stream_socket_client(
+            'ssl://'.$this->bracket($address).':'.$port,
+            $errno,
+            $error,
+            $this->timeoutSeconds,
+            STREAM_CLIENT_CONNECT,
+            $context,
+        )]]></code>
+    </TaintedSSRF>
+  </file>
+  <file src="app/Http/Controllers/Branding/ThemeFontController.php">
+    <TaintedHeader>
+      <code><![CDATA[[
+            'Content-Type' => 'font/woff2',
+            'X-Content-Type-Options' => 'nosniff',
+            ...CachePolicy::forImmutableBrandingAsset()->headers(),
+        ]]]></code>
+    </TaintedHeader>
+  </file>
+  <file src="app/Http/Controllers/Branding/ThemeStylesheetController.php">
+    <TaintedHeader>
+      <code><![CDATA[[
+            'Content-Type' => 'text/css; charset=utf-8',
+            /*
+             * 🛑 `nosniff` even on a stylesheet DocUp generated, and the reason
+             * is the one §8.14.11 gives for the asset host: a response whose
+             * type a browser may re-guess is a response whose behaviour is not
+             * DocUp's to decide. These bytes come from the compiler and are
+             * always CSS, so declaring that nothing may second-guess it costs
+             * nothing and removes a class of question.
+             */
+            'X-Content-Type-Options' => 'nosniff',
+            ...CachePolicy::forImmutableBrandingAsset()->headers(),
+        ]]]></code>
+    </TaintedHeader>
+  </file>
+  <file src="app/Http/Controllers/Installation/IndexController.php">
+    <TaintedHeader>
+      <code><![CDATA[[
+            'X-Content-Type-Options' => 'nosniff',
+            ...($onApex
+                ? CachePolicy::forInstallationIndex()->headers()
+                : ['X-Robots-Tag' => 'noindex', ...CacheDirectives::private()->headers()]),
+        ]]]></code>
+    </TaintedHeader>
+  </file>
+  <file src="app/Http/Controllers/Readers/AuthCallbackController.php">
+    <TaintedUrlScheme>
+      <code><![CDATA[$html]]></code>
+      <code><![CDATA[$html]]></code>
+    </TaintedUrlScheme>
+  </file>
+  <file src="app/Http/Controllers/Readers/LogoutController.php">
+    <TaintedUrlComponent>
+      <code><![CDATA[$returnPath]]></code>
+    </TaintedUrlComponent>
+  </file>
+  <file src="app/Http/Controllers/SchemaController.php">
+    <TaintedHeader>
+      <code><![CDATA[[
+            'Content-Type' => 'application/schema+json',
+            'X-Content-Type-Options' => 'nosniff',
+            ...CachePolicy::forPublishedContract()->headers(),
+        ]]]></code>
+    </TaintedHeader>
+  </file>
+  <file src="app/Http/Controllers/Serving/AnalyticsBeaconController.php">
+    <TaintedHeader>
+      <code><![CDATA[$headers]]></code>
+    </TaintedHeader>
+  </file>
+  <file src="app/Http/Controllers/Serving/DocumentController.php">
+    <TaintedHeader>
+      <code><![CDATA[$directives->headers() + ReaderGate::headers($decision) + [
+                    'ETag' => $etag,
+                    RejectNonCanonicalPath::RESOLVER_HEADER => 'file.not_modified',
+                ]]]></code>
+      <code><![CDATA[[
+            'Location' => $to,
+            RejectNonCanonicalPath::RESOLVER_HEADER => $rule,
+
+            /*
+             * 🛑 `no-store`, not a short max-age. The empty-path redirect points
+             * at the default version, and §8.6.14 lets an operator or an
+             * automation rule re-point it. A cached redirect would send readers
+             * to a version that is no longer default for as long as the cache
+             * lived — and §9.3's DDoS runbook names the uncached-302 pattern,
+             * so this is a deliberate trade recorded in both directions.
+             */
+            'Cache-Control' => 'private, no-store',
+            'CDN-Cache-Control' => 'private, no-store',
+        ]]]></code>
+      <code><![CDATA[[
+            'Location' => $to,
+            RejectNonCanonicalPath::RESOLVER_HEADER => $rule,
+
+            /*
+             * 🛑 `no-store`, not a short max-age. The empty-path redirect points
+             * at the default version, and §8.6.14 lets an operator or an
+             * automation rule re-point it. A cached redirect would send readers
+             * to a version that is no longer default for as long as the cache
+             * lived — and §9.3's DDoS runbook names the uncached-302 pattern,
+             * so this is a deliberate trade recorded in both directions.
+             */
+            'Cache-Control' => 'private, no-store',
+            'CDN-Cache-Control' => 'private, no-store',
+        ]]]></code>
+      <code><![CDATA[[
+            'Location' => $to,
+            RejectNonCanonicalPath::RESOLVER_HEADER => $rule,
+
+            /*
+             * 🛑 `no-store`, not a short max-age. The empty-path redirect points
+             * at the default version, and §8.6.14 lets an operator or an
+             * automation rule re-point it. A cached redirect would send readers
+             * to a version that is no longer default for as long as the cache
+             * lived — and §9.3's DDoS runbook names the uncached-302 pattern,
+             * so this is a deliberate trade recorded in both directions.
+             */
+            'Cache-Control' => 'private, no-store',
+            'CDN-Cache-Control' => 'private, no-store',
+        ]]]></code>
+      <code><![CDATA[[
+            'Location' => $to,
+            RejectNonCanonicalPath::RESOLVER_HEADER => $rule,
+
+            /*
+             * 🛑 `no-store`, not a short max-age. The empty-path redirect points
+             * at the default version, and §8.6.14 lets an operator or an
+             * automation rule re-point it. A cached redirect would send readers
+             * to a version that is no longer default for as long as the cache
+             * lived — and §9.3's DDoS runbook names the uncached-302 pattern,
+             * so this is a deliberate trade recorded in both directions.
+             */
+            'Cache-Control' => 'private, no-store',
+            'CDN-Cache-Control' => 'private, no-store',
+        ]]]></code>
+      <code><![CDATA[[
+            RejectNonCanonicalPath::RESOLVER_HEADER => $rule.':'.RejectionReason::FileNotFound->value,
+            self::NOTICE_HEADER => $notice->header(),
+            'Content-Type' => 'text/html; charset=utf-8',
+            'Cache-Control' => 'private, no-store',
+            'CDN-Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff',
+        ]]]></code>
+    </TaintedHeader>
+  </file>
+  <file src="app/Http/Controllers/Serving/DownloadController.php">
+    <TaintedHeader>
+      <code><![CDATA[$directives->headers() + [
+                'ETag' => $etag,
+                RejectNonCanonicalPath::RESOLVER_HEADER => 'download.not_modified',
+            ]]]></code>
+    </TaintedHeader>
+  </file>
+  <file src="app/Notifications/PolicyReachabilityChanged.php">
+    <TaintedHtml>
+      <code><![CDATA['• '.$observation->summary()]]></code>
+      <code><![CDATA['• '.$observation->summary()]]></code>
+    </TaintedHtml>
+  </file>
+  <file src="app/Operations/Restore.php">
+    <TaintedTimingComparison>
+      <code><![CDATA[$was === $is]]></code>
+    </TaintedTimingComparison>
+  </file>
+  <file src="app/Seo/GeneratedStore.php">
+    <TaintedFile>
+      <code><![CDATA[$key]]></code>
+      <code><![CDATA[$root]]></code>
+      <code><![CDATA[$this->keyFor($mountId, $revision, $file)]]></code>
+    </TaintedFile>
+  </file>
+  <file src="app/Serving/CaddyInterceptHandoff.php">
+    <TaintedHeader>
+      <code><![CDATA[$value]]></code>
+      <code><![CDATA[$value]]></code>
+      <code><![CDATA[$value]]></code>
+      <code><![CDATA[$value]]></code>
+      <code><![CDATA[self::INTERNAL_PREFIX.'/'.ltrim($storageKey, '/')]]></code>
+      <code><![CDATA[self::INTERNAL_PREFIX.'/'.ltrim($storageKey, '/')]]></code>
+      <code><![CDATA[self::INTERNAL_PREFIX.'/'.ltrim($storageKey, '/')]]></code>
+      <code><![CDATA[self::INTERNAL_PREFIX.'/'.ltrim($storageKey, '/')]]></code>
+    </TaintedHeader>
+  </file>
+  <file src="app/Serving/NginxAccelHandoff.php">
+    <TaintedHeader>
+      <code><![CDATA[$value]]></code>
+      <code><![CDATA[$value]]></code>
+      <code><![CDATA[$value]]></code>
+      <code><![CDATA[$value]]></code>
+      <code><![CDATA[self::INTERNAL_PREFIX.'/'.ltrim($storageKey, '/')]]></code>
+      <code><![CDATA[self::INTERNAL_PREFIX.'/'.ltrim($storageKey, '/')]]></code>
+      <code><![CDATA[self::INTERNAL_PREFIX.'/'.ltrim($storageKey, '/')]]></code>
+      <code><![CDATA[self::INTERNAL_PREFIX.'/'.ltrim($storageKey, '/')]]></code>
+    </TaintedHeader>
+  </file>
+  <file src="app/Serving/TranslationNotice.php">
+    <TaintedUrlScheme>
+      <code><![CDATA[$this->escape($entry['href'])]]></code>
+      <code><![CDATA[$this->escape($entry['href'])]]></code>
+      <code><![CDATA[$this->escape($entry['href'])]]></code>
+      <code><![CDATA[$this->escape($entry['href'])]]></code>
+    </TaintedUrlScheme>
+  </file>
+  <file src="app/Versions/VersionSlug.php">
+    <TaintedTimingComparison>
+      <code><![CDATA[in_array($candidate, $taken, true)]]></code>
+      <code><![CDATA[in_array($candidate, $taken, true)]]></code>
+    </TaintedTimingComparison>
+  </file>
+</files>

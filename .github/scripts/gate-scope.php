@@ -83,6 +83,18 @@ final class GateScope
 
         $measures['gates.mutation_max_uncovered'] = [self::CEILING, is_int($critical['mutation_max_uncovered'] ?? null) ? $critical['mutation_max_uncovered'] : 0];
 
+        /*
+         * The ceilings on the other ways round a gate (CI-14):
+         * ignored PHPStan errors, Psalm suppressions, baselined taint flows
+         * and skip sites. GateCeilingsTest holds each equal to what the tree
+         * contains; this holds each from rising. One removed is a measure
+         * the head no longer has, which `compare` refuses. A value that is
+         * not an integer reads as unbounded, so it is a raise.
+         */
+        foreach (is_array($gates['ceilings'] ?? null) ? $gates['ceilings'] : [] as $key => $ceiling) {
+            $measures['gates.ceilings.'.$key] = [self::CEILING, is_int($ceiling) ? $ceiling : PHP_INT_MAX];
+        }
+
         $classes = [];
         $tests = [];
 
@@ -266,7 +278,15 @@ final class GateScope
 
                 if (is_array($next) && $next[0] === T_DOUBLE_ARROW) {
                     $position++;
-                    $array[is_int($value) ? $value : (string) (is_scalar($value) ? $value : '')] = self::literal($tokens, $position);
+                    $key = is_int($value) ? $value : (string) (is_scalar($value) ? $value : '');
+
+                    // 🛑 PHP keeps the last of two equal keys, silently, so a
+                    // number stated twice could be read as either copy.
+                    if (array_key_exists($key, $array)) {
+                        throw new RuntimeException("the gates block states [{$key}] twice");
+                    }
+
+                    $array[$key] = self::literal($tokens, $position);
                 } else {
                     $array[] = $value;
                 }

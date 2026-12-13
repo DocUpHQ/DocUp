@@ -258,6 +258,8 @@ broken DocUp cannot take its own manual offline.
 | [TRADEMARKS.md](TRADEMARKS.md) | what a fork may call itself |
 | [LICENSE](LICENSE) | Apache-2.0 |
 
-Every release ships two SBOMs (CycloneDX and SPDX), a signature over each and an
-in-toto attestation over each, all four verified in the release run itself.
-`VERIFYING.md` ships with them and shows the commands.
+Every release ships its source archive, two SBOMs (CycloneDX and SPDX), a
+signature over each of the three and an in-toto attestation tying each SBOM to
+the archive. All are verified in the release run against the one workflow
+allowed to sign them, and nothing is published until the gate has passed on the
+tagged commit. `VERIFYING.md` ships with them and shows the commands.

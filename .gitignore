@@ -63,6 +63,8 @@ auth.json
 # ---------------------------------------------------------------------------
 /vendor/
 /node_modules/
+# The node build image's Antora lock (deploy/node), when installed to check it.
+/deploy/node/node_modules/
 /public/build/
 /public/hot
 /public/storage
