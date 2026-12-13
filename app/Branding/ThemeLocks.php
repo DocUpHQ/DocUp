@@ -48,6 +48,7 @@ final readonly class ThemeLocks
      */
     private function __construct(public array $paths) {}
 
+    /** No token locked. */
     public static function none(): self
     {
         return new self([]);
@@ -115,11 +116,13 @@ final readonly class ThemeLocks
         return new self(array_values(array_unique($paths)));
     }
 
+    /** Whether the token is locked against deeper levels of the cascade. */
     public function locks(string $token): bool
     {
         return in_array($token, $this->paths, true);
     }
 
+    /** Whether no token is locked. */
     public function isEmpty(): bool
     {
         return $this->paths === [];

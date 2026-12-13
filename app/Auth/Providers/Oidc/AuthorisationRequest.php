@@ -180,9 +180,8 @@ final readonly class AuthorisationRequest
         }
 
         /*
-         * `docup.origins.app` is a **host**, not a URL — the trap Phase 22 hit
-         * when `startUrl()` built a schemeless `Location` header and browsers
-         * read it as a path.
+         * `docup.origins.app` is a **host**, not a URL: a schemeless `Location` header
+         * built from it is read by browsers as a path.
          */
         return 'https://'.$host.'/_/auth/oidc/callback';
     }

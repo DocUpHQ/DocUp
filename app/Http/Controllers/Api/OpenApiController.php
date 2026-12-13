@@ -30,6 +30,7 @@ use Illuminate\Http\Request;
  */
 final class OpenApiController
 {
+    /** The OpenAPI document, generated from the route table it describes (§8.19.1). */
     public function __invoke(Request $request): JsonResponse
     {
         return new JsonResponse(

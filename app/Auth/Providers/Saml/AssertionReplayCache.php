@@ -20,7 +20,7 @@ use Illuminate\Support\Facades\Cache;
  *
  * ## 🛑 Why this is `Cache::add` and not a table
  *
- * Phase 24's `oidc_authorisation_requests` is a table because DocUp *writes* an
+ * `oidc_authorisation_requests` is a table because DocUp *writes* an
  * authorisation request before the reader leaves, and the row carries state the
  * callback needs. A replay cache carries nothing: it answers one boolean, it is
  * written once per login, and every entry expires on its own.

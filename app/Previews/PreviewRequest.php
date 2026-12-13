@@ -121,9 +121,9 @@ final readonly class PreviewRequest
      * expanded. It does not matter to §8.20.5's status check, which is keyed
      * by whatever string the provider gave.
      *
-     * Nothing in Phase 32 pins a preview by SHA — the re-pinned mount uses
-     * {@see self::$headRef} — so this is the flag a later phase must consult
-     * before it does.
+     * The re-pinned mount matches builds by commit prefix (`PinnedCommit`),
+     * which an abbreviation satisfies; anything that hands the value to git
+     * must consult this first.
      */
     public function headShaIsComplete(): bool
     {

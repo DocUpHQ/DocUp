@@ -33,11 +33,10 @@ use Illuminate\Support\Facades\DB;
  *   level came from the role is re-decided on their next request instead of
  *   when the grant expires.
  *
- * 🛑 **Why a class rather than a rule.** Phase 40 (RM-79) found two writers,
- * `InstallationOwners` and `Invitations`, each with its own `new
- * RoleAssignment`, and nothing that revoked one. A bump added to each would
- * have been correct until the third writer arrived without it. So the writers
- * delegate here, and an architecture test refuses a write to the table
+ * 🛑 **Why a class rather than a rule.** Every writer of a role assignment must
+ * bump the epoch (RM-79), and a bump added to each writer is correct only until
+ * a writer arrives without it. So the writers delegate here, and an architecture
+ * test refuses a write to the table
  * anywhere else. The next writer, whether a dashboard screen, the CLI or
  * §8.13.7's directory reconciliation, gets the bump by calling this class.
  *

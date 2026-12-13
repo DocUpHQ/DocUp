@@ -444,7 +444,7 @@ The suite drives **307,200** cases through the decision function: every combinat
 | reader | no credential; an IP allowlist match and nothing else; signed in, with no role here; signed in, with a role here; a share link whose scope covers the page; a share link whose scope does not cover the page; a reader token whose scope covers the page; a reader token whose scope does not cover the page; a member holding a share link that does not cover the page; a share link that does not cover the page and a reader token that does; an expired or revoked credential; a signed-in operator with an open break-glass window |
 | surface | `proxy`, `download`, `search`, `addons` |
 
-§17's Phase 21 exit criterion is the 48 cases below: a public project with no reader policy, no mount override and no component. "private" means the version is at `members`.
+The 48 cases below are a public project with no reader policy, no mount override and no component. "private" means the version is at `members`.
 
 | # | version | listed | reader | surface | result | status | publicly cacheable | rule | reason |
 |---|---|---|---|---|---|---|---|---|---|

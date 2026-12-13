@@ -27,6 +27,7 @@ final readonly class SanitisedSvg
         public array $removed,
     ) {}
 
+    /** Whether sanitising removed anything, so the stored file differs from the upload. */
     public function wasAltered(): bool
     {
         return $this->removed !== [];

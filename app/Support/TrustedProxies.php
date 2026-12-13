@@ -5,16 +5,14 @@
 
 declare(strict_types=1);
 
-namespace App\Http;
-
-use App\Http\Middleware\TrustEdgeProxies;
+namespace App\Support;
 
 /**
  * 🛑 §8.9.5: "`TrustProxies` MUST be explicit CIDRs with a boot check
  * rejecting `*`" (RM-107, S2-13).
  *
  * The one reading of `docup.edge.trusted_proxies`, for the boot check in the
- * application's service provider, for {@see TrustEdgeProxies} and for the
+ * application's service provider, for the proxy middleware and for the
  * identity drivers' probes, so the three cannot disagree about what is
  * trusted.
  *

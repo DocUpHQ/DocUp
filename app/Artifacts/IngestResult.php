@@ -65,6 +65,7 @@ final class IngestResult
         return $formats;
     }
 
+    /** The output in this format, or null when the build produced none. */
     public function output(string $format): ?ArtifactOutput
     {
         foreach ($this->outputs as $output) {

@@ -25,6 +25,7 @@ use App\Tls\CertificateStore;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
+use Tests\Support\FailsUnderEndToEnd;
 use Tests\TestCase;
 
 /**
@@ -52,6 +53,7 @@ use Tests\TestCase;
 final class AcmeIssuanceTest extends TestCase
 {
     use DatabaseTransactions;
+    use FailsUnderEndToEnd;
 
     /** The hostname `compose.tls.yaml` aliases to the app container. */
     private const string HOST = 'docup-acme.test';
@@ -67,7 +69,7 @@ final class AcmeIssuanceTest extends TestCase
         $directory = (string) config('tls.acme.directory');
 
         if ($directory === '') {
-            $this->markTestSkipped('no ACME directory configured; run with compose.tls.yaml (DOCUP_E2E=1 makes this a failure)');
+            $this->skipOrFailEndToEnd('no ACME directory configured; run with compose.tls.yaml');
         }
 
         /*

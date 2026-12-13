@@ -172,6 +172,7 @@ final class Build extends Model
         return $this->hasMany(BuildStep::class)->orderBy('sequence');
     }
 
+    /** Whether the build has finished, one way or another. */
     public function isTerminal(): bool
     {
         return in_array($this->state, self::TERMINAL_STATES, true);
@@ -201,11 +202,9 @@ final class Build extends Model
      * them a stable contract precisely because operators build alerts on them.
      *
      * No `$detail` parameter: there is nowhere to put one. The offending entry
-     * name belongs in the build log, which arrives with the runner in Phase 06;
-     * until then it is carried by the thrown
-     * {@see IngestRejected} and returned to the
-     * caller in the API response, where the person who uploaded the tree is the
-     * one who can act on it.
+     * name is carried by the thrown {@see IngestRejected} and returned to the
+     * caller in the API response, where the person who uploaded the tree is
+     * the one who can act on it.
      */
     public function recordRejection(RejectionCode $code): void
     {

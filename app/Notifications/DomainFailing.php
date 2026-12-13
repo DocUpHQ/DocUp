@@ -34,6 +34,10 @@ use Illuminate\Notifications\Notification;
  */
 final class DomainFailing extends Notification
 {
+    /**
+     * @param  Domain  $domain  the hostname that is failing
+     * @param  string  $detail  what failed, for the operator
+     */
     public function __construct(
         private readonly Domain $domain,
         private readonly string $detail,
@@ -62,6 +66,7 @@ final class DomainFailing extends Notification
         return ['mail'];
     }
 
+    /** The first-failure warning: which hostname, what failed, and when it will be suspended. */
     public function toMail(object $notifiable): MailMessage
     {
         $deadline = ($this->domain->failing_since ?? now())

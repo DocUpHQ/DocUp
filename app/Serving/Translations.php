@@ -26,6 +26,10 @@ namespace App\Serving;
  */
 final readonly class Translations
 {
+    /**
+     * @param  ManifestReader  $manifests  which languages carry the page
+     * @param  Resolver  $resolver  the one mount matcher (§4.3/7)
+     */
     public function __construct(
         private ManifestReader $manifests,
         private Resolver $resolver,
@@ -46,8 +50,8 @@ final readonly class Translations
      * ## 🛑 `$admits` decides every sibling but this one, and it is required
      *
      * A translation group joins versions whatever their visibility, so a
-     * members-only `ja/v1` and a public `en/v1` are one group. Until Phase 40
-     * (RM-242) every public English page named the Japanese edition: in
+     * members-only `ja/v1` and a public `en/v1` are one group. Unfiltered,
+     * every public English page would name the Japanese edition (RM-242): in
      * `hreflang`, to every reader and every cache, and in the untranslated
      * banner, by URL. Which siblings may be named depends on who will read the
      * answer, and only the caller knows that — a publicly cacheable response

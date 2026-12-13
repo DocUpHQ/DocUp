@@ -27,7 +27,7 @@ use Tests\TestCase;
  *
  * > "Omitted PKCE, a reused `nonce`, a wrong `iss`, a wrong `aud`, `alg: none`,
  * > a missing `at_hash` and an unpinned `kid` are each rejected with **distinct
- * > audit events**." (§17, Phase 24)
+ * > audit events**." (§17)
  *
  * Five of the seven are properties of a token and live here. The other two —
  * omitted PKCE and a **reused** nonce — are properties of the stored exchange

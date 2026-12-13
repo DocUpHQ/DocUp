@@ -15,7 +15,7 @@ use Illuminate\Http\JsonResponse;
 /**
  * §8.19.1's "branding tokens": §8.15.3's token catalogue — every name a theme
  * revision may set, its type, its bounds and the deepest level that may set
- * it (Phase 42, RM-26 O-05).
+ * it (RM-26 O-05).
  *
  * Read-only by construction: the catalogue is code (core tokens and plugin
  * extensions), not configuration, so a theme author's client learns what it
@@ -23,6 +23,7 @@ use Illuminate\Http\JsonResponse;
  */
 final class BrandingTokenController
 {
+    /** §8.15.3's token catalogue: every name a theme revision may set, with its type and bounds. */
     public function index(): JsonResponse
     {
         return new JsonResponse([

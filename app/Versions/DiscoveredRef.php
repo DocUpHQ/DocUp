@@ -21,6 +21,12 @@ namespace App\Versions;
  */
 final readonly class DiscoveredRef
 {
+    /**
+     * @param  string  $name  the branch or tag name, without `refs/heads/` or `refs/tags/`
+     * @param  RefKind  $kind  whether it is a branch or a tag
+     * @param  string  $commitSha  the commit it points at; an annotated tag's own object
+     *                             until {@see self::withCommit()} gives its peeled commit
+     */
     public function __construct(
         public string $name,
         public RefKind $kind,

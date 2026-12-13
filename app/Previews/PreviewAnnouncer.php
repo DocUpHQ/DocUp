@@ -61,6 +61,10 @@ use App\Source\Provider;
  */
 final readonly class PreviewAnnouncer
 {
+    /**
+     * @param  HardenedEgressClient  $egress  the only way out (§4.3/7)
+     * @param  CredentialVault  $vault  opens a provider credential (§8.3.3)
+     */
     public function __construct(
         private HardenedEgressClient $egress,
         private CredentialVault $vault,

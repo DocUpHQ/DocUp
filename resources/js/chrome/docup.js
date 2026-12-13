@@ -200,7 +200,7 @@ ${RESET.map(([property, value]) => `  ${property}: ${value} !important;`).join('
 /* §8.14.7's logo: bounded to the bar, its own aspect ratio kept. */
 .brand .logo { max-block-size: 2em; inline-size: auto; }
 
-/* §8.14.7's footer, in its own root at the end of <body> (Phase 43, D1-05). */
+/* §8.14.7's footer, in its own root at the end of <body> (D1-05). */
 .footer {
   display: flex;
   flex-wrap: wrap;
@@ -2007,7 +2007,7 @@ async function start() {
     }
 
     /*
-     * §8.14.7's footer (Phase 43, RM-57 D1-05): a third host at the end of
+     * §8.14.7's footer (RM-57 D1-05): a third host at the end of
      * `<body>`, for the reason the feedback widget has its own — the end of
      * the page is the only other position §4.3/6 leaves, and a footer drawn in
      * the top bar's root would sit at the top. Not drawn at all when the
@@ -2022,7 +2022,7 @@ async function start() {
 }
 
 /**
- * 🛑 §8.14.7's logo, as an `<img>` from the asset host (Phase 43, RM-57 D1-05).
+ * 🛑 §8.14.7's logo, as an `<img>` from the asset host (RM-57 D1-05).
  *
  * Until Phase 43 an uploaded, sanitised logo reached the payload and nothing
  * drew it. The URL is the payload's — `ThemeAssets::urlFor()`, the
@@ -2077,7 +2077,7 @@ function safeAssetUrl(value) {
 }
 
 /**
- * §8.14.7's footer: column headings and links, as text (Phase 43, RM-57 D1-05).
+ * §8.14.7's footer: column headings and links, as text (RM-57 D1-05).
  *
  * 🛑 Text and `href` only, like the navigation in the bar. The links were
  * validated on save (`ChromeContent::links()`), and an `href` that is not
@@ -2131,7 +2131,7 @@ function renderFooter(host, payload) {
 
 /**
  * 🛑 §8.11.9: `rel=canonical` in the DOM, as well as in the `Link` header
- * (Phase 43, RM-119 B-61).
+ * (RM-119 B-61).
  *
  * Crawlers that ignore `Link` headers would otherwise see one indexable copy
  * per serving alias. The URL is the payload's, which is

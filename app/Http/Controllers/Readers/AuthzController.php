@@ -87,6 +87,14 @@ final readonly class AuthzController
      */
     private const int DENY_CACHE_SECONDS = 30;
 
+    /**
+     * @param  RoutingSnapshotLoader  $snapshots  the host's routing snapshot, the serving path's
+     *                                            one database read (§8.9.1)
+     * @param  Resolver  $resolver  the one mount matcher (§4.3/7)
+     * @param  ManifestReader  $manifests  a version's manifest, and the files it lists
+     * @param  ReaderGate  $gate  §8.12.21's gate: load the policy, decide, record
+     * @param  ReaderResolver  $readers  the reader a request presents
+     */
     public function __construct(
         private RoutingSnapshotLoader $snapshots,
         private Resolver $resolver,
@@ -95,6 +103,10 @@ final readonly class AuthzController
         private ReaderResolver $readers,
     ) {}
 
+    /**
+     * The edge's subrequest: may this request read this path? Answered by status code (§8.12.13,
+     * Tier B).
+     */
     public function __invoke(Request $request): Response
     {
         /*

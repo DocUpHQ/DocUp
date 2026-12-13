@@ -24,6 +24,10 @@ use App\Branding\Values\TokenValue;
  */
 final readonly class TokenPair
 {
+    /**
+     * @param  TokenValue  $light  the value in the light scheme
+     * @param  TokenValue  $dark  the value in the dark scheme
+     */
     public function __construct(
         public TokenValue $light,
         public TokenValue $dark,
@@ -35,6 +39,7 @@ final readonly class TokenPair
         return new self($value, $value);
     }
 
+    /** The value in one colour scheme. */
     public function for(ColourScheme $scheme): TokenValue
     {
         return $scheme === ColourScheme::Light ? $this->light : $this->dark;

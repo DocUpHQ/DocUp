@@ -52,6 +52,7 @@ final class PolicySimulationController
     use ResolvesApiSubjects;
     use ResolvesTokenActor;
 
+    /** @param  PolicySimulator  $simulator  the policy simulator (§8.12.25) */
     public function __construct(private readonly PolicySimulator $simulator) {}
 
     /**

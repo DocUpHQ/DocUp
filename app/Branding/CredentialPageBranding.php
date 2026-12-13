@@ -41,8 +41,7 @@ namespace App\Branding;
  * shared Inertia prop or a layout could reintroduce a tenant name without any
  * controller changing.
  *
- * Phase 26b wrote §8.12.16's reader credential page to this rule before the
- * mechanism existed and recorded it as owed; this is the mechanism.
+ * §8.12.16's reader credential page follows this rule, and this is the mechanism.
  */
 final readonly class CredentialPageBranding
 {

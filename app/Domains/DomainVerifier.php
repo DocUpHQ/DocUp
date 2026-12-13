@@ -38,6 +38,11 @@ use Illuminate\Support\Facades\DB;
  */
 final readonly class DomainVerifier
 {
+    /**
+     * @param  AgreeingResolvers  $resolvers  the resolvers that must agree before a
+     *                                        record counts as found or as gone
+     * @param  string|null  $docsApex  null for the configured apex
+     */
     public function __construct(
         private AgreeingResolvers $resolvers,
         private ?string $docsApex = null,
@@ -179,7 +184,7 @@ final readonly class DomainVerifier
     /**
      * The resolvers a running installation uses, from configuration.
      *
-     * The list itself is `AgreeingResolvers`' to build, since Phase 19's
+     * The list itself is `AgreeingResolvers`' to build, since the
      * permission endpoint needs the same one — two readers of
      * `domains.resolvers` could end up asking different resolvers, which
      * would mean a hostname that verified against one pair and was refused

@@ -10,7 +10,7 @@
 # natively where nginx replaces the whole set.
 
 # Composer gets a stage of its own, so that its image is named on a `FROM` line
-# (Phase 39, CI-10). Dependabot reads only `FROM` lines, so the
+# (CI-10). Dependabot reads only `FROM` lines, so the
 # `COPY --from=composer:2` this replaces was pinned by nobody and updated by
 # nobody. Only the one binary is copied out of it, further down.
 FROM composer:2@sha256:faffbcaa22e8687143d4d26d474105f78a9ab13cd2835e3292b52d2768d75e50 AS composer
@@ -28,8 +28,8 @@ FROM composer:2@sha256:faffbcaa22e8687143d4d26d474105f78a9ab13cd2835e3292b52d276
 # A MINOR version is the thing that may not arrive by itself: it is a language
 # upgrade, it is what SPEC 11.1 pins, and it belongs in a diff somebody read.
 #
-# 🛑 Since Phase 39 the patch level does not arrive by itself either (CI-10,
-# §9.3.6). The digest fixes the bytes, and the tag says which line they came
+# 🛑 Since CI-10 the patch level does not arrive by itself either
+# (§9.3.6). The digest fixes the bytes, and the tag says which line they came
 # from. Until then an 8.5 security release arrived without a commit, and so
 # would anything else pushed under the tag. Now a moved tag is a Dependabot
 # pull request, which the gate and the image scan see before anything ships it.
@@ -60,7 +60,7 @@ FROM dunglas/frankenphp:1-php8.5@sha256:5d79780df5aabf790f6812481b2515a209a5a9a1
 #   opcache    production throughput
 #   redis      Valkey is mandatory (SPEC 11.1)
 #   pcov       coverage measurement (SPEC 8.9.1, SPEC 9.4)
-#   ldap       SPEC 8.12.4's `ldap` driver (Phase 26b)
+#   ldap       SPEC 8.12.4's `ldap` driver
 #
 # 🛑 `ldap` is in the IMAGE and a composer `suggest`, which is not a
 # contradiction. SPEC 11.2's original plan was `directorytree/ldaprecord` as a
@@ -72,7 +72,7 @@ FROM dunglas/frankenphp:1-php8.5@sha256:5d79780df5aabf790f6812481b2515a209a5a9a1
 # box. The driver's probe names the extension when it is absent.
 #
 # 🛑 The base image's record of which packages it installed only as
-# dependencies is saved first and put back afterwards (Phase 39, CI-10).
+# dependencies is saved first and put back afterwards (CI-10).
 # install-php-extensions ends by reinstalling, by name, every package it found
 # installed, and apt then takes each of them for one somebody asked for. The
 # purge below removes the compiler's dependencies only because apt still knows
@@ -95,7 +95,7 @@ RUN apt-mark showauto > /tmp/base-auto \
     && rm -f /tmp/base-auto \
     && rm -rf /var/lib/apt/lists/*
 
-# 🛑 The compiler leaves with the build (Phase 39, CI-10, §9.3.6).
+# 🛑 The compiler leaves with the build (CI-10, §9.3.6).
 #
 # The base keeps the toolchain that compiling an extension needs, its
 # PHPIZE_DEPS, and so did this image, though nothing in it runs while DocUp

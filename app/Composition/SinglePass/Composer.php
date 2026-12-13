@@ -21,7 +21,7 @@ use App\Config\DocupConfig;
  * > from the resolved plan, with documented per-preset precedence when a
  * > repository ships its own"
  *
- * The precedence is {@see self::PRECEDENCE} and it is a **closed table**:
+ * The precedence is {@see self::precedence()} and it is a **closed table**:
  * every shipped preset has an entry, and a preset with no generator is
  * refused rather than built. That is the whole of the phase's safety
  * argument in one place — a toolchain DocUp cannot write the source list
@@ -42,35 +42,45 @@ final readonly class Composer
      * preset. Rendered into the operator documentation and asserted by a
      * test, for the reason §8.7.13 gives about the mode matrix.
      *
-     * @var array<string, string>
+     * A method rather than a constant. A constant's expression is evaluated
+     * when the class is compiled, where no coverage driver sees it, so §9.4's
+     * mutation gate counted every word of this table as untested and could
+     * run no test against it. Here, `ModeBehaviourTest` holds every word to
+     * the committed documentation.
+     *
+     * @return array<string, string>
      */
-    public const PRECEDENCE = [
-        'antora' => 'DocUp writes the playbook into `/workspace/composition` and points Antora at it '
-            .'with no `--fetch`. A repository\'s own `antora-playbook.yml` stays on disk and is '
-            .'**never read**, so it can neither add a source nor redirect one. Each source\'s own '
-            .'`antora.yml` is still authoritative for its component name, version and nav — that is '
-            .'the source\'s own content, not the site\'s shape.',
+    public static function precedence(): array
+    {
+        return [
+            'antora' => 'DocUp writes the playbook into `/workspace/composition` and points Antora at it '
+                .'with no `--fetch`. A repository\'s own `antora-playbook.yml` stays on disk and is '
+                .'**never read**, so it can neither add a source nor redirect one. Each source\'s own '
+                .'`antora.yml` is still authoritative for its component name, version and nav — that is '
+                .'the source\'s own content, not the site\'s shape.',
 
-        'mkdocs' => 'Not supported. `mkdocs-monorepo-plugin` composes through `!include`, which reads '
-            .'a path out of the included file — so a contributing repository would be able to name a '
-            .'fourth source from inside its own `mkdocs.yml`, which §8.7.12 forbids. Composing MkDocs '
-            .'safely means DocUp generating a file per source and discarding each repository\'s own, '
-            .'and that is a different feature from including theirs.',
+            'mkdocs' => 'Not supported. `mkdocs-monorepo-plugin` composes through `!include`, which reads '
+                .'a path out of the included file — so a contributing repository would be able to name a '
+                .'fourth source from inside its own `mkdocs.yml`, which §8.7.12 forbids. Composing MkDocs '
+                .'safely means DocUp generating a file per source and discarding each repository\'s own, '
+                .'and that is a different feature from including theirs.',
 
-        'sphinx' => 'Not supported. §8.7.12 names `sphinx-multiproject`, but that extension selects '
-            .'**one** docset per build through a `PROJECT` environment variable — it is a '
-            .'one-repository-many-docsets tool, not a many-repositories-one-site one. Sphinx\'s actual '
-            .'answer to this shape is intersphinx, which is `mount` mode plus §8.7.16. Recorded as a '
-            .'proposed amendment to §8.7.12.',
+            'sphinx' => 'Not supported. §8.7.12 names `sphinx-multiproject`, but that extension selects '
+                .'**one** docset per build through a `PROJECT` environment variable — it is a '
+                .'one-repository-many-docsets tool, not a many-repositories-one-site one. Sphinx\'s actual '
+                .'answer to this shape is intersphinx, which is `mount` mode plus §8.7.16. Recorded as a '
+                .'proposed amendment to §8.7.12.',
 
-        'mdbook' => 'Not supported. mdBook has one `SUMMARY.md` and one source root by design.',
-        'docusaurus' => 'Not supported. Multi-instance plugins compose docsets inside one repository, '
-            .'not across checkouts, and the configuration that would do it is the repository\'s own JavaScript.',
-        'vitepress' => 'Not supported, for the same reason as Docusaurus: the configuration is executable '
-            .'and is the repository\'s.',
-        'starlight' => 'Not supported, for the same reason as Docusaurus.',
-    ];
+            'mdbook' => 'Not supported. mdBook has one `SUMMARY.md` and one source root by design.',
+            'docusaurus' => 'Not supported. Multi-instance plugins compose docsets inside one repository, '
+                .'not across checkouts, and the configuration that would do it is the repository\'s own JavaScript.',
+            'vitepress' => 'Not supported, for the same reason as Docusaurus: the configuration is executable '
+                .'and is the repository\'s.',
+            'starlight' => 'Not supported, for the same reason as Docusaurus.',
+        ];
+    }
 
+    /** @param  AntoraPlaybook  $antora  the Antora playbook for a plan (§8.7.12) */
     public function __construct(private AntoraPlaybook $antora = new AntoraPlaybook) {}
 
     /**
@@ -78,21 +88,28 @@ final readonly class Composer
      *
      * @param  list<SourceSlot>  $slots  every contributing source, primary first
      * @param  DocupConfig  $primary  the primary component's configuration
+     * @param  array<string, string>  $refs  the ref each source was pinned at, keyed by
+     *                                       the hex of its source id, for its edit links
      *
      * @throws CompositionRefused when the preset cannot be composed, or the
      *                            composition it would need is incomplete
      */
-    public function compose(ToolchainPreset $preset, array $slots, DocupConfig $primary, string $uiBundle): GeneratedComposition
-    {
+    public function compose(
+        ToolchainPreset $preset,
+        array $slots,
+        DocupConfig $primary,
+        string $uiBundle,
+        array $refs = [],
+    ): GeneratedComposition {
         if ($preset->key !== 'antora') {
             throw CompositionRefused::of(
                 CompositionRejection::SinglePassUnsupportedToolchain,
                 $preset->name.' cannot be composed in a single pass: '
-                    .(self::PRECEDENCE[$preset->key] ?? 'no precedence is documented for this preset'),
+                    .(self::precedence()[$preset->key] ?? 'no precedence is documented for this preset'),
             );
         }
 
-        return $this->antora->generate($slots, $primary, $uiBundle);
+        return $this->antora->generate($slots, $primary, $uiBundle, $refs);
     }
 
     /** Whether a preset can be composed at all, for a check before a build row exists. */
@@ -113,7 +130,7 @@ final readonly class Composer
             '|---|---|---|',
         ];
 
-        foreach (self::PRECEDENCE as $preset => $rule) {
+        foreach (self::precedence() as $preset => $rule) {
             $supported = str_starts_with($rule, 'Not supported') ? 'refused' : '**supported**';
             $lines[] = '| `'.$preset.'` | '.$supported.' | '.str_replace('|', '\\|', $rule).' |';
         }

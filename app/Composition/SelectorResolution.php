@@ -36,6 +36,17 @@ final readonly class SelectorResolution
         public ResolutionOutcome $outcome,
     ) {}
 
+    /**
+     * The selector found a build.
+     *
+     * @param  SelectorKind  $kind  the selector asked
+     * @param  string|null  $value  its value; null for a selector that takes none
+     * @param  MirrorFallback|null  $fallback  the mirror fallback in force; null for none
+     * @param  Build  $build  the build it selected, whose commit is recorded with it
+     * @param  string|null  $label  the version label the build's ref carries; null for none
+     * @param  string|null  $ref  the ref it was built from; null when it records none
+     * @param  ResolutionOutcome  $outcome  which rule selected it
+     */
     public static function matched(
         SelectorKind $kind,
         ?string $value,
@@ -48,6 +59,14 @@ final readonly class SelectorResolution
         return new self($kind, $value, $fallback, $build, $label, $ref, $build->commit_sha, $outcome);
     }
 
+    /**
+     * The selector found no build.
+     *
+     * @param  SelectorKind  $kind  the selector asked
+     * @param  string|null  $value  its value; null for a selector that takes none
+     * @param  MirrorFallback|null  $fallback  the mirror fallback in force; null for none
+     * @param  ResolutionOutcome  $outcome  why nothing was selected
+     */
     public static function unresolved(
         SelectorKind $kind,
         ?string $value,
@@ -57,6 +76,7 @@ final readonly class SelectorResolution
         return new self($kind, $value, $fallback, null, null, null, null, $outcome);
     }
 
+    /** Whether a build was selected. */
     public function resolved(): bool
     {
         return $this->build instanceof Build;

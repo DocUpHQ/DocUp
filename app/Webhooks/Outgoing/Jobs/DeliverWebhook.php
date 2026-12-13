@@ -53,6 +53,7 @@ final class DeliverWebhook implements ShouldQueue
      */
     private readonly string $deliveryId;
 
+    /** @param  string  $deliveryId  the delivery, raw 16 bytes; queued as text */
     public function __construct(string $deliveryId)
     {
         $this->deliveryId = Uuid::toText($deliveryId);
@@ -64,6 +65,7 @@ final class DeliverWebhook implements ShouldQueue
         return Uuid::toBytes($this->deliveryId);
     }
 
+    /** Attempt the delivery, unless it has gone or is already settled. */
     public function handle(OutgoingWebhooks $webhooks, OrganisationContext $context): void
     {
         /*

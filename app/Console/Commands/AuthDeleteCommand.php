@@ -15,7 +15,7 @@ use App\Support\Uuid;
 use Illuminate\Console\Command;
 
 /**
- * `docup:auth:delete` — delete a binding nothing depends on (Phase 42, RM-2,
+ * `docup:auth:delete` — delete a binding nothing depends on (RM-2,
  * RM-22). A binding that credentials or identities still refer to is refused
  * by {@see Bindings::delete()}, as through the API.
  */
@@ -29,6 +29,7 @@ final class AuthDeleteCommand extends Command
 
     protected $description = 'Delete an authentication binding nothing depends on (§8.12.2)';
 
+    /** Delete an authentication binding nothing depends on (§8.12.2). */
     public function handle(Bindings $bindings, OrganisationContext $context): int
     {
         $id = Uuid::tryToBytes((string) $this->argument('binding'));

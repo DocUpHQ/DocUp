@@ -40,11 +40,13 @@ final readonly class SectionBatch
         public array $sections,
     ) {}
 
+    /** Whether the batch holds no section. */
     public function isEmpty(): bool
     {
         return $this->sections === [];
     }
 
+    /** How many sections the batch holds. */
     public function count(): int
     {
         return count($this->sections);

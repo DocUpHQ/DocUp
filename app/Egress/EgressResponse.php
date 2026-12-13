@@ -26,11 +26,13 @@ final readonly class EgressResponse
         public string $pinnedAddress,
     ) {}
 
+    /** Whether the status is in the 2xx range. */
     public function successful(): bool
     {
         return $this->status >= 200 && $this->status < 300;
     }
 
+    /** A header's first value, by its name in any case, or null when it is absent. */
     public function header(string $name): ?string
     {
         return $this->headers[strtolower($name)][0] ?? null;

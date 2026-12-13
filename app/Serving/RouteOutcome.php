@@ -61,6 +61,7 @@ final class RouteOutcome
         return new self(kind: RouteKind::Redirect, matchedRule: $matchedRule, redirectTo: $to);
     }
 
+    /** A route refused: the rule that matched it, and why. */
     public static function rejected(string $matchedRule, RejectionReason $reason): self
     {
         return new self(kind: RouteKind::Rejected, matchedRule: $matchedRule, reason: $reason);

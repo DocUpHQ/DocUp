@@ -23,8 +23,8 @@ use Illuminate\Console\Command;
  *
  * It follows that a scheduler which is not running turns this from a safety
  * net into nothing at all, silently. `docup:doctor` reports the scheduler
- * for that reason, which is the check Phase 11 added after finding that
- * nothing in the compose file had ever run `schedule:work`.
+ * for that reason, because a compose file that never runs `schedule:work`
+ * would otherwise fail nothing.
  */
 final class ProbeTlsCommand extends Command
 {
@@ -34,6 +34,7 @@ final class ProbeTlsCommand extends Command
 
     protected $description = 'Handshake with every serving domain and record expiry, issuer and error (§8.10.17)';
 
+    /** Handshake with every serving domain and record expiry, issuer and error (§8.10.17). */
     public function handle(TlsProber $prober): int
     {
         $host = $this->option('host');

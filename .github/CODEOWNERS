@@ -2,7 +2,7 @@
 #
 # Who should read a change, and the paths where that matters most.
 #
-# 🛑 SPEC 9.4, amended in Phase 39: this file routes review; it does not
+# 🛑 SPEC 9.4, as amended (CI-02): this file routes review; it does not
 # enforce it. DocUp has one maintainer, and GitHub does not let an author
 # approve their own pull request, so code-owner review is not required. The one
 # control on the gate thresholds is the check in gate.yml that fails when one

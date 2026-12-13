@@ -26,6 +26,7 @@ use App\Tls\CertificateRejection;
  */
 final readonly class Jws
 {
+    /** @param  \OpenSSLAsymmetricKey  $key  the account's private key */
     public function __construct(private \OpenSSLAsymmetricKey $key) {}
 
     /**
@@ -139,6 +140,7 @@ final readonly class Jws
         return $token.'.'.$this->thumbprint();
     }
 
+    /** RFC 7515's base64url: the URL-safe alphabet, without padding. */
     public static function base64url(string $raw): string
     {
         return rtrim(strtr(base64_encode($raw), '+/', '-_'), '=');

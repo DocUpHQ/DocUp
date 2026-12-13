@@ -266,7 +266,7 @@ final class Project extends Model
 
             // 🛑 Every organisation role holder gains or loses their roles
             // here, so §10.8's permission epoch moves in the same transaction
-            // (Phase 40, RM-79). See RoleAssignments::inheritanceChanged().
+            // (RM-79). See RoleAssignments::inheritanceChanged().
             app(RoleAssignments::class)->inheritanceChanged($this, $actorId);
         });
     }

@@ -9,6 +9,7 @@ namespace App\Http\Controllers\Readers;
 
 use App\Readers\ReaderCookies;
 use App\Readers\ReaderHandoff;
+use App\Readers\ReaderInput;
 use App\Readers\ReaderRejection;
 use App\Readers\ReaderSessions;
 use App\Serving\RoutingSnapshotLoader;
@@ -40,11 +41,17 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final readonly class LogoutController
 {
+    /**
+     * @param  RoutingSnapshotLoader  $snapshots  the host's routing snapshot, the serving path's
+     *                                            one database read (§8.9.1)
+     * @param  ReaderSessions  $sessions  the server-side reader sessions (§12.4)
+     */
     public function __construct(
         private RoutingSnapshotLoader $snapshots,
         private ReaderSessions $sessions,
     ) {}
 
+    /** End the reader's session on this origin, and on no other (§8.12.10). */
     public function __invoke(Request $request): Response
     {
         $snapshot = $this->snapshots->load((string) $request->getHost());
@@ -53,7 +60,8 @@ final readonly class LogoutController
             return ReaderRejection::notFound();
         }
 
-        $returnPath = ReaderHandoff::safeReturnPath((string) $request->input('return', '/'));
+        // §8.12.23: a `return` given as a list is read as none, never cast.
+        $returnPath = ReaderHandoff::safeReturnPath(ReaderInput::string($request->input('return')) ?? '/');
         $handle = $request->cookies->get(ReaderCookies::SESSION);
 
         if (is_string($handle) && $handle !== '') {

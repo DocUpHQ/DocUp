@@ -112,6 +112,7 @@ final class RequestId
         $this->upstream = $inbound;
     }
 
+    /** The identifier the caller sent, logged beside ours and never used as it; null when none. */
     public function upstream(): ?string
     {
         return $this->upstream;

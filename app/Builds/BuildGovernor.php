@@ -66,8 +66,8 @@ final class BuildGovernor
      * freeze rather than taste: this class is constructed as a **default
      * parameter value** in `BuildPipeline` and `BuildTrigger` (`new
      * BuildGovernor`), so a required argument would break both signatures —
-     * two Phase 06 interfaces that Phase 33 has no business reshaping to add
-     * a notification channel. `app()` here is the same idiom
+     * two frozen interfaces that a notification channel has no business reshaping.
+     * `app()` here is the same idiom
      * `BelongsToOrganisation` uses for the tenancy context, for the same
      * reason: the dependency is real, the construction site is not reachable.
      */

@@ -19,8 +19,10 @@ use Illuminate\Http\Response;
  */
 final class IndexSitemapController
 {
+    /** @param  InstallationFiles  $files  the documentation apex's generated files (§8.2.7) */
     public function __construct(private readonly InstallationFiles $files) {}
 
+    /** The documentation apex's own `sitemap.xml` (§8.2.7). */
     public function __invoke(): Response
     {
         return response($this->files->sitemap(), 200, $this->files->headers('application/xml'));

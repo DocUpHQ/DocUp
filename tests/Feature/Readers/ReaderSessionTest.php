@@ -13,6 +13,7 @@ use App\Artifacts\Publisher;
 use App\Auth\OrganisationContext;
 use App\Auth\Role;
 use App\Auth\RoleAssignments;
+use App\Http\Controllers\Readers\HandoffController;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
@@ -21,17 +22,20 @@ use App\Models\User;
 use App\Readers\Grants\Grant;
 use App\Readers\PkceChallenge;
 use App\Readers\ReaderCookies;
+use App\Readers\ReaderHandoff;
 use App\Readers\ReaderHandoffState;
 use App\Readers\ReaderSessions;
 use App\Support\Epoch;
 use App\Support\Invalidation;
 use App\Support\Uuid;
+use App\Unsafe\UnsafeMode;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
+use Symfony\Component\HttpFoundation\Cookie;
 use Symfony\Component\HttpFoundation\Response;
 use Tests\Support\AbuseCorpus;
 use Tests\Support\ArchiveWriter;
@@ -507,6 +511,33 @@ final class ReaderSessionTest extends TestCase
      * Also §10.8's proving test for `permission_epoch`
      * ({@see Epoch::provenBy()}).
      */
+    /**
+     * 🛑 §8.1.5 (A-01): under single-origin mode no grant is minted, even
+     * for a signed-in reader on a page the public may read. Every decision
+     * there is the public's, so a grant would record a session the decision
+     * ignored, for the edge to honour later.
+     */
+    public function test_single_origin_mode_mints_no_grant_for_a_signed_in_reader(): void
+    {
+        $this->actingAs($this->member);
+        $session = array_intersect_key($this->signIn($this->alphaOne), [ReaderCookies::SESSION => true]);
+        $this->assertNotSame([], $session, 'the sign-in left a session');
+
+        $this->alphaVersion->forceFill(['visibility' => 'public'])->save();
+        Invalidation::bumpAuthz(projectId: $this->alpha->id, cause: 'visibility change', organisationId: $this->organisation->id);
+        Cache::flush();
+
+        $control = $this->read($this->alphaOne, $session);
+        $control->assertOk();
+        $this->assertArrayHasKey(ReaderCookies::GRANT, self::cookiesOf($control), 'the control: a session on a public page is granted');
+
+        config()->set(UnsafeMode::SingleOrigin->configKey(), true);
+
+        $read = $this->read($this->alphaOne, $session);
+        $read->assertOk();
+        $this->assertArrayNotHasKey(ReaderCookies::GRANT, self::cookiesOf($read), '🛑 no grant under single-origin mode');
+    }
+
     public function test_a_dashboard_role_revoked_mid_session_denies_on_the_next_request(): void
     {
         $this->actingAs($this->member);
@@ -627,6 +658,235 @@ final class ReaderSessionTest extends TestCase
     }
 
     /**
+     * 🛑 §8.12.23: a value given as a list is read as no value, on every leg
+     * of the handoff that reads one. It is not cast to "Array", which PHP
+     * raises as an error and Laravel answers with a 500.
+     *
+     * Without a domain or a challenge the handoff has nothing to mint for, so
+     * it refuses. A return path given as a list is read as none, as an absent
+     * one is: the reader goes back to the root.
+     */
+    public function test_a_value_given_as_a_list_is_read_as_none_on_every_leg(): void
+    {
+        $this->actingAs($this->member);
+
+        $query = [
+            'domain' => Uuid::toText($this->domainIdFor($this->alphaOne)),
+            'challenge' => str_repeat('a', 43),
+            'return' => '/en/latest/',
+        ];
+        $handoff = 'https://'.config('docup.origins.app').'/reader/handoff?';
+
+        foreach (['domain', 'challenge'] as $name) {
+            $this->assertNotFound($this->getExactly($handoff.http_build_query([$name => [$query[$name]]] + $query)));
+        }
+
+        $this->assertStringStartsWith(
+            'https://'.$this->alphaOne.'/_/auth/callback?code=',
+            (string) $this->getExactly($handoff.http_build_query(['return' => ['/en/latest/']] + $query))->headers->get('Location'),
+            '🛑 the handoff, with a return path given as a list',
+        );
+
+        $start = $this->getExactly('https://'.$this->alphaOne.'/_/auth/start?'.http_build_query(['return' => ['/en/latest/']]));
+        $this->assertSame(302, $start->getStatusCode(), '🛑 the start, with a return path given as a list');
+        parse_str((string) parse_url((string) $start->headers->get('Location'), PHP_URL_QUERY), $next);
+        $this->assertSame('/', $next['return'] ?? null);
+
+        $signedIn = $this->signIn($this->alphaOne);
+        $logout = TestResponse::fromBaseResponse($this->app->handle(
+            Request::create("https://{$this->alphaOne}/_/auth/logout", 'POST', ['return' => ['/en/latest/']], $signedIn),
+        ));
+
+        $logout->assertRedirect('/');
+        $this->assertNotFound($this->read($this->alphaOne, $signedIn));
+    }
+
+    /**
+     * 🛑 The page the reader started from chooses the project. On a domain
+     * with alpha at its root and beta under `/manual/`, a start from a beta
+     * page is handed off for beta, and the callback signs the reader in to
+     * beta.
+     *
+     * Every other domain here has one mount, so the root and the page the
+     * reader started from resolve to the same project, and a handoff that
+     * resolved the root instead would pass every other test. The callback
+     * redeems the code against the project its own return path resolves to,
+     * so a code minted for the root's project is refused there.
+     */
+    public function test_the_return_path_chooses_the_project_on_a_shared_domain(): void
+    {
+        $shared = 'shared-'.bin2hex(random_bytes(3)).'.example';
+        $this->customDomain($shared, $this->alpha);
+
+        DB::table('domain_mounts')->insert([
+            'id' => Uuid::v7(),
+            'organisation_id' => $this->organisation->id,
+            'domain_id' => $this->domainIdFor($shared),
+            'project_id' => $this->beta->id,
+            'path_prefix' => 'manual',
+            'mode' => 'serve',
+            'mount_exposure' => 'inherit',
+            'position' => 1,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        Cache::flush();
+
+        $this->actingAs($this->member);
+
+        $callback = $this->completeHandoff($shared, '/manual/en/latest/');
+
+        $this->assertSame(200, $callback->getStatusCode(), '🛑 the callback refused the code the handoff minted');
+        $this->assertSame(
+            $this->beta->id,
+            DB::table('reader_handoff_codes')->where('domain_id', $this->domainIdFor($shared))->value('project_id'),
+            '🛑 the handoff minted for the root project, not the page the reader started from',
+        );
+    }
+
+    /**
+     * 🛑 §8.9.3's hard 404 on the documentation origin's own endpoints. A host
+     * the installation does not serve, or a path no mount on it covers, has
+     * no session to start or end, and answering anything else would make
+     * them a probe for which hostnames and paths exist.
+     *
+     * A logout naming a path no mount covers still clears every cookie and
+     * goes where it was told: there is no session to end, and nothing to say.
+     */
+    public function test_the_start_and_logout_legs_refuse_what_no_mount_serves(): void
+    {
+        $unknown = 'nowhere-'.bin2hex(random_bytes(3)).'.example';
+        $prefixed = 'prefixed-'.bin2hex(random_bytes(3)).'.example';
+        $this->customDomain($prefixed, $this->alpha, 'manual');
+        Cache::flush();
+
+        $this->assertNotFound($this->getExactly("https://{$unknown}/_/auth/start?return=/en/latest/"));
+        $this->assertNotFound($this->postExactly("https://{$unknown}/_/auth/logout"));
+        $this->assertNotFound($this->getExactly("https://{$prefixed}/_/auth/start?return=/elsewhere/"));
+        $this->assertSame(302, $this->getExactly("https://{$prefixed}/_/auth/start?return=/manual/en/latest/")->getStatusCode(), 'the control');
+
+        $logout = $this->postExactly("https://{$prefixed}/_/auth/logout?return=/elsewhere/", [ReaderCookies::SESSION => 'a-handle-for-nothing']);
+
+        $logout->assertRedirect('/elsewhere/');
+        $this->assertEqualsCanonicalizing(
+            ReaderCookies::documentationOrigin(),
+            array_map(static fn (Cookie $cookie): string => $cookie->getName(), $logout->baseResponse->headers->getCookies()),
+        );
+    }
+
+    /**
+     * 🛑 A logout with no session, or one this origin does not know, is still
+     * a logout: every cookie of §12.4 is expired, and the response is never
+     * stored. Only a session the handle resolves is revoked.
+     */
+    public function test_a_logout_without_a_known_session_clears_every_cookie(): void
+    {
+        foreach (['no session cookie' => [], 'an unknown handle' => [ReaderCookies::SESSION => 'a-handle-for-nothing']] as $case => $cookies) {
+            $logout = $this->postExactly("https://{$this->alphaOne}/_/auth/logout", $cookies);
+
+            $this->assertSame(302, $logout->getStatusCode(), $case);
+            $this->assertSame('/', $logout->headers->get('Location'), $case);
+            $this->assertStringContainsString('no-store', (string) $logout->headers->get('Cache-Control'), $case);
+            $this->assertStringContainsString('private', (string) $logout->headers->get('Cache-Control'), $case);
+            $this->assertSame('Cookie', $logout->headers->get('Vary'), $case);
+            $this->assertSame('noindex, nofollow', $logout->headers->get('X-Robots-Tag'), $case);
+
+            foreach ($logout->baseResponse->headers->getCookies() as $cookie) {
+                $this->assertTrue($cookie->isCleared(), "{$case}: {$cookie->getName()} is expired");
+            }
+
+            $this->assertCount(count(ReaderCookies::documentationOrigin()), $logout->baseResponse->headers->getCookies(), $case);
+        }
+    }
+
+    /**
+     * 🛑 The loop breaker (§18.10). A browser that follows the redirect and
+     * then discards the state cookie bounces between the two origins with a
+     * 302 at each end and nothing that looks like an error. The start leg
+     * counts its attempts in the cookie it sets and, at the limit, says that
+     * cookies are blocked instead. Every start is private and never stored.
+     */
+    public function test_the_start_leg_counts_its_attempts_and_breaks_the_loop(): void
+    {
+        $url = "https://{$this->alphaOne}/_/auth/start?return=/en/latest/";
+        $cookies = [];
+
+        for ($attempt = 1; $attempt <= ReaderHandoff::MAX_ATTEMPTS; $attempt++) {
+            $start = $this->getExactly($url, $cookies);
+
+            $this->assertSame(302, $start->getStatusCode(), "attempt {$attempt}");
+            $this->assertStringContainsString('no-store', (string) $start->headers->get('Cache-Control'));
+            $this->assertStringContainsString('private', (string) $start->headers->get('Cache-Control'));
+            $this->assertSame('Cookie', $start->headers->get('Vary'));
+            $this->assertSame('noindex, nofollow', $start->headers->get('X-Robots-Tag'));
+
+            $cookies = [ReaderCookies::STATE => self::cookiesOf($start)[ReaderCookies::STATE] ?? ''];
+            $this->assertSame($attempt, ReaderHandoffState::fromCookie($cookies[ReaderCookies::STATE])?->attempt);
+        }
+
+        $blocked = $this->getExactly($url, $cookies);
+
+        $this->assertSame(409, $blocked->getStatusCode(), '🛑 the loop is broken, not followed');
+        $this->assertStringContainsString('Sign-in could not complete', (string) $blocked->getContent());
+    }
+
+    /**
+     * 🛑 The handoff refuses with §8.12.23's 404 whatever it cannot resolve
+     * to one project on one serving domain:
+     *
+     * - no signed-in user, which the `auth` middleware owns, so the
+     *   controller is asked directly;
+     * - a domain that does not exist, or whose host serves nothing yet;
+     * - a path no mount on the domain covers;
+     * - a project deleted between the routing snapshot's read and the
+     *   handoff's own, the race its last check closes. The snapshot is read
+     *   per request, so the deletion is made in that window.
+     *
+     * A minted redirect is private, never stored, and sends no `Referer`.
+     */
+    public function test_the_handoff_refuses_what_it_cannot_resolve(): void
+    {
+        $alphaOne = Uuid::toText($this->domainIdFor($this->alphaOne));
+
+        $this->assertNotFound(TestResponse::fromBaseResponse(
+            $this->app->make(HandoffController::class)(Request::create('/reader/handoff', 'GET', ['domain' => $alphaOne, 'challenge' => str_repeat('a', 43)])),
+        ));
+
+        $this->actingAs($this->member);
+
+        $unverified = 'unverified-'.bin2hex(random_bytes(3)).'.example';
+        $prefixed = 'prefixed-'.bin2hex(random_bytes(3)).'.example';
+        $this->customDomain($unverified, $this->alpha, verified: false);
+        $this->customDomain($prefixed, $this->alpha, 'manual');
+        Cache::flush();
+
+        $this->assertNotFound($this->handoff(['domain' => Uuid::toText(Uuid::v7())]));
+        $this->assertNotFound($this->handoff(['domain' => Uuid::toText($this->domainIdFor($unverified))]));
+        $this->assertNotFound($this->handoff(['domain' => Uuid::toText($this->domainIdFor($prefixed)), 'return' => '/elsewhere/']));
+
+        $minted = $this->handoff(['domain' => $alphaOne]);
+
+        $this->assertSame(302, $minted->getStatusCode(), 'the control');
+        $this->assertStringContainsString('no-store', (string) $minted->headers->get('Cache-Control'));
+        $this->assertStringContainsString('private', (string) $minted->headers->get('Cache-Control'));
+        // The dashboard's Inertia middleware adds its own name to the list.
+        $this->assertContains('Cookie', array_map('trim', explode(',', (string) $minted->headers->get('Vary'))));
+        $this->assertSame('noindex, nofollow', $minted->headers->get('X-Robots-Tag'));
+        $this->assertSame('no-referrer', $minted->headers->get('Referrer-Policy'));
+
+        $deleted = false;
+        DB::connection()->beforeExecuting(function (string $query) use (&$deleted): void {
+            if (! $deleted && str_starts_with($query, 'select * from `projects` where `projects`.`id` = ?')) {
+                $deleted = true;
+                DB::table('projects')->where('id', $this->alpha->id)->update(['deleted_at' => now()]);
+            }
+        });
+
+        $this->assertNotFound($this->handoff(['domain' => $alphaOne]));
+        $this->assertTrue($deleted, 'the deletion was made in the window');
+    }
+
+    /**
      * 🛑 A handoff code is single-use, and the second attempt is refused.
      *
      * §8.12.10's "single-use handoff code", which is what stops a code leaked
@@ -742,9 +1002,9 @@ final class ReaderSessionTest extends TestCase
     }
 
     /** Steps 1–3 of the handoff, returning the callback's raw response. */
-    private function completeHandoff(string $host): Response
+    private function completeHandoff(string $host, string $returnPath = '/en/latest/'): Response
     {
-        $start = $this->getExactly("https://{$host}/_/auth/start?return=/en/latest/");
+        $start = $this->getExactly("https://{$host}/_/auth/start?return={$returnPath}");
 
         $location = (string) $start->headers->get('Location');
         $state = self::cookiesOf($start)[ReaderCookies::STATE] ?? '';
@@ -862,7 +1122,7 @@ final class ReaderSessionTest extends TestCase
         return [$project, $version];
     }
 
-    private function customDomain(string $host, Project $project): void
+    private function customDomain(string $host, Project $project, string $prefix = '', bool $verified = true): void
     {
         $domainId = Uuid::v7();
 
@@ -871,8 +1131,8 @@ final class ReaderSessionTest extends TestCase
             'organisation_id' => $this->organisation->id,
             'host' => $host,
             'kind' => 'custom',
-            'state' => 'active',
-            'verified_at' => now(),
+            'state' => $verified ? 'active' : 'pending',
+            'verified_at' => $verified ? now() : null,
             'created_at' => now(),
             'updated_at' => now(),
         ]);
@@ -882,7 +1142,7 @@ final class ReaderSessionTest extends TestCase
             'organisation_id' => $this->organisation->id,
             'domain_id' => $domainId,
             'project_id' => $project->id,
-            'path_prefix' => '',
+            'path_prefix' => $prefix,
             'mode' => 'serve',
             'mount_exposure' => 'inherit',
             'position' => 0,
@@ -892,6 +1152,20 @@ final class ReaderSessionTest extends TestCase
     }
 
     /** @return string raw 16 bytes */
+    /**
+     * The handoff, signed in as whoever the test acts as, for the given
+     * values over a well-formed challenge and the root project's path.
+     *
+     * @param  array<string, string>  $query
+     * @return TestResponse<Response>
+     */
+    private function handoff(array $query): TestResponse
+    {
+        return $this->getExactly(
+            'https://'.config('docup.origins.app').'/reader/handoff?'.http_build_query($query + ['challenge' => str_repeat('a', 43), 'return' => '/en/latest/']),
+        );
+    }
+
     private function domainIdFor(string $host): string
     {
         return (string) DB::table('domains')->where('host', $host)->value('id');

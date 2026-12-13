@@ -36,6 +36,7 @@ final class WebhookDeliveryController
      */
     private const PAGE = 50;
 
+    /** An outgoing endpoint's deliveries (§8.19.4). */
     public function index(Request $request, string $endpoint): JsonResponse
     {
         $resolved = $this->locate(WebhookEndpoint::class, $endpoint);
@@ -69,6 +70,7 @@ final class WebhookDeliveryController
         ]);
     }
 
+    /** One of an outgoing endpoint's deliveries (§8.19.4). */
     public function show(Request $request, string $endpoint, string $delivery): JsonResponse
     {
         $resolved = $this->locate(WebhookEndpoint::class, $endpoint);

@@ -23,7 +23,7 @@ use Tests\TestCase;
 
 /**
  * 🛑 §8.12.2: "Third-party drivers MUST be installable without migrations"
- * (Phase 42, RM-133 C-13).
+ * (RM-133 C-13).
  *
  * The registry had been a `private const array`, so a new driver needed a
  * core edit. A package now registers its class under `docup.auth.drivers`,

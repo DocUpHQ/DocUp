@@ -79,6 +79,22 @@ use Illuminate\Support\Facades\Log;
  */
 final class BuildPipeline
 {
+    /**
+     * @param  RefResolver  $refs  a ref's commit, and a repository's default branch
+     * @param  Spool  $spool  the job directory the runner works from
+     * @param  Publisher  $publisher  publishes what a build produced
+     * @param  CredentialVault  $vault  opens a repository's credential for the fetch
+     * @param  SecretRedactor  $redactor  keeps the build's secrets out of its log
+     * @param  SandboxPolicy|null  $policy  null for the configured one
+     * @param  Dispatcher|null  $dispatcher  null for the configured one
+     * @param  BuildLogArchive|null  $archive  null for one on the container's
+     *                                         artifact store
+     * @param  BuildGovernor  $governor  counts consecutive failures for §8.5.17
+     * @param  FragmentCache|null  $fragments  §8.5.19's cache; null for a new one
+     * @param  Composer  $composer  composes the components' outputs into one artifact
+     * @param  BuildDurations  $durations  records each build's duration (§15.1)
+     * @param  RequestId|null  $correlation  null for the container's
+     */
     public function __construct(
         private readonly RefResolver $refs,
         private readonly Spool $spool,
@@ -196,137 +212,19 @@ final class BuildPipeline
          */
         $this->correlate($request);
 
-        /*
-         * 🛑 §8.1.7's hosting-only mode, refused at the top and before
-         * anything is read. "with `DOCUP_BUILDS_ENABLED=false` the
-         * application boots with no runner, and a build trigger is refused
-         * with a stable identifier rather than queued forever."
-         *
-         * Queueing would be the kinder-looking failure and the worse one:
-         * a request sitting in `queued` on an installation that has
-         * deliberately removed its runner is indistinguishable from a busy
-         * queue, and the author would wait for a build nothing will ever
-         * claim.
-         */
-        if (! $this->policy->buildsEnabled) {
-            $request->settle('rejected', 'rejected.builds_disabled');
-
-            return null;
-        }
-
-        /*
-         * 🛑 §8.5.12's verdict, read from the spool because this process
-         * has no socket and cannot run the test itself. A sandbox that
-         * failed its self-test is an installation whose isolation nobody
-         * has verified, and §8.5.12 makes that a refusal rather than a
-         * degraded mode.
-         *
-         * Absent is not the same as failed, and both refuse: no verdict
-         * means no runner has started since this spool was created, so the
-         * same thing is true — nothing has checked.
-         */
-        $selfTest = $this->spool->readSelfTest();
-
-        if ($selfTest === null || ! $selfTest['passed']) {
-            $request->settle('rejected', 'infra.sandbox_self_test_failed');
-
-            return null;
-        }
-
-        $version = $request->version;
+        $version = $this->admissibleVersion($request);
 
         if (! $version instanceof ProjectVersion) {
-            $request->settle('rejected', 'rejected.version_missing');
-
             return null;
         }
 
-        /*
-         * 🛑 §8.5.10: "Fork-PR builds MUST be **off by default** with an
-         * explicit opt-in and a written threat statement."
-         *
-         * Before the component, the source and the plan — before anything
-         * at all is read on behalf of this request. A fork build that got
-         * as far as `fetch` would already have asked a provider for a ref
-         * on somebody else's behalf, and a policy refusal that depends on
-         * a repository being attached is a policy refusal that reports
-         * something else entirely when one is not.
-         *
-         * `credentialFor()` independently withholds every secret from a
-         * fork build, so the two controls do not depend on each other
-         * being right.
-         */
-        if ($request->from_fork === true && $version->project?->fork_builds_enabled !== true) {
-            $request->settle('rejected', 'rejected.fork_builds_disabled');
+        $target = $this->targetFor($request, $version);
 
+        if ($target === null) {
             return null;
         }
 
-        $component = $this->componentFor($request, $version);
-
-        if (! $component instanceof Component) {
-            $request->settle('rejected', 'rejected.no_component');
-
-            return null;
-        }
-
-        /*
-         * 🛑 §8.7.12's two modes diverge here, and only here.
-         *
-         * `mount` builds ONE component from ONE source, which is every
-         * project by default and is what the rest of this method was
-         * written around. `single_pass` builds the whole version from
-         * every contributing source "side by side in one sandbox", so the
-         * slot list is resolved first and the primary slot supplies the
-         * component, source and repository the pipeline is shaped around —
-         * §8.7.3 gives the primary mount the root, which makes its
-         * `.docup.yaml` the project's build configuration.
-         *
-         * `$slots` is empty in `mount` mode, and every difference below is
-         * guarded on it being non-empty. One branch, named once.
-         */
-        $slots = $this->isSinglePass($version) ? $this->slotsFor($version) : [];
-
-        if ($slots !== []) {
-            $primary = $slots[0];
-            $component = $primary->component;
-            $source = $primary->source;
-            $repository = $primary->repository;
-        } else {
-            if ($this->isSinglePass($version)) {
-                /*
-                 * A composed version with nothing to compose. Refused with
-                 * its own identifier rather than `no_repository_attached`,
-                 * because the remedy is different: one is "attach a
-                 * repository", the other is "mount something".
-                 */
-                $request->settle('rejected', CompositionRejection::SinglePassNoSources->value);
-
-                return null;
-            }
-
-            $source = ComponentSource::query()
-                ->where('component_id', $component->id)
-                ->where('state', 'active')
-                ->first();
-
-            if (! $source instanceof ComponentSource) {
-                // §8.3.2: a component with no attached repository is a component
-                // nothing can build. Reported as a refusal rather than a failure,
-                // because no build was ever possible.
-                $request->settle('rejected', 'rejected.no_repository_attached');
-
-                return null;
-            }
-
-            $repository = $source->repository;
-
-            if (! $repository instanceof Repository) {
-                $request->settle('rejected', 'rejected.no_repository_attached');
-
-                return null;
-            }
-        }
+        ['component' => $component, 'source' => $source, 'repository' => $repository, 'slots' => $slots] = $target;
 
         // ------------------------------------------------------------ plan
         //
@@ -523,169 +421,27 @@ final class BuildPipeline
              * the preset. Before the fragment digest below, because the
              * composition is an input to the build's output and a digest
              * that did not cover it would serve one composition's bytes
-             * for another's — the §8.5.19 mistake Phase 13 found with
+             * for another's — the §8.5.19 mistake once made with
              * `$DOCUP_BASE_PATH`, in a new place.
              */
             if ($slots !== []) {
-                $toolchain = $this->composeSinglePass($toolchain, $slots);
+                $toolchain = $this->composeSinglePass($toolchain, $slots, $plan->refsBySource());
             }
 
-            /*
-             * 🛑 §8.5.25's component variables, read once and never during
-             * `fetch`. A fork **or pull-request** build gets nothing at all
-             * — "withheld entirely from fork and pull-request builds
-             * regardless of the `public` flag" (§8.5.10, §8.20.2).
-             *
-             * This read `from_fork` alone, so a pull request from a branch
-             * of the repository itself — the common case — received every
-             * component variable including the secret ones.
-             */
-            $variables = ComponentEnvironment::forComponent(
-                $component,
-                $build->buildRequest?->untrustedSource() === true,
-            );
-
-            $fragment = $this->fragmentFor($plan, $toolchain, $variables);
-            $cached = $this->fragments->lookup($repository->id, $fragment->bytes());
-
-            if ($variables->makesFragmentUncacheable()) {
-                // 🛑 §8.5.19: a configuration that referenced a secret may not
-                // be served from the cache either, so the hit is discarded
-                // rather than merely not recorded.
-                $cached = null;
-            }
-
-            if ($slots !== []) {
-                /*
-                 * 🛑 §8.7.13's "fragment cacheability" row, made real:
-                 * `single_pass` is "not cacheable per source: the output of
-                 * one source depends on the others, which is what the
-                 * shared pass is for."
-                 *
-                 * §8.5.19's digest is per source and the cache is keyed per
-                 * repository, so a composed build's fragment would be
-                 * indexed under one contributing repository and be a
-                 * function of all of them. The hit is discarded rather than
-                 * the lookup skipped, so the one place that decides
-                 * cacheability stays one place.
-                 */
-                $cached = null;
-            }
-
-            if ($cached instanceof Build) {
-                /*
-                 * 🛑 §8.5.19: "A cache hit skips the environment and build
-                 * stages entirely — this is what makes a shared API
-                 * repository feeding 40 projects affordable." Those two and
-                 * no others: `collect`, `store` and `publish` still run,
-                 * because this version needs its own artifacts and §8.21.6
-                 * allows exactly one way to produce them.
-                 */
-                $recorder->skip($steps[Stage::Environment->value], 'skipped.fragment_cache_hit');
-                $recorder->skip($steps[Stage::Build->value], 'skipped.fragment_cache_hit');
-
-                $this->narrate('fragment cache hit: reusing build '.bin2hex($cached->id).' (§8.5.19)');
-                $this->fragments->recordHit($build, $repository->id, $fragment->bytes());
-
-                $archive = $this->rehydrate($cached, $buildHex);
-            } else {
-                $this->runEnvironmentStage($recorder, $steps, $build, $toolchain, $variables, $waitSeconds);
-
-                $this->stage($recorder, $steps, Stage::Build, fn (): RunOutcome => $this->build(
-                    $build,
-                    $component,
-                    $repository,
-                    $plan,
-                    $toolchain,
-                    $variables,
-                    $waitSeconds,
-                ));
-
-                /*
-                 * 🛑 The HEX form, which is what the run specification
-                 * carried. `getRawOriginal('id')` is the raw 16 bytes
-                 * (§9.1.1), and using it here built a filename that could
-                 * never match the one the runner wrote — so a build that had
-                 * succeeded and produced a 2 MB tar was reported as
-                 * `contract.no_output_directory`, which is the one failure
-                 * identifier guaranteed to send an author looking at their
-                 * own `mkdocs.yml`.
-                 */
-                $archive = $this->spool->output($buildHex.'-build');
-
-                $this->fragments->remember(
-                    $build,
-                    $repository->id,
-                    $fragment->bytes(),
-
-                    /*
-                     * 🛑 A composed build is remembered but never
-                     * `cacheable`. §8.7.13 says `single_pass` output is
-                     * "not cacheable per source", and the direction that
-                     * matters is this one: a composed artifact offered to
-                     * a later `mount`-mode build of one contributing
-                     * repository would serve three repositories' pages
-                     * under one component's prefix.
-                     *
-                     * Recorded rather than skipped so `build_fragments`
-                     * still answers "what did this build key on", which is
-                     * what makes a cache miss explicable.
-                     */
-                    cacheable: $slots === [] && ! $variables->makesFragmentUncacheable(),
-                );
-
-                $this->fragments->link($build, $repository->id, $fragment->bytes(), wasHit: false);
-            }
-
-            $this->stage($recorder, $steps, Stage::Collect, function () use ($archive): void {
-                if (! is_file($archive) || filesize($archive) === 0) {
-                    throw BuildFailure::of(FailureClass::Contract, 'no_output_directory', Stage::Collect);
-                }
-            });
-
-            // One component in Phase 06; §8.7's composition is Phase 13-15.
-            $recorder->skip($steps[Stage::Compose->value], 'skipped.single_component');
-
-            $outcome = $this->stage(
+            $archive = $this->produceArchive(
                 $recorder,
                 $steps,
-                Stage::Store,
-                fn () => $this->publish($build, $version, $archive, $request, $plan),
+                $build,
+                $component,
+                $repository,
+                $plan,
+                $toolchain,
+                $slots !== [],
+                $buildHex,
+                $waitSeconds,
             );
 
-            /*
-             * Narrated by hand, because this step is marked succeeded
-             * directly rather than through `stage()` — the work happened
-             * inside `store`, which owns the compare-and-swap. Without
-             * this line the log skips straight from `store` to
-             * `finalise` and an author reading it cannot tell whether a
-             * publish was attempted.
-             */
-            $recorder->succeed($steps[Stage::Publish->value]);
-            $this->narrate('publish: ok');
-
-            // §8.16's index arrives in Phase 29.
-            $recorder->skip($steps[Stage::Index->value], 'skipped.search_index_phase_29');
-
-            $this->stage($recorder, $steps, Stage::Finalise, function () use ($build, $outcome): void {
-                /*
-                 * 🛑 §8.8.4: losing the compare-and-swap is not failing. The
-                 * artifacts are valid and selectable; this build simply is
-                 * not the one being served, and `success_unpublished` is the
-                 * state §10.3 gives it so that nobody chases a phantom error
-                 * every time two builds finish together.
-                 */
-                $build->forceFill([
-                    'state' => $outcome->published ? 'published' : 'success_unpublished',
-                    'finished_at' => now(),
-                ])->save();
-            });
-
-            $this->narrate($outcome->published
-                ? 'published — the version now serves this build'
-                : 'succeeded, but another build won the pointer (§8.8.4)');
-
-            $request->forceFill(['state' => 'completed', 'build_id' => $build->id])->save();
+            $this->collectAndPublish($recorder, $steps, $build, $version, $request, $plan, $archive);
 
             return $build->refresh();
         } catch (BuildFailure $failure) {
@@ -728,6 +484,370 @@ final class BuildPipeline
             $this->spool->discard($buildHex.'-fetch');
             $this->spool->discard($buildHex.'-build');
         }
+    }
+
+    /**
+     * Collect, store, publish and finalise a build whose archive exists,
+     * then mark its request completed.
+     *
+     * @param  array<string, BuildStep>  $steps
+     *
+     * @throws BuildFailure when the archive is empty, or a stage fails
+     */
+    private function collectAndPublish(
+        StepRecorder $recorder,
+        array $steps,
+        Build $build,
+        ProjectVersion $version,
+        BuildRequest $request,
+        BuildPlan $plan,
+        string $archive,
+    ): void {
+        $this->stage($recorder, $steps, Stage::Collect, function () use ($archive): void {
+            if (! is_file($archive) || filesize($archive) === 0) {
+                throw BuildFailure::of(FailureClass::Contract, 'no_output_directory', Stage::Collect);
+            }
+        });
+
+        // Nothing to compose inside one build: `mount` mode composes the
+        // version when it publishes (§8.7), and `single_pass` composed
+        // before the build stage.
+        $recorder->skip($steps[Stage::Compose->value], 'skipped.single_component');
+
+        $outcome = $this->stage(
+            $recorder,
+            $steps,
+            Stage::Store,
+            fn () => $this->publish($build, $version, $archive, $request, $plan),
+        );
+
+        /*
+         * Narrated by hand, because this step is marked succeeded
+         * directly rather than through `stage()` — the work happened
+         * inside `store`, which owns the compare-and-swap. Without
+         * this line the log skips straight from `store` to
+         * `finalise` and an author reading it cannot tell whether a
+         * publish was attempted.
+         */
+        $recorder->succeed($steps[Stage::Publish->value]);
+        $this->narrate('publish: ok');
+
+        // §8.16's index is built after this build, by the search indexer.
+        $recorder->skip($steps[Stage::Index->value], 'skipped.search_index_phase_29');
+
+        $this->stage($recorder, $steps, Stage::Finalise, function () use ($build, $outcome): void {
+            /*
+             * 🛑 §8.8.4: losing the compare-and-swap is not failing. The
+             * artifacts are valid and selectable; this build simply is
+             * not the one being served, and `success_unpublished` is the
+             * state §10.3 gives it so that nobody chases a phantom error
+             * every time two builds finish together.
+             */
+            $build->forceFill([
+                'state' => $outcome->published ? 'published' : 'success_unpublished',
+                'finished_at' => now(),
+            ])->save();
+        });
+
+        $this->narrate($outcome->published
+            ? 'published — the version now serves this build'
+            : 'succeeded, but another build won the pointer (§8.8.4)');
+
+        $request->forceFill(['state' => 'completed', 'build_id' => $build->id])->save();
+    }
+
+    /**
+     * The version a trigger builds, once the request has passed the gates
+     * checked before anything is read on its behalf.
+     *
+     * Each gate settles the request with its own identifier and returns
+     * null: §8.5.4 treats a refused trigger as an outcome, not a failure.
+     */
+    private function admissibleVersion(BuildRequest $request): ?ProjectVersion
+    {
+        /*
+         * 🛑 §8.1.7's hosting-only mode, refused at the top and before
+         * anything is read. "with `DOCUP_BUILDS_ENABLED=false` the
+         * application boots with no runner, and a build trigger is refused
+         * with a stable identifier rather than queued forever."
+         *
+         * Queueing would be the kinder-looking failure and the worse one:
+         * a request sitting in `queued` on an installation that has
+         * deliberately removed its runner is indistinguishable from a busy
+         * queue, and the author would wait for a build nothing will ever
+         * claim.
+         */
+        if (! $this->policy->buildsEnabled) {
+            $request->settle('rejected', 'rejected.builds_disabled');
+
+            return null;
+        }
+
+        /*
+         * 🛑 §8.5.12's verdict, read from the spool because this process
+         * has no socket and cannot run the test itself. A sandbox that
+         * failed its self-test is an installation whose isolation nobody
+         * has verified, and §8.5.12 makes that a refusal rather than a
+         * degraded mode.
+         *
+         * Absent is not the same as failed, and both refuse: no verdict
+         * means no runner has started since this spool was created, so the
+         * same thing is true — nothing has checked.
+         */
+        $selfTest = $this->spool->readSelfTest();
+
+        if ($selfTest === null || ! $selfTest['passed']) {
+            $request->settle('rejected', 'infra.sandbox_self_test_failed');
+
+            return null;
+        }
+
+        $version = $request->version;
+
+        if (! $version instanceof ProjectVersion) {
+            $request->settle('rejected', 'rejected.version_missing');
+
+            return null;
+        }
+
+        /*
+         * 🛑 §8.5.10: "Fork-PR builds MUST be **off by default** with an
+         * explicit opt-in and a written threat statement."
+         *
+         * Before the component, the source and the plan — before anything
+         * at all is read on behalf of this request. A fork build that got
+         * as far as `fetch` would already have asked a provider for a ref
+         * on somebody else's behalf, and a policy refusal that depends on
+         * a repository being attached is a policy refusal that reports
+         * something else entirely when one is not.
+         *
+         * `credentialFor()` independently withholds every secret from a
+         * fork build, so the two controls do not depend on each other
+         * being right.
+         */
+        if ($request->from_fork === true && $version->project?->fork_builds_enabled !== true) {
+            $request->settle('rejected', 'rejected.fork_builds_disabled');
+
+            return null;
+        }
+
+        return $version;
+    }
+
+    /**
+     * What a request builds: its component, that component's source and
+     * repository, and in `single_pass` every contributing slot.
+     *
+     * Settles the request and returns null when there is nothing to build,
+     * with an identifier that names the remedy.
+     *
+     * @return array{component: Component, source: ComponentSource, repository: Repository, slots: list<SourceSlot>}|null
+     */
+    private function targetFor(BuildRequest $request, ProjectVersion $version): ?array
+    {
+        $component = $this->componentFor($request, $version);
+
+        if (! $component instanceof Component) {
+            $request->settle('rejected', 'rejected.no_component');
+
+            return null;
+        }
+
+        /*
+         * 🛑 §8.7.12's two modes diverge here, and only here.
+         *
+         * `mount` builds ONE component from ONE source, which is every
+         * project by default and is what the pipeline was written around.
+         * `single_pass` builds the whole version from every contributing
+         * source "side by side in one sandbox", so the slot list is
+         * resolved first and the primary slot supplies the
+         * component, source and repository the pipeline is shaped around —
+         * §8.7.3 gives the primary mount the root, which makes its
+         * `.docup.yaml` the project's build configuration.
+         *
+         * `$slots` is empty in `mount` mode, and every difference in `run()` is
+         * guarded on it being non-empty. One branch, named once.
+         */
+        $slots = $this->isSinglePass($version) ? $this->slotsFor($version) : [];
+
+        if ($slots !== []) {
+            $primary = $slots[0];
+
+            return [
+                'component' => $primary->component,
+                'source' => $primary->source,
+                'repository' => $primary->repository,
+                'slots' => $slots,
+            ];
+        }
+
+        if ($this->isSinglePass($version)) {
+            /*
+             * A composed version with nothing to compose. Refused with
+             * its own identifier rather than `no_repository_attached`,
+             * because the remedy is different: one is "attach a
+             * repository", the other is "mount something".
+             */
+            $request->settle('rejected', CompositionRejection::SinglePassNoSources->value);
+
+            return null;
+        }
+
+        $source = ComponentSource::query()
+            ->where('component_id', $component->id)
+            ->where('state', 'active')
+            ->first();
+
+        if (! $source instanceof ComponentSource) {
+            // §8.3.2: a component with no attached repository is a component
+            // nothing can build. Reported as a refusal rather than a failure,
+            // because no build was ever possible.
+            $request->settle('rejected', 'rejected.no_repository_attached');
+
+            return null;
+        }
+
+        $repository = $source->repository;
+
+        if (! $repository instanceof Repository) {
+            $request->settle('rejected', 'rejected.no_repository_attached');
+
+            return null;
+        }
+
+        return ['component' => $component, 'source' => $source, 'repository' => $repository, 'slots' => []];
+    }
+
+    /**
+     * The build's output archive: rehydrated from §8.5.19's fragment cache,
+     * or made by the environment and build stages and remembered there.
+     *
+     * @param  array<string, BuildStep>  $steps
+     * @param  bool  $composed  a `single_pass` build, whose output no fragment may serve or be served by
+     * @return string the archive's path in the spool
+     *
+     * @throws BuildFailure when the environment or build stage fails
+     */
+    private function produceArchive(
+        StepRecorder $recorder,
+        array $steps,
+        Build $build,
+        Component $component,
+        Repository $repository,
+        BuildPlan $plan,
+        ToolchainPlan $toolchain,
+        bool $composed,
+        string $buildHex,
+        ?int $waitSeconds,
+    ): string {
+        /*
+         * 🛑 §8.5.25's component variables, read once and never during
+         * `fetch`. A fork **or pull-request** build gets nothing at all
+         * — "withheld entirely from fork and pull-request builds
+         * regardless of the `public` flag" (§8.5.10, §8.20.2).
+         *
+         * This read `from_fork` alone, so a pull request from a branch
+         * of the repository itself — the common case — received every
+         * component variable including the secret ones.
+         */
+        $variables = ComponentEnvironment::forComponent(
+            $component,
+            $build->buildRequest?->untrustedSource() === true,
+        );
+
+        $fragment = $this->fragmentFor($plan, $toolchain, $variables);
+        $cached = $this->fragments->lookup($repository->id, $fragment->bytes());
+
+        if ($variables->makesFragmentUncacheable()) {
+            // 🛑 §8.5.19: a configuration that referenced a secret may not
+            // be served from the cache either, so the hit is discarded
+            // rather than merely not recorded.
+            $cached = null;
+        }
+
+        if ($composed) {
+            /*
+             * 🛑 §8.7.13's "fragment cacheability" row, made real:
+             * `single_pass` is "not cacheable per source: the output of
+             * one source depends on the others, which is what the
+             * shared pass is for."
+             *
+             * §8.5.19's digest is per source and the cache is keyed per
+             * repository, so a composed build's fragment would be
+             * indexed under one contributing repository and be a
+             * function of all of them. The hit is discarded rather than
+             * the lookup skipped, so the one place that decides
+             * cacheability stays one place.
+             */
+            $cached = null;
+        }
+
+        if ($cached instanceof Build) {
+            /*
+             * 🛑 §8.5.19: "A cache hit skips the environment and build
+             * stages entirely — this is what makes a shared API
+             * repository feeding 40 projects affordable." Those two and
+             * no others: `collect`, `store` and `publish` still run,
+             * because this version needs its own artifacts and §8.21.6
+             * allows exactly one way to produce them.
+             */
+            $recorder->skip($steps[Stage::Environment->value], 'skipped.fragment_cache_hit');
+            $recorder->skip($steps[Stage::Build->value], 'skipped.fragment_cache_hit');
+
+            $this->narrate('fragment cache hit: reusing build '.bin2hex($cached->id).' (§8.5.19)');
+            $this->fragments->recordHit($build, $repository->id, $fragment->bytes());
+
+            $archive = $this->rehydrate($cached, $buildHex);
+        } else {
+            $this->runEnvironmentStage($recorder, $steps, $build, $toolchain, $variables, $waitSeconds);
+
+            $this->stage($recorder, $steps, Stage::Build, fn (): RunOutcome => $this->build(
+                $build,
+                $component,
+                $repository,
+                $plan,
+                $toolchain,
+                $variables,
+                $waitSeconds,
+            ));
+
+            /*
+             * 🛑 The HEX form, which is what the run specification
+             * carried. `getRawOriginal('id')` is the raw 16 bytes
+             * (§9.1.1), and using it here built a filename that could
+             * never match the one the runner wrote — so a build that had
+             * succeeded and produced a 2 MB tar was reported as
+             * `contract.no_output_directory`, which is the one failure
+             * identifier guaranteed to send an author looking at their
+             * own `mkdocs.yml`.
+             */
+            $archive = $this->spool->output($buildHex.'-build');
+
+            $this->fragments->remember(
+                $build,
+                $repository->id,
+                $fragment->bytes(),
+
+                /*
+                 * 🛑 A composed build is remembered but never
+                 * `cacheable`. §8.7.13 says `single_pass` output is
+                 * "not cacheable per source", and the direction that
+                 * matters is this one: a composed artifact offered to
+                 * a later `mount`-mode build of one contributing
+                 * repository would serve three repositories' pages
+                 * under one component's prefix.
+                 *
+                 * Recorded rather than skipped so `build_fragments`
+                 * still answers "what did this build key on", which is
+                 * what makes a cache miss explicable.
+                 */
+                cacheable: ! $composed && ! $variables->makesFragmentUncacheable(),
+            );
+
+            $this->fragments->link($build, $repository->id, $fragment->bytes(), wasHit: false);
+        }
+
+        return $archive;
     }
 
     /**
@@ -929,11 +1049,9 @@ final class BuildPipeline
         /*
          * 🛑 `orderedSources()` is a list of `sourceId:sha` STRINGS for the
          * plan digest, not the rows — so the commit is read from `sources`
-         * directly. Phase 13 has exactly one source per build (§17 defers
-         * more than one component per version to P14); when P14 lifts that,
-         * this becomes the ordered set and the key covers all of them,
-         * which is why it is taken from the plan rather than from the
-         * `component_sources` row.
+         * directly. A `mount` build has exactly one source; a composed
+         * build's key is `ComposedContentKey`'s, above. The commit comes
+         * from the plan because the plan is what pinned it.
          */
         $commit = $plan->sources[0]['commit_sha'] ?? null;
 
@@ -1146,10 +1264,12 @@ final class BuildPipeline
      * configuration and neither is a defect in the build.
      *
      * @param  list<SourceSlot>  $slots
+     * @param  array<string, string>  $refs  {@see BuildPlan::refsBySource()}: each source's edit
+     *                                       links name the ref it was built at (§8.4.7)
      *
      * @throws BuildFailure
      */
-    private function composeSinglePass(ToolchainPlan $toolchain, array $slots): ToolchainPlan
+    private function composeSinglePass(ToolchainPlan $toolchain, array $slots, array $refs): ToolchainPlan
     {
         try {
             $composition = $this->composer->compose(
@@ -1157,6 +1277,7 @@ final class BuildPipeline
                 $slots,
                 $toolchain->config,
                 $this->antoraUiBundle(),
+                $refs,
             );
         } catch (CompositionRefused $refused) {
             $this->narrate($refused->getMessage());
@@ -1176,8 +1297,8 @@ final class BuildPipeline
      * Antora's default UI bundle, from configuration rather than a literal.
      *
      * 🛑 A remote URL, fetched during the build stage through §8.5.9's
-     * CONNECT proxy — which is what the Phase 09 Antora fixture already
-     * does and why gitlab.com is on the allowlist. It is configuration
+     * CONNECT proxy — which is what the Antora fixture does, and why
+     * gitlab.com is on the allowlist. It is configuration
      * because an operator running an air-gapped installation has to be
      * able to point it at their own mirror, and a literal in a generated
      * playbook would make that a code change.
@@ -1579,13 +1700,9 @@ final class BuildPipeline
             config: $config,
             sourcePath: $plan->sources[0]['source_path'],
             presentFiles: $this->filesFrom($fetch),
-            htmlContext: HtmlContext::fromCloneUrl(
-                $repository->clone_url,
-                $plan->sources[0]['ref'],
-                dirname('/'.ltrim((string) $config->generatorConfiguration(
-                    $config->declaredToolchain() ?? 'mkdocs',
-                ), '/')),
-            ),
+            // §8.4.7: placed in the configuration's directory by the plan,
+            // which is the only side that knows where the configuration is.
+            htmlContext: HtmlContext::fromCloneUrl($repository->clone_url, $plan->sources[0]['ref']),
             semantics: ShellSemantics::fromStored($component?->shell_semantics),
         );
 
@@ -1639,7 +1756,7 @@ final class BuildPipeline
      *
      * §8.4.2 lists `search.{ranking,ignore}` among the keys a
      * `.readthedocs.yaml` carries verbatim, and §8.16.3 makes them the source
-     * of the "−10…+10 per-page rank" and the exclusion list. Phase 29's indexer
+     * of the "−10…+10 per-page rank" and the exclusion list. The indexer
      * runs long after this build — on a schedule, or when another project
      * mounts the same component — so it cannot ask the repository: §8.21.6's
      * direct uploads have none, and a branch that has moved on would silently
@@ -1736,9 +1853,9 @@ final class BuildPipeline
      * §8.5.6's `environment` stage: install what the build needs.
      *
      * 🛑 Skipped rather than run empty when there is nothing to install.
-     * Phase 06 recorded `skipped.toolchain_prebaked` here and that was
-     * honest; a preset with no install step and a repository with no
-     * `python.install` and no hooks is still that case, and a container
+     * `skipped.toolchain_prebaked` is the honest record: a preset with no
+     * install step and a repository with no `python.install` and no hooks
+     * has nothing to install, and a container
      * started to run `true` is a second of every build spent proving it.
      *
      * @param  array<string, BuildStep>  $steps
@@ -1956,9 +2073,8 @@ final class BuildPipeline
 
             /*
              * 🛑 Still a KEY into §8.5.14's allowlist, and still never a
-             * reference. Phase 06 hard-coded `mkdocs`; the preset now
-             * chooses, and `ToolchainPresets` only loads from the shipped
-             * directory — so "a new generator is a data file" (§11.4) has
+             * reference. The preset chooses, and `ToolchainPresets` only loads
+             * from the shipped directory — so "a new generator is a data file" (§11.4) has
              * not become "a new image is a YAML value".
              */
             imageKey: $toolchain->preset->image,
@@ -1976,11 +2092,9 @@ final class BuildPipeline
             timeoutSeconds: Stage::Build->timeoutSeconds(),
 
             /*
-             * §8.5.9's allowlist, which Phase 07 built. Phase 06 gave the
-             * generator no network at all because an allowlist that did not
-             * exist must not be approximated by leaving the network open;
-             * now it exists, the generator gets the mode the operator
-             * declared, and `none` remains a supported — stricter — choice.
+             * §8.5.9's allowlist: the generator gets the egress mode the
+             * operator declared, and `none` remains a supported — stricter —
+             * choice.
              */
             egress: $this->policy->egressFor(Stage::Build, $untrusted),
             exportPath: BuildEnvironment::OUTPUT_PATH,

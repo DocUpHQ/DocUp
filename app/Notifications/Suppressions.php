@@ -30,6 +30,7 @@ use App\Support\Uuid;
  */
 final class Suppressions
 {
+    /** @param  OrganisationContext  $context  reads across organisations */
     public function __construct(private readonly OrganisationContext $context) {}
 
     /**

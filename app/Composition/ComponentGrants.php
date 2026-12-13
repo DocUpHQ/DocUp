@@ -81,9 +81,8 @@ final class ComponentGrants
 
         /*
          * 🛑 An organisation-owned component takes a grant like any other
-         * (B-03). Phase 13 refused one as pointless, because it read a null
-         * owner as "every project admin may already mount it" — and §8.7.8
-         * forbids exactly that: "Mounting is not implicitly
+         * (B-03). A null owner does not mean "every project admin may already mount
+         * it", which §8.7.8 forbids: "Mounting is not implicitly
          * organisation-wide." A component no team owns is a component every
          * team needs a grant for, so this row is now the only way to mount
          * one at all ({@see MountPolicy::permitsActor()}).

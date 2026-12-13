@@ -50,6 +50,7 @@ use Illuminate\Support\Str;
  */
 trait HasUuidKey
 {
+    /** Give a new row a UUIDv7 key when it has none (§9.1). */
     public static function bootHasUuidKey(): void
     {
         static::creating(static function (Model $model): void {
@@ -61,6 +62,7 @@ trait HasUuidKey
         });
     }
 
+    /** The key is raw bytes, held as a string and never incremented. */
     public function initializeHasUuidKey(): void
     {
         $this->incrementing = false;
@@ -81,6 +83,7 @@ trait HasUuidKey
         return $this->getUuidAttribute();
     }
 
+    /** Route binding finds the model by its primary key, through resolveRouteBinding(). */
     public function getRouteKeyName(): string
     {
         return $this->getKeyName();
@@ -91,8 +94,8 @@ trait HasUuidKey
      *
      * Returning null makes the framework raise ModelNotFoundException, which the
      * exception handler renders as 404. Converting first and letting
-     * InvalidArgumentException escape would produce a 500, which is the exact
-     * failure mode the Phase 00 spike was written to catch.
+     * InvalidArgumentException escape would produce a 500 for what is only a
+     * malformed id in a URL.
      */
     public function resolveRouteBinding(mixed $value, mixed $field = null): ?Model
     {

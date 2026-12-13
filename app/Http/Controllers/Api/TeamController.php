@@ -29,8 +29,10 @@ final class TeamController
     use ResolvesApiSubjects;
     use ResolvesTokenActor;
 
+    /** @param  Teams  $teams  teams and their membership (§8.2.3) */
     public function __construct(private readonly Teams $teams) {}
 
+    /** The token's organisation's teams (§8.2.3). */
     public function index(Request $request): JsonResponse
     {
         /** @var list<Team> $teams */
@@ -41,6 +43,7 @@ final class TeamController
         ]);
     }
 
+    /** Create a team (§8.2.3). */
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -58,11 +61,13 @@ final class TeamController
         return new JsonResponse(['data' => Presenter::team($team)], 201);
     }
 
+    /** One team (§8.2.3). */
     public function show(Request $request, string $team): JsonResponse
     {
         return new JsonResponse(['data' => Presenter::team($this->locate(Team::class, $team))]);
     }
 
+    /** Rename a team, or change its slug (§8.2.3). */
     public function update(Request $request, string $team): JsonResponse
     {
         $validated = $request->validate([
@@ -80,6 +85,7 @@ final class TeamController
         return new JsonResponse(['data' => Presenter::team($renamed)]);
     }
 
+    /** Delete a team (§8.2.3). */
     public function destroy(Request $request, string $team): JsonResponse
     {
         $this->teams->delete($this->locate(Team::class, $team), $this->actor($request));

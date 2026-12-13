@@ -23,6 +23,12 @@ final class Candidate
 
     private bool $parsed = false;
 
+    /**
+     * @param  Build  $build  the successful build
+     * @param  string|null  $ref  the ref it was built from; null when it records none
+     * @param  string|null  $label  the version label that ref carries under the
+     *                              source's strategy; null when it carries none
+     */
     public function __construct(
         public readonly Build $build,
         public readonly ?string $ref,

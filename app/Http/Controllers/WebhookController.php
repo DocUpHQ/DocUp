@@ -34,6 +34,10 @@ use Illuminate\Http\Request;
  */
 final class WebhookController extends Controller
 {
+    /**
+     * Receive a webhook for one integration, verifying its signature before anything else
+     * (§8.19.3).
+     */
     public function __invoke(
         Request $request,
         string $integration,

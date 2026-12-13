@@ -67,17 +67,15 @@ final readonly class DefaultVersionPointer
     /**
      * §8.6.14's operator half: point the default at a named version.
      *
-     * 🛑 **§8.6.14 asks for three behaviours and the floor had one.** The
-     * sentence quoted in this class's docblock is "The pointer MUST be
-     * settable by an operator **and** by an automation rule, MUST be
-     * re-pointed automatically with an audit event…". Until Phase 34 only the
-     * third existed. `AutomationEngine` wrote the column
-     * directly with no `routing_epoch` bump, and nothing at all offered the
-     * operator half — so `docup:import:rtd`, whose exit criterion is
-     * reproducing a Read the Docs project's `stable`/`latest` pointers, had
-     * no write path to call. Found by needing it, which is the only way a
-     * missing write path is ever found: every test that wanted a default
-     * pointer set the column itself.
+     * 🛑 **§8.6.14 asks for three behaviours.** The sentence quoted in this
+     * class's docblock is "The pointer MUST be settable by an operator
+     * **and** by an automation rule, MUST be re-pointed automatically with an
+     * audit event…". The operator half and an automation rule both write
+     * through here, so each bumps `routing_epoch`, and `docup:import:rtd`
+     * calls the operator half to reproduce a Read the Docs project's
+     * `stable`/`latest` pointers. A test that wants a default pointer calls
+     * this too: one that sets the column itself cannot notice a missing write
+     * path.
      *
      * Returns true when the pointer moved, false when it already named this
      * version — a no-op write would be a routing-cache flush any caller

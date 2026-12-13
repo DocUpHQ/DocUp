@@ -40,6 +40,12 @@ final class InjectionCoverage
     /** @var list<string> paths recorded but deliberately not warned about */
     private array $stubSamples = [];
 
+    /**
+     * Count one document and how its injection went. A document that did not
+     * take the chrome is kept as a sample, up to a cap, for the build's warning.
+     *
+     * @param  string  $path  the document's path in the build
+     */
     public function record(string $path, InjectionOutcome $outcome): void
     {
         $this->documents++;
@@ -69,11 +75,13 @@ final class InjectionCoverage
         }
     }
 
+    /** How many documents were counted. */
     public function documents(): int
     {
         return $this->documents;
     }
 
+    /** How many of them took the chrome. */
     public function injected(): int
     {
         return $this->injected;

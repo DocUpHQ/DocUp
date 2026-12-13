@@ -55,6 +55,7 @@ final readonly class IssuanceBudgets
      */
     public const int WARN_BELOW = 10;
 
+    /** @param  Carbon|null  $now  a fixed clock for tests; null reads the clock */
     public function __construct(private ?Carbon $now = null) {}
 
     /**

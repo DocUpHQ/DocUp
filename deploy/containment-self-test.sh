@@ -166,7 +166,7 @@ printf 'containment: probing %s (host %s)\n' "$URL" "$HOST"
 # itself when no response arrives, and exits non-zero; the old fallback then
 # appended a second one, so an unreachable edge came out as `000000`, missed
 # the unreachable branch below and reached `--record` as a status the
-# application read as 0 (Phase 40, C-06). Anything that is not three digits is
+# application read as 0 (C-06). Anything that is not three digits is
 # treated as no response.
 fetch() {
     # shellcheck disable=SC2086

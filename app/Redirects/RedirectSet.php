@@ -37,11 +37,13 @@ final readonly class RedirectSet
         public bool $regexEnabled,
     ) {}
 
+    /** A set with no rules. */
     public static function empty(): self
     {
         return new self([], RegexGuard::enabled());
     }
 
+    /** Whether the set has no rules. */
     public function isEmpty(): bool
     {
         return $this->rules === [];

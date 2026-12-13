@@ -9,7 +9,7 @@ use Illuminate\Database\Migrations\Migration;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Every upload-created component's home project, recorded (Phase 40, RM-211).
+ * Every upload-created component's home project, recorded (RM-211).
  *
  * From this release an upload writes a component another project mounts only
  * when the uploading project is the component's home — its
@@ -20,7 +20,7 @@ use Illuminate\Support\Facades\DB;
  * others keeps publishing it after the upgrade.
  *
  * 🛑 **Only where the old code's own rule already said "this project's".**
- * B-03 (Phase 40) defined a project's degenerate component as the one whose
+ * B-03 defined a project's degenerate component as the one whose
  * key is the project's slug **and** which a version of the project mounts, and
  * nothing else; a component a team owns is excluded outright, because its
  * team is who writes it. A component none of this matches stays without a

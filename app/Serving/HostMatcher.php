@@ -30,7 +30,7 @@ namespace App\Serving;
  * end with the apex; `host-002`, `evildocs.example.com`, is a single label and
  * therefore a *legitimate* question whose answer is "no such project". The
  * confusable rejection §8.10.7 asks for — mixed-script homoglyphs, corpus
- * `host-004` and `host-005` — is a save-time check in Phase 18, because a
+ * `host-004` and `host-005` — is a save-time check, because a
  * homoglyph host must never become a row, not merely fail to resolve.
  */
 final class HostMatcher

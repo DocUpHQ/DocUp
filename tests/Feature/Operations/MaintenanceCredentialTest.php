@@ -12,7 +12,7 @@ use Symfony\Component\Yaml\Yaml;
 use Tests\TestCase;
 
 /**
- * 🛑 §8.22.1 (Phase 38, D2-03): the maintenance principal's password reaches
+ * 🛑 §8.22.1 (D2-03): the maintenance principal's password reaches
  * the scheduler and no other service.
  *
  * That account may drop an audit partition and delete an anchor, which is

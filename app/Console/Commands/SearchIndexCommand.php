@@ -41,8 +41,7 @@ use Illuminate\Console\Command;
  *    asynchronous at all.
  *
  * So this command is the entry point, `routes/console.php` schedules it, and
- * §17's Phase 30 owns the reader-facing surface that makes the freshness
- * visible.
+ * the reader-facing search surface is what makes the freshness visible.
  *
  * ## 🛑 `--force` re-reads every artifact
  *
@@ -63,6 +62,7 @@ final class SearchIndexCommand extends Command
     protected $description
         = 'Index the default, stable and latest versions of every project for §8.16 search';
 
+    /** Index the default, stable and latest versions of every project for §8.16 search. */
     public function handle(Indexer $indexer, SearchEngine $engine, OrganisationContext $context): int
     {
         $this->line('  <options=bold>DocUp search index</>');

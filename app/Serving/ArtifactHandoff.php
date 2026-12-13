@@ -173,7 +173,7 @@ interface ArtifactHandoff
      *
      * §8.11.5's build-supplied `404.html`: the bytes are documentation, so
      * they cross the edge like every other artifact (§4.3/2), and the status
-     * is the miss the reader actually had. Added in Phase 43 (ADR 0014): a
+     * is the miss the reader actually had (ADR 0014): a
      * file handoff answers 200 on both drivers, and a 404 page served as a
      * 200 is a soft 404 — indexable, cacheable as content, and wrong.
      *

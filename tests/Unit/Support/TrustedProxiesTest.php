@@ -5,9 +5,9 @@
 
 declare(strict_types=1);
 
-namespace Tests\Unit\Http;
+namespace Tests\Unit\Support;
 
-use App\Http\TrustedProxies;
+use App\Support\TrustedProxies;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 

@@ -26,8 +26,8 @@ namespace App\Analytics;
  * `SELECT` by whoever holds the credentials — none of which pass through the
  * report layer.
  *
- * §17's Phase 30 note records why this phase owns both and why Phase 30
- * deliberately wrote no rows until they existed: "raw reader queries — which
+ * §17's Phase 30 note records why no query rows may be written until both exist:
+ * "raw reader queries — which
  * carry product names, customer names and occasionally credentials typed into
  * the wrong box — sit unredacted in a table with no k-threshold in front of
  * it".

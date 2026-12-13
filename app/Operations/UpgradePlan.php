@@ -84,6 +84,7 @@ final class UpgradePlan
         public readonly ?string $account = null,
     ) {}
 
+    /** Decide, from the pending migrations, what `docup:upgrade` would do (§15.3, §10.9). */
     public static function build(Migrator $migrator): self
     {
         $stamp = config('docup.release');
@@ -95,7 +96,7 @@ final class UpgradePlan
         /*
          * 🛑 Asked only when there is something to migrate. Nothing pending
          * needs no DDL, and the application's own account, which §8.22.1
-         * keeps from changing any table's definition after Phase 38, can
+         * keeps from changing any table's definition, can
          * still run the dry run and an empty upgrade.
          */
         $missing = $pending === [] ? [] : SchemaPrivileges::missingForMigrations();
@@ -336,6 +337,7 @@ final class UpgradePlan
         ));
     }
 
+    /** Whether any migration is pending. */
     public function hasWork(): bool
     {
         return $this->pending !== [];

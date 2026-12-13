@@ -17,7 +17,7 @@ namespace App\Collections;
  *
  * Every alias refusal below exists because an alias is a **path segment**.
  * §8.2.6 puts a collection at "a URL path prefix on a domain mount", and
- * §17.4 froze §7.3's grammar at the end of Phase 04 — so a collection cannot
+ * §17.4 freezes §7.3's grammar — so a collection cannot
  * answer a collision by adding a dimension to the grammar. It has to refuse
  * the name.
  */
@@ -146,6 +146,7 @@ enum CollectionRejection: string
      */
     case ConventionUnknown = 'collection.convention_unknown';
 
+    /** The identifier §8.5.15 spells, which the case's value already is. */
     public function identifier(): string
     {
         return $this->value;

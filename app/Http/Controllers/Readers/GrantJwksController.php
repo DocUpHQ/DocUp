@@ -39,8 +39,10 @@ use Illuminate\Http\JsonResponse;
  */
 final readonly class GrantJwksController
 {
+    /** @param  GrantKeys  $keys  the grant signing keys and their JWKS document (§8.12.11) */
     public function __construct(private GrantKeys $keys) {}
 
+    /** The public keys that verify a reader grant (§8.12.11). */
     public function __invoke(): JsonResponse
     {
         /*

@@ -27,6 +27,7 @@ final class SecretString implements \JsonSerializable
 {
     public const REDACTED = '[redacted]';
 
+    /** @param  string  $value  the credential, kept out of every string conversion and dump */
     public function __construct(private string $value)
     {
         /*
@@ -45,6 +46,7 @@ final class SecretString implements \JsonSerializable
         return $this->value;
     }
 
+    /** Whether the credential is the empty string. */
     public function isEmpty(): bool
     {
         return $this->value === '';
@@ -56,11 +58,13 @@ final class SecretString implements \JsonSerializable
         return hash_equals($other->value, $this->value);
     }
 
+    /** The redaction marker, never the value. */
     public function __toString(): string
     {
         return self::REDACTED;
     }
 
+    /** The redaction marker, never the value. */
     public function jsonSerialize(): string
     {
         return self::REDACTED;

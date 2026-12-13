@@ -48,8 +48,137 @@ steps:
       fi
 
 formats:
+  # 🛑 SPEC 8.4.7's edit links (RM-245), through a configuration that loads
+  # the repository's own and sets `editUrl` over it. The repository's file is
+  # neither edited nor replaced.
+  #
+  # `docusaurus build --config` names the configuration, and Docusaurus
+  # resolves presets and plugins relative to that file. So the wrapper goes
+  # under the site's `node_modules/.cache`, from where Node's resolution
+  # reaches the site's own `node_modules`. From `$DOCUP_WORK_DIR` it would
+  # find no `@docusaurus/preset-classic`.
+  #
+  # The wrapper loads the repository's file with Docusaurus's own loader
+  # where the site can reach `@docusaurus/utils`, so TypeScript and ES
+  # modules load as they would without DocUp. It sets `editUrl` on the
+  # classic preset's docs and blog and on any docs or blog plugin, as a
+  # function: Docusaurus appends a page's path to a string, which would
+  # put it after Bitbucket's `?mode=edit`. The values win over the
+  # repository's own, for the reason the Sphinx preset gives. If setting
+  # them throws, the build goes on with the repository's configuration as
+  # written, and the log says why.
   html:
-    - npx --no-install docusaurus build --out-dir "$DOCUP_OUTPUT/html"
+    - |
+      cat > "$DOCUP_WORK_DIR/docup-docusaurus.cjs" <<'DOCUP_EDIT_EOF'
+      'use strict';
+      // DocUp: §8.4.7's edit links over the repository's own configuration.
+      // The repository's file is loaded as Docusaurus would load it, and never edited.
+      const path = require('path');
+      const { createRequire } = require('module');
+
+      const original = process.env.DOCUP_CONFIGURATION;
+      const template = process.env.DOCUP_EDIT_URL_TEMPLATE || '';
+      const root = process.env.DOCUP_REPOSITORY_PATH || '/';
+      const site = process.cwd();
+
+      // A function rather than a string, because Docusaurus appends a page's path
+      // to a string `editUrl`, after Bitbucket's `?mode=edit`. `split`/`join`
+      // rather than `replace`, which would read `$&` in a page's path as a pattern.
+      function link(file) {
+        const relative = path.relative(root, path.resolve(site, file)).split(path.sep).join('/');
+        return template.split('{path}').join(relative);
+      }
+
+      const docsEditUrl = ({ versionDocsDirPath, docPath }) => link(path.join(versionDocsDirPath, docPath));
+      const blogEditUrl = ({ blogDirPath, blogPath }) => link(path.join(blogDirPath, blogPath));
+
+      const CLASSIC = ['classic', '@docusaurus/preset-classic', 'docusaurus-preset-classic'];
+      const DOCS = ['content-docs', '@docusaurus/plugin-content-docs', 'docusaurus-plugin-content-docs'];
+      const BLOG = ['content-blog', '@docusaurus/plugin-content-blog', 'docusaurus-plugin-content-blog'];
+
+      // A section left out is on with its defaults; `false` is off and stays off.
+      function section(options, editUrl) {
+        if (options === false) {
+          return false;
+        }
+        return Object.assign({}, options || {}, { editUrl });
+      }
+
+      // New arrays and objects rather than edits in place, so a throw halfway
+      // leaves the configuration exactly as the repository wrote it.
+      function entries(list, rewrite) {
+        if (!Array.isArray(list)) {
+          return list;
+        }
+        return list.map((entry) => {
+          const name = Array.isArray(entry) ? entry[0] : entry;
+          const options = Array.isArray(entry) ? entry[1] : undefined;
+          const rewritten = typeof name === 'string' ? rewrite(name, options) : undefined;
+          return rewritten === undefined ? entry : [name, rewritten];
+        });
+      }
+
+      function withEditLinks(config) {
+        return Object.assign({}, config, {
+          presets: entries(config.presets, (name, options) => {
+            if (!CLASSIC.includes(name)) {
+              return undefined;
+            }
+            const current = options || {};
+            return Object.assign({}, current, {
+              docs: section(current.docs, docsEditUrl),
+              blog: section(current.blog, blogEditUrl),
+            });
+          }),
+          plugins: entries(config.plugins, (name, options) => {
+            if (DOCS.includes(name)) {
+              return section(options, docsEditUrl);
+            }
+            if (BLOG.includes(name)) {
+              return section(options, blogEditUrl);
+            }
+            return undefined;
+          }),
+        });
+      }
+
+      // Docusaurus's own loader where the site can reach it, so TypeScript and ES
+      // module configurations load exactly as they would without DocUp.
+      async function load() {
+        let loadFreshModule;
+        try {
+          ({ loadFreshModule } = createRequire(path.join(site, 'package.json'))('@docusaurus/utils'));
+        } catch (error) {
+          loadFreshModule = undefined;
+        }
+        if (typeof loadFreshModule === 'function') {
+          return loadFreshModule(original);
+        }
+        const loaded = require(original);
+        return loaded && loaded.__esModule && 'default' in loaded ? loaded.default : loaded;
+      }
+
+      module.exports = async function docupConfiguration() {
+        const exported = await load();
+        const config = await (typeof exported === 'function' ? exported() : exported);
+        try {
+          return withEditLinks(config);
+        } catch (error) {
+          console.warn('[DocUp] edit links were not set, and the build continues without them: '
+            + (error && error.message ? error.message : String(error)));
+          return config;
+        }
+      };
+      DOCUP_EDIT_EOF
+    - |
+      if [ -n "$DOCUP_EDIT_URL_TEMPLATE" ] && [ -n "$DOCUP_CONFIGURATION" ]; then
+        mkdir -p node_modules/.cache/docup
+        cp "$DOCUP_WORK_DIR/docup-docusaurus.cjs" node_modules/.cache/docup/docusaurus.config.cjs
+        npx --no-install docusaurus build --config node_modules/.cache/docup/docusaurus.config.cjs \
+          --out-dir "$DOCUP_OUTPUT/html"
+      else
+        npx --no-install docusaurus build --out-dir "$DOCUP_OUTPUT/html"
+      fi
 
   # SPEC 8.4.5's `htmlzip`, identical in all seven presets because it does
   # not depend on the generator: it is the zip of the html tree this build

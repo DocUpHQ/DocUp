@@ -33,6 +33,11 @@ final readonly class SelfTestResult
         return new self(false, true, $checks, self::describe($checks));
     }
 
+    /**
+     * A self-test that could not run, which is not a pass.
+     *
+     * @param  string  $why  what was missing
+     */
     public static function unavailable(string $why): self
     {
         return new self(false, false, [], $why);

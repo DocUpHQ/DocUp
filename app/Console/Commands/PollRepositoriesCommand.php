@@ -32,6 +32,7 @@ final class PollRepositoriesCommand extends Command
 
     protected $description = 'Advertise refs for repositories with no working webhook (SPEC 8.5.3)';
 
+    /** Advertise refs for repositories with no working webhook (§8.5.3). */
     public function handle(OrganisationContext $context, RepositoryFanout $fanout): int
     {
         $context->spanAllOrganisations();

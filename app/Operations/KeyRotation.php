@@ -42,6 +42,7 @@ use Illuminate\Support\Facades\DB;
  */
 final readonly class KeyRotation
 {
+    /** @param  EnvelopeCipher  $cipher  seals each secret at rest, and opens it (§9.1.7) */
     public function __construct(private EnvelopeCipher $cipher) {}
 
     /** Built from the installation's configured keys. */

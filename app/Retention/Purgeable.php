@@ -24,14 +24,13 @@ use App\Models\Team;
  * reason stated outright: "Soft-deleted rows otherwise retain personal data
  * indefinitely while the product claims erasure."
  *
- * Phase 02 shipped `docup:purge` against `projects` and `organisations`, which
- * were the two soft-deletable models that existed. By Phase 34 there were
- * **seven**, and the purge still reached two: `components`,
- * `component_sources`, `project_versions`, `repositories` and `teams` soft-
- * deleted and were never hard-purged. A deleted team's membership rows — which
- * §8.22.7 classifies as personal — sat behind a `deleted_at` for ever, while
- * `docup:purge` reported success every night and the operator documentation
- * said thirty days.
+ * `docup:purge` once reached only `projects` and `organisations`, the
+ * first two soft-deletable models, while `components`,
+ * `component_sources`, `project_versions`, `repositories` and `teams`
+ * soft-deleted and were never hard-purged. A deleted team's membership
+ * rows — which §8.22.7 classifies as personal — sat behind a `deleted_at`
+ * for ever, while `docup:purge` reported success every night and the
+ * operator documentation said thirty days.
  *
  * The shape is the one this build keeps finding: a control that is correct
  * everywhere it is called and is not called everywhere. Nothing was wrong with
@@ -57,7 +56,7 @@ final class Purgeable
     /**
      * Soft-deletable models, in purge order, with the audit action each emits.
      *
-     * The action names follow the `project.purged` event Phase 02 established.
+     * The action names follow the `project.purged` event's form.
      *
      * @var array<class-string, array{action: string, note: string}>
      */

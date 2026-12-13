@@ -640,7 +640,7 @@ final class ProviderCorpusTest extends TestCase
 
     /**
      * 🛑 `provider-024`: §8.12.4's three installation-only drivers are refused
-     * at **organisation** scope, not only at project scope (Phase 38, L-08).
+     * at **organisation** scope, not only at project scope (L-08).
      *
      * > "`ldap`, `mtls` and `header_trust` MUST be **installation-scope
      * > only** — they reach into the operator's internal network or depend on

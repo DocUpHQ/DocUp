@@ -95,6 +95,12 @@ final class SearchSettingsPageTest extends TestCase
                 $this->assertNotSame('', $row['note'], $row['capability'].' must say what happens instead');
             }
         }
+
+        /* Highlighting is DocUp's on every engine, so the page never calls it missing (RM-255). */
+        $this->assertTrue(
+            array_column($props['capabilities'], 'supported', 'capability')['highlighting'],
+            'the page told an operator their readers get no highlighting',
+        );
     }
 
     /**

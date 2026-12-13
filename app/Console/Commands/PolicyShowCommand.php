@@ -15,7 +15,7 @@ use Illuminate\Console\Command;
 
 /**
  * `docup:policy:show` — a project's reader policy and its rules, in
- * evaluation order (Phase 42, RM-22).
+ * evaluation order (RM-22).
  */
 final class PolicyShowCommand extends Command
 {
@@ -27,6 +27,7 @@ final class PolicyShowCommand extends Command
 
     protected $description = 'Show a project\'s reader policy and rules (§8.12.9)';
 
+    /** Show a project's reader policy and rules (§8.12.9). */
     public function handle(ReaderPolicies $policies, OrganisationContext $context): int
     {
         $project = $this->resolveProject($context, (string) $this->argument('project'));

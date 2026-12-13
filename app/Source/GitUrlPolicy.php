@@ -33,6 +33,7 @@ use App\Egress\EgressOptions;
  */
 final readonly class GitUrlPolicy
 {
+    /** @param  AddressGuard  $guard  resolves the host and pins an allowed address (§8.3.4) */
     public function __construct(private AddressGuard $guard) {}
 
     /**

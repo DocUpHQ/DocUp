@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Operations;
 
 use App\Operations\KeyFingerprint;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Artisan;
 use Tests\TestCase;
 
@@ -21,6 +22,9 @@ use Tests\TestCase;
  */
 final class KeyEscrowTest extends TestCase
 {
+    // Escrowing the keys writes an audit event (§8.22.4), which this rolls back.
+    use DatabaseTransactions;
+
     private string $directory;
 
     protected function setUp(): void

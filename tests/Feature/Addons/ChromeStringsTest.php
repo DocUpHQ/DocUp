@@ -12,7 +12,7 @@ use Tests\TestCase;
 
 /**
  * 🛑 §9.5.3: the chrome's own strings follow the DOCUMENTATION's language
- * (Phase 43, RM-20 D1-06), through the same resolver as the reader pages.
+ * (RM-20 D1-06), through the same resolver as the reader pages.
  *
  * The runtime half — that docup.js renders what it is given, as text, and
  * that its English defaults match lang/en/reader.php — is in

@@ -7,7 +7,6 @@ declare(strict_types=1);
 
 namespace App\Addons;
 
-use App\Http\Controllers\Serving\CrossReferenceController;
 use App\Serving\ManifestReader;
 use App\Serving\VersionUrl;
 
@@ -17,9 +16,6 @@ use App\Serving\VersionUrl;
  * > "The addons payload MUST carry the per-version cross-reference map so the
  * > client progressively rewrites visible hrefs for humans, with the 302
  * > remaining the no-JavaScript and AI-agent path."
- *
- * Phase 27 recorded this as owed ("§8.7.17's addons payload does not carry the
- * cross-reference map").
  *
  * ## What the client needs, and why it is a base rather than a table
  *
@@ -39,7 +35,7 @@ use App\Serving\VersionUrl;
  *
  * ## 🛑 The base and the 302 must agree
  *
- * {@see CrossReferenceController} builds §8.7.16's `Location` from §7.3's parts
+ * `App\Http\Controllers\Serving\CrossReferenceController` builds §8.7.16's `Location` from §7.3's parts
  * inline. This builds the same prefix through {@see VersionUrl}, which is where
  * §4.3 puts the one statement of the grammar — and `CrossReferenceMapTest`
  * asserts that base + path is byte-identical to the controller's `Location` for
@@ -50,6 +46,7 @@ use App\Serving\VersionUrl;
  */
 final readonly class CrossReferenceMap
 {
+    /** @param  ManifestReader  $manifests  a version's manifest, and the files it lists */
     public function __construct(private ManifestReader $manifests) {}
 
     /**

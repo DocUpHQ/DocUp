@@ -27,6 +27,10 @@ final readonly class ResolverAnswer
         public array $observed,
     ) {}
 
+    /**
+     * Whether the resolvers answered and agreed. A disagreement or an outage
+     * says nothing about the record, and must not be read as its absence.
+     */
     public function agreed(): bool
     {
         return $this->outcome === Outcome::Answered;

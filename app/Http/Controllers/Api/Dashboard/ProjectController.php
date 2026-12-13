@@ -27,6 +27,7 @@ use Illuminate\Http\Request;
  */
 final class ProjectController
 {
+    /** The organisation's projects, by slug (§8.2.2). */
     public function index(Request $request): JsonResponse
     {
         $projects = Project::query()->orderBy('slug')->get();
@@ -78,7 +79,7 @@ final class ProjectController
 
             /*
              * 🛑 §8.15.4's per-project warning, which the requirement asks to
-             * be "surfaced" and which nothing surfaced until Phase 28:
+             * be "surfaced":
              * "An artifact that cannot be injected MUST fall back to
              * `chrome_mode: api_only` for that build, surfaced as a
              * **per-project warning naming the affected files**."

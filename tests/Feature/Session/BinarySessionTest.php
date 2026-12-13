@@ -20,7 +20,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 /**
- * 🛑 A binary string survives the JSON session store (Phase 42).
+ * 🛑 A binary string survives the JSON session store.
  *
  * Laravel's own store turned every byte that is not UTF-8 into U+FFFD, and
  * DocUp's keys are raw bytes, so the signed-in person's key came back

@@ -7,8 +7,8 @@ declare(strict_types=1);
 
 /*
 | 🛑 §9.5.3: reader-facing 404, 401, 403 and 503 pages and the chrome's own
-| strings use the DOCUMENTATION's language, not the operator's (Phase 43,
-| RM-20 D1-06). These files are chosen by the language segment of the URL a
+| strings use the DOCUMENTATION's language, not the operator's (RM-20
+| D1-06). These files are chosen by the language segment of the URL a
 | reader asked for (App\Serving\ReaderPages::locale()), never by the
 | dashboard's locale and never by `Accept-Language`, which §8.6.13 keeps out
 | of documentation responses so they stay cacheable.

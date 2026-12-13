@@ -25,6 +25,11 @@ use Illuminate\Notifications\Notification;
  */
 final class WebhookTriggeringDisabled extends Notification
 {
+    /**
+     * @param  Project  $project  the project whose webhook builds are disabled
+     * @param  int  $consecutiveFailures  how many builds failed in a row (§8.5.17)
+     * @param  Build  $lastBuild  the last of them
+     */
     public function __construct(
         private readonly Project $project,
         private readonly int $consecutiveFailures,
@@ -39,6 +44,7 @@ final class WebhookTriggeringDisabled extends Notification
         return ['mail'];
     }
 
+    /** The mail, saying first what still works. */
     public function toMail(object $notifiable): MailMessage
     {
         return (new MailMessage)

@@ -106,7 +106,7 @@ Route::get('/', function (Request $request) {
 Route::get('dashboard', DashboardHomeController::class)->middleware('auth')->name('dashboard');
 
 /*
-| 🛑 §8.13.2's audit export for the security administrator (Phase 42, RM-131).
+| 🛑 §8.13.2's audit export for the security administrator (RM-131).
 | On the session credential because no bearer token may hold an
 | installation-administrative capability (§8.13.6), behind §8.13.5's
 | five-minute step-up; the controller answers 404 to anyone without
@@ -117,7 +117,7 @@ Route::get('installation/audit-export', AuditExportDownloadController::class)
     ->name('dashboard.audit-export');
 
 /*
-| §8.2.4 invitation acceptance (Phase 42, O-01, RM-22). Reachable signed out,
+| §8.2.4 invitation acceptance (O-01, RM-22). Reachable signed out,
 | because the person accepting may not have an account yet; the controller
 | decides what each case may do. Throttled although a code is 256 bits of
 | CSPRNG output, because an endpoint that creates accounts should never be
@@ -254,7 +254,7 @@ Route::get('_/auth/oidc/callback', OidcCallbackController::class)->name('reader.
 | pattern list that grows, and a pattern is easy to widen by accident; a
 | `withoutMiddleware` on a single route cannot cover a route nobody intended.
 
-| 🛑 **AMENDED (Phase 26b, 2026-11-08): the exemption named the wrong
+| 🛑 **AMENDED (2026-11-08): the exemption named the wrong
 | class and therefore exempted nothing.**
 |
 | It read `withoutMiddleware(ValidateCsrfToken::class)`. The `web` group runs
@@ -397,7 +397,7 @@ Route::middleware(['auth', 'tenant'])
 
         /*
          * 🛑 §8.14.6's draft, preview and publish, and §8.14.11's upload, on
-         * the dashboard (Phase 43, RM-19 D1-01). The same services as API v3's
+         * the dashboard (RM-19 D1-01). The same services as API v3's
          * theme routes, so a rule cannot hold on one surface and not the
          * other; `ThemeController` gates every verb on `project.update`.
          */
@@ -421,7 +421,7 @@ Route::middleware(['auth', 'tenant'])
             ->name('projects.theme.assets');
 
         /*
-         * 🛑 The Access screen (Phase 42, RM-2 C-01, RM-22 O-01): bindings with
+         * 🛑 The Access screen (RM-2 C-01, RM-22 O-01): bindings with
          * their test login, the reader policy and its rules, share links and
          * reader tokens. Every write is in §8.13.5's step-up window under
          * `project.visibility.update`, the visibility switch's own window:

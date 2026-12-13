@@ -18,9 +18,6 @@ use App\Branding\ApiOnlyChrome;
 use App\Branding\DeliveredTheme;
 use App\Branding\ThemeDelivery;
 use App\Branding\ThemeTarget;
-use App\Http\Controllers\Serving\DownloadController;
-use App\Http\Controllers\Serving\SearchController;
-use App\Http\Middleware\PenaltyBoxLimiter;
 use App\Models\Build;
 use App\Search\SearchContract;
 use App\Search\SearchGenerations;
@@ -70,6 +67,15 @@ final readonly class AddonsPayload
     /** The keys a navigation node may carry its children under, for the same reason. */
     private const array CHILD_KEYS = ['children', 'items'];
 
+    /**
+     * @param  Flyout  $flyout  the version flyout (§8.15)
+     * @param  Notifications  $notifications  the banners a request should show (§8.15.6)
+     * @param  CrossReferenceMap  $crossReferences  the version's cross-reference map (§8.7.17)
+     * @param  ManifestReader  $manifests  a version's manifest, and the files it lists
+     * @param  CanonicalLocations  $canonical  a project's canonical mount (§8.10.3)
+     * @param  PublishedBuild  $published  which build a version actually publishes
+     * @param  ReaderGate  $gate  §8.12.21's gate: load the policy, decide, record
+     */
     public function __construct(
         private Flyout $flyout,
         private Notifications $notifications,
@@ -152,7 +158,7 @@ final readonly class AddonsPayload
 
             /*
              * 🛑 §9.5.3: the chrome's own words, in the documentation's
-             * language (Phase 43, RM-20 D1-06). Additive under §8.1.11, so
+             * language (RM-20 D1-06). Additive under §8.1.11, so
              * the envelope's version does not move; a consumer that ignores
              * the key keeps the runtime's English.
              */
@@ -240,14 +246,11 @@ final readonly class AddonsPayload
     /**
      * §8.15.2's "search configuration".
      *
-     * 🛑 `enabled` is now **computed**, and Phase 30 is where it moved. Phase 29
-     * shipped the index with the flag hard-coded false and recorded why at
-     * length: the endpoint did not exist, and §9.3.5 attaches a penalty-box
-     * limiter to search, so shipping one without the other would have been the
-     * control-that-does-nothing failure Phase 26b named. Both exist now —
-     * {@see SearchController} and
-     * {@see PenaltyBoxLimiter} — so the flag can tell the
-     * truth.
+     * 🛑 `enabled` is **computed**, because it may only say true when the endpoint
+     * and §9.3.5's penalty-box limiter both exist: one without the other would be a
+     * control that does nothing. They are
+     * `App\Http\Controllers\Serving\SearchController` and
+     * `App\Http\Middleware\PenaltyBoxLimiter`.
      *
      * 🛑 **And the truth is per project, not per installation.** The value is
      * whether there is an index to search: a live generation
@@ -437,9 +440,9 @@ final readonly class AddonsPayload
      * > sitemap, `llms.txt`, flyout and manifests are filtered […]"
      *
      * The request was authorised for the page being read, and the tree names
-     * every page of the version. Until Phase 40 (C-02) it went out whole, so a
-     * reader allowed one page was handed the title and URL of each page a
-     * `/internal` rule refused them. Now every link in it is decided at its own
+     * every page of the version. Sent whole, it would hand a reader allowed one page
+     * the title and URL of each page a `/internal` rule refuses them (C-02). So every
+     * link in it is decided at its own
      * path, for this reader, with the ceiling of the component that answers it
      * — one batch through {@see ReaderGate::mayReadEach()}, which resolves each
      * link the way the client will before it decides.
@@ -590,7 +593,7 @@ final readonly class AddonsPayload
      * The offline formats the published build emitted (§8.15.11).
      *
      * Asked of the file manifest rather than of `build_outputs`, because that is
-     * what {@see DownloadController} asks — and a
+     * what `App\Http\Controllers\Serving\DownloadController` asks — and a
      * flyout offering a download the downloads endpoint would 404 is worse than
      * one offering none.
      *

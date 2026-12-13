@@ -8,7 +8,7 @@ declare(strict_types=1);
 namespace App\Docs;
 
 /**
- * DocUp's own manual, as a composition (§17 Phase 17).
+ * DocUp's own manual, as a composition.
  *
  * > "DocUp's own documentation split across three repositories, composed
  * > into one project, served by the installation itself."

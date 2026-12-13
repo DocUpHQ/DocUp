@@ -69,6 +69,12 @@ use App\Support\Uuid;
  */
 final readonly class PolicySimulator
 {
+    /**
+     * The serving path's own collaborators, so a simulation takes each step a
+     * real request takes: the snapshot, the resolver, the gate, the reader, the
+     * policy, its bindings and the manifest. A simulator with its own copy of
+     * any of them would be answering for a different system.
+     */
     public function __construct(
         private RoutingSnapshotLoader $snapshots,
         private Resolver $resolver,
@@ -160,7 +166,7 @@ final readonly class PolicySimulator
             surface: $surface,
             /*
              * 🛑 The ceiling serving applies, matched the way serving matches
-             * it (B-02, Phase 40). The simulator passed none until then, and
+             * it (B-02). The simulator passed none until then, and
              * told an operator "allowed" for a page in a `restricted`
              * component that every real request was refused.
              */

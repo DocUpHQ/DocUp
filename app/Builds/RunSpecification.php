@@ -41,7 +41,7 @@ use App\Config\ShellSemantics;
  */
 final readonly class RunSpecification
 {
-    /** Phase 06 runs these three stages in containers; the rest are PHP in the worker. */
+    /** These three stages run in containers; the rest are PHP in the worker. */
     private const CONTAINER_STAGES = [Stage::Fetch, Stage::Environment, Stage::Build];
 
     /**
@@ -68,9 +68,8 @@ final readonly class RunSpecification
          * 🛑 What this stage may reach, as §8.5.9's three-state mode rather
          * than a boolean.
          *
-         * Phase 06 carried `networkEnabled: bool`, and the replacement is
-         * not cosmetic: `none` is **stricter** than the default allowlist
-         * and `open` is weaker, so a boolean put the safest and the most
+         * A mode, not `networkEnabled: bool`: `none` is **stricter** than the default
+         * allowlist and `open` is weaker, so a boolean would put the safest and the most
          * dangerous configuration on the same side of one question. The
          * runner renders each mode to a different network namespace, and
          * only `allowlist` gets a warden and a proxy.
@@ -98,8 +97,8 @@ final readonly class RunSpecification
          * 🛑 §8.4.10's build script, as **data written to a file** rather
          * than as an argument.
          *
-         * Phase 09 is the first stage whose commands come from a repository,
-         * and the two obvious ways to pass them are both wrong. Joining them
+         * The build stage's commands come from a repository, and the two obvious ways to
+         * pass them are both wrong. Joining them
          * into one argv element is refused outright by {@see assertValid()},
          * which rejects a newline in any argument — deliberately, because an
          * argument carrying a newline is how a line gets smuggled past
@@ -110,8 +109,7 @@ final readonly class RunSpecification
          * So the script crosses as its own field, the runner writes it into
          * the build's workspace at {@see SCRIPT_PATH}, and argv becomes the
          * **completely fixed** `[shell, SCRIPT_PATH]` — no repository string
-         * in it at all. That is strictly narrower than what Phase 06 shipped,
-         * where the generator's own flags were argv elements.
+         * in it at all, not even the generator's own flags.
          */
         public ?string $script = null,
 
@@ -127,8 +125,7 @@ final readonly class RunSpecification
          * result file and a live log, and the failure is silent in the worst
          * way: the second pass reads the FIRST pass's leftover result the
          * moment it is submitted, returns it as its own, and the build
-         * continues with a worktree nobody ever checked out. Measured in
-         * Phase 09, from two `pass=probe` lines in one build log.
+         * continues with a worktree nobody ever checked out.
          *
          * Empty for every stage that runs once, so their job identifiers —
          * and the `<build>-build.tar` the publisher reads — are unchanged.
@@ -142,13 +139,12 @@ final readonly class RunSpecification
      * Where {@see $script} is mounted inside the container: read-only, and
      * outside the workspace.
      *
-     * 🛑 **Never under `/workspace` (S2-01, CWE-59).** It was
-     * `/workspace/.docup/build.sh` until Phase 38, which made the runner
-     * write a file a previous stage could have replaced with a symbolic link.
-     * The runner, as root in its own mount namespace, followed the link and
-     * wrote the script anywhere it named, the application's own code included.
-     * {@see BuildScript} now writes it where no container
-     * can write, and the template mounts that directory here read-only.
+     * 🛑 **Never under `/workspace` (S2-01, CWE-59).** A path there is one a
+     * previous stage could have replaced with a symbolic link, and the runner, as
+     * root in its own mount namespace, would follow the link and write the script
+     * anywhere it named, the application's own code included.
+     * {@see BuildScript} writes it where no container can write, and the template
+     * mounts that directory here read-only.
      */
     public const SCRIPT_DIRECTORY = '/docup';
 
@@ -353,8 +349,7 @@ final readonly class RunSpecification
      * webhook, a YAML value or an HTTP request to an arbitrary runtime
      * call."
      *
-     * Until Phase 07 an unrecognised key was simply **ignored**, and that
-     * was the wrong shape for this boundary. Ignoring is safe only while
+     * An unrecognised key is **refused**, not ignored. Ignoring is safe only while
      * the renderer stays exactly as narrow as it is today: the moment
      * anybody adds a `mounts` or a `devices` field to the template, every
      * spool document that has been quietly carrying one starts being

@@ -512,7 +512,6 @@ final class InvitationAndTokenTest extends TestCase
             [Capability::ProjectView],
         );
 
-        $this->assertNotNull($token->expires_at);
         $this->assertSame(
             now()->addDays(ApiTokens::DEFAULT_LIFETIME_DAYS)->toDateString(),
             $token->expires_at->toDateString(),

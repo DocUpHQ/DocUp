@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Serving;
 
+use App\Support\HeaderValue;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -62,7 +63,7 @@ final class NginxAccelHandoff implements ArtifactHandoff
     {
         $response = new Response('', Response::HTTP_OK);
 
-        $response->headers->set('X-Accel-Redirect', self::INTERNAL_PREFIX.'/'.ltrim($storageKey, '/'));
+        $response->headers->set('X-Accel-Redirect', HeaderValue::of(self::INTERNAL_PREFIX.'/'.ltrim($storageKey, '/')));
 
         /*
          * 🛑 Buffering off, and this is not a performance tweak.
@@ -77,7 +78,7 @@ final class NginxAccelHandoff implements ArtifactHandoff
         $response->headers->set('X-Accel-Buffering', 'no');
 
         foreach ($headers as $name => $value) {
-            $response->headers->set($name, $value);
+            $response->headers->set($name, HeaderValue::of($value));
         }
 
         // See the Caddy driver: the application has not read the bytes, so it

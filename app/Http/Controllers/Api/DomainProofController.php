@@ -38,6 +38,10 @@ final class DomainProofController
     use ResolvesApiSubjects;
     use ResolvesTokenActor;
 
+    /**
+     * @param  Domains  $domains  hostnames: claim, prove, serve and release
+     * @param  DomainVerifier  $verifier  §8.10.4's proofs, checked against agreeing resolvers
+     */
     public function __construct(
         private readonly Domains $domains,
         private readonly DomainVerifier $verifier,
@@ -48,7 +52,7 @@ final class DomainProofController
     {
         $resolved = $this->locate(Domain::class, $domain);
 
-        $proven = $this->domains->prove($resolved, $this->verifier);
+        $proven = $this->domains->prove($resolved, $this->verifier, $this->actor($request));
 
         return new JsonResponse(['data' => Presenter::domain($proven)]);
     }

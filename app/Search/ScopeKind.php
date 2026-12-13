@@ -19,7 +19,7 @@ enum ScopeKind: string
     /** `project:<slug>[/<version>]`. */
     case Project = 'project';
 
-    /** `collection:<slug>` — §8.16.10's cross-project search is Phase 30's. */
+    /** `collection:<slug>` — §8.16.10's cross-project search within a collection. */
     case Collection = 'collection';
 
     /** `self:me` — "the reader's own accessible set". */

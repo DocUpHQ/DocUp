@@ -52,6 +52,7 @@ will then say 2, because it reads the server.
 | Stopwords | 36 | none |
 | Typo tolerance | no | yes |
 | Stemming | no | no |
+| Result highlighting | yes | yes |
 | Recommended | below 200,000 sections | above |
 
 The threshold is measured rather than guessed. At 200,000 sections the default

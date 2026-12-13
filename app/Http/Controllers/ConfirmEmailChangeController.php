@@ -20,8 +20,13 @@ use Illuminate\Http\Request;
  */
 final class ConfirmEmailChangeController
 {
+    /** @param  EmailChanges  $changes  an address change, confirmed by the new address first */
     public function __construct(private readonly EmailChanges $changes) {}
 
+    /**
+     * Confirm the new address the code was sent to, for the signed-in person who asked for the
+     * change.
+     */
     public function __invoke(Request $request, string $code): RedirectResponse
     {
         $user = $request->user();

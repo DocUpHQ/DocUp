@@ -31,6 +31,7 @@ use App\Models\Build;
  */
 final readonly class BuildLogArchive
 {
+    /** @param  ArtifactStore  $store  where archived logs are kept beside the build's artifacts */
     public function __construct(private ArtifactStore $store) {}
 
     /**
@@ -156,6 +157,7 @@ final readonly class BuildLogArchive
         return BuildLog::pageFrom($this->rawLines(self::keyFor(self::prefixOwner($build), $build->id)), $from, $limit);
     }
 
+    /** Whether the build's log has been archived. */
     public function exists(Build $build): bool
     {
         return $this->store->exists(self::keyFor(self::prefixOwner($build), $build->id));

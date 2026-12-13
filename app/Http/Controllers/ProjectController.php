@@ -32,6 +32,7 @@ use Inertia\Response;
  */
 final class ProjectController
 {
+    /** The organisation's projects, by slug (§8.2.1). */
     public function index(Request $request): Response
     {
         /** @var Organisation $organisation */

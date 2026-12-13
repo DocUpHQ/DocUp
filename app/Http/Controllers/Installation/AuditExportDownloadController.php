@@ -19,13 +19,12 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * 🛑 §8.13.2's audit export, in the dashboard, for the security
- * administrator and nobody else (Phase 42, RM-131 C-11).
+ * administrator and nobody else (RM-131 C-11).
  *
- * `installation.audit.export` had been in the capability matrix since
- * Phase 02 and gated nothing: the only export was `docup:audit:export` on
- * the host. This download is the surface the capability now guards, and the
- * owner does not hold it unless they also hold the security role — which is
- * the separation of duty, made enforceable rather than described.
+ * This download is the surface `installation.audit.export` guards; the other
+ * export is `docup:audit:export` on the host. The owner does not hold the
+ * capability unless they also hold the security role — which is the
+ * separation of duty, made enforceable rather than described.
  *
  * - **Session only.** §8.13.6 forbids a bearer token holding an
  *   installation-administrative capability, so there is no API twin to forget.
@@ -38,6 +37,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  */
 final class AuditExportDownloadController extends Controller
 {
+    /** Download the installation's audit export, for the security administrator only (§8.13.2). */
     public function __invoke(Request $request, AuditExporter $exporter): StreamedResponse
     {
         $user = $request->user();

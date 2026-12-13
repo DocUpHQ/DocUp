@@ -44,6 +44,13 @@ final readonly class BuildProgress implements \JsonSerializable
         public ?int $medianDurationSeconds,
     ) {}
 
+    /**
+     * Where a build stands: its place in the order the dispatcher will admit
+     * builds, how many are running, and an estimate drawn from this project's
+     * median build. A build that is not queued has no place and no estimate.
+     *
+     * @param  Dispatcher|null  $dispatcher  null for the configured one
+     */
     public static function of(Build $build, ?Dispatcher $dispatcher = null): self
     {
         $median = self::medianDuration($build);

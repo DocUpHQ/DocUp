@@ -11,7 +11,7 @@ use PHPUnit\Framework\TestCase;
 
 /**
  * 🛑 §9.4's thresholds cannot be lowered by a route the numbers do not see
- * (Phase 39, CI-14).
+ * (CI-14).
  *
  * The `thresholds` job compared four numbers: two PHPStan levels, the
  * mutation score and the corpus floor. A level of 8 means less with errors
@@ -168,23 +168,36 @@ final class GateCeilingsTest extends TestCase
     }
 
     /**
-     * 🛑 The `thresholds` job reads these numbers with `sed`; PHP is not
-     * consulted. So each is named once in config/docup.php, as the key of a
-     * plain integer alone on its line, which is the one form `sed` and PHP
-     * cannot read differently. A second mention, even in a comment, or a value
-     * like `env()` or `20 + 4`, fails here. And the levels config/docup.php
-     * records are the levels PHPStan runs at.
+     * 🛑 The `thresholds` job reads the numbers the gates run with, and no
+     * copy of them. It parses config/docup.php's gates block as literals
+     * (.github/scripts/gate-scope.php), and the PHPStan levels from the two
+     * neon files PHPStan itself reads. So each committed number is named once
+     * in config/docup.php, as the key of a plain integer alone on its line: a
+     * value like `env()` or `20 + 4` would mean something at runtime that the
+     * job cannot see, and a second mention, even in a comment, is one a reader
+     * could take for the number. Each is the number the job reads.
      */
     public function test_the_thresholds_job_reads_what_the_gates_run_with(): void
     {
-        foreach (['phpstan_level', 'phpstan_level_strict_paths', 'mutation_min_score', 'corpus_min_cases', 'phpstan_ignores', 'psalm_suppressions', 'psalm_taint_baseline', 'test_skips'] as $key) {
-            $this->assertGreaterThanOrEqual(0, self::committed($key));
+        require_once self::ROOT.'/.github/scripts/gate-scope.php';
+
+        $manifest = \GateScope::manifest(
+            static fn (string $path): ?string => is_file(self::ROOT.'/'.$path) ? self::read($path) : null,
+            static fn (string $needle): int => 0,
+        );
+
+        foreach (['mutation_min_score', 'corpus_min_cases'] as $key) {
+            $this->assertSame(self::committed($key), $manifest['gates.'.$key]['value'] ?? null, "the thresholds job does not read `{$key}`");
         }
 
-        foreach (['phpstan.neon' => 'phpstan_level', 'phpstan-strict.neon' => 'phpstan_level_strict_paths'] as $config => $key) {
+        foreach (['phpstan_ignores', 'psalm_suppressions', 'psalm_taint_baseline', 'test_skips'] as $key) {
+            $this->assertSame(self::committed($key), $manifest['gates.ceilings.'.$key]['value'] ?? null, "the thresholds job does not read `{$key}`");
+        }
+
+        foreach (['phpstan.neon' => 'phpstan', 'phpstan-strict.neon' => 'phpstan-strict'] as $config => $name) {
             $this->assertSame(1, preg_match_all('/^\s*level:/m', self::read($config)), "{$config} must state its level once");
             $this->assertSame(1, preg_match('/^ *level: *(\d+) *$/m', self::read($config), $level), "{$config} must state its level as a plain integer");
-            $this->assertSame(self::committed($key), (int) ($level[1] ?? -1), "{$config} runs at a level config/docup.php does not record");
+            $this->assertSame((int) ($level[1] ?? -1), $manifest[$name.'.level']['value'] ?? null, "the thresholds job reads a level {$config} does not run at");
         }
     }
 
@@ -498,7 +511,7 @@ final class GateCeilingsTest extends TestCase
             static fn (\PhpToken $token): bool => preg_match('/\b'.$key.'\b/', $token->text) === 1,
         ));
 
-        self::assertCount(1, $mentions, "config/docup.php must name `{$key}` once, as its key; a second mention can be what `sed` reads");
+        self::assertCount(1, $mentions, "config/docup.php must name `{$key}` once, as its key; a second mention can be taken for the number");
         self::assertSame("'{$key}'", $mentions[0]->text, "`{$key}` is mentioned in config/docup.php only in a comment or a string");
         self::assertSame(1, preg_match("/^ *'{$key}' => (\\d+),\$/m", $config, $value), "`{$key}` must be a plain integer alone on its line");
 

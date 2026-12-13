@@ -22,13 +22,12 @@ use Illuminate\Support\Facades\DB;
  * 🛑 C-15: a group removed in the directory leaves the reader **before** they
  * next sign in.
  *
- * §17's Phase 26b exit criterion read "an LDAP group removal drops access on
- * the next decision", and what Phase 26b built was narrower. `reader_groups`
- * is written only by {@see ReaderProvisioning},
- * and for LDAP that runs only inside a sign-in, so a reader holding a live
- * session kept a group the directory had taken away for as long as the session
- * lived — up to {@see ReaderSessions::ABSOLUTE_SECONDS}. The test that claimed
- * the criterion signed the reader in again before it looked.
+ * §17's Phase 26b exit criterion reads "an LDAP group removal drops access on
+ * the next decision". `reader_groups` is written only by
+ * {@see ReaderProvisioning}, and for LDAP that runs only inside a sign-in, so
+ * without this a reader holding a live session would keep a group the directory
+ * had taken away for as long as the session lived — up to
+ * {@see ReaderSessions::ABSOLUTE_SECONDS}.
  *
  * A directory, unlike an OIDC or SAML provider, can be asked again without the
  * reader. So this class does two things, and keeps them apart on purpose:
@@ -98,6 +97,11 @@ final readonly class DirectoryGroups
      */
     public const int RETRY_AFTER_SECONDS = 60;
 
+    /**
+     * @param  Bindings  $bindings  the directory a reader's groups come from
+     * @param  LdapAuthenticator  $authenticator  reconfirms the groups with the directory
+     * @param  OrganisationContext  $context  identities are read across organisations
+     */
     public function __construct(
         private Bindings $bindings,
         private LdapAuthenticator $authenticator,

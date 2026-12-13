@@ -32,6 +32,7 @@ use Illuminate\Http\Response;
  */
 final class SchemaController extends Controller
 {
+    /** The `.docup.yaml` schema, version 1, as JSON Schema (§8.1.11). */
     public function show(): Response
     {
         $schema = (string) file_get_contents(ConfigParser::schemaPath());

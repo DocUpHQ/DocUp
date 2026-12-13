@@ -11,8 +11,8 @@ use PHPUnit\Framework\TestCase;
 use Symfony\Component\Yaml\Yaml;
 
 /**
- * 🛑 §9.3.6's package-manager items, as committed configuration (Phase 39,
- * CI-13).
+ * 🛑 §9.3.6's package-manager items, as committed configuration
+ * (CI-13).
  *
  * §9.3.6 lists `composer audit --locked --abandoned=fail`, a release-age
  * cooldown of 1440 minutes, and Composer's `config.policy` malware blocking
@@ -146,7 +146,7 @@ final class SupplyChainPolicyTest extends TestCase
     }
 
     /**
-     * 🛑 §9.3.6 (amended, Phase 39): seven days for npm, where
+     * 🛑 §9.3.6 (as amended, CI-13): seven days for npm, where
      * `min-release-age` counts days. Seven, so that the lock Dependabot writes
      * and the proposal it makes after its own seven-day cooldown agree.
      *
@@ -206,7 +206,7 @@ final class SupplyChainPolicyTest extends TestCase
 
     /**
      * 🛑 Every image the gate pulls in a script is pinned by digest, as its
-     * services are (Phase 39, CI-10). `busybox:stable` was pulled by tag, and
+     * services are (CI-10). `busybox:stable` was pulled by tag, and
      * the sandbox suite runs it: a moved tag changed what the build sandbox's
      * exit criteria were proven against.
      *

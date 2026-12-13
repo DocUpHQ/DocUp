@@ -7,6 +7,9 @@ declare(strict_types=1);
 
 namespace App\Serving;
 
+use App\Support\HttpsUrl;
+use App\Support\LocalPath;
+
 /**
  * 🛑 §8.6.13's notification banner, as data.
  *
@@ -58,8 +61,8 @@ final readonly class TranslationNotice
      * A header rather than a rewritten document, because 🛑 nothing rewrites
      * documentation on the serving path (§4.3/2, §8.9.8) — and a 404 has no
      * document to rewrite in any case. §8.15.6's three banners are rendered
-     * by the closed-shadow-root component in Phase 28; this is the value it
-     * renders, available now so that the refusal and the banner cannot
+     * by the closed-shadow-root component; this is the value it
+     * renders, so that the refusal and the banner cannot
      * disagree about what happened.
      *
      * Deliberately not JSON: a header is read by a proxy, a log line and a
@@ -86,9 +89,8 @@ final readonly class TranslationNotice
      * pattern" is in the DDoS runbook, so the cheapest request to generate
      * must not become the most expensive to answer. A Blade layout with
      * translations and a theme lookup would make a 404 cost more than a page.
-     * Phase 20's branded built-in 404 replaces this body; the banner survives
-     * it, because §8.6.13 is about what the reader is told and not about what
-     * it looks like.
+     * §8.6.13 is about what the reader is told, not about what it looks like,
+     * so the plainest page that tells them is enough.
      *
      * Every interpolated value is escaped even though all of them come from
      * constrained grammars — a language code, a version slug, a mount prefix.
@@ -104,7 +106,20 @@ final readonly class TranslationNotice
         $links = '';
 
         foreach ($this->available as $entry) {
-            $links .= '<li><a href="'.$this->escape($entry['href']).'" hreflang="'
+            /*
+             * 🛑 Only an https link to a bare host, or a same-origin path, is
+             * linked. Each href is a canonical origin, `'https://'.$host`,
+             * plus a page path, or a path alone, so this drops nothing today.
+             * It is here so that no later change can put another scheme in an
+             * `href` the reader is invited to follow.
+             */
+            $href = HttpsUrl::of($entry['href']) ?? LocalPath::of($entry['href']);
+
+            if ($href === null) {
+                continue;
+            }
+
+            $links .= '<li><a href="'.$this->escape($href).'" hreflang="'
                 .$this->escape($entry['language']).'">'
                 .$this->escape($entry['language']).'</a></li>';
         }

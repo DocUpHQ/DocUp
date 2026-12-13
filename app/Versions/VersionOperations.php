@@ -39,6 +39,12 @@ use Illuminate\Support\Facades\DB;
  */
 final readonly class VersionOperations
 {
+    /**
+     * @param  ArtifactReaper  $reaper  discards a build's bytes
+     * @param  ChannelResolver  $channels  `latest` and `stable`, derived (§8.6.4)
+     * @param  DefaultVersionPointer  $defaultPointer  the project's default version pointer
+     *                                                 (§8.6.14)
+     */
     public function __construct(
         /*
          * 🛑 A reaper, not a store. §8.8.2 gives the artifact tree one
@@ -338,20 +344,19 @@ final readonly class VersionOperations
      * automation rule that stays missing from the flyout for minutes, with
      * nothing in the logs to say why.
      *
-     * 🛑 **This is the third of the four writes {@see AutomationEngine} made
-     * directly, found in Phase 34 while the importer needed the fourth.** The
-     * class's own comment above `MakePublic` records the first — a visibility
-     * change with no `authz_epoch` bump — and the fix for it was this same
-     * move, to {@see self::setVisibility()}. `Hide`/`Show` and `SetDefault`
-     * were left behind, because the audit event the automation path *did*
-     * write (`automation.rule.fired`) names the rule and so reads, at a
-     * glance, as though the change were recorded. It was: the invalidation
-     * was not, and an epoch bump is not something an audit row implies.
+     * 🛑 **One writer per column, the automation path included.**
+     * {@see AutomationEngine} routes `Hide`/`Show` through here, as it routes
+     * `MakePublic` through {@see self::setVisibility()} and `SetDefault`
+     * through {@see DefaultVersionPointer::set()}. The audit event the
+     * automation path writes (`automation.rule.fired`) names the rule and so
+     * reads, at a glance, as though the change were recorded — but an epoch
+     * bump is not something an audit row implies, so a direct write would be
+     * recorded and still invisible to readers.
      *
      * The generalisable shape is the one this build keeps meeting: a control
      * correct everywhere it is called, and not called everywhere. The counter
      * is to leave one writer per column, which is what this method and
-     * {@see DefaultVersionPointer::set()} now are.
+     * {@see DefaultVersionPointer::set()} are.
      *
      * @param  string|null  $actorId  raw 16 bytes, or null when the system did it
      * @return bool whether anything changed

@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Serving\RoutingSnapshotLoader;
+use App\Support\Invalidation;
 use App\Support\Uuid;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -73,6 +74,7 @@ final class PerfSeedCommand extends Command
     /** How many rows go in one insert. Chosen to stay inside max_allowed_packet. */
     private const int CHUNK = 500;
 
+    /** Seed §9.2's measurement scale: 500 projects, 10,000 versions, 2,000 domains. */
     public function handle(): int
     {
         if (app()->environment('production')) {
@@ -395,10 +397,19 @@ final class PerfSeedCommand extends Command
             ];
         }
 
-        $this->seedMountScopes($builds);
+        $projects = $this->seedMountScopes($builds);
+
+        /*
+         * 🛑 The policy each project is under, read before any section is
+         * written. That is the order Invalidation::advanceSearchGeneration()
+         * requires of an indexer, and the seed follows it like any other
+         * writer (RM-232).
+         */
+        $policies = DB::table('projects')->whereIn('id', $projects)->pluck('policy_generation', 'id')->all();
 
         $rows = [];
         $written = 0;
+        $sectionsByProject = [];
 
         for ($i = 0; $i < $target; $i++) {
             $words = [];
@@ -423,9 +434,12 @@ final class PerfSeedCommand extends Command
              * one (error 3105), which is the schema refusing to let two
              * sources of truth exist for the same value.
              */
+            $build = $builds[$i % count($builds)];
+            $sectionsByProject[$build['pair']['project']['id']] = ($sectionsByProject[$build['pair']['project']['id']] ?? 0) + 1;
+
             $rows[] = [
                 'uuid' => Uuid::v7(),
-                'build_id' => $builds[$i % count($builds)]['id'],
+                'build_id' => $build['id'],
                 'build_generation' => 1,
                 'language' => 'en',
                 'path' => $path,
@@ -460,28 +474,46 @@ final class PerfSeedCommand extends Command
             DB::table('search_documents')->insert($rows);
         }
 
+        /*
+         * 🛑 Generation 1 becomes live only now, after every section exists,
+         * and only through the registry (RM-232).
+         * Setting `search_generation` here directly, before writing any section,
+         * would be an assignment the architecture rule that reads epoch increments
+         * cannot see.
+         */
+        foreach ($projects as $projectId) {
+            Invalidation::advanceSearchGeneration(
+                $projectId,
+                generation: 1,
+                policyGeneration: (int) ($policies[$projectId] ?? 0),
+                sections: $sectionsByProject[$projectId] ?? 0,
+            );
+        }
+
         $this->components->twoColumnDetail('search_documents', number_format($written));
 
         return $written;
     }
 
     /**
-     * The scope projection the query path reads, and the generation that makes
-     * it visible.
+     * The scope projection the query path reads.
      *
      * 🛑 `search_mount_scopes.generation` must equal the project's
      * `search_generation` or `SearchScopes::rowsFor()` matches nothing and
      * every search returns empty - fast, and measuring the guard clause rather
-     * than the query. Both are set to 1 here for that reason.
+     * than the query. The rows are written at generation 1, and the caller
+     * advances each project returned here to generation 1 once its sections
+     * exist (RM-232).
      *
-     * `search_policy_generation` is left at its default of 0 alongside
-     * `policy_generation` at 0, because §8.12.21 disables a project's search
+     * `search_policy_generation` is set to the `policy_generation` read before
+     * the sections were written, because §8.12.21 disables a project's search
      * while the former lags the latter, and a seed that tripped that gate would
      * also measure nothing.
      *
      * @param  list<array{id: string, pair: array{project: array{id: string, organisation_id: string, slug: string}, version_id: string}}>  $builds
+     * @return list<string> the projects given scope rows, as raw 16-byte keys
      */
-    private function seedMountScopes(array $builds): void
+    private function seedMountScopes(array $builds): array
     {
         $rows = [];
         $projectIds = [];
@@ -510,11 +542,9 @@ final class PerfSeedCommand extends Command
             DB::table('search_mount_scopes')->insert($chunk);
         }
 
-        DB::table('projects')
-            ->whereIn('id', array_keys($projectIds))
-            ->update(['search_generation' => 1]);
-
         $this->components->twoColumnDetail('search_mount_scopes', (string) count($rows));
+
+        return array_map(strval(...), array_keys($projectIds));
     }
 
     /**

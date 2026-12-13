@@ -36,6 +36,7 @@ final readonly class SyncOutcome
         public array $disappeared = [],
     ) {}
 
+    /** Whether the sync created a version or found one gone. */
     public function changedAnything(): bool
     {
         return $this->created !== [] || $this->disappeared !== [];

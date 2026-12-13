@@ -23,7 +23,7 @@ use Symfony\Component\Console\Output\BufferedOutput;
 use Tests\TestCase;
 
 /**
- * 🛑 §8.13.2's separation of duty, surfaced (Phase 42, RM-131 C-11).
+ * 🛑 §8.13.2's separation of duty, surfaced (RM-131 C-11).
  *
  * > "`installation_security_admin` MUST hold IdP configuration and audit
  * > export as a separation of duty from `installation_owner`. On a fresh

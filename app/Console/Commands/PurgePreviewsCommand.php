@@ -34,6 +34,7 @@ final class PurgePreviewsCommand extends Command
 
     protected $description = 'Discard the artifacts of previews closed more than 7 days ago (§8.20.4)';
 
+    /** Discard the artifacts of previews closed more than 7 days ago (§8.20.4). */
     public function handle(PreviewPurge $purge): int
     {
         $purged = $purge->sweep();

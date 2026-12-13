@@ -640,6 +640,30 @@ final class EffectiveAccessTest extends TestCase
     }
 
     /**
+     * 🛑 The stale gate keeps its reason for an anonymous reader of a project
+     * whose existence is public, the commonest search there is.
+     *
+     * It used to become an `authentication_required` challenge there, because
+     * a refusal without its own status is one. The record then named the
+     * wrong cause, and §8.12.23's 401 is for content that "requires
+     * authentication": a stale index is refused to everyone.
+     */
+    public function test_a_stale_search_is_refused_as_stale_and_never_challenged(): void
+    {
+        $stale = EffectiveAccess::decide($this->request(
+            surface: AccessSurface::Search,
+            policyGeneration: 7,
+            searchGeneration: 6,
+            existencePublic: true,
+        ));
+
+        $this->assertFalse($stale->allowed);
+        $this->assertSame(AccessReason::SearchGenerationStale, $stale->reason);
+        $this->assertSame(503, $stale->status, 'search is off until the reindex lands');
+        $this->assertFalse($stale->mayChallenge(), 'signing in cannot bring an index up to date');
+    }
+
+    /**
      * 🛑 §8.12.19: "A degraded binding MUST **deny** with a branded 503 … never
      * fall back to another provider, never to public."
      *
@@ -658,6 +682,63 @@ final class EffectiveAccessTest extends TestCase
         $this->assertFalse($decision->allowed);
         $this->assertSame(503, $decision->status);
         $this->assertSame(AccessReason::BindingDegraded, $decision->reason);
+    }
+
+    /**
+     * 🛑 §8.1.5: under single-origin mode every request is decided as the
+     * public's, so what the public may read is served to everyone.
+     */
+    public function test_single_origin_serves_what_the_public_may_read(): void
+    {
+        $decision = EffectiveAccess::decide($this->request(
+            reader: ReaderContext::member('reader-1'),
+            publicOnly: true,
+        ));
+
+        $this->assertTrue($decision->allowed);
+        $this->assertSame(AccessReason::Allowed, $decision->reason);
+    }
+
+    /**
+     * 🛑 §8.1.5: and anything else is refused with its own reason and the
+     * project's deny status, whatever the reader presented. The reader here
+     * is a member, who would be allowed on the same request without the
+     * flag; that is the credential the mode cannot protect.
+     */
+    public function test_single_origin_refuses_what_only_a_credential_would_open(): void
+    {
+        $members = fn (bool $publicOnly): AccessRequest => $this->request(
+            projectVisibility: AccessLevel::Members,
+            versionVisibility: AccessLevel::Members,
+            reader: ReaderContext::member('reader-1'),
+            denyStatus: 404,
+            publicOnly: $publicOnly,
+        );
+
+        $this->assertTrue(EffectiveAccess::decide($members(false))->allowed, 'the member is allowed without the flag');
+
+        $decision = EffectiveAccess::decide($members(true));
+
+        $this->assertFalse($decision->allowed);
+        $this->assertSame(AccessReason::SingleOrigin, $decision->reason);
+        $this->assertSame(404, $decision->status);
+        $this->assertSame(AccessLevel::Members, $decision->required);
+    }
+
+    /**
+     * 🛑 §8.12.19 still holds in single-origin mode: a degraded binding is an
+     * outage and is reported as one, not as a refusal of private content.
+     */
+    public function test_single_origin_reports_a_degraded_binding_as_the_outage(): void
+    {
+        $decision = EffectiveAccess::decide($this->request(
+            bindingDegraded: true,
+            publicOnly: true,
+        ));
+
+        $this->assertFalse($decision->allowed);
+        $this->assertSame(AccessReason::BindingDegraded, $decision->reason);
+        $this->assertSame(503, $decision->status);
     }
 
     /**
@@ -764,6 +845,7 @@ final class EffectiveAccessTest extends TestCase
         int $searchGeneration = 0,
         bool $existencePublic = false,
         bool $bindingDegraded = false,
+        bool $publicOnly = false,
     ): AccessRequest {
         return new AccessRequest(
             projectId: str_repeat("\x22", 16),
@@ -784,6 +866,7 @@ final class EffectiveAccessTest extends TestCase
             searchGeneration: $searchGeneration,
             existencePublic: $existencePublic,
             bindingDegraded: $bindingDegraded,
+            publicOnly: $publicOnly,
         );
     }
 

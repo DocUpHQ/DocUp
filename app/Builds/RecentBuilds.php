@@ -12,13 +12,12 @@ use App\Models\Project;
 
 /**
  * A project's latest builds for the dashboard, with §8.5.23's queue position
- * and estimated wait (Phase 42, RM-110 A-11).
+ * and estimated wait (RM-110 A-11).
  *
  * > §8.5.23: "a queued build MUST show its queue position and an estimated
  * > start time, in the UI and the API".
  *
- * The API carried both since Phase 08; no page showed them, because the
- * Phase 08 note deferred the UI "to the dashboard work". The figures come
+ * The API carries both, and this page shows them. The figures come
  * from {@see BuildProgress}, the object the API serialises, so the page and
  * the endpoint cannot give an operator two different positions for one build.
  */

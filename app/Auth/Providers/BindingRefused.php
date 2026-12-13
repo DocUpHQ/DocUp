@@ -27,15 +27,19 @@ final class BindingRefused extends \RuntimeException implements Refusal
         parent::__construct($detail);
     }
 
+    /**
+     * A binding change refused, naming the rule it broke.
+     *
+     * @param  string  $detail  for the operator; the rejection's value when empty
+     */
     public static function of(BindingRejection $rejection, string $detail = ''): self
     {
         return new self($rejection, $detail === '' ? $rejection->value : $detail);
     }
 
     /**
-     * The §8.1.11 reason code, which the API answers with (Phase 42: the
-     * bindings and share-credential families made it reachable from a
-     * request for the first time).
+     * The §8.1.11 reason code, which the API answers with: the bindings and
+     * share-credential families reach it from a request.
      */
     public function identifier(): string
     {

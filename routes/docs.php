@@ -95,7 +95,7 @@ $apexes = array_values(array_filter([
 
 /*
 |------------------------------------------------------------------------------
-| §8.12.10's per-origin reader session (Phase 22)
+| §8.12.10's per-origin reader session
 |------------------------------------------------------------------------------
 | 🛑 **One closure, registered into all three groups below**, because these
 | four endpoints must answer identically on a default subdomain, a preview host
@@ -435,7 +435,7 @@ if (is_string($docsApex) && $docsApex !== '') {
     Route::domain($docsApex)
         /*
          * 🛑 `RejectNonCanonicalPath` first, as in every group in this file
-         * (Phase 40, S2-17). It was left out here on the argument that these
+         * (S2-17). It was left out here on the argument that these
          * three paths are exact and there is no grammar to canonicalise. The
          * paths are exact; the router's match is not. It compares the path
          * decoded and with a trailing slash trimmed, so `/robots%2Etxt`,

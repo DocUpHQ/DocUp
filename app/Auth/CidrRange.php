@@ -9,16 +9,15 @@ namespace App\Auth;
 
 use App\Auth\Providers\Drivers\IpAllowlistDriver;
 use App\Egress\IpAddressClassifier;
-use App\Http\Middleware\OnlyFromLoopback;
 
 /**
  * 🛑 One address-range matcher, for everything in DocUp that compares a client
  * address against an operator's list.
  *
- * Two features need this: §8.12.17's `ip_allowlist` reader gate and §8.13.6's
- * "optional CIDR binding" on a dashboard API token. Phase 23 wrote the first
- * one inside {@see IpAllowlistDriver}; Phase 26b needed the second and
- * extracted it here rather than writing it twice.
+ * Two features need this: §8.12.17's `ip_allowlist` reader gate
+ * ({@see IpAllowlistDriver}) and §8.13.6's "optional CIDR binding" on a
+ * dashboard API token. Both call this one matcher rather than each writing
+ * its own.
  *
  * ## 🛑 Why a second copy would have been a bug and not just duplication
  *
@@ -39,11 +38,10 @@ use App\Http\Middleware\OnlyFromLoopback;
  *   inconsistency. A **deny** list must recognise every spelling of a
  *   forbidden address or an attacker picks the one it misses; an **allow** list
  *   must refuse every spelling the operator did not enter, because there the
- *   fail-closed direction is refusal. Phase 26b nearly normalised this while
- *   adding §8.13.6's token binding, and the corpus case is what stopped it.
+ *   fail-closed direction is refusal. A corpus case pins the asymmetry.
  *
  *   An operator who needs both spellings lists both, which is exactly what
- *   {@see OnlyFromLoopback} does.
+ *   `App\Http\Middleware\OnlyFromLoopback` does.
  * - **Host bits must be zeroed.** `10.0.0.1/8` means `10.0.0.0/8`, and storing
  *   the operator's spelling while comparing against the network means the UI
  *   shows a range that is not the one in force.
@@ -180,8 +178,15 @@ final readonly class CidrRange
         $network = self::maskTo($packed, $bits);
         $printable = @inet_ntop($network);
 
-        if ($printable === false) {
-            return null;
+        /*
+         * A masked four- or sixteen-byte address always prints, so a false
+         * here would be a broken invariant, not an operator's bad range: it
+         * is thrown, not read as "no range". A `null` here read the same as
+         * "no range" and could not be told apart from it by any test, so
+         * it was a mutant no test could kill (§9.4).
+         */
+        if (! is_string($printable)) {
+            throw new \LogicException('inet_ntop() refused a masked address');
         }
 
         return [

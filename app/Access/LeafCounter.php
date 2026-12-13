@@ -21,11 +21,13 @@ final class LeafCounter
 {
     private int $count = 0;
 
+    /** One more leaf in the tree being validated. */
     public function increment(): void
     {
         $this->count++;
     }
 
+    /** The leaves counted so far, which the validation caps. */
     public function count(): int
     {
         return $this->count;

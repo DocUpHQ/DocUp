@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # DocUp's conformance matrix against the OWASP Application Security
-# Verification Standard 5.0.0 (§9.3.1, §9.4's release gate, §17 Phase 37).
+# Verification Standard 5.0.0 (§9.3.1, §9.4's release gate).
 #
 # 🛑 Requirement identifiers and section titles come from
 # `asvs-5.0.0.json`, which is the published standard's own index at commit
@@ -260,7 +260,7 @@ requirements:
       recommendation, and it is in the operator documentation rather than only
       here.
     accepted_on: '2026-12-09'
-    accepted_in: Phase 37
+    accepted_in: 8a7a9db
 
   # =========================================================================
   # V8 - Authorization (L1, L2 and 🛑 L3: a named Level 3 area)
@@ -438,7 +438,7 @@ requirements:
       For that case the documentation says plainly that MFA enforcement is the
       whole of the control and recommends an IdP for anything stronger.
     accepted_on: '2026-12-09'
-    accepted_in: Phase 37
+    accepted_in: 8a7a9db
 
   # =========================================================================
   # V9 - Self-contained Tokens (L1 and L2)
@@ -580,9 +580,7 @@ requirements:
     disposition: test
     claim: >-
       🛑 Plaintext HTTP on a configured hostname is a 308 to HTTPS, not an
-      alternative route to the same bytes. This phase built that redirect:
-      §8.10.18 presupposed it and it did not exist, so from Phase 01 to Phase
-      36 an installation on a real domain served documentation unencrypted.
+      alternative route to the same bytes, which §8.10.18 presupposes.
       TLS itself cannot be switched off - an endpoint configured as `https` on
       a served hostname is a validation error the application refuses to boot
       on - and the `tls:` CI job probes the running edge rather than trusting
@@ -660,7 +658,7 @@ requirements:
       exists rather than a configuration flag that could be left at its
       default.
     accepted_on: '2026-12-09'
-    accepted_in: Phase 37
+    accepted_in: 8a7a9db
 
   - req: V12.3.4
     level: 2
@@ -790,7 +788,7 @@ requirements:
       denial and a digest for an allow, and MySQL's treatment of NULL in a
       unique index does the rest.
     accepted_on: '2026-12-09'
-    accepted_in: Phase 37
+    accepted_in: 8a7a9db
 
   - req: V16.3.3
     level: 2
@@ -873,7 +871,7 @@ requirements:
       that plainly, and the backup documentation names the log archive as one
       of the things a backup must include.
     accepted_on: '2026-12-09'
-    accepted_in: Phase 37
+    accepted_in: 8a7a9db
 
   - req: V16.5.1
     level: 2
@@ -1234,7 +1232,7 @@ requirements:
       🛑 What this requirement is protecting against is a shared privileged
       account, and that part is met rather than compensated: there are four
       distinct database principals, not one. The application principal cannot
-      UPDATE, DELETE, ALTER or DROP the audit tables, and since Phase 38 holds
+      UPDATE, DELETE, ALTER or DROP the audit tables, and holds
       no privilege that changes any table's definition; the maintenance
       principal that can purge a partition runs in the scheduler, the only
       service compose gives its password to; the runner has no database
@@ -1242,8 +1240,7 @@ requirements:
       and the search engine holds a key scoped to its own indexes. One limit,
       stated rather than hidden: every PHP container mounts the project
       directory, `.env` included, so a credential kept in `.env` is readable
-      from the application container until Phase 41 stops mounting the source
-      (S2-04).
+      from the application container (S2-04).
       §13.2.2's least-privilege property is therefore tested, not accepted.
 
       What is compensated is the credential *form*. A short-term token or a
@@ -1265,7 +1262,7 @@ requirements:
       environment, who holds those credentials until the operator rotates
       them. The keys documentation states the rotation procedure for each.
     accepted_on: '2026-12-09'
-    accepted_in: Phase 37
+    accepted_in: cf2a77b
 
   - req: V13.2.2
     level: 2
@@ -1274,7 +1271,7 @@ requirements:
       🛑 Four database principals, not one. The application cannot alter the
       audit log: UPDATE, DELETE, ALTER and DROP on both audit tables fail with
       MySQL's permission error, and it holds no privilege that changes a
-      table's definition (Phase 38). The maintenance principal that can purge
+      table's definition. The maintenance principal that can purge
       the log runs in the scheduler, the only service given its password; the
       runner can reach no database at all, and refuses to start if it can.
     tests:
@@ -1359,7 +1356,7 @@ requirements:
       move, which is why V13.3.3 below is recorded as not met rather than
       quietly satisfied by this control.
     accepted_on: '2026-12-09'
-    accepted_in: Phase 37
+    accepted_in: cf2a77b
 
   - req: V13.3.2
     level: 2
@@ -1406,7 +1403,7 @@ requirements:
       opening, which is what makes that a change rather than a rewrite. DocUp
       does not ship it, and this row says so.
     accepted_on: '2026-12-09'
-    accepted_in: Phase 37
+    accepted_in: cf2a77b
 
   - req: V13.4.1
     level: 1
@@ -1777,7 +1774,7 @@ requirements:
     disposition: test
     claim: >-
       🛑 Exactly what this requirement asks for, and the reason the exemptions
-      exist. The HTTPS redirect this phase added covers browser-facing paths
+      exist. The HTTPS redirect covers browser-facing paths
       on a configured hostname; the ACME challenge, the health check and the
       edge's own loopback calls are exempt, so a client sending unencrypted
       requests to those is not silently upgraded.
@@ -1829,7 +1826,7 @@ requirements:
       need its own. The release-gate scanner stack and the penetration test
       are where that belongs, and the pen-test scope names it.
     accepted_on: '2026-12-09'
-    accepted_in: Phase 37
+    accepted_in: 9d269a9
 
   - req: V4.3.1
     level: 2
@@ -2641,8 +2638,7 @@ requirements:
       which is why it is a validation error on a shared apex or over another
       claimed hostname.
 
-      🛑 What Phase 37 changed is the half that was genuinely wrong: nothing
-      told an operator the policy was off. `docup:doctor` now names every
+      🛑 An operator is told when the policy is off: `docup:doctor` names every
       serving custom domain with no HSTS policy, states that the exposure is
       the FIRST visit over plaintext, and gives the remedy - a warning rather
       than a failure, because it is reporting the shipped default and a check
@@ -2650,13 +2646,13 @@ requirements:
 
       What remains uncovered, stated plainly: a first visit to a custom domain
       whose operator has not set a max-age is downgradeable. Every later
-      request is upgraded by the 308 redirect this phase added, and the
+      request is upgraded by the 308 redirect, and the
       operator can set a per-domain max-age of a year or more with
       `includeSubDomains` where they own the whole hostname. A buyer who needs
       V3.4.1 as written should set a policy on every domain and read this
       check.
     accepted_on: '2026-12-09'
-    accepted_in: Phase 37
+    accepted_in: 15ce4d8
     tests:
       - tests/Feature/Operations/HstsReportingTest.php::test_a_serving_domain_without_a_policy_is_named
       - tests/Feature/Operations/HstsReportingTest.php::test_the_warning_states_the_exposure_and_the_remedy
@@ -2848,8 +2844,8 @@ requirements:
   # not met.
   #
   # Three of this chapter's requirements (V7.1.1 to V7.1.3) are DOCUMENTATION
-  # requirements, and all three failed before Phase 37 - not for want of a
-  # control but for want of a page. `docs/operator/docs/sessions.md` is that
+  # requirements, met by a page rather than a control.
+  # `docs/operator/docs/sessions.md` is that
   # page, and every figure on it is read back from the constant that enforces
   # it, which is what lets a documentation row cite a test at all.
 
@@ -3040,7 +3036,7 @@ requirements:
       Recorded as a gap in `docs/operator/docs/sessions.md` under "What we have
       not built" rather than argued away, so a buyer reads it before asking.
     accepted_on: '2026-12-09'
-    accepted_in: Phase 37
+    accepted_in: 15ce4d8
     tests:
       - tests/Feature/Docs/SessionsPageTest.php::test_the_page_names_what_is_not_built
       - tests/Feature/SessionSecurityTest.php::test_a_session_past_its_absolute_lifetime_is_ended_even_when_active
@@ -3076,11 +3072,8 @@ requirements:
     level: 2
     disposition: test
     claim: >-
-      🛑 §8.13.5's five-minute window, and Phase 37 found the list two areas
-      short: it held four of the six the requirement names, with a comment
-      saying domains and share grants would be added "when their phases ship".
-      Both had shipped. The list is now the requirement's six, the test
-      enumerates the REQUIREMENT'S areas rather than the code's list, and a
+      🛑 §8.13.5's five-minute window, over the six areas the requirement
+      names. The test enumerates the REQUIREMENT'S areas rather than the code's list, and a
       second test reads the real route table to check that every sensitive
       mutation route carries the middleware.
     tests:
@@ -3112,7 +3105,7 @@ requirements:
       ask an administrator. The 12-hour ceiling bounds the damage; it does not
       remove the need.
     accepted_on: '2026-12-09'
-    accepted_in: Phase 37
+    accepted_in: 15ce4d8
     tests:
       - tests/Feature/Docs/SessionsPageTest.php::test_the_page_names_what_is_not_built
       - tests/Feature/SessionSecurityTest.php::test_a_session_past_its_absolute_lifetime_is_ended_even_when_active
@@ -3164,8 +3157,8 @@ requirements:
   # requirements in V10.1, V10.2, V10.3 and V10.5 are answered in full,
   # because those are the ones an attacker can reach here.
   #
-  # 🛑 Phase 37 found that `ProviderMetadata::fromDocument()` carried every
-  # check V10 asks of a relying party and had NO TEST. Nine now exist. A
+  # 🛑 `ProviderMetadata::fromDocument()` carries every check V10 asks of a
+  # relying party, and nine tests assert them. A
   # true-but-unasserted property cannot carry an evidence claim, which is the
   # difference between being secure and being able to show it.
 
@@ -3469,8 +3462,7 @@ requirements:
       document's `issuer` must equal the binding's configured issuer
       byte-for-byte, compared with `hash_equals`; a near miss - a trailing
       slash, a suffix, a different case, an explicit port, leading whitespace -
-      is refused. This check existed from Phase 24 and was UNTESTED until
-      Phase 37's matrix asked.
+      is refused.
     tests:
       - tests/Feature/Oidc/ProviderMetadataTest.php::test_a_document_declaring_another_issuer_is_refused
       - tests/Feature/Oidc/ProviderMetadataTest.php::test_a_near_miss_issuer_is_refused
@@ -3610,7 +3602,7 @@ requirements:
     level: 2
     disposition: test
     claim: >-
-      🛑 The list did not exist before Phase 37. It is now a constant that the
+      🛑 The list is a constant that the
       operator page publishes and a test compares, so the documented list is
       necessarily the enforced one: the product's own names, every label of the
       installation's hostname, every organisation name and slug and each word
@@ -3697,7 +3689,7 @@ requirements:
       outbound request that FAILS OPEN on a network error, so an installation
       that believed it had the control would silently not have it.
     accepted_on: '2026-12-09'
-    accepted_in: Phase 37
+    accepted_in: a23d7d2
     tests:
       - tests/Feature/Auth/PasswordPolicyTest.php::test_a_password_that_reaches_its_length_by_padding_is_refused
       - tests/Feature/Auth/PasswordPolicyTest.php::test_a_genuine_passphrase_is_not_mistaken_for_padding
@@ -3806,7 +3798,7 @@ requirements:
       is believed and absent is worse than one that is absent. Both facts are
       published rather than left to be discovered.
     accepted_on: '2026-12-09'
-    accepted_in: Phase 37
+    accepted_in: a23d7d2
     tests:
       - tests/Feature/Auth/PasswordPolicyTest.php::test_the_third_party_breach_check_is_off_by_default
       - tests/Feature/Docs/AuthenticationPageTest.php::test_the_page_does_not_overstate_the_breach_check
@@ -3937,7 +3929,7 @@ requirements:
       install. An installation that needs proofing at enrolment strength must
       put it at the identity provider; DocUp does not pretend to perform it.
     accepted_on: '2026-12-09'
-    accepted_in: Phase 37
+    accepted_in: a23d7d2
     tests:
       - tests/Feature/Access/BreakGlassTest.php::test_an_installation_owner_with_mfa_and_step_up_may_open_a_window
       - tests/Feature/Auth/MfaEnforcementTest.php::test_an_installation_owner_is_covered_by_the_installation_switch

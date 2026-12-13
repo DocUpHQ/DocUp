@@ -195,11 +195,10 @@ final readonly class OidcExchange
     /**
      * 🛑 Why a row that exists would not latch: redeemed already, or not.
      *
-     * The latch's affected-row count cannot say which of its conditions
-     * failed, and until Phase 40 that was taken as a reason not to ask (C-14).
-     * A replayed response was filed as an expiry, so the distinct event §17
-     * requires for "a reused `nonce`" could not be told from a reader who took
-     * too long. The row can say, so it is asked — after the latch has refused,
+     * The latch's affected-row count cannot say which of its conditions failed, but
+     * the row can, and the distinct event §17 requires for "a reused `nonce`" must
+     * not be filed as a reader who took too long (C-14). So the row is asked — after
+     * the latch has refused,
      * never before it, so the answer cannot change whether anything is
      * consumed.
      *
@@ -248,7 +247,7 @@ final readonly class OidcExchange
      * verified immediately afterwards, so an unsigned token's nonce buys a
      * comparison and nothing more.
      *
-     * Here rather than in the reader callback since Phase 42, because
+     * Here rather than in the reader callback, because
      * {@see OidcTestLogin} makes the same comparison and two copies of a
      * token parser are two places for it to differ.
      */

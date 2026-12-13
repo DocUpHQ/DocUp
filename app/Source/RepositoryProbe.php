@@ -13,15 +13,14 @@ use App\Egress\HardenedEgressClient;
 /**
  * Is this repository reachable, and does the origin behave?
  *
- * 🛑 **This is not a fetch.** §17 puts cloning in Phase 06 and says "nothing
- * is fetched yet"; what happens here is one bounded request through the
- * §8.3.9 client to the repository's own URL, to answer two questions an
- * operator needs answered at attach time: does the host exist and speak TLS,
- * and does it redirect. The ref advertisement — `info/refs?service=…` — is
+ * 🛑 **This is not a fetch.** It is one bounded request through the §8.3.9
+ * client to the repository's own URL, to answer two questions an operator
+ * needs answered at attach time: does the host exist and speak TLS, and
+ * does it redirect. The ref advertisement — `info/refs?service=…` — is
  * deliberately not requested, because interpreting it is the start of
  * fetching.
  *
- * The redirect question is the one that cannot wait for Phase 06. §8.3.4
+ * The redirect question is the one that cannot wait for the first fetch. §8.3.4
  * requires redirects to be disabled, and an origin that 302s a credentialed
  * clone into private address space is a repository DocUp must refuse to
  * attach — not one it attaches and then fails to clone, with the refusal
@@ -29,10 +28,14 @@ use App\Egress\HardenedEgressClient;
  *
  * An `ssh://` repository is inspected but not probed: there is no HTTP to
  * speak, and §8.3.9's client is an HTTP client. Reachability over SSH is
- * Phase 06's, along with the credential helper that would be needed to try.
+ * the fetch stage's, along with the credential helper that would be needed to try.
  */
 final readonly class RepositoryProbe
 {
+    /**
+     * @param  GitUrlPolicy  $policy  §8.3.4's repository URL rules
+     * @param  HardenedEgressClient  $client  the only way out (§4.3/7)
+     */
     public function __construct(
         private GitUrlPolicy $policy,
         private HardenedEgressClient $client,
@@ -52,7 +55,7 @@ final readonly class RepositoryProbe
         try {
             $response = $this->client->get($inspected->url->canonical, [
                 // Identifies DocUp in the origin's logs. Carries no credential:
-                // authentication at probe time is Phase 06's credential helper.
+                // authentication belongs to the fetch stage's credential helper.
                 'User-Agent' => 'DocUp/probe',
                 'Accept' => '*/*',
             ]);

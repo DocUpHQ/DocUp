@@ -67,6 +67,12 @@ final readonly class ResponseValidator
      */
     private const string BEARER = 'urn:oasis:names:tc:SAML:2.0:cm:bearer';
 
+    /**
+     * @param  SignatureVerifier  $signatures  that the response and the assertion
+     *                                         are each covered by a valid signature
+     * @param  AssertionReplayCache  $replays  refuses an assertion seen before,
+     *                                         until its window ends
+     */
     public function __construct(
         private SignatureVerifier $signatures,
         private AssertionReplayCache $replays,
@@ -626,7 +632,7 @@ final readonly class ResponseValidator
      * 🛑 `DateTimeImmutable` with an explicit UTC zone, never `strtotime`:
      * SAML instants are xsd:dateTime and always carry a zone, but a malformed
      * one must be *null* rather than whatever the parser guessed from the
-     * server's locale. Phase 23 found the same trap in `Carbon::createFromFormat`.
+     * server's locale. `Carbon::createFromFormat` has the same trap.
      */
     private static function instant(string $value): ?int
     {

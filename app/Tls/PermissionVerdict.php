@@ -46,6 +46,7 @@ enum PermissionVerdict: string
     /** 🛑 §8.10.21: a passthrough host terminates TLS elsewhere; it needs no certificate here. */
     case Passthrough = 'passthrough';
 
+    /** Whether the proxy may issue. Every other verdict is the same refusal to the proxy. */
     public function permits(): bool
     {
         return $this === self::Permitted;

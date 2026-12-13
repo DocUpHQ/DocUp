@@ -18,8 +18,8 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 /**
- * §8.19.1's "analytics": a project's §8.17 reports over the API (Phase 42,
- * RM-26 O-05).
+ * §8.19.1's "analytics": a project's §8.17 reports over the API
+ * (RM-26 O-05).
  *
  * 🛑 **Read-only, and `project.update`.** The same report the dashboard's
  * analytics page shows, under the same capability and for the same reason
@@ -39,11 +39,16 @@ final class ProjectAnalyticsController
     /** The window when none is asked for: four weeks, as the dashboard's default. */
     private const int DEFAULT_DAYS = 28;
 
+    /**
+     * @param  AnalyticsReports  $reports  the reports, with their k-anonymity threshold (§8.17.5)
+     * @param  AnalyticsRetention  $retention  how far back the reports may reach (§8.17.4)
+     */
     public function __construct(
         private readonly AnalyticsReports $reports,
         private readonly AnalyticsRetention $retention,
     ) {}
 
+    /** A project's analytics reports over a window, four weeks when none is asked for (§8.17). */
     public function show(Request $request, string $project): JsonResponse
     {
         $resolved = $this->locate(Project::class, $project);

@@ -42,7 +42,7 @@ final readonly class ReaderRejection
      *
      * The assumption §18 records — that a `__Host-`, `SameSite=Lax` cookie is
      * accepted on the 302 back from the dashboard — is unverified in Safari and
-     * Firefox under the strictest third-party cookie blocking. Phase 22 does
+     * Firefox under the strictest third-party cookie blocking. The handoff does
      * not rest on it: the callback sets the cookie from a same-origin document
      * rather than a redirect (§18.10's own "if wrong" mitigation), and if the
      * cookie *still* does not stick, the reader arrives here after one retry

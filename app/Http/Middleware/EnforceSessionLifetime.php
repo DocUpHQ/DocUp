@@ -36,6 +36,11 @@ final class EnforceSessionLifetime
     /** §8.13.3. Hours from authentication, renewed by nothing. */
     public const ABSOLUTE_HOURS = 12;
 
+    /**
+     * End a session past its idle or absolute lifetime (§8.13.3).
+     *
+     * @param  \Closure(Request): Response  $next
+     */
     public function handle(Request $request, \Closure $next): Response
     {
         if (! Auth::check()) {

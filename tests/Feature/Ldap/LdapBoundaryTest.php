@@ -303,7 +303,7 @@ final class LdapBoundaryTest extends TestCase
     /**
      * §8.12.4: installation scope only, which is one method and the whole rule.
      *
-     * 🛑 And "only" covers the organisation scope too (Phase 38, L-08): the
+     * 🛑 And "only" covers the organisation scope too (L-08): the
      * registry used to refuse `ldap` at project scope alone, so an organisation
      * administrator could point a directory at the operator's network.
      */

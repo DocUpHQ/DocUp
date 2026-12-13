@@ -37,7 +37,7 @@
 #     mysql -u root -p --init-command="SET @docup_app_user = 'docup'" docup \
 #         < deploy/mysql/init/30-application-principal.sql
 #
-# 30-application-principal.sql (Phase 38) checks for a migrated schema itself,
+# 30-application-principal.sql checks for a migrated schema itself,
 # so here, against the empty one, it does nothing and reports nothing.
 #
 # The files are mounted read-only at /opt/docup/mysql so that the directory the

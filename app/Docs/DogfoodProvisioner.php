@@ -25,7 +25,7 @@ use App\Versions\DefaultVersionPointer;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Stands DocUp's own manual up as a composed project (§17 Phase 17).
+ * Stands DocUp's own manual up as a composed project.
  *
  * Three repositories, three components, one project version, three mounts and
  * §8.7.6's layout tree — through the same `Components` and `Mounts` services
@@ -45,6 +45,10 @@ use Illuminate\Support\Facades\DB;
  */
 final readonly class DogfoodProvisioner
 {
+    /**
+     * @param  Components  $components  components and their identity (§8.7.1)
+     * @param  Mounts  $mounts  the write side of component mounts
+     */
     public function __construct(
         private Components $components = new Components,
         private Mounts $mounts = new Mounts,
@@ -390,11 +394,10 @@ final readonly class DogfoodProvisioner
 
         /*
          * 🛑 Through the class that owns the column (§8.6.14), not a
-         * `forceFill` here. Phase 34 made `DefaultVersionPointer::set()` the
-         * one write path precisely because this was the second copy: it
-         * wrote no audit row and bumped no routing epoch, so a freshly
-         * provisioned dogfood project had a default version that §8.9.7's
-         * empty-path redirect could not see until the snapshot expired.
+         * `forceFill` here. `DefaultVersionPointer::set()` is the one write path,
+         * and a copy of it here would write no audit row and bump no routing epoch,
+         * so a freshly provisioned dogfood project would have a default version that
+         * §8.9.7's empty-path redirect could not see until the snapshot expired.
          *
          * Still guarded on null, because this provisioner is idempotent
          * (see this class's docblock) and must not re-point a default an

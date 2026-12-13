@@ -50,13 +50,12 @@ enum CompositionRejection: string
     case PrimaryMountNotAtRoot = 'composition.primary_mount_not_at_root';
 
     /**
-     * 🛑 **Retired in Phase 14, and kept because it was once emitted.**
+     * 🛑 **Retired, and kept because it was once emitted.**
      *
-     * Phase 13 refused every second mount with this identifier, naming
-     * §8.7.6's nav splicing, §8.7.14's collision policy and §8.7.15's
-     * shadowing refusal as the reason — all three had to land together.
-     * They did, so nothing produces it any more and
-     * {@see self::MountPathShadows} is the narrow refusal that replaced it.
+     * It refused every second mount until §8.7.6's nav splicing, §8.7.14's
+     * collision policy and §8.7.15's shadowing refusal existed together. Nothing
+     * produces it any more, and {@see self::MountPathShadows} is the narrow refusal
+     * that replaced it.
      *
      * The case stays because §8.1.11 makes these values public contract:
      * an operator's alert rule or an audit export may still carry it, and
@@ -143,11 +142,11 @@ enum CompositionRejection: string
     case CeilingTighteningWouldOrphanMounts = 'composition.ceiling_tightening_would_orphan_mounts';
 
     /**
-     * 🛑 **Retired in Phase 40, and kept because it was once emitted.**
+     * 🛑 **Retired, and kept because it was once emitted.**
      *
-     * Phase 13 refused a grant on an organisation-owned component with this
-     * identifier, on the reading that every project admin could already
-     * mount one. That reading was the defect (B-03): §8.7.8 says "Mounting is
+     * It refused a grant on an organisation-owned component, on the reading that
+     * every project admin could already mount one. That reading was the defect
+     * (B-03): §8.7.8 says "Mounting is
      * not implicitly organisation-wide", so a component no team owns now
      * needs a grant like any other, and {@see ComponentGrants::grant()}
      * stores the row instead of refusing it.
@@ -195,6 +194,7 @@ enum CompositionRejection: string
      */
     case PathRulesNeedReconfirmation = 'composition.path_rules_need_reconfirmation';
 
+    /** The identifier §8.5.15 spells, which the case's value already is. */
     public function identifier(): string
     {
         return $this->value;

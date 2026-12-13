@@ -10,6 +10,7 @@ namespace App\Previews;
 use App\Builds\Exceptions\RunSpecificationRefused;
 use App\Models\Project;
 use App\Models\VersionPreview;
+use App\Support\Refusal;
 
 /**
  * A preview that cannot be created, with a reason code (§8.20).
@@ -24,10 +25,10 @@ use App\Models\VersionPreview;
  * deleted underneath it is a race with a purge. Neither should reach an
  * operator as a stack trace.
  */
-final class PreviewRefused extends \RuntimeException
+final class PreviewRefused extends \RuntimeException implements Refusal
 {
     private function __construct(
-        /** A stable identifier for the status check and the log line. */
+        /** The second half of the `preview.<reason>` identifier. */
         public readonly string $reason,
         string $message,
     ) {
@@ -108,5 +109,13 @@ final class PreviewRefused extends \RuntimeException
             "preview {$preview->repository_full_name}#{$preview->number} points at "
             .'a project version that no longer exists (§8.20.4)',
         );
+    }
+
+    /**
+     * §8.19.1's stable identifier, `preview.<reason>`.
+     */
+    public function identifier(): string
+    {
+        return 'preview.'.$this->reason;
     }
 }

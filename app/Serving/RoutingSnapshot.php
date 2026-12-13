@@ -33,7 +33,7 @@ final class RoutingSnapshot
      * @param  list<SnapshotMount>  $mounts
      * @param  string|null  $domainId  raw 16 bytes of the `domains` row that
      *                                 answered, or null for an unservable host.
-     *                                 🛑 Phase 22 needs it on the serving path
+     *                                 🛑 Needed on the serving path
      *                                 because §8.12.11 makes the **domain** a
      *                                 grant's audience and §8.12.10 scopes a
      *                                 session to one origin — and both must come

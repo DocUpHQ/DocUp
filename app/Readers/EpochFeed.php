@@ -43,6 +43,7 @@ final readonly class EpochFeed
      */
     public const int INTERVAL_SECONDS = 5;
 
+    /** @param  OrganisationContext  $context  the feed carries every organisation's projects */
     public function __construct(private OrganisationContext $context) {}
 
     /**
@@ -74,11 +75,11 @@ final readonly class EpochFeed
             }
 
             $projects[Uuid::toText($row->id)] = Grant::combinedEpoch(
-                // 🛑 `is_numeric` then cast, never `is_int` — Phase 20's finding.
+                // 🛑 `is_numeric` then cast, never `is_int`, since a JSON round trip can change a number's type.
                 is_numeric($row->authz_epoch ?? null) ? (int) $row->authz_epoch : 0,
                 is_numeric($row->identity_epoch ?? null) ? (int) $row->identity_epoch : 0,
                 /*
-                 * 🛑 The third term (Phase 40, RM-79). A feed that published
+                 * 🛑 The third term (RM-79). A feed that published
                  * two terms would never exceed a grant's `ep`, so the edge
                  * would honour a revoked role's grant for its whole TTL — the
                  * Tier C hole §8.12.13's feed exists to close, reopened for

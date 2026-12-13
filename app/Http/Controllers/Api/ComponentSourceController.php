@@ -32,20 +32,21 @@ use Illuminate\Http\Request;
  *
  * 🛑 It goes through {@see Components::attachSource()} and **not**
  * {@see RepositoryConnector::attach()}, which also creates a
- * `component_sources` row. Two writers for one table is a §4.3 problem that
- * predates this phase — Phase 05's version takes no `module` and no
- * `path_filters`, so a source created through it is missing §8.5.4's
- * changed-path gating inputs and §8.7.2's module label. The API uses the
- * complete one. That the other still exists is recorded in the build log as a
- * finding rather than fixed here, because Phase 05's own tests read it.
+ * `component_sources` row but takes no `module` and no `path_filters`, so a
+ * source created through it is missing §8.5.4's changed-path gating inputs
+ * and §8.7.2's module label. The API uses the complete one. Two writers for
+ * one table is a §4.3 problem, and the other stays only because its own
+ * tests read it.
  */
 final class ComponentSourceController
 {
     use ResolvesApiSubjects;
     use ResolvesTokenActor;
 
+    /** @param  Components  $components  components and their identity (§8.7.1) */
     public function __construct(private readonly Components $components) {}
 
+    /** The sources a component collects from (§8.7.2). */
     public function index(Request $request, string $component): JsonResponse
     {
         $resolved = $this->locate(Component::class, $component);

@@ -14,15 +14,14 @@ use App\Builds\BuildConfig;
  *
  * > "OOM MUST be read authoritatively from cgroup `memory.events:oom_kill`"
  *
- * 🛑 **Measured in Phase 07: that file can only be read while the container
+ * 🛑 **That file can only be read while the container
  * is alive.** A container's cgroup directory is removed when its init
  * exits, so there is no corpse to inspect — a read after the run finds
  * nothing, on both cgroup versions. The sampler is therefore polled from
  * the driver's existing output loop and the **last value seen** is what the
- * classification uses. Phase 06 read `State.OOMKilled` from the daemon
- * instead, which is the same kernel event surfaced second-hand; this is the
- * first-hand reading the specification asks for, and it carries two things
- * the daemon's boolean does not:
+ * classification uses. The daemon's `State.OOMKilled` is the same kernel event
+ * surfaced second-hand; this is the first-hand reading the specification asks
+ * for, and it carries two things the daemon's boolean does not:
  *
  *  - a **count**, so "one child was killed" and "forty were" are different
  *    facts in the build record;
@@ -46,14 +45,6 @@ final class CgroupSampler
         private readonly ?string $pidsFile,
     ) {}
 
-    /**
-     * A sampler for a container, or null when the hierarchy is not visible.
-     *
-     * Null is a legitimate answer and the driver reports it as one: a runner
-     * without the host cgroup hierarchy mounted cannot read these counters,
-     * and claiming an authoritative reading we did not take would be worse
-     * than saying so.
-     */
     /** True when the hierarchy is visible at all, whatever the container. */
     public static function hierarchyIsVisible(): bool
     {
@@ -62,6 +53,14 @@ final class CgroupSampler
         return $root !== '' && is_dir($root);
     }
 
+    /**
+     * A sampler for a container, or null when the hierarchy is not visible.
+     *
+     * Null is a legitimate answer and the driver reports it as one: a runner
+     * without the host cgroup hierarchy mounted cannot read these counters,
+     * and claiming an authoritative reading we did not take would be worse
+     * than saying so.
+     */
     public static function forContainer(string $containerId): ?self
     {
         $root = BuildConfig::string('sandbox.cgroup_root', '');

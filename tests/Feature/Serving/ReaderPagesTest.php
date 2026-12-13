@@ -13,7 +13,7 @@ use Tests\Support\AbuseCorpus;
 use Tests\TestCase;
 
 /**
- * §9.5.3 🛑 (Phase 43, RM-20 D1-06): DocUp's own reader-facing pages speak the
+ * §9.5.3 🛑 (RM-20 D1-06): DocUp's own reader-facing pages speak the
  * documentation's language; and §8.12.16 (RM-51 C-05): the edge's access log
  * holds no query string.
  */

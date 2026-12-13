@@ -7,16 +7,28 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Serving;
 
-use App\Auth\AccessLevel;
+use App\Access\AccessDecision;
+use App\Access\AccessSurface;
+use App\Access\ComponentCeiling;
+use App\Access\ReaderContext;
+use App\Access\ReaderGate;
+use App\Auth\Providers\DegradedResponse;
 use App\Composition\CompositionSummary;
-use App\Composition\MountPolicy;
+use App\Http\Middleware\RejectNonCanonicalPath;
 use App\Models\Build;
-use App\Models\ProjectVersion;
+use App\Readers\EstablishedReader;
+use App\Readers\ReaderResolver;
+use App\Serving\ManifestReader;
+use App\Serving\PublicExistence;
+use App\Serving\RoutingSnapshot;
 use App\Serving\RoutingSnapshotLoader;
+use App\Serving\SnapshotMount;
+use App\Serving\SnapshotVersion;
 use App\Support\Uuid;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Symfony\Component\HttpFoundation\Response;
 
 /**
  * 🛑 §8.7.21's reproducibility affordance: `GET /_/composition`.
@@ -35,20 +47,47 @@ use Illuminate\Support\Facades\DB;
  * immutable so that answer cannot drift. An auditor asking about 4 March
  * needs the second one.
  *
- * 🛑 **Public versions only, and that is fail-closed rather than final.**
- * Reader authorisation is Phase 21's (§8.12), so there is no actor to ask
- * about yet. Listing a `members` version's components here would disclose
- * which repositories feed a private manual — §8.2.2's own concern — to
- * anyone who can reach the host. So the filter is the §12.3 lattice applied
- * to the version and its project, maximum of the two per §12.3, and
- * anything above `public` is simply absent. Phase 21 replaces the filter
- * with the real `EffectiveAccess` decision; until then absence is the safe
- * answer, and it is indistinguishable from a version that does not exist.
+ * ## 🛑 Every component is decided through §12.3's one function (RM-254)
+ *
+ * The document names each component's key, mount path, ref, commit and
+ * build: which repositories feed a manual, which is §8.2.2's concern. So a
+ * component is listed only to a reader who may read its root, decided by
+ * {@see ReaderGate::mayReadEach()} under the component's own §8.7.7 ceiling,
+ * as the cross-reference map decides its entries. A version with no component
+ * the reader may read is absent, indistinguishable from one that does not
+ * exist.
+ *
+ * This used to be a test of the visibility columns, project and version both
+ * `public`, which sees two of the kernel's conjuncts and misses the rest. A
+ * restricted component in a public version, a mount whose exposure narrows
+ * the version, and a reader policy that turns anonymous readers away were all
+ * listed to anyone who could reach the host, while an authorised reader of a
+ * `members` version was shown nothing.
+ *
+ * 🛑 **Every mount on the host, each decided through itself.** The endpoint
+ * has no path, so it cannot say which mount a reader means. It used to answer
+ * for whichever `domain_mounts` row the database returned first, so a host
+ * shared by two projects described one of them, unpredictably. Each version
+ * entry now names its project and the mount it is served under, and a mount's
+ * exposure and version scope apply to its entries as they apply to its pages
+ * (§10.5).
+ *
+ * 🛑 **Versions come from the routing snapshot**, which leaves a preview
+ * version out of a documentation host (§8.20.1). The direct query this
+ * replaced did not, so a public preview's composition was listed on the
+ * customer's own domain.
+ *
+ * 🛑 **A reader who may read nothing here gets the refusal a page gives.** The
+ * host's default version decides it, as it decides `/_/provenance/` and
+ * `/_/x/` when they have nothing to describe, so a private project's
+ * composition answers as its pages do: a challenge where a page would
+ * challenge, a 404 where a page would conceal. An empty list would tell a
+ * reader who could sign in nothing about signing in.
  */
 final class CompositionController
 {
     /**
-     * A ceiling on how many versions one response describes.
+     * A ceiling on how many versions one response examines.
      *
      * A project with four hundred versions would otherwise produce a
      * megabyte of JSON built from four hundred manifest reads, on an
@@ -57,9 +96,37 @@ final class CompositionController
      */
     private const MAX_VERSIONS = 100;
 
-    public function __construct(private readonly RoutingSnapshotLoader $snapshots) {}
+    /**
+     * §7.3: nothing under `/_/` is publicly cacheable, and §9.3.2: this answer
+     * depends on the reader, so no shared cache may hold it.
+     */
+    private const NO_STORE = 'private, no-store';
 
-    public function __invoke(Request $request, string $docupHostLabel): JsonResponse
+    /**
+     * @param  RoutingSnapshotLoader  $snapshots  the host's routing snapshot, the serving path's
+     *                                            one database read (§8.9.1)
+     * @param  ManifestReader  $manifests  each component's §8.7.7 ceiling, from the
+     *                                     published manifest
+     * @param  ReaderResolver  $readers  the reader a request presents
+     * @param  ReaderGate  $gate  §8.12.21's gate, which assembles §12.3's inputs
+     */
+    public function __construct(
+        private readonly RoutingSnapshotLoader $snapshots,
+        private readonly ManifestReader $manifests,
+        private readonly ReaderResolver $readers,
+        private readonly ReaderGate $gate,
+    ) {}
+
+    /**
+     * The resolved composition of every version on this host that the reader may read: each
+     * component and the commit it came from (§8.7.21).
+     *
+     * 🛑 The route is declared inside a `Route::domain('{docupHostLabel}.…')`
+     * group and the router passes route parameters positionally, so the label
+     * is named here to keep the signature honest. It is never read: §8.9.4
+     * forbids resolving a project from anything but the host and path.
+     */
+    public function __invoke(Request $request, string $docupHostLabel): Response
     {
         $snapshot = $this->snapshots->load((string) $request->getHost());
 
@@ -67,77 +134,82 @@ final class CompositionController
             return $this->notFound();
         }
 
-        $projectId = DB::table('domain_mounts')
-            ->join('domains', 'domains.id', '=', 'domain_mounts.domain_id')
-            ->where('domains.host', strtolower((string) $request->getHost()))
-            ->where('domains.state', 'active')
-            ->value('domain_mounts.project_id');
-
-        if (! is_string($projectId)) {
-            return $this->notFound();
-        }
-
-        /** @var list<ProjectVersion> $versions */
-        $versions = array_values(
-            ProjectVersion::withoutGlobalScopes()
-                ->where('project_id', $projectId)
-                ->where('published', true)
-                ->whereNotNull('published_manifest_id')
-                ->orderByDesc('created_at')
-                ->limit(self::MAX_VERSIONS)
-                ->get()
-                ->all(),
-        );
-
-        $projectVisibility = DB::table('projects')->where('id', $projectId)->value('visibility');
-        $projectLevel = is_string($projectVisibility)
-            ? AccessLevel::from($projectVisibility)
-            : AccessLevel::Members;
-
+        $readers = [];
         $described = [];
+        $examined = 0;
 
-        foreach ($versions as $version) {
-            if (! $this->isPublic($version, $projectLevel)) {
-                continue;
+        foreach ($snapshot->mounts as $mount) {
+            $project = $mount->project;
+
+            /*
+             * One reader per project, because a reader is established against
+             * a project: its grants, sessions and roles are that project's.
+             * Two mounts of one project share it.
+             */
+            $reader = $readers[$project->id] ??= $this->readers->establish(
+                $request,
+                $snapshot->domainId,
+                $project,
+                AccessSurface::Proxy,
+            );
+
+            // §8.12.19: a provider that cannot be checked refuses, with its name.
+            if ($reader->isDegraded()) {
+                return DegradedResponse::for((string) $reader->degradedBinding);
             }
 
-            $described[] = $this->describe($version);
+            foreach ($this->versionsOf($mount) as $version) {
+                if ($examined === self::MAX_VERSIONS) {
+                    break 2;
+                }
+
+                $examined++;
+                $entry = $this->describe($mount, $version, $reader->context);
+
+                if ($entry !== null) {
+                    $described[] = $entry;
+                }
+            }
         }
 
-        return response()->json(
-            [
-                'schema' => 'docup.composition/1',
-                'versions' => $described,
-            ],
-            200,
-            [
-                // §7.3: nothing under `/_/` is publicly cacheable.
-                'Cache-Control' => 'no-store',
-                'X-Content-Type-Options' => 'nosniff',
-            ],
-        );
+        if ($described === []) {
+            return $this->nothingToDescribe($snapshot, $readers);
+        }
+
+        return $this->document($described);
     }
 
     /**
-     * §12.3's maximum of project and version visibility, as a public test.
+     * The versions a mount serves from a published manifest, newest first.
      *
-     * The same rule {@see MountPolicy::effectiveVisibility()}
-     * applies, restated here against a raw project row because this route
-     * has no ambient tenant and loading the project model would need one.
+     * Servable is the document path's own test, `active` included: an inactive
+     * version answers no URL, so it is not what was on one. The mount's version
+     * scope applies as it does to a page (§10.5). Identifiers are UUIDv7, so
+     * their bytes sort by creation time.
+     *
+     * @return list<SnapshotVersion>
      */
-    private function isPublic(ProjectVersion $version, AccessLevel $projectLevel): bool
+    private function versionsOf(SnapshotMount $mount): array
     {
-        return $projectLevel === AccessLevel::Public && $version->visibility === AccessLevel::Public;
+        $versions = array_values(array_filter(
+            $mount->project->versions,
+            static fn (SnapshotVersion $version): bool => $version->isServable() && $mount->exposes($version->slug),
+        ));
+
+        usort($versions, static fn (SnapshotVersion $a, SnapshotVersion $b): int => strcmp($b->id, $a->id));
+
+        return $versions;
     }
 
     /**
-     * One version's resolved composition, from its immutable manifest.
+     * One version's resolved composition, from its immutable manifest, holding only the
+     * components this reader may read; null when there are none.
      *
-     * @return array<string, mixed>
+     * @return array<string, mixed>|null
      */
-    private function describe(ProjectVersion $version): array
+    private function describe(SnapshotMount $mount, SnapshotVersion $version, ReaderContext $reader): ?array
     {
-        $manifestId = $version->getRawOriginal('published_manifest_id');
+        $manifestId = (string) $version->publishedManifestId;
 
         $row = DB::table('project_version_manifests')
             ->where('id', $manifestId)
@@ -150,36 +222,171 @@ final class CompositionController
             $mounts = is_array($decoded) && is_array($decoded['mounts'] ?? null) ? $decoded['mounts'] : [];
         }
 
-        $buildTimes = $this->buildTimesFor($mounts);
+        $readable = $this->readable($mount, $version, $manifestId, $mounts, $reader);
+
+        if ($readable === []) {
+            return null;
+        }
+
+        $buildTimes = $this->buildTimesFor(array_column($readable, 'mount'));
         $components = [];
 
-        foreach ($mounts as $mount) {
-            if (! is_array($mount)) {
-                continue;
-            }
-
-            $buildId = is_string($mount['build_id'] ?? null) ? $mount['build_id'] : null;
+        foreach ($readable as ['path' => $path, 'mount' => $component]) {
+            $buildId = is_string($component['build_id'] ?? null) ? $component['build_id'] : null;
 
             $components[] = [
-                'component' => $mount['component_key'] ?? null,
-                'mount_path' => $mount['mount_path'] ?? '',
-                'is_primary' => ($mount['is_primary'] ?? false) === true,
-                'selector' => $mount['selector_kind'] ?? null,
-                'resolution' => $mount['resolution'] ?? null,
-                'ref' => $mount['resolved_ref'] ?? null,
-                'commit' => $mount['commit_sha'] ?? null,
+                'component' => $component['component_key'] ?? null,
+                'mount_path' => $path,
+                'is_primary' => ($component['is_primary'] ?? false) === true,
+                'selector' => $component['selector_kind'] ?? null,
+                'resolution' => $component['resolution'] ?? null,
+                'ref' => $component['resolved_ref'] ?? null,
+                'commit' => $component['commit_sha'] ?? null,
                 'build' => $buildId,
                 'built_at' => $buildId === null ? null : ($buildTimes[$buildId] ?? null),
             ];
         }
 
         return [
+            'project' => $mount->project->slug,
+            'mount' => $mount->pathPrefix,
             'version' => $version->slug,
             'language' => $version->language,
             'manifest_revision' => $row->revision ?? null,
             'published_at' => $row->created_at ?? null,
             'components' => $components,
         ];
+    }
+
+    /**
+     * 🛑 The manifest's mounts this reader may read, each decided at its own root.
+     *
+     * Through {@see ReaderGate::mayReadEach()}, which decides a link exactly as
+     * a request for it would be decided, and logs nothing: §20.3's log records
+     * reader requests, and a listing of a hundred versions would bury the
+     * denials the log exists to keep. The ceiling is the component's own,
+     * read from the same published manifest the document path reads.
+     *
+     * A mount whose path is not a string cannot be decided, so it is left out:
+     * a manifest that a restore truncated is no reason to list a component.
+     *
+     * @param  string  $manifestId  raw 16 bytes
+     * @param  array<array-key, mixed>  $mounts  as `mounts_json` stores them
+     * @return list<array{path: string, mount: array<array-key, mixed>}> in manifest order
+     */
+    private function readable(
+        SnapshotMount $mount,
+        SnapshotVersion $version,
+        string $manifestId,
+        array $mounts,
+        ReaderContext $reader,
+    ): array {
+        $candidates = [];
+        $paths = [];
+
+        foreach ($mounts as $candidate) {
+            $path = is_array($candidate) ? ($candidate['mount_path'] ?? null) : null;
+
+            if (is_array($candidate) && is_string($path)) {
+                $candidates[] = $candidate;
+                $paths[] = $path;
+            }
+        }
+
+        if ($paths === []) {
+            return [];
+        }
+
+        $allowed = $this->gate->mayReadEach(
+            mount: $mount,
+            version: $version,
+            language: $version->language,
+            paths: $paths,
+            surface: AccessSurface::Proxy,
+            componentCeiling: fn (string $path): ComponentCeiling => $this->manifests->ceilingForPath($manifestId, $path),
+            reader: $reader,
+        );
+
+        /*
+         * 🛑 Looked up by the path as given, never read back from the keys:
+         * PHP turns a key such as `2024` into an integer.
+         */
+        $readable = [];
+
+        foreach ($candidates as $index => $candidate) {
+            if ($allowed[$paths[$index]] ?? false) {
+                $readable[] = ['path' => $paths[$index], 'mount' => $candidate];
+            }
+        }
+
+        return $readable;
+    }
+
+    /**
+     * The answer when no version has a component this reader may read: what the host's
+     * default version root would answer.
+     *
+     * 🛑 An empty list only for a reader that version admits. Anybody else gets
+     * the version's own refusal, so `/_/composition` tells a reader who may not
+     * read a private project nothing its pages would not. Where the version's
+     * existence is private, that refusal is this endpoint's own absence, the
+     * answer an unknown host gets. With no default version there is nothing
+     * published to decide by, which is a 404.
+     *
+     * @param  array<string, EstablishedReader>  $readers  by project id, as established above
+     */
+    private function nothingToDescribe(RoutingSnapshot $snapshot, array $readers): Response
+    {
+        $mount = $snapshot->mounts[0];
+        $version = $mount->project->defaultVersion();
+        $reader = $readers[$mount->project->id] ?? null;
+
+        if (! $version instanceof SnapshotVersion || ! $reader instanceof EstablishedReader) {
+            return $this->notFound();
+        }
+
+        $decision = $this->gate->authorise(
+            mount: $mount,
+            version: $version,
+            language: $version->language,
+            path: '',
+            surface: AccessSurface::Proxy,
+            componentCeiling: $this->manifests->ceilingForPath($version->publishedManifestId, ''),
+            reader: $reader->context,
+        );
+
+        if ($decision->allowed) {
+            return $this->document([]);
+        }
+
+        /*
+         * 🛑 A refusal of a name whose existence is private is this endpoint's
+         * own absence, byte for byte (S2-08, §8.2.2, §8.12.23), as the document
+         * path's is its built-in 404 and `/_/addons`' is its unknown-host
+         * payload. The test is that path's, {@see PublicExistence::of()}.
+         *
+         * The refusal used to be answered as it is below: an empty 404 that
+         * named `access.version_visibility`. An unknown host gets the JSON
+         * `not_found`, so the difference told an anonymous caller which
+         * private project slugs exist under the documentation apex (RM-260).
+         */
+        if ($decision->status === 404 && ! PublicExistence::of($mount, $version)) {
+            return $this->notFound();
+        }
+
+        return $this->refused($decision);
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $versions
+     */
+    private function document(array $versions): JsonResponse
+    {
+        return response()->json(
+            ['schema' => 'docup.composition/1', 'versions' => $versions],
+            200,
+            ['Cache-Control' => self::NO_STORE, 'X-Content-Type-Options' => 'nosniff'],
+        );
     }
 
     /**
@@ -191,7 +398,7 @@ final class CompositionController
      * five-year-old composition gets the commit SHA — which is the answer
      * that matters — and a null build time.
      *
-     * @param  array<array-key, mixed>  $mounts
+     * @param  list<array<array-key, mixed>>  $mounts
      * @return array<string, string>
      */
     private function buildTimesFor(array $mounts): array
@@ -199,7 +406,7 @@ final class CompositionController
         $ids = [];
 
         foreach ($mounts as $mount) {
-            if (is_array($mount) && is_string($mount['build_id'] ?? null)) {
+            if (is_string($mount['build_id'] ?? null)) {
                 $bytes = Uuid::tryToBytes($mount['build_id']);
 
                 if ($bytes !== null) {
@@ -225,10 +432,24 @@ final class CompositionController
         return $times;
     }
 
+    /**
+     * The decision's own status and headers, as the document proxy answers, with the
+     * empty body §8.12.24 gives every refusal that is not a plain 404.
+     */
+    private function refused(AccessDecision $decision): Response
+    {
+        return response('', $decision->status, [
+            'Cache-Control' => self::NO_STORE,
+            'X-Content-Type-Options' => 'nosniff',
+            RejectNonCanonicalPath::RESOLVER_HEADER => 'access.'.$decision->reason->value,
+            ...ReaderGate::headers($decision),
+        ]);
+    }
+
     private function notFound(): JsonResponse
     {
         return response()->json(['error' => 'not_found'], 404, [
-            'Cache-Control' => 'no-store',
+            'Cache-Control' => self::NO_STORE,
             'X-Content-Type-Options' => 'nosniff',
         ]);
     }

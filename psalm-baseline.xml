@@ -347,42 +347,6 @@
         )]]></code>
     </TaintedSSRF>
   </file>
-  <file src="app/Http/Controllers/Branding/ThemeFontController.php">
-    <TaintedHeader>
-      <code><![CDATA[[
-            'Content-Type' => 'font/woff2',
-            'X-Content-Type-Options' => 'nosniff',
-            ...CachePolicy::forImmutableBrandingAsset()->headers(),
-        ]]]></code>
-    </TaintedHeader>
-  </file>
-  <file src="app/Http/Controllers/Branding/ThemeStylesheetController.php">
-    <TaintedHeader>
-      <code><![CDATA[[
-            'Content-Type' => 'text/css; charset=utf-8',
-            /*
-             * 🛑 `nosniff` even on a stylesheet DocUp generated, and the reason
-             * is the one §8.14.11 gives for the asset host: a response whose
-             * type a browser may re-guess is a response whose behaviour is not
-             * DocUp's to decide. These bytes come from the compiler and are
-             * always CSS, so declaring that nothing may second-guess it costs
-             * nothing and removes a class of question.
-             */
-            'X-Content-Type-Options' => 'nosniff',
-            ...CachePolicy::forImmutableBrandingAsset()->headers(),
-        ]]]></code>
-    </TaintedHeader>
-  </file>
-  <file src="app/Http/Controllers/Installation/IndexController.php">
-    <TaintedHeader>
-      <code><![CDATA[[
-            'X-Content-Type-Options' => 'nosniff',
-            ...($onApex
-                ? CachePolicy::forInstallationIndex()->headers()
-                : ['X-Robots-Tag' => 'noindex', ...CacheDirectives::private()->headers()]),
-        ]]]></code>
-    </TaintedHeader>
-  </file>
   <file src="app/Http/Controllers/Readers/AuthCallbackController.php">
     <TaintedUrlScheme>
       <code><![CDATA[$html]]></code>
@@ -393,104 +357,6 @@
     <TaintedUrlComponent>
       <code><![CDATA[$returnPath]]></code>
     </TaintedUrlComponent>
-  </file>
-  <file src="app/Http/Controllers/SchemaController.php">
-    <TaintedHeader>
-      <code><![CDATA[[
-            'Content-Type' => 'application/schema+json',
-            'X-Content-Type-Options' => 'nosniff',
-            ...CachePolicy::forPublishedContract()->headers(),
-        ]]]></code>
-    </TaintedHeader>
-  </file>
-  <file src="app/Http/Controllers/Serving/AnalyticsBeaconController.php">
-    <TaintedHeader>
-      <code><![CDATA[$headers]]></code>
-    </TaintedHeader>
-  </file>
-  <file src="app/Http/Controllers/Serving/DocumentController.php">
-    <TaintedHeader>
-      <code><![CDATA[$directives->headers() + ReaderGate::headers($decision) + [
-                    'ETag' => $etag,
-                    RejectNonCanonicalPath::RESOLVER_HEADER => 'file.not_modified',
-                ]]]></code>
-      <code><![CDATA[[
-            'Location' => $to,
-            RejectNonCanonicalPath::RESOLVER_HEADER => $rule,
-
-            /*
-             * 🛑 `no-store`, not a short max-age. The empty-path redirect points
-             * at the default version, and §8.6.14 lets an operator or an
-             * automation rule re-point it. A cached redirect would send readers
-             * to a version that is no longer default for as long as the cache
-             * lived — and §9.3's DDoS runbook names the uncached-302 pattern,
-             * so this is a deliberate trade recorded in both directions.
-             */
-            'Cache-Control' => 'private, no-store',
-            'CDN-Cache-Control' => 'private, no-store',
-        ]]]></code>
-      <code><![CDATA[[
-            'Location' => $to,
-            RejectNonCanonicalPath::RESOLVER_HEADER => $rule,
-
-            /*
-             * 🛑 `no-store`, not a short max-age. The empty-path redirect points
-             * at the default version, and §8.6.14 lets an operator or an
-             * automation rule re-point it. A cached redirect would send readers
-             * to a version that is no longer default for as long as the cache
-             * lived — and §9.3's DDoS runbook names the uncached-302 pattern,
-             * so this is a deliberate trade recorded in both directions.
-             */
-            'Cache-Control' => 'private, no-store',
-            'CDN-Cache-Control' => 'private, no-store',
-        ]]]></code>
-      <code><![CDATA[[
-            'Location' => $to,
-            RejectNonCanonicalPath::RESOLVER_HEADER => $rule,
-
-            /*
-             * 🛑 `no-store`, not a short max-age. The empty-path redirect points
-             * at the default version, and §8.6.14 lets an operator or an
-             * automation rule re-point it. A cached redirect would send readers
-             * to a version that is no longer default for as long as the cache
-             * lived — and §9.3's DDoS runbook names the uncached-302 pattern,
-             * so this is a deliberate trade recorded in both directions.
-             */
-            'Cache-Control' => 'private, no-store',
-            'CDN-Cache-Control' => 'private, no-store',
-        ]]]></code>
-      <code><![CDATA[[
-            'Location' => $to,
-            RejectNonCanonicalPath::RESOLVER_HEADER => $rule,
-
-            /*
-             * 🛑 `no-store`, not a short max-age. The empty-path redirect points
-             * at the default version, and §8.6.14 lets an operator or an
-             * automation rule re-point it. A cached redirect would send readers
-             * to a version that is no longer default for as long as the cache
-             * lived — and §9.3's DDoS runbook names the uncached-302 pattern,
-             * so this is a deliberate trade recorded in both directions.
-             */
-            'Cache-Control' => 'private, no-store',
-            'CDN-Cache-Control' => 'private, no-store',
-        ]]]></code>
-      <code><![CDATA[[
-            RejectNonCanonicalPath::RESOLVER_HEADER => $rule.':'.RejectionReason::FileNotFound->value,
-            self::NOTICE_HEADER => $notice->header(),
-            'Content-Type' => 'text/html; charset=utf-8',
-            'Cache-Control' => 'private, no-store',
-            'CDN-Cache-Control' => 'private, no-store',
-            'X-Content-Type-Options' => 'nosniff',
-        ]]]></code>
-    </TaintedHeader>
-  </file>
-  <file src="app/Http/Controllers/Serving/DownloadController.php">
-    <TaintedHeader>
-      <code><![CDATA[$directives->headers() + [
-                'ETag' => $etag,
-                RejectNonCanonicalPath::RESOLVER_HEADER => 'download.not_modified',
-            ]]]></code>
-    </TaintedHeader>
   </file>
   <file src="app/Notifications/PolicyReachabilityChanged.php">
     <TaintedHtml>
@@ -509,38 +375,6 @@
       <code><![CDATA[$root]]></code>
       <code><![CDATA[$this->keyFor($mountId, $revision, $file)]]></code>
     </TaintedFile>
-  </file>
-  <file src="app/Serving/CaddyInterceptHandoff.php">
-    <TaintedHeader>
-      <code><![CDATA[$value]]></code>
-      <code><![CDATA[$value]]></code>
-      <code><![CDATA[$value]]></code>
-      <code><![CDATA[$value]]></code>
-      <code><![CDATA[self::INTERNAL_PREFIX.'/'.ltrim($storageKey, '/')]]></code>
-      <code><![CDATA[self::INTERNAL_PREFIX.'/'.ltrim($storageKey, '/')]]></code>
-      <code><![CDATA[self::INTERNAL_PREFIX.'/'.ltrim($storageKey, '/')]]></code>
-      <code><![CDATA[self::INTERNAL_PREFIX.'/'.ltrim($storageKey, '/')]]></code>
-    </TaintedHeader>
-  </file>
-  <file src="app/Serving/NginxAccelHandoff.php">
-    <TaintedHeader>
-      <code><![CDATA[$value]]></code>
-      <code><![CDATA[$value]]></code>
-      <code><![CDATA[$value]]></code>
-      <code><![CDATA[$value]]></code>
-      <code><![CDATA[self::INTERNAL_PREFIX.'/'.ltrim($storageKey, '/')]]></code>
-      <code><![CDATA[self::INTERNAL_PREFIX.'/'.ltrim($storageKey, '/')]]></code>
-      <code><![CDATA[self::INTERNAL_PREFIX.'/'.ltrim($storageKey, '/')]]></code>
-      <code><![CDATA[self::INTERNAL_PREFIX.'/'.ltrim($storageKey, '/')]]></code>
-    </TaintedHeader>
-  </file>
-  <file src="app/Serving/TranslationNotice.php">
-    <TaintedUrlScheme>
-      <code><![CDATA[$this->escape($entry['href'])]]></code>
-      <code><![CDATA[$this->escape($entry['href'])]]></code>
-      <code><![CDATA[$this->escape($entry['href'])]]></code>
-      <code><![CDATA[$this->escape($entry['href'])]]></code>
-    </TaintedUrlScheme>
   </file>
   <file src="app/Versions/VersionSlug.php">
     <TaintedTimingComparison>

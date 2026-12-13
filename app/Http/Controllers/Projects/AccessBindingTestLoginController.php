@@ -20,7 +20,7 @@ use Inertia\Inertia;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * §8.12.19's human test login, from the Access screen (Phase 42, RM-2 C-01).
+ * §8.12.19's human test login, from the Access screen (RM-2 C-01).
  *
  * The operator presses the button and is sent to the provider; they sign in
  * there and the shared callback ({@see OidcCallbackController})
@@ -39,6 +39,9 @@ final class AccessBindingTestLoginController
 {
     use AuthorisesAccessConfiguration;
 
+    /**
+     * Start a test login from the Access screen, sending the operator to the provider (§8.12.19).
+     */
     public function __invoke(
         Request $request,
         string $organisationSlug,

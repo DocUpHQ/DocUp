@@ -27,11 +27,11 @@
 # like one that works.
 
 # Composer, as a stage of its own for the reason deploy/Dockerfile gives: a
-# `FROM` line is the only place Dependabot reads an image (Phase 39, CI-10).
+# `FROM` line is the only place Dependabot reads an image (CI-10).
 FROM composer:2@sha256:faffbcaa22e8687143d4d26d474105f78a9ab13cd2835e3292b52d2768d75e50 AS composer
 
 # The 8.5 line, by digest, for the reasons deploy/Dockerfile gives for its own
-# base (Phase 30, then CI-10). Resolved on 2026-12-10.
+# base (then CI-10). Resolved on 2026-12-10.
 FROM php:8.5-fpm@sha256:d553ecd923f2c205b416b0823015d9dc1553ac6f45cc9eda534eccb5fa7fd1d9
 
 # 🛑 Extensions installed with the base image's OWN tooling rather than a
@@ -55,7 +55,7 @@ FROM php:8.5-fpm@sha256:d553ecd923f2c205b416b0823015d9dc1553ac6f45cc9eda534eccb5
 # producing an application that differs from the one it is compared against.
 #
 # `pipefail` from here on, so a failure anywhere in a pipe fails the build and
-# not only one in its last command (Phase 39, CI-12). bash is in every Debian
+# not only one in its last command (CI-12). bash is in every Debian
 # image; this base is Debian.
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
@@ -134,7 +134,7 @@ RUN set -eux; \
     rm -rf /var/lib/apt/lists/*
 
 # 🛑 The packages this build installed are purged at the end of that RUN, and
-# the base image's compiler with them (Phase 39, CI-10, §9.3.6).
+# the base image's compiler with them (CI-10, §9.3.6).
 #
 # The -dev packages used to be kept, on purpose. --auto-remove had removed
 # libicu itself along with libicu-dev, because nothing apt knows about depends

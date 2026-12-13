@@ -38,7 +38,7 @@ use Illuminate\Support\Facades\Route;
 | 🛑 These replace `withRouting(health: '/up')`, which is silently IGNORED
 | when `using:` is supplied - as it is in bootstrap/app.php, for the route
 | ordering reason recorded there. `/up` 404'd and the compose healthcheck
-| had been failing against it since Phase 01.
+| had been failing against it from the start.
 */
 Route::prefix('_/health')->name('health.')->group(function (): void {
     Route::get('/', LiveController::class)->name('live');

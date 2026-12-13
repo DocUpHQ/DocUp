@@ -106,6 +106,7 @@ final class WebhookEndpoint extends Model
         return $this->hasMany(WebhookDelivery::class, 'endpoint_id');
     }
 
+    /** Whether deliveries are made to the endpoint, which a person or its own failures can stop. */
     public function isActive(): bool
     {
         return $this->state === 'active';

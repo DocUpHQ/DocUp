@@ -27,6 +27,11 @@ final class VersionRefused extends \RuntimeException implements Refusal
         parent::__construct($rejection->identifier().($detail === '' ? '' : ': '.$detail));
     }
 
+    /**
+     * Refuse for one of {@see VersionRejection}'s reasons.
+     *
+     * @param  string  $detail  appended to the identifier after a colon; empty adds nothing
+     */
     public static function of(VersionRejection $rejection, string $detail = ''): self
     {
         return new self($rejection, $detail);

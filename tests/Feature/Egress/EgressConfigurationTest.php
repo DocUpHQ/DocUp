@@ -112,7 +112,7 @@ final class EgressConfigurationTest extends TestCase
     }
 
     /**
-     * 🛑 The internal-destination list ships EMPTY (§8.10.14, Phase 19).
+     * 🛑 The internal-destination list ships EMPTY (§8.10.14).
      *
      * It is the one way an installation can accept a private address, and
      * the default must be that it accepts none. A shipped entry would be a

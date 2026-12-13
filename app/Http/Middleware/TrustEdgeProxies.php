@@ -8,9 +8,9 @@ declare(strict_types=1);
 namespace App\Http\Middleware;
 
 use App\Auth\Providers\Drivers\IpAllowlistDriver;
-use App\Http\TrustedProxies;
 use App\Readers\ReaderResolver;
 use App\Serving\IgnoredForwarding;
+use App\Support\TrustedProxies;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -19,16 +19,15 @@ use Symfony\Component\HttpFoundation\Response;
  * 🛑 Which addresses in front of the application are DocUp's own, so that
  * `$request->ip()` is the **reader's** address rather than the edge's.
  *
- * ## 🛑 What Phase 26b found, and what it cost
+ * ## 🛑 What an unconfigured proxy list costs
  *
- * Nothing configured trusted proxies at all. `$request->ip()` therefore
- * returned `REMOTE_ADDR` — the edge container — while
- * {@see IpAllowlistDriver} and
- * {@see OnlyFromLoopback} both read it believing it to be the client's. The
- * comment in {@see ReaderResolver} said so in as many words: "this
- * is the `TrustProxies`-resolved address". There was no such resolution.
+ * With no trusted proxies, `$request->ip()` returns `REMOTE_ADDR` — the edge
+ * container — while {@see IpAllowlistDriver} and
+ * {@see OnlyFromLoopback} both read it believing it to be the client's, as
+ * {@see ReaderResolver} says in as many words: "this is the
+ * `TrustProxies`-resolved address".
  *
- * So §8.12.17's `ip_allowlist` gate was comparing the **edge's** address
+ * So §8.12.17's `ip_allowlist` gate would compare the **edge's** address
  * against the operator's allowlist. Two outcomes, and the second is the
  * dangerous one:
  *
@@ -82,6 +81,11 @@ final class TrustEdgeProxies
         | Request::HEADER_X_FORWARDED_PORT
         | Request::HEADER_X_FORWARDED_PROTO;
 
+    /**
+     * Trust forwarding headers from DocUp's own proxies only, so the client address is the reader's.
+     *
+     * @param  \Closure(Request): Response  $next
+     */
     public function handle(Request $request, \Closure $next): Response
     {
         $proxies = self::configured();

@@ -13,7 +13,7 @@ use Symfony\Component\Yaml\Yaml;
 
 /**
  * 🛑 The sign-off check prints what a contributor wrote, and only as text
- * (Phase 39, CI-17).
+ * (CI-17).
  *
  * The `dco` job reads each commit's subject, author and `Signed-off-by`
  * values, all of them written by whoever opened the pull request, and echoed
@@ -125,7 +125,7 @@ final class SignOffCheckTest extends TestCase
     {
         $this->stubGit(
             author: 'Ada Example <ada@example.test>',
-            subject: 'Phase 39: an ordinary commit',
+            subject: 'Add an ordinary commit',
             trailers: 'Ada Example <ada@example.test>',
         );
 

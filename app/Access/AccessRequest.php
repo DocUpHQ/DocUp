@@ -38,7 +38,7 @@ final class AccessRequest
     /**
      * 🛑 §8.1.5: the installation serves the dashboard and documentation from
      * one registrable domain, so no reader credential can be trusted and only
-     * what the public may read is served (Phase 38, A-01).
+     * what the public may read is served (A-01).
      */
     public readonly bool $publicOnly;
 
@@ -57,7 +57,7 @@ final class AccessRequest
      *                                              {@see ComponentCeiling::none()}
      *                                              when no component answers
      *                                              the path. Required, with no
-     *                                              default (B-02, Phase 40): a
+     *                                              default (B-02): a
      *                                              nullable default made "none"
      *                                              and "forgotten" one value,
      *                                              and that is how the fifth
@@ -81,7 +81,7 @@ final class AccessRequest
      *                                 `projects.search_generation`, which counts
      *                                 reindexes and is not on the same scale as a
      *                                 policy-write counter. §8.12.21 was amended
-     *                                 in Phase 30 (2026-12-05) to name all three.
+     *                                 to name all three.
      *                                 The parameter keeps its name because
      *                                 `EffectiveAccess` is a frozen interface
      *                                 (§17.4) and a rename needs an ADR. What is

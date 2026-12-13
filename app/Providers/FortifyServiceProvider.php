@@ -10,6 +10,10 @@ namespace App\Providers;
 use App\Actions\Fortify\ResetUserPassword;
 use App\Actions\Fortify\UpdateUserPassword;
 use App\Actions\Fortify\UpdateUserProfileInformation;
+use App\Auth\TwoFactor\ConfirmTwoFactor;
+use App\Auth\TwoFactor\DisableTwoFactor;
+use App\Auth\TwoFactor\EnableTwoFactor;
+use App\Auth\TwoFactor\RegenerateRecoveryCodes;
 use App\Branding\CredentialPageBranding;
 use App\Http\Responses\StepUpConfirmedResponse;
 use App\Http\Responses\UniformPasswordResetLinkResponse;
@@ -23,6 +27,10 @@ use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
+use Laravel\Fortify\Actions\ConfirmTwoFactorAuthentication;
+use Laravel\Fortify\Actions\DisableTwoFactorAuthentication;
+use Laravel\Fortify\Actions\EnableTwoFactorAuthentication;
+use Laravel\Fortify\Actions\GenerateNewRecoveryCodes;
 use Laravel\Fortify\Actions\RedirectIfTwoFactorAuthenticatable;
 use Laravel\Fortify\Contracts\FailedPasswordResetLinkRequestResponse;
 use Laravel\Fortify\Contracts\PasswordConfirmedResponse;
@@ -34,13 +42,13 @@ use Laravel\Fortify\Fortify;
  *
  * 🛑 **Fortify owns `/login` and `/user/confirm-password`, not routes/web.php.**
  *
- * Phase 01 registered its own `/login`, and Fortify registers one too. Both
- * were live at once, both named `login`, so `route('login')` resolved to
- * whichever was registered last — and the §8.13.3 and §8.13.5 middleware both
- * redirect by name. The same collision existed on `password.confirm`, which
- * step-up redirects to. Duplicate route names do not error in Laravel; they
- * just make the destination a matter of registration order, which is the worst
- * kind of bug to have in an authentication path.
+ * A `/login` of the application's own beside Fortify's would put two
+ * routes named `login` live at once, so `route('login')` would resolve to
+ * whichever was registered last — and the §8.13.3 and §8.13.5 middleware
+ * both redirect by name. `password.confirm`, which step-up redirects to,
+ * has the same exposure. Duplicate route names do not error in Laravel;
+ * they just make the destination a matter of registration order, which is
+ * the worst kind of bug to have in an authentication path.
  *
  * So the routes are Fortify's and the *views* are ours, supplied through the
  * callbacks below. Fortify keeps the POST handlers — the password check, the
@@ -61,6 +69,7 @@ final class FortifyServiceProvider extends ServiceProvider
      */
     public const KNOWN_CLIENT_DAYS = 30;
 
+    /** Bind Fortify's actions and responses to DocUp's, and register its views. */
     public function boot(): void
     {
         /*
@@ -81,6 +90,16 @@ final class FortifyServiceProvider extends ServiceProvider
         Fortify::updateUserPasswordsUsing(UpdateUserPassword::class);
         Fortify::resetUserPasswordsUsing(ResetUserPassword::class);
         Fortify::redirectUserForTwoFactorAuthenticationUsing(RedirectIfTwoFactorAuthenticatable::class);
+
+        /*
+         * §8.22.4: each two-factor change commits in one transaction with its
+         * audit event. Fortify's controllers take these actions by injection,
+         * so binding DocUp's subclasses is enough to wrap them.
+         */
+        $this->app->bind(EnableTwoFactorAuthentication::class, EnableTwoFactor::class);
+        $this->app->bind(ConfirmTwoFactorAuthentication::class, ConfirmTwoFactor::class);
+        $this->app->bind(DisableTwoFactorAuthentication::class, DisableTwoFactor::class);
+        $this->app->bind(GenerateNewRecoveryCodes::class, RegenerateRecoveryCodes::class);
 
         $this->registerViews();
         $this->registerRateLimiters();
@@ -165,7 +184,14 @@ final class FortifyServiceProvider extends ServiceProvider
          * denial-of-service tool pointed at whoever they choose.
          */
         RateLimiter::for('login', function (Request $request): array {
-            $username = Str::transliterate(Str::lower((string) $request->input(Fortify::username())));
+            /*
+             * 🛑 §8.12.23: an address given as a list is keyed as none, so it
+             * reaches the form's own validation error. This runs before Fortify
+             * validates the request, and a `(string)` cast of `email[]=x` is
+             * "Array to string conversion", which Laravel answers with a 500.
+             */
+            $submitted = $request->input(Fortify::username());
+            $username = Str::transliterate(Str::lower(is_string($submitted) ? $submitted : ''));
             $limits = [Limit::perMinute(5)->by($username.'|'.$request->ip())];
 
             /*

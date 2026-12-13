@@ -32,8 +32,10 @@ final class ComponentGrantController
     use ResolvesApiSubjects;
     use ResolvesTokenActor;
 
+    /** @param  ComponentGrants  $grants  the write path for component grants (§8.7.8) */
     public function __construct(private readonly ComponentGrants $grants) {}
 
+    /** The grants on a component (§8.7.8). */
     public function index(Request $request, string $component): JsonResponse
     {
         $resolved = $this->locate(Component::class, $component);
@@ -61,6 +63,7 @@ final class ComponentGrantController
         ]);
     }
 
+    /** Grant a team access to a component (§8.7.8). */
     public function store(Request $request, string $component): JsonResponse
     {
         $validated = $request->validate([
@@ -78,6 +81,7 @@ final class ComponentGrantController
         return new JsonResponse(['data' => Presenter::componentGrant($grant)], 201);
     }
 
+    /** Revoke one of a component's grants (§8.7.8). */
     public function destroy(Request $request, string $component, string $grant): JsonResponse
     {
         $resolved = $this->locate(Component::class, $component);

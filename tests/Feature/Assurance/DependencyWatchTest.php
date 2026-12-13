@@ -11,10 +11,10 @@ use PHPUnit\Framework\TestCase;
 use Symfony\Component\Yaml\Yaml;
 
 /**
- * 🛑 §9.3.6, §17 Phase 39 (CI-06): a published advisory against what DocUp
+ * 🛑 §9.3.6 (CI-06): a published advisory against what DocUp
  * locks reaches a person without anyone looking for it.
  *
- * Until Phase 39 nothing watched on a schedule. Closing Phase 38, `composer
+ * Until CI-06 nothing watched on a schedule. On 2026-12-11, `composer
  * audit` found the lock file shipping seven advisories published the day
  * before (#207). The gate's own audit runs only when something is pushed, and
  * audits nothing on the npm side, where L-06's `ws` advisory was. These

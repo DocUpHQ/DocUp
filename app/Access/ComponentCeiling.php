@@ -14,14 +14,12 @@ use App\Auth\AccessLevel;
  * the component that answers a path, or an explicit statement that no
  * component does.
  *
- * 🛑 A type, not `?AccessLevel`, and the reason is the whole of B-02 (Phase 40).
- * For nineteen phases the ceiling was an optional, nullable argument, and null
- * meant two different things: "no component answers this path" and "the caller
- * never passed it". The kernel could not tell them apart, so it skipped the
- * fifth conjunct for both, and the second meaning is exactly how that conjunct
- * stayed dead until Phase 31 (§18.23). It was still live in Phase 40: the
- * policy simulator never passed the ceiling, so it told an operator "allowed"
- * for a page that serving refused.
+ * 🛑 A type, not `?AccessLevel`, and the reason is the whole of B-02.
+ * A nullable ceiling means two different things: "no component answers this
+ * path" and "the caller never passed it". The kernel cannot tell them apart, so
+ * it skips the fifth conjunct for both, and the second meaning is how that
+ * conjunct went dead (§18.23) and how the policy simulator came to tell an
+ * operator "allowed" for a page that serving refused.
  *
  * Now the only way to say "no component" is {@see self::none()}, and every
  * parameter that takes this type has no default. A caller that forgets the

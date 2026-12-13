@@ -74,11 +74,10 @@ interface AuthComponent
      * configuration would convert tenant self-service into an SSRF or
      * header-spoofing primitive."
      *
-     * 🛑 The name predates the organisation scope, and Phase 38 found that the
-     * registry read it as "project scope only" (L-08): an organisation
-     * administrator, also a tenant, could configure all three.
-     * {@see DriverRegistry::scopePermits()} now applies it to every scope but
-     * the installation's.
+     * 🛑 The name predates the organisation scope: it does not mean "project scope
+     * only" (L-08). An organisation administrator is a tenant too, so
+     * {@see DriverRegistry::scopePermits()} applies it to every scope but the
+     * installation's.
      *
      * A capability on the driver rather than a list in the resolver, because
      * the reason is a property of the driver and belongs beside it.
