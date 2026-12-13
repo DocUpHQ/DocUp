@@ -65,6 +65,19 @@ final class IpAddressClassifierTest extends TestCase
         yield 'teredo wrapping rfc1918' => ['2001::f5ff:fffe', AddressClass::Private];
         yield 'IPv4-compatible v6' => ['::10.0.0.1', AddressClass::Private];
 
+        // RM-177 (S2-16): the gaps the review found, and the inversion.
+        yield 'IPv4-translated rfc1918' => ['::ffff:0:10.0.0.1', AddressClass::Private];
+        yield 'IPv4-translated metadata' => ['::ffff:0:a9fe:a9fe', AddressClass::Metadata];
+        yield 'IPv4-translated public' => ['::ffff:0:93.184.216.34', AddressClass::Public];
+        yield 'documentation v6, second block' => ['3fff::1', AddressClass::Reserved];
+        yield 'ORCHID' => ['2001:10::1', AddressClass::Reserved];
+        yield 'ORCHIDv2' => ['2001:20::1', AddressClass::Reserved];
+        yield 'SRv6 SIDs, outside 2000::/3' => ['5f00::1', AddressClass::Reserved];
+        yield 'unassigned, just below 2000::/3' => ['1fff:ffff::1', AddressClass::Reserved];
+        yield 'unassigned, just above 2000::/3' => ['4000::1', AddressClass::Reserved];
+        yield 'global unicast, lowest' => ['2000::1', AddressClass::Public];
+        yield 'global unicast, highest' => ['3ffe:ffff::1', AddressClass::Public];
+
         // ------------------------------------------------- legitimately public
         yield 'public v4' => ['93.184.216.34', AddressClass::Public];
         yield 'public v6' => ['2606:2800:220:1:248:1893:25c8:1946', AddressClass::Public];
