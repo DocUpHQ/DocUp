@@ -23,7 +23,7 @@
 # 🛑 Node 24, the LTS line §11.1 names (RM-179, A-18). This was node:22, while
 # the README's asset build and package.json's `engines` already said 24.
 # Resolved on 2026-12-13: node 24.22.0.
-FROM node:24-alpine@sha256:44fce696f38ba8c987c4db89954051000bbd05ffd8d8659ba15ed4a8602e937f
+FROM node:25-alpine@sha256:bdf2cca6fe3dabd014ea60163eca3f0f7015fbd5c7ee1b0e9ccb4ced6eb02ef4
 
 # 🛑 npm itself, pinned exactly (CI-10; §9.3.6). It was first pinned to
 # replace the one Node 22 bundled.
