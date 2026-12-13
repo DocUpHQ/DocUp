@@ -74,6 +74,16 @@ final readonly class Collections
          */
         CollectionAlias::assertUsable($slug, 'alias');
 
+        /*
+         * The same refusal changeConvention() gives, and checked here for the
+         * same reason (RM-218): the column is an ENUM, so an unknown value
+         * reached MySQL and came back as a 500. The API validates the shape
+         * only, and the bundle importer passes an exported value through.
+         */
+        if (! in_array($prefixConvention, self::CONVENTIONS, true)) {
+            throw CollectionRefused::of(CollectionRejection::ConventionUnknown, $prefixConvention);
+        }
+
         if ($parent instanceof Project && $parent->organisation_id !== $organisationId) {
             throw CollectionRefused::of(CollectionRejection::CrossTenant, $parent->slug);
         }
