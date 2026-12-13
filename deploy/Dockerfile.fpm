@@ -32,7 +32,7 @@ FROM composer:2@sha256:faffbcaa22e8687143d4d26d474105f78a9ab13cd2835e3292b52d276
 
 # The 8.5 line, by digest, for the reasons deploy/Dockerfile gives for its own
 # base (then CI-10). Resolved on 2026-12-10.
-FROM php:8.5-fpm@sha256:d553ecd923f2c205b416b0823015d9dc1553ac6f45cc9eda534eccb5fa7fd1d9
+FROM php:8.6-fpm@sha256:df9ead21fc3a43c80587a5461db3b859b0f6e3effe5da33a22fc762d5d8a4364
 
 # 🛑 Extensions installed with the base image's OWN tooling rather than a
 # third-party installer script. The FrankenPHP image ships
