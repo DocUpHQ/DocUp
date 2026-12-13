@@ -86,7 +86,12 @@ RUN apk add --no-cache git
 # the zip of the html tree this build already produced. The same package and
 # the same preset command in all four images, so the one format that does
 # not depend on the generator cannot quietly work for Sphinx alone.
-RUN apk add --no-cache bash zip \
+# 🛑 `apk upgrade` first, for the reason deploy/Dockerfile.fetch gives (CI-10;
+# §9.3.6). The node:24-alpine digest is Alpine 3.24.2, and the first scan of
+# it found busybox, openssl, musl and zlib each fixed in the repository and
+# not yet in the image (RM-179).
+RUN apk upgrade --no-cache \
+ && apk add --no-cache bash zip \
  && bash -c 'set -euo pipefail'
 
 # 🛑 Never root, and never writable. node:24-alpine already ships a `node`
