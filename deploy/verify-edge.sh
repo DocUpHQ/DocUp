@@ -107,10 +107,10 @@ req() {
 # ------------------------------------------------------------- publish, over HTTP
 #
 # 🛑 Through the real API, not by calling the Publisher. Laravel's
-# `UploadedFile(..., test: true)` bypasses PHP's upload machinery, so the whole
-# Phase 03 suite exercised the ingestor without ever sending a multipart body —
-# which is how `upload_max_filesize=2M` survived in the image while SPEC 8.19.6
-# documented 1 GB. This is the step that found it.
+# `UploadedFile(..., test: true)` bypasses PHP's upload machinery, so a suite
+# can exercise the ingestor without ever sending a multipart body, and an
+# `upload_max_filesize=2M` in the image would survive it while SPEC 8.19.6
+# documents 1 GB. This step sends one.
 #
 # The archive lives wherever the seeding PHP wrote it, which for a containerised
 # run is inside that container. `curl --form` needs it locally, so it is copied
@@ -150,12 +150,12 @@ printf '\n'
 
 # ------------------------------------- SPEC 8.9.8: the handoff is internal ----
 #
-# 🛑 Phase 45 (RM-102 L-12). The handoff location serves artifact bytes with no
+# 🛑 RM-102 (L-12). The handoff location serves artifact bytes with no
 # access decision, so it must answer internal redirects and nothing else.
 # Requested directly, a real artifact of the PRIVATE build must not be 200: on
 # nginx that is the `internal;` directive, on Caddy it is `file_server` living
-# only inside the X-Accel-Redirect handler. Before Phase 45 nothing requested
-# /_internal/ at all, so deleting `internal;` left this script green. The id is
+# only inside the X-Accel-Redirect handler. Without this request nothing asks
+# for /_internal/ at all, and deleting `internal;` would leave this script green. The id is
 # the last publish's, which the loop above sends to the private host.
 PRIVATE_BUILD="$(tr -d '\n' < /tmp/edge-publish.json | sed -n 's/.*"build":{"id":"\([0-9a-fA-F-]*\)".*/\1/p')"
 
@@ -248,23 +248,15 @@ fi
 
 # ------------------------- 🛑 a PRIVATE document, SPEC 8.12.22 and 9.3.2 ----
 #
-# The single most important assertion in this file, and **Phase 21 changed what
-# it is**.
+# The single most important assertion in this file.
 #
-# Before the authorisation kernel, nothing enforced `projects.visibility`: a
-# `members` project served its document with a 200 and private cache directives,
-# and what this section checked was SPEC 18.18's header re-emission — "without
-# re-emission a private document is served with no `private, no-store` and no
-# `Vary: Cookie`: SPEC 9.3.2's failure arriving silently behind a
-# correct-looking 200."
-#
-# 🛑 There is no longer a correct-looking 200 to hide behind. SPEC 12.3 refuses
-# an anonymous request for a `members` project at the first conjunct, so the
-# edge answers the project's `deny_status`. That is SPEC 8.12.22's containment
-# property, stated there as "fetches a known-private asset through the real edge
-# with no credentials and **fails on any 200**" — so the assertion becomes
-# exactly that sentence, which is a *stronger* property than the one it
-# replaces: a 404 cannot leak a document, however its headers are mangled.
+# 🛑 SPEC 12.3 refuses an anonymous request for a `members` project at the first
+# conjunct, so the edge answers the project's `deny_status`. That is SPEC
+# 8.12.22's containment property, stated there as "fetches a known-private asset
+# through the real edge with no credentials and **fails on any 200**", and the
+# assertion is exactly that sentence. It is stronger than checking a private
+# 200's headers (SPEC 18.18's re-emission): a 404 cannot leak a document,
+# however its headers are mangled.
 #
 # The private cache directives are still checked, on the refusal rather than on
 # a 200, because `CachePolicy::forAbsence()` decides them and SPEC 9.3.2 applies
@@ -315,9 +307,9 @@ else
     fail 'a private response must carry no Cache-Tag'
 fi
 
-# ------------------ 🛑 the NEGATIVE CONTROL, SPEC 8.12.22 — Phase 22 ---------
+# --------------------------- 🛑 the NEGATIVE CONTROL, SPEC 8.12.22 ---------
 #
-# 🛑 **Phase 21 shipped the refusal; this is what makes the refusal evidence.**
+# 🛑 **The refusal above is necessary; this is what makes it evidence.**
 #
 # The assertion above is SPEC 8.12.22's own sentence and it is necessary, but on
 # its own it cannot tell containment from an outage: an installation whose
@@ -385,17 +377,16 @@ fi
 # a config that forgot it passes every check above and fails here. That is the
 # property under test and it is a property of the driver, not of the document.
 #
-# 🛑 **On the PUBLIC host since Phase 21**, because an anonymous reader can no
-# longer obtain a private 200 to revalidate (SPEC 8.12.22, above) and therefore
+# 🛑 **On the PUBLIC host**, because an anonymous reader cannot obtain a
+# private 200 to revalidate (SPEC 8.12.22, above) and therefore
 # cannot obtain a private ETag. The `always` concern is unchanged — a dropped
 # `Cache-Control` on a 304 is a dropped header whatever the project's
 # visibility — so moving the probe keeps the driver property covered.
 #
-# 🛑 What is **not** covered any more, and is not pretended to be: the
+# 🛑 What is **not** covered, and is not pretended to be: the
 # `private, no-store` + `Vary: Cookie` combination specifically on a 304. It
-# needs an authorised reader revalidating a private document, which arrives with
-# Phase 22's reader sessions. Recorded in the build log as owed rather than
-# quietly dropped.
+# needs an authorised reader revalidating a private document. The negative
+# control above has such a reader, and this check is not written yet.
 ETAG="$(header_values ETag /tmp/edge-public.h | head -1 | tr -d "\r")"
 
 if [ -z "$ETAG" ]; then
@@ -480,7 +471,7 @@ fi
 
 # ------------------------------------- SPEC 8.11.5, the build's own 404.html ---
 #
-# Phase 43 (ADR 0014). A missing page in the public project, whose build ships a
+# ADR 0014. A missing page in the public project, whose build ships a
 # 404.html with no root-absolute reference: the edge must serve THAT page, with
 # status 404, through the same internal location as every artifact. Then the
 # two ways an edge gets this wrong once the status is overridden: a matching

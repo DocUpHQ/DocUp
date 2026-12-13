@@ -129,10 +129,10 @@ RUN { \
     } > /usr/local/etc/php/conf.d/30-docup-uploads.ini
 # 🛑 ASVS 5.0.0 V13.4.2: `X-Powered-By: PHP/8.5.11` on every response.
 #
-# Found by Phase 37's ASVS matrix, probing a running edge. The Caddyfile
-# already strips `X-Powered-By` on the artifact handoff (§8.9.8's header set),
-# which is the path that serves documentation — so the leak was only ever on
-# the dashboard and API responses, which is exactly where nobody looked.
+# Found by the ASVS matrix, probing a running edge. The Caddyfile strips
+# `X-Powered-By` on the artifact handoff (§8.9.8's header set), which is the
+# path that serves documentation, so without this the leak is on the dashboard
+# and API responses, which is exactly where nobody looks.
 #
 # It is a version banner, not a vulnerability: what it costs is that an
 # attacker reads the patch level off a header instead of fingerprinting for

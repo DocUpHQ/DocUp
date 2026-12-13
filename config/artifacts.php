@@ -9,7 +9,7 @@ return [
 
     /*
     |---------------------------------------------------------------------------
-    | Driver (SPEC 8.8.1, 17 Phase 03)
+    | Driver (SPEC 8.8.1)
     |---------------------------------------------------------------------------
     | Which ArtifactStore implementation serves. Both are the same interface;
     | 'local' is the single-node default profile of SPEC 11 and 's3' is the

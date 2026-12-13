@@ -123,7 +123,7 @@ Schedule::command('docup:audit:anchor')
 | test — and the decision about whether a lock may be taken is read from
 | `MaintenanceWindow` inside the command, where one place owns it.
 |
-| 🛑 Since Phase 38 (D2-03) it is also §20.3's audit-log retention, after the
+| 🛑 It is also §20.3's audit-log retention (D2-03), after the
 | horizon in the same run: extend, then trim. Both halves run as §8.22.1's
 | maintenance principal, and this scheduler is the only service compose gives
 | that account's password to, so this entry is where the audit log is retired
@@ -226,10 +226,10 @@ Schedule::command('docup:webhooks:deliver')
 |
 | Scheduled rather than offered, for the reason every other entry in this file
 | is: a hostname whose DNS was withdrawn keeps serving until something notices,
-| and the only thing that notices is this. Phase 11 found that nothing in the
-| compose file ever ran `schedule:work`, so §8.22.1's audit anchor had never
-| fired in a deployment — the same hole here is a hostname serving after its
-| owner stopped pointing at us.
+| and the only thing that notices is this. With nothing running
+| `schedule:work`, §8.22.1's audit anchor would never fire in a deployment, and
+| the same hole here is a hostname serving after its owner stopped pointing at
+| us.
 |
 | 04:00 UTC, after the purge and the webhook prune, so three daily jobs do not
 | contend. The `--purge` flag folds §8.10.6's 400-day retention into the same
@@ -379,19 +379,13 @@ Schedule::command('docup:search-index')
 | chain takes one writer per organisation and a sweep contending for it buys
 | nothing.
 |
-| 🛑 The sweep only, nightly. ~~`OPTIMIZE TABLE` is NOT scheduled, because
-| §10.9 says it "rebuilds and therefore locks, so it belongs in the maintenance
-| window" — and an application cannot know when that is.~~
-|
-| **Corrected in place, Phase 36, 2026-12-08.** The second sentence was true of
-| every phase that wrote it and is not true now. §10.9 marks the scheduled
-| rebuild 🛑, so leaving it unscheduled was a requirement unmet, not a
-| judgement call — and the objection was only ever to the application CHOOSING
-| a window. `DOCUP_MAINTENANCE_WINDOW` lets the operator nominate one, so the
-| rebuild is scheduled below, inside it. Unset means no window and no rebuild,
-| which is exactly the behaviour this comment used to describe: the command
-| reports the reclaimable space every night so an operator sees it growing
-| toward §8.16.11's measured 28% plateau.
+| 🛑 The sweep, nightly. §10.9 says `OPTIMIZE TABLE` "rebuilds and therefore
+| locks, so it belongs in the maintenance window", and marks the scheduled
+| rebuild 🛑. An application cannot choose that window, so the operator
+| nominates one with `DOCUP_MAINTENANCE_WINDOW`, and the rebuild is scheduled
+| below, inside it. Unset means no window and no rebuild: the command reports
+| the reclaimable space every night, so an operator sees it growing toward
+| §8.16.11's measured 28% plateau.
 */
 Schedule::command('docup:search-retention')
     ->dailyAt('03:40')

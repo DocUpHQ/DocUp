@@ -18,14 +18,14 @@
 #
 # ADR 0008 measured the one question that could not wait — whether one fixed
 # `redirect_uri` serves readers from two custom domains — on this same Keycloak
-# version in Phase 00. This overlay is the rest of it.
+# version. This overlay is the rest of it.
 #
 # Usage:
 #   docker compose -f compose.yaml -f compose.oidc.yaml up -d
 #   bash deploy/oidc-test-setup.sh      # trust Keycloak's certificate
 #   bash deploy/verify-oidc.sh          # drive both realms
 #
-# The same shape as `compose.tls.yaml`, which stands up Pebble for Phase 19, and
+# The same shape as `compose.tls.yaml`, which stands up Pebble for ACME, and
 # for the same reason: an integration whose dependency is not in the shipped
 # compose file is an integration that cannot be run by accident.
 

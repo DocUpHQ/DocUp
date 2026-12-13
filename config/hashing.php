@@ -20,8 +20,7 @@ return [
     |---------------------------------------------------------------------------
     | 🛑 This file exists specifically to override a weak framework default.
     | Laravel's ArgonHasher defaults to m=1024 KiB, roughly 19x BELOW the OWASP
-    | password-storage floor of 19456 KiB (19 MiB) at t=2, p=1. Phase 00 verified
-    | the default is still 1024 on the current release.
+    | password-storage floor of 19456 KiB (19 MiB) at t=2, p=1.
     |
     | Raising it here, rather than relying on the default, is why SPEC 9.3.8
     | lists it as a framework landmine to close explicitly. A test asserts these

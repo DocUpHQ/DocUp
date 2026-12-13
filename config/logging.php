@@ -61,7 +61,7 @@ return [
 
         /*
     |--------------------------------------------------------------------------
-    | 🛑 Every channel redacts secrets (SPEC 8.5.21, Phase 05)
+    | 🛑 Every channel redacts secrets (SPEC 8.5.21)
     |--------------------------------------------------------------------------
     | Phase 05's exit criterion is "no token appears in any log, at any log
     | level". The level is the easy half - Monolog applies a processor to every

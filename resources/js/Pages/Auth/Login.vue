@@ -5,9 +5,9 @@
   The dashboard sign-in page. It posts to Fortify's `POST /login`, which owns
   the password check, the throttle and the hand-off to the TOTP challenge.
 
-  🛑 RM-21 (D1-09). Until Phase 42 this was the Phase 01 stub: `@submit.prevent`,
-  a permanently disabled button and inputs with no names, so password sign-in
-  could not be completed from the shipped page.
+  🛑 RM-21 (D1-09): the form submits, its button is enabled and its inputs are
+  named. A page that renders and cannot sign anybody in passes every test that
+  only renders it, which is why CI's browser job signs in through this page.
 
   🛑 Inertia's `useForm`, not a plain form post, because Inertia sends the
   XSRF-TOKEN cookie back as a header. The CSRF check then rests on a token,

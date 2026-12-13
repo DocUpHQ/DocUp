@@ -2,8 +2,8 @@
 // SPDX-FileCopyrightText: 2026 The DocUp contributors
 // SPDX-License-Identifier: Apache-2.0
 //
-// Plain by intention: §8.14 makes branding a closed registry of design tokens
-// in Phase 15, and anything invented here would be unpicked then. The forms
+// Plain by intention: §8.14 makes branding a closed registry of design tokens,
+// and anything invented here would sit outside it. The forms
 // post to Fortify's own handlers, which own the password check, the TOTP
 // verification and the §8.13.5 throttling.
 defineProps({

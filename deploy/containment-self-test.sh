@@ -11,8 +11,7 @@
 # This is that check, and both halves of the sentence run it. compose.yaml's
 # one-shot `containment` service runs it on every start of the stack, through
 # the app container's own edge; CI runs it against both edge drivers
-# (.github/workflows/gate.yml). Until Phase 40 (C-06) only CI did, and this
-# line claimed both.
+# (.github/workflows/gate.yml) (C-06).
 #
 # It is a shell script rather than PHP for a reason worth stating: SPEC 8.3.9
 # routes every outbound request from the application through the one
@@ -23,7 +22,7 @@
 #
 # So the application plans and records (`docup:containment`) and this fetches.
 #
-# 🛑 TWO halves, and the second is what Phase 22 adds to Phase 21's.
+# 🛑 TWO halves, because a refusal alone cannot tell containment from an outage.
 #
 #   positive: the asset, with NO credentials  -> must not be 200
 #   negative: the same asset, WITH a session  -> must be 200
@@ -212,9 +211,9 @@ if [ "$STATUS" = "000" ]; then
 fi
 
 # ------------------------------- 🛑 the derived surfaces: no credentials either
-# Phase 38 (S1-11, S1-12). The cross-reference map, the inventory and the
-# provenance document of a private version answered 200 while its pages were
-# refused, so a probe of the page alone passed through all of it. The plan
+# S1-11, S1-12. The cross-reference map, the inventory and the provenance
+# document of a private version each reach its content, so a probe of the page
+# alone would pass with all three answering 200. The plan
 # names one path of each, already checked against the router's patterns, and
 # each must be refused exactly as the page is. The verdict is still the
 # application's: the statuses go to `--record` below.

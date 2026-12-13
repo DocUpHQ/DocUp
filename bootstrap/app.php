@@ -38,14 +38,13 @@ return Application::configure(basePath: dirname(__DIR__))
          * 🛑 `using:` rather than `web:` + `then:`, because the ORDER matters
          * and registration order is most of what decides matching.
          *
-         * 🛑 **Most, not all** — Phase 19 measured the exception and this
-         * comment used to state the rule too strongly. A route that
-         * declares a **domain** is matched ahead of every route that does
-         * not, whatever order they were registered in; order governs only
-         * among routes that are alike in that respect. The documentation
-         * groups below are all domain-scoped, so order decides between
-         * them; `routes/edge.php` had to be given a wildcard domain of its
-         * own before being required first meant anything at all.
+         * 🛑 **Most, not all.** A route that declares a **domain** is matched
+         * ahead of every route that does not, whatever order they were
+         * registered in; order governs only among routes that are alike in
+         * that respect. The documentation groups below are all
+         * domain-scoped, so order decides between them; `routes/edge.php`
+         * declares a wildcard domain of its own, without which being
+         * required first would mean nothing.
          *
          * The documentation routes are domain-scoped (SPEC 8.1.4) and must be
          * registered FIRST. With the dashboard first, its unconstrained `/` and
@@ -70,11 +69,11 @@ return Application::configure(basePath: dirname(__DIR__))
              * and the HTTPS redirect." And §20.2's `/_/edge/*` pair, which
              * the proxy calls during a TLS handshake.
              *
-             * 🛑 **This line is necessary and not sufficient**, and Phase 19
-             * measured why. Registration order governs only among routes
-             * that are alike: a route declaring a **domain** is matched
-             * ahead of every route that does not, whatever order they were
-             * registered in. So `routes/edge.php` declares a wildcard domain
+             * 🛑 **This line is necessary and not sufficient.** Registration
+             * order governs only among routes that are alike: a route
+             * declaring a **domain** is matched ahead of every route that
+             * does not, whatever order they were registered in. So
+             * `routes/edge.php` declares a wildcard domain
              * of its own — the comment at the top of that file sets out
              * both silent failures that follow from omitting it — and this
              * `require` is what puts it first within that bucket.
@@ -155,7 +154,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->web(prepend: [
             TrustEdgeProxies::class,
             /*
-             * 🛑 §8.14.16's nonce CSP, anti-framing and HSTS (Phase 38, D1-02
+             * 🛑 §8.14.16's nonce CSP, anti-framing and HSTS (D1-02
              * and S2-21). Outermost after the proxy resolution, so every
              * dashboard response carries them, a refusal by the two below
              * included, and after it because HSTS asks whether the request

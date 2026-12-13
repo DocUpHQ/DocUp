@@ -2,9 +2,8 @@
 // SPDX-FileCopyrightText: 2026 The DocUp contributors
 // SPDX-License-Identifier: Apache-2.0
 //
-// Deliberately plain. Phase 02's exit criteria are about tenancy and the audit
-// chain; branding is a closed token registry in Phase 15 (SPEC 8.14), and
-// anything invented here would have to be unpicked then.
+// Deliberately plain. Branding is a closed token registry (SPEC 8.14), and
+// anything invented here would sit outside it.
 defineProps({
   organisation: { type: Object, required: true },
   projects: { type: Array, required: true },

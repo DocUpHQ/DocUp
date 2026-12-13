@@ -29,8 +29,8 @@
 # ---------------------------------------------------------------------------
 # THREE MODES, and SPEC 8.4.11 is why there is more than one.
 #
-#   full      clone and check out, in one pass. What Phase 06 shipped, and
-#             still what a build with no configuration file needs.
+#   full      clone and check out, in one pass: what a build with no
+#             configuration file needs.
 #   probe     clone with NO WORKING TREE, then read the four SPEC 8.4.1
 #             candidate files and the file list straight out of the object
 #             store. Cheap: `--filter=blob:none` means the blobs are not
@@ -198,8 +198,8 @@ if [ "$MODE" = "checkout" ]; then
         # 🛑 DISABLED, not left alone. The probe clones with `--sparse`,
         # which initialises a cone containing ONLY the repository root - so a
         # build that declared no `sparse` key would otherwise check out the
-        # top-level files and nothing else. Measured in Phase 09: every
-        # sub-path component built against an empty worktree and failed on a
+        # top-level files and nothing else. Measured: every sub-path
+        # component then builds against an empty worktree and fails on a
         # missing configuration file, which reads exactly like the author's
         # mistake.
         git -C "$TARGET" sparse-checkout disable
@@ -243,7 +243,7 @@ if [ "$MODE" = "checkout" ]; then
         # files and nothing else - which passes the check above and is not
         # what the author asked for. The build would then fail on a missing
         # configuration file, which reads as their mistake rather than as
-        # their typo three lines up. Measured in Phase 09.
+        # their typo three lines up. Measured, not supposed.
         while IFS= read -r pattern; do
             [ -n "$pattern" ] || continue
 

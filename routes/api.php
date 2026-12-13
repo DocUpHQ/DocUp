@@ -78,10 +78,8 @@ use Illuminate\Support\Facades\Route;
 | path it expects. Starting at v1 would have been a tidier-looking decision that
 | made every migrated pipeline rewrite its URLs.
 |
-| Phase 03 serves only the direct artifact upload of SPEC 8.19.6 and the SPEC
-| 8.8.5 pointer controls. The rest of SPEC 8.21.1's floor arrives with the
-| features it describes - SPEC 4.3 forbids an endpoint for a thing that does not
-| exist yet.
+| Each endpoint arrives with the feature it describes, because SPEC 4.3 forbids
+| an endpoint for a thing that does not exist yet.
 |
 | 🛑 No tenant appears in these paths. The token carries the organisation (see
 | AuthenticateApiToken), which is what SPEC 8.9.4 requires: no request header or
@@ -102,7 +100,7 @@ Route::prefix('api/v3')
      * on any other host is refused before maintenance mode or a token is
      * consulted.
      *
-     * `docup.security_headers` outermost of all (Phase 38, D1-02 and S2-21),
+     * `docup.security_headers` outermost of all (D1-02 and S2-21),
      * so every refusal above carries §8.14.16's headers too.
      */
     ->middleware(['docup.security_headers', 'docup.dashboard_host', 'docup.maintenance', 'api.token', 'throttle:api'])
@@ -322,8 +320,8 @@ Route::prefix('api/v3')
             ->name('api.v3.projects.share-credentials.destroy');
 
         /*
-         * §8.19.1's analytics, audit export and branding tokens (Phase 42,
-         * RM-26). All three are reads. Analytics needs `project.update`, as
+         * §8.19.1's analytics, audit export and branding tokens
+         * (RM-26). All three are reads. Analytics needs `project.update`, as
          * the dashboard's analytics page does (§6 gives analytics to the
          * project admin, not to an auditor); the audit chain needs
          * `audit.read` and is the token's own organisation's; the token
@@ -362,8 +360,8 @@ Route::prefix('api/v3')
             ->name('api.v3.projects.theme-revisions.publish');
 
         /*
-         * §8.14.6's preview on one version, and §8.14.11's upload (Phase 43,
-         * RM-19 D1-01). A preview needs only `project.view`: it reads a
+         * §8.14.6's preview on one version, and §8.14.11's upload (RM-19
+         * D1-01). A preview needs only `project.view`: it reads a
          * revision somebody with `project.update` drafted and changes nothing
          * a reader receives. An upload needs `project.update`, as a draft does.
          */

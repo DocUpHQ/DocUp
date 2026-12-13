@@ -7,12 +7,12 @@ declare(strict_types=1);
 
 /*
 |------------------------------------------------------------------------------
-| The mutation gate's classes, computed from the diff (SPEC 9.4, Phase 45 Q-02)
+| The mutation gate's classes, computed from the diff (SPEC 9.4, Q-02)
 |------------------------------------------------------------------------------
 | SPEC 9.4 asks for "a mutation score ≥75% on changed domain code" in the
-| security-critical areas. Until Phase 45 the gate measured six classes named
-| in the workflow, so a change to `EffectiveAccess`, the `Resolver` or the
-| ingestor was never mutation-tested at all.
+| security-critical areas. A fixed list of classes in the workflow leaves every
+| class it omits untested: six named classes left out `EffectiveAccess`, the
+| `Resolver` and the ingestor.
 |
 | The plan has two parts, both read from `config/docup.php`:
 |

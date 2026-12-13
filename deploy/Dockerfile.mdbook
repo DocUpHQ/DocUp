@@ -20,8 +20,8 @@ ARG MDBOOK_VERSION=0.4.43
 # rather than shipping to every tenant.
 ARG MDBOOK_SHA256=3058914071a6f22dbd1b8ea734a96d8e86489743ae0bc8d6bbd9e923f191b038
 
-# 🛑 `--retry` on a release-asset download, added in Phase 26a after
-# `curl -fsSL` exited 22 (an HTTP error) fetching this tarball in CI. A release
+# 🛑 `--retry` on a release-asset download: `curl -fsSL` has exited 22 (an
+# HTTP error) fetching this tarball in CI. A release
 # asset is not API-rate-limited the way a zipball is, so this is a transient
 # upstream error rather than a quota — and a transient error on a pinned,
 # checksummed download is exactly what a retry is for.

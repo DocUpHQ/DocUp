@@ -65,7 +65,7 @@ CREATE USER IF NOT EXISTS 'docup_maintenance'@'%' IDENTIFIED BY 'docup-maintenan
 GRANT SELECT, INSERT, CREATE, ALTER, DROP ON `audit_events` TO 'docup_maintenance'@'%';
 GRANT SELECT, DELETE ON `audit_anchors` TO 'docup_maintenance'@'%';
 -- The horizon top-up (REORGANIZE PARTITION) and SPEC 20.3's DROP PARTITION on
--- the decision log. The application lost ALTER and DROP in Phase 38
+-- the decision log. The application has no ALTER or DROP
 -- (30-application-principal.sql), so this account does that work too.
 GRANT SELECT, INSERT, CREATE, ALTER, DROP ON `access_decisions` TO 'docup_maintenance'@'%';
 

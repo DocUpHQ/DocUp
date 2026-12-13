@@ -39,10 +39,9 @@ function wait(seconds) {
       navigated to, which satisfies the letter and misses the point: the person
       who fields "why can't I find `go`?" is not the person with the path.
 
-      🛑 Phase 31 then did the same thing again, and the Analytics page is
-      the one where it matters most: SPEC 8.17.1 makes enabling measurement a
-      controller obligation under ePrivacy, and the switch for it lived at a
-      URL nothing navigated to. An obligation a project administrator cannot
+      🛑 The Analytics page is the one where it matters most: SPEC 8.17.1
+      makes enabling measurement a controller obligation under ePrivacy, and
+      the switch for it is on that page. An obligation a project administrator cannot
       find is one they cannot discharge — and the same page is where they
       read the k-threshold in force and the retention actually applied.
     -->

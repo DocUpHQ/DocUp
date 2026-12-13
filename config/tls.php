@@ -139,7 +139,7 @@ return [
      * production installation does. A check that called `env()` would report
      * "port 80 is published" on exactly the installations where it matters
      * most, and report it as a PASS. Larastan's `noEnvCallsOutsideOfConfig`
-     * caught that at Phase 36's gate, which is the whole reason that rule is
+     * catches exactly that, which is the whole reason that rule is
      * level 8 rather than advice.
      *
      * No default: "unset" and "80" are different facts, and only one of them
