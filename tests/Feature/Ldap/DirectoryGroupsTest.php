@@ -237,6 +237,114 @@ final class DirectoryGroupsTest extends TestCase
         $this->assertSame($before + 1, $audited(), 'the clearing is audited, as every reconciliation is');
     }
 
+    /**
+     * 🛑 RM-223, decided without a directory: an entry gone from it ends the
+     * reader's sessions, at the instant given, audited with its binding and
+     * count, with the epochs bumped — and the identity is not deprovisioned,
+     * because a moved entry looks the same at its old DN.
+     *
+     * `LdapDirectoryTest` proves the same against a real OpenLDAP; this is the
+     * proof that runs where no directory does.
+     */
+    public function test_an_entry_gone_from_the_directory_ends_the_readers_sessions(): void
+    {
+        $identity = $this->reader();
+        $session = $this->sessionFor($identity);
+        $at = time() - 600;
+
+        /*
+         * No groups to begin with, so clearing them changes nothing and bumps
+         * no epoch: the bump measured below is the session ending's own.
+         */
+        $this->update($identity, ['reader_groups' => '[]']);
+        $identity = $this->fresh($identity);
+
+        /*
+         * A second project in the binding's scope, where the reader holds no
+         * session. Ending sessions bumps only the projects that had one; the
+         * scope-wide bump is what reaches a grant the reader still holds on
+         * any other, as {@see ReaderProvisioning::withdraw()} does.
+         */
+        $other = Project::query()->create([
+            'organisation_id' => $this->project->organisation_id,
+            'name' => 'Other',
+            'slug' => 'other-'.bin2hex(random_bytes(4)),
+            'visibility' => 'members',
+        ]);
+        $epochOf = static fn (): int => (int) DB::table('projects')->where('id', $other->id)->value('identity_epoch');
+        $epoch = $epochOf();
+
+        app(ReaderProvisioning::class)->reconcileBetweenSignIns(
+            binding: $this->binding($this->bindingId),
+            mode: ProvisioningMode::CreateReaderAndMapGroups,
+            identity: $identity,
+            claims: [],
+            groupsClaim: 'memberOf',
+            entry: null,
+            now: $at,
+        );
+
+        $row = DB::table('docs_sessions')->where('id', $session->id)->first();
+        $this->assertNotNull($row);
+        $this->assertSame(date('Y-m-d H:i:s', $at), substr((string) $row->revoked_at, 0, 19), '🛑 the session outlived its entry, or ended at the wrong instant');
+        $this->assertSame(ReaderProvisioning::ENTRY_GONE, $row->revoked_reason);
+        $this->assertSame([], $this->groupsOf($identity));
+        $this->assertNull($this->fresh($identity)->deprovisioned_at, '🛑 a moved entry would be locked out for good');
+        $this->assertGreaterThan($epoch, $epochOf(), '🛑 a project in the binding\'s scope kept a grant the vanished entry could still use');
+
+        $audit = DB::table('audit_events')
+            ->where('action', 'reader.identity.directory_entry_gone')
+            ->where('subject_id', $identity->id)
+            ->first();
+        $this->assertNotNull($audit);
+        $payload = json_decode((string) $audit->payload, true);
+        $this->assertSame(['binding' => Uuid::toText($this->bindingId), 'sessions_revoked' => 1], $payload);
+    }
+
+    /** An entry that is there, even one vouching for no group, ends nothing. */
+    public function test_an_entry_still_there_ends_no_session(): void
+    {
+        $identity = $this->reader();
+        $session = $this->sessionFor($identity);
+
+        app(ReaderProvisioning::class)->reconcileBetweenSignIns(
+            binding: $this->binding($this->bindingId),
+            mode: ProvisioningMode::CreateReaderAndMapGroups,
+            identity: $identity,
+            claims: ['sub' => 'dana'],
+            groupsClaim: 'memberOf',
+            entry: ['uid' => ['dana']],
+        );
+
+        $this->assertNull(DB::table('docs_sessions')->where('id', $session->id)->value('revoked_at'));
+    }
+
+    /**
+     * RM-224 between sign-ins: under a mode that maps no groups, the re-read
+     * clears them too, at the instant given.
+     */
+    public function test_a_re_read_under_a_mode_that_maps_no_groups_clears_them(): void
+    {
+        $identity = $this->reader();
+        $at = time() - 600;
+
+        app(ReaderProvisioning::class)->reconcileBetweenSignIns(
+            binding: $this->binding($this->bindingId, ['provisioning' => ProvisioningMode::CreateReader->value]),
+            mode: ProvisioningMode::CreateReader,
+            identity: $identity,
+            claims: ['sub' => 'dana', 'memberOf' => [self::READERS_GROUP]],
+            groupsClaim: 'memberOf',
+            entry: ['uid' => ['dana']],
+            now: $at,
+        );
+
+        $this->assertSame([], $this->groupsOf($identity), '🛑 the stale groups survived the re-read');
+        $this->assertSame(
+            date('Y-m-d H:i:s', $at),
+            substr((string) DB::table('reader_identities')->where('id', $identity->id)->value('updated_at'), 0, 19),
+        );
+    }
+
     // ------------------------------------------------------------ the re-read
 
     /** Not due: the directory is not asked, and nothing is recorded. */

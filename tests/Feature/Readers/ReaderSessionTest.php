@@ -27,6 +27,7 @@ use App\Readers\ReaderHandoffState;
 use App\Readers\ReaderSessions;
 use App\Support\Epoch;
 use App\Support\Invalidation;
+use App\Support\SecretToken;
 use App\Support\Uuid;
 use App\Unsafe\UnsafeMode;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -404,6 +405,57 @@ final class ReaderSessionTest extends TestCase
 
         $this->assertSame((int) AbuseCorpus::expect('reader-022'), $response->getStatusCode());
         $this->assertNull($response->headers->get('WWW-Authenticate'), '🛑 no challenge for a credential this project never issued');
+    }
+
+    /**
+     * 🛑 RM-222 on the session leg alone: a revoked handle this project
+     * issued, presented with no grant beside it, is challenged.
+     *
+     * The revocation test below also carries the grant, whose refusal is
+     * challenged on its own, so it would pass with the session leg answering
+     * 404. This one presents nothing else.
+     */
+    public function test_a_revoked_session_handle_alone_is_challenged(): void
+    {
+        $this->actingAs($this->member);
+
+        $handle = $this->signIn($this->alphaOne)[ReaderCookies::SESSION];
+
+        DB::table('docs_sessions')
+            ->where('user_id', $this->member->id)
+            ->update(['revoked_at' => now(), 'revoked_reason' => 'test']);
+
+        $this->assertChallenged($this->read($this->alphaOne, [ReaderCookies::SESSION => $handle]));
+    }
+
+    /**
+     * 🛑 A row found by the handle's prefix is not the handle (RM-222).
+     *
+     * The lookup is by an indexed prefix of the hash, so a row can share it
+     * with a handle it was never issued for. Only the constant-time match of
+     * the whole hash says the project issued this one; without it, a value
+     * that collides on the prefix would be answered as a refused credential
+     * of this project.
+     */
+    public function test_a_handle_that_shares_only_a_prefix_was_never_issued(): void
+    {
+        $this->actingAs($this->member);
+        $this->signIn($this->alphaOne);
+
+        $stranger = str_repeat('s', 43);
+
+        DB::table('docs_sessions')
+            ->where('user_id', $this->member->id)
+            ->update([
+                'handle_hash_prefix' => SecretToken::prefix($stranger),
+                'revoked_at' => now(),
+                'revoked_reason' => 'test',
+            ]);
+
+        $response = $this->read($this->alphaOne, [ReaderCookies::SESSION => $stranger]);
+
+        $this->assertSame((int) AbuseCorpus::expect('reader-022'), $response->getStatusCode());
+        $this->assertNull($response->headers->get('WWW-Authenticate'));
     }
 
     /**
