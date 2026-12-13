@@ -7,6 +7,9 @@ declare(strict_types=1);
 
 namespace App\Serving;
 
+use App\Support\HttpsUrl;
+use App\Support\LocalPath;
+
 /**
  * 🛑 §8.6.13's notification banner, as data.
  *
@@ -103,7 +106,20 @@ final readonly class TranslationNotice
         $links = '';
 
         foreach ($this->available as $entry) {
-            $links .= '<li><a href="'.$this->escape($entry['href']).'" hreflang="'
+            /*
+             * 🛑 Only an https link to a bare host, or a same-origin path, is
+             * linked. Each href is a canonical origin, `'https://'.$host`,
+             * plus a page path, or a path alone, so this drops nothing today.
+             * It is here so that no later change can put another scheme in an
+             * `href` the reader is invited to follow.
+             */
+            $href = HttpsUrl::of($entry['href']) ?? LocalPath::of($entry['href']);
+
+            if ($href === null) {
+                continue;
+            }
+
+            $links .= '<li><a href="'.$this->escape($href).'" hreflang="'
                 .$this->escape($entry['language']).'">'
                 .$this->escape($entry['language']).'</a></li>';
         }

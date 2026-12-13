@@ -25,6 +25,7 @@ parameters:
     # are CI tooling, not product code.
     scanFiles:
         - .github/scripts/gate-scope.php
+        - .github/scripts/mutation-score.php
         - .github/scripts/mutation-scope.php
         - .github/scripts/mutation-uncovered.php
     excludePaths:

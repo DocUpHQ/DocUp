@@ -247,6 +247,10 @@ final class DriverRegistry
             return [];
         }
 
+        // `mixed`, deliberately. Psalm's Laravel plugin types a config key by
+        // the shipped default, here an empty list, and then calls every read
+        // of an operator's configured drivers unreachable.
+        /** @var mixed $configured */
         $configured = config('docup.auth.drivers');
 
         if (! is_array($configured)) {

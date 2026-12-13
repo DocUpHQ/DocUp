@@ -741,6 +741,9 @@ jobs:
             # The dashboard as a browser reaches it. Chrome resolves every
             # `.localhost` name to loopback, so no hosts file is needed.
             dashboard: http://docup.localhost:8080
+            # The edge's TLS port, for the passworded reader's browser journey
+            # (RM-25), which is https throughout.
+            tls_port: '8443'
             # FrankenPHP IS the edge, so there is no separate service to start,
             # and `runner` is the build sandbox, with no part in this.
             services: db cache app
@@ -748,6 +751,10 @@ jobs:
             compose: compose.nginx.yaml
             base: http://localhost:8090
             dashboard: http://docup.localhost:8090
+            # This nginx edge listens on plain http only, so the https reader
+            # journey cannot run on it. `none` is that, said by name: the test
+            # skips with that reason, and an unset port would fail it.
+            tls_port: none
             services: db cache app edge
 
     steps:
@@ -893,11 +900,17 @@ jobs:
           node-version: '24'
           cache: npm
 
-      - name: Sign in through the rendered login page in a real browser (RM-21, RM-24)
+      - name: Sign in through the rendered login page, and as a passworded reader, in a real browser (RM-21, RM-24, RM-25)
         env:
           DOCUP_E2E: '1'
           DOCUP_BROWSER_BASE: ${{ matrix.dashboard }}
           DOCUP_BROWSER_SEED: docker compose -f ${{ matrix.compose }} exec -T app php tests/Browser/seed-sign-in.php
+          # RM-25: a passworded reader in a real browser, end to end through
+          # this edge. The seed stores a development certificate for the two
+          # hosts in DocUp's certificate store, which Caddy serves at handshake
+          # (§8.10.14).
+          DOCUP_BROWSER_TLS_PORT: ${{ matrix.tls_port }}
+          DOCUP_PASSWORD_READER_SEED: docker compose -f ${{ matrix.compose }} exec -T app php tests/Browser/seed-password-reader.php
           # RM-58: one unsafe mode on, so "every active mode shows its banner
           # on every dashboard page" is checked against a mode that is active.
           # Raw-HTML branding is inert here; nothing in this job brands a page.

@@ -339,8 +339,8 @@ jobs:
       # the flows already triaged do not (CI-05). The `|| true` this
       # replaced discarded every result.
       #
-      # `psalm-baseline.xml` holds the 61 flows Psalm found on 2026-12-10, and
-      # accepting a flow into it is a triage decision, recorded with its
+      # `psalm-baseline.xml` holds the 29 of the 61 flows Psalm found on
+      # 2026-12-10 that are not yet fixed, and accepting a flow into it is a triage decision, recorded with its
       # reason in `resources/assurance/taint-triage.md`. Psalm matches an
       # entry by file, issue type and the code it flags, not by line, so an
       # edit above a triaged flow does not resurface it. Fixing a flow leaves
