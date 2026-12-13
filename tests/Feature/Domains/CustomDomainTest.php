@@ -239,6 +239,40 @@ final class CustomDomainTest extends TestCase
     }
 
     /** 🛑 §8.10.4: an unverified host serves nothing, mounted or not. */
+    /**
+     * 🛑 RM-45 (B-22, §8.8.10): the domains-per-project quota exists and is
+     * counted in hostnames, not mounts.
+     */
+    public function test_the_domains_per_project_quota_refuses_one_hostname_more(): void
+    {
+        $first = $this->domains->add($this->organisation->id, 'docs.acme.example');
+        $second = $this->domains->add($this->organisation->id, 'manual.acme.example');
+        $third = $this->domains->add($this->organisation->id, 'guide.acme.example');
+
+        $already = DomainMount::query()->withoutGlobalScopes()
+            ->where('project_id', $this->project->id)->distinct()->count('domain_id');
+        config()->set('artifacts.quotas.domains_per_project', $already + 2);
+
+        $this->domains->mount($first, $this->project);
+        // A second prefix on a hostname the project is already on is not a new
+        // domain, so the next hostname still fits.
+        $this->domains->mount($first, $this->project, pathPrefix: 'v2');
+        $this->domains->mount($second, $this->project, pathPrefix: 'manual');
+
+        try {
+            $this->domains->mount($third, $this->project, pathPrefix: 'guide');
+            $this->fail('a hostname past the quota was mounted');
+        } catch (DomainRefused $refused) {
+            $this->assertSame(DomainRejection::QuotaExceeded, $refused->rejection);
+            $this->assertSame('domain.quota_exceeded', $refused->identifier());
+        }
+
+        // The control: with no quota configured, the same mount succeeds.
+        config()->set('artifacts.quotas.domains_per_project', null);
+        $this->domains->mount($third, $this->project, pathPrefix: 'guide');
+        $this->assertSame(1, DomainMount::query()->where('domain_id', $third->id)->count());
+    }
+
     public function test_an_unverified_host_serves_nothing(): void
     {
         $this->publishTheDefaultSubdomain();

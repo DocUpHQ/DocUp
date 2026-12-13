@@ -78,6 +78,30 @@ final class RedirectRuleTest extends TestCase
     }
 
     /** 🛑 §8.11.3: "An A→B→A cycle is rejected at save time." */
+    /**
+     * 🛑 RM-45 (B-22, §8.8.10): the redirect quota is the configured one, default
+     * 200, held under the 500 ceiling. The setting used to be read by nothing.
+     */
+    public function test_the_redirect_quota_is_the_configured_one(): void
+    {
+        $this->assertSame(200, Redirects::ruleLimit(), "§8.8.10's default");
+
+        config()->set('artifacts.quotas.redirects_per_project', 100000);
+        $this->assertSame(Redirects::MAX_RULES_PER_PROJECT, Redirects::ruleLimit(), 'the ceiling holds');
+
+        config()->set('artifacts.quotas.redirects_per_project', 2);
+        $this->redirects->create($this->project, RedirectKind::Exact, '/q1.html', '/one.html');
+        $this->redirects->create($this->project, RedirectKind::Exact, '/q2.html', '/two.html');
+
+        try {
+            $this->redirects->create($this->project, RedirectKind::Exact, '/q3.html', '/three.html');
+            $this->fail('a rule past the quota was saved');
+        } catch (RedirectRefused $refused) {
+            $this->assertSame(RedirectRejection::TooManyRules, $refused->rejection);
+            $this->assertStringContainsString('2 rules', $refused->getMessage());
+        }
+    }
+
     public function test_a_two_rule_cycle_is_rejected_at_save_time(): void
     {
         // §9.4's `redirect-001`: a two-hop cycle, detectable on the literal

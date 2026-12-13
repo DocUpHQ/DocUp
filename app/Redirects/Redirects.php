@@ -40,6 +40,21 @@ final readonly class Redirects
     public const int MAX_RULES_PER_PROJECT = 500;
 
     /**
+     * §8.8.10's redirect quota, "default 200", as `artifacts.quotas` sets it.
+     *
+     * 🛑 RM-45 (B-22): the setting was read by nothing, and every project got
+     * the constant above. The constant is now the ceiling: a configured value
+     * above it is held to it, for the reason the constant gives.
+     */
+    public static function ruleLimit(): int
+    {
+        $configured = config('artifacts.quotas.redirects_per_project');
+        $limit = is_numeric($configured) ? (int) $configured : 200;
+
+        return max(0, min($limit, self::MAX_RULES_PER_PROJECT));
+    }
+
+    /**
      * 🛑 §8.11.2's four status codes, and the pair that matters is 307/308:
      * they preserve the method and the body where 301/302 are permitted to
      * rewrite a POST into a GET. Read the Docs has only 301/302, which is why
@@ -72,10 +87,12 @@ final readonly class Redirects
 
         $stored = $this->storedRules($project);
 
-        if (count($stored) >= self::MAX_RULES_PER_PROJECT) {
+        $limit = self::ruleLimit();
+
+        if (count($stored) >= $limit) {
             throw RedirectRefused::of(
                 RedirectRejection::TooManyRules,
-                self::MAX_RULES_PER_PROJECT.' rules is the cap for one project',
+                $limit.' rules is the cap for one project (§8.8.10)',
             );
         }
 

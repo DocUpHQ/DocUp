@@ -74,7 +74,8 @@ final class RedirectRuleController
                 RedirectKind::cases(),
             ),
             'statuses' => Redirects::PERMITTED_STATUSES,
-            'limits' => ['max_rules_per_project' => Redirects::MAX_RULES_PER_PROJECT],
+            // The quota this installation enforces, not the ceiling (RM-45).
+            'limits' => ['max_rules_per_project' => Redirects::ruleLimit()],
         ]);
     }
 

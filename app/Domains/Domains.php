@@ -399,6 +399,8 @@ final readonly class Domains
             );
         }
 
+        $this->assertDomainSlotAvailable($domain, $project);
+
         /*
          * 🛑 §8.12.8 and §12.3 at write time (C-03): a per-domain "exposure
          * override MUST be permitted only where it narrows, enforced as an
@@ -902,5 +904,41 @@ final readonly class Domains
         $context = $this->context ?? app(OrganisationContext::class);
 
         return $context->acrossAllOrganisations($callback);
+    }
+
+    /**
+     * §8.8.10's domains-per-project quota (RM-45, B-22).
+     *
+     * Counted as distinct hostnames mounting the project, because that is
+     * what a domain "per project" is in §10.5's model: a domain belongs to the
+     * organisation, and a mount puts a project on it. A second mount of a
+     * hostname the project is already on, at another path prefix, is not a
+     * new domain and is not counted.
+     *
+     * @throws DomainRefused
+     */
+    private function assertDomainSlotAvailable(Domain $domain, Project $project): void
+    {
+        $configured = config('artifacts.quotas.domains_per_project');
+
+        if (! is_numeric($configured)) {
+            return;
+        }
+
+        $limit = (int) $configured;
+
+        $mounted = DomainMount::query()
+            ->withoutGlobalScopes()
+            ->where('project_id', $project->id)
+            ->where('domain_id', '!=', $domain->id)
+            ->distinct()
+            ->count('domain_id');
+
+        if ($mounted >= $limit) {
+            throw DomainRefused::of(
+                DomainRejection::QuotaExceeded,
+                sprintf('domains per project: %d of %d used', $mounted, $limit),
+            );
+        }
     }
 }

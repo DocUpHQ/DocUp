@@ -131,6 +131,12 @@ enum DomainRejection: string
     /** All of a domain's header values together, over the cap. */
     case HeaderBudgetExceeded = 'domain.header_budget_exceeded';
 
+    /**
+     * §8.8.10's domains-per-project quota (RM-45): one more hostname would
+     * mount a project already at the installation's limit.
+     */
+    case QuotaExceeded = 'domain.quota_exceeded';
+
     /** Reclaiming a tombstoned host, or verifying, needs a current token. */
     case TokenStale = 'domain.token_stale';
 
