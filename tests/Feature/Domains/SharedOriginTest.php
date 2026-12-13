@@ -167,12 +167,16 @@ final class SharedOriginTest extends TestCase
 
         $this->assertSame(2, DomainMount::query()->where('domain_id', $domain->id)->count());
         $this->assertTrue($this->refreshed($domain)->shared_origin, '§8.10.20 derives the flag from the mount count');
+        // 🛑 RM-226: the operator's acknowledgement is recorded with the flag.
+        $this->assertNotNull($this->refreshed($domain)->shared_origin_acknowledged_at, '§8.10.20: the acknowledgement is recorded');
+        $this->assertNotNull($domain->shared_origin_acknowledged_at, 'and the caller holds what was stored');
         $this->assertTrue($domain->shared_origin, 'and the caller holds what was stored');
         $this->assertTrue(SharedOrigin::isConsistent($this->refreshed($domain)));
 
         // Back to one mount, and the flag goes with the second.
         $this->domains->unmount(DomainMount::query()->where('project_id', $second->id)->sole());
         $this->assertFalse($this->refreshed($domain)->shared_origin, 'one mount left');
+        $this->assertNull($this->refreshed($domain)->shared_origin_acknowledged_at, 'cleared, so a hostname shared again is acknowledged again');
     }
 
     /**
@@ -409,25 +413,6 @@ final class SharedOriginTest extends TestCase
         DB::table('domain_mounts')->where('id', $mount->id)->update(['version_scope' => null]);
         DB::table('project_versions')->where('project_id', $project->id)->where('slug', 'v2')->update(['visibility' => 'public']);
         $this->assertSame([], SharedOrigin::projectsRefusingAnonymousReaders($domain), '🛑 the restricted preview is not on this host');
-    }
-
-    /**
-     * 🛑 §8.10.20 forbids tenant CSS and JavaScript on a shared origin, and
-     * asks for an operator's acknowledgement. RM-226 wires both into the
-     * branding pipeline and the mount write; these are the answers it will
-     * ask for.
-     */
-    public function test_tenant_assets_are_permitted_only_off_a_shared_origin_and_acknowledgement_is_recorded(): void
-    {
-        $domain = $this->domain();
-        $this->assertTrue(SharedOrigin::permitsTenantAssets($domain));
-
-        $domain->forceFill(['shared_origin' => true])->save();
-        $this->assertFalse(SharedOrigin::permitsTenantAssets($this->refreshed($domain)), '🛑 not on a shared origin');
-
-        $this->assertNull($this->refreshed($domain)->shared_origin_acknowledged_at);
-        SharedOrigin::acknowledge($domain);
-        $this->assertNotNull($this->refreshed($domain)->shared_origin_acknowledged_at);
     }
 
     private function project(string $name, AccessLevel $visibility): Project

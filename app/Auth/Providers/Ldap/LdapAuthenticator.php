@@ -332,6 +332,8 @@ final readonly class LdapAuthenticator
             identity: $identity,
             claims: $claims,
             groupsClaim: $groupsAttribute,
+            // Null when the DN holds no entry, which ends the reader's sessions (RM-223).
+            entry: $attributes,
             now: $now,
         );
 

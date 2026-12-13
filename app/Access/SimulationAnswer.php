@@ -100,6 +100,12 @@ final readonly class SimulationAnswer
         public ?string $identityLabel = null,
         public array $identityGroups = [],
         public ?string $degradedBinding = null,
+        /*
+         * RM-217: the groups are on record, but a directory has stopped
+         * vouching for them by the instant simulated, so the verdict does not
+         * count them. Shown beside them so the two agree on the page.
+         */
+        public bool $identityGroupsLapsed = false,
     ) {}
 
     /** Whether the URL reached a published version at all. */

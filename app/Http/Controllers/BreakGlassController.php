@@ -98,7 +98,15 @@ final class BreakGlassController extends Controller
                 ], 422);
             }
 
-            return back()->withErrors(['reason' => $refused->getMessage()]);
+            /*
+             * The refusal's identifier beside its message (RM-239), so the
+             * dashboard shows which precondition failed as the JSON client
+             * sees it.
+             */
+            return back()->withErrors([
+                'reason' => $refused->getMessage(),
+                'refusal' => $refused->rejection->value,
+            ]);
         }
 
         if ($request->expectsJson()) {

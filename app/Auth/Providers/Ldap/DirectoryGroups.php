@@ -131,6 +131,30 @@ final readonly class DirectoryGroups
     }
 
     /**
+     * {@see self::stillConfirmed()}, from `reader_identities.directory_checked_at`
+     * as stored.
+     *
+     * One reading of the column for serving and for §8.12.25's simulator, so
+     * the two cannot disagree about a lapse (RM-217). A timestamp that will not
+     * parse is treated as the oldest there is, so a malformed value lapses the
+     * groups rather than keeping them.
+     *
+     * @param  string|null  $checkedAt  the column's value; null for groups a
+     *                                  provider asserted at sign-in
+     * @param  int  $now  unix seconds
+     */
+    public static function stillConfirmedAt(?string $checkedAt, int $now): bool
+    {
+        if ($checkedAt === null) {
+            return self::stillConfirmed(null, $now);
+        }
+
+        $parsed = strtotime($checkedAt);
+
+        return self::stillConfirmed($parsed === false ? 0 : $parsed, $now);
+    }
+
+    /**
      * 🛑 The write side: read this reader's entry again if their groups are due
      * for it.
      *

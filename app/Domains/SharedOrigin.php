@@ -45,10 +45,9 @@ use Illuminate\Support\Facades\DB;
  * 🛑 **Not yet enforced**, stated so nobody reads it in: one authentication
  * profile, because nothing writes `domain_mounts.auth_profile_id`, so every
  * mount carries the installation's default and there is no second profile to
- * refuse; the operator acknowledgement, which {@see self::acknowledge()} can
- * record and nothing yet asks for; and the tenant CSS and JavaScript ban,
- * which {@see self::permitsTenantAssets()} answers and the theme pipeline
- * does not yet ask.
+ * refuse. The operator acknowledgement is recorded with the flag (RM-226),
+ * and the tenant CSS and JavaScript ban holds because DocUp has neither; see
+ * the note above {@see self::record()}.
  *
  * The flag itself is derived from the mount count and maintained here,
  * because MySQL cannot generate a column from another table's row count.
@@ -141,31 +140,15 @@ final class SharedOrigin
         return $domain->shared_origin === ($count > 1);
     }
 
-    /**
-     * 🛑 Whether a hostname may carry tenant CSS or JavaScript.
-     *
-     * §8.10.20 forbids both on a shared origin. Tenant CSS on a page that
-     * shares an origin with another tenant's documentation is a styling
-     * primitive pointed at somebody else's content, and tenant JavaScript is
-     * the same thing without the pretence.
+    /*
+     * 🛑 §8.10.20 also forbids tenant CSS and JavaScript on a shared origin.
+     * DocUp has neither: §8.8.9's custom CSS was not built (recorded in place,
+     * RM-144) and there is no tenant script at all, so the ban holds by their
+     * absence. A `permitsTenantAssets()` gate stood here with no caller until
+     * RM-226, which read as enforcement where there was nothing to enforce.
+     * Whoever adds either feature gates it on `Domain::$shared_origin`, and
+     * a project's CSS on a page beside another project's documentation is why.
      */
-    public static function permitsTenantAssets(Domain $domain): bool
-    {
-        return ! $domain->shared_origin;
-    }
-
-    /**
-     * 🛑 §8.10.20's operator acknowledgement.
-     *
-     * Recorded rather than prompted-for, and the distinction matters: the
-     * question is not "do you agree?" but "is it written down that somebody
-     * was told?". `docup:doctor` can then report a shared origin nobody has
-     * acknowledged, which is the state worth noticing.
-     */
-    public static function acknowledge(Domain $domain): void
-    {
-        $domain->forceFill(['shared_origin_acknowledged_at' => now()])->save();
-    }
 
     /**
      * The flag, written when the stored row disagrees with the derivation.
@@ -177,13 +160,30 @@ final class SharedOrigin
      * `includeSubDomains` on the row's word. Read under the lock the writer
      * took, so the value is the latest committed one even in a transaction
      * whose snapshot is older, such as an import's.
+     *
+     * 🛑 §8.10.20's operator acknowledgement is written with the flag
+     * (RM-226): stamped by the operator's mount that makes the hostname
+     * shared, and cleared when it stops being shared, so a hostname shared
+     * again is acknowledged again. It is recorded rather than prompted for,
+     * because the question is whether it is written down that somebody
+     * shared the origin, and the mount that does it is that somebody's act.
+     * `docup:doctor` names a shared hostname with no acknowledgement, which
+     * is the state worth noticing, as a row shared before RM-226 is.
      */
     private static function record(Domain $domain, bool $shared): void
     {
         $stored = (bool) DB::table('domains')->where('id', $domain->id)->lockForUpdate()->value('shared_origin');
 
         if ($stored !== $shared) {
-            $domain->newModelQuery()->whereKey($domain->id)->update(['shared_origin' => $shared]);
+            $acknowledged = $shared ? now() : null;
+
+            $domain->newModelQuery()->whereKey($domain->id)->update([
+                'shared_origin' => $shared,
+                'shared_origin_acknowledged_at' => $acknowledged,
+            ]);
+
+            $domain->forceFill(['shared_origin_acknowledged_at' => $acknowledged])
+                ->syncOriginalAttribute('shared_origin_acknowledged_at');
         }
 
         $domain->forceFill(['shared_origin' => $shared])->syncOriginalAttribute('shared_origin');
