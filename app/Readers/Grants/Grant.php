@@ -83,16 +83,11 @@ final readonly class Grant
      *                                           §8.12.6's requirement JSON
      *                                           holds and
      *                                           `ReaderContext::satisfies()`
-     *                                           compares strictly — P24 found
-     *                                           the verifier parsing these as
-     *                                           bytes, which made every
-     *                                           binding-named rule fail on the
-     *                                           grant path. Empty
-     *                                           throughout Phase 22 — no
-     *                                           binding exists until P23 — and
-     *                                           carried now because a grant
-     *                                           without it would be **refused**
-     *                                           by a rule naming a binding
+     *                                           compares strictly; parsed as bytes, every
+     *                                           binding-named rule would fail on the
+     *                                           grant path. Carried even when empty,
+     *                                           because a grant without it would be
+     *                                           **refused** by a rule naming a binding
      *                                           ({@see ReaderContext::satisfies()}),
      *                                           while the session behind it was
      *                                           allowed. Fail-closed, so not a
@@ -147,15 +142,12 @@ final readonly class Grant
              * {@see ReaderContext::$scope} being null makes that conjunct pass
              * unconditionally. So a grant minted from a `/v1` share link, if it
              * established `{share}` with no scope, would read `/v2` — the exact
-             * disclosure Phase 21 found and fixed in
-             * {@see \App\Access\Requirement::satisfyingLeaf()}, arriving by a
-             * different road.
+             * disclosure {@see \App\Access\Requirement::satisfyingLeaf()} exists to
+             * prevent, arriving by a different road.
              *
-             * 🛑 Not reachable in Phase 22: no share link or bearer token
-             * exists until P23, so `satisfiedBy` is only ever `binding` or
-             * `public`, neither of which carries scope. It is closed **now**
-             * because the first scoped driver would otherwise inherit a
-             * fail-open conjunct from code that looks finished.
+             * 🛑 Closed for every scoped driver, share links and bearer tokens
+             * included: one added later would otherwise inherit a fail-open conjunct
+             * from code that looks finished.
              *
              * The scope is the grant's own (project, version, prefix), which is
              * narrower than or equal to whatever admitted the reader — a grant
@@ -203,14 +195,14 @@ final readonly class Grant
      * needs. The edge does not need to know *which* moved; the application's
      * audit trail already records that ({@see Invalidation}).
      *
-     * 🛑 **Three terms since Phase 40 (RM-79).** `permission_epoch` is the
+     * 🛑 **Three terms (RM-79).** `permission_epoch` is the
      * third, because a dashboard role is what puts a reader at `members`
      * (§12.3) and the grant carries that level. Without it, a revoked role
-     * kept reading until the grant expired. It is a required parameter so
+     * would keep reading until the grant expired. It is a required parameter so
      * that no caller can compute a two-term sum: a lower current epoch at the
      * edge would honour exactly the grants the third term exists to refuse.
      *
-     * 🛑 This is a **clarification of §8.12.11 proposed in Phase 22**, recorded
+     * 🛑 This is a **clarification of §8.12.11**, recorded
      * because the requirement says "combined" without saying how: the obvious
      * reading — separate claims — cannot satisfy §8.12.13's single ordering,
      * and the sum can only be justified by the monotonicity argument above. If

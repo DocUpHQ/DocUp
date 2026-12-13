@@ -264,13 +264,13 @@ final class CryptographyArchitectureTest extends TestCase
 
             /*
              * 🛑 One named exception with its reason, rather than a lower
-             * floor for everybody. `DoctorCommand` draws 6 bytes for a random
+             * floor for everybody. `doctor`'s DNS wildcard check draws 6 bytes for a random
              * DNS label — `docup-doctor-<hex>.<apex>` — which has to not
              * collide with a real record and guards nothing. 48 bits is right
              * for that and wrong for a credential, and that difference is
              * exactly what a blanket floor would hide.
              */
-            if ($path === 'app/Console/Commands/DoctorCommand.php') {
+            if ($path === 'app/Console/Doctor/Checks/DnsWildcardCheck.php') {
                 $found += count($matches[1]);
 
                 continue;

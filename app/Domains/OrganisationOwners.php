@@ -14,12 +14,13 @@ use Illuminate\Support\Facades\DB;
 /**
  * Who hears about an organisation's domains (§8.18.2, §8.10.6).
  *
- * 🛑 **A floor, like `App\Builds\ProjectOwners`, and it will be replaced by
- * the same thing.** §8.18.1's event catalogue, per-user subscriptions,
- * digests and unsubscribe handling are Phase 33's. What Phase 18 cannot
- * defer is §8.10.6's "warning at the first failure" — a warning nobody
- * receives is the twenty-ninth-day behaviour by another route — so this
- * resolves the administrative roles that already exist and stops there.
+ * 🛑 **Who an organisation's owners are, not how they are told**, like
+ * `App\Builds\ProjectOwners`. §8.18.1's event catalogue, per-user
+ * subscriptions, digests and unsubscribe handling are the notification
+ * system's. §8.10.6's "warning at the first failure" needs a recipient — a
+ * warning nobody receives is the twenty-ninth-day behaviour by another
+ * route — so this resolves the administrative roles that already exist and
+ * stops there.
  *
  * 🛑 A **domain** is organisation-scoped and belongs to no project, which is
  * why this is not `ProjectOwners` with a different argument: there is no

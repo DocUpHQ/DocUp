@@ -230,6 +230,47 @@ final class RunSpecificationTest extends TestCase
     }
 
     /**
+     * 🛑 §8.5.20: no dependency or package cache is shared *writably* between
+     * builds (Phase 45, RM-154 L-05 — the one 🛑 requirement in §8 that no
+     * test named).
+     *
+     * A writable mount shared by two builds is a cross-tenant write channel
+     * whatever it is called, so this asserts the property rather than the
+     * absence of a word: each build's only writable mount is its own
+     * workspace, and two builds' argv share no writable source.
+     */
+    public function test_no_writable_mount_is_shared_between_builds(): void
+    {
+        $writable = [];
+
+        foreach (['docup-build-one', 'docup-build-two'] as $volume) {
+            $argv = (new ArgvTemplate)->render($this->spec(['volume' => $volume]), 'docup/build-mkdocs:1', '/tmp/env', SandboxPlacement::isolated());
+            $writable[$volume] = [];
+
+            foreach ($argv as $index => $argument) {
+                $this->assertNotContains($argument, ['-v', '--volume'], 'mounts are --mount, whose read-only flag can be read');
+
+                if ($argument !== '--mount') {
+                    continue;
+                }
+
+                $mount = (string) $argv[$index + 1];
+
+                if (preg_match('/(?:^|,)(?:readonly|ro)(?:=true)?(?:,|$)/', $mount) === 1) {
+                    continue;
+                }
+
+                preg_match('/(?:^|,)(?:source|src)=([^,]+)/', $mount, $source);
+                $writable[$volume][] = $source[1] ?? $mount;
+            }
+        }
+
+        $this->assertCount(1, $writable['docup-build-one'], 'one writable mount: the build\'s own workspace');
+        $this->assertStringEndsWith('/docup-build-one', $writable['docup-build-one'][0]);
+        $this->assertSame([], array_values(array_intersect($writable['docup-build-one'], $writable['docup-build-two'])));
+    }
+
+    /**
      * 🛑 §8.5.9's three placements, each rendering to a different namespace.
      *
      * The one that matters is the middle row: `container:<warden>` puts the

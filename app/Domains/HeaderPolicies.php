@@ -20,13 +20,11 @@ use Illuminate\Support\Facades\DB;
  * 🛑 §8.10.22's per-domain response headers — the write half, which did not
  * exist.
  *
- * Phase 18 built the allowlist and its byte-identical proxy twin, and
- * {@see HeaderAllowlist::assertUsable()} had no caller anywhere in the
- * application: `DomainRejection::HeaderNotAllowed` was unreachable because
- * nothing could store a header in the first place. §8.19.1 names header
- * policies as an API family, so this phase is where that shows up — the same
- * shape as §8.7.8's grants in round five, and the reason this phase keeps
- * writing the rule down: *a rule nothing could violate because nothing could
+ * The allowlist has a byte-identical proxy twin, and this is the writer
+ * {@see HeaderAllowlist::assertUsable()} guards: without one,
+ * `DomainRejection::HeaderNotAllowed` is unreachable because nothing can
+ * store a header in the first place. §8.19.1 names header policies as an
+ * API family, and *a rule nothing could violate because nothing could
  * write the row has its first real test in the endpoint that can.*
  *
  * This is the only writer. Two rules make a row here safe and both live here:
@@ -89,8 +87,7 @@ final class HeaderPolicies
     ): HttpHeaderPolicy {
         $name = strtolower(trim($name));
 
-        // §8.10.22's allowlist, through the validator Phase 18 wrote and
-        // nothing called.
+        // §8.10.22's allowlist, through its validator.
         HeaderAllowlist::assertUsable([$name => $value]);
 
         $this->assertValueUsable($value);

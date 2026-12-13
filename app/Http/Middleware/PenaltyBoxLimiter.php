@@ -17,26 +17,25 @@ use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * 🛑 §8.11.8's penalty box, applied — the call site Phase 20 did not have.
+ * 🛑 §8.11.8's penalty box, applied: its call site.
  *
  * > §8.11.8: "404 responses MUST be edge-cacheable with a short TTL, and a
  * > progressive per-source penalty-box limiter MUST apply to 404 bursts **and
  * > search**. Read the Docs' June 2026 DDoS targeted exactly these paths."
  *
- * ## 🛑 What Phase 30 found
+ * ## 🛑 Why the call site matters
  *
- * {@see PenaltyBox} was written in Phase 20, is progressive, hashes its source,
- * and had **no call site in `app/` at all**. Its exit criterion — "a 404 burst
- * trips the penalty box and 404s remain edge-cacheable throughout" — was
- * demonstrated by constructing the class in a test and calling `record()` sixty
- * times. That proves the counter counts; it cannot prove a request ever reaches
- * it, and no request did. A flood of distinct 404s was answered by the
- * application at full cost, which is the attack §8.11.8 names by date.
+ * {@see PenaltyBox} is progressive and hashes its source, and without a call
+ * site in `app/` it does nothing. Constructing it in a test and calling
+ * `record()` sixty times proves the counter counts; it cannot prove a
+ * request ever reaches it. Unreached, a flood of distinct 404s is answered
+ * by the application at full cost, which is the attack §8.11.8 names by
+ * date.
  *
- * It is the defect class this build keeps finding and Phase 26b named: a
- * control an operator can read about, watch in the metrics list (§9.5 publishes
- * "penalty-box trips" as an SLI) and rely on, that does nothing. The limiter
- * was not weak; it was unreachable, and from the outside those look identical.
+ * It is a recurring defect class: a control an operator can read about,
+ * watch in the metrics list (§9.5 publishes "penalty-box trips" as an SLI)
+ * and rely on, that does nothing. An unreachable limiter and a weak one
+ * look identical from the outside.
  *
  * So this middleware is one class with one job, named in both route groups of
  * the documentation origin, and §17's "500 queries trip the penalty box and
@@ -64,9 +63,9 @@ use Symfony\Component\HttpFoundation\Response;
  * ## 🛑 It must run after TrustEdgeProxies and the routes say so
  *
  * The source is `$request->ip()`. On the documentation origin that is the
- * **edge's** address unless {@see TrustEdgeProxies} has run — which, before
- * Phase 30, it had not: it was registered on the `web` group and no reader
- * request goes there. A per-source limiter keyed on the edge would put every
+ * **edge's** address unless {@see TrustEdgeProxies} has run, and on the
+ * `web` group alone it would not: no reader request goes there. A
+ * per-source limiter keyed on the edge would put every
  * reader on the internet in one bucket and close search for all of them within
  * seconds of ordinary traffic, while looking exactly like a working limiter.
  * `routes/docs.php` names both, in that order, and `SearchEndpointTest`
@@ -77,18 +76,27 @@ use Symfony\Component\HttpFoundation\Response;
  *
  * The search check reads the cache before the handler, so it is a cache lookup
  * in §8.9.6's sense, and §8.9.6 puts the canonical-path rejection before any.
- * Until Phase 40 (S2-17) this middleware ran first: a non-canonical path that
- * the router still matched as `/_/search` was looked up in the penalty box
- * before it was refused, and a penalised source got this class's 429 where
+ * Run first (S2-17), this middleware would look a non-canonical path that
+ * the router still matched as `/_/search` up in the penalty box before it
+ * was refused, and a penalised source would get this class's 429 where
  * §8.9.6 says 400. `CanonicalPathOrderingTest` counts the reads.
  */
 final readonly class PenaltyBoxLimiter
 {
+    /**
+     * @param  PenaltyBox  $box  the per-source penalty box (§8.11.8)
+     * @param  MetricStore  $metrics  the counters kept between scrapes (§15.1)
+     */
     public function __construct(
         private PenaltyBox $box,
         private MetricStore $metrics,
     ) {}
 
+    /**
+     * Count a source's 404s and searches, and refuse them once it is in the penalty box (§8.11.8).
+     *
+     * @param  \Closure(Request): Response  $next
+     */
     public function handle(Request $request, \Closure $next): Response
     {
         $source = $request->ip();

@@ -11,12 +11,12 @@ namespace App\Source;
  * The git configuration every DocUp invocation of git runs under (§8.3.4,
  * §8.3.5).
  *
- * 🛑 Phase 05 does not clone — §17 says so explicitly — so this class produces
- * the configuration and nothing executes it yet. That is deliberate rather
- * than premature: Phase 06's fetcher is the first thing to run git, and a
- * fetcher that has to *remember* to pass these flags is a fetcher that one day
- * does not. The configuration is data, it is tested as data, and Phase 06 can
- * only use it by using this class.
+ * 🛑 This class produces the configuration and executes nothing. The
+ * fetcher, `deploy/fetch-entrypoint.sh`, runs git in a container with no
+ * PHP, so it restates these flags rather than reading them, and
+ * `GitSafetyTest` asserts the two sets are equal: a divergence would mean
+ * the policy the application validates against is not the policy the
+ * fetcher enforces. The configuration is data, and it is tested as data.
  *
  * 🛑 **`protocol.allow=never` plus explicit allowances, not a deny list.**
  * §8.3.4 specifies the shape and the reason is worth stating: git ships new

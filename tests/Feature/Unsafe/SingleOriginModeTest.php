@@ -43,7 +43,7 @@ use Tests\Support\AbuseCorpus;
 use Tests\TestCase;
 
 /**
- * 🛑 §8.1.5's single-origin mode does what it says (Phase 38, A-01).
+ * 🛑 §8.1.5's single-origin mode does what it says (A-01).
  *
  * > "…in that mode MUST mechanically force every project public, disable
  * > private-document sharing, disable tenant custom CSS, disable shared-origin

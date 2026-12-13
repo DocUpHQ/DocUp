@@ -17,11 +17,11 @@
 # a binary, it resolves nothing out of the site's tree, and its playbook names
 # content rather than code.
 
-# The tag names the line and the digest the bytes (Phase 39, CI-10; §9.3.6);
+# The tag names the line and the digest the bytes (CI-10; §9.3.6);
 # deploy/Dockerfile says why. Resolved on 2026-12-10.
 FROM node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498
 
-# 🛑 npm itself, newer than the one Node 22 bundles (Phase 39, CI-10; §9.3.6).
+# 🛑 npm itself, newer than the one Node 22 bundles (CI-10; §9.3.6).
 # npm runs in every Docusaurus, VitePress and Starlight build, and its own
 # dependencies with it. Node 22.24.0 bundles npm 10.9.9, in which the first
 # image scan found a CRITICAL in cross-spawn and HIGHs in brace-expansion,
@@ -34,7 +34,7 @@ FROM node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdc
 RUN npm install -g --no-audit --no-fund npm@11.21.3 \
  && npm cache clean --force
 
-# 🛑 Antora, from a lock file (Phase 39, CI-10; §9.3.6).
+# 🛑 Antora, from a lock file (CI-10; §9.3.6).
 #
 # `npm install -g` pinned Antora's own two packages and resolved everything
 # beneath them inside Antora 3.1's ranges, which hold isomorphic-git at 1.25

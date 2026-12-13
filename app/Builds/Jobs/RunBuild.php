@@ -18,11 +18,9 @@ use Illuminate\Foundation\Queue\Queueable;
 /**
  * One recorded build request, handed to the pipeline by a worker.
  *
- * Phase 06 built the pipeline and Phase 11 is the first thing that calls it
- * without a human present, so this is the first queued job in the
- * application. It is deliberately thin: the request row already exists and
- * already carries everything the pipeline needs, so the job's whole payload
- * is an id.
+ * The pipeline's caller when no human is present. It is deliberately thin: the
+ * request row already exists and already carries everything the pipeline
+ * needs, so the job's whole payload is an id.
  *
  * 🛑 **The id, not the model.** A serialised model would carry a snapshot of
  * the row as it was when the webhook arrived, and the gap between enqueue
@@ -56,9 +54,8 @@ final class RunBuild implements ShouldQueue
      * `InvalidPayloadException` **at dispatch** on every real driver. The
      * `sync` driver does not serialise and `Queue::fake()` does not either,
      * so every test of every trigger passed while no webhook-triggered or
-     * scheduled build could be enqueued at all. Phase 33 found it the first
-     * time it pushed its own job onto the database queue; see
-     * `api-010` in the abuse corpus.
+     * scheduled build could be enqueued at all; `api-010` in the abuse corpus pins
+     * it.
      *
      * Accepting either form keeps all three call sites unchanged, and
      * {@see self::requestId()} still answers in bytes, so what crosses the
@@ -66,11 +63,16 @@ final class RunBuild implements ShouldQueue
      */
     private readonly string $requestId;
 
+    /** @param  string  $requestId  the build request, raw 16 bytes; queued as text */
     public function __construct(string $requestId)
     {
         $this->requestId = Uuid::toText($requestId);
     }
 
+    /**
+     * Run the build request, in its own organisation's context. A request
+     * deleted or settled while it waited is not run.
+     */
     public function handle(
         BuildPipeline $pipeline,
         OrganisationContext $context,

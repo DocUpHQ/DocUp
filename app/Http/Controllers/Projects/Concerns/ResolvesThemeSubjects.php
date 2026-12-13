@@ -18,7 +18,7 @@ use Illuminate\Http\Request;
 
 /**
  * The theme screen's gate and lookups, shared by its three controllers
- * (Phase 43, RM-19 D1-01): `ThemeController`, `ThemePublicationController`
+ * (RM-19 D1-01): `ThemeController`, `ThemePublicationController`
  * and `ThemeAssetUploadController`. One copy, so the screen cannot gate one
  * verb on `project.update` and another on something weaker.
  */

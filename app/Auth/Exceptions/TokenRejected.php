@@ -24,9 +24,9 @@ use App\Support\Refusal;
  * attacker which of their stolen tokens is worth more effort — which is why
  * {@see ApiTokens::find()} returns null rather than throwing any of these.
  *
- * 🛑 **A {@see Refusal} since Phase 33, and the type is the whole point.**
- * Until §8.19.1 there was no HTTP path to the minter, so the dashboard rendered
- * the message and no identifier was needed. `bootstrap/app.php` maps a
+ * 🛑 **A {@see Refusal}, and the type is the whole point.** §8.19.1's API
+ * reaches the minter, and the dashboard alone needed only the message.
+ * `bootstrap/app.php` maps a
  * `Refusal` to `{"error": "<identifier>"}` with a 422 and everything else to a
  * 500, so the token endpoint would otherwise have answered 500 for twelve
  * refusals this class states perfectly well — and a 500 is the answer a CI
@@ -65,6 +65,7 @@ final class TokenRejected extends \RuntimeException implements Refusal
         return $this->detail;
     }
 
+    /** A token that would grant nothing. */
     public static function noCapabilities(): self
     {
         return new self(
@@ -75,6 +76,12 @@ final class TokenRejected extends \RuntimeException implements Refusal
         );
     }
 
+    /**
+     * 🛑 §8.13.6: no token may hold an installation-scope administrative
+     * capability.
+     *
+     * @param  Capability  $capability  the one the request asked for
+     */
     public static function installationAdministrative(Capability $capability): self
     {
         return new self(
@@ -88,6 +95,12 @@ final class TokenRejected extends \RuntimeException implements Refusal
         );
     }
 
+    /**
+     * 🛑 §8.13.6: a token may hold only what its minter holds, or minting would
+     * be a way to escalate.
+     *
+     * @param  Capability  $capability  the one the minter does not hold
+     */
     public static function exceedsMinter(Capability $capability): self
     {
         return new self(
@@ -143,6 +156,11 @@ final class TokenRejected extends \RuntimeException implements Refusal
         );
     }
 
+    /**
+     * A capability this build does not define.
+     *
+     * @param  string  $value  as the request named it
+     */
     public static function capabilityUnknown(string $value): self
     {
         return new self(
@@ -154,6 +172,11 @@ final class TokenRejected extends \RuntimeException implements Refusal
         );
     }
 
+    /**
+     * A scope this build does not define.
+     *
+     * @param  string  $value  as the request named it
+     */
     public static function scopeUnknown(string $value): self
     {
         return new self(
@@ -163,11 +186,13 @@ final class TokenRejected extends \RuntimeException implements Refusal
         );
     }
 
+    /** An expiry that has already passed. */
     public static function expiryInThePast(): self
     {
         return new self(TokenRejection::ExpiryInThePast, 'A token cannot expire in the past.');
     }
 
+    /** A lifetime beyond §8.13.6's cap of {@see ApiTokens::MAXIMUM_LIFETIME_DAYS} days. */
     public static function expiryTooFar(): self
     {
         return new self(
@@ -204,6 +229,11 @@ final class TokenRejected extends \RuntimeException implements Refusal
         );
     }
 
+    /**
+     * More network ranges than a token may be bound to.
+     *
+     * @param  int  $limit  the most a token may carry
+     */
     public static function cidrTooMany(int $limit): self
     {
         return new self(

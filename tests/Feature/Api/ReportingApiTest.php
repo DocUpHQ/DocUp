@@ -24,7 +24,7 @@ use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 /**
- * §8.19.1's three reporting families over the API (Phase 42, RM-26 O-05):
+ * §8.19.1's three reporting families over the API (RM-26 O-05):
  * analytics, audit export and the branding-token catalogue, and RM-145's
  * visitor-days.
  *

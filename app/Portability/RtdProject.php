@@ -14,7 +14,7 @@ use App\Versions\VersioningScheme;
  *
  * 🛑 **One parser, two transports.** {@see RtdApiSource} and
  * {@see RtdArchiveSource} both land here, so a field name is spelled once.
- * This is the shape Phase 33 kept finding the absence of: two readers of one
+ * Two readers of one
  * fact drift, and the one that drifts is the one nobody is testing. It also
  * means the committed capture under `tests/Fixtures/rtd` exercises exactly the
  * code the live fetch does.

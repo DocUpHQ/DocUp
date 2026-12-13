@@ -17,7 +17,7 @@ use Illuminate\Console\Command;
 
 /**
  * `docup:auth:create` — configure a project's authentication binding (§8.12.2;
- * Phase 42, RM-2, RM-22).
+ * RM-2, RM-22).
  *
  * The binding is created in `draft`, exactly as through the API. Moving it on
  * is `docup:auth:transition`, and `active` needs a passed probe and a human
@@ -45,6 +45,7 @@ final class AuthCreateCommand extends Command
 
     protected $description = 'Create an authentication binding for a project, in draft (§8.12.2)';
 
+    /** Create an authentication binding for a project, in draft (§8.12.2). */
     public function handle(Bindings $bindings, OrganisationContext $context): int
     {
         $project = $this->resolveProject($context, (string) $this->argument('project'));

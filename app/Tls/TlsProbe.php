@@ -27,16 +27,23 @@ final readonly class TlsProbe
         public ?string $error,
     ) {}
 
+    /** A handshake that presented a certificate. */
     public static function succeeded(string $host, Carbon $notAfter, string $issuer, string $fingerprint): self
     {
         return new self($host, $notAfter, $issuer, $fingerprint, null);
     }
 
+    /**
+     * A handshake that did not complete.
+     *
+     * @param  string  $error  what failed, cut to the column's 255 bytes
+     */
     public static function failed(string $host, string $error): self
     {
         return new self($host, null, null, null, substr($error, 0, 255));
     }
 
+    /** Whether the handshake completed. */
     public function ok(): bool
     {
         return $this->error === null;

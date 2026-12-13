@@ -14,18 +14,16 @@ use App\Models\User;
 use Illuminate\Support\Facades\DB;
 
 /**
- * 🛑 §8.13.2's separation of duty, as something a person can see (Phase 42,
- * RM-131 C-11).
+ * 🛑 §8.13.2's separation of duty, as something a person can see (RM-131 C-11).
  *
  * > "`installation_security_admin` MUST hold IdP configuration and audit
  * > export as a **separation of duty** from `installation_owner`. On a fresh
  * > single-operator install the owner holds both, and `doctor` MUST surface
  * > the combination as a finding."
  *
- * Until Phase 42 the role existed and nothing used it: `docup:install` never
- * granted it, so a fresh installation had nobody who could configure an
- * installation-scope identity provider or export the audit log through the
- * dashboard, and no check said so. This class is the one definition of the
+ * A role nobody holds is a duty nobody can perform: an installation can have
+ * nobody able to configure an installation-scope identity provider or export the
+ * audit log through the dashboard. This class is the one definition of the
  * two facts the doctor and the role commands report — who holds both roles,
  * and whether anybody holds the second at all — so the warning a role
  * command prints and the finding the doctor shows cannot disagree.
@@ -36,6 +34,7 @@ use Illuminate\Support\Facades\DB;
  */
 final readonly class SeparationOfDuty
 {
+    /** @param  RoleAssignments  $assignments  where the separated role is granted, as every role is */
     public function __construct(
         private RoleAssignments $assignments = new RoleAssignments,
     ) {}

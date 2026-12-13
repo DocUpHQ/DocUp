@@ -70,6 +70,7 @@ final readonly class ChromeContent
         public array $removed,
     ) {}
 
+    /** Content that fills no slot. */
     public static function empty(): self
     {
         return new self([], [], null, 'notice', [], null, null, []);
@@ -175,6 +176,7 @@ final readonly class ChromeContent
         return $stored;
     }
 
+    /** Whether there is nothing to store. */
     public function isEmpty(): bool
     {
         return $this->toStorage() === [];

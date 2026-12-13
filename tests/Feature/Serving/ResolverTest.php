@@ -66,13 +66,17 @@ final class ResolverTest extends TestCase
         );
     }
 
-    /** @param  list<SnapshotVersion>  $versions */
+    /**
+     * @param  list<SnapshotVersion>  $versions
+     * @param  array<string, string>  $formerSlugs  `<language>:<old slug>` => version id
+     */
     private function project(
         array $versions,
         ?string $urlPrefix = null,
         string $scheme = 'lang_and_version',
         ?string $defaultVersionId = 'version-1',
         int $routingEpoch = 7,
+        array $formerSlugs = [],
     ): SnapshotProject {
         return new SnapshotProject(
             id: 'project-1',
@@ -84,6 +88,7 @@ final class ResolverTest extends TestCase
             chromeMode: 'injected',
             defaultVersionId: $defaultVersionId,
             versions: $versions,
+            formerSlugs: $formerSlugs,
         );
     }
 
@@ -394,6 +399,36 @@ final class ResolverTest extends TestCase
      * prefix rather than past it. Covered explicitly because the two paths into
      * that redirect are different branches, and only one of them was tested.
      */
+    /**
+     * A consumed prefix with nothing after it, and no default version to
+     * send the reader to, is a 404 rather than a redirect to nowhere.
+     */
+    public function test_a_consumed_project_prefix_without_a_default_version_is_rejected(): void
+    {
+        $snapshot = $this->snapshot([
+            $this->mount($this->project([$this->version()], urlPrefix: 'docs', defaultVersionId: null)),
+        ]);
+
+        $outcome = $this->resolver->resolveRoute($snapshot, '/docs');
+
+        $this->assertSame(RouteKind::Rejected, $outcome->kind);
+        $this->assertSame('version.no_default', $outcome->matchedRule);
+        $this->assertSame(RejectionReason::VersionNotFound, $outcome->reason);
+    }
+
+    /** An empty project prefix is no prefix: nothing is consumed and the path still resolves. */
+    public function test_an_empty_project_prefix_consumes_nothing(): void
+    {
+        $snapshot = $this->snapshot([
+            $this->mount($this->project([$this->version()], urlPrefix: '')),
+        ]);
+
+        $outcome = $this->resolver->resolveRoute($snapshot, '/en/latest/guide.html');
+
+        $this->assertSame(RouteKind::Resolved, $outcome->kind);
+        $this->assertSame('guide.html', $outcome->remainder);
+    }
+
     public function test_a_consumed_project_prefix_with_no_version_redirects(): void
     {
         $snapshot = $this->snapshot([
@@ -642,6 +677,43 @@ final class ResolverTest extends TestCase
         $this->assertSame('ja', $outcome->version?->language);
     }
 
+    /**
+     * §8.6.6: a former slug redirects wherever it was recorded. In a scheme
+     * with no language segment, the default version's language is tried
+     * first and then every other, so a slug renamed only in German still
+     * leaves a working redirect.
+     */
+    public function test_a_former_slug_in_another_language_still_redirects(): void
+    {
+        $snapshot = $this->snapshot([
+            $this->mount($this->project(
+                [$this->version('latest', 'en', id: 'version-en'), $this->version('stable', 'de', id: 'version-de')],
+                scheme: 'multi_version',
+                defaultVersionId: 'version-en',
+                formerSlugs: ['de:old' => 'version-de'],
+            )),
+        ]);
+
+        $outcome = $this->resolver->resolveRoute($snapshot, '/old/guide.html');
+
+        $this->assertSame(RouteKind::Redirect, $outcome->kind);
+        $this->assertSame('/stable/guide.html', $outcome->redirectTo);
+    }
+
+    /** A `/page/` link has nowhere to go without a default version, and says so. */
+    public function test_a_version_agnostic_page_without_a_default_version_is_rejected(): void
+    {
+        $snapshot = $this->snapshot([
+            $this->mount($this->project([$this->version()], defaultVersionId: null)),
+        ]);
+
+        $outcome = $this->resolver->resolveRoute($snapshot, '/page/guide.html');
+
+        $this->assertSame(RouteKind::Rejected, $outcome->kind);
+        $this->assertSame('page.no_default', $outcome->matchedRule);
+        $this->assertSame(RejectionReason::VersionNotFound, $outcome->reason);
+    }
+
     public function test_multi_version_falls_back_to_the_lowest_language_code(): void
     {
         $english = $this->version('v1', 'en', id: 'version-en');
@@ -700,6 +772,25 @@ final class ResolverTest extends TestCase
         }
 
         return $this->resolver->resolveFile($manifestFiles, $match);
+    }
+
+    /**
+     * 🛑 A precompressed sidecar is never a file of its own, even when the
+     * manifest lists it: it is served only by negotiation, under its
+     * original's name and type.
+     */
+    public function test_a_precompressed_sidecar_is_not_a_file(): void
+    {
+        foreach (['guide.html.gz', 'guide.html.br', 'GUIDE.HTML.GZ'] as $sidecar) {
+            $outcome = $this->resolveFile(
+                [['mount_path' => '', 'build_id' => 'build-1']],
+                $this->files('html/guide.html', 'html/'.$sidecar),
+                $sidecar,
+            );
+
+            $this->assertSame(FileKind::Rejected, $outcome->kind, $sidecar);
+            $this->assertSame(RejectionReason::FileNotFound, $outcome->reason, $sidecar);
+        }
     }
 
     public function test_it_resolves_a_file_from_the_manifest(): void
@@ -846,7 +937,7 @@ final class ResolverTest extends TestCase
 
     // ----------------------------------------------------------- the cache key
     //
-    // None. §8.9.10 is AMENDED (Phase 43, 2026-12-12, RM-116 B-25): no
+    // None. §8.9.10 is AMENDED (2026-12-12, RM-116 B-25): no
     // resolution cache was ever wired, so the key these tests checked had no
     // writer and is removed. The bound-0 property it stood for is proved
     // against the real mechanism in InvalidationEpochTest.

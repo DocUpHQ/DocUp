@@ -48,11 +48,20 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final class RecordServingMetrics
 {
+    /**
+     * @param  Stopwatch  $stopwatch  the serving latencies, flushed after the response (§9.2)
+     * @param  MetricStore  $store  the counters kept between scrapes (§15.1)
+     */
     public function __construct(
         private readonly Stopwatch $stopwatch,
         private readonly MetricStore $store,
     ) {}
 
+    /**
+     * Pass the request on; the metrics are written in terminate(), after the reader is served.
+     *
+     * @param  \Closure(Request): Response  $next
+     */
     public function handle(Request $request, \Closure $next): Response
     {
         return $next($request);

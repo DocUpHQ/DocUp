@@ -33,7 +33,7 @@ use Tests\Support\ArchiveWriter;
 use Tests\TestCase;
 
 /**
- * 🛑 §10.5's `mode='redirect'` (Phase 43, RM-120 B-81): §8.11.1's host
+ * 🛑 §10.5's `mode='redirect'` (RM-120 B-81): §8.11.1's host
  * canonicalisation, where a hostname answers every request with a 301 to the
  * project's canonical mount.
  *

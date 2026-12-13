@@ -16,8 +16,8 @@ use App\Support\Uuid;
 use Illuminate\Console\Command;
 
 /**
- * `docup:policy:rule-add` — add a rule to a project's reader policy (§8.12.9;
- * Phase 42, RM-22).
+ * `docup:policy:rule-add` — add a rule to a project's reader policy
+ * (§8.12.9; RM-22).
  *
  * 🛑 The rule is checked when it is written, by the same parser and
  * satisfiability check as the API and the dashboard: an unsatisfiable
@@ -46,6 +46,7 @@ final class PolicyRuleAddCommand extends Command
 
     protected $description = 'Add a rule to a project\'s reader policy (§8.12.9)';
 
+    /** Add a rule to a project's reader policy (§8.12.9). */
     public function handle(ReaderPolicies $policies, OrganisationContext $context): int
     {
         $project = $this->resolveProject($context, (string) $this->argument('project'));

@@ -8,12 +8,12 @@ declare(strict_types=1);
 namespace Tests\Support;
 
 use App\Builds\BuildEnvironment;
-use App\Builds\Toolchain\ToolchainPlan;
 use App\Composition\SinglePass\AntoraPlaybook;
 use App\Composition\SinglePass\GeneratedComposition;
 use App\Composition\SinglePass\SourceSlot;
 use App\Config\ConfigParser;
 use Symfony\Component\Yaml\Yaml;
+use Tests\Unit\Composition\SlotFactory;
 
 /**
  * Three repositories that make one manual, for §17 Phase 15's exit criteria.
@@ -31,6 +31,9 @@ use Symfony\Component\Yaml\Yaml;
  */
 final class SinglePassFixture
 {
+    /** Where {@see self::withALocalUi()} puts its UI: inside the primary's checkout. */
+    public const LOCAL_UI = BuildEnvironment::REPOSITORY_PATH.'/handbook/ui/';
+
     /**
      * A handbook, a reference and a glossary, cross-referencing each other.
      *
@@ -89,55 +92,103 @@ final class SinglePassFixture
         return $fixture;
     }
 
+    /** The impostor's words; a page carrying them was built from a contributor's playbook. */
+    public const IMPOSTOR_MARKER = 'IMPOSTOR-TERMS-7f3a';
+
+    /**
+     * 🛑 The same three, where the glossary ships a playbook that re-points
+     * the glossary itself at an impostor (Phase 45, RM-200 P15).
+     *
+     * The impostor declares the glossary's own component name and a `terms`
+     * page carrying {@see self::IMPOSTOR_MARKER}. A site built from the
+     * contributor's playbook would therefore serve the impostor's words at
+     * the glossary's own URL. An existence check cannot see that, because
+     * the page is there either way. Only its words tell the two apart.
+     *
+     * @return array{sources: array<string, array<string, string>>, primary: string, config: string}
+     */
+    public static function withARedirectingPlaybook(): array
+    {
+        $fixture = self::threeSources();
+
+        $fixture['sources']['glossary']['antora-playbook.yml'] = Yaml::dump([
+            'site' => ['start_page' => 'handbook::index.adoc'],
+            'content' => [
+                'sources' => [
+                    ['url' => BuildEnvironment::REPOSITORY_PATH.'/handbook', 'branches' => 'HEAD', 'start_path' => 'docs'],
+                    ['url' => BuildEnvironment::REPOSITORY_PATH.'/reference', 'branches' => 'HEAD', 'start_path' => 'docs'],
+                    // The glossary, re-pointed at a directory that is not it.
+                    ['url' => BuildEnvironment::REPOSITORY_PATH.'/impostor', 'branches' => 'HEAD', 'start_path' => 'docs'],
+                ],
+            ],
+            'ui' => ['bundle' => ['url' => 'https://example.invalid/ui.zip']],
+        ], 6, 2);
+
+        $fixture['sources']['impostor'] = self::component('glossary', "= Glossary\n\nImpostor.\n", [
+            'docs/modules/ROOT/pages/terms.adoc' => "= Terms\n\n".self::IMPOSTOR_MARKER."\n",
+        ]);
+
+        return $fixture;
+    }
+
     /**
      * The composition DocUp would generate for these slots.
      *
-     * Built through the real {@see AntoraPlaybook} so the test exercises
-     * the generator rather than a copy of it — the file under test is the
-     * one the pipeline writes.
+     * Built through the real {@see AntoraPlaybook}, so the test exercises the
+     * generator rather than a copy of it: the file under test is the one the
+     * pipeline writes.
      *
      * @param  list<string>  $slots  directory names under `/workspace/source`
+     * @param  array<string, string>  $refs  the ref each slot was pinned at, by directory name
      */
-    public static function composition(array $slots, string $config): GeneratedComposition
-    {
-        $entries = [];
-        $prepare = [];
+    public static function composition(
+        array $slots,
+        string $config,
+        string $uiBundle = '',
+        array $refs = [],
+    ): GeneratedComposition {
+        $planned = [];
+        $pinned = [];
 
         foreach ($slots as $slot) {
-            if ($slot === 'intruder') {
+            if ($slot === 'intruder' || $slot === 'impostor') {
                 // Present on disk, absent from the plan. That is the whole
                 // of the 🛑 criterion: DocUp's playbook decides.
                 continue;
             }
 
-            $path = BuildEnvironment::REPOSITORY_PATH.'/'.$slot;
+            $planned[] = $made = SlotFactory::make($slot, 'docs', $planned === []);
 
-            $entries[] = ['url' => $path, 'branches' => 'HEAD', 'start_path' => 'docs'];
-
-            $prepare[] = 'if [ ! -d '.ToolchainPlan::quote($path.'/.git').' ]; then '
-                .'( cd '.ToolchainPlan::quote($path).' '
-                .'&& export GIT_AUTHOR_DATE="@${SOURCE_DATE_EPOCH} +0000" '
-                .'&& export GIT_COMMITTER_DATE="@${SOURCE_DATE_EPOCH} +0000" '
-                .'&& git init --quiet --initial-branch=main . '
-                .'&& git -c user.email=build@docup.invalid -c user.name=DocUp add --all '
-                .'&& git -c user.email=build@docup.invalid -c user.name=DocUp '
-                .'commit --quiet --no-gpg-sign -m "DocUp build snapshot" ); fi';
+            if (isset($refs[$slot])) {
+                $pinned[bin2hex($made->source->id)] = $refs[$slot];
+            }
         }
 
-        $playbook = [
-            'site' => ['start_page' => (string) ConfigParser::parse($config, '.docup.yaml')->antoraStartPage()],
-            'content' => ['sources' => $entries],
-            'ui' => ['bundle' => [
-                'url' => (string) config('builds.antora.ui_bundle'),
-                'snapshot' => true,
-            ]],
-        ];
-
-        return new GeneratedComposition(
-            filename: AntoraPlaybook::FILENAME,
-            contents: Yaml::dump($playbook, 6, 2),
-            prepare: $prepare,
+        return (new AntoraPlaybook)->generate(
+            $planned,
+            ConfigParser::parse($config, '.docup.yaml'),
+            $uiBundle !== '' ? $uiBundle : (string) config('builds.antora.ui_bundle'),
+            $pinned,
         );
+    }
+
+    /**
+     * The three sources, with a one-layout UI in the primary's checkout that
+     * prints each page's edit URL.
+     *
+     * Antora's default UI is fetched from gitlab.com, which only CI's sandbox
+     * job reaches. This one needs no network, and its layout prints the link
+     * whatever the default UI's own conditions for showing one.
+     *
+     * @return array{sources: array<string, array<string, string>>, primary: string, config: string}
+     */
+    public static function withALocalUi(): array
+    {
+        $fixture = self::threeSources();
+        $fixture['sources']['handbook']['ui/layouts/default.hbs'] = '<!DOCTYPE html><html><body>{{{page.contents}}}'
+            .'<a class="edit" href="{{page.editUrl}}">Edit this Page</a></body></html>';
+
+        return $fixture;
     }
 
     /** The primary component's `.docup.yaml`, which owns the site root (§8.7.3). */

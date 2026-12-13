@@ -35,11 +35,10 @@ use Symfony\Component\HttpFoundation\Response;
  * converts to a cookie and 302s to a clean URL, and the query value appears in
  * no log."
  *
- * 🛑 **DocUp's own logs were already covered**, by Phase 05's
- * {@see SecretRedactor}: its `docup(?:_[a-z]+)?_…` pattern
- * matches a link secret, because §9.1.4 mints every token with a `docup_`
- * prefix. That is a Phase 05 decision paying off five phases later, and it is
- * asserted by a test rather than assumed.
+ * 🛑 **DocUp's own logs are covered** by {@see SecretRedactor}: its
+ * `docup(?:_[a-z]+)?_…` pattern matches a link secret, because §9.1.4
+ * mints every token with a `docup_` prefix, and a test asserts it rather
+ * than assuming it.
  *
  * ## 🛑 Position in the pipeline
  *
@@ -64,11 +63,21 @@ final readonly class ConvertShareLink
      */
     public const string PARAMETER = ReaderCredentials::SHARE_PARAMETER;
 
+    /**
+     * @param  RoutingSnapshotLoader  $snapshots  the host's routing snapshot, the serving path's
+     *                                            one database read (§8.9.1)
+     * @param  ReaderCredentials  $credentials  share links and reader tokens (§8.12.16)
+     */
     public function __construct(
         private RoutingSnapshotLoader $snapshots,
         private ReaderCredentials $credentials,
     ) {}
 
+    /**
+     * Turn a share link's secret into a cookie and redirect to the URL without it (§8.12.16).
+     *
+     * @param  \Closure(Request): Response  $next
+     */
     public function handle(Request $request, \Closure $next): Response
     {
         $secret = $request->query(self::PARAMETER);

@@ -38,6 +38,7 @@ final class DigestNotification extends Notification
         return ['mail'];
     }
 
+    /** The digest, rendered from the stored facts. */
     public function toMail(object $notifiable): MailMessage
     {
         $counts = [];

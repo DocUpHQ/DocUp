@@ -31,8 +31,10 @@ final class AutomationRuleController
     use ResolvesApiSubjects;
     use ResolvesTokenActor;
 
+    /** @param  AutomationRules  $rules  the write path for automation rules (§8.6.8) */
     public function __construct(private readonly AutomationRules $rules) {}
 
+    /** A project's automation rules, in the order they apply (§8.6.8). */
     public function index(Request $request, string $project): JsonResponse
     {
         $resolved = $this->locate(Project::class, $project);
@@ -66,6 +68,7 @@ final class AutomationRuleController
         ]);
     }
 
+    /** Add an automation rule to a project (§8.6.8). */
     public function store(Request $request, string $project): JsonResponse
     {
         $validated = $this->validated($request, creating: true);
@@ -94,6 +97,7 @@ final class AutomationRuleController
         return new JsonResponse(['data' => Presenter::automationRule($rule)], 201);
     }
 
+    /** One of a project's automation rules (§8.6.8). */
     public function show(Request $request, string $project, string $rule): JsonResponse
     {
         $resolved = $this->locate(Project::class, $project);
@@ -105,6 +109,7 @@ final class AutomationRuleController
         ]);
     }
 
+    /** Change one of a project's automation rules (§8.6.8). */
     public function update(Request $request, string $project, string $rule): JsonResponse
     {
         $resolved = $this->locate(Project::class, $project);
@@ -118,6 +123,7 @@ final class AutomationRuleController
         return new JsonResponse(['data' => Presenter::automationRule($updated)]);
     }
 
+    /** Delete one of a project's automation rules (§8.6.8). */
     public function destroy(Request $request, string $project, string $rule): JsonResponse
     {
         $resolved = $this->locate(Project::class, $project);

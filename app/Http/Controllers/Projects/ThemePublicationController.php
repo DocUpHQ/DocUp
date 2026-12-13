@@ -15,7 +15,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
 /**
- * 🛑 The theme screen's publish (Phase 43, RM-19 D1-01): §8.14.6's
+ * 🛑 The theme screen's publish (RM-19 D1-01): §8.14.6's
  * publication, with §8.14.5's override when it is asked for.
  *
  * The refusal below 3:1 and the audit of an override are

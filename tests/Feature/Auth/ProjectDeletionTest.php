@@ -31,7 +31,7 @@ use Illuminate\Testing\PendingCommand;
 use Tests\TestCase;
 
 /**
- * 🛑 §8.2.8's deletion semantics, all of them (Phase 42, RM-77 A-13).
+ * 🛑 §8.2.8's deletion semantics, all of them (RM-77 A-13).
  *
  * > "domains released into quarantine (§8.10.9), certificates revoked,
  * > artifacts garbage-collected, search documents purged, audit events

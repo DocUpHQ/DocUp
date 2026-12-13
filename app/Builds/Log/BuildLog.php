@@ -87,6 +87,14 @@ final class BuildLog
         return $log;
     }
 
+    /**
+     * Where a build's log is spooled.
+     *
+     * @param  string  $buildHex  the build's id as 32 lowercase hex digits
+     *
+     * @throws \InvalidArgumentException when it is anything else, so no
+     *                                   caller can name a path outside the spool
+     */
     public static function pathFor(string $buildHex): string
     {
         if (preg_match('/^[0-9a-f]{32}$/', $buildHex) !== 1) {
@@ -220,31 +228,37 @@ final class BuildLog
         }
     }
 
+    /** Whether the log's file exists yet. */
     public function exists(): bool
     {
         return is_file($this->path);
     }
 
+    /** The last sequence number written, which lines removed by the cap do not lower. */
     public function lineCount(): int
     {
         return $this->seq;
     }
 
+    /** The bytes written so far. */
     public function byteCount(): int
     {
         return $this->bytes;
     }
 
+    /** Whether §8.5.21's cap removed lines from the middle. */
     public function wasCapped(): bool
     {
         return $this->capped;
     }
 
+    /** Where the log is spooled while the build runs. */
     public function path(): string
     {
         return $this->path;
     }
 
+    /** Close the log and remove its spooled file. */
     public function delete(): void
     {
         $this->closeHandle();
@@ -291,7 +305,7 @@ final class BuildLog
      * say what went wrong; the forty thousand lines in between are a
      * generator enumerating files. Capping from the front would lose the
      * error, capping from the back would lose the configuration, and a
-     * naive "stop at 10 MiB" — which is what Phase 06 shipped — loses the
+     * naive "stop at 10 MiB" loses the
      * error, every time, on exactly the builds that need reading.
      */
     private function compact(): void
@@ -390,6 +404,7 @@ final class BuildLog
         $this->capped = true;
     }
 
+    /** Close the log's file. A later append opens it again. */
     public function close(): void
     {
         $this->closeHandle();

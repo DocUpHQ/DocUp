@@ -44,11 +44,16 @@ final class DogfoodCommand extends Command
 
     protected $description = "Compose DocUp's own manual from its three documentation repositories";
 
+    /**
+     * @param  OrganisationContext  $context  reads across organisations, and then declares the one
+     *                                        in question
+     */
     public function __construct(private readonly OrganisationContext $context)
     {
         parent::__construct();
     }
 
+    /** Compose DocUp's own manual from its three documentation repositories. */
     public function handle(DogfoodProvisioner $provisioner): int
     {
         $organisation = $this->organisation();

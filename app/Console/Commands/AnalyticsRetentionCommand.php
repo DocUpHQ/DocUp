@@ -39,6 +39,7 @@ final class AnalyticsRetentionCommand extends Command
 
     protected $description = 'Purge expired analytics rollups and destroy rotated visitor salts (§8.17.3, §8.17.4)';
 
+    /** Purge expired analytics rollups and destroy rotated visitor salts (§8.17.3, §8.17.4). */
     public function handle(AnalyticsRetention $retention): int
     {
         $result = $retention->run();

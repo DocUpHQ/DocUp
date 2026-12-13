@@ -52,6 +52,7 @@ final class MaintenanceWindow
      */
     public const int DEFAULT_MINUTES = 120;
 
+    /** @param  MaintenanceMode  $mode  whether the dashboard is down for maintenance (§15.3) */
     public function __construct(private readonly MaintenanceMode $mode) {}
 
     /**

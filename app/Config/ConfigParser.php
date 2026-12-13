@@ -35,7 +35,7 @@ use Symfony\Component\Yaml\Yaml;
  * makes `.docup.yaml` a published versioned contract, so an editor offers
  * completion from `resources/schema/docup-yaml-v1.schema.json` and this class
  * validates against the same bytes. Two implementations of one contract
- * diverge; the only question is when. (The same reasoning gave Phase 07 one
+ * diverge; the only question is when. (The same reasoning gives one
  * `egress-allowlist.conf` read by both squid and the application — ADR 0011.)
  */
 final class ConfigParser

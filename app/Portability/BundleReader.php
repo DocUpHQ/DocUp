@@ -43,6 +43,7 @@ final readonly class BundleReader
         $this->root = $root;
     }
 
+    /** Where the bundle is read from, as the import report names it. */
     public function describe(): string
     {
         return 'bundle at '.$this->root;

@@ -56,9 +56,9 @@ use Illuminate\Support\Facades\Cache;
  * caused by the instrument. `MetricRecordingTest` asserts it by pointing the
  * store at a store that throws.
  *
- * Fail-open is not the same as silent, though, and until Phase 40 it was:
- * a scrape during a cache outage reported stale totals and no error (Q-18).
- * Every failure now goes to {@see SwallowedErrors} — a write leaves a
+ * Fail-open is not the same as silent, though (Q-18): a scrape during a
+ * cache outage would otherwise report stale totals and no error. Every
+ * failure goes to {@see SwallowedErrors} — a write leaves a
  * throttled log line, and a read that fails during a scrape is counted into
  * that scrape's `docup_metrics_collection_errors`, so a missing series has a
  * stated cause. {@see DoctorCommand} and the readiness probe still cover the

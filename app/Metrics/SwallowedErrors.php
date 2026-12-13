@@ -15,10 +15,10 @@ use Illuminate\Support\Facades\Log;
  * Several paths are fail-open by requirement: recording a decision must not
  * refuse the reader it records (§8.22.2), a metrics write must not fail the
  * page it measures (§15.1), an announcement must not fail the build it
- * announces (§8.20.5). Each catches `\Throwable`, and until Phase 40 each
- * caught it in silence — so a `TypeError` in a writer, which is a defect,
- * looked exactly like a transient outage, and both looked exactly like
- * nothing. The denial trail that §8.12.22 and every incident review read could
+ * announces (§8.20.5). Each catches `\Throwable`, and caught in silence a
+ * `TypeError` in a writer, which is a defect, looks exactly like a
+ * transient outage, and both look exactly like nothing. The denial trail
+ * that §8.12.22 and every incident review read could
  * stop being written and nobody would be told.
  *
  * The paths stay fail-open. What changes is that a failure leaves three

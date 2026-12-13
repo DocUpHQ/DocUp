@@ -19,7 +19,7 @@ use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 /**
- * §8.19.1's theme revisions at project scope (Phase 42, RM-26 O-05).
+ * §8.19.1's theme revisions at project scope (RM-26 O-05).
  *
  * The live walk proves the shape; this file proves the rules reach the API: a
  * draft is validated when it is saved, a publish supersedes the live

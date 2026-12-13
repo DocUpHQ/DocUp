@@ -13,6 +13,7 @@ use App\Models\Organisation;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
  * Binds the request to one organisation and declares the tenancy context
@@ -32,11 +33,24 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final class ResolveOrganisation
 {
+    /**
+     * @param  OrganisationContext  $context  declares the organisation the request acts in
+     * @param  RoleResolver  $roles  the roles a person holds, as one union over the scope chain
+     */
     public function __construct(
         private readonly OrganisationContext $context,
         private readonly RoleResolver $roles,
     ) {}
 
+    /**
+     * Bind the request to the organisation in its URL, when the person may act
+     * in it (§8.2.1).
+     *
+     * @param  \Closure(Request): Response  $next
+     *
+     * @throws NotFoundHttpException when the organisation does not exist or is
+     *                               not theirs: one answer for both (§8.2.2)
+     */
     public function handle(Request $request, \Closure $next): Response
     {
         $parameter = $request->route('organisation');
@@ -80,7 +94,7 @@ final class ResolveOrganisation
          * installation owner is a member of every organisation without needing
          * a row per tenant.
          *
-         * 🛑 **AMENDED (Phase 26a).** It also includes a role held at
+         * 🛑 **AMENDED.** It also includes a role held at
          * **project** scope, and the first version of this check could not see
          * one: {@see RoleResolver::rolesFor()} includes project-scope
          * assignments only when it is handed a project, and this call passes
@@ -95,13 +109,12 @@ final class ResolveOrganisation
          * §8.2.9's inheritance flag removes the organisation's grants from a
          * project, never a project's grants from their holder.
          *
-         * 🛑 Found in Phase 26a because §8.12.25's simulator carries
-         * `project.policy.simulate`, which §12.2 gives a `project_admin` and a
-         * `project_maintainer` — and §17's exit criterion is "an operator can
-         * prove what any identity may read". A capability no holder can reach
-         * is a capability that lies, so the phase could not be finished without
-         * this. The symptom was indistinguishable from a tenancy refusal, which
-         * is why it survived four phases of dashboard work.
+         * 🛑 §8.12.25's simulator carries `project.policy.simulate`, which §12.2
+         * gives a `project_admin` and a `project_maintainer` — and "an operator can
+         * prove what any identity may read" is the simulator's purpose. A
+         * capability no holder can reach is a capability that lies, and its symptom
+         * is indistinguishable from a tenancy refusal, which is how such a gap
+         * survives.
          *
          * {@see RoleResolver::rolesAnywhere()} asks the question this check
          * means: every role, in every scope, limited to the installation plus

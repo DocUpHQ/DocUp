@@ -22,7 +22,7 @@ use Inertia\Testing\AssertableInertia;
 use Tests\TestCase;
 
 /**
- * 🛑 §8.5.23 in the UI (Phase 42, RM-110 A-11).
+ * 🛑 §8.5.23 in the UI (RM-110 A-11).
  *
  * > "a queued build MUST show its queue position and an estimated start
  * > time, in the UI and the API".

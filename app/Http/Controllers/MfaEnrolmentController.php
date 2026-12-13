@@ -22,7 +22,7 @@ use Inertia\Response;
  *
  * 🛑 **This page enrols nobody.** Fortify's own endpoints do all of it —
  * `two-factor.enable`, `two-factor.confirm`, `two-factor.qr-code`,
- * `two-factor.recovery-codes` — and that is the whole reason Phase 02 chose
+ * `two-factor.recovery-codes` — and that is the whole reason DocUp uses
  * Fortify: the secret generation, the window tolerance, the recovery codes and
  * the challenge throttle are a security surface with known-good answers, and
  * this is a page that posts to them. A controller of our own that generated a
@@ -37,6 +37,7 @@ use Inertia\Response;
  */
 final class MfaEnrolmentController
 {
+    /** The page where someone who must use two-factor authentication sets it up first (§8.13.4). */
     public function __invoke(Request $request, MfaEnforcement $enforcement): Response|RedirectResponse
     {
         /** @var User $user */

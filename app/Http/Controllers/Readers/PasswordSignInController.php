@@ -17,6 +17,7 @@ use App\Models\Project;
 use App\Readers\HandoffRefused;
 use App\Readers\PasswordReaders;
 use App\Readers\ReaderHandoff;
+use App\Readers\ReaderInput;
 use App\Readers\ReaderRejection;
 use App\Serving\RoutingSnapshotLoader;
 use App\Support\Uuid;
@@ -27,7 +28,7 @@ use Inertia\Response as InertiaResponse;
 use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 
 /**
- * §8.12.16's credential page for the `password` driver (Phase 43, RM-51 C-05,
+ * §8.12.16's credential page for the `password` driver (RM-51 C-05,
  * RM-25 O-04).
  *
  * Before it, a password-protected project had no page: the password was a
@@ -63,6 +64,15 @@ final readonly class PasswordSignInController
      */
     private const int MAX_PASSWORD = 1024;
 
+    /**
+     * @param  RoutingSnapshotLoader  $snapshots  the host's routing snapshot, the serving path's
+     *                                            one database read (§8.9.1)
+     * @param  Bindings  $bindings  the project's authentication bindings
+     * @param  OrganisationContext  $context  reads across organisations
+     * @param  PasswordReaders  $readers  exchanges a password for a reader session (§8.12.16)
+     * @param  ReaderHandoff  $handoff  §8.12.10's handoff between the dashboard and a documentation
+     *                                  origin
+     */
     public function __construct(
         private RoutingSnapshotLoader $snapshots,
         private Bindings $bindings,
@@ -78,9 +88,14 @@ final readonly class PasswordSignInController
      */
     public function create(Request $request): SymfonyResponse|InertiaResponse
     {
-        $domainId = (string) $request->query('domain', '');
-        $challenge = (string) $request->query('challenge', '');
-        $returnPath = (string) $request->query('return', '/');
+        /*
+         * 🛑 §8.12.23: each value is a non-empty string or none. A `(string)`
+         * cast of `?domain[]=x` is "Array to string conversion", which PHP
+         * raises as an error and Laravel answers with a 500.
+         */
+        $domainId = ReaderInput::string($request->query('domain')) ?? '';
+        $challenge = ReaderInput::string($request->query('challenge')) ?? '';
+        $returnPath = ReaderInput::string($request->query('return')) ?? '/';
 
         // A retry arrives with nothing in the query; the pending sign-in serves it.
         if ($domainId === '' && $challenge === '') {

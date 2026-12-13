@@ -112,15 +112,15 @@ final class Presenter
             /*
              * §8.6.9's scheme, which decides how many segments of §7.3's
              * grammar this project's URLs carry. Readable because it is
-             * settable at creation and nowhere else (Phase 34): a client that
+             * settable at creation and nowhere else: a client that
              * can send a field and not read it back has no way to check it
              * landed, and for this field "did it land" is the difference
              * between `/install.html` and `/en/latest/install.html`.
              */
             'versioning_scheme' => VersioningScheme::of($project->getAttribute('versioning_scheme'))->value,
             /*
-             * §8.15's reader-chrome settings and §8.6.5's ordering (Phase 43,
-             * RM-55 D1-03, RM-111 A-12), readable for the reason the scheme
+             * §8.15's reader-chrome settings and §8.6.5's ordering (RM-55 D1-03,
+             * RM-111 A-12), readable for the reason the scheme
              * is: they are now writable, and a write a client cannot read back
              * is one it cannot check.
              */
@@ -690,7 +690,7 @@ final class Presenter
              */
             'cidr_allowlist' => $token->cidrRanges(),
             'usable' => $token->isUsable(),
-            'expires_at' => $token->expires_at?->toJSON(),
+            'expires_at' => $token->expires_at->toJSON(),
             'last_used_at' => $token->last_used_at?->toJSON(),
             'revoked_at' => $token->revoked_at?->toJSON(),
             'rotated_from' => $token->rotated_from_id === null
@@ -717,7 +717,7 @@ final class Presenter
         // Read as a typed array, not cast. Psalm's Laravel plugin types a
         // config() value from the analysing machine's own environment, so
         // with DOCUP_INGRESS_ADDRESSES empty, as in CI, the cast read as an
-        // empty array and failed the taint run (Phase 39, CI-05).
+        // empty array and failed the taint run (CI-05).
         /** @var list<string> $addresses */
         $addresses = array_values(array_map('strval', config()->array('domains.ingress_addresses', [])));
 
@@ -803,7 +803,7 @@ final class Presenter
     }
 
     /**
-     * §8.12.2's authentication binding (Phase 42).
+     * §8.12.2's authentication binding.
      *
      * 🛑 No secret, sealed or otherwise: `has_secrets` says only that some are
      * set. `verified_at` is §8.12.19's human test login, the half of
@@ -916,7 +916,7 @@ final class Presenter
     }
 
     /**
-     * §8.17's reports for one project and window (Phase 42), assembled by the
+     * §8.17's reports for one project and window, assembled by the
      * controller from {@see AnalyticsReports}. The report's
      * own arrays pass through: their shapes are that class's documented
      * return types, and the k-anonymity threshold has already been applied.
@@ -998,7 +998,7 @@ final class Presenter
     }
 
     /**
-     * §8.14.6's theme revision (Phase 42). The contrast report is summarised
+     * §8.14.6's theme revision. The contrast report is summarised
      * by its verdict; the full report is the dashboard's to draw.
      *
      * @return array<string, mixed>
@@ -1023,7 +1023,7 @@ final class Presenter
     }
 
     /**
-     * §8.14.11's asset (Phase 43, RM-19 D1-01). `$removed` and `$deduplicated`
+     * §8.14.11's asset (RM-19 D1-01). `$removed` and `$deduplicated`
      * are the upload's own answer and are omitted from a listing.
      *
      * @param  list<string>|null  $removed
@@ -1055,7 +1055,7 @@ final class Presenter
     }
 
     /**
-     * §8.14.6's preview of a revision on one version (Phase 43, RM-19 D1-01).
+     * §8.14.6's preview of a revision on one version (RM-19 D1-01).
      *
      * @return array<string, mixed>
      */

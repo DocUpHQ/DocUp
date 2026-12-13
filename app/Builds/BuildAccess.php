@@ -7,9 +7,9 @@ declare(strict_types=1);
 
 namespace App\Builds;
 
+use App\Auth\ApiTokens;
 use App\Auth\OrganisationContext;
 use App\Auth\Scope;
-use App\Http\Middleware\AuthenticateApiToken;
 use App\Models\ApiToken;
 use App\Models\Build;
 use App\Models\Project;
@@ -51,7 +51,7 @@ final class BuildAccess
             return null;
         }
 
-        $token = $request->attributes->get(AuthenticateApiToken::ATTRIBUTE);
+        $token = $request->attributes->get(ApiTokens::REQUEST_ATTRIBUTE);
 
         if ($token instanceof ApiToken) {
             /*
@@ -64,6 +64,21 @@ final class BuildAccess
             $build = Build::query()->whereKey($bytes)->with('projectVersion.project')->first();
 
             if (! $build instanceof Build) {
+                return null;
+            }
+
+            /*
+             * 🛑 A build whose version or project was deleted is not found,
+             * and that is decided before scope is asked about. reaches()
+             * reads a null project as a route that names none, which an
+             * organisation's token reaches, so the missing project passed
+             * through would serve a deleted project's builds by id. Every
+             * other project-addressed route answers 404 here too: see
+             * {@see \App\Http\Middleware\RequireTokenCapability}.
+             */
+            $project = $build->projectVersion?->project;
+
+            if (! $project instanceof Project) {
                 return null;
             }
 
@@ -83,7 +98,7 @@ final class BuildAccess
              * narrowed token probing build ids would otherwise learn which ones
              * exist in projects it cannot read.
              */
-            if (! $token->reaches(Scope::Project, $build->projectVersion?->project)) {
+            if (! $token->reaches(Scope::Project, $project)) {
                 return null;
             }
 
@@ -128,9 +143,10 @@ final class BuildAccess
     private static function bytes(string $buildId): ?string
     {
         if (preg_match('/^[0-9a-f]{32}$/i', $buildId) === 1) {
-            $bytes = hex2bin(strtolower($buildId));
-
-            return $bytes === false ? null : $bytes;
+            // pack() where hex2bin() would do, because hex2bin() is typed to
+            // fail and this cannot: the pattern has admitted 32 hex digits,
+            // in either case, and nothing else.
+            return pack('H*', $buildId);
         }
 
         return Uuid::tryToBytes($buildId);

@@ -52,6 +52,11 @@ final readonly class Endpoints
      */
     private const SETTABLE_STATES = ['active', 'disabled'];
 
+    /**
+     * @param  EndpointSecrets  $secrets  the one place an endpoint's signing secret is made, opened
+     *                                    or rotated
+     * @param  OrganisationContext  $context  scopes each read to one organisation
+     */
     public function __construct(
         private EndpointSecrets $secrets,
         private OrganisationContext $context,

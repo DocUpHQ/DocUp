@@ -43,6 +43,10 @@ use App\Auth\Providers\ReaderThrottle;
  */
 final readonly class ReaderTokenDriver implements AuthComponent
 {
+    /**
+     * @param  ReaderCredentials  $credentials  finds a presented token and counts its use
+     * @param  ReaderThrottle  $throttle  counts failures per presented token and address
+     */
     public function __construct(
         private ReaderCredentials $credentials,
         private ReaderThrottle $throttle,
@@ -145,8 +149,8 @@ final readonly class ReaderTokenDriver implements AuthComponent
      * one use.
      *
      * 🛑 Exposed rather than called from {@see self::attempt()}, so that the
-     * decision to count is the caller's and visible at the call site. Nothing
-     * in Phase 23 calls it; it exists because `max_uses` is in §8.12.16's list
+     * decision to count is the caller's and visible at the call site.
+     * It exists because `max_uses` is in §8.12.16's list
      * for tokens and a column nobody can advance is a column that lies.
      *
      * @param  string  $credentialId  raw 16 bytes

@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Operations\OperatorAudit;
 use App\Operations\Restore;
 use Illuminate\Console\Command;
 
@@ -33,6 +34,7 @@ final class RestoreCommand extends Command
 
     protected $description = 'Restore a SPEC 15.2 backup, pre-flight checks first';
 
+    /** Restore a §15.2 backup, pre-flight checks first. */
     public function handle(Restore $restore): int
     {
         $source = $this->option('source');
@@ -54,6 +56,10 @@ final class RestoreCommand extends Command
 
         if ($willRestore) {
             $summary = $restore->run($source);
+
+            // §8.22.4: recorded on the restored chain, so the history carries
+            // the restore that replaced the history before it.
+            OperatorAudit::record('installation.restored', 'installation', ['forced' => $blocked]);
         }
 
         if ($this->option('json') === true) {

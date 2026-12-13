@@ -38,8 +38,10 @@ final class ComponentController
     use ResolvesApiSubjects;
     use ResolvesTokenActor;
 
+    /** @param  Components  $components  components and their identity (§8.7.1) */
     public function __construct(private readonly Components $components) {}
 
+    /** The token's organisation's components (§8.7). */
     public function index(Request $request): JsonResponse
     {
         /** @var list<Component> $components */
@@ -100,6 +102,7 @@ final class ComponentController
         return new JsonResponse(['data' => Presenter::component($component)], 201);
     }
 
+    /** One component (§8.7). */
     public function show(Request $request, string $component): JsonResponse
     {
         return new JsonResponse(['data' => Presenter::component($this->locate(Component::class, $component))]);

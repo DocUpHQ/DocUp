@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 The DocUp contributors
 # SPDX-License-Identifier: Apache-2.0
 #
-# 🛑 §9.3.6, §17 Phase 39 (CI-11): what the secret scan in
+# 🛑 §9.3.6 (CI-11): what the secret scan in
 # .github/workflows/secret-scan.yml is allowed to pass.
 #
 # gitleaks' own rules, unchanged, plus the fake credentials DocUp's tests

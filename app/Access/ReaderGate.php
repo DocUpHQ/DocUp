@@ -78,19 +78,16 @@ final readonly class ReaderGate
      *                                              {@see ComponentCeiling::none()}
      *                                              when no component answers
      *                                              the path. Required, with no
-     *                                              default (B-02, Phase 40): a
+     *                                              default (B-02): a
      *                                              caller that forgets it is a
      *                                              Larastan error and then a
      *                                              PHP one, never a decision
      *                                              made on four conjuncts.
-     * @param  ReaderContext|null  $reader  🛑 null means anonymous, and in Phase
-     *                                      21 it is always null: no reader
-     *                                      identity exists until Phase 22
-     *                                      builds `docs_sessions` and the grant
-     *                                      handoff. The parameter is here so
-     *                                      that phase changes where the context
-     *                                      comes from and nothing about how it
-     *                                      is used.
+     * @param  ReaderContext|null  $reader  🛑 null means anonymous. The
+     *                                      context comes from
+     *                                      `docs_sessions` and the grant
+     *                                      handoff; how it is used does
+     *                                      not depend on where it came from.
      * @param  int|null  $now  unix seconds; null reads the clock. The clock is
      *                         read **here** and never in the decision function,
      *                         which is what keeps that function pure and the
@@ -205,10 +202,10 @@ final readonly class ReaderGate
      *                                              `$path`, as for
      *                                              {@see self::authorise()}.
      *                                              Required for the same
-     *                                              reason: until Phase 40 the
-     *                                              simulator passed none, and
-     *                                              told an operator "allowed"
-     *                                              for a page serving refused.
+     *                                              reason: a simulator that
+     *                                              passed none would tell an
+     *                                              operator "allowed" for a
+     *                                              page serving refused.
      * @param  int|null  $now  unix seconds; null reads the clock. An operator
      *                         asking "will this rule still allow it next week"
      *                         passes a future value, which is the whole reason
@@ -338,11 +335,8 @@ final readonly class ReaderGate
      * @param  ComponentCeiling  $componentCeiling  §8.7.7's ceiling of the
      *                                              component whose bytes the
      *                                              caller is about to serve or
-     *                                              advertise. Phase 38 added it
-     *                                              for the build-shipped
-     *                                              generated files (L-10), and
-     *                                              Phase 40 made it required
-     *                                              (B-02): a caller asking about
+     *                                              advertise. Required (L-10,
+     *                                              B-02): a caller asking about
      *                                              the version alone says so
      *                                              with
      *                                              {@see ComponentCeiling::none()}.
@@ -383,13 +377,11 @@ final readonly class ReaderGate
      * > cross-references, anchors and titles inside one built HTML tree can
      * > still disclose."
      *
-     * "Filtered" means what serving means. Until Phase 40 (C-02) every derived
-     * surface asked about a version once, at its root, and a rule written with
-     * `path_patterns` never matches the root — so search, the sitemap,
-     * `llms.txt` and the addons navigation listed every page a path rule
-     * protected, by title and by URL. Each link is now decided at its own path,
-     * with the ceiling of the component that answers it, through the same
-     * assembly {@see self::authorise()} uses.
+     * "Filtered" means what serving means: each link is decided at its own path,
+     * with the ceiling of the component that answers it, through the same assembly
+     * {@see self::authorise()} uses (C-02). A surface that asked about a version
+     * once, at its root, would list every page a path rule protects, by title and
+     * by URL, because a rule written with `path_patterns` never matches the root.
      *
      * 🛑 **Nothing is logged**, for the reason {@see self::anonymousMayRead()}
      * gives: §20.3's log is a record of reader requests, and a search answer

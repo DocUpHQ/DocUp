@@ -74,6 +74,11 @@ final class RequireMfaEnrolment
         'logout',
     ];
 
+    /**
+     * Send a person who must enrol in MFA to enrolment, or answer an API client 403 (§8.13.4).
+     *
+     * @param  \Closure(Request): Response  $next
+     */
     public function handle(Request $request, \Closure $next): Response
     {
         $user = $request->user();

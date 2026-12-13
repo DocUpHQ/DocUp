@@ -34,6 +34,14 @@ use App\Support\Uuid;
  */
 final readonly class ThemeDelivery
 {
+    /**
+     * @param  Themes  $themes  the theme cascade, read from its rows (§8.14.1)
+     * @param  StylesheetStore  $stylesheets  the content-addressed theme stylesheets (§8.14.4)
+     * @param  string|null  $organisationId  the organisation whose assets a theme may
+     *                                       name, raw 16 bytes; null for none
+     * @param  string|null  $projectId  the project whose assets a theme may name,
+     *                                  raw 16 bytes; null for none
+     */
     public function __construct(
         private Themes $themes,
         private StylesheetStore $stylesheets,
@@ -41,6 +49,13 @@ final readonly class ThemeDelivery
         private ?string $projectId = null,
     ) {}
 
+    /**
+     * Delivery for one consumer, whose themes may name only that organisation's
+     * and project's assets.
+     *
+     * @param  string|null  $organisationId  raw 16 bytes; null for none
+     * @param  string|null  $projectId  raw 16 bytes; null for none
+     */
     public static function make(?string $organisationId = null, ?string $projectId = null): self
     {
         return new self(
@@ -174,7 +189,7 @@ final readonly class ThemeDelivery
 
     /**
      * 🛑 §8.14.7's 404 content for one target, without compiling a stylesheet
-     * (Phase 43, RM-57 D1-05).
+     * (RM-57 D1-05).
      *
      * The reader's 404 page is the response a flood receives (§9.3.5), so
      * the caller caches this; it resolves the cascade and reads the chrome

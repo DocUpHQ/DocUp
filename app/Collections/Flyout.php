@@ -32,6 +32,13 @@ use App\Serving\VersionUrl;
  */
 final readonly class Flyout
 {
+    /**
+     * @param  CollectionIndex  $index  the anonymous reader's view of a collection (§8.2.7)
+     * @param  Translations  $translations  where a page exists across its translation group
+     *                                      (§8.6.12)
+     * @param  CanonicalLocations  $canonical  a project's canonical mount (§8.10.3)
+     * @param  OrganisationContext  $context  reads across organisations
+     */
     public function __construct(
         private CollectionIndex $index,
         private Translations $translations,

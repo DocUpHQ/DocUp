@@ -13,13 +13,12 @@ use App\Models\User;
 /**
  * 🛑 §8.12.19's human test login for the drivers a person signs in to by
  * presenting something they hold: a share link, a reader token, a password
- * (Phase 42, RM-2 C-01).
+ * (RM-2 C-01).
  *
  * > "`verifying → active` requires a passed probe **and** a human test login."
  *
- * Until Phase 42 only a test fixture could supply the second half, for every
- * driver; {@see OidcTestLogin} supplies it for OIDC
- * by a real sign-in, and this class for the credential drivers: the person
+ * {@see OidcTestLogin} supplies the second half for OIDC by a real sign-in, and
+ * this class for the credential drivers: the person
  * presents a credential issued on the binding, and it is checked by the same
  * code a reader's is — the share-link and reader-token hash, expiry,
  * revocation and use limit in {@see ReaderCredentials}, the password through
@@ -35,6 +34,11 @@ final readonly class CredentialTestLogin
     /** The drivers this class can test, and nothing else. */
     public const array TYPES = ['shared_link', 'reader_token', 'password'];
 
+    /**
+     * @param  Bindings  $bindings  the binding under test, and its test record
+     * @param  ReaderCredentials  $credentials  checks a credential as the serving
+     *                                          path would, without serving anything
+     */
     public function __construct(
         private Bindings $bindings,
         private ReaderCredentials $credentials,

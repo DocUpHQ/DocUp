@@ -22,7 +22,7 @@ use App\Support\Uuid;
 /**
  * 🛑 One project version's whole composition, resolved (§8.7).
  *
- * This is where Phase 14's deliverables meet. §8.7.5's selectors say which
+ * This is where the composition requirements meet. §8.7.5's selectors say which
  * build each mount gets; §8.7.14 refuses the compositions where two of them
  * claim one URL; §8.7.15 turns the overridden overlaps into redirects;
  * §8.7.6 splices the navigation; §8.7.16 builds the cross-reference map and
@@ -39,6 +39,12 @@ use App\Support\Uuid;
  */
 final readonly class CompositionPlanner
 {
+    /**
+     * @param  SelectorResolver  $selectors  §8.7.5's selectors, resolved against the builds that
+     *                                       exist
+     * @param  CompositionCollisions  $collisions  the collision check between mounts (§8.7.14)
+     * @param  ManifestReader|null  $manifests  null for the container's
+     */
     public function __construct(
         private SelectorResolver $selectors = new SelectorResolver,
         private CompositionCollisions $collisions = new CompositionCollisions,
@@ -446,7 +452,7 @@ final readonly class CompositionPlanner
     /**
      * 🛑 Nav entries whose href names nothing the build produced (§8.7.6).
      *
-     * **Found by dogfooding (§17 Phase 17), and it was silent.** §8.7.6
+     * **A silent failure, found by dogfooding.** §8.7.6
      * offers two sources for a fragment — "`.docup.yaml` `nav:` ... or the
      * generator's own output" — as if they were interchangeable, and they
      * are not: the generator's extractor emits the URLs the build actually

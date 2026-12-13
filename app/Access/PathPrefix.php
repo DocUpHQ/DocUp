@@ -22,7 +22,7 @@ namespace App\Access;
  * page they may". Both are bugs an operator cannot see by reading their own
  * policy, because the policy says `/internal/`.
  *
- * Phase 20's `RegexGuard` is the other half of this pair and the contrast is
+ * `RegexGuard` is the other half of this pair and the contrast is
  * deliberate: redirects accept regex behind six controls because a wrong
  * redirect is a wrong page, while access rules refuse it outright because a
  * wrong access rule is a disclosure.

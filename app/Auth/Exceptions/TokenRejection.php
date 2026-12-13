@@ -15,10 +15,9 @@ use App\Support\Refusal;
  * (§8.13.6, §8.19.2).
  *
  * 🛑 **These identifiers are the reason this enum exists at all.**
- * {@see TokenRejected} carried twelve factories and no identifier until Phase
- * 33, because until Phase 33 nothing could reach it over HTTP: the dashboard
- * renders the exception *message*, and a message is all a human needs. §8.19.1
- * changed the audience. `bootstrap/app.php` turns a {@see Refusal}
+ * The dashboard renders {@see TokenRejected}'s *message*, and a message is all a
+ * human needs, but §8.19.1's API reaches the minter too. `bootstrap/app.php` turns
+ * a {@see Refusal}
  * into `{"error": "<identifier>"}` with a 422 and anything else into a 500 —
  * so without this enum the token endpoint would have answered **500** for
  * every refusal the service states perfectly well, and 500 is the answer a CI
@@ -97,6 +96,7 @@ enum TokenRejection: string
     /** 🛑 An overlap window may only be shortened. */
     case OverlapExtended = 'token.overlap_extended';
 
+    /** The stable identifier the API answers with: the case's value. */
     public function identifier(): string
     {
         return $this->value;

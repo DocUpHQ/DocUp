@@ -19,7 +19,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Validation\Rule;
 
 /**
- * 🛑 The theme screen's upload (Phase 43, RM-19 D1-01): §8.14.11's intake.
+ * 🛑 The theme screen's upload (RM-19 D1-01): §8.14.11's intake.
  *
  * Through {@see AssetIntake::accept()} and nothing else, as API v3's upload
  * is, so an upload is sniffed, re-encoded or sanitised, and stored by content

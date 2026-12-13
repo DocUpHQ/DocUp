@@ -53,7 +53,7 @@ enum VersionComparator: string
     case Alphabetical = 'alphabetical';
 
     /**
-     * §8.6.5's "explicit custom order" (Phase 43, RM-111 A-12). The order is
+     * §8.6.5's "explicit custom order" (RM-111 A-12). The order is
      * the project's `version_order`, applied by {@see ExplicitVersionOrder};
      * this case is what ranks the versions the list does not name, and it
      * ranks them as semver does, so an unlisted release still sorts sensibly

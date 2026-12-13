@@ -18,7 +18,7 @@ use App\Models\User;
 use Illuminate\Console\Command;
 
 /**
- * `docup:roles:revoke` — take a directly held role away (§8.13.1; Phase 42,
+ * `docup:roles:revoke` — take a directly held role away (§8.13.1;
  * RM-131 C-11).
  *
  * 🛑 **The same authority as a grant**, checked by {@see RoleGrants}: who
@@ -40,6 +40,7 @@ final class RolesRevokeCommand extends Command
 
     protected $description = 'Revoke a directly held role (§8.13.1)';
 
+    /** Revoke a directly held role (§8.13.1). */
     public function handle(RoleGrants $grants, OrganisationContext $context): int
     {
         $resolved = $this->resolveGrant($context);

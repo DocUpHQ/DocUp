@@ -70,6 +70,15 @@ final class CrossReferenceController
      */
     private const NO_STORE = 'no-store';
 
+    /**
+     * @param  RoutingSnapshotLoader  $snapshots  the host's routing snapshot, the serving path's
+     *                                            one database read (§8.9.1)
+     * @param  ManifestReader  $manifests  a version's manifest, and the files it lists
+     * @param  ArtifactHandoff  $handoff  hands a file's bytes to the edge, never through PHP
+     *                                    (§8.9.8)
+     * @param  ReaderResolver  $readers  the reader a request presents
+     * @param  ReaderGate  $gate  §8.12.21's gate: load the policy, decide, record
+     */
     public function __construct(
         private readonly RoutingSnapshotLoader $snapshots,
         private readonly ManifestReader $manifests,
@@ -78,6 +87,10 @@ final class CrossReferenceController
         private readonly ReaderGate $gate,
     ) {}
 
+    /**
+     * Resolve a cross-component link to where the component is mounted now, at serve time
+     * (§8.7.16).
+     */
     public function __invoke(
         Request $request,
         string $docupHostLabel,
@@ -99,14 +112,12 @@ final class CrossReferenceController
 
         /*
          * 🛑 **Every answer below is decided by `EffectiveAccess` first (S1-11,
-         * CWE-862).** Until Phase 38 this controller checked only that the host
-         * was servable, which says nothing about who may read. An anonymous
-         * visitor to a private project's host could download its Sphinx
-         * inventory, which lists every documented object and page title. The
-         * map listed every composed component with its mount path and build
-         * identifier, and a build identifier opened `/_/provenance/` (S1-12).
-         * §8.12.14 allows no path that bypasses a decision, and this one was
-         * never given one.
+         * CWE-862).** A host check alone says nothing about who may read: an
+         * anonymous visitor to a private project's host could download its Sphinx
+         * inventory, which lists every documented object and page title, and the
+         * map lists every composed component with its mount path and build
+         * identifier, and a build identifier opens `/_/provenance/` (S1-12).
+         * §8.12.14 allows no path that bypasses a decision.
          *
          * The reader is established on the `proxy` surface: these are pages of
          * the version, and a grant minted while reading it is the right
@@ -321,14 +332,11 @@ final class CrossReferenceController
              * two: "Nothing under `/_/` is publicly cacheable", stated
              * without exception and applying to this path by construction.
              *
-             * Following §7.3 is also the only safe reading today, because
-             * reader authorisation is Phase 21's: whether a component is
-             * mounted on a project is information, and a shared cache
-             * holding that answer would hold it for readers who may not be
-             * entitled to it once §8.12 exists. Recorded as a proposed
-             * amendment — §8.7.16's cacheability needs §7.3 to carve out
-             * this namespace explicitly, and it can only do so once there
-             * is an authorisation decision to carve around.
+             * Following §7.3 is also the safe reading: whether a component is
+             * mounted on a project is information, and a shared cache holding
+             * that answer would hold it for readers who may not be entitled to
+             * it. §8.7.16's cacheability would need §7.3 to carve this namespace
+             * out explicitly, around the authorisation decision.
              */
             'Cache-Control' => self::NO_STORE,
             'X-Content-Type-Options' => 'nosniff',

@@ -67,7 +67,7 @@ enum Provider: string
         };
     }
 
-    /** Where the identifier sits in a webhook payload, for Phase 11. */
+    /** Where the identifier sits in a webhook payload. */
     public function webhookIdentifierPath(): ?string
     {
         return match ($this) {
@@ -78,6 +78,7 @@ enum Provider: string
         };
     }
 
+    /** The shape of the provider's stable repository identifier, or none. */
     public function shape(): IdentifierShape
     {
         return match ($this) {

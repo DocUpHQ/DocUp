@@ -42,9 +42,8 @@ enum EnvironmentScope: string
      *
      * §8.4.12's `build_context_mode: project_bound` is the opt-in that admits
      * them, and it "forfeits cross-project reuse" — which the dashboard must
-     * state when it is selected. That mode arrives with the rest of the §8.4
-     * contract in Phase 09; Phase 06 implements `agnostic` only, which means
-     * these variables are **withheld**, not given an empty value.
+     * state when it is selected. That mode is not implemented (RM-109): only
+     * `agnostic` is, so these variables are **withheld**, not given an empty value.
      *
      * Withheld rather than emptied on purpose: `conf.py` files branch on
      * `os.environ.get("READTHEDOCS_PROJECT")`, and an empty string is a value

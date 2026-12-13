@@ -27,6 +27,12 @@ final readonly class DevelopmentCertificateSource implements CertificateSource
     /** Short enough that nobody is tempted to leave one serving. */
     public const int LIFETIME_DAYS = 30;
 
+    /**
+     * @param  string  $environment  the application's environment
+     *
+     * @throws CertificateRefused outside `local` and `testing`: there is no flag
+     *                            that turns this source on in production
+     */
     public function __construct(private string $environment)
     {
         if (! in_array($environment, ['local', 'testing'], true)) {

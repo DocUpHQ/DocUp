@@ -218,6 +218,7 @@ final readonly class ColourValue implements TokenValue
         ];
     }
 
+    /** Whether the colour has no transparency. */
     public function isOpaque(): bool
     {
         return $this->alpha >= 1.0;

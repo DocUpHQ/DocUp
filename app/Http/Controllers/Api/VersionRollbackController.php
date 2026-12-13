@@ -26,8 +26,10 @@ final class VersionRollbackController
 {
     use ResolvesTokenActor;
 
+    /** @param  Publisher  $publisher  publication, rollback and pinning (§8.8.4–§8.8.8) */
     public function __construct(private readonly Publisher $publisher) {}
 
+    /** Roll the version back one manifest revision, and pin it there (§8.8.5). */
     public function __invoke(Request $request, string $project, string $version): JsonResponse
     {
         $resolved = ProjectVersion::locate($project, $version);

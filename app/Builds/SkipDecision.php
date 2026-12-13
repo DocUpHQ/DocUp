@@ -19,11 +19,16 @@ use App\Models\BuildSkipRule;
  */
 final readonly class SkipDecision
 {
+    /**
+     * @param  SkipEffect  $effect  whether the build is skipped
+     * @param  BuildSkipRule|null  $rule  the rule that decided; null when none did
+     */
     public function __construct(
         public SkipEffect $effect,
         public ?BuildSkipRule $rule,
     ) {}
 
+    /** Whether the build is skipped. */
     public function skips(): bool
     {
         return $this->effect === SkipEffect::Skip;

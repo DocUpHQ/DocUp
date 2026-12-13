@@ -48,6 +48,10 @@ use Illuminate\Support\Carbon;
  */
 final readonly class BundleExporter
 {
+    /**
+     * @param  ArtifactStore  $store  where artifact trees are kept
+     * @param  ManifestReader  $manifests  a version's manifest, and the files it lists
+     */
     public function __construct(
         private ArtifactStore $store,
         private ManifestReader $manifests,
@@ -155,7 +159,7 @@ final readonly class BundleExporter
      * primary mount's, because that is the only mount whose files it yields.
      *
      * Asked by {@see StaticExporter} before it decides whether a version is
-     * public enough to export (B-02, Phase 40). A bundle is the whole version
+     * public enough to export (B-02). A bundle is the whole version
      * in one folder, which is the reason §8.7.7's download case gives for
      * asking: a `restricted` primary component on a project declassified later
      * would hand over every page the serving path refuses one at a time.

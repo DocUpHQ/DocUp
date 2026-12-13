@@ -19,7 +19,7 @@ use Illuminate\Http\Request;
  * Run a binding's probe now (§8.12.19's first half) and answer the binding
  * with its verdict.
  *
- * Phase 42 (RM-2, RM-26): one action, so one controller, as the resource
+ * One action, so one controller (RM-2, RM-26), as the resource
  * verbs leave no name for it ({@see ProjectBindingController} has the rest).
  */
 final class BindingProbeController
@@ -27,8 +27,10 @@ final class BindingProbeController
     use ResolvesApiSubjects;
     use ResolvesTokenActor;
 
+    /** @param  Bindings  $bindings  the project's authentication bindings */
     public function __construct(private readonly Bindings $bindings) {}
 
+    /** Probe the binding now, and answer it with the verdict (§8.12.19). */
     public function __invoke(Request $request, string $project, string $binding): JsonResponse
     {
         $resolved = $this->locate(Project::class, $project);

@@ -228,9 +228,8 @@ final readonly class Components
      * > re-validates every existing mount and unpublishes any version it
      * > would declassify."
      *
-     * **Loosening can declassify (B-01).** Phase 13 argued here that it
-     * could not, because every mount was validated against a stricter
-     * ceiling when it was made. That holds only while the version's
+     * **Loosening can declassify (B-01).** Every mount was validated against a
+     * stricter ceiling when it was made, but that holds only while the version's
      * visibility stands still. A version flipped to public after a
      * `restricted` component was mounted in it is protected inside that
      * mount by the ceiling alone (§18.23, and the read-side re-evaluation

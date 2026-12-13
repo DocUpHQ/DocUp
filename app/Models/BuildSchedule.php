@@ -73,6 +73,7 @@ final class BuildSchedule extends Model
         return $this->belongsTo(ProjectVersion::class, 'project_version_id');
     }
 
+    /** The schedule's cron expression, in its own timezone. */
     public function schedule(): CronSchedule
     {
         return new CronSchedule($this->cron_expression, $this->timezone);

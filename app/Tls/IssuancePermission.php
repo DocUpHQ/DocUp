@@ -70,6 +70,13 @@ final readonly class IssuancePermission
      */
     public const int GLOBAL_PER_MINUTE = 120;
 
+    /**
+     * @param  PermittedHosts  $permitted  the hosts this installation serves
+     * @param  IssuanceBudgets  $budgets  each registered domain's issuance budget
+     * @param  IssuanceBreaker  $breaker  a domain in backoff after failures
+     * @param  AgreeingResolvers  $resolvers  whether the host points here
+     * @param  RateLimiter  $limiter  how often the proxy may ask, per host and in all
+     */
     public function __construct(
         private PermittedHosts $permitted,
         private IssuanceBudgets $budgets,
@@ -260,7 +267,7 @@ final readonly class IssuancePermission
      * Where this installation says its ingress is.
      *
      * 🛑 Two sources, in order. `DOCUP_INGRESS_ADDRESSES` is the operator's
-     * declaration and wins. Where it is unset — Phase 18 shipped it empty on
+     * declaration and wins. Where it is unset — it ships empty on
      * purpose, because "DocUp cannot discover its own public address and
      * guessing it from a request would print the last proxy hop" — the
      * documentation apex is resolved instead, which is the target every

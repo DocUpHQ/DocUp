@@ -59,18 +59,15 @@ final class GeneratedBlocks
              * 🛑 §17's Phase 20 exit criterion asks for "a documented table
              * of twelve URL cases", and this is what makes it documented
              * rather than asserted: the same `UrlCases` the test drives is
-             * what renders here. Phase 17 found the cost of the
-             * alternative — §8.7.13's matrix was prose that had drifted —
-             * and the fix was to generate it.
+             * what renders here. The alternative is prose that drifts, as §8.7.13's
+             * matrix did before it was generated.
              */
             /*
              * 🛑 §8.22.11: "All installation-level escape hatches MUST live in
-             * one 'unsafe modes' registry". `docs/operator/docs/branding.md`
-             * has pointed at this page for that registry since Phase 24 and
-             * the page did not carry it until Phase 35 — the documentation
-             * promised a list that existed only as five `env()` calls. It is
-             * generated from `UnsafeMode` so it cannot drift from the enum
-             * the banners, the audit events and `doctor` all read.
+             * one 'unsafe modes' registry". `docs/operator/docs/branding.md` points
+             * at this page for that registry, and the page generates it from
+             * `UnsafeMode` so it cannot drift from the enum the banners, the audit
+             * events and `doctor` all read.
              */
             'docs/operator/docs/operations.md' => [
                 'unsafe-modes' => UnsafeMode::toMarkdown(...),
@@ -148,8 +145,7 @@ final class GeneratedBlocks
             ],
             /*
              * 🛑 §12.2: capabilities "enumerable from code and rendered as a
-             * table in the operator documentation". Enumerable since Phase 02
-             * and never rendered until Phase 40 (C-19). The page is what an
+             * table in the operator documentation" (C-19). The page is what an
              * operator reads before handing somebody a role, so a capability
              * a role gained in code and not on the page is the dangerous
              * direction of drift.

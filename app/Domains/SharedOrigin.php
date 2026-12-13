@@ -84,10 +84,9 @@ final class SharedOrigin
      *
      * Called inside the transaction that wrote the new mount, after the write
      * and before its audit entry. A refusal therefore rolls the mount back
-     * with it. Until Phase 40 the check ran after the row was saved and
-     * outside any transaction, so a refused mount stayed in the table with no
-     * audit entry and no routing bump, and was served once the hostname's
-     * snapshot was next built (L-09).
+     * with it: checked after the save and outside any transaction, a refused
+     * mount would stay in the table with no audit entry and no routing bump,
+     * and be served once the hostname's snapshot was next built (L-09).
      *
      * @throws DomainRefused
      */
@@ -191,11 +190,11 @@ final class SharedOrigin
     }
 
     /**
-     * 🛑 §8.1.5's "disable shared-origin domain mounts" (Phase 38, A-01).
+     * 🛑 §8.1.5's "disable shared-origin domain mounts" (A-01).
      *
-     * Here rather than in {@see Domains::mount()}, where Phase 38 put it,
-     * because a collection member is a second mount on its parent's hostname
-     * too, and that path never reached the check.
+     * Here rather than in {@see Domains::mount()}, because a collection member
+     * is a second mount on its parent's hostname too, and that path does not
+     * go through it.
      *
      * @throws DomainRefused
      */
@@ -233,9 +232,9 @@ final class SharedOrigin
      * 🛑 §8.10.20's "one privacy level across those mounts", compared on what
      * a reader without credentials actually gets (L-09).
      *
-     * Until Phase 40 this compared the stored `mount_exposure` strings, whose
-     * default is `inherit`. A public project and a restricted one, both
-     * mounted with the default, compared equal, and that pair is exactly what
+     * Not the stored `mount_exposure` strings, whose default is `inherit`: a
+     * public project and a restricted one, both mounted with the default,
+     * would compare equal, and that pair is exactly what
      * the rule exists to refuse: built documentation is attacker-controlled
      * script (§14), so on one origin the public project's pages can fetch the
      * restricted project's pages in a signed-in reader's browser and send
@@ -349,6 +348,104 @@ final class SharedOrigin
                 }
             }
         }
+    }
+
+    /**
+     * 🛑 The projects on this hostname that refuse a reader with no
+     * credential somewhere, asked as {@see self::assertOnePrivacyLevel()}
+     * asks (RM-236 P40-F26).
+     *
+     * §8.10.21's `passthrough` hands every response to a device outside the
+     * installation, so it is safe only where every byte the hostname can
+     * serve is one an anonymous reader may read. The `visibility` column is
+     * one input to that answer, not the answer.
+     *
+     * - A version can be narrower than its project.
+     * - A mount's exposure can narrow both.
+     * - A reader policy can turn anonymous readers away from a project the
+     *   column calls public (§8.12.19's zero-rule policy).
+     * - A restricted primary component refuses at the version root.
+     *
+     * Each of these would put a signed-in reader's page in a shared cache.
+     *
+     * A project whose row cannot be read counts as refusing, which is the
+     * direction that cannot let a private byte through.
+     *
+     * @return list<string> the slugs of the refusing projects, in no particular order
+     */
+    public static function projectsRefusingAnonymousReaders(Domain $domain): array
+    {
+        /** @var list<DomainMount> $mounts */
+        $mounts = DomainMount::query()->where('domain_id', $domain->id)->get()->all();
+
+        if ($mounts === []) {
+            return [];
+        }
+
+        $projects = self::projectsOf($mounts);
+        $gate = app(ReaderGate::class);
+        $manifests = app(ManifestReader::class);
+
+        /** @var array<string, true> $refusing */
+        $refusing = [];
+
+        foreach ($mounts as $mount) {
+            $project = $projects[$mount->project_id] ?? null;
+            $visibility = $project === null
+                ? AccessLevel::Restricted
+                : (AccessLevel::tryFrom($project['visibility']) ?? AccessLevel::Restricted);
+
+            if ($project === null || MountExposure::effective($visibility, $mount->mount_exposure) !== AccessLevel::Public) {
+                $refusing[$mount->project_id] = true;
+
+                continue;
+            }
+
+            foreach (self::versionsServedBy($domain, $mount) as $version) {
+                $admitted = $gate->anonymousMayRead(
+                    projectId: $mount->project_id,
+                    projectVisibility: $project['visibility'],
+                    versionVisibility: $version->visibility,
+                    mountExposure: $mount->mount_exposure,
+                    versionSlug: $version->slug,
+                    authzEpoch: $project['authz_epoch'],
+                    componentCeiling: $manifests->ceilingForPath(
+                        is_string($version->published_manifest_id) ? $version->published_manifest_id : null,
+                        '',
+                    ),
+                    language: $version->language,
+                );
+
+                if (! $admitted) {
+                    $refusing[$mount->project_id] = true;
+
+                    break;
+                }
+            }
+        }
+
+        if ($refusing === []) {
+            return [];
+        }
+
+        $slugs = [];
+
+        foreach (DB::table('projects')->whereIn('id', array_keys($refusing))->get(['id', 'slug']) as $row) {
+            $slugs[(string) $row->id] = (string) $row->slug;
+        }
+
+        $names = [];
+
+        foreach (array_keys($refusing) as $projectId) {
+            /*
+             * A refusing project whose row has gone still refuses, so it is
+             * named by its key, in hex because the key is binary, rather than
+             * dropped from the list.
+             */
+            $names[] = $slugs[(string) $projectId] ?? bin2hex((string) $projectId);
+        }
+
+        return $names;
     }
 
     /**

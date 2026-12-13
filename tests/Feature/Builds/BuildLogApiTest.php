@@ -308,6 +308,89 @@ final class BuildLogApiTest extends TestCase
             ->assertNotFound();
     }
 
+    /**
+     * Without a credential, an identifier that is no build's, a build that
+     * does not exist and a build whose project was deleted are each a 404,
+     * never an error: the anonymous path reads the project before its
+     * setting, so a missing one must end the request rather than be read.
+     */
+    public function test_an_anonymous_reader_finds_nothing_that_does_not_resolve(): void
+    {
+        $this->log()->append('opted in');
+        $this->project->forceFill(['anonymous_build_logs' => true])->save();
+
+        $this->getJson('/api/v3/builds/not-a-build/log')->assertNotFound();
+        $this->getJson('/api/v3/builds/'.bin2hex(random_bytes(16)).'/log')->assertNotFound();
+
+        DB::table('projects')->where('id', $this->project->id)->update(['deleted_at' => now()]);
+
+        $this->getJson('/api/v3/builds/'.bin2hex($this->build->id).'/log')->assertNotFound();
+    }
+
+    /** A build is named by its UUID's dashed text form as well as by its hex. */
+    public function test_a_build_is_found_by_its_dashed_uuid(): void
+    {
+        $this->log()->append('found by text');
+        $this->project->forceFill(['anonymous_build_logs' => true])->save();
+
+        $response = $this->getJson('/api/v3/builds/'.Uuid::toText($this->build->id).'/log');
+
+        $response->assertOk();
+        $this->assertSame(['found by text'], $this->texts($response->json('lines')));
+    }
+
+    /** A build's hex is read in either case. */
+    public function test_a_build_is_found_by_its_hex_in_either_case(): void
+    {
+        $this->log()->append('found by hex');
+
+        $this->withToken($this->token)
+            ->getJson('/api/v3/builds/'.strtoupper(bin2hex($this->build->id)).'/log')
+            ->assertOk();
+    }
+
+    /**
+     * Without a credential, a build whose version was deleted is a 404, not
+     * an error: there is no project left whose setting could allow it, and
+     * the anonymous path must stop at the missing version rather than read
+     * through it.
+     */
+    public function test_an_anonymous_reader_finds_no_build_whose_version_was_deleted(): void
+    {
+        $this->log()->append('orphaned');
+        $this->project->forceFill(['anonymous_build_logs' => true])->save();
+
+        DB::table('project_versions')->where('id', $this->build->project_version_id)->update(['deleted_at' => now()]);
+
+        $this->getJson('/api/v3/builds/'.bin2hex($this->build->id).'/log')->assertNotFound();
+    }
+
+    /**
+     * 🛑 With a token, a build whose version or project was deleted is not
+     * found either, on either endpoint. reaches() reads a missing project
+     * as a route that names none, which an organisation's token reaches, so
+     * the project's absence has to end the request before scope is asked.
+     * Restored, the build is readable again: the 404s were the deletion's.
+     */
+    public function test_a_token_finds_no_build_whose_version_or_project_was_deleted(): void
+    {
+        $this->assertSame('404', AbuseCorpus::expect('buildlog-009'));
+
+        $id = bin2hex($this->build->id);
+        $this->log()->append('orphaned');
+
+        foreach (['project_versions' => $this->build->project_version_id, 'projects' => $this->project->id] as $table => $row) {
+            DB::table($table)->where('id', $row)->update(['deleted_at' => now()]);
+
+            $this->withToken($this->token)->getJson("/api/v3/builds/{$id}")->assertNotFound();
+            $this->withToken($this->token)->getJson("/api/v3/builds/{$id}/log")->assertNotFound();
+
+            DB::table($table)->where('id', $row)->update(['deleted_at' => null]);
+        }
+
+        $this->withToken($this->token)->getJson("/api/v3/builds/{$id}/log")->assertOk();
+    }
+
     /** 🛑 A secret planted in the log never reaches a reader. */
     public function test_a_planted_secret_never_reaches_the_api(): void
     {

@@ -74,6 +74,7 @@ final class FileManifest implements \Countable
         ];
     }
 
+    /** Whether the manifest lists this path, exactly as written. */
     public function has(string $path): bool
     {
         return isset($this->files[$path]);
@@ -94,11 +95,13 @@ final class FileManifest implements \Countable
         return $paths;
     }
 
+    /** The listed files' sizes, summed. */
     public function totalBytes(): int
     {
         return array_sum(array_column($this->files, 'bytes'));
     }
 
+    /** How many files the manifest lists. */
     public function count(): int
     {
         return count($this->files);

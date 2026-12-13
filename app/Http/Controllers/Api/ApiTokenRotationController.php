@@ -35,6 +35,7 @@ final class ApiTokenRotationController
 {
     use ResolvesOwnTokens;
 
+    /** @param  ApiTokens  $tokens  the one minter and verifier of API tokens (§8.13.6) */
     public function __construct(private readonly ApiTokens $tokens) {}
 
     /**

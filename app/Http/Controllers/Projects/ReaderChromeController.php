@@ -22,12 +22,12 @@ use Inertia\Inertia;
 use Inertia\Response;
 
 /**
- * 🛑 The dashboard's reader-chrome and version-order settings (Phase 43,
- * RM-55 D1-03, RM-111 A-12): §8.15.7's `chrome_mode`, §8.15.6's three banner
+ * 🛑 The dashboard's reader-chrome and version-order settings (RM-55 D1-03,
+ * RM-111 A-12): §8.15.7's `chrome_mode`, §8.15.6's three banner
  * toggles, §8.15.12's search takeover and its selector, and §8.6.5's
  * comparator, pin toggle and explicit order.
  *
- * Until Phase 43 these were columns with no writer: an operator could not opt
+ * Without this screen these would be columns with no writer: an operator could not opt
  * a project out of chrome, choose `api_only`, toggle a banner or enable
  * takeover without SQL. Every value goes through {@see Projects::update()},
  * which API v3's project update calls too, so both surfaces refuse the same

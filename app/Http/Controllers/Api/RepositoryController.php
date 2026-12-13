@@ -43,8 +43,10 @@ final class RepositoryController
     use ResolvesApiSubjects;
     use ResolvesTokenActor;
 
+    /** @param  RepositoryConnector  $connector  connects a repository once (§8.3.2) */
     public function __construct(private readonly RepositoryConnector $connector) {}
 
+    /** The token's organisation's source repositories (§8.3). */
     public function index(Request $request): JsonResponse
     {
         /** @var list<Repository> $repositories */
@@ -109,6 +111,7 @@ final class RepositoryController
         return new JsonResponse(['data' => Presenter::repository($repository)], 201);
     }
 
+    /** One source repository (§8.3). */
     public function show(Request $request, string $repository): JsonResponse
     {
         return new JsonResponse(['data' => Presenter::repository($this->locate(Repository::class, $repository))]);

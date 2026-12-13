@@ -35,7 +35,7 @@ use Symfony\Component\HttpFoundation\Response;
  * same-origin interstitial that sets the cookie and navigates with
  * `location.replace()`. One extra paint per domain, no model change."
  *
- * Phase 22 ships the remedy **unconditionally**, so the assumption's outcome
+ * The remedy ships **unconditionally**, so the assumption's outcome
  * changes nothing:
  *
  * 1. It cannot be verified here. Safari and Firefox under their strictest
@@ -57,12 +57,23 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final readonly class AuthCallbackController
 {
+    /**
+     * @param  RoutingSnapshotLoader  $snapshots  the host's routing snapshot, the serving path's
+     *                                            one database read (§8.9.1)
+     * @param  ReaderHandoff  $handoff  §8.12.10's handoff between the dashboard and a documentation
+     *                                  origin
+     * @param  ReaderSessions  $sessions  the server-side reader sessions (§12.4)
+     */
     public function __construct(
         private RoutingSnapshotLoader $snapshots,
         private ReaderHandoff $handoff,
         private ReaderSessions $sessions,
     ) {}
 
+    /**
+     * Redeem the handoff code on the documentation origin and open the reader's session there
+     * (§8.12.10, step 3).
+     */
     public function __invoke(Request $request): Response
     {
         $snapshot = $this->snapshots->load((string) $request->getHost());
@@ -129,9 +140,8 @@ final readonly class AuthCallbackController
          * **exactly one** — the table's CHECK guarantees it, so the branch here
          * is a read of which column is set rather than a decision.
          *
-         * Phase 24 added the second case. `ReaderSessions::establish()` has
-         * taken `User|ReaderIdentity` since Phase 22, which is the seam that
-         * made this two lines rather than a refactor.
+         * `ReaderSessions::establish()` takes `User|ReaderIdentity`, the seam that
+         * makes the second case two lines rather than a refactor.
          */
         $subject = $redeemed['userId'] !== null
             ? User::query()->find($redeemed['userId'])
@@ -159,7 +169,7 @@ final readonly class AuthCallbackController
             domainId: $snapshot->domainId,
             subject: $subject,
             // The snapshot's own sum, so this record and the grants minted
-            // later use one definition of the combined epoch (Phase 40, RM-79).
+            // later use one definition of the combined epoch (RM-79).
             combinedEpoch: $match->mount->project->combinedEpoch(),
         );
 

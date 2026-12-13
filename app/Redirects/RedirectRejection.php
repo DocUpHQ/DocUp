@@ -70,6 +70,7 @@ enum RedirectRejection: string
     /** §8.11.2's per-project rule cap. */
     case TooManyRules = 'redirect.too_many_rules';
 
+    /** The identifier §8.5.15 spells, which the case's value already is. */
     public function identifier(): string
     {
         return $this->value;

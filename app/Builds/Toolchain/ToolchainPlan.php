@@ -85,7 +85,10 @@ final readonly class ToolchainPlan
              */
             sourceDir: BuildEnvironment::REPOSITORY_PATH,
             configuration: $this->configuration,
-            htmlContext: $this->htmlContext,
+
+            // §8.4.7 (RM-244): the checkouts belong to several repositories,
+            // so no single repository's links are right for all of them.
+            htmlContext: HtmlContext::none(),
             composition: $composition,
         );
     }
@@ -95,6 +98,7 @@ final readonly class ToolchainPlan
      *
      * @param  string  $sourcePath  the component's `source_path`, relative
      * @param  list<string>  $presentFiles  what the fetcher saw, relative to `source_path`
+     * @param  HtmlContext  $htmlContext  at the repository root; placed here, in the configuration's directory
      *
      * @throws ConfigRefused
      */
@@ -122,7 +126,7 @@ final readonly class ToolchainPlan
              * Not a convenience. A repository holding `mkdocs.yml` and
              * nothing else has said which generator it uses as plainly as a
              * `toolchain:` key would, and refusing it would lose a case
-             * Phase 06 already built for no gain in safety — the generator
+             * that works, for no gain in safety — the generator
              * is decided by a file in the repository either way. What is
              * refused is the case where guessing would be guessing: zero
              * matches, or several. A repository with both `mkdocs.yml` and
@@ -167,7 +171,18 @@ final readonly class ToolchainPlan
             semantics: $semantics,
             sourceDir: BuildEnvironment::REPOSITORY_PATH.($relative === '' ? '' : '/'.$relative),
             configuration: $configuration,
-            htmlContext: $htmlContext,
+
+            /*
+             * 🛑 §8.4.7 (RM-244): the configuration's directory, from the
+             * repository root. Placed here because this is the first point
+             * at which both halves are known: `source_path`, and the file
+             * the preset found above, which `.docup.yaml` usually leaves to
+             * inference. `build.commands` has no configuration, so its
+             * links start from the component's directory.
+             */
+            htmlContext: $htmlContext->inDirectory(
+                $relative.'/'.($configuration === null ? '' : dirname($configuration)),
+            ),
         );
     }
 
@@ -187,10 +202,14 @@ final readonly class ToolchainPlan
          * and at nothing else, which is what makes §8.7.12's guarantee
          * hold: a contributing repository's own `antora-playbook.yml` is
          * still on disk and is simply never named.
+         *
+         * The configuration is joined as it stands. A declared one is a
+         * schema `repositoryPath`, which refuses a leading slash before a
+         * plan exists, and the presets' candidates have none.
          */
         $configuration = $this->composition instanceof GeneratedComposition
             ? $this->composition->path()
-            : ($this->configuration === null ? '' : $this->sourceDir.'/'.ltrim($this->configuration, '/'));
+            : ($this->configuration === null ? '' : $this->sourceDir.'/'.$this->configuration);
 
         return array_merge(
             $this->preset->environment,
@@ -219,10 +238,9 @@ final readonly class ToolchainPlan
      * §8.5.6's `environment` stage, or null when it has no work.
      *
      * 🛑 Null rather than an empty script, because the difference is a
-     * container start on every build. Phase 06 recorded this stage as
-     * `skipped.toolchain_prebaked`, which was honest then; a preset with no
-     * dependencies to install and a repository with no hooks is still that
-     * case, and saying so beats a container that runs `true`.
+     * container start on every build. A preset with no dependencies to install and
+     * a repository with no hooks is the `skipped.toolchain_prebaked` case, and saying
+     * so beats a container that runs `true`.
      */
     public function environmentScript(): ?string
     {
@@ -295,9 +313,8 @@ final readonly class ToolchainPlan
      *
      * `html` always, because `html/index.html` is mandatory. The offline
      * formats are §8.4.2's `formats` key intersected with what the preset can
-     * actually produce — Phase 12 owns PDF, EPUB and htmlzip, so today that
-     * intersection is empty for every shipped preset and a repository asking
-     * for `formats: all` gets its HTML rather than a refusal.
+     * actually produce, so a repository asking for `formats: all` gets what its
+     * preset can build rather than a refusal.
      *
      * @return list<string>
      */

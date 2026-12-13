@@ -15,6 +15,7 @@ use App\Auth\Providers\Oidc\OidcExchange;
 use App\Auth\Providers\Oidc\OidcRefused;
 use App\Auth\Providers\Oidc\OidcRejection;
 use App\Auth\Providers\Oidc\ProviderMetadata;
+use App\Http\Controllers\Readers\OidcCallbackController;
 use App\Models\Domain;
 use App\Models\Organisation;
 use App\Models\Project;
@@ -34,6 +35,11 @@ use Tests\TestCase;
  * token. These two are properties of the stored exchange — single use needs a
  * row to latch, and "mandatory" needs a builder with no way to opt out — so
  * they are asserted here, against the real table.
+ *
+ * It drives {@see OidcCallbackController} through its route and names it here,
+ * because `mutation-scope.php` finds a changed class's tests by name
+ * (§9.4). Without the name, a change to the controller would not run this
+ * file under the mutation gate.
  */
 final class OidcExchangeTest extends TestCase
 {

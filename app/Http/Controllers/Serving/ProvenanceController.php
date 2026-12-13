@@ -55,16 +55,23 @@ use Symfony\Component\HttpFoundation\Response;
  * hot path, so there is nothing to optimise away.
  *
  * 🛑 **And it is a document of its version, so it is read only by a reader who
- * may read that version (S1-12, CWE-862).** Until Phase 38 the host check was
- * the whole of the check: any published build of a private project, hidden
- * and restricted versions included, gave anyone its source repository, commit
- * and builder. Build identifiers are UUIDv7 and hard to guess, but
- * `/_/x/{component}/_xref.json` listed them to anonymous callers (S1-11).
- * §8.12.14 allows no path that bypasses a decision, so this one now takes the
- * same decision as a page of the build's component.
+ * may read that version (S1-12, CWE-862).** A host check alone would give
+ * anyone the source repository, commit and builder of any published build
+ * of a private project, hidden and restricted versions included. Build
+ * identifiers are UUIDv7 and hard to guess, but a cross-reference map can
+ * list them (S1-11). §8.12.14 allows no path that bypasses a decision, so
+ * this one takes the same decision as a page of the build's component.
  */
 final class ProvenanceController
 {
+    /**
+     * @param  ArtifactStore  $store  where artifact trees are kept
+     * @param  RoutingSnapshotLoader  $snapshots  the host's routing snapshot, the serving path's
+     *                                            one database read (§8.9.1)
+     * @param  ManifestReader  $manifests  a version's manifest, and the files it lists
+     * @param  ReaderResolver  $readers  the reader a request presents
+     * @param  ReaderGate  $gate  §8.12.21's gate: load the policy, decide, record
+     */
     public function __construct(
         private readonly ArtifactStore $store,
         private readonly RoutingSnapshotLoader $snapshots,

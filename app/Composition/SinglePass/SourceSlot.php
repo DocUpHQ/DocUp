@@ -50,6 +50,11 @@ final readonly class SourceSlot
         public bool $isPrimary,
     ) {}
 
+    /**
+     * The slot one component's source occupies in a single-pass build.
+     *
+     * @param  bool  $isPrimary  whether the component's mount is the version's primary one
+     */
     public static function for(
         Component $component,
         ComponentSource $source,

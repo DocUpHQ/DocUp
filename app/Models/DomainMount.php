@@ -22,17 +22,16 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 /**
  * Where a project is served on a hostname (§8.10.1, §10.5).
  *
- * The table has existed since Phase 04, which created it with its full column
- * set and nothing that wrote to it but a test fixture — the serving path reads
- * it through {@see App\Serving\RoutingSnapshotLoader} and never through
- * Eloquent, because §8.9.1 requires the resolver to take a pre-loaded snapshot.
- * This model is the **write** side, and it arrives with §8.2.6's collections
+ * The serving path reads the table through
+ * {@see App\Serving\RoutingSnapshotLoader} and never through Eloquent,
+ * because §8.9.1 requires the resolver to take a pre-loaded snapshot.
+ * This model is the **write** side, and §8.2.6's collections use it,
  * because a collection member is a `domain_mounts` row: "Every hosting shape —
  * … path-prefix portal, collection grouping and preview host — MUST be a
  * `domain_mounts` row keyed `(domain_id, path_prefix)`."
  *
- * Domain claiming, verification and the rest of §8.10 are Phase 18's and
- * Phase 19's. Mounting a project on a domain that already exists is not that,
+ * Domain claiming, verification and the rest of §8.10 are `App\Domains`'.
+ * Mounting a project on a domain that already exists is not that,
  * and the two are kept apart deliberately: nothing here creates or verifies a
  * `domains` row.
  *
@@ -99,7 +98,7 @@ final class DomainMount extends Model
     /**
      * The hostname this mount hangs off.
      *
-     * Added in Phase 33 for {@see Domains::unmount()}, which has
+     * For {@see Domains::unmount()}, which has
      * to reconcile §8.10.20's shared-origin flag on the *domain* after removing
      * one of its mounts. Resolving it by key there instead would have put a
      * second lookup of this foreign key in a service that already has the row.

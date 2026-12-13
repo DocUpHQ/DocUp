@@ -148,6 +148,32 @@ done
 
 printf '\n'
 
+# ------------------------------------- SPEC 8.9.8: the handoff is internal ----
+#
+# 🛑 Phase 45 (RM-102 L-12). The handoff location serves artifact bytes with no
+# access decision, so it must answer internal redirects and nothing else.
+# Requested directly, a real artifact of the PRIVATE build must not be 200: on
+# nginx that is the `internal;` directive, on Caddy it is `file_server` living
+# only inside the X-Accel-Redirect handler. Before Phase 45 nothing requested
+# /_internal/ at all, so deleting `internal;` left this script green. The id is
+# the last publish's, which the loop above sends to the private host.
+PRIVATE_BUILD="$(tr -d '\n' < /tmp/edge-publish.json | sed -n 's/.*"build":{"id":"\([0-9a-fA-F-]*\)".*/\1/p')"
+
+if [ -z "$PRIVATE_BUILD" ]; then
+    fail 'the private publish named no build id, so /_internal/ could not be probed'
+else
+    curl -sS --path-as-is -D /tmp/edge-internal.h -o /dev/null \
+        -H "Host: ${HOST}" "${BASE}/_internal/builds/${PRIVATE_BUILD}/html/index.html"
+
+    if grep -qiE '^HTTP/[0-9.]+ 200' /tmp/edge-internal.h; then
+        fail '/_internal/ served a private artifact to a direct request: the handoff location is public'
+    else
+        pass "/_internal/ refuses a direct request for a real artifact ($(head -1 /tmp/edge-internal.h | tr -d '\r'))"
+    fi
+fi
+
+printf '\n'
+
 # ------------------------------------------------- a public document, 200 ----
 req "$HOST" "$PUBLIC_PATH" /tmp/edge-public.h
 
@@ -349,6 +375,51 @@ else
     else
         fail '🛑 SPEC 8.12.11: no __Host-docup_grant on a member read — the edge dropped Set-Cookie'
     fi
+
+    # 🛑 And the member's revalidation is as private as the member's 200
+    # (SPEC 8.9.9, SPEC 9.3.2, RM-263). A 304 updates the headers a cache
+    # stored, and it is the answer a repeat reader gets most often. A driver
+    # that loses or rewrites a directive on the 304 path makes a private
+    # document cacheable on the one request nobody looks at.
+    PRIVATE_ETAG="$(header_values ETag /tmp/edge-private-auth.h | head -1)"
+
+    if [ -z "$PRIVATE_ETAG" ]; then
+        fail "a member's private 200 carries no ETag, so its 304 cannot be checked"
+    else
+        req "$PRIVATE_HOST" "$PUBLIC_PATH" /tmp/edge-private-304.h \
+            -H "Cookie: __Host-docup_rsess=${PRIVATE_SESSION}" \
+            -H "If-None-Match: ${PRIVATE_ETAG}"
+
+        if grep -qiE '^HTTP/[0-9.]+ 304' /tmp/edge-private-304.h; then
+            pass "a member's repeat request is 304 (SPEC 8.9.9)"
+
+            for axis in Cache-Control CDN-Cache-Control; do
+                v="$(header_values "$axis" /tmp/edge-private-304.h | tr '[:upper:]' '[:lower:]')"
+
+                if printf '%s' "$v" | grep -q 'private' \
+                    && printf '%s' "$v" | grep -q 'no-store' \
+                    && ! printf '%s' "$v" | grep -q 'public'; then
+                    pass "${axis} is private and no-store on a member's 304"
+                else
+                    fail "🛑 ${axis} must be private and no-store on a member's 304, got: ${v:-nothing}"
+                fi
+            done
+
+            if header_values Vary /tmp/edge-private-304.h | grep -qi 'cookie'; then
+                pass "Vary names Cookie on a member's 304"
+            else
+                fail "🛑 Vary must name Cookie on a member's 304 (got: $(header_values Vary /tmp/edge-private-304.h))"
+            fi
+
+            if [ "$(header_count Cache-Tag /tmp/edge-private-304.h)" -eq 0 ]; then
+                pass "a member's 304 carries no cache tag"
+            else
+                fail "a member's 304 must carry no Cache-Tag"
+            fi
+        else
+            fail "a member's repeat request must be 304 (got: $(head -1 /tmp/edge-private-304.h | tr -d '\r'))"
+        fi
+    fi
 fi
 
 # ------------------------------------------- SPEC 18.18 on the 304 path ------
@@ -359,17 +430,13 @@ fi
 # a config that forgot it passes every check above and fails here. That is the
 # property under test and it is a property of the driver, not of the document.
 #
-# 🛑 **On the PUBLIC host since Phase 21**, because an anonymous reader can no
-# longer obtain a private 200 to revalidate (SPEC 8.12.22, above) and therefore
+# 🛑 **On the PUBLIC host**, because an anonymous reader cannot obtain a
+# private 200 to revalidate (SPEC 8.12.22, above) and therefore
 # cannot obtain a private ETag. The `always` concern is unchanged — a dropped
 # `Cache-Control` on a 304 is a dropped header whatever the project's
-# visibility — so moving the probe keeps the driver property covered.
-#
-# 🛑 What is **not** covered any more, and is not pretended to be: the
-# `private, no-store` + `Vary: Cookie` combination specifically on a 304. It
-# needs an authorised reader revalidating a private document, which arrives with
-# Phase 22's reader sessions. Recorded in the build log as owed rather than
-# quietly dropped.
+# visibility — so moving the probe keeps the driver property covered. The
+# private combination on a 304, `private, no-store` with `Vary: Cookie`, is
+# checked above with the member's session (RM-263).
 ETAG="$(header_values ETag /tmp/edge-public.h | head -1 | tr -d "\r")"
 
 if [ -z "$ETAG" ]; then

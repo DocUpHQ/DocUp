@@ -43,6 +43,7 @@ final class TlsAccountCommand extends Command
 
     protected $description = 'Register an ACME account and seal its key (§8.10.14, §8.10.15)';
 
+    /** Register an ACME account and seal its key (§8.10.14, §8.10.15). */
     public function handle(EnvelopeCipher $cipher): int
     {
         $label = $this->text('label', 'default');

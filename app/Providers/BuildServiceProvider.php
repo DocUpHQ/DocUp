@@ -34,7 +34,7 @@ final class BuildServiceProvider extends ServiceProvider
     public function register(): void
     {
         /*
-         * §11.4's seam: `runc | gvisor | kubernetes | external`. Phase 06
+         * §11.4's seam: `runc | gvisor | kubernetes | external`. DocUp
          * ships the first; §11.5's `scale` profile is a swap here and
          * nothing else, which is the whole reason the interface exists from
          * the first implementation rather than being extracted later.

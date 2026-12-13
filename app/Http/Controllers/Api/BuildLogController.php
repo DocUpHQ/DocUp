@@ -45,8 +45,12 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final class BuildLogController extends Controller
 {
+    /** @param  BuildLogArchive  $archive  a finished build's archived log */
     public function __construct(private readonly BuildLogArchive $archive) {}
 
+    /**
+     * A page of the build's log from a sequence number, with the cursor to read on from (§8.5.22).
+     */
     public function __invoke(Request $request, string $build): Response
     {
         $model = BuildAccess::resolve($request, $build);

@@ -34,13 +34,11 @@ use Illuminate\Http\Request;
  * creates the organisation here. Everything **inside** a tenant — which is
  * everything a tenant's own automation needs — is reachable with a token.
  *
- * 🛑 Phase 33 found that nothing granted the role at all, so for thirty-two
- * phases this endpoint was reachable by nobody on a fresh installation while
- * `docup:doctor` reported it healthy. {@see InstallationOwners} is
- * the one place that writes and counts the role now, and the doctor fails
- * without one. A non-interactive CLI organisation-create for a provisioning
- * script with no terminal is owed to Phase 36 — recorded in §17's correction
- * to this phase's exit criterion rather than left to be rediscovered.
+ * 🛑 {@see InstallationOwners} is the one place that writes and counts the
+ * role, and the doctor fails without one: with nothing granting it, this
+ * endpoint would be reachable by nobody on a fresh installation while
+ * `docup:doctor` reported it healthy. A provisioning script with no
+ * terminal uses `docup:organisations:create` instead.
  *
  * 🛑 No `tenant` middleware and no organisation in the path: there is no tenant
  * yet. {@see Organisations::create()} spans organisations explicitly, because
@@ -48,6 +46,7 @@ use Illuminate\Http\Request;
  */
 final class OrganisationController
 {
+    /** @param  Organisations  $organisations  creates a tenant (§8.2.1) */
     public function __construct(private readonly Organisations $organisations) {}
 
     /** Create an organisation (§8.2.1). */

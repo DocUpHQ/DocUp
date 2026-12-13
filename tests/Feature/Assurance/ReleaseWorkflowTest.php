@@ -12,11 +12,11 @@ use PHPUnit\Framework\TestCase;
 use Symfony\Component\Yaml\Yaml;
 
 /**
- * 🛑 §15.6, §9.4, §17 Phase 39 (CI-03, CI-08, CI-09): a release waits for the
+ * 🛑 §15.6, §9.4 (CI-03, CI-08, CI-09): a release waits for the
  * gate, the job that can sign does nothing else, and what it signs verifies
  * only as this workflow's.
  *
- * Until Phase 39 a `v*` tag started `gate`, `scanners` and `release` as three
+ * Until CI-03 a `v*` tag started `gate`, `scanners` and `release` as three
  * independent workflows, and `release` published a signed, non-draft release
  * in about forty seconds, long before the gate's thirteen minutes or the image
  * scan could fail. One job held `contents: write` and `id-token: write`, ran
@@ -160,7 +160,7 @@ final class ReleaseWorkflowTest extends TestCase
 
     /**
      * 🛑 CI-08: every verification names one signer, this workflow on a tag
-     * pushed to it. Until Phase 39 a pattern over the repository accepted a
+     * pushed to it. Until then a pattern over the repository accepted a
      * certificate from any workflow on any ref, a feature branch included,
      * and `VERIFYING.md` told operators to use the same pattern.
      */

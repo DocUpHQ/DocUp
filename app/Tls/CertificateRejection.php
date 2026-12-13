@@ -52,6 +52,7 @@ enum CertificateRejection: string
     /** 🛑 §8.10.12: the permission endpoint is HTTPS on a hostname this installation serves. */
     case PermissionEndpointDeadlock = 'certificate.permission_endpoint_deadlock';
 
+    /** The stable identifier a refusal carries: the case's value. */
     public function identifier(): string
     {
         return $this->value;

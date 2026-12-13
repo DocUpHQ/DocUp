@@ -8,7 +8,6 @@ declare(strict_types=1);
 namespace App\Addons;
 
 use App\Access\AccessSurface;
-use App\Http\Controllers\Serving\DownloadController;
 use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Serving\OfflineFormat;
@@ -25,8 +24,8 @@ use App\Versions\VersionOrder;
  *   §8.6.4 comparator — `semver` (default), `pep440`, `calver`, `alphabetical`
  *   or an explicit custom order — with a separate per-project toggle for
  *   whether `latest` and `stable` are pinned to the top of the list or sorted
- *   in place." 🛑 Delegated whole to {@see VersionOrder}, which Phase 10 built
- *   and which is also what the dashboard and the API use. A second ordering
+ *   in place." 🛑 Delegated whole to {@see VersionOrder},
+ *   which is also what the dashboard and the API use. A second ordering
  *   here would be the failure §8.6.4 names: "A list ordered one way and a
  *   pointer derived another."
  *
@@ -53,6 +52,7 @@ use App\Versions\VersionOrder;
  */
 final readonly class Flyout
 {
+    /** @param  VersionOrder  $order  the version order the flyout and the API share (§8.6.5) */
     public function __construct(private VersionOrder $order) {}
 
     /**
@@ -140,7 +140,7 @@ final readonly class Flyout
      *
      * 🛑 And the URL is built from §7.3's `/_/downloads/{language}/{version}/
      * {format}` shape **whatever the project's versioning scheme is**, because
-     * that is what {@see DownloadController}
+     * that is what `App\Http\Controllers\Serving\DownloadController`
      * answers on — including `single_version`, where a documentation URL
      * carries neither segment.
      *

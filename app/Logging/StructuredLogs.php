@@ -31,6 +31,11 @@ use Monolog\Logger as MonologLogger;
  */
 final class StructuredLogs
 {
+    /**
+     * Add §15.1's correlation processor to the channel.
+     *
+     * @throws \LogicException when the channel is not Monolog, and so cannot carry one
+     */
     public function __invoke(Logger $logger): void
     {
         $monolog = $logger->getLogger();

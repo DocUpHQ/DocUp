@@ -28,10 +28,6 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * key, its mounts and its history. Collapsing the two would make both cases
  * a migration.
  *
- * Created in Phase 05 rather than Phase 13 because it carries the foreign key
- * to `repositories` — §10.2 says exactly that, and names it as the reason the
- * table was absent from Phase 03.
- *
  * @property-read string $id
  * @property string $organisation_id
  * @property string $component_id

@@ -37,6 +37,7 @@ use Illuminate\Support\Facades\DB;
  */
 final class BuildCancelController extends Controller
 {
+    /** Record a request to cancel the build; the runner acts on it (§8.5.23). */
     public function __invoke(Request $request, string $build): JsonResponse
     {
         $model = BuildAccess::resolve($request, $build);

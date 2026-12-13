@@ -14,7 +14,7 @@
 # `environment` stage installs it through the proxy - which is what that
 # stage, and PyPI's place on the allowlist, exist for.
 
-# The tag names the line and the digest the bytes (Phase 39, CI-10; §9.3.6);
+# The tag names the line and the digest the bytes (CI-10; §9.3.6);
 # deploy/Dockerfile says why. Resolved on 2026-12-10.
 FROM python:3.13-alpine@sha256:758d04216452bb905dc25d2c34792b88c111eb4306b754a4cabb655293fca8a5
 
@@ -29,10 +29,10 @@ ARG MYST_VERSION=4.0.0
 
 # pip itself, to 26.3, for the reason deploy/Dockerfile.mkdocs gives: the base
 # image's 26.2.2 vendors msgpack and urllib3 releases with advisories, and the
-# image scan reads pip's own list of what it vendors (Phase 39, CI-10).
+# image scan reads pip's own list of what it vendors (CI-10).
 ARG PIP_VERSION=26.3
 
-# 🛑 The braces are load-bearing (Phase 39, CI-12), for the reason
+# 🛑 The braces are load-bearing (CI-12), for the reason
 # deploy/Dockerfile.mkdocs gives: without them a failed `pip install` built an
 # image anyway. pip replaces itself first, as it does there.
 RUN pip install --no-cache-dir "pip==${PIP_VERSION}" \
@@ -80,7 +80,7 @@ RUN pip install --no-cache-dir "pip==${PIP_VERSION}" \
 ARG TEXLIVE_PACKAGES="texlive texmf-dist-latexextra texmf-dist-fontsrecommended"
 
 # The list reaches `apk` through `xargs`, which splits it on whitespace as the
-# unquoted expansion this replaces did (Phase 39, CI-12), so the same three
+# unquoted expansion this replaces did (CI-12), so the same three
 # packages are installed. The pipe is why the shell sets `pipefail` from here
 # on: without it, a failure on the left of a pipe is lost. /bin/ash is the
 # shell this Alpine base already runs.

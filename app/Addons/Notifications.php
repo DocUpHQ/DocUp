@@ -149,7 +149,7 @@ final readonly class Notifications
      *
      * 🛑 One expression, and that is the point of deciding it from the host:
      * §8.20.1 makes the preview domain the definition of a preview, so there is
-     * nothing to infer and nothing for Phase 32 to re-wire.
+     * nothing to infer and nothing to re-wire.
      */
     private function pullRequest(AddonsContext $context): ?Banner
     {
@@ -162,8 +162,8 @@ final readonly class Notifications
      * §8.6.13's banner, carried in the payload so the closed shadow root can
      * render it.
      *
-     * Phase 27 recorded this as owed ("§8.6.13's banner inside P28's closed
-     * shadow root"). {@see TranslationNotice} already emits the response header
+     * §8.6.13's banner, inside the chrome's closed shadow root.
+     * {@see TranslationNotice} already emits the response header
      * an operator or a proxy reads; this is the same fact in the one place a
      * script can read it, because 🛑 a document's own JavaScript cannot read its
      * own response headers and nothing rewrites documentation on the serving

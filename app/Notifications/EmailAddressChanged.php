@@ -20,6 +20,7 @@ use Illuminate\Notifications\Notification;
  */
 final class EmailAddressChanged extends Notification
 {
+    /** @param  string  $newAddress  where the account's mail goes now, told to the address it no longer goes to */
     public function __construct(private readonly string $newAddress) {}
 
     /**
@@ -30,6 +31,7 @@ final class EmailAddressChanged extends Notification
         return ['mail'];
     }
 
+    /** The mail to the old address, naming the new one. */
     public function toMail(object $notifiable): MailMessage
     {
         $installation = config('app.name');

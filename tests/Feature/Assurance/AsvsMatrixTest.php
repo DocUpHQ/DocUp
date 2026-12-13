@@ -190,7 +190,13 @@ final class AsvsMatrixTest extends TestCase
                 $id.'\'s acceptance date is not an ISO date',
             );
 
-            $this->assertStringStartsWith('Phase ', (string) $row['accepted_in'], $id);
+            // §15.6 makes the DCO sign-off the attestation, so the row names the
+            // commit that carried it: a reader can open it and see who signed.
+            $this->assertMatchesRegularExpression(
+                '/^[0-9a-f]{7,40}$/',
+                (string) $row['accepted_in'],
+                $id.'\'s acceptance does not name the commit that carried it',
+            );
         }
 
         $source = (string) file_get_contents(self::MATRIX);

@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Portability;
 
 use App\Auth\OrganisationContext;
+use App\Domains\Domains;
 use App\Models\Collection;
 use App\Models\CollectionProject;
 use App\Models\Domain;
@@ -216,6 +217,49 @@ final class RtdImportTest extends TestCase
 
         $this->assertInstanceOf(DomainMount::class, $mount);
         $this->assertSame('projects/cli', $mount->path_prefix);
+    }
+
+    /**
+     * 🛑 §8.21.2: the subproject's canonical URL is the one Read the Docs
+     * served, under its superproject's host. So it is created with no
+     * default subdomain, and its member mount is its canonical one (RM-253).
+     * A default subdomain written first would have taken the canonical mode,
+     * and every page's `rel=canonical` would point away from the URL its
+     * readers know.
+     */
+    public function test_a_subproject_is_canonical_under_its_superproject(): void
+    {
+        $this->import();
+
+        $mounts = DomainMount::query()->where('project_id', $this->project('acme-cli')->id)->get();
+
+        $this->assertSame(
+            [['projects/cli', 'canonical']],
+            $mounts->map(static fn (DomainMount $mount): array => [$mount->path_prefix, $mount->mode])->all(),
+            'its member mount, and no default subdomain',
+        );
+    }
+
+    /**
+     * A host the superproject may not have is reported, and the project is
+     * not imported, rather than the walk stopping: §8.10.9 keeps a released
+     * host from every other organisation for 90 days, and an import whose
+     * URLs resolve nowhere is not a migration.
+     */
+    public function test_a_superproject_whose_host_is_refused_is_reported_and_not_imported(): void
+    {
+        $previous = Organisation::query()->create(['name' => 'Previous', 'slug' => 'prev-'.bin2hex(random_bytes(4))]);
+        $host = 'acme-sdk.'.Origins::normalise((string) config('docup.origins.docs'));
+
+        app(OrganisationContext::class)->for($previous->id);
+        $domains = app(Domains::class);
+        $domains->release($domains->add($previous->id, $host, 'default_subdomain'));
+        app(OrganisationContext::class)->for($this->organisation->id);
+
+        $report = $this->import();
+
+        $this->assertContains('not imported: domain.tombstoned', $this->findingsFor($report, 'acme-sdk'));
+        $this->assertNull(Project::query()->where('slug', 'acme-sdk')->first());
     }
 
     /**

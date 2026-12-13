@@ -86,6 +86,7 @@ final class WebhookIntegration extends Model
         return $this->belongsTo(Repository::class);
     }
 
+    /** Whether deliveries from the integration are accepted. */
     public function isActive(): bool
     {
         return $this->state === 'active';

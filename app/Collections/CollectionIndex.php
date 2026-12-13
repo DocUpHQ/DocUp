@@ -22,19 +22,18 @@ use Illuminate\Support\Facades\DB;
  *
  * 🛑 **Fail-closed, and that is why the filter is `=== public` rather than a
  * decision.** §4.3/7 and §12.3 give every reader access decision exactly one
- * call site — `EffectiveAccess`, which arrives in Phase 21 — and a second one
- * written here would be the duplicate that requirement exists to forbid. So
- * this is not a decision at all: it is the subset of members that are
- * **provably public** by the two stored columns §8.12.8 intersects, and
- * everything else is absent. When Phase 21 lands, the predicate below is
- * replaced by the real decision for an identified reader, and the anonymous
- * answer it gives must equal this one — which is a test Phase 21 owes.
+ * call site, `EffectiveAccess`, and a second one written here would be the
+ * duplicate that requirement exists to forbid. So this is not a decision at all:
+ * it is the subset of members that are **provably public** by the two stored
+ * columns §8.12.8 intersects, and everything else is absent. The anonymous
+ * answer `EffectiveAccess` gives must equal this one.
  *
  * Fail-closed is the right direction for the error: a member wrongly absent
  * is a missing link, a member wrongly present is a disclosure.
  */
 final readonly class CollectionIndex
 {
+    /** @param  OrganisationContext  $context  reads across organisations */
     public function __construct(private OrganisationContext $context) {}
 
     /**

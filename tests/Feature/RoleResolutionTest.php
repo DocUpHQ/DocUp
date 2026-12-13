@@ -194,6 +194,50 @@ final class RoleResolutionTest extends TestCase
     }
 
     /** A role on one project says nothing about another. */
+    /**
+     * 🛑 A stored role this release does not know grants nothing, and costs
+     * the person nothing they do hold. `rolesFor()` gives the reason.
+     *
+     * Outside strict mode MySQL stores an ENUM value it does not know as
+     * `''`, which is as near as a test can come to a row written by a newer
+     * schema without changing this one. The unknown row is written first, so
+     * it is read first: a loop that stopped at it, rather than stepping over
+     * it, would lose the role after it.
+     */
+    public function test_a_stored_role_this_release_does_not_know_grants_nothing_and_costs_nothing(): void
+    {
+        $mode = (string) DB::scalar('SELECT @@SESSION.sql_mode');
+        DB::statement("SET SESSION sql_mode = ''");
+
+        try {
+            DB::table('role_assignments')->insert([
+                'id' => Uuid::v7(),
+                'organisation_id' => $this->organisation->id,
+                'subject_type' => 'user',
+                'subject_id' => $this->user->id,
+                'scope_type' => 'organisation',
+                'scope_id' => $this->organisation->id,
+                'role' => 'a_role_from_a_later_release',
+                'source' => 'manual',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        } finally {
+            DB::statement('SET SESSION sql_mode = ?', [$mode]);
+        }
+
+        $this->assertSame('', DB::table('role_assignments')->where('subject_id', $this->user->id)->value('role'), 'the fixture: an unknown value, kept');
+
+        $this->grant(Role::OrgMember, 'organisation', $this->organisation->id);
+
+        $this->assertSame([Role::OrgMember], $this->resolver->rolesFor($this->user, null, $this->organisation->id));
+        $this->assertSame([Role::OrgMember], $this->resolver->rolesAnywhere($this->user, $this->organisation->id));
+        $this->assertEqualsCanonicalizing(
+            Role::OrgMember->capabilities(),
+            $this->resolver->capabilitiesAnywhereIn($this->user, $this->organisation->id),
+        );
+    }
+
     public function test_a_project_role_does_not_leak_to_a_sibling_project(): void
     {
         $other = Project::query()->create(['slug' => 'other', 'name' => 'Other']);

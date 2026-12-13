@@ -183,10 +183,9 @@ final class Invalidation
      * 🛑 Not bumped by a dashboard **role** change. §10.8 gives that to
      * `permission_epoch` ({@see self::bumpPermission()}), which is the third
      * term of the same combined epoch. Widening this epoch's trigger list to
-     * cover it would have closed the same window and made the registry's own
-     * declaration false, which is why Phase 22 recorded the gap in
-     * {@see ReaderSessions} instead and Phase 40 closed it with the right
-     * counter.
+     * cover it would close the same window and make the registry's own
+     * declaration false, so the right counter closes it instead and
+     * {@see ReaderSessions} re-derives the role on the next request.
      *
      * @param  string  $projectId  raw 16 bytes
      * @param  string  $cause  one of §10.8's three: reader deprovision, group

@@ -30,12 +30,6 @@ use App\Seo\PublicProjectIndex;
  * which the answers are considered, and therefore no ordering bug — the
  * failure mode in an override chain is that the last writer wins and somebody
  * adds a fourth input at the wrong end.
- *
- * Phase 04 serves public documentation only (§17: "Authentication beyond public"
- * is out of scope), so the third input is constant `true` for now. It is a
- * parameter rather than omitted because §17 puts the lattice columns on tables
- * created in P03 and P04 "rather than being added here" — the shape has to be
- * right before anything serves, or the check is retrofitted onto a live path.
  */
 final class CachePolicy
 {
@@ -372,6 +366,11 @@ final class CachePolicy
     /** §8.2.7's index: see {@see self::forInstallationIndex()} for why it is this short. */
     private const INSTALLATION_INDEX_MAX_AGE = 60;
 
+    /**
+     * Directives for a branding asset addressed by its content hash: public for
+     * a year, or for `branding.immutable_max_age`. A changed asset has a new
+     * URL, so no cached copy is ever stale.
+     */
     public static function forImmutableBrandingAsset(): CacheDirectives
     {
         $configured = config('branding.immutable_max_age');
@@ -466,9 +465,10 @@ final class CachePolicy
      * {@see self::forImmutableBrandingAsset()}. The script is identical for
      * every reader and names no tenant, so a *public* entry would cross no
      * boundary; it is **private** anyway, because §7.3's rule is stated without
-     * exception for this namespace and Phase 27 already spent the one divergence
-     * this product should take from it — on a path whose bytes are named by their
-     * own hash, which this one deliberately is not.
+     * exception for this namespace, and the one divergence this product takes
+     * from it is already spent — on a path whose bytes are named by their own
+     * hash ({@see self::forImmutableBrandingAsset()}), which this one
+     * deliberately is not.
      *
      * The cost of that choice is one conditional request per reader per hour
      * rather than zero, answered by a 304 from a strong ETag over the script's
@@ -488,7 +488,8 @@ final class CachePolicy
      * is renamed, so a purge after a rename would miss exactly the content the
      * rename made wrong.
      *
-     * @param  string|null  $themeId  null until Phase 16 assigns themes
+     * @param  string|null  $themeId  §9.3.3's theme scope; no caller passes
+     *                                one, so no response carries a `t-` tag
      * @return list<string>
      */
     public static function tagsFor(

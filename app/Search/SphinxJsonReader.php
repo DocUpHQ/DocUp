@@ -49,6 +49,7 @@ final readonly class SphinxJsonReader
     /** The largest single `.fjson` decoded. */
     public const int MAX_PAGE_BYTES = 4 * 1024 * 1024;
 
+    /** @param  SectionExtractor  $extractor  one search document per heading (§8.16.3) */
     public function __construct(private SectionExtractor $extractor) {}
 
     /**

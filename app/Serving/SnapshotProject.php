@@ -41,8 +41,8 @@ final class SnapshotProject
      *                              and a grant verified against one of them
      *                              would survive a revoke
      * @param  int  $permissionEpoch  §10.8; bumped by a dashboard role change
-     *                                that reaches this project (Phase 40,
-     *                                RM-79). 🛑 The third term of the same sum,
+     *                                that reaches this project (RM-79).
+     *                                🛑 The third term of the same sum,
      *                                for the same reason: the grant carries the
      *                                reader's `members` level, and a role
      *                                revoked mid-session must refuse it on the
@@ -108,8 +108,7 @@ final class SnapshotProject
 
     /**
      * 🛑 §8.12.11's "combined policy and identity epoch", for this project as
-     * the snapshot saw it — with `permission_epoch` as its third term since
-     * Phase 40.
+     * the snapshot saw it — with `permission_epoch` as its third term (RM-79).
      *
      * Here rather than at each call site, because a grant minted against one
      * epoch and verified against the other is a revoke that does not take

@@ -44,8 +44,10 @@ final class NotificationSubscriptionController
     use ResolvesApiSubjects;
     use ResolvesTokenActor;
 
+    /** @param  Subscriptions  $subscriptions  the one write path for subscriptions (§8.18.4) */
     public function __construct(private readonly Subscriptions $subscriptions) {}
 
+    /** The token holder's own notification subscriptions (§8.18.4). */
     public function index(Request $request): JsonResponse
     {
         $actor = $this->subject($request);
@@ -76,6 +78,7 @@ final class NotificationSubscriptionController
         ]);
     }
 
+    /** Subscribe the token's holder to a notification (§8.18.4). */
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -126,6 +129,7 @@ final class NotificationSubscriptionController
         return new JsonResponse(['data' => Presenter::notificationSubscription($subscription)], 201);
     }
 
+    /** Remove one of the token holder's subscriptions (§8.18.4). */
     public function destroy(Request $request, string $subscription): JsonResponse
     {
         $resolved = $this->locate(NotificationSubscription::class, $subscription);

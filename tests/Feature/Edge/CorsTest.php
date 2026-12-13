@@ -14,7 +14,7 @@ use Tests\TestCase;
 
 /**
  * 🛑 §9.3.4: "Wildcard CORS MUST NOT be emitted on documentation or
- * documentation APIs" (Phase 38, D1-11).
+ * documentation APIs" (D1-11).
  *
  * Until Phase 38 there was no `config/cors.php`, so Laravel's default applied:
  * `Access-Control-Allow-Origin: *` on `api/*`, the documentation search API

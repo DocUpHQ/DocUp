@@ -99,6 +99,7 @@ final class Origins
         return rtrim($host, '.');
     }
 
+    /** Whether two hosts have the same registrable domain (eTLD+1). */
     public static function shareRegistrableDomain(string $a, string $b): bool
     {
         $a = self::registrable($a);
@@ -108,7 +109,7 @@ final class Origins
     }
 
     /**
-     * Whether a host is a loopback name (Phase 38, S2-03).
+     * Whether a host is a loopback name (S2-03).
      *
      * RFC 6761 reserves `localhost` and every name under it for the loopback,
      * so a page served there reaches only the machine it runs on. That is the
@@ -122,8 +123,8 @@ final class Origins
     }
 
     /**
-     * 🛑 Refuse debug mode on any origin another machine can reach (Phase 38,
-     * S2-03).
+     * 🛑 Refuse debug mode on any origin another machine can reach
+     * (S2-03).
      *
      * Laravel's debug exception page renders the stack, the SQL with its
      * bindings and every inbound header, the requester's `Cookie` included, to

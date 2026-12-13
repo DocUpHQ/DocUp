@@ -20,7 +20,7 @@ use Illuminate\Console\Command;
 
 /**
  * `docup:organisations:create` — the first organisation, from a terminal or a
- * provisioning script (Phase 42, RM-22 O-01).
+ * provisioning script (RM-22 O-01).
  *
  * The dashboard's endpoint is session-only, because §8.13.6 forbids a token
  * holding `installation.organisation.create`; that left a script with no
@@ -49,6 +49,7 @@ final class OrganisationsCreateCommand extends Command
 
     protected $description = 'Create an organisation and its first administrator (§8.2.1)';
 
+    /** Create an organisation and its first administrator (§8.2.1). */
     public function handle(Organisations $organisations, RoleGrants $grants, OrganisationContext $context): int
     {
         $email = $this->option('as');

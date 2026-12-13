@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Domains;
 
 use App\Artifacts\Publisher;
+use App\Audit\Exceptions\AuditKeyMissing;
 use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
 use App\Composition\Components;
@@ -25,13 +26,18 @@ use App\Domains\Reverification;
 use App\Models\Build;
 use App\Models\Domain;
 use App\Models\DomainEvent;
+use App\Models\DomainMount;
 use App\Models\DomainTombstone;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
+use App\Retention\Retention;
+use App\Retention\RetentionClass;
 use App\Support\Uuid;
+use App\Tls\PermittedHosts;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -458,7 +464,140 @@ final class CustomDomainTest extends TestCase
         $this->assertSame('max-age=31536000; includeSubDomains', HstsPolicy::header($domain));
     }
 
+    /**
+     * 🛑 The installation's own apexes are never a tenant's. An origin left
+     * unset is skipped rather than read as the end of the list, so the
+     * apexes after it are still refused, and one written without a scheme
+     * is compared as the host it is.
+     */
+    public function test_the_installations_own_apexes_are_not_claimable(): void
+    {
+        config()->set('docup.origins.preview', null);
+        config()->set('docup.origins.app', 'https://app.hosting.example');
+        config()->set('docup.origins.assets', 'assets.hosting.example');
+
+        foreach (['app.hosting.example', 'assets.hosting.example'] as $host) {
+            try {
+                $this->domains->add($this->organisation->id, $host);
+                $this->fail('🛑 '.$host.' is the installation\'s own');
+            } catch (DomainRefused $refused) {
+                $this->assertSame('domain.host_reserved', $refused->identifier(), $host);
+            }
+        }
+
+        $this->assertSame(0, Domain::query()->whereIn('host', ['app.hosting.example', 'assets.hosting.example'])->count());
+    }
+
+    /**
+     * An allowlist of blanks is no allowlist: the mount serves every version
+     * rather than none, because `[]` is what an empty form field sends. A
+     * real allowlist is stored trimmed and once per version.
+     */
+    public function test_a_version_scope_of_blanks_is_no_scope(): void
+    {
+        $domain = $this->verifiedDomain('scoped.acme.example');
+
+        $unscoped = $this->domains->mount($domain, $this->project, versionScope: ['', '  ']);
+        $this->assertNull(DB::table('domain_mounts')->where('id', $unscoped->id)->value('version_scope'));
+
+        $other = Project::query()->create(['slug' => 'other-'.bin2hex(random_bytes(3)), 'name' => 'Other', 'visibility' => 'public']);
+        $scoped = $this->domains->mount($domain, $other, 'other', versionScope: [' v1 ', 'v1', '', 'v2']);
+        $this->assertSame(['v1', 'v2'], json_decode((string) DB::table('domain_mounts')->where('id', $scoped->id)->value('version_scope'), true));
+    }
+
+    /**
+     * A mount whose domain row is gone, which only a broken foreign key
+     * leaves, is refused loudly rather than detached quietly: skipping its
+     * invalidations would leave the mount served. Not a `DomainRefused`,
+     * because no caller can act on a broken row.
+     */
+    public function test_unmounting_a_mount_whose_domain_is_gone_is_refused_loudly(): void
+    {
+        $domain = $this->verifiedDomain('orphan.acme.example');
+        $mount = $this->domains->mount($domain, $this->project);
+
+        DB::statement('SET FOREIGN_KEY_CHECKS = 0');
+
+        try {
+            DB::table('domains')->where('id', $domain->id)->delete();
+        } finally {
+            DB::statement('SET FOREIGN_KEY_CHECKS = 1');
+        }
+
+        $this->expectException(\LogicException::class);
+        $this->expectExceptionMessage('domain_mounts row with no domain: '.Uuid::toText($mount->id));
+
+        $this->domains->unmount(DomainMount::query()->whereKey($mount->id)->firstOrFail());
+    }
+
     // ------------------------------------------------- §8.10.6's state machine
+
+    /**
+     * 🛑 §8.10.6: the scheduled sweep checks the custom and apex domains whose
+     * turn has come, never-checked ones first and then the longest waiting,
+     * up to its limit. A domain not yet due, one never proved, and a default
+     * subdomain, which nobody's DNS can withdraw, are left alone.
+     */
+    public function test_the_sweep_checks_due_custom_domains_longest_waiting_first_up_to_its_limit(): void
+    {
+        /* Rows other tests committed are not this sweep's business; the transaction puts them back. */
+        DB::table('domains')->update(['next_check_at' => now()->addYear()]);
+
+        /* Created newest-due first, so the table's own order is not the order asked for. */
+        $newer = $this->verifiedDomain('newer.acme.example');
+        $older = $this->verifiedDomain('older.acme.example');
+        $never = $this->verifiedDomain('never.acme.example');
+        $later = $this->verifiedDomain('later.acme.example');
+        $unproved = $this->domains->add($this->organisation->id, 'unproved.acme.example');
+
+        $never->forceFill(['next_check_at' => null])->save();
+        $older->forceFill(['next_check_at' => now()->subHours(2)])->save();
+        $newer->forceFill(['next_check_at' => now()->subHour()])->save();
+        $later->forceFill(['next_check_at' => now()->addHour()])->save();
+        $unproved->forceFill(['next_check_at' => null])->save();
+
+        $subdomain = Uuid::v7();
+        DB::table('domains')->insert([
+            'id' => $subdomain,
+            'organisation_id' => $this->organisation->id,
+            'host' => 'acme.'.$this->docsApex(),
+            'kind' => 'default_subdomain',
+            'state' => 'active',
+            'verified_at' => now(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $untouched = static fn (Domain $domain): array => [
+            $domain->state,
+            $domain->last_checked_at?->format('Y-m-d H:i:s.v'),
+            $domain->next_check_at?->format('Y-m-d H:i:s.v'),
+        ];
+        $before = ['not yet due' => $untouched($this->refreshed($later)), 'never proved' => $untouched($this->refreshed($unproved))];
+
+        $blind = new Reverification($this->verifierSeeing([]));
+
+        $this->assertSame(
+            ['checked' => 2, 'passed' => 0, 'failing' => 2, 'suspended' => 0, 'inconclusive' => 0],
+            $blind->run(2),
+        );
+        $this->assertSame('failing', $this->refreshed($never)->state, 'never checked: first');
+        $this->assertSame('failing', $this->refreshed($older)->state, 'waiting longest: second');
+        $this->assertNotSame('failing', $this->refreshed($newer)->state, 'beyond the limit');
+
+        $this->assertSame(
+            ['checked' => 1, 'passed' => 0, 'failing' => 1, 'suspended' => 0, 'inconclusive' => 0],
+            $blind->run(),
+            'the next sweep takes the one left, and the two just checked are not due again',
+        );
+        $this->assertSame('failing', $this->refreshed($newer)->state);
+
+        foreach (['not yet due' => $later, 'never proved' => $unproved] as $case => $domain) {
+            $this->assertSame($before[$case], $untouched($this->refreshed($domain)), $case);
+        }
+
+        $this->assertNull(DB::table('domains')->where('id', $subdomain)->value('last_checked_at'), 'a default subdomain');
+    }
 
     /**
      * 🛑 "warning at the first failure, not the twenty-ninth", and suspension
@@ -490,6 +629,11 @@ final class CustomDomainTest extends TestCase
 
         $this->assertSame('suspended', $blind->check($domain->refresh()));
         $this->assertFalse($this->refreshed($domain)->canServe());
+
+        // §8.22.4: the scheduled check is the system acting, and is audited as such.
+        foreach (['failing', 'suspended'] as $event) {
+            $this->assertSame([['domain.'.$event, 'system']], $this->auditTwins($event, 'docs.acme.example'));
+        }
     }
 
     /**
@@ -507,6 +651,9 @@ final class CustomDomainTest extends TestCase
             $this->docsApex(),
         ));
 
+        $domain->forceFill(['last_checked_at' => null])->save();
+        $this->travelTo(Carbon::parse('2026-12-01 12:00:00'));
+
         $this->assertSame('inconclusive', $down->check($domain));
 
         $after = $this->refreshed($domain);
@@ -514,6 +661,10 @@ final class CustomDomainTest extends TestCase
         $this->assertSame('active', $after->state);
         $this->assertSame(0, $after->check_failures);
         $this->assertNull($after->failing_since);
+
+        // Checked, and asked again within the hour rather than tomorrow.
+        $this->assertSame('2026-12-01 12:00:00', $after->last_checked_at?->toDateTimeString());
+        $this->assertSame('2026-12-01 13:00:00', $after->next_check_at?->toDateTimeString());
     }
 
     /** A recovered domain comes back without anybody doing anything. */
@@ -529,6 +680,255 @@ final class CustomDomainTest extends TestCase
         $this->assertSame('passed', $restored->check($domain->refresh()));
         $this->assertSame('active', $this->refreshed($domain)->state);
         $this->assertNull($this->refreshed($domain)->failing_since);
+    }
+
+    /**
+     * §8.10.6's clock, to the hour. The first failure warns once, with the
+     * grace it starts; each later failure doubles the wait from a day to a
+     * week at most; the grace running out suspends. An operator's dashboard
+     * promises these times, so none of them may drift unnoticed.
+     */
+    public function test_each_failed_check_moves_the_clock_by_exactly_its_rule(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-01 12:00:00'));
+        $host = 'timed.acme.example';
+        $domain = $this->verifiedDomain($host);
+        $blind = new Reverification($this->verifierSeeing([]));
+        $detail = $this->verifierSeeing([])->check($domain)->detail;
+
+        foreach ([1 => 24, 2 => 48, 3 => 96, 4 => 168, 5 => 168] as $failures => $hours) {
+            $this->assertSame('failing', $blind->check($domain->refresh()), 'failure '.$failures);
+            $after = $this->refreshed($domain);
+
+            $this->assertSame(
+                ['failing', $failures, '2026-12-01 12:00:00', now()->toDateTimeString(), now()->addHours($hours)->toDateTimeString(), null],
+                [
+                    $after->state,
+                    $after->check_failures,
+                    $after->failing_since?->toDateTimeString(),
+                    $after->last_checked_at?->toDateTimeString(),
+                    $after->next_check_at?->toDateTimeString(),
+                    $after->suspended_at,
+                ],
+                'failure '.$failures,
+            );
+
+            $this->travel(1)->hours();
+        }
+
+        // 🛑 Warned of once, with the grace the first failure started.
+        $this->assertSame(
+            [['detail' => $detail, 'grace_until' => Carbon::parse('2026-12-08 12:00:00')->toIso8601String()]],
+            $this->ledgerPayloads('failing', $host),
+        );
+
+        $this->travelTo(Carbon::parse('2026-12-08 12:00:01'));
+        $this->assertSame('suspended', $blind->check($domain->refresh()));
+
+        $after = $this->refreshed($domain);
+        $this->assertSame(
+            ['suspended', 6, '2026-12-08 12:00:01'],
+            [$after->state, $after->check_failures, $after->suspended_at?->toDateTimeString()],
+        );
+        $this->assertSame(
+            [['failing_since' => Carbon::parse('2026-12-01 12:00:00')->toIso8601String()]],
+            $this->ledgerPayloads('suspended', $host),
+        );
+    }
+
+    /**
+     * A pass resets the count and the clock and writes the method it saw.
+     * A recovery from failing is recorded once as one; a pass on a domain
+     * that never failed records nothing.
+     */
+    public function test_a_passed_check_resets_the_clock_and_records_only_a_recovery(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-01 12:00:00'));
+        $host = 'back.acme.example';
+        $domain = $this->verifiedDomain($host);
+        $seeing = new Reverification($this->verifierSeeingInstructions($domain));
+
+        $this->assertSame('passed', $seeing->check($domain->refresh()));
+        $this->assertSame([null], $this->ledgerPayloads('activated', $host), 'only the proof activated it');
+
+        (new Reverification($this->verifierSeeing([])))->check($domain->refresh());
+        $this->travel(3)->hours();
+        $domain->forceFill(['verification_method' => 'dns_txt', 'last_checked_at' => null, 'check_failures' => 4])->save();
+
+        $this->assertSame('passed', $seeing->check($domain->refresh()));
+
+        $after = $this->refreshed($domain);
+        $this->assertSame(
+            ['active', 'cname', 0, null, '2026-12-01 15:00:00', '2026-12-02 15:00:00'],
+            [
+                $after->state,
+                $after->verification_method,
+                $after->check_failures,
+                $after->failing_since,
+                $after->last_checked_at?->toDateTimeString(),
+                $after->next_check_at?->toDateTimeString(),
+            ],
+        );
+        $this->assertSame([null, ['recovered' => true]], $this->ledgerPayloads('activated', $host));
+    }
+
+    /**
+     * Every state a proved hostname can be in while it serves is swept, for
+     * both kinds that carry a proof. A suspended one waits for its owner.
+     */
+    public function test_the_sweep_takes_every_state_and_kind_a_check_applies_to(): void
+    {
+        DB::table('domains')->update(['next_check_at' => now()->addYear()]);
+
+        $cases = [
+            'verified' => ['verified', 'custom', true],
+            'active-apex' => ['active', 'apex', true],
+            'failing' => ['failing', 'custom', true],
+            'suspended' => ['suspended', 'custom', false],
+        ];
+
+        $domains = [];
+
+        foreach ($cases as $name => [$state, $kind, $swept]) {
+            $domain = $this->verifiedDomain($name.'.acme.example');
+            $domain->forceFill(['state' => $state, 'kind' => $kind, 'last_checked_at' => null, 'next_check_at' => now()->subHour()])->save();
+            $domains[] = [$name, $domain, $swept];
+        }
+
+        $this->assertSame(3, (new Reverification($this->verifierSeeing([])))->run()['checked']);
+
+        foreach ($domains as [$name, $domain, $swept]) {
+            $this->assertSame($swept, $this->refreshed($domain)->last_checked_at !== null, $name);
+        }
+    }
+
+    /**
+     * 🛑 Once one organisation has proven a hostname, no other may even
+     * begin a claim on it.
+     */
+    public function test_a_proven_host_is_refused_to_any_other_organisation(): void
+    {
+        $this->verifiedDomain('docs.acme.example');
+        $squatter = $this->otherOrganisation();
+
+        try {
+            $this->domains->add($squatter->id, 'docs.acme.example');
+            $this->fail('🛑 a proven host was claimed by another organisation');
+        } catch (DomainRefused $refused) {
+            $this->assertSame(DomainRejection::HostClaimed, $refused->rejection);
+        }
+    }
+
+    /**
+     * §8.10.6 and §10.5, field by field. A proof clears whatever an earlier
+     * life of the row left and starts the daily clock. Each step is a ledger
+     * row carrying exactly what it says, and an audit entry naming who
+     * acted. Detaching the canonical mount promotes the project's next one,
+     * on that mount's own hostname.
+     */
+    public function test_each_step_of_a_hostnames_life_writes_exactly_its_record(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-01 12:00:00'));
+        $actor = Uuid::v7();
+        $host = 'life.acme.example';
+        Cache::put(PermittedHosts::KEY, ['stale.example'], PermittedHosts::TTL_SECONDS);
+
+        $domain = $this->domains->add($this->organisation->id, $host, actorId: $actor);
+
+        $this->assertFalse(Cache::has(PermittedHosts::KEY), '§8.10.16: an added host is eligible at once');
+        $this->assertSame([['kind' => 'custom']], $this->ledgerPayloads('claimed', $host));
+
+        $domain->forceFill([
+            'verification_method' => 'dns_txt',
+            'check_failures' => 3,
+            'failing_since' => now()->subDays(2),
+            'suspended_at' => now()->subDay(),
+            'last_checked_at' => null,
+            'next_check_at' => null,
+        ])->save();
+
+        $this->domains->prove($domain, $this->verifierSeeingInstructions($domain), $actor);
+
+        $proved = $this->refreshed($domain);
+        $this->assertSame(
+            ['active', 'cname', 0, null, null, '2026-12-01 12:00:00', '2026-12-01 12:00:00', '2026-12-02 12:00:00'],
+            [
+                $proved->state,
+                $proved->verification_method,
+                $proved->check_failures,
+                $proved->failing_since,
+                $proved->suspended_at,
+                $proved->verified_at?->toDateTimeString(),
+                $proved->last_checked_at?->toDateTimeString(),
+                $proved->next_check_at?->toDateTimeString(),
+            ],
+        );
+        $this->assertSame([['method' => 'cname']], $this->ledgerPayloads('verified', $host));
+
+        $epoch = $this->routingEpochOf($this->project);
+        $mount = $this->domains->mount($proved, $this->project, versionScope: ['v1'], actorId: $actor);
+
+        $this->assertGreaterThan($epoch, $this->routingEpochOf($this->project), 'mounted, and routed at once');
+        $this->assertSame(0, DB::table('domain_mounts')->where('id', $mount->id)->value('position'));
+        $this->assertSame(
+            [['user', [
+                'exposure' => 'inherit',
+                'host' => $host,
+                'mode' => 'canonical',
+                'path_prefix' => '',
+                'project' => Uuid::toText($this->project->id),
+                'version_scope' => ['v1'],
+            ]]],
+            $this->auditOf('domain.mounted', $mount->id),
+        );
+
+        $successor = $this->domains->mount($this->verifiedDomain('next.acme.example'), $this->project, actorId: $actor);
+        $this->assertSame('serve', $successor->mode);
+
+        $epoch = $this->routingEpochOf($this->project);
+        $this->domains->unmount($mount, $actor);
+
+        $this->assertGreaterThan($epoch, $this->routingEpochOf($this->project), 'detached, and routed at once');
+        $this->assertSame('canonical', $successor->refresh()->mode);
+        $this->assertSame(
+            [['because' => 'the canonical mount was detached', 'project' => Uuid::toText($this->project->id), 'to' => 'canonical']],
+            $this->ledgerPayloads('mode_changed', 'next.acme.example'),
+            'recorded on the promoted mount\'s own hostname',
+        );
+        $this->assertSame(
+            [['user', ['host' => $host, 'path_prefix' => '', 'project' => Uuid::toText($this->project->id), 'was_canonical' => true]]],
+            $this->auditOf('domain.unmounted', $mount->id),
+        );
+
+        // Released with a mount still on it: the project is routed away at once.
+        $epoch = $this->routingEpochOf($this->project);
+        $tombstone = $this->domains->release($this->refreshed($successor->domain ?? $proved), $actor);
+
+        $this->assertGreaterThan($epoch, $this->routingEpochOf($this->project), 'released, and routed at once');
+        $this->assertSame(
+            [['expires_at' => $tombstone->expires_at?->toIso8601String()]],
+            $this->ledgerPayloads('released', 'next.acme.example'),
+        );
+    }
+
+    /**
+     * A hostname released, left to lapse, taken again and released again
+     * keeps one tombstone, the new one: the lapsed row would otherwise
+     * collide with it. And reclaiming a hostname nobody released is adding
+     * it.
+     */
+    public function test_a_lapsed_tombstone_is_replaced_and_a_reclaim_needs_none(): void
+    {
+        $fresh = $this->domains->reclaim($this->organisation->id, 'fresh.acme.example');
+
+        $this->assertSame('pending', $fresh->state);
+        $this->assertSame([], $this->ledgerPayloads('reclaimed', 'fresh.acme.example'));
+
+        $this->domains->release($this->verifiedDomain('twice.acme.example'));
+        $this->travel(app(Retention::class)->days(RetentionClass::DomainTombstones) + 1)->days();
+        $second = $this->domains->release($this->verifiedDomain('twice.acme.example'));
+
+        $this->assertSame([$second->id], DomainTombstone::query()->where('host', 'twice.acme.example')->pluck('id')->all());
     }
 
     /** 🛑 §8.10.6: the resolvers disagreeing is not a pass. */
@@ -572,6 +972,95 @@ final class CustomDomainTest extends TestCase
         $this->assertFalse($ledger->verify($this->organisation->id));
     }
 
+    // ------------------------------------------------------- §8.22.4, RM-194
+
+    /**
+     * 🛑 Every change to who holds a hostname is an audit event, beside its ledger row.
+     *
+     * Before Phase 45 the domain lifecycle wrote only §10.5's `domain_events`.
+     * `Tests\Arch\AuditCoverageTest` found that adding, proving and releasing
+     * a hostname reached no audit event at all.
+     */
+    public function test_each_ledger_row_has_one_audit_event_naming_its_actor(): void
+    {
+        $actor = Uuid::v7();
+
+        $domain = $this->domains->add($this->organisation->id, 'docs.acme.example', actorId: $actor);
+        $this->domains->prove($domain, $this->verifierSeeingInstructions($domain), $actor);
+        $this->domains->release($domain, $actor);
+        $this->domains->reclaim($this->organisation->id, 'docs.acme.example', $actor);
+
+        $events = ['claimed', 'verified', 'activated', 'released', 'reclaimed'];
+
+        foreach ($events as $event) {
+            $this->assertSame(
+                array_fill(0, $event === 'claimed' ? 2 : 1, ['domain.'.$event, 'user']),
+                $this->auditTwins($event, 'docs.acme.example'),
+                'the '.$event.' ledger rows and their audit events',
+            );
+        }
+
+        $audit = DB::table('audit_events')->where('subject_type', 'domain_event')->where('organisation_id', $this->organisation->id)->get();
+        $this->assertCount(6, $audit);
+
+        foreach ($audit as $row) {
+            $this->assertSame($actor, $row->actor_id);
+            $this->assertStringNotContainsString('acme', (string) $row->payload, '§8.22.5: the hostname stays out of the hashed payload');
+        }
+    }
+
+    public function test_a_parent_claim_and_its_proof_are_audited(): void
+    {
+        $actor = Uuid::v7();
+
+        $claim = $this->domains->claimParent($this->organisation->id, 'acme.example', $actor);
+        $this->domains->proveParent($claim, $this->verifierSeeing([
+            '_docup-challenge.acme.example' => [$claim->token],
+        ]), $actor);
+
+        $this->assertEqualsCanonicalizing(
+            ['domain.parent_claimed', 'domain.parent_verified'],
+            DB::table('audit_events')->where('subject_type', 'domain_claim')->where('subject_id', $claim->id)->where('actor_id', $actor)->where('actor_type', 'user')->pluck('action')->all(),
+        );
+
+        // Nobody acting is the system acting, and is recorded as such.
+        $unattended = $this->domains->claimParent($this->organisation->id, 'unattended.example');
+        $this->assertSame(
+            ['system'],
+            DB::table('audit_events')->where('subject_type', 'domain_claim')->where('subject_id', $unattended->id)->pluck('actor_type')->all(),
+        );
+    }
+
+    /** 🛑 §8.22.4's "one transaction": a claim the audit log cannot record is not made. */
+    public function test_a_claim_the_audit_log_cannot_take_is_not_made(): void
+    {
+        config(['docup.audit.key' => null]);
+
+        // Thrown inside the ledger's transaction, which rolls the claim back.
+        $this->assertThrows(fn () => $this->domains->add($this->organisation->id, 'docs.unrecorded.example'), AuditKeyMissing::class);
+
+        $this->assertSame(0, DB::table('domains')->where('host', 'docs.unrecorded.example')->count(), 'the domain row survived');
+        $this->assertSame(0, DB::table('domain_events')->where('host', 'docs.unrecorded.example')->count(), 'the ledger row survived');
+    }
+
+    /**
+     * Each ledger row for this event and host, as its audit event's action and actor type.
+     *
+     * @return list<array{string, string}>
+     */
+    private function auditTwins(string $event, string $host): array
+    {
+        $twins = [];
+
+        foreach (DomainEvent::query()->where('organisation_id', $this->organisation->id)->where('host', $host)->where('event', $event)->pluck('id') as $id) {
+            foreach (DB::table('audit_events')->where('subject_type', 'domain_event')->where('subject_id', $id)->get() as $row) {
+                $twins[] = [(string) $row->action, (string) $row->actor_type];
+            }
+        }
+
+        return $twins;
+    }
+
     /** §8.10.8's apex case: no CNAME, and the A-record advantage is stated. */
     public function test_an_apex_gets_its_own_instructions(): void
     {
@@ -600,6 +1089,54 @@ final class CustomDomainTest extends TestCase
      * in these tests it never is - so the assertion documents that and keeps
      * every call site free of a null check that would only ever be noise.
      */
+    /**
+     * This organisation's ledger payloads for one event on one host, oldest
+     * first, each with its keys in order.
+     *
+     * @return list<array<string, mixed>|null>
+     */
+    private function ledgerPayloads(string $event, string $host): array
+    {
+        $payloads = [];
+
+        foreach (DomainEvent::query()->where('organisation_id', $this->organisation->id)->where('host', $host)->where('event', $event)->orderBy('occurred_at')->orderBy('id')->get() as $row) {
+            $payload = $row->payload;
+
+            if (is_array($payload)) {
+                ksort($payload);
+            }
+
+            $payloads[] = $payload;
+        }
+
+        return $payloads;
+    }
+
+    /**
+     * Each audit entry for one action on one subject, as its actor type and
+     * its payload with the keys in order.
+     *
+     * @return list<array{string, array<string, mixed>}>
+     */
+    private function auditOf(string $action, string $subjectId): array
+    {
+        $entries = [];
+
+        foreach (DB::table('audit_events')->where('action', $action)->where('subject_id', $subjectId)->get() as $row) {
+            $payload = json_decode((string) $row->payload, true);
+            $payload = is_array($payload) ? $payload : [];
+            ksort($payload);
+            $entries[] = [(string) $row->actor_type, $payload];
+        }
+
+        return $entries;
+    }
+
+    private function routingEpochOf(Project $project): int
+    {
+        return (int) DB::table('projects')->where('id', $project->id)->value('routing_epoch');
+    }
+
     private function refreshed(Domain $domain): Domain
     {
         $fresh = $domain->fresh();

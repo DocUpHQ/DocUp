@@ -17,7 +17,7 @@ use Illuminate\Console\Command;
 
 /**
  * `docup:projects:delete` — delete a project, with §8.2.8's consequences
- * (Phase 42, RM-77 A-13).
+ * (RM-77 A-13).
  *
  * {@see Deletions} had no caller: the only way to delete a project was the
  * database. This runs it for a named person holding `project.delete`, and
@@ -37,6 +37,10 @@ final class ProjectsDeleteCommand extends Command
 
     protected $description = 'Delete a project: slug reserved, hostnames quarantined, certificates revoked, search purged (§8.2.8)';
 
+    /**
+     * Delete a project: slug reserved, hostnames quarantined, certificates revoked, search purged
+     * (§8.2.8).
+     */
     public function handle(Deletions $deletions, OrganisationContext $context): int
     {
         $email = $this->option('as');

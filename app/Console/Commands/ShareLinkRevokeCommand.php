@@ -14,7 +14,7 @@ use Illuminate\Console\Command;
 
 /**
  * `docup:share-links:revoke` — revoke a share link or reader token now
- * (§8.12.16; Phase 42, RM-22). The row stays, revoked, so the record keeps
+ * (§8.12.16; RM-22). The row stays, revoked, so the record keeps
  * what was issued and when it stopped working.
  */
 final class ShareLinkRevokeCommand extends Command
@@ -28,6 +28,7 @@ final class ShareLinkRevokeCommand extends Command
 
     protected $description = 'Revoke a share link or reader token (§8.12.16)';
 
+    /** Revoke a share link or reader token (§8.12.16). */
     public function handle(ReaderCredentials $credentials, OrganisationContext $context): int
     {
         $project = $this->resolveProject($context, (string) $this->argument('project'));

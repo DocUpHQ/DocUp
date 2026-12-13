@@ -142,7 +142,7 @@ final class ModeBehaviourTest extends TestCase
         $presets = ToolchainPresets::names();
         sort($presets, SORT_STRING);
 
-        $documented = array_keys(Composer::PRECEDENCE);
+        $documented = array_keys(Composer::precedence());
         sort($documented, SORT_STRING);
 
         $this->assertSame(
@@ -152,17 +152,27 @@ final class ModeBehaviourTest extends TestCase
         );
     }
 
-    /** And the committed documentation carries what the code says. */
+    /**
+     * And the committed documentation carries what the code says, exactly:
+     * the whole table, from its header to the blank line after it. Searching
+     * row by row passed a table that had lost its header, its separator or
+     * the first cell of every row, because each was still a substring of the
+     * committed one.
+     */
     public function test_the_documented_precedence_matches_the_code(): void
     {
         $contents = (string) file_get_contents(dirname(__DIR__, 3).'/app/Composition/README.md');
 
-        foreach (explode("\n", trim(Composer::precedenceMarkdown())) as $row) {
-            $this->assertStringContainsString(
-                $row,
-                $contents,
-                'app/Composition/README.md is generated from Composer::PRECEDENCE; re-render it',
-            );
-        }
+        $start = strpos($contents, '| Preset | `single_pass` |');
+        $this->assertIsInt($start, 'app/Composition/README.md has lost the precedence table');
+
+        $end = strpos($contents, "\n\n", $start);
+        $this->assertIsInt($end, 'the precedence table runs to the end of app/Composition/README.md');
+
+        $this->assertSame(
+            substr($contents, $start, $end - $start + 1),
+            Composer::precedenceMarkdown(),
+            'app/Composition/README.md is generated from Composer::precedence(); re-render it',
+        );
     }
 }

@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace App\Auth\Providers\Oidc;
 
+use App\Support\Refusal;
+
 /**
  * An OIDC exchange refused, carrying the reason as a stable identifier.
  *
@@ -21,7 +23,7 @@ namespace App\Auth\Providers\Oidc;
  * text somebody else wrote. Describe what DocUp concluded, not what the
  * provider said.
  */
-final class OidcRefused extends \RuntimeException
+final class OidcRefused extends \RuntimeException implements Refusal
 {
     /**
      * @param  string|null  $organisationId  raw 16 bytes: whose exchange was
@@ -64,5 +66,14 @@ final class OidcRefused extends \RuntimeException
         string $detail = '',
     ): self {
         return new self($rejection, $detail === '' ? $rejection->value : $detail, $organisationId, $bindingId);
+    }
+
+    /**
+     * §8.19.1's stable identifier: the rejection's own value, already
+     * namespaced `area.reason`.
+     */
+    public function identifier(): string
+    {
+        return $this->rejection->value;
     }
 }

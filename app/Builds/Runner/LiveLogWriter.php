@@ -19,7 +19,7 @@ use App\Credentials\SecretRegistry;
  * §8.5.21 requires redaction "before persistence or broadcast", and the
  * full list of an installation's secrets lives on the credentialed side of
  * §11.2 — handing it to the process that holds the container-runtime
- * socket would undo the separation Phase 06 and Phase 07 built. So the
+ * socket would undo that separation. So the
  * responsibility splits where the knowledge does: this scrubs the git
  * credential it was given for this stage, and {@see BuildLog}
  * scrubs everything else on the way into the file an API will serve.
@@ -46,6 +46,11 @@ final class LiveLogWriter
     /** @var list<string> */
     private array $registered = [];
 
+    /**
+     * @param  string  $path  the stage's live log, created on the first line
+     * @param  string|null  $credential  a secret to redact from every line; null
+     *                                   or empty when the stage has none
+     */
     public function __construct(
         private readonly string $path,
         ?string $credential = null,
@@ -92,6 +97,7 @@ final class LiveLogWriter
         fwrite($this->handle, $line->encode());
     }
 
+    /** Close the file, if a line ever opened it. */
     public function close(): void
     {
         if (is_resource($this->handle)) {

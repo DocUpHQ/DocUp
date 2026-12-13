@@ -19,7 +19,7 @@ use Illuminate\Http\Request;
  * Replace a binding's secrets (§8.12.2). Write-only: the answer is the binding,
  * which says only that it has secrets.
  *
- * Phase 42 (RM-2, RM-26): one action, so one controller, as the resource
+ * One action, so one controller (RM-2, RM-26), as the resource
  * verbs leave no name for it ({@see ProjectBindingController} has the rest).
  */
 final class BindingSecretsController
@@ -27,8 +27,13 @@ final class BindingSecretsController
     use ResolvesApiSubjects;
     use ResolvesTokenActor;
 
+    /** @param  Bindings  $bindings  the project's authentication bindings */
     public function __construct(private readonly Bindings $bindings) {}
 
+    /**
+     * Replace the binding's secrets, and answer the binding, which says only that it has some
+     * (§8.12.2).
+     */
     public function __invoke(Request $request, string $project, string $binding): JsonResponse
     {
         $resolved = $this->locate(Project::class, $project);

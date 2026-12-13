@@ -32,11 +32,13 @@ final readonly class ChannelOutcome
         public array $moved = [],
     ) {}
 
+    /** Whether `stable` now points somewhere else. */
     public function stableMoved(): bool
     {
         return in_array('stable', $this->moved, true);
     }
 
+    /** Whether `latest` now points somewhere else. */
     public function latestMoved(): bool
     {
         return in_array('latest', $this->moved, true);

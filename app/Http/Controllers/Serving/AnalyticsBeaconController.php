@@ -52,7 +52,7 @@ use Symfony\Component\HttpFoundation\Response;
  * mount, version, language and remainder. 🛑 With {@see AccessSurface::Proxy},
  * not a new surface of its own: the question this endpoint has to ask is
  * literally "may this reader read this document", which is the Proxy question,
- * and inventing a fifth case would grow Phase 21's 100% matrix by a column
+ * and inventing a fifth case would grow §12.3's 100% matrix by a column
  * whose every cell is identical to one that already exists.
  *
  * ## 🛑 Why a refusal still returns 204
@@ -69,6 +69,15 @@ final readonly class AnalyticsBeaconController
     /** Longest accepted `path` parameter — as {@see AddonsController}'s. */
     private const int MAX_PATH_BYTES = 2048;
 
+    /**
+     * @param  RoutingSnapshotLoader  $snapshots  the host's routing snapshot, the serving path's
+     *                                            one database read (§8.9.1)
+     * @param  Resolver  $resolver  the one mount matcher (§4.3/7)
+     * @param  ManifestReader  $manifests  a version's manifest, and the files it lists
+     * @param  ReaderGate  $gate  §8.12.21's gate: load the policy, decide, record
+     * @param  ReaderResolver  $readers  the reader a request presents
+     * @param  AnalyticsRecorder  $recorder  the one write path for analytics (§8.17)
+     */
     public function __construct(
         private RoutingSnapshotLoader $snapshots,
         private Resolver $resolver,
@@ -78,6 +87,10 @@ final readonly class AnalyticsBeaconController
         private AnalyticsRecorder $recorder,
     ) {}
 
+    /**
+     * Record a page view, or a reader's feedback on a page, from the reader chrome. Every outcome
+     * is 204 (§8.17).
+     */
     public function __invoke(Request $request): Response
     {
         /*
@@ -198,8 +211,7 @@ final readonly class AnalyticsBeaconController
              * operator's analytics on behalf of somebody who never saw the
              * page. {@see ManifestReader::ceilingForPath()} does the matching,
              * and answers null where no component owns the path, which leaves
-             * this endpoint's behaviour on a 404 path exactly as Phase 31 left
-             * it.
+             * this endpoint's behaviour on a 404 path unchanged.
              */
             componentCeiling: $this->manifests->ceilingForPath(
                 $route->version->publishedManifestId,

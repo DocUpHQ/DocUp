@@ -26,6 +26,7 @@ use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Models\User;
 use App\Readers\ReaderCookies;
+use App\Readers\ReaderResolver;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
@@ -56,6 +57,12 @@ use Tests\TestCase;
  * every credential test asserts a 200 on what it should reach **and** a refusal
  * on what it should not, because a credential that works is not evidence of a
  * credential that is bounded.
+ *
+ * It drives {@see ReaderResolver} through the documentation origin and names
+ * it here, because `mutation-scope.php` finds a changed class's tests by name
+ * (§9.4). Without the name, a change to the resolver would not run this file
+ * under the mutation gate, and its degraded-binding branch is tested nowhere
+ * else.
  */
 final class ReaderProviderTest extends TestCase
 {
@@ -185,7 +192,7 @@ final class ReaderProviderTest extends TestCase
         $this->assertNotFound($outside);
 
         /*
-         * 🛑 §8.22.2's row names what decided (D2-08, Phase 40): the binding
+         * 🛑 §8.22.2's row names what decided (D2-08): the binding
          * the reader presented and the policy generation the refusal was made
          * under. Before Phase 40 neither was stored, so in the log this
          * refusal of a reader holding a credential read exactly like an

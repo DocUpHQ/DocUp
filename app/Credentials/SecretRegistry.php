@@ -70,6 +70,7 @@ final class SecretRegistry
         ], static fn (string $form): bool => strlen($form) >= 8)));
     }
 
+    /** Stop redacting a value, when the build that registered it is over. */
     public static function forget(string $value): void
     {
         unset(self::$values[$value]);
@@ -100,6 +101,7 @@ final class SecretRegistry
         return str_replace($forms, $marker, $text);
     }
 
+    /** How many values are being redacted. */
     public static function count(): int
     {
         return count(self::$values);

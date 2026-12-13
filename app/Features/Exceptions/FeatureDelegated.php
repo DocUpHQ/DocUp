@@ -21,6 +21,11 @@ use App\Features\Feature;
  */
 final class FeatureDelegated extends \LogicException
 {
+    /**
+     * The flag is decided elsewhere.
+     *
+     * @param  string  $owner  what decides it, to name in the message
+     */
     public static function to(Feature $feature, string $owner): self
     {
         return new self(sprintf(

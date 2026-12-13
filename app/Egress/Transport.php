@@ -21,7 +21,7 @@ interface Transport
     /**
      * @param  array<string, string>  $headers
      * @param  string|null  $body  the request body, or null for a request that
-     *                             carries none. Added in Phase 19: ACME is a
+     *                             carries none. It exists for ACME, a
      *                             POST-only protocol (RFC 8555 §6.3 even reads
      *                             GETs as POSTs with an empty payload), so a
      *                             client that could only GET could not speak

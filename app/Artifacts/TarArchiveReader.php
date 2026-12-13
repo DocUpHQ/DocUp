@@ -54,6 +54,11 @@ final class TarArchiveReader implements ArchiveReader
     /** @var array<int, int> entry index => byte offset of its data */
     private array $offsets = [];
 
+    /**
+     * @param  string  $path  the archive on local disk
+     * @param  bool  $compressed  whether it is gzipped
+     * @param  IngestCaps  $caps  the caps every entry is held to as it is read
+     */
     public function __construct(
         private readonly string $path,
         private readonly bool $compressed,

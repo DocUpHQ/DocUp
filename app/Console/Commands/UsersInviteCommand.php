@@ -18,12 +18,11 @@ use Illuminate\Console\Command;
 
 /**
  * `docup:users:invite` — invite a person into an organisation or project with
- * a role, and print the link they accept it at (§8.2.4; Phase 42, O-01,
- * RM-22).
+ * a role, and print the link they accept it at (§8.2.4; O-01, RM-22).
  *
- * Until Phase 42 an invitation could be issued but never accepted — the
- * acceptance had no route — so an installation could never gain a second
- * administrator by supported means.
+ * An invitation has to be accepted as well as issued: without an acceptance
+ * route, an installation could never gain a second administrator by
+ * supported means.
  *
  * 🛑 **The inviter is a person, and their authority is checked.** `--as`
  * names who is inviting, and {@see Invitations::issue()} refuses a role at
@@ -49,6 +48,7 @@ final class UsersInviteCommand extends Command
 
     protected $description = 'Invite a person with a role and print the link to accept it (§8.2.4)';
 
+    /** Invite a person with a role and print the link to accept it (§8.2.4). */
     public function handle(Invitations $invitations, OrganisationContext $context): int
     {
         $inviterEmail = $this->option('as');

@@ -198,7 +198,7 @@ final class GeneratedArtifactsTest extends TestCase
 
     /**
      * 🛑 §8.12.9: "sitemap […] filtered" — page by page, not version by
-     * version (C-02, Phase 40).
+     * version (C-02).
      *
      * The version was decided at its root and then every navigation link of it
      * was listed, and a rule written with `path_patterns` never matches the
@@ -236,7 +236,7 @@ final class GeneratedArtifactsTest extends TestCase
 
     /**
      * 🛑 §8.12.9: "`llms.txt` […] filtered" — both files, titles as well as
-     * URLs (C-02, Phase 40).
+     * URLs (C-02).
      *
      * The llms files hand a language model the navigation tree to follow, so a
      * protected page leaked twice over: its title said what it was, and its URL

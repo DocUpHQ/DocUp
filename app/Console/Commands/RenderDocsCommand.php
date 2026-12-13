@@ -28,6 +28,7 @@ final class RenderDocsCommand extends Command
 
     protected $description = "Render the generated blocks of DocUp's own documentation";
 
+    /** Render the generated blocks of DocUp's own documentation (§8.7.13). */
     public function handle(): int
     {
         $stale = [];
