@@ -924,6 +924,20 @@ final class DockerRunnerDriver implements RunnerDriver
     }
 
     /**
+     * The largest fetch result the runner reads (RM-97).
+     *
+     * Sized from what the fetcher can legitimately write, not from a typical
+     * one. §8.4.9's 256 KiB configuration file is 349,528 bytes of base64.
+     * The file list is at most 400 names of at most 255 bytes, about 104 KB
+     * with its quoting. The old 64 KiB limit sat below the first figure, so
+     * a large but valid `.docup.yaml` made the whole result unreadable, and
+     * the build went ahead as if the repository had none.
+     * The build pipeline now fails a fetch whose result is unreadable, so
+     * this limit has to admit every valid one.
+     */
+    public const int MAX_FACTS_BYTES = 1_048_576;
+
+    /**
      * A stage may leave a small JSON document for the worker — the fetcher
      * reports ADR 0010's "filter honoured" flag this way.
      *
@@ -938,9 +952,15 @@ final class DockerRunnerDriver implements RunnerDriver
      * code (§8.5.7) — but the decode is still bounded in depth and the
      * result is still only used for facts nothing is authorised by.
      *
+     * A result that is missing, a link, too large or not JSON reads as no
+     * facts. That is not an answer the pipeline accepts from a fetch: it
+     * refuses one with no commit (RM-97). Static and public so that a test
+     * can read a result without a container; it touches nothing but the
+     * file.
+     *
      * @return array<string, mixed>
      */
-    private function readFacts(RunSpecification $spec): array
+    public static function readFacts(RunSpecification $spec): array
     {
         if (! $spec->stage->receivesCredentials()) {
             return [];
@@ -953,7 +973,7 @@ final class DockerRunnerDriver implements RunnerDriver
          * writes a plain file; a link here would make the runner read, as
          * root, a file a build chose and record it as the build's facts.
          */
-        if (is_link($path) || ! is_file($path) || filesize($path) > 65536) {
+        if (is_link($path) || ! is_file($path) || filesize($path) > self::MAX_FACTS_BYTES) {
             return [];
         }
 

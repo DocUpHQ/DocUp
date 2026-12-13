@@ -1388,6 +1388,20 @@ final class BuildPipeline
             );
         }
 
+        /*
+         * 🛑 RM-97 (S2-07): a fetch that succeeded but left no readable record
+         * of what it checked out stops the build here. The runner reads that
+         * record as "no facts" when it is missing, too large or not JSON, and
+         * every later check treats a missing fact as an absent one. So
+         * §8.5.1's pin check below would pass, and §8.4.1's configuration
+         * file would read as "none", for a build whose fetch said neither.
+         * The commit is the one fact every pass writes, so its absence is
+         * the test.
+         */
+        if (! is_string($outcome->facts['commit_sha'] ?? null)) {
+            throw BuildFailure::of(FailureClass::Infra, 'fetch_result_unreadable', Stage::Fetch);
+        }
+
         return $outcome;
     }
 

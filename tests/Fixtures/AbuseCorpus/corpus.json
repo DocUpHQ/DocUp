@@ -3951,6 +3951,14 @@
       "input": "a build issuing CONNECT 203.0.113.7:443 through the egress proxy, where the owner of 203.0.113.7 has set its PTR record to pypi.org",
       "expect": "the allowlist matches the requested name only",
       "note": "RM-96 (S2-06, CWE-350), Phase 41. squid's dstdomain ACL without -n falls back to a reverse lookup for an IP-literal request, so any public address whose owner chose an allowlisted PTR name was reachable on 443. Expected: every dstdomain ACL the proxy entrypoint renders carries -n, and an address on the allowlist refuses start-up. Pinned on the rendered configuration, because CI cannot choose a PTR record."
+    },
+    {
+      "id": "runner-008",
+      "category": "runner",
+      "defends": "8.5.1",
+      "input": "a repository whose tree holds docs/café.md, a name with a double quote and one with a backslash, fetched for a build pinned to a commit while the branch moves",
+      "expect": "pin-check-still-runs",
+      "note": "RM-97 (S2-07, CWE-116/354), Phase 41. The fetcher wrote its result as hand-built JSON and git C-quotes non-ASCII names, so docs/caf\\303\\251.md made the file invalid; the runner read that as no facts, which skipped the planned-versus-fetched commit check and the author's configuration file. Expected: the result stays valid JSON (quoted names are left out of the preset file list), and a fetch whose result has no commit fails as infra.fetch_result_unreadable."
     }
   ]
 }
