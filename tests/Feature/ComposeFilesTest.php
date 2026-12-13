@@ -217,6 +217,49 @@ final class ComposeFilesTest extends TestCase
     }
 
     /**
+     * 🛑 RM-113 (A-15): a published port is reachable only from a network
+     * Docker publishes from, and it publishes nothing from an `internal`
+     * one. phpMyAdmin sat on `data` alone, so its loopback binding was dead
+     * and nothing said so. Every service with `ports`, in either file, joins
+     * at least one network that is not internal.
+     */
+    public function test_every_published_port_is_on_a_network_docker_publishes_from(): void
+    {
+        $internal = [];
+        $services = [];
+
+        foreach (['compose.yaml', 'compose.dev.yaml'] as $file) {
+            /** @var array{services?: array<string, array<string, mixed>>, networks?: array<string, mixed>} $parsed */
+            $parsed = Yaml::parse($this->compose($file));
+
+            foreach ($parsed['networks'] ?? [] as $name => $network) {
+                $internal[$name] = is_array($network) && ($network['internal'] ?? false) === true;
+            }
+
+            foreach ($parsed['services'] ?? [] as $name => $service) {
+                $services[$name] = array_merge($services[$name] ?? [], $service);
+            }
+        }
+
+        $published = 0;
+
+        foreach ($services as $name => $service) {
+            if (empty($service['ports'])) {
+                continue;
+            }
+
+            $published++;
+            $networks = $service['networks'] ?? ['default'];
+            $networks = array_is_list($networks) ? $networks : array_keys($networks);
+            $routable = array_filter($networks, static fn (string $n): bool => ! ($internal[$n] ?? false));
+
+            $this->assertNotEmpty($routable, "{$name} publishes a port but joins only internal networks");
+        }
+
+        $this->assertGreaterThanOrEqual(3, $published, 'app, MailPit and phpMyAdmin all publish');
+    }
+
+    /**
      * Strip whole-line YAML comments.
      *
      * Whole-line only, deliberately: an inline `#` can legitimately appear
