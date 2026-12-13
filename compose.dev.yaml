@@ -77,7 +77,7 @@ services:
     environment:
       PMA_HOST: db
       PMA_USER: ${DB_USERNAME:-docup}
-      PMA_PASSWORD: ${DB_PASSWORD:-docup}
+      PMA_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is not set; see .env.example}
       UPLOAD_LIMIT: 64M
 
   # 🛑 No `db` override any more, and that is the fix rather than a tidy-up.

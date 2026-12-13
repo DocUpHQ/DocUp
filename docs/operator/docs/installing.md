@@ -5,7 +5,8 @@ The shipped stack is `docker compose`. It brings up the application, a MySQL
 
 ```
 cp .env.example .env
-# set APP_KEY, DOCUP_AUDIT_KEY, and the two origins
+# set DB_PASSWORD and DB_ROOT_PASSWORD (`openssl rand -hex 24` each; compose
+# refuses to start without them), APP_KEY, DOCUP_AUDIT_KEY, and the two origins
 docker compose up -d
 docker compose exec app php artisan migrate --force
 ```

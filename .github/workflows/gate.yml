@@ -772,6 +772,11 @@ jobs:
             # Written directly rather than with `artisan key:generate`, which
             # needs a bootable application and the application needs the key.
             printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)"
+            # S2-11: compose refuses to start without these. CI's own fixture
+            # values: the user phpunit.xml pins, and the root password the
+            # steps below log in with. No installation inherits them.
+            printf 'DB_PASSWORD=docup\n'
+            printf 'DB_ROOT_PASSWORD=docup-root\n'
             printf 'APP_ENV=local\n'
 
             # 🛑 SPEC 8.22.1 refuses to start without this, and the fixture
@@ -1505,6 +1510,11 @@ jobs:
           cp .env.example .env
           {
             printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)"
+            # S2-11: compose refuses to start without these. CI's own fixture
+            # values: the user phpunit.xml pins, and the root password the
+            # steps below log in with. No installation inherits them.
+            printf 'DB_PASSWORD=docup\n'
+            printf 'DB_ROOT_PASSWORD=docup-root\n'
             printf 'APP_ENV=local\n'
             printf 'DOCUP_AUDIT_KEY=%s\n' "$(openssl rand -hex 32)"
             printf 'DOCUP_APP_HOST=docup.localhost\n'
@@ -1638,6 +1648,11 @@ jobs:
           cp .env.example .env
           {
             printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)"
+            # S2-11: compose refuses to start without these. CI's own fixture
+            # values: the user phpunit.xml pins, and the root password the
+            # steps below log in with. No installation inherits them.
+            printf 'DB_PASSWORD=docup\n'
+            printf 'DB_ROOT_PASSWORD=docup-root\n'
             printf 'APP_ENV=local\n'
             printf 'DOCUP_AUDIT_KEY=%s\n' "$(openssl rand -hex 32)"
             printf 'DOCUP_APP_HOST=docup.localhost\n'
@@ -1830,6 +1845,11 @@ jobs:
           cp .env.example .env
           {
             printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)"
+            # S2-11: compose refuses to start without these. CI's own fixture
+            # values: the user phpunit.xml pins, and the root password the
+            # steps below log in with. No installation inherits them.
+            printf 'DB_PASSWORD=docup\n'
+            printf 'DB_ROOT_PASSWORD=docup-root\n'
             printf 'APP_ENV=local\n'
             printf 'DOCUP_AUDIT_KEY=%s\n' "$(openssl rand -hex 32)"
             printf 'DOCUP_APP_HOST=docup.localhost\n'
@@ -1956,6 +1976,11 @@ jobs:
           cp .env.example .env
           {
             printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)"
+            # S2-11: compose refuses to start without these. CI's own fixture
+            # values: the user phpunit.xml pins, and the root password the
+            # steps below log in with. No installation inherits them.
+            printf 'DB_PASSWORD=docup\n'
+            printf 'DB_ROOT_PASSWORD=docup-root\n'
             printf 'APP_ENV=local\n'
             printf 'DOCUP_AUDIT_KEY=%s\n' "$(openssl rand -hex 32)"
             printf 'DOCUP_APP_HOST=docup.localhost\n'
