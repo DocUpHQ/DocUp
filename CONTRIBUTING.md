@@ -143,10 +143,11 @@ Each of those directories has a `README.md` saying why. Code that decides
 whether a byte is public does not get to be vague about a type.
 
 🛑 **Never lower a gate to make a change pass.** Thresholds are committed
-configuration, and CI fails when one decreases — the check needs two approvals
-under `CODEOWNERS`, because the change that lowers the bar is the change that
-would be reviewing its own pull request. If a gate is genuinely wrong, propose
-the amendment and say what it costs. Do not route around it.
+configuration, and CI fails when one decreases. That check is the only control
+on them: with one maintainer, no second approval stands behind it (see
+[GOVERNANCE.md](GOVERNANCE.md)), and the change that lowers the bar is the
+change that would be reviewing its own pull request. If a gate is genuinely
+wrong, propose the amendment and say what it costs. Do not route around it.
 
 ## 5. Tests
 

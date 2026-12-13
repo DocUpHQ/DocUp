@@ -83,6 +83,18 @@ final class GateScope
 
         $measures['gates.mutation_max_uncovered'] = [self::CEILING, is_int($critical['mutation_max_uncovered'] ?? null) ? $critical['mutation_max_uncovered'] : 0];
 
+        /*
+         * The ceilings on the other ways round a gate (CI-14):
+         * ignored PHPStan errors, Psalm suppressions, baselined taint flows
+         * and skip sites. GateCeilingsTest holds each equal to what the tree
+         * contains; this holds each from rising. One removed is a measure
+         * the head no longer has, which `compare` refuses. A value that is
+         * not an integer reads as unbounded, so it is a raise.
+         */
+        foreach (is_array($gates['ceilings'] ?? null) ? $gates['ceilings'] : [] as $key => $ceiling) {
+            $measures['gates.ceilings.'.$key] = [self::CEILING, is_int($ceiling) ? $ceiling : PHP_INT_MAX];
+        }
+
         $classes = [];
         $tests = [];
 
@@ -140,9 +152,17 @@ final class GateScope
 
         $measures['workflow.mutation_runs'] = [self::FLOOR, str_contains($mutation, '--mutate') ? 1 : 0];
         $measures['workflow.mutation_diff_scope'] = [self::FLOOR, str_contains($workflow, 'mutation-scope.php') ? 1 : 0];
-        // The check reads the allowance and runs the script that counts
-        // against it. Either one gone is a check that no longer checks.
-        $measures['workflow.mutation_uncovered_check'] = [self::FLOOR, str_contains($mutation, 'mutation_max_uncovered') && str_contains($mutation, 'mutation-uncovered.php') ? 1 : 0];
+        /*
+         * SPEC 9.4's score and the uncovered count are both taken by
+         * mutation-score.php, over the changed executable lines (RM-28).
+         * Pest is given no `--min`, so the script is the only thing that can
+         * fail the job on a score. Each check reads its committed number and
+         * hands it to the script; either half gone is a check that no longer
+         * checks.
+         */
+        $hands = static fn (string $variable): bool => preg_match('/mutation-score\.php\b[^\n]*"\$'.$variable.'"/', $mutation) === 1;
+        $measures['workflow.mutation_score_check'] = [self::FLOOR, str_contains($mutation, 'mutation_min_score') && $hands('min') ? 1 : 0];
+        $measures['workflow.mutation_uncovered_check'] = [self::FLOOR, str_contains($mutation, 'mutation_max_uncovered') && $hands('max') ? 1 : 0];
         $measures['workflow.mutation_narrowing_flags'] = [self::CEILING, (int) preg_match_all('/--(?:covered-only|except|ignore)\b/', $mutation)];
         $measures['workflow.continue_on_error'] = [self::CEILING, (int) preg_match_all('/continue-on-error:\s*true/', $workflow)];
 
@@ -266,7 +286,15 @@ final class GateScope
 
                 if (is_array($next) && $next[0] === T_DOUBLE_ARROW) {
                     $position++;
-                    $array[is_int($value) ? $value : (string) (is_scalar($value) ? $value : '')] = self::literal($tokens, $position);
+                    $key = is_int($value) ? $value : (string) (is_scalar($value) ? $value : '');
+
+                    // 🛑 PHP keeps the last of two equal keys, silently, so a
+                    // number stated twice could be read as either copy.
+                    if (array_key_exists($key, $array)) {
+                        throw new RuntimeException("the gates block states [{$key}] twice");
+                    }
+
+                    $array[$key] = self::literal($tokens, $position);
                 } else {
                     $array[] = $value;
                 }

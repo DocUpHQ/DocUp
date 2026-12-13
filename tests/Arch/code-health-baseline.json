@@ -5,8 +5,7 @@
     "classes": {},
     "undocumented": {},
     "phase_history": {
-        ".github/workflows/gate.yml": 14,
-        ".github/workflows/release.yml": 1,
+        ".github/workflows/gate.yml": 8,
         ".github/workflows/scanners.yml": 1,
         "CONTRIBUTING.md": 1,
         "app/Access/AccessSurface.php": 1,
@@ -148,7 +147,6 @@
         "deploy/verify-access-walk.sh": 2,
         "deploy/verify-oidc.sh": 3,
         "resources/assurance/penetration-test.md": 8,
-        "resources/assurance/taint-triage.md": 1,
         "routes/web.php": 1,
         "tests/Accessibility/axe.mjs": 1,
         "tests/Arch/ArchitectureTest.php": 4,

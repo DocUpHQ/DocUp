@@ -79,6 +79,7 @@ final class GateScopeTest extends TestCase
 
         $this->assertSame(1, $manifest['workflow.mutation_runs']['value']);
         $this->assertSame(1, $manifest['workflow.mutation_diff_scope']['value']);
+        $this->assertSame(1, $manifest['workflow.mutation_score_check']['value']);
         $this->assertSame(1, $manifest['workflow.mutation_uncovered_check']['value']);
         $this->assertSame(0, $manifest['workflow.mutation_narrowing_flags']['value'], 'nothing may narrow the mutation run');
         $this->assertSame(1, $manifest['health.ratchet']['value']);
@@ -103,7 +104,7 @@ final class GateScopeTest extends TestCase
         $this->assertSame([], \GateScope::compare($base, $base));
 
         $stricter = $this->manifest([
-            'config/docup.php' => fn (string $text): string => str_replace("'mutation_min_score' => 75", "'mutation_min_score' => 80", $text),
+            'config/docup.php' => fn (string $text): string => self::nudge(str_replace("'mutation_min_score' => 75", "'mutation_min_score' => 80", $text), 'psalm_suppressions', -1),
             'phpstan-strict.neon' => fn (string $text): string => str_replace("    paths:\n", "    paths:\n        - app/Previews\n", $text),
             // A rule first written at the head narrows nothing, whatever it ignores.
             'tests/Arch/PresetsTest.php' => fn (string $text): string => $text."\narch('a rule new at the head')\n    ->expect('App')\n    ->not->toExtend('Illuminate\\Queue\\Worker')\n    ->ignoring('App\\Builds');\n",
@@ -128,10 +129,14 @@ final class GateScopeTest extends TestCase
             'a security-critical namespace dropped' => ['config/docup.php', fn (string $t): string => str_replace("                'App\\Egress',\n", '', $t), '[gates.mutation_namespaces] lost App\Egress'],
             'uncovered mutants allowed' => ['config/docup.php', fn (string $t): string => str_replace("'mutation_max_uncovered' => 0", "'mutation_max_uncovered' => 5", $t), '[gates.mutation_max_uncovered] increased: 0 -> 5'],
             'the threshold lowered' => ['config/docup.php', fn (string $t): string => str_replace("'mutation_min_score' => 75", "'mutation_min_score' => 70", $t), '[gates.mutation_min_score] decreased: 75 -> 70'],
+            'a ceiling raised' => ['config/docup.php', fn (string $t): string => self::nudge($t, 'test_skips', 1), '[gates.ceilings.test_skips] increased'],
+            'a ceiling removed' => ['config/docup.php', fn (string $t): string => (string) preg_replace("/^ *'psalm_taint_baseline' => \\d+,\\n/m", '', $t), '[gates.ceilings.psalm_taint_baseline] was removed'],
             'the corpus driver floor lowered' => ['config/docup.php', fn (string $t): string => str_replace("'corpus_min_drivers' => 20", "'corpus_min_drivers' => 2", $t), '[gates.corpus_min_drivers] decreased: 20 -> 2'],
             'uncovered mutants dropped from the score' => ['.github/workflows/gate.yml', fn (string $t): string => str_replace("            --mutate \\\n", "            --mutate \\\n            --covered-only \\\n", $t), '[workflow.mutation_narrowing_flags] increased: 0 -> 1'],
             'the uncovered check removed' => ['.github/workflows/gate.yml', fn (string $t): string => str_replace('mutation_max_uncovered', 'mutation_max_uncounted', $t), '[workflow.mutation_uncovered_check] decreased: 1 -> 0'],
-            'the uncovered count no longer run' => ['.github/workflows/gate.yml', fn (string $t): string => str_replace('php .github/scripts/mutation-uncovered.php /tmp/mutation.log "${max:-0}"', 'true', $t), '[workflow.mutation_uncovered_check] decreased: 1 -> 0'],
+            'the score no longer held to the threshold' => ['.github/workflows/gate.yml', fn (string $t): string => str_replace('"$BASE" "$min" "$max"', '"$BASE" 1 "$max"', $t), '[workflow.mutation_score_check] decreased: 1 -> 0'],
+            'the score\'s threshold no longer read' => ['.github/workflows/gate.yml', fn (string $t): string => str_replace('mutation_min_score', 'mutation_floor', $t), '[workflow.mutation_score_check] decreased: 1 -> 0'],
+            'the uncovered count no longer held to the allowance' => ['.github/workflows/gate.yml', fn (string $t): string => str_replace('"$min" "$max"', '"$min" 99999', $t), '[workflow.mutation_uncovered_check] decreased: 1 -> 0'],
             'the diff scope removed' => ['.github/workflows/gate.yml', fn (string $t): string => str_replace('mutation-scope.php', 'mutation-fixed.php', $t), '[workflow.mutation_diff_scope] decreased: 1 -> 0'],
             'a job allowed to fail' => ['.github/workflows/gate.yml', fn (string $t): string => str_replace('    name: mutation score (', "    continue-on-error: true\n    name: mutation score (", $t), '[workflow.continue_on_error] increased: 0 -> 1'],
             'a namespace exempted from a preset' => ['tests/Arch/PresetsTest.php', fn (string $t): string => str_replace("        'App\\Session\\SessionManager',\n", "        'App\\Session\\SessionManager',\n        'App\\Serving',\n", $t), '[arch.exemptions] gained preset strict ignores App\Serving'],
@@ -179,6 +184,30 @@ final class GateScopeTest extends TestCase
         $narrowed = $this->manifest(count: fn (string $needle, int $real): int => $needle === '@pest-mutate-ignore' ? $real + 1 : $real);
 
         $this->assertSame(['[app.pest-mutate-ignore] increased: 0 -> 1'], \GateScope::compare($base, $narrowed));
+    }
+
+    /**
+     * 🛑 PHP keeps the last of two equal keys, silently, so a ceiling stated
+     * twice could be compared as either copy (CI-14).
+     */
+    public function test_a_gate_number_stated_twice_is_refused(): void
+    {
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('the gates block states [test_skips] twice');
+
+        \GateScope::gates("<?php return ['gates' => ['ceilings' => ['test_skips' => 24, 'test_skips' => 0]]];");
+    }
+
+    /**
+     * A ceiling new at the head has nothing to compare with, and passes; the
+     * next pull request is held to it.
+     */
+    public function test_a_ceiling_new_at_the_head_passes(): void
+    {
+        $base = $this->manifest(['config/docup.php' => fn (string $t): string => (string) preg_replace("/^ *'(?:phpstan_ignores|test_skips)' => \\d+,\\n/m", '', $t)]);
+
+        $this->assertArrayNotHasKey('gates.ceilings.test_skips', $base);
+        $this->assertSame([], \GateScope::compare($base, $this->manifest()));
     }
 
     public function test_the_gates_block_must_stay_literal(): void
@@ -450,6 +479,22 @@ final class GateScopeTest extends TestCase
         } finally {
             File::deleteDirectory($directory);
         }
+    }
+
+    /** config/docup.php with one plain-integer gate number moved by $by. */
+    private static function nudge(string $config, string $key, int $by): string
+    {
+        $moved = preg_replace_callback(
+            "/^( *'{$key}' => )(\\d+)(,)\$/m",
+            static fn (array $match): string => $match[1].((int) $match[2] + $by).$match[3],
+            $config,
+            -1,
+            $count,
+        );
+
+        self::assertSame(1, $count, "config/docup.php has no `{$key}` to move");
+
+        return (string) $moved;
     }
 
     /**

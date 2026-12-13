@@ -75,6 +75,21 @@ final class UncoveredMutants
     }
 
     /**
+     * The lines of a source's constants, enum cases and property defaults, parsed here.
+     *
+     * The mutation score (mutation-score.php) leaves these lines out of what
+     * it scores, for the reason this file's header gives (SPEC 9.4, as
+     * amended by RM-28).
+     *
+     * @param  ?string  $source  a file's source, or null when it cannot be read
+     * @return array<int, true> none when the source is null or does not parse
+     */
+    public static function declarationLinesOf(?string $source): array
+    {
+        return self::declarationLines((new ParserFactory)->createForHostVersion(), new NodeFinder, $source);
+    }
+
+    /**
      * The lines of a file's constants, enum cases and property defaults: the lines no coverage driver records.
      *
      * A property's own line is not one of them, only its default's: a
