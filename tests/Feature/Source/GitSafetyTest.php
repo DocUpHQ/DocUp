@@ -15,17 +15,16 @@ use Tests\TestCase;
 /**
  * §8.3.4's git configuration and §8.3.5's submodule rule.
  *
- * 🛑 **These are assertions about a configuration nothing runs yet**, and
- * §18.18's lesson says that is weak evidence. It is stated plainly rather
- * than dressed up: Phase 05 does not clone (§17), so the strongest available
- * check is that the configuration says what §8.3.4 requires. Phase 06 runs
- * git for the first time, and it is Phase 06 that owes a test driving a real
- * `git ls-remote` at a hostile remote and asserting the refusal.
+ * 🛑 **These are assertions about configuration**, and §18.18's lesson says
+ * that is weak evidence on its own. It is stated plainly rather than dressed
+ * up: the application refuses hostile URLs before any git runs
+ * (`ExitCriteriaRefusalsTest`), and the fetcher's copy of these flags is held
+ * to this set by {@see self::test_the_fetcher_enforces_the_same_configuration()},
+ * but neither drives a real git at a hostile remote (RM-265).
  *
- * What these tests *do* buy is the one thing a later phase cannot recover:
- * they fix the configuration as a committed expectation, so a Phase 06 change
- * that drops `protocol.allow=never` to make something work fails here rather
- * than passing quietly.
+ * What these tests *do* buy is a committed expectation: a change that drops
+ * `protocol.allow=never` to make something work fails here rather than
+ * passing quietly.
  */
 final class GitSafetyTest extends TestCase
 {
@@ -152,10 +151,9 @@ final class GitSafetyTest extends TestCase
     /**
      * 🛑 The fetcher enforces exactly the policy this class describes.
      *
-     * `deploy/fetch-entrypoint.sh` has claimed since Phase 06 that the two
-     * are "asserted equal by GitSafetyParityTest". They were not: no such
-     * test existed, and the claim sat in a comment for three phases. Written
-     * here in Phase 09, which is the phase that changed that file.
+     * `deploy/fetch-entrypoint.sh` once claimed that the two were "asserted
+     * equal by GitSafetyParityTest". They were not: no such test existed,
+     * and the claim sat in a comment until this test was written.
      *
      * The divergence it guards against is not cosmetic. The application
      * validates a clone URL against one policy and the fetcher clones under

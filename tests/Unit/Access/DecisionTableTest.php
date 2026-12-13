@@ -25,8 +25,8 @@ use PHPUnit\Framework\TestCase;
  * conjunction reads, 307,200 cases, each with an expectation stated from the
  * specification rather than read back from the kernel. The operator guide
  * renders the same class, so this test and the documentation cannot disagree.
- * Phase 17 found the cost of the alternative: §8.7.13's mode matrix was prose
- * that had drifted from the code, and the fix was to generate it.
+ * The alternative has a known cost: §8.7.13's mode matrix was prose that had
+ * drifted from the code, and the fix was to generate it.
  *
  * 🛑 Unit, not feature, and that is a property of the subject rather than a
  * shortcut. §12.3 requires `EffectiveAccess` to be **pure**, and purity is
@@ -227,7 +227,7 @@ final class DecisionTableTest extends TestCase
      * of the four axes, and the symptom would be a 404 on a URL somebody was
      * deliberately given.
      *
-     * 🛑 **And it can fail.** Until Phase 40 `requestFor()` dropped `listed`, so
+     * 🛑 **And it can fail.** `requestFor()` once dropped `listed`, so
      * both halves built the same request and this test compared each decision
      * with itself (C-07). The axis now reaches the request through the one
      * listing fact the kernel can see, a rule's `listed_override`, and the

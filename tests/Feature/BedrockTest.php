@@ -26,17 +26,17 @@ final class BedrockTest extends TestCase
     use DatabaseTransactions;
 
     /**
-     * §8.2.7 AMENDED this in Phase 36 (§1.1), and the superseded assertion is
-     * recorded here rather than deleted, because the change is worth finding.
+     * §8.2.7 AMENDED this (§1.1), and the superseded assertion is recorded
+     * here rather than deleted, because the change is worth finding.
      *
-     * ~~The root path redirects to the login page.~~ **SUPERSEDED (Phase 36,
-     * 2026-12-09).** Phase 01 sent every visitor at the dashboard root to
+     * ~~The root path redirects to the login page.~~ **SUPERSEDED
+     * (2026-12-09).** The dashboard root once sent every visitor to
      * `/login`, which told a stranger nothing about what the installation is
      * or publishes. §8.2.7 requires the visibility-filtered project index "at
      * the documentation apex **and at the dashboard root for anonymous
      * visitors**", so an anonymous visitor now gets that page.
      *
-     * ~~A SIGNED-IN user keeps Phase 01's behaviour exactly.~~ **SUPERSEDED
+     * ~~A SIGNED-IN user keeps the old behaviour exactly.~~ **SUPERSEDED
      * (2026-12-11, RM-24).** Sending a signed-in user to `/login`
      * made a cycle: the guest guard on `/login` sends them back to `/`. They
      * now go to the landing page, and `Feature\Auth\SignInJourneyTest`
@@ -110,8 +110,8 @@ final class BedrockTest extends TestCase
 
     /**
      * 🛑 SPEC 8.12.16 / 9.3.8: Laravel's ArgonHasher defaults to m=1024 KiB,
-     * roughly 19x below the OWASP password-storage floor of 19456 KiB. Phase 00
-     * verified the weak default is still current, so this must be overridden and
+     * roughly 19x below the OWASP password-storage floor of 19456 KiB. The weak
+     * default was verified as still current, so this must be overridden and
      * must not regress.
      */
     public function test_argon2id_parameters_meet_the_owasp_floor(): void
@@ -135,8 +135,8 @@ final class BedrockTest extends TestCase
 
     public function test_the_data_class_annotation_register_exists(): void
     {
-        // SPEC 8.22.7: created in Phase 01, before any domain model, so the
-        // first table anyone adds is already covered by the coverage check.
+        // SPEC 8.22.7: created before any domain model, so the first table
+        // anyone adds is already covered by the coverage check.
         $this->assertTrue(
             Schema::hasTable('data_class_annotations'),
         );

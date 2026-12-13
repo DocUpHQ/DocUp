@@ -194,9 +194,8 @@ final class ReaderProviderTest extends TestCase
         /*
          * 🛑 §8.22.2's row names what decided (D2-08): the binding
          * the reader presented and the policy generation the refusal was made
-         * under. Before Phase 40 neither was stored, so in the log this
-         * refusal of a reader holding a credential read exactly like an
-         * anonymous one.
+         * under. Without them, in the log this refusal of a reader holding
+         * a credential would read exactly like an anonymous one.
          *
          * Found by its version, not by the `X-Request-Id` the reader can
          * quote: `RequestId` is a scoped instance, which Laravel resets
@@ -421,8 +420,8 @@ final class ReaderProviderTest extends TestCase
     }
 
     /**
-     * 🛑 "the query value appears in no log", and the reason it already does
-     * not is a **Phase 05** decision.
+     * 🛑 "the query value appears in no log", and the reason is the log
+     * redaction every DocUp token already gets.
      *
      * {@see SecretRedactor}'s `docup(?:_[a-z]+)?_…` pattern matches a link
      * secret because §9.1.4 mints every token with a `docup_` prefix. Asserted
@@ -665,15 +664,13 @@ final class ReaderProviderTest extends TestCase
      * 🛑 §8.12.4: "`ldap`, `mtls` and `header_trust` MUST be installation-scope
      * only."
      *
-     * None of the three shipped in Phase 23, so what this asserted was the
-     * **mechanism** that would refuse them: a driver whose
-     * `allowsProjectScope()` is false is refused at project scope, and the
-     * registry refuses a type it does not know at all.
+     * This asserts the **mechanism**: the registry refuses a type it does
+     * not know at all.
      *
-     * 🛑 All three ship now, so this test is down to its last case — and that
-     * is the test narrowing correctly rather than weakening.
+     * 🛑 All three drivers ship, so this test is down to its last case — and
+     * that is the test narrowing correctly rather than weakening.
      * {@see self::test_the_three_edge_drivers_are_refused_at_project_scope()}
-     * makes the assertion Phase 23 said it could not.
+     * asserts the rule for each of them.
      */
     public function test_an_unknown_driver_type_is_refused_at_write_time(): void
     {
@@ -710,12 +707,9 @@ final class ReaderProviderTest extends TestCase
      * 🛑 §8.12.4's installation-scope-only rule, now that a driver exists to
      * test it with.
      *
-     * Phase 23's note on the test above said what it could not yet assert:
-     * "None of the three ships in Phase 23, so what is asserted is the
-     * **mechanism**." `ldap` ships in Phase 26b, so the rule itself is
-     * assertable for all three — and the refusal is now `ScopeNotPermitted`
-     * rather than `UnknownDriver`, which is a **stronger** refusal from a more
-     * specific check.
+     * With all three drivers shipped, the rule itself is assertable for each
+     * — and the refusal is `ScopeNotPermitted` rather than `UnknownDriver`,
+     * which is a **stronger** refusal from a more specific check.
      *
      * > "`ldap`, `mtls` and `header_trust` MUST be **installation-scope only**
      * > — they reach into the operator's internal network or depend on facts
@@ -1022,7 +1016,7 @@ final class ReaderProviderTest extends TestCase
              * gate-only rule is reachable only through the escape §8.12.7 names
              * ("the project has explicitly enabled network-only access,
              * UI-flagged weak, audited"), and a test that wrote the row by hand
-             * would have bypassed the very check Phase 21 exists for.
+             * would have bypassed the very check `createFor()` makes.
              */
             $policies->createFor($this->project, allowNetworkOnlyAccess: $leaf === 'gate');
         }

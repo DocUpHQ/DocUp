@@ -60,8 +60,8 @@ final class DogfoodManualTest extends TestCase
     /**
      * 🛑 The plan's page list is read from the guide, not kept beside it.
      *
-     * Phase 33 added two operator pages, put them in all three navigation
-     * files, and missed this list. The only thing that noticed was the
+     * Two operator pages were once added to all three navigation files and
+     * missed from this list. The only thing that noticed was the
      * fallback comparison above, and it noticed by failing a day later --
      * a page could go missing from the plain build the same way and be
      * reported as a build that works.
@@ -103,10 +103,10 @@ final class DogfoodManualTest extends TestCase
      * product cannot serve or a contributor cannot reach, and nobody notices
      * until somebody goes looking for it.
      *
-     * Three pages were in exactly that state for ten phases: `saml.md`,
+     * Three pages were once in exactly that state: `saml.md`,
      * `directories.md` and `assurance.md` were declared in `.docup.yaml` and
-     * absent from `mkdocs.yml`, recorded as owed in a comment in Phase 27 and
-     * still owed in Phase 37. A comment is not a tripwire. This is.
+     * absent from `mkdocs.yml`, recorded as owed in a comment and still owed
+     * long after. A comment is not a tripwire. This is.
      */
     public function test_each_guides_two_navs_name_the_same_pages(): void
     {
@@ -184,8 +184,8 @@ final class DogfoodManualTest extends TestCase
      *
      * A cross-repository relative link has no spelling that is correct in
      * both places — it is wrong the moment a component is mounted somewhere
-     * else, and `/_/x/<component>/` is dead in the plain build. This is
-     * Phase 17's first real finding and the assertion that keeps it fixed.
+     * else, and `/_/x/<component>/` is dead in the plain build. This was the
+     * manual's first real finding, and this assertion keeps it fixed.
      */
     public function test_no_guide_links_into_another_guide_with_a_relative_path(): void
     {
@@ -215,8 +215,8 @@ final class DogfoodManualTest extends TestCase
      * MkDocs rewrites a `.md` link to wherever that page ends up and leaves a
      * `.html` one alone. So `webhooks.html` resolves in the composed site --
      * where §8.7.6's nav hrefs really are `.html`, which is what makes the
-     * mistake feel right -- and 404s in the plain fallback. Phase 33 wrote two
-     * of them, in `cli.md` and `notifications.md`.
+     * mistake feel right -- and 404s in the plain fallback. Two were once
+     * written, in `cli.md` and `notifications.md`.
      *
      * `mkdocs build --strict` does catch it, and that is the problem: it
      * catches it six minutes into a job that cannot run outside CI, because

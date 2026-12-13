@@ -44,11 +44,10 @@ use Tests\TestCase;
  *
  * ## 🛑 Why these go through the real HTTP pipeline and not through SearchQuery
  *
- * Phase 29 asserted the authorisation half of the first criterion through
- * {@see SearchQuery} directly, which was right for a phase that
- * shipped no endpoint — but it is not what the criterion says. "Anonymous and
- * member queries" are *requests*, and this phase found two defects that a
- * service-level test cannot see and did not see:
+ * The authorisation half of the first criterion was once asserted through
+ * {@see SearchQuery} directly, which is not what the criterion says.
+ * "Anonymous and member queries" are *requests*, and two defects were found
+ * that a service-level test cannot see and did not see:
  *
  * 1. {@see PenaltyBox} had no call site in `app/` at all, so §8.11.8's limiter
  *    was unreachable while its unit tests passed.
@@ -160,10 +159,10 @@ final class SearchEndpointTest extends TestCase
 
     /**
      * 🛑 A version withdrawn from serving leaves search at the same moment
-     * (Phase 45, RM-234, P40-F24).
+     * (RM-234, P40-F24).
      *
-     * Its index rows stay until the sweeper reaches them, and until Phase 45
-     * search answered from them, with results for pages serving would not
+     * Its index rows stay until the sweeper reaches them, and search once
+     * answered from them, with results for pages serving would not
      * answer. The rows carried the old ceiling, so it was never a widening:
      * it was search and serving disagreeing about what exists.
      */
@@ -295,8 +294,8 @@ final class SearchEndpointTest extends TestCase
      * 🛑 "500 queries trip the penalty box and return 429 with `Retry-After`."
      *
      * Five hundred real requests. Not sixty `record()` calls against a
-     * constructed {@see PenaltyBox} — that is what Phase 20 did, and it is why
-     * nobody noticed for ten phases that the class had no call site.
+     * constructed {@see PenaltyBox} — that is what an earlier test did, and it
+     * is why nobody noticed that the class had no call site.
      */
     public function test_five_hundred_queries_trip_the_penalty_box_and_return_429(): void
     {
@@ -367,12 +366,12 @@ final class SearchEndpointTest extends TestCase
     }
 
     /**
-     * 🛑 The limiter reads the **reader's** address, which is Phase 30's second
-     * finding asserted rather than described.
+     * 🛑 The limiter reads the **reader's** address, asserted rather than
+     * described.
      *
      * {@see TrustEdgeProxies} was registered on the `web` group and the
-     * documentation origin has no middleware group, so before this phase
-     * `$request->ip()` here was the edge container's address. A per-source
+     * documentation origin has no middleware group, so `$request->ip()` here
+     * was once the edge container's address. A per-source
      * penalty box keyed on that puts every reader on the internet into one
      * bucket and closes search for all of them within seconds of ordinary
      * traffic — while looking exactly like a limiter that works.
@@ -434,8 +433,8 @@ final class SearchEndpointTest extends TestCase
          * On the real engine (the Meilisearch CI job runs this test) its own
          * URL and key, so indexing reaches it and the assertions are about
          * the credential the process actually holds. `url` is the key the
-         * transport reads: until Phase 45 (RM-146 D1-15) this set `host`,
-         * which nothing reads, and the test only ever ran on the default
+         * transport reads: this once set `host`, which nothing reads
+         * (RM-146, D1-15), and the test only ever ran on the default
          * driver, which never contacts the engine.
          */
         $configuredKey = config('docup.search.meilisearch.key');
@@ -490,8 +489,8 @@ final class SearchEndpointTest extends TestCase
      * 🛑 The addons payload advertises the endpoint, and only once there is
      * something behind it.
      *
-     * Phase 29 shipped `enabled: false` hard-coded because no endpoint existed.
-     * That is now a per-project computation, and the two halves have to be
+     * The flag was once hard-coded `enabled: false`, because no endpoint
+     * existed. It is a per-project computation, and the two halves have to be
      * asserted together: a runtime told `enabled: true` with no index renders a
      * search box that always says "no results", and a runtime told
      * `enabled: false` with a working index hides a feature the operator paid

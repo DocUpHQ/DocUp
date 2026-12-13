@@ -31,8 +31,9 @@ use PHPUnit\Framework\Assert;
  * 🛑 This helper publishes through the real {@see Publisher}. It does not insert
  * a `builds` row or a manifest by hand, because the thing under test is partly
  * "what does the published manifest say" — and a fixture that wrote its own
- * manifest would agree with the indexer even when both were wrong. Phase 28's
- * `ExitCriteriaTest` makes the same choice and says so about the build id.
+ * manifest would agree with the indexer even when both were wrong.
+ * `Feature\Addons\ExitCriteriaTest` makes the same choice and says so about
+ * the build id.
  */
 final class SearchFixture
 {
@@ -252,8 +253,8 @@ final class SearchFixture
         $publisher->publishUpload($version, $archive);
 
         /*
-         * Refreshed inside the context, for the reason Phase 28's fixture
-         * records: `refresh()` reloads loaded relations and `project` is one,
+         * Refreshed inside the context, for the reason
+         * `Feature\Addons\ExitCriteriaTest` records: `refresh()` reloads loaded relations and `project` is one,
          * which is a tenant-scoped query §8.2.1 refuses with nothing declared.
          */
         $version->refresh();
@@ -341,7 +342,7 @@ final class SearchFixture
                     'is_primary' => true,
                     /*
                      * 🛑 The ceiling, as `Publisher` writes it. The indexer
-                     * reads it from here since Phase 40 (B-02), and a manifest
+                     * reads it from here (B-02), and a manifest
                      * without one fails closed to `restricted`, as serving
                      * always read it.
                      */
@@ -365,8 +366,8 @@ final class SearchFixture
      * Written straight into the published manifest's `mounts_json`, because
      * §8.8.3 makes that the authority for what a version publishes and it is
      * what the indexer reads. Driving three real component builds through
-     * Phase 13's composition planner would exercise Phase 13 rather than
-     * §8.16, and the manifest it produced would be this same shape.
+     * the composition planner would exercise the planner rather than §8.16,
+     * and the manifest it produced would be this same shape.
      *
      * @param  list<array{build: string, path: string, min_access?: string}>  $mounts
      */
@@ -489,22 +490,23 @@ final class SearchFixture
      *
      * 🛑 Read from the `builds` row and not from the manifest, deliberately:
      * the indexer reads the manifest, so a fixture that read the manifest would
-     * agree with the code under test even when both were wrong. Phase 28's
-     * fixture makes and records the same choice.
+     * agree with the code under test even when both were wrong.
+     * `Feature\Addons\ExitCriteriaTest` makes and records the same choice.
      *
-     * 🛑 Ordered by **`id`**, not by `created_at`, and that is Phase 28's
-     * finding arriving here: two builds of one version created in the same
-     * millisecond tie on `created_at`, so `orderByDesc('created_at')` returns
-     * whichever the database felt like. A republish inside one test does
-     * exactly that, and the symptom was this fixture reporting the same build
-     * id before and after. `id` is a UUIDv7 and ADR 0006's whole premise is
-     * that those are lexicographically time-ordered, so it breaks the tie.
+     * 🛑 Ordered by **`id`**, not by `created_at`, for the reason
+     * `Feature\Addons\InjectionSafetyTest` records: two builds of one version
+     * created in the same millisecond tie on `created_at`, so
+     * `orderByDesc('created_at')` returns whichever the database felt like. A
+     * republish inside one test does exactly that, and the symptom was this
+     * fixture reporting the same build id before and after. `id` is a UUIDv7
+     * and ADR 0006's whole premise is that those are lexicographically
+     * time-ordered, so it breaks the tie.
      *
      * 🛑 And this is still not "which build does this version **publish**" —
      * that is `App\Addons\PublishedBuild`, through the manifest, and it differs
      * after a rollback (§8.8.5 flips the pointer to an older build and creates
      * no row). These tests never roll back; one that did would have to ask that
-     * class, and the distinction is the one Phase 28 recorded.
+     * class, and the distinction is the one the addons tests record.
      */
     public function buildIdOf(ProjectVersion $version): string
     {

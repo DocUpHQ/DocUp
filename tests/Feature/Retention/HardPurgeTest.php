@@ -36,8 +36,8 @@ use Tests\TestCase;
  * hard purge at 30 days, not operator-optional, documented as the erasure
  * latency floor."
  *
- * Phase 02 proved this for `projects` and `organisations`, which were the only
- * soft-deletable models then. By Phase 34 there were seven and the purge still
+ * This was first proved for `projects` and `organisations`, the only
+ * soft-deletable models then. Later there were seven and the purge still
  * reached two — so a deleted team's membership rows, personal data under
  * §8.22.7's own register, sat behind a `deleted_at` indefinitely while
  * `docup:purge` reported success. These tests are what would have failed.
@@ -219,7 +219,7 @@ final class HardPurgeTest extends TestCase
         );
 
         $this->assertSame('maintenance-principal', $report['delegated']['audit_events']);
-        // One, not two: Phase 36 gave `quarantined_objects` its sweeper (§8.8.9).
+        // One, not two: `quarantined_objects` has its sweeper (§8.8.9).
         $this->assertSame(['manifest_revisions'], $report['unswept']);
     }
 
@@ -285,7 +285,7 @@ final class HardPurgeTest extends TestCase
         $this->assertSame(
             0,
             DomainTombstone::query()->where('host', $lapsed)->count(),
-            '§20.3 publishes a 90-day period for domain tombstones and nothing applied it before Phase 35',
+            '§20.3 publishes a 90-day period for domain tombstones',
         );
         $this->assertSame(
             1,
@@ -297,9 +297,9 @@ final class HardPurgeTest extends TestCase
     /**
      * 🛑 A `build_steps` row past the build-log period is swept.
      *
-     * §20.3 gives build logs 90 days with a 7-day floor. Nothing applied it
-     * before Phase 35, so an installation three years old carried every build
-     * step it had ever run — including the step output §8.5.9 redacts, which is
+     * §20.3 gives build logs 90 days with a 7-day floor. While nothing applied
+     * it, an installation three years old carried every build step it had
+     * ever run — including the step output §8.5.9 redacts, which is
      * only redacted on a best-effort basis and was therefore the longest-lived
      * copy of anything a build printed.
      */

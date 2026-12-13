@@ -99,8 +99,8 @@ final class GrantTest extends TestCase
      * > "§8.12.6's requirement leaf … `{"leaf": "binding", "binding_id":
      * > "<uuid>"}`"
      *
-     * Phase 24's regression test for a Phase 22 defect its own exit criterion
-     * found. `GrantVerifier::fromClaims()` parsed the `bnd` claim with a
+     * A regression test for a defect an exit criterion found.
+     * `GrantVerifier::fromClaims()` parsed the `bnd` claim with a
      * closure that returned raw 16 bytes, while the requirement JSON holds UUID
      * **text** and `ReaderContext::satisfies()` compares with
      * `in_array(..., true)`. A strict comparison between 16 bytes and 36
@@ -108,10 +108,9 @@ final class GrantTest extends TestCase
      * unsatisfiable on the grant path — which is every request after a reader's
      * first, because the first mints the grant and the rest present it.
      *
-     * 🛑 It could not show before Phase 24. The field is empty throughout
-     * Phase 22 (no binding exists until P23), Phase 23's own drivers re-present
-     * their credential on every request so they never relied on the grant
-     * carrying one, and the symptom is two code paths disagreeing — an allow
+     * 🛑 It hid for a reason. The field is empty until a binding exists, the
+     * first drivers re-present their credential on every request so they
+     * never relied on the grant carrying one, and the symptom is two code paths disagreeing — an allow
      * followed by a deny for the same reader and the same URL.
      *
      * Asserted at both ends: the claim round-trips as text, and the
@@ -221,7 +220,7 @@ final class GrantTest extends TestCase
      * another, which is what makes "below the current epoch" mean "minted
      * before any epoch moved".
      *
-     * Three inputs since Phase 40 (RM-79): `permission_epoch` moves on a
+     * Three inputs (RM-79): `permission_epoch` moves on a
      * dashboard role change, and a sum that left it out would let a grant for
      * a role somebody no longer holds pass the comparison.
      */
@@ -236,8 +235,7 @@ final class GrantTest extends TestCase
     }
 
     /**
-     * 🛑 A grant minted before a role change is refused after it (Phase 40,
-     * RM-79).
+     * 🛑 A grant minted before a role change is refused after it (RM-79).
      *
      * The verifier's comparison driven by the third term alone: minted at
      * permission epoch 0, the project's counter has since moved to 1, and
@@ -527,14 +525,14 @@ final class GrantTest extends TestCase
      * "**if that was the satisfying leaf**", and `ReaderContext::$scope` being
      * null makes it pass. So a grant minted from a `/v1` share link that
      * established `{share}` with no scope would read `/v2` — the disclosure
-     * Phase 21 found in `Requirement::satisfyingLeaf()`, arriving by another
+     * once found in `Requirement::satisfyingLeaf()`, arriving by another
      * road.
      *
-     * 🛑 **Not reachable in Phase 22**: no share link or bearer token exists
-     * until P23, so a grant's satisfying leaf is only ever `binding` or
-     * `public`. Asserted now because the first scoped driver would otherwise
-     * inherit a fail-open conjunct from code that looks finished, and because
-     * this test is what will fail if somebody drops the scope again.
+     * 🛑 Written before any share link or bearer token existed, when a
+     * grant's satisfying leaf was only ever `binding` or `public`, because
+     * the first scoped driver would otherwise have inherited a fail-open
+     * conjunct from code that looked finished. It is what fails if somebody
+     * drops the scope again.
      */
     public function test_a_scoped_leaf_is_reconstructed_with_its_scope(): void
     {

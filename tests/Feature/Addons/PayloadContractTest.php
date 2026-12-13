@@ -163,14 +163,14 @@ final class PayloadContractTest extends TestCase
                 'notifications',      // §8.15.2 "notifications" — §8.15.6
                 'project',
                 'search',             // §8.15.2 "search configuration"
-                'strings',            // §9.5.3, Phase 43: the chrome's words in the documentation's language
+                'strings',            // §9.5.3: the chrome's words in the documentation's language
                 'version',
             ],
             self::sortedKeys($payload),
             '§8.15.2 names the fields; this is the set',
         );
 
-        // §9.5.3, Phase 43: the chrome's words, in this English version's language.
+        // §9.5.3: the chrome's words, in this English version's language.
         $this->assertSame('Search', $payload['strings']['search'] ?? null);
 
         // The two version numbers are independent, which is what
@@ -190,16 +190,15 @@ final class PayloadContractTest extends TestCase
     /**
      * 🛑 §8.15.2's "search configuration" is honest about this project.
      *
-     * Phase 29 hard-coded `enabled: false` because no endpoint existed. Phase
-     * 30 built the endpoint and made the flag a computed fact instead — and the
-     * fact is per project, not per installation: it is false here because this
+     * The flag is a computed fact, not a constant — and the fact is per
+     * project, not per installation: it is false here because this
      * project has published and has **never been indexed**, so a search box
      * could only ever return nothing.
      *
      * 🛑 Asserted because the tempting alternative — a truthy flag and an
-     * endpoint that answers an empty list — is the failure Phase 26b named: "a
-     * config key nothing reads is a key an operator believes is doing
-     * something." The other direction, a project that *is* indexed, is asserted
+     * endpoint that answers an empty list — is a known failure: "a config key
+     * nothing reads is a key an operator believes is doing something." The
+     * other direction, a project that *is* indexed, is asserted
      * by `SearchEndpointTest` where there is an index to assert against.
      */
     public function test_the_search_configuration_is_disabled_for_an_unindexed_project(): void
@@ -219,8 +218,7 @@ final class PayloadContractTest extends TestCase
     /**
      * §8.15.2's "analytics opt-in", off on a fresh install.
      *
-     * 🛑 This was Phase 28's "off with no toggle, Phase 31 owns it". Phase 31
-     * built the switches and the endpoint, and the assertion is now the one
+     * 🛑 The switches and the endpoint exist, so this asserts the default
      * that matters: §8.17.1's "analytics MUST be **off by default**" and
      * §17's exit criterion 3, "analytics is off on a fresh install". The
      * default is what this test pins, with nothing configured.
@@ -392,7 +390,7 @@ final class PayloadContractTest extends TestCase
          * A document that refers to another component, which is what makes the
          * ingest record a cross-reference at all (§8.7.16). The component is
          * this version's own single mount, which is the degenerate composition
-         * Phase 03 creates — so `/_/x/<key>/page.html` resolves to this
+         * publishing creates — so `/_/x/<key>/page.html` resolves to this
          * version's own tree.
          */
         /*
@@ -455,9 +453,8 @@ final class PayloadContractTest extends TestCase
     /**
      * 🛑 Agreement two: §8.6.13's notice in the payload matches the header.
      *
-     * Phase 27 recorded the banner as owed ("§8.6.13's banner inside P28's
-     * closed shadow root"). This is it, and the assertion is that both answers
-     * come from the same facts: the document response's `X-DocUp-Notice` and the
+     * §8.6.13's banner, inside the chrome's closed shadow root. The assertion
+     * is that both answers come from the same facts: the document response's `X-DocUp-Notice` and the
      * payload's banner must describe one event.
      */
     public function test_the_translation_notice_matches_the_document_header(): void
@@ -515,7 +512,7 @@ final class PayloadContractTest extends TestCase
         return '<!doctype html><html lang="en"><head></head><body><h1>Page</h1></body></html>';
     }
 
-    /** The degenerate component Phase 03 creates for an uncomposed version. */
+    /** The degenerate component publishing creates for an uncomposed version. */
     private function componentKey(): string
     {
         /*
