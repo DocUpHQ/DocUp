@@ -22,6 +22,7 @@ use App\Http\Controllers\Readers\AuthStartController;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
+use App\Models\ReaderIdentity;
 use App\Models\User;
 use App\Readers\ReaderSso;
 use App\Support\Uuid;
@@ -438,7 +439,23 @@ final class FiveProviderSessionTest extends TestCase
 
         $this->assertNull($sso->start(Request::create('/', 'GET', $oidc), 'saml'), '🛑 the OIDC project has no SAML binding');
         $this->assertNull($sso->start(Request::create('/', 'GET', $saml), 'oidc'), '🛑 the SAML project has no OIDC binding');
-        $this->assertNotNull($sso->start(Request::create('/', 'GET', $oidc), 'oidc'), 'the control');
+        $control = $sso->start(Request::create('/', 'GET', $oidc), 'oidc');
+        $this->assertNotNull($control, 'the control');
+
+        /* 🛑 And it keeps the page the reader started from, not the root. */
+        $this->assertSame('/en/v1/', $control->returnPath);
+
+        /*
+         * 🛑 A domain removed between the start and the callback hands off
+         * nothing. A handoff is minted for a domain, and there is none.
+         */
+        $this->assertNull($sso->handOff(
+            new ReaderIdentity,
+            (string) Uuid::tryToBytes('0190a6b2-0000-7000-8000-000000000000'),
+            $this->sites['oidc']['project']->id,
+            str_repeat('c', 43),
+            '/en/v1/',
+        ));
 
         $this->assertSame(302, $this->visit($this->dashboard(), '/_/auth/oidc/start', $oidc)->getStatusCode(), 'the control');
 
