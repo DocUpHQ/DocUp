@@ -242,7 +242,9 @@ return Application::configure(basePath: dirname(__DIR__))
              * with the dashboard. Documentation reads do not pass through here.
              */
             'docup.maintenance' => DashboardMaintenance::class,
-            // §8.9.5 (Phase 38, S2-02): routes/api.php names it second.
+            // RM-69 (S1-09): routes/api.php names it first, before anything reads the client's address.
+            'docup.trust_proxies' => TrustEdgeProxies::class,
+            // §8.9.5 (Phase 38, S2-02): routes/api.php names it after the proxy trust and the headers.
             'docup.dashboard_host' => RequireDashboardHost::class,
             // §8.14.16 (Phase 38, D1-02, S2-21): routes/api.php names it first.
             'docup.security_headers' => DashboardSecurityHeaders::class,
