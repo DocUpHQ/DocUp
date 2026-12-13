@@ -23,6 +23,10 @@ use App\Models\Component;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
+use App\Models\User;
+use App\Readers\Grants\Grant;
+use App\Readers\ReaderCookies;
+use App\Readers\ReaderSessions;
 use App\Serving\RejectionReason;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -260,6 +264,15 @@ final class CompositionServingTest extends TestCase
         $response = $this->getExactly("http://{$this->host}/_/composition");
         $response->assertOk();
 
+        /*
+         * The document names its own shape, and what a reader may read is
+         * never stored by a shared cache (§9.3.2).
+         */
+        $this->assertSame('docup.composition/1', $response->json('schema'));
+        $this->assertTrue($response->headers->hasCacheControlDirective('no-store'));
+        $this->assertTrue($response->headers->hasCacheControlDirective('private'));
+        $response->assertHeader('X-Content-Type-Options', 'nosniff');
+
         /** @var array{versions: list<array<string, mixed>>} $payload */
         $payload = $response->json();
 
@@ -470,6 +483,55 @@ final class CompositionServingTest extends TestCase
 
         $this->assertCount(100, $listed);
         $this->assertNotContains('v1', $listed, 'the oldest version is the one the bound leaves out');
+    }
+
+    /**
+     * 🛑 The bound ends the walk, not only the list. Once a hundred versions
+     * are examined, no later mount is visited and no reader is established
+     * for it. Here a later mount's project has a binding out of service, so
+     * a walk that went on past the bound would answer 503.
+     */
+    public function test_the_bound_ends_the_walk_before_a_later_mount(): void
+    {
+        $this->composeTwoComponents();
+
+        $later = Project::query()->create([
+            'slug' => 'later-'.bin2hex(random_bytes(4)),
+            'name' => 'Later',
+            'visibility' => 'public',
+        ]);
+
+        DB::table('domain_mounts')->insert([
+            'id' => Uuid::v7(),
+            'organisation_id' => $this->organisation->id,
+            'domain_id' => $this->domainId,
+            'project_id' => $later->id,
+            'path_prefix' => 'later',
+            'mode' => 'serve',
+            'mount_exposure' => 'inherit',
+            'position' => 1,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $binding = app(Bindings::class)->create(
+            scopeType: 'project',
+            scopeId: $later->id,
+            type: 'ip_allowlist',
+            name: 'Office network',
+            config: ['ranges' => ['198.51.100.0/24']],
+            organisationId: $this->organisation->id,
+        );
+        DB::table('auth_provider_bindings')->where('id', $binding)->update(['state' => BindingState::Degraded->value]);
+        Cache::flush();
+
+        $this->getExactly("http://{$this->host}/_/composition")->assertStatus(503);
+
+        foreach (range(2, 101) as $number) {
+            $this->addVersion('v'.$number);
+        }
+
+        $this->assertCount(100, $this->listedVersions(), '🛑 the walk went on past the bound');
     }
 
     /**
@@ -695,6 +757,99 @@ final class CompositionServingTest extends TestCase
         // a composition with no `component_key` names no component, and a
         // 500 here would take the whole auditor's view down on upgrade.
         $this->getExactly("http://{$this->host}/_/composition")->assertOk();
+    }
+
+    /**
+     * A manifest entry that does not say it is the primary is not described
+     * as one. Every schema the publisher has written records `is_primary`, so
+     * this is an entry that lost it, and claiming primacy from its silence
+     * would name a component nobody chose.
+     */
+    public function test_an_entry_that_does_not_say_it_is_primary_is_not_described_as_one(): void
+    {
+        $this->composeTwoComponents();
+
+        $manifestId = $this->version->refresh()->getRawOriginal('published_manifest_id');
+
+        /** @var object{mounts_json: string} $row */
+        $row = DB::table('project_version_manifests')->where('id', $manifestId)->first();
+
+        /** @var array{mounts: list<array<string, mixed>>} $decoded */
+        $decoded = json_decode($row->mounts_json, true, 16, JSON_THROW_ON_ERROR);
+        $decoded['mounts'] = array_map(
+            static fn (array $mount): array => array_diff_key($mount, ['is_primary' => true]),
+            $decoded['mounts'],
+        );
+
+        DB::table('project_version_manifests')
+            ->where('id', $manifestId)
+            ->update(['mounts_json' => json_encode($decoded, JSON_THROW_ON_ERROR)]);
+        Cache::flush();
+
+        $response = $this->getExactly("http://{$this->host}/_/composition");
+        $response->assertOk();
+
+        /** @var list<array{is_primary: bool}> $components */
+        $components = $response->json('versions.0.components');
+
+        $this->assertCount(2, $components);
+
+        foreach ($components as $component) {
+            $this->assertFalse($component['is_primary']);
+        }
+    }
+
+    /**
+     * 🛑 A version whose existence is public is refused by name, not answered
+     * as absent. The project and the version are public, but the mount admits
+     * members only. A signed-in reader who is not a member is refused with
+     * the project's 404, and the answer names the decision. That discloses
+     * nothing the public listing does not, and tells an operator why.
+     */
+    public function test_a_refused_version_whose_existence_is_public_names_the_decision(): void
+    {
+        $this->composeTwoComponents();
+
+        DB::table('domain_mounts')
+            ->where('domain_id', $this->domainId)
+            ->update(['mount_exposure' => AccessLevel::Members->value]);
+        Cache::flush();
+
+        $this->assertSame(
+            401,
+            $this->getExactly("http://{$this->host}/_/composition")->getStatusCode(),
+            'the control: an anonymous reader is asked to sign in',
+        );
+
+        $project = Project::query()->findOrFail($this->project->id);
+        $stranger = User::query()->create([
+            'name' => 'Stranger',
+            'email' => 'stranger-'.bin2hex(random_bytes(5)).'@example.com',
+            'password' => 'x',
+        ]);
+        $established = app(ReaderSessions::class)->establish(
+            project: $project,
+            domainId: $this->domainId,
+            subject: $stranger,
+            combinedEpoch: Grant::combinedEpoch(
+                (int) $project->authz_epoch,
+                (int) $project->identity_epoch,
+                (int) $project->permission_epoch,
+            ),
+        );
+
+        $response = $this->getExactly(
+            "http://{$this->host}/_/composition",
+            [ReaderCookies::SESSION => (string) $established['handle']],
+        );
+
+        $this->assertSame(404, $response->getStatusCode());
+        $this->assertStringStartsWith(
+            'access.',
+            (string) $response->headers->get(RejectNonCanonicalPath::RESOLVER_HEADER),
+        );
+        $this->assertNotNull($response->headers->get(ReaderGate::DECISION_HEADER));
+        $this->assertStringNotContainsString('not_found', (string) $response->getContent());
     }
 
     // ---------------------------------------------------------------- helpers
@@ -962,11 +1117,14 @@ final class CompositionServingTest extends TestCase
         Cache::flush();
     }
 
-    /** @return TestResponse<Response> */
-    private function getExactly(string $url): TestResponse
+    /**
+     * @param  array<string, string>  $cookies
+     * @return TestResponse<Response>
+     */
+    private function getExactly(string $url, array $cookies = []): TestResponse
     {
         /** @var TestResponse<Response> */
-        return TestResponse::fromBaseResponse($this->app->handle(Request::create($url, 'GET')));
+        return TestResponse::fromBaseResponse($this->app->handle(Request::create($url, 'GET', [], $cookies)));
     }
 
     private function docsApex(): string

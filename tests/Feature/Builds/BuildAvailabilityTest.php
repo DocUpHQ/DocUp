@@ -12,13 +12,18 @@ use App\Builds\BuildPipeline;
 use App\Builds\BuildTrigger;
 use App\Builds\FailureCatalogue;
 use App\Builds\Runner\Spool;
+use App\Egress\DnsResolver;
 use App\Models\BuildRequest;
 use App\Models\Component;
 use App\Models\ComponentMount;
+use App\Models\ComponentSource;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
+use App\Models\Repository;
+use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Tests\Support\FakeDnsResolver;
 use Tests\TestCase;
 
 /**
@@ -214,6 +219,148 @@ final class BuildAvailabilityTest extends TestCase
         $request->refresh();
 
         $this->assertSame('infra.sandbox_self_test_failed', $request->outcome_identifier);
+    }
+
+    /**
+     * 🛑 A version deleted after its build was triggered is refused by name.
+     * Versions are soft-deleted, so the request outlives its version and the
+     * worker still picks it up. It must be settled, not built and not left
+     * queued.
+     */
+    public function test_a_build_whose_version_was_deleted_is_refused(): void
+    {
+        config()->set('builds.enabled', true);
+
+        $request = $this->trigger();
+        $this->version->delete();
+
+        // Read afresh, as the worker would, so no version is carried in memory.
+        $request = BuildRequest::query()->findOrFail($request->id);
+
+        $this->assertNull(app(BuildPipeline::class)->run($request));
+
+        $request->refresh();
+
+        $this->assertSame('rejected', $request->state);
+        $this->assertSame('rejected.version_missing', $request->outcome_identifier);
+    }
+
+    /**
+     * 🛑 §8.5.10: a fork build whose project was deleted after the trigger is
+     * refused as a fork build, and does not fail on the missing project. The
+     * project had opted in, so it is the deletion that refuses it: an opt-in
+     * that cannot be read is not given.
+     */
+    public function test_a_fork_build_whose_project_was_deleted_is_refused(): void
+    {
+        config()->set('builds.enabled', true);
+
+        $this->project->forceFill(['fork_builds_enabled' => true])->save();
+
+        $request = $this->trigger();
+        $request->forceFill(['from_fork' => true])->save();
+        $this->project->delete();
+
+        app(BuildPipeline::class)->run(BuildRequest::query()->findOrFail($request->id));
+
+        $request->refresh();
+
+        $this->assertSame('rejected', $request->state);
+        $this->assertSame('rejected.fork_builds_disabled', $request->outcome_identifier);
+    }
+
+    /**
+     * 🛑 A build that names no component, for a version that mounts none, has
+     * nothing to build and is refused by name.
+     */
+    public function test_a_build_with_no_component_is_refused(): void
+    {
+        config()->set('builds.enabled', true);
+
+        ComponentMount::query()->where('project_version_id', $this->version->id)->delete();
+
+        $request = app(BuildTrigger::class)->record(version: $this->version, trigger: 'manual');
+        app(BuildPipeline::class)->run($request);
+
+        $request->refresh();
+
+        $this->assertSame('rejected', $request->state);
+        $this->assertSame('rejected.no_component', $request->outcome_identifier);
+    }
+
+    /**
+     * 🛑 The other direction of the repository check: with a repository
+     * attached, the build passes it and goes on to resolve its ref. The
+     * repository's host does not resolve here, so the plan fails as
+     * unreachable. That is the next honest obstacle, a different identifier.
+     */
+    public function test_an_attached_repository_passes_the_repository_check(): void
+    {
+        config()->set('builds.enabled', true);
+        $this->attachUnreachableRepository();
+
+        $request = $this->trigger();
+        app(BuildPipeline::class)->run($request);
+
+        $request->refresh();
+
+        $this->assertSame('failed', $request->state);
+        $this->assertSame('source.remote_unreachable', $request->outcome_identifier);
+    }
+
+    /**
+     * 🛑 §8.7.12: a single-pass project takes its sources from the version's
+     * mounts. With one attached, its build is not refused for having none,
+     * and goes on to resolve the ref as above.
+     */
+    public function test_a_single_pass_build_with_a_source_goes_on_to_resolve_it(): void
+    {
+        config()->set('builds.enabled', true);
+        $this->attachUnreachableRepository();
+        $this->project->forceFill(['merge_policy' => 'single_pass'])->save();
+
+        $request = $this->trigger();
+        app(BuildPipeline::class)->run($request);
+
+        $request->refresh();
+
+        $this->assertSame('failed', $request->state);
+        $this->assertSame('source.remote_unreachable', $request->outcome_identifier);
+    }
+
+    /**
+     * An active source for the fixture's component, on a repository whose
+     * host this test's resolver does not know. Its branch is named, so
+     * nothing asks the remote for one; the first request is for its refs.
+     */
+    private function attachUnreachableRepository(): void
+    {
+        $this->app->instance(DnsResolver::class, (new FakeDnsResolver)->unresolvable('git.internal'));
+
+        $repository = new Repository;
+        $repository->forceFill([
+            'id' => Uuid::v7(),
+            'organisation_id' => $this->organisation->id,
+            'provider' => 'gitea',
+            'provider_host' => 'git.internal',
+            'clone_url' => 'https://git.internal/docup/docs.git',
+            'normalised_url' => 'https://git.internal/docup/docs',
+            'default_branch' => 'main',
+            'webhook_state' => 'manual_required',
+            'state' => 'active',
+        ])->save();
+
+        $source = new ComponentSource;
+        $source->forceFill([
+            'id' => Uuid::v7(),
+            'organisation_id' => $this->organisation->id,
+            'component_id' => $this->component->id,
+            'repository_id' => $repository->id,
+            'source_path' => '',
+            'module' => 'ROOT',
+            'priority' => 0,
+            'state' => 'active',
+        ])->save();
     }
 
     private function trigger(): BuildRequest

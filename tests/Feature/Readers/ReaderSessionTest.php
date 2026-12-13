@@ -702,6 +702,49 @@ final class ReaderSessionTest extends TestCase
     }
 
     /**
+     * 🛑 The page the reader started from chooses the project. On a domain
+     * with alpha at its root and beta under `/manual/`, a start from a beta
+     * page is handed off for beta, and the callback signs the reader in to
+     * beta.
+     *
+     * Every other domain here has one mount, so the root and the page the
+     * reader started from resolve to the same project, and a handoff that
+     * resolved the root instead would pass every other test. The callback
+     * redeems the code against the project its own return path resolves to,
+     * so a code minted for the root's project is refused there.
+     */
+    public function test_the_return_path_chooses_the_project_on_a_shared_domain(): void
+    {
+        $shared = 'shared-'.bin2hex(random_bytes(3)).'.example';
+        $this->customDomain($shared, $this->alpha);
+
+        DB::table('domain_mounts')->insert([
+            'id' => Uuid::v7(),
+            'organisation_id' => $this->organisation->id,
+            'domain_id' => $this->domainIdFor($shared),
+            'project_id' => $this->beta->id,
+            'path_prefix' => 'manual',
+            'mode' => 'serve',
+            'mount_exposure' => 'inherit',
+            'position' => 1,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        Cache::flush();
+
+        $this->actingAs($this->member);
+
+        $callback = $this->completeHandoff($shared, '/manual/en/latest/');
+
+        $this->assertSame(200, $callback->getStatusCode(), '🛑 the callback refused the code the handoff minted');
+        $this->assertSame(
+            $this->beta->id,
+            DB::table('reader_handoff_codes')->where('domain_id', $this->domainIdFor($shared))->value('project_id'),
+            '🛑 the handoff minted for the root project, not the page the reader started from',
+        );
+    }
+
+    /**
      * 🛑 §8.9.3's hard 404 on the documentation origin's own endpoints. A host
      * the installation does not serve, or a path no mount on it covers, has
      * no session to start or end, and answering anything else would make
@@ -959,9 +1002,9 @@ final class ReaderSessionTest extends TestCase
     }
 
     /** Steps 1–3 of the handoff, returning the callback's raw response. */
-    private function completeHandoff(string $host): Response
+    private function completeHandoff(string $host, string $returnPath = '/en/latest/'): Response
     {
-        $start = $this->getExactly("https://{$host}/_/auth/start?return=/en/latest/");
+        $start = $this->getExactly("https://{$host}/_/auth/start?return={$returnPath}");
 
         $location = (string) $start->headers->get('Location');
         $state = self::cookiesOf($start)[ReaderCookies::STATE] ?? '';

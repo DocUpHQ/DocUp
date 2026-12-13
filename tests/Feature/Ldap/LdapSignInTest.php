@@ -427,6 +427,34 @@ final class LdapSignInTest extends TestCase
     }
 
     /**
+     * 🛑 No username never reaches the directory. It is refused before the
+     * throttle and before any bind, so nothing is audited as a directory
+     * refusal and nothing counts towards the hold.
+     *
+     * The response cannot show this: a refusal before the directory and a
+     * refusal from it answer alike, on purpose. The audit log can. The control
+     * is a username that does reach the directory. This binding's host does
+     * not resolve, so the directory refuses it, and that refusal is audited.
+     */
+    public function test_no_username_is_refused_before_the_directory(): void
+    {
+        $this->bindAnLdapProvider();
+        $this->get($this->startUrl())->assertOk();
+
+        $refusals = static fn (): int => DB::table('audit_events')->where('action', 'like', '%.refused')->count();
+        $before = $refusals();
+
+        foreach (['an empty username' => '', 'a username given as a list' => ['alice']] as $case => $username) {
+            $this->post('/_/auth/ldap', ['username' => $username, 'password' => 'secret'])->assertRedirect();
+            $this->assertSame($before, $refusals(), "🛑 {$case} reached the directory");
+        }
+
+        $this->post('/_/auth/ldap', ['username' => 'alice', 'password' => 'secret'])->assertRedirect();
+
+        $this->assertSame($before + 1, $refusals(), 'the control: a username reaches the directory');
+    }
+
+    /**
      * §8.14.12: the form carries the binding's label, the branding every
      * credential page shares, its own CSRF token for the native post, and no
      * failure on a first visit.

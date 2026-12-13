@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Serving;
 
 use App\Auth\OrganisationContext;
+use App\Branding\ResolvedFrameAncestors;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
@@ -164,6 +165,30 @@ final class RoutingSnapshotLoaderTest extends TestCase
         DB::table('projects')->where('id', $this->project->id)->update(['url_prefix' => 'manual']);
 
         $this->assertSame('manual', $this->loader()->load($host)->mounts[0]->project->urlPrefix);
+    }
+
+    /**
+     * §8.14.16: a project's resolved `frame-ancestors` reaches the snapshot,
+     * and a project nothing has reconciled reads as the default.
+     */
+    public function test_a_projects_frame_ancestors_reach_the_snapshot(): void
+    {
+        $host = $this->host();
+        $this->mount($host);
+
+        $this->assertSame(
+            ResolvedFrameAncestors::DEFAULT,
+            $this->loader()->load($host)->mounts[0]->project->frameAncestors,
+        );
+
+        DB::table('projects')
+            ->where('id', $this->project->id)
+            ->update(['resolved_frame_ancestors' => "'self' https://partner.example.com"]);
+
+        $this->assertSame(
+            "'self' https://partner.example.com",
+            $this->loader()->load($host)->mounts[0]->project->frameAncestors,
+        );
     }
 
     /**
