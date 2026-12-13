@@ -29,8 +29,8 @@ final class SessionManager extends IlluminateSessionManager
     {
         return $this->buildSession(new AddresslessDatabaseSessionHandler(
             $this->getDatabaseConnection(),
-            (string) $this->config->get('session.table'),
-            (int) $this->config->get('session.lifetime'),
+            $this->config->get('session.table'),
+            $this->config->get('session.lifetime'),
             $this->container,
         ));
     }

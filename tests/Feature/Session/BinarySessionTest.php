@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Session;
 
 use App\Models\User;
+use App\Session\AddresslessDatabaseSessionHandler;
 use App\Session\EncryptedStore;
 use App\Session\SessionManager;
 use App\Session\Store;
@@ -129,6 +130,19 @@ final class BinarySessionTest extends TestCase
         $this->assertSame($person->id, $row->user_id, 'the control: the row is this request\'s');
         $this->assertNull($row->ip_address);
         $this->assertNull($row->user_agent);
+    }
+
+    /**
+     * The override itself: it returns the handler, for the parent's chained
+     * call, and leaves the payload as it found it.
+     */
+    public function test_the_handler_adds_no_request_information(): void
+    {
+        $handler = new AddresslessDatabaseSessionHandler(DB::connection(), 'sessions', 120, $this->app);
+        $payload = ['payload' => 'x', 'last_activity' => 1];
+
+        $this->assertSame($handler, $handler->addRequestInformation($payload));
+        $this->assertSame(['payload' => 'x', 'last_activity' => 1], $payload);
     }
 
     /**

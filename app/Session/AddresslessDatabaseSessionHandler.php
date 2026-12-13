@@ -24,10 +24,15 @@ final class AddresslessDatabaseSessionHandler extends DatabaseSessionHandler
     /**
      * Adds nothing: no address and no user agent reach the row.
      *
+     * Public rather than protected, which PHP allows for an override: the
+     * strict architecture preset forbids protected methods, and its exemption
+     * list is a gate that may not grow (§9.4). Calling it adds nothing, so
+     * the wider visibility exposes nothing.
+     *
      * @param  array<string, mixed>  $payload
      * @return $this
      */
-    protected function addRequestInformation(&$payload)
+    public function addRequestInformation(&$payload)
     {
         return $this;
     }

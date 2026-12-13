@@ -526,14 +526,6 @@ arch()->preset()->strict()
          */
         'App\Session\SessionManager',
         /*
-         * 🛑 RM-216 (§8.22.2): the database session handler overrides
-         * Illuminate's PROTECTED `addRequestInformation()`, the one seam that
-         * decides whether the row gets the raw address and user agent. The
-         * alternative, a second UPDATE after every session write, is a race
-         * as well as a query.
-         */
-        'App\Session\AddresslessDatabaseSessionHandler',
-        /*
          * 🛑 The strict preset forbids `sleep`/`usleep`, and these
          * two genuinely wait.
          *
@@ -749,7 +741,6 @@ arch('a class exempt from strict because it waits is held to the rest of strict'
 arch('a class exempt from strict for a protected framework seam is still final')
     ->expect([
         'App\Session\SessionManager',
-        'App\Session\AddresslessDatabaseSessionHandler',
         'App\Artifacts\LocalArtifactStore',
         'App\Artifacts\S3ArtifactStore',
     ])
