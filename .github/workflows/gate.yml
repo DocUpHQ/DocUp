@@ -158,8 +158,12 @@ jobs:
       # to separate, so the assertion throws and `composer install` exits 1.
       # That is the guard working correctly; CI simply has to give it an
       # environment before it runs. Do not move this below the install step.
+      # S2-11 (RM-174): .env.example ships the database passwords empty, and
+      # compose refuses to start without them. Every job fills in CI's own
+      # fixture values, the user phpunit.xml pins and the root password the
+      # service containers use. No installation inherits them.
       - name: Provide an environment file before anything boots the app
-        run: cp .env.example .env
+        run: cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env
 
       - name: Install dependencies
         env:
@@ -417,7 +421,7 @@ jobs:
       # post-autoload-dump boots the application and the SPEC 8.1.4 assertion
       # needs origins to exist.
       - name: Provide an environment file before anything boots the app
-        run: cp .env.example .env
+        run: cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env
 
       - name: Install dependencies
         env:
@@ -465,7 +469,7 @@ jobs:
           tools: composer:v2
 
       - name: Provide an environment file before anything boots the app
-        run: cp .env.example .env
+        run: cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env
 
       - name: Install dependencies
         env:
@@ -557,7 +561,7 @@ jobs:
           ini-values: upload_max_filesize=1G, post_max_size=1G, memory_limit=512M
 
       - name: Provide an environment file before anything boots the app
-        run: cp .env.example .env
+        run: cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env
 
       - name: Install dependencies
         env:
@@ -766,17 +770,12 @@ jobs:
       - name: Compose an environment
         run: |
           set -euo pipefail
-          cp .env.example .env
+          cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env
 
           {
             # Written directly rather than with `artisan key:generate`, which
             # needs a bootable application and the application needs the key.
             printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)"
-            # S2-11: compose refuses to start without these. CI's own fixture
-            # values: the user phpunit.xml pins, and the root password the
-            # steps below log in with. No installation inherits them.
-            printf 'DB_PASSWORD=docup\n'
-            printf 'DB_ROOT_PASSWORD=docup-root\n'
             printf 'APP_ENV=local\n'
 
             # 🛑 SPEC 8.22.1 refuses to start without this, and the fixture
@@ -994,7 +993,7 @@ jobs:
           ini-values: upload_max_filesize=1G, post_max_size=1G, memory_limit=512M
 
       - name: Provide an environment file before anything boots the app
-        run: cp .env.example .env
+        run: cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env
 
       - name: Install dependencies
         env:
@@ -1359,7 +1358,7 @@ jobs:
           ini-values: upload_max_filesize=1G, post_max_size=1G
 
       - name: Provide an environment file before anything boots the app
-        run: cp .env.example .env
+        run: cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env
 
       - name: Install dependencies
         env:
@@ -1507,14 +1506,9 @@ jobs:
       - name: Compose an environment
         run: |
           set -euo pipefail
-          cp .env.example .env
+          cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env
           {
             printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)"
-            # S2-11: compose refuses to start without these. CI's own fixture
-            # values: the user phpunit.xml pins, and the root password the
-            # steps below log in with. No installation inherits them.
-            printf 'DB_PASSWORD=docup\n'
-            printf 'DB_ROOT_PASSWORD=docup-root\n'
             printf 'APP_ENV=local\n'
             printf 'DOCUP_AUDIT_KEY=%s\n' "$(openssl rand -hex 32)"
             printf 'DOCUP_APP_HOST=docup.localhost\n'
@@ -1645,14 +1639,9 @@ jobs:
       - name: Compose an environment
         run: |
           set -euo pipefail
-          cp .env.example .env
+          cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env
           {
             printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)"
-            # S2-11: compose refuses to start without these. CI's own fixture
-            # values: the user phpunit.xml pins, and the root password the
-            # steps below log in with. No installation inherits them.
-            printf 'DB_PASSWORD=docup\n'
-            printf 'DB_ROOT_PASSWORD=docup-root\n'
             printf 'APP_ENV=local\n'
             printf 'DOCUP_AUDIT_KEY=%s\n' "$(openssl rand -hex 32)"
             printf 'DOCUP_APP_HOST=docup.localhost\n'
@@ -1842,14 +1831,9 @@ jobs:
       - name: Compose an environment
         run: |
           set -euo pipefail
-          cp .env.example .env
+          cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env
           {
             printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)"
-            # S2-11: compose refuses to start without these. CI's own fixture
-            # values: the user phpunit.xml pins, and the root password the
-            # steps below log in with. No installation inherits them.
-            printf 'DB_PASSWORD=docup\n'
-            printf 'DB_ROOT_PASSWORD=docup-root\n'
             printf 'APP_ENV=local\n'
             printf 'DOCUP_AUDIT_KEY=%s\n' "$(openssl rand -hex 32)"
             printf 'DOCUP_APP_HOST=docup.localhost\n'
@@ -1973,14 +1957,9 @@ jobs:
       - name: Compose an environment
         run: |
           set -euo pipefail
-          cp .env.example .env
+          cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env
           {
             printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)"
-            # S2-11: compose refuses to start without these. CI's own fixture
-            # values: the user phpunit.xml pins, and the root password the
-            # steps below log in with. No installation inherits them.
-            printf 'DB_PASSWORD=docup\n'
-            printf 'DB_ROOT_PASSWORD=docup-root\n'
             printf 'APP_ENV=local\n'
             printf 'DOCUP_AUDIT_KEY=%s\n' "$(openssl rand -hex 32)"
             printf 'DOCUP_APP_HOST=docup.localhost\n'
@@ -2228,7 +2207,7 @@ jobs:
       # file, so the restored chain is checked under the key that wrote it.
       - name: Provide an environment file before anything boots the app
         run: |
-          cp .env.example .env
+          cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env
           printf 'DOCUP_AUDIT_KEY=%s\n' "$(openssl rand -hex 32)" >> .env
 
       - name: Install dependencies
