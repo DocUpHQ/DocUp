@@ -4071,6 +4071,14 @@
       "input": "APP_ENV=production with the development overlay up, so MailPit answers on mailpit:8025, then an HTTP request",
       "expect": "refuses-to-boot",
       "note": "RM-36 (A-02). Only docup:doctor probed, and it refused nothing: a production stack started with compose.dev.yaml served, with a database browser on the data network. An HTTP boot now throws, naming the service. The console stands aside so the doctor can still report it, as a failure."
+    },
+    {
+      "id": "archive-026",
+      "category": "archive",
+      "defends": "8.15.10",
+      "input": "an artifact whose html/page.html.gz is a few hundred bytes that inflate past the HTML injection ceiling (4 MiB by default; gigabytes are possible)",
+      "expect": "contract.compressed_html_refused",
+      "note": "RM-173 (S2-10, CWE-409). The archive's ratio caps measure the archive layer, so the entry passed them and gzdecode() inflated it whole in the queue worker. It is now bounded at the ceiling."
     }
   ]
 }

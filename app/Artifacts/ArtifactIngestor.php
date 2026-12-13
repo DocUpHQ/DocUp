@@ -801,13 +801,23 @@ final class ArtifactIngestor
         InjectionCoverage $coverage,
         CrossReferences $references,
     ): string {
-        $plain = @gzdecode($raw);
+        /*
+         * 🛑 RM-173 (S2-10, CWE-409): bounded at the injection ceiling. The
+         * archive's ratio caps measure the archive layer, so a 4 MiB `.html.gz`
+         * entry passes them and could inflate to gigabytes here, in the queue
+         * worker's memory. gzdecode()'s limit bounds the memory, but it is
+         * checked per inflate round, not per byte: measured, a limit of 65536
+         * returned 65537 bytes. So the length is checked again exactly. A
+         * document past §8.15.4's ceiling could not be injected anyway.
+         */
+        $max = $this->maxInjectableBytes();
+        $plain = @gzdecode($raw, $max);
 
-        if ($plain === false) {
+        if ($plain === false || strlen($plain) > $max) {
             throw IngestRejected::because(
                 RejectionCode::CompressedHtmlRefused,
                 $path,
-                'could not be decompressed',
+                "could not be decompressed within the {$max}-byte injection ceiling",
             );
         }
 
