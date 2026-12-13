@@ -219,8 +219,77 @@ final class GateScopeTest extends TestCase
         $this->assertSame([[
             'name' => 'changed Domains',
             'classes' => 'App\Domains\SharedOrigin',
+            'paths' => 'app/Domains/SharedOrigin.php',
             'tests' => 'tests/Feature/Domains tests/Feature/Tls/TlsConfigurationTest.php',
         ]], $changed);
+    }
+
+    /**
+     * 🛑 Every group names the file of each class it measures, and nothing else (RM-257).
+     *
+     * The workflow gives Pest these files. Pest matches a class name by
+     * prefix, and only after `class` or `trait`. `App\Auth\Role` mutated
+     * `RoleGrants`, `RoleInheritance` and `RoleAssignments`, and never the
+     * `Role` enum. So a group whose files are not exactly its classes'
+     * measures something other than what its job names.
+     */
+    public function test_every_group_names_the_file_of_each_class_it_measures(): void
+    {
+        $plan = \MutationScope::plan(
+            $this->critical(),
+            ['app/Auth/Role.php', 'app/Auth/RoleGrants.php'],
+            fn (string $short): array => ["tests/Feature/{$short}Test.php"],
+            fn (): bool => false,
+            fn (string $path): bool => $path === 'app/Auth/Role.php',
+        );
+
+        $groups = array_column($plan, null, 'name');
+
+        // The enum is measured on its own; the class beside it, whose code
+        // did not change, is not.
+        $this->assertSame('App\Auth\Role', $groups['changed Auth']['classes']);
+        $this->assertSame('app/Auth/Role.php', $groups['changed Auth']['paths']);
+
+        foreach ($plan as $group) {
+            $classes = explode(',', $group['classes']);
+            $paths = explode(',', $group['paths']);
+
+            $this->assertCount(count($classes), $paths, "[{$group['name']}] names one file per class");
+
+            foreach ($classes as $index => $class) {
+                $this->assertSame('app/'.str_replace('\\', '/', substr($class, 4)).'.php', $paths[$index], "[{$group['name']}] names {$class}'s own file");
+                $this->assertFileExists(base_path($paths[$index]));
+            }
+        }
+    }
+
+    public function test_a_permanent_group_naming_a_class_with_no_file_is_refused(): void
+    {
+        $critical = $this->critical();
+        $groups = $critical['mutation_groups'] ?? null;
+        $this->assertIsArray($groups);
+        $groups['access'] = ['classes' => ['App\Access\EffectiveAcess'], 'tests' => ['tests/Unit/Access']];
+        $critical['mutation_groups'] = $groups;
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('mutation group [access] names App\Access\EffectiveAcess, and app/Access/EffectiveAcess.php does not exist');
+
+        \MutationScope::plan($critical, [], fn (): array => [], fn (): bool => true, fn (): bool => true);
+    }
+
+    /**
+     * 🛑 The job hands Pest the group's files, never its class names (RM-257).
+     *
+     * `--class` is the flag a reader expects to find here, so this is where
+     * the next person would put it back.
+     */
+    public function test_the_mutation_job_gives_pest_files_not_class_names(): void
+    {
+        $workflow = (string) file_get_contents(base_path('.github/workflows/gate.yml'));
+
+        $this->assertStringContainsString('FILES: ${{ matrix.group.paths }}', $workflow);
+        $this->assertStringContainsString('--path="$FILES"', $workflow);
+        $this->assertDoesNotMatchRegularExpression('/^\s*--class=/m', $workflow);
     }
 
     public function test_a_changed_class_no_test_could_measure_is_refused(): void

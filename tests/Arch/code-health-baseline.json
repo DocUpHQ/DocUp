@@ -8,7 +8,7 @@
         ".editorconfig": 1,
         ".env.example": 1,
         ".github/scripts/mutation-scope.php": 2,
-        ".github/workflows/gate.yml": 40,
+        ".github/workflows/gate.yml": 39,
         ".github/workflows/release.yml": 1,
         ".github/workflows/scanners.yml": 1,
         ".gitignore": 5,
