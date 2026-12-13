@@ -21,6 +21,7 @@ use App\Console\Doctor\Checks\ClockSkewCheck;
 use App\Console\Doctor\Checks\CompiledAssetsCheck;
 use App\Console\Doctor\Checks\ContainmentCheck;
 use App\Console\Doctor\Checks\DatabaseCheck;
+use App\Console\Doctor\Checks\DatabaseCredentialsCheck;
 use App\Console\Doctor\Checks\DatabaseTransportCheck;
 use App\Console\Doctor\Checks\DebugModeCheck;
 use App\Console\Doctor\Checks\DevelopmentServicesCheck;
@@ -92,6 +93,7 @@ final class DoctorCommand extends Command
         TelemetryCheck::class,
         DatabaseCheck::class,
         DatabaseTransportCheck::class,
+        DatabaseCredentialsCheck::class,
         HstsCheck::class,
         SharedOriginCheck::class,
         ArgonCheck::class,

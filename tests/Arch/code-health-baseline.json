@@ -198,7 +198,7 @@
         "routes/api.php": 4,
         "routes/console.php": 3,
         "routes/docs.php": 10,
-        "routes/web.php": 12,
+        "routes/web.php": 11,
         "tests/Accessibility/axe.mjs": 2,
         "tests/Arch/ArchitectureTest.php": 36,
         "tests/Arch/AuditCoverageTest.php": 3,

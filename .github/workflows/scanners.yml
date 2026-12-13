@@ -314,7 +314,7 @@ jobs:
           tools: composer:v2
 
       - name: Provide an environment file before anything boots the app
-        run: cp .env.example .env
+        run: cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env
 
       # With Composer's token, for the reason `gate.yml` gives at its head:
       # unauthenticated downloads from `api.github.com` are rate-limited per

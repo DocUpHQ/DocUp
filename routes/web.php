@@ -12,14 +12,10 @@ use App\Http\Controllers\Api\Dashboard\ProjectVersionController as ApiProjectVer
 use App\Http\Controllers\BreakGlassController;
 use App\Http\Controllers\ConfirmEmailChangeController;
 use App\Http\Controllers\DashboardHomeController;
-use App\Http\Controllers\Health\LiveController;
-use App\Http\Controllers\Health\ReadyController;
-use App\Http\Controllers\Health\SelfTestController;
 use App\Http\Controllers\Installation\AuditExportDownloadController;
 use App\Http\Controllers\Installation\DisallowCrawlingController;
 use App\Http\Controllers\Installation\IndexController as InstallationIndexController;
 use App\Http\Controllers\InvitationAcceptanceController;
-use App\Http\Controllers\MetricsController;
 use App\Http\Controllers\MfaEnrolmentController;
 use App\Http\Controllers\PolicySimulatorController;
 use App\Http\Controllers\ProjectController;
@@ -44,9 +40,7 @@ use App\Http\Controllers\Readers\OidcStartController;
 use App\Http\Controllers\Readers\PasswordSignInController;
 use App\Http\Controllers\Readers\SamlAcsController;
 use App\Http\Controllers\Readers\SamlStartController;
-use App\Http\Controllers\SchemaController;
 use App\Http\Controllers\UnsubscribeController;
-use App\Http\Middleware\RequireMetricsToken;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -58,57 +52,9 @@ use Inertia\Inertia;
 */
 
 /*
-| §8.1.10's health endpoints. Registered FIRST and outside every middleware
-| group: an orchestrator's liveness probe must not depend on sessions, on
-| tenancy resolution or on anything else that could itself be the thing that
-| is broken.
-|
-| 🛑 These replace `withRouting(health: '/up')`, which is silently IGNORED
-| when `using:` is supplied - as it is in bootstrap/app.php, for the route
-| ordering reason recorded there. `/up` 404'd and the compose healthcheck
-| had been failing against it since Phase 01.
+| §8.1.10's health endpoints, §8.1.11's schema and §15.1's `/metrics` are NOT
+| here: they are in routes/probes.php, outside the `web` group (RM-169).
 */
-Route::prefix('_/health')->name('health.')->group(function (): void {
-    Route::get('/', LiveController::class)->name('live');
-    Route::get('ready', ReadyController::class)->name('ready');
-    Route::get('self-test', SelfTestController::class)->name('self-test');
-});
-
-/*
-| §8.1.11's `.docup.yaml` schema, published. Outside every middleware group
-| for the same reason the health endpoints are: an author's editor fetches
-| this to offer completion while they write the file, and a contract that
-| needed a session would not be one.
-|
-| 🛑 The version is in the PATH, not in a header or a query parameter. §8.1.11
-| gives each contract "a two-minor deprecation policy", which only means
-| anything if v1 keeps saying what it said — so a v2 is a second URL rather
-| than a change to this one.
-*/
-Route::get('_/schema/docup-yaml/v1.json', [SchemaController::class, 'show'])->name('schema.docup-yaml.v1');
-
-/*
-| 🛑 §15.1's Prometheus endpoint, at §20.2's path: "served at the application
-| root on the dashboard origin only, never on a documentation host".
-|
-| At the ROOT and deliberately not under `/_/`. §7.3 reserves that first segment
-| on documentation hosts for request-scoped reader surfaces, and the metrics of
-| an installation are not one — they are not scoped to a project at all, and
-| putting them there would suggest they could be.
-|
-| 🛑 It never appears on a documentation host, and that is structural rather
-| than checked: `routes/docs.php` declares domain-scoped groups and Laravel
-| matches a route carrying a domain ahead of every route that does not, so
-| `/metrics` on a documentation host is the documentation catch-all and resolves
-| through the §7.3 grammar like any other path. `MetricsEndpointTest` asserts it
-| by asking a documentation host for it.
-|
-| 🛑 Named `metrics`, which is load-bearing: `DashboardMaintenance` exempts
-| this route by NAME so monitoring survives the window it exists to observe.
-*/
-Route::get('metrics', MetricsController::class)
-    ->middleware(RequireMetricsToken::class)
-    ->name('metrics');
 
 /*
 | §8.19.3's incoming provider webhooks are NOT here. This file is wrapped in
@@ -603,7 +549,15 @@ Route::middleware(['auth', 'tenant'])
 | Both verbs, because RFC 8058's one-click `List-Unsubscribe-Post` makes a POST
 | while a plain click makes a GET, and a header that advertises an endpoint
 | which then refuses the method is worse than no header.
+|
+| 🛑 And no CSRF check (RM-170, S1-03). A mailbox provider's one-click POST
+| carries no token, so the `web` group's check answered every one of them 419
+| and the advertised endpoint refused the method after all. The token defends
+| an action a third party can trigger in the user's session; this one needs no
+| session, and the signature is the authorisation, as the ACS's assertion is.
+| Named on the route, never through an `except` pattern list that grows.
 */
 Route::match(['get', 'post'], '_/notifications/unsubscribe/{user}/{event?}', UnsubscribeController::class)
     ->middleware('signed')
+    ->withoutMiddleware(PreventRequestForgery::class)
     ->name('notifications.unsubscribe');

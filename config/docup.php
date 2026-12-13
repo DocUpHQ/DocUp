@@ -337,11 +337,11 @@ return [
         | the direct peer. An installation with no `ip_allowlist` binding needs
         | nothing here.
         |
-        | `*` trusts whatever is in front, which is correct ONLY where the
-        | application is unreachable except through that proxy — the shipped
-        | compose topology, where the app port is not published. On a host where
-        | the application port is reachable, `*` lets any client set its own
-        | address: name the proxy's CIDR instead.
+        | 🛑 Explicit addresses and CIDRs only, comma-separated (§8.9.5, RM-107).
+        | `*`, `private` and a `/0` are refused at boot. In the shipped Caddy
+        | topology the application IS the edge and its ports are published, so
+        | `*` trusted the client itself and let any client choose its own
+        | address. Name the proxy's own address or CIDR.
         */
         'trusted_proxies' => env('DOCUP_TRUSTED_PROXIES', ''),
 

@@ -88,7 +88,7 @@ services:
       DB_HOST: db
       DB_DATABASE: ${DB_DATABASE:-docup}
       DB_USERNAME: ${DB_USERNAME:-docup}
-      DB_PASSWORD: ${DB_PASSWORD:-docup}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is not set; see .env.example}
       REDIS_HOST: cache
       BROADCAST_CONNECTION: reverb
       REVERB_APP_ID: ${REVERB_APP_ID}

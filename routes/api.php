@@ -104,8 +104,13 @@ Route::prefix('api/v3')
      *
      * `docup.security_headers` outermost of all (Phase 38, D1-02 and S2-21),
      * so every refusal above carries §8.14.16's headers too.
+     *
+     * 🛑 `docup.trust_proxies` before everything that reads the client's
+     * address (RM-69, S1-09): `api.token`'s §8.13.6 CIDR binding and
+     * `throttle:api`'s per-IP limit. Without it, behind the edge, both read
+     * the edge's own address on every request.
      */
-    ->middleware(['docup.security_headers', 'docup.dashboard_host', 'docup.maintenance', 'api.token', 'throttle:api'])
+    ->middleware(['docup.trust_proxies', 'docup.security_headers', 'docup.dashboard_host', 'docup.maintenance', 'api.token', 'throttle:api'])
     ->group(function (): void {
         /*
          * §8.19.2's documented rate limits, and the credential's own
@@ -937,7 +942,8 @@ Route::prefix('api/v3')
 | splitting them would mean polling a 404 to find out.
 */
 Route::prefix('api/v3')
-    ->middleware(['api.token:optional', 'throttle:api'])
+    // The client's address for the token's binding and the per-IP limit (RM-69).
+    ->middleware(['docup.trust_proxies', 'api.token:optional', 'throttle:api'])
     ->group(function (): void {
         Route::get('builds/{build}', BuildController::class)->name('api.v3.builds.show');
         Route::get('builds/{build}/log', BuildLogController::class)->name('api.v3.builds.log');
@@ -972,6 +978,7 @@ Route::prefix('api/v3')
 | is §9.4.5's "webhook ingestion per integration" limiter.
 */
 Route::post('_/webhook/{integration}', WebhookController::class)
-    ->middleware('throttle:webhooks')
+    // The sender's address, not the edge's, for the per-IP limit (RM-69).
+    ->middleware(['docup.trust_proxies', 'throttle:webhooks'])
     ->whereUuid('integration')
     ->name('webhook.deliver');

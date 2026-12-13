@@ -1433,10 +1433,11 @@ final class ArchitectureTest extends TestCase
         /*
          * 🛑 One allowlisted file, and the boundary it sits on the right side
          * of. SPEC 8.3.9's rule is about requests "derived from user-supplied
-         * configuration"; `doctor`'s development-services check opens a socket to two **hard-coded** hosts
+         * configuration"; the development-services probe opens a socket to two **hard-coded** hosts
          * — `mailpit` and `phpmyadmin` — to assert SPEC 8.1.3, that neither is
          * reachable in production. No user input reaches it, there is no URL,
-         * and it reads no bytes.
+         * and it reads no bytes. It moved out of the doctor's check for RM-36,
+         * so the boot refusal and the doctor share it; still one entry.
          *
          * Stated rather than quietly skipped, because an allowlist that grows
          * by one legitimate case per phase stops being a gate. If a second
@@ -1444,7 +1445,7 @@ final class ArchitectureTest extends TestCase
          * destination can be influenced by anything a tenant controls - and if
          * it can, the answer is the egress client, not this list.
          */
-        $fixedHostLivenessProbe = ['app/Console/Doctor/Checks/DevelopmentServicesCheck.php'];
+        $fixedHostLivenessProbe = ['app/Operations/DevelopmentServices.php'];
 
         foreach ($this->sourceFiles() as $file) {
             $relative = str_replace(DIRECTORY_SEPARATOR, '/', str_replace(base_path().DIRECTORY_SEPARATOR, '', $file));

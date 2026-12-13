@@ -9,6 +9,7 @@ namespace App\Auth\Providers;
 
 use App\Auth\Providers\Drivers\HeaderTrustDriver;
 use App\Auth\Providers\Drivers\MtlsDriver;
+use App\Support\TrustedProxies;
 use Illuminate\Http\Request;
 
 /**
@@ -170,15 +171,8 @@ final readonly class EdgeAssertion
      */
     public static function terminatorIsPinned(): bool
     {
-        $configured = config('docup.edge.trusted_proxies');
-
-        if (! is_string($configured)) {
-            return false;
-        }
-
-        $configured = strtolower(trim($configured));
-
-        return $configured !== '' && $configured !== '*' && $configured !== 'private';
+        // The same reading the middleware and the boot check use (RM-107).
+        return TrustedProxies::configured() !== [];
     }
 
     /**

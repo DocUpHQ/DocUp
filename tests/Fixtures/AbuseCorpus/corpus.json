@@ -4039,6 +4039,38 @@
       "input": "anonymous GETs of /_/composition on an unknown host and on a members-only project's host, with deny_status 404 and then 403",
       "expect": "404",
       "note": "RM-260 (P45-F14, found while asserting RM-254's refusal headers). The composition endpoint answered the private host with an empty 404 naming X-DocUp-Resolver: access.version_visibility, and the unknown host with its JSON not_found, so the difference enumerated private project hosts under the documentation apex. Expected: identical responses, status, every header and body, as the document path and /_/addons give since S2-08 and RM-240."
+    },
+    {
+      "id": "sandbox-011",
+      "category": "sandbox",
+      "defends": "8.5.9",
+      "input": "a build issuing CONNECT 203.0.113.7:443 through the egress proxy, where the owner of 203.0.113.7 has set its PTR record to pypi.org",
+      "expect": "the allowlist matches the requested name only",
+      "note": "RM-96 (S2-06, CWE-350). squid's dstdomain ACL without -n falls back to a reverse lookup for an IP-literal request, so any public address whose owner chose an allowlisted PTR name was reachable on 443. Expected: every dstdomain ACL the proxy entrypoint renders carries -n, and an address on the allowlist refuses start-up. Pinned on the rendered configuration, because CI cannot choose a PTR record."
+    },
+    {
+      "id": "runner-008",
+      "category": "runner",
+      "defends": "8.5.1",
+      "input": "a repository whose tree holds docs/café.md, a name with a double quote and one with a backslash, fetched for a build pinned to a commit while the branch moves",
+      "expect": "pin-check-still-runs",
+      "note": "RM-97 (S2-07, CWE-116/354). The fetcher wrote its result as hand-built JSON and git C-quotes non-ASCII names, so docs/caf\\303\\251.md made the file invalid; the runner read that as no facts, which skipped the planned-versus-fetched commit check and the author's configuration file. Expected: the result stays valid JSON (quoted names are left out of the preset file list), and a fetch whose result has no commit fails as infra.fetch_result_unreadable."
+    },
+    {
+      "id": "header-008",
+      "category": "header",
+      "defends": "8.9.5",
+      "input": "X-DocUp-Project: victim, X-Accel-Redirect: /etc/passwd, X-Forwarded-Host: evil.example and X-Client-Cert: forged, sent to the DEFAULT edge (Caddy) rather than nginx",
+      "expect": "stripped-before-php",
+      "note": "RM-95 (S2-05) and RM-46 (B-23). header-002 was defended on nginx only; the default Caddy edge had no request_header directive, so all four reached PHP (measured on a running Caddy from the app image). Expected: both listeners import one strip snippet before any handler, and every X-DocUp-* name in the product is stripped by both edges except the four exempt pending the §8.9.5 amendment."
+    },
+    {
+      "id": "firstrun-006",
+      "category": "firstrun",
+      "defends": "8.1.3",
+      "input": "APP_ENV=production with the development overlay up, so MailPit answers on mailpit:8025, then an HTTP request",
+      "expect": "refuses-to-boot",
+      "note": "RM-36 (A-02). Only docup:doctor probed, and it refused nothing: a production stack started with compose.dev.yaml served, with a database browser on the data network. An HTTP boot now throws, naming the service. The console stands aside so the doctor can still report it, as a failure."
     }
   ]
 }

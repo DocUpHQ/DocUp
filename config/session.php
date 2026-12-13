@@ -172,7 +172,11 @@ return [
     |
     */
 
-    'path' => env('SESSION_PATH', '/'),
+    // 🛑 RM-160 (O-17): pinned, not read from the environment, like the name
+    // above. `__Host-` requires Secure, Path=/ and no Domain, and §8.13.3 fixes
+    // the rest. An environment variable here was a second way to weaken the
+    // dashboard's cookie, outside the unsafe-modes registry (§8.22.11).
+    'path' => '/',
 
     /*
     |--------------------------------------------------------------------------
@@ -185,7 +189,8 @@ return [
     |
     */
 
-    'domain' => env('SESSION_DOMAIN'),
+    // 🛑 Pinned for RM-160; see the cookie path above.
+    'domain' => null,
 
     /*
     |--------------------------------------------------------------------------
@@ -202,7 +207,8 @@ return [
     // from the request, so a single plain-HTTP request would hand out a
     // non-Secure cookie. A `__Host-` prefixed cookie is REJECTED by browsers
     // without this, so the two settings are one decision.
-    'secure' => env('SESSION_SECURE_COOKIE', true),
+    // 🛑 Pinned for RM-160; see the cookie path above.
+    'secure' => true,
 
     /*
     |--------------------------------------------------------------------------
@@ -215,7 +221,8 @@ return [
     |
     */
 
-    'http_only' => env('SESSION_HTTP_ONLY', true),
+    // 🛑 Pinned for RM-160; see the cookie path above.
+    'http_only' => true,
 
     /*
     |--------------------------------------------------------------------------
@@ -235,7 +242,8 @@ return [
     // SPEC 8.13.3: Lax, not Strict. Strict would break the §18.10 return
     // journey from the dashboard to the documentation origin, which is a
     // top-level 302 the cookie must survive.
-    'same_site' => env('SESSION_SAME_SITE', 'lax'),
+    // 🛑 Pinned for RM-160; see the cookie path above.
+    'same_site' => 'lax',
 
     /*
     |--------------------------------------------------------------------------
@@ -248,7 +256,8 @@ return [
     |
     */
 
-    'partitioned' => env('SESSION_PARTITIONED_COOKIE', false),
+    // 🛑 Pinned for RM-160; see the cookie path above.
+    'partitioned' => false,
 
     /*
     |--------------------------------------------------------------------------
