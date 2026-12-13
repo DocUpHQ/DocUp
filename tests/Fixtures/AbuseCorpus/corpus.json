@@ -1574,6 +1574,30 @@
       "note": "both signatures genuine and Destination is DocUp's ACS, but the bearer SubjectConfirmationData Recipient names another ACS (SAML Profiles 4.1.4.3); accepted before Phase 40 because nothing read Recipient"
     },
     {
+      "id": "saml-037",
+      "category": "saml",
+      "defends": "8.12.18",
+      "builder": "bearer_without_notonorafter",
+      "expect": "saml.subject_confirmation_invalid",
+      "note": "the bearer SubjectConfirmationData carries no NotOnOrAfter, which SAML Profiles 4.1.4.2 requires, so the confirmation would never expire; accepted before RM-220"
+    },
+    {
+      "id": "saml-038",
+      "category": "saml",
+      "defends": "8.12.18",
+      "builder": "second_bearer_expired",
+      "expect": "saml.conditions_expired",
+      "note": "two bearer confirmations, both addressed to DocUp; the first is current and the second expired an hour ago; accepted before RM-220 because only the first confirmation's window was read"
+    },
+    {
+      "id": "saml-039",
+      "category": "saml",
+      "defends": "8.12.18",
+      "builder": "bearer_not_yet_valid",
+      "expect": "saml.conditions_expired",
+      "note": "the bearer SubjectConfirmationData NotBefore is an hour ahead, beyond the 120-second skew; accepted before RM-220"
+    },
+    {
       "id": "policy-001",
       "category": "policy",
       "defends": "8.12.25",
@@ -3937,6 +3961,14 @@
       "note": "RM-2 (C-01) / RM-26, Phase 42. The share-credential API made the binding a request parameter for the first time; ReaderCredentials::issue looked the binding up by id alone, so an identifier from another tenant would have minted a link that authenticates through someone else's provider. Expected: 422 with the 'no such binding' reason and no credential row; the binding must be the project's own, its organisation's or the installation's, and of the credential's own kind."
     },
     {
+      "id": "provider-028",
+      "category": "provider",
+      "defends": "8.12.18",
+      "input": "an LDAP reader signed in with a live session, whose directory entry is then deleted; the between-sign-ins re-read finds no entry at the DN on record",
+      "expect": "directory_entry_gone",
+      "note": "RM-223. The re-read dropped the reader's groups (C-15) but the authenticated leaf lived on until the session expired, so a deleted account kept reading what any authenticated reader may. Expected: every session of the identity revoked with this reason, and the identity NOT deprovisioned, because a missing entry at one DN is also what a moved entry looks like and a deprovisioned identity is refused at sign-in for good."
+    },
+    {
       "id": "reader-019",
       "category": "reader",
       "defends": "8.12.24",
@@ -3951,6 +3983,22 @@
       "input": "a reader signs in once through /_/auth/password; the operator then sets a new project password; the reader replays the session cookie the old password opened",
       "expect": "401",
       "note": "RM-51 (C-05), Phase 43. The password used to travel as docup_password on every request (query or body), so it sat in every access log and history entry; a session fixes that, and a session that outlived a password change would make rotating the password pointless. Expected: the old session is refused at once and the change is audited as reader.password.sessions_ended."
+    },
+    {
+      "id": "reader-021",
+      "category": "reader",
+      "defends": "8.12.23",
+      "input": "GET /en/latest/ on a members-only project's host, replaying a session cookie the reader was issued there, after an administrator revoked that session",
+      "expect": "401",
+      "note": "RM-222. A refused session handle and a refused grant were recorded on EstablishedReader, which EffectiveAccess never read, so case (a) never fired for them and the reader was told the project did not exist. Expected: the challenge, with WWW-Authenticate, so the reader is asked to sign in again."
+    },
+    {
+      "id": "reader-022",
+      "category": "reader",
+      "defends": "8.12.23",
+      "input": "GET /en/latest/ on a members-only project's host with a session cookie this project never issued: noise, or another origin's real handle",
+      "expect": "404",
+      "note": "RM-222's existence boundary. If any unresolvable cookie counted as a refused credential, a private project would answer 401 where a path nothing serves answers 404, an existence oracle for any cookie value. Expected: the default 404. A refused grant counts only when it was minted for this project on this domain (GrantVerifier::wasMintedFor), for the same reason on a shared hostname."
     },
     {
       "id": "logging-003",

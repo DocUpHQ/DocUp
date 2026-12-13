@@ -85,7 +85,7 @@ final class ResponseValidatorTest extends TestCase
             SamlRejection::DestinationMismatch,
             $this->idp->wrong_destination(),
             '🛑 §8.12.18: a response addressed elsewhere is a replay from elsewhere',
-            message: 'the response is addressed to `https://evil.test/_/auth/saml/acs`',
+            message: 'the response is addressed to another assertion consumer service',
         );
     }
 
@@ -171,6 +171,54 @@ final class ResponseValidatorTest extends TestCase
             $this->idp->expired_notonorafter(),
             '🛑 §8.12.18: the validity window is verified',
             message: 'the assertion has expired',
+        );
+    }
+
+    /**
+     * 🛑 `saml-037`: a bearer confirmation must say when it ends (RM-220).
+     *
+     * SAML Profiles §4.1.4.2 requires `NotOnOrAfter` on a bearer
+     * `SubjectConfirmationData`. Without one the confirmation never expires,
+     * and the Conditions' window is the only thing left bounding a replay.
+     */
+    public function test_a_bearer_confirmation_without_an_end_is_refused(): void
+    {
+        $this->assertSame(SamlRejection::SubjectConfirmationInvalid->value, AbuseCorpus::expect('saml-037'));
+
+        $this->assertRefusal(
+            SamlRejection::SubjectConfirmationInvalid,
+            $this->idp->bearer_without_notonorafter(),
+            '🛑 SAML Profiles §4.1.4.2: a bearer confirmation carries NotOnOrAfter',
+        );
+    }
+
+    /**
+     * 🛑 `saml-038`: every bearer confirmation's window, not the first one's.
+     *
+     * The first confirmation is current and addressed to DocUp; the second is
+     * addressed to DocUp too, so only its expired window is wrong. Accepted
+     * before RM-220, because only the first was read.
+     */
+    public function test_an_expired_second_bearer_confirmation_is_refused(): void
+    {
+        $this->assertSame(SamlRejection::ConditionsExpired->value, AbuseCorpus::expect('saml-038'));
+
+        $this->assertRefusal(
+            SamlRejection::ConditionsExpired,
+            $this->idp->second_bearer_expired(),
+            '🛑 §8.12.18: every bearer confirmation is inside its window',
+        );
+    }
+
+    /** 🛑 `saml-039`: a bearer confirmation that starts beyond the skew. */
+    public function test_a_bearer_confirmation_not_yet_valid_is_refused(): void
+    {
+        $this->assertSame(SamlRejection::ConditionsExpired->value, AbuseCorpus::expect('saml-039'));
+
+        $this->assertRefusal(
+            SamlRejection::ConditionsExpired,
+            $this->idp->bearer_not_yet_valid(),
+            '🛑 §8.12.18: ≤120 s skew, at the start of the bearer window too',
         );
     }
 
@@ -276,7 +324,42 @@ final class ResponseValidatorTest extends TestCase
             $this->fail('a response to another request was accepted');
         } catch (SamlRefused $refused) {
             $this->assertSame(SamlRejection::InResponseToUnknown, $refused->rejection);
-            $this->assertSame('the response answers `docup-request-1`', $refused->getMessage());
+            $this->assertSame('the response answers a different request', $refused->getMessage());
+        }
+    }
+
+    /**
+     * 🛑 RM-221: a refusal names the mismatch, never the provider's value.
+     *
+     * The detail reaches the audit chain and the logs, and both values are
+     * written by whoever sent the response, so echoing them would let a
+     * sender put its own text there.
+     */
+    public function test_a_refusal_never_echoes_the_value_the_response_carried(): void
+    {
+        try {
+            $this->validate($this->idp->wrong_destination());
+            $this->fail('a response addressed elsewhere was accepted');
+        } catch (SamlRefused $refused) {
+            $this->assertSame(SamlRejection::DestinationMismatch, $refused->rejection);
+            $this->assertSame('the response is addressed to another assertion consumer service', $refused->getMessage());
+            $this->assertStringNotContainsString('evil.test', $refused->getMessage());
+        }
+
+        try {
+            $this->validator->validate(
+                xml: $this->idp->valid('ATTACKER-CHOSEN-REQUEST-ID'),
+                certificate: $this->idp->certificate(),
+                issuer: HostileSamlResponses::ISSUER,
+                audience: HostileSamlResponses::audience(),
+                destination: HostileSamlResponses::acs(),
+                inResponseTo: 'docup-request-1',
+            );
+            $this->fail('a response to another request was accepted');
+        } catch (SamlRefused $refused) {
+            $this->assertSame(SamlRejection::InResponseToUnknown, $refused->rejection);
+            $this->assertSame('the response answers a different request', $refused->getMessage());
+            $this->assertStringNotContainsString('ATTACKER', $refused->getMessage());
         }
     }
 
@@ -546,19 +629,19 @@ final class ResponseValidatorTest extends TestCase
             SamlRejection::DestinationMismatch,
             $this->idp->valid(overrides: ['Destination' => '']),
             '🛑 §8.12.18: an unaddressed response is not addressed here',
-            message: 'the response is addressed to `nothing`',
+            message: 'the response names no destination',
         );
 
         $this->assertRefusal(
             SamlRejection::DestinationMismatch,
             $this->idp->valid(overrides: ['Destination' => '']),
             '🛑 empty is unset on both sides, and unset never matches',
-            message: 'the response is addressed to `nothing`',
+            message: 'the response names no destination',
             destination: '',
         );
     }
 
-    /** 🛑 `InResponseTo`, named in each of its refusals. */
+    /** 🛑 `InResponseTo`, in each of its refusals: the mismatch named, the value never (RM-221). */
     public function test_in_response_to_is_named_in_each_refusal(): void
     {
         $this->assertRefusal(
@@ -573,14 +656,14 @@ final class ResponseValidatorTest extends TestCase
             SamlRejection::InResponseToUnknown,
             $this->idp->idp_initiated(),
             'no answer when a request is awaited',
-            message: 'the response answers `nothing`',
+            message: 'the response answers no request',
         );
 
         $this->assertRefusal(
             SamlRejection::InResponseToUnknown,
             $this->idp->idp_initiated(),
             '🛑 an empty request id is not one an empty answer matches',
-            message: 'the response answers `nothing`',
+            message: 'the response answers no request',
             inResponseTo: '',
         );
     }
@@ -701,6 +784,51 @@ final class ResponseValidatorTest extends TestCase
     }
 
     /**
+     * 🛑 RM-220: a confirmation of another method is passed over, not taken as
+     * the end of the list. A sender-vouches confirmation between two bearer
+     * ones, with no window of its own, must neither be refused for lacking one
+     * nor stop the check before the second bearer, whose window has closed.
+     *
+     * The first confirmation stays the bearer one, because
+     * assertInResponseTo() requires that of the first.
+     */
+    public function test_a_non_bearer_confirmation_does_not_end_the_bearer_check(): void
+    {
+        $at = time();
+
+        $bearerVouchedBearer = fn (string $id, int $secondEnd): string => $this->reshaped(
+            static function (\DOMDocument $document, \DOMElement $response, \DOMElement $assertion) use ($id, $at, $secondEnd): void {
+                $assertion->setAttribute('ID', $id);
+
+                $subject = self::child($assertion, 'Subject');
+                $bearer = self::child($subject, 'SubjectConfirmation');
+
+                $second = $bearer->cloneNode(true);
+                assert($second instanceof \DOMElement);
+                self::child($second, 'SubjectConfirmationData')
+                    ->setAttribute('NotOnOrAfter', gmdate('Y-m-d\TH:i:s\Z', $at + $secondEnd));
+
+                $vouched = $document->createElementNS(HostileSamlResponses::ASSERTION, 'saml:SubjectConfirmation');
+                $vouched->setAttribute('Method', 'urn:oasis:names:tc:SAML:2.0:cm:sender-vouches');
+
+                $subject->insertBefore($second, $bearer->nextSibling);
+                $subject->insertBefore($vouched, $second);
+            },
+            now: $at,
+        );
+
+        $this->assertSame('vouched-live', $this->validate($bearerVouchedBearer('vouched-live', 300), now: $at)['id']);
+
+        $this->assertRefusal(
+            SamlRejection::ConditionsExpired,
+            $bearerVouchedBearer('vouched-expired', -400),
+            '🛑 the bearer after another method is still checked',
+            message: 'a bearer subject confirmation has expired',
+            now: $at,
+        );
+    }
+
+    /**
      * 🛑 The bearer confirmation's own expiry is checked inside the
      * assertion's window, at its edge.
      */
@@ -726,7 +854,7 @@ final class ResponseValidatorTest extends TestCase
             SamlRejection::ConditionsExpired,
             $shortBearer('bearer-expired'),
             '🛑 the bearer confirmation expires on its own clock',
-            message: 'the subject confirmation has expired',
+            message: 'a bearer subject confirmation has expired',
             now: $at + 220,
         );
     }

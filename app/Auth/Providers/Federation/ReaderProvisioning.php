@@ -11,6 +11,7 @@ use App\Audit\ActorType;
 use App\Audit\Audit;
 use App\Auth\OrganisationContext;
 use App\Auth\Providers\BindingContext;
+use App\Auth\Providers\Ldap\DirectoryGroups;
 use App\Models\ReaderIdentity;
 use App\Readers\ReaderSessions;
 use App\Support\Invalidation;
@@ -57,6 +58,13 @@ use Illuminate\Support\Facades\DB;
  */
 final readonly class ReaderProvisioning
 {
+    /**
+     * The revocation reason recorded on the sessions of a reader whose
+     * directory entry is gone ({@see self::endSessionsOfVanishedEntry()}).
+     * `revoked_reason` is a fixed vocabulary, never free text.
+     */
+    public const string ENTRY_GONE = 'directory_entry_gone';
+
     /**
      * @param  GroupMappings  $mappings  which directory groups grant what
      * @param  OrganisationContext  $context  identities are read and written across
@@ -106,6 +114,8 @@ final readonly class ReaderProvisioning
 
         if ($mode->mapsGroups()) {
             $this->reconcile($binding, $identity, $claims, $groupsClaim, $now);
+        } else {
+            $this->writeGroups($binding, $identity, [], $now);
         }
 
         return $identity;
@@ -129,6 +139,10 @@ final readonly class ReaderProvisioning
      * @param  array<string, mixed>  $claims  the directory's answer for this
      *                                        identity; empty when it vouches for
      *                                        no group, which removes every one
+     * @param  array<string, mixed>|null  $entry  the entry as the directory
+     *                                            returned it, or null when it
+     *                                            has none, which also ends the
+     *                                            reader's sessions (RM-223)
      */
     public function reconcileBetweenSignIns(
         BindingContext $binding,
@@ -136,14 +150,30 @@ final readonly class ReaderProvisioning
         ReaderIdentity $identity,
         array $claims,
         string $groupsClaim,
+        ?array $entry,
         ?int $now = null,
     ): void {
-        /* The same gate {@see self::provision()} applies: a mode that maps no groups reconciles none. */
-        if (! $mode->mapsGroups()) {
-            return;
+        $now ??= time();
+
+        /* The same gate {@see self::provision()} applies: a mode that maps no groups holds none. */
+        if ($mode->mapsGroups()) {
+            $this->reconcile($binding, $identity, $claims, $groupsClaim, $now);
+        } else {
+            $this->writeGroups($binding, $identity, [], $now);
         }
 
-        $this->reconcile($binding, $identity, $claims, $groupsClaim, $now ?? time());
+        /*
+         * 🛑 No entry at all is an answer (the LDAP driver's read throws for
+         * every failure that is not), and the answer is that the account is
+         * gone or moved. Its groups were dropped just above; its sessions end
+         * here, so the authenticated leaf goes with them (RM-223).
+         *
+         * Decided here rather than in the driver so the decision is proven
+         * without a directory; the driver only reports what it read.
+         */
+        if ($entry === null) {
+            $this->endSessionsOfVanishedEntry($binding, $identity, $now);
+        }
     }
 
     /**
@@ -504,6 +534,54 @@ final readonly class ReaderProvisioning
     }
 
     /**
+     * 🛑 End every session of a reader whose directory entry is gone (RM-223).
+     *
+     * Called when a directory re-read between sign-ins finds no entry at the
+     * DN on record. The re-read already drops the reader's groups (C-15), but
+     * the binding leaf, "authenticated", lived on until the session expired:
+     * a deleted account kept reading what any authenticated reader may.
+     *
+     * 🛑 The sessions are revoked; the identity is **not** deprovisioned. A
+     * missing entry at one DN is also what an entry moved to another branch
+     * looks like, and `deprovisioned_at` is refused at sign-in until an
+     * operator clears it, so deprovisioning here would lock a moved reader
+     * out for good. Ending the sessions sends the reader back to sign-in,
+     * which searches the directory afresh: a deleted account fails there,
+     * and a moved one signs in and has its new DN sealed.
+     *
+     * The epoch bump is what makes Tier A and Tier B refuse on the next
+     * request, as in {@see self::withdraw()}.
+     *
+     * @return int the sessions revoked
+     */
+    public function endSessionsOfVanishedEntry(BindingContext $binding, ReaderIdentity $identity, ?int $now = null): int
+    {
+        $now ??= time();
+
+        $revoked = DB::transaction(function () use ($binding, $identity, $now): int {
+            $count = $this->sessions->revokeIdentity($identity, self::ENTRY_GONE, $now);
+
+            Audit::record(
+                action: 'reader.identity.directory_entry_gone',
+                actorType: ActorType::System,
+                organisationId: $binding->organisationId,
+                subjectType: 'reader_identity',
+                subjectId: $identity->id,
+                payload: [
+                    'binding' => Uuid::toText($binding->id),
+                    'sessions_revoked' => $count,
+                ],
+            );
+
+            return $count;
+        });
+
+        $this->bumpIdentityEpochs($binding, $now);
+
+        return $revoked;
+    }
+
+    /**
      * 🛑 §8.13.7's reconciliation: added **and** removed, every login.
      *
      * The shape is a set difference in both directions, computed against what
@@ -586,6 +664,26 @@ final readonly class ReaderProvisioning
             }
         }
 
+        $this->writeGroups($binding, $identity, $groups, $now);
+    }
+
+    /**
+     * Store an identity's groups, and re-decide it on the next request when
+     * they changed.
+     *
+     * 🛑 RM-224: also called with no groups by a binding whose mode maps none.
+     * Groups written while it mapped them were otherwise kept for good: nothing
+     * ages a provider's sign-in assertion ({@see DirectoryGroups} ages only
+     * the ones a directory can confirm again), so a binding switched to
+     * `create_reader` left its readers at `members` indefinitely. A binding's
+     * mode cannot be changed through DocUp, only outside it, and a sign-in is
+     * the first moment DocUp reads the new mode. The groups go then, and the
+     * epoch bump makes that the next request's answer.
+     *
+     * @param  list<string>  $groups  the portal groups this identity now holds
+     */
+    private function writeGroups(BindingContext $binding, ReaderIdentity $identity, array $groups, int $now): void
+    {
         sort($groups);
 
         $encoded = (string) json_encode($groups);

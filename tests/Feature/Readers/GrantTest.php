@@ -504,6 +504,22 @@ final class GrantTest extends TestCase
     }
 
     /**
+     * 🛑 RM-222: a grant the epoch overtook is a refused credential for its own
+     * project, and for no other. Another project's grant on a shared hostname,
+     * or a grant for another domain, proves nothing here, and treating it as
+     * rejected would turn a 404 into a 401 that says the project exists.
+     */
+    public function test_only_a_grant_for_this_project_and_domain_counts_as_refused(): void
+    {
+        $stale = $this->mint();
+
+        $this->assertNull($this->verifier->grantFor($stale, $this->domainA, 99), 'the epoch has moved past it');
+        $this->assertTrue($this->verifier->wasMintedFor($stale, $this->domainA, $this->session->projectId));
+        $this->assertFalse($this->verifier->wasMintedFor($stale, $this->domainA, Uuid::v7()), '🛑 another project on the same host');
+        $this->assertFalse($this->verifier->wasMintedFor($stale, $this->domainB, $this->session->projectId), 'another domain');
+    }
+
+    /**
      * 🛑 §8.12.23's case (a) needs "a credential was presented and rejected" to
      * be distinguishable from "no credential", so the weaker question exists.
      */
@@ -513,10 +529,10 @@ final class GrantTest extends TestCase
 
         $this->assertNull($this->verifier->grantFor($token, $this->domainA, 7));
         $this->assertFalse(
-            $this->verifier->looksLikeGrant($token),
+            $this->verifier->wasMintedFor($token, $this->domainA, $this->session->projectId),
             'an expired token fails the library`s own exp check, so it is not usable even weakly',
         );
-        $this->assertFalse($this->verifier->looksLikeGrant('nineteen bytes of noise'));
+        $this->assertFalse($this->verifier->wasMintedFor('nineteen bytes of noise', $this->domainA, $this->session->projectId));
     }
 
     /**
