@@ -484,6 +484,13 @@ final class DecisionTableTest extends TestCase
 
         $this->assertStringContainsString('**'.number_format(DecisionTable::count()).'**', $markdown);
 
+        /* The sentence that tells the reader what the case table holds, whole. */
+        $this->assertStringContainsString(
+            'The '.count(DecisionTable::phase21()).' cases below are a public project with no reader '
+            .'policy, no mount override and no component. "private" means the version is at `members`.',
+            $markdown,
+        );
+
         foreach ([...DecisionTable::axes()['mount'], ...DecisionTable::axes()['component']] as $value) {
             $this->assertStringContainsString('`'.$value.'`', $markdown);
         }
