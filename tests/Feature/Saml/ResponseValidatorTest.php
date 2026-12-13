@@ -85,7 +85,7 @@ final class ResponseValidatorTest extends TestCase
             SamlRejection::DestinationMismatch,
             $this->idp->wrong_destination(),
             '🛑 §8.12.18: a response addressed elsewhere is a replay from elsewhere',
-            message: 'the response is addressed to `https://evil.test/_/auth/saml/acs`',
+            message: 'the response is addressed to another assertion consumer service',
         );
     }
 
@@ -324,7 +324,7 @@ final class ResponseValidatorTest extends TestCase
             $this->fail('a response to another request was accepted');
         } catch (SamlRefused $refused) {
             $this->assertSame(SamlRejection::InResponseToUnknown, $refused->rejection);
-            $this->assertSame('the response answers `docup-request-1`', $refused->getMessage());
+            $this->assertSame('the response answers a different request', $refused->getMessage());
         }
     }
 
@@ -629,19 +629,19 @@ final class ResponseValidatorTest extends TestCase
             SamlRejection::DestinationMismatch,
             $this->idp->valid(overrides: ['Destination' => '']),
             '🛑 §8.12.18: an unaddressed response is not addressed here',
-            message: 'the response is addressed to `nothing`',
+            message: 'the response names no destination',
         );
 
         $this->assertRefusal(
             SamlRejection::DestinationMismatch,
             $this->idp->valid(overrides: ['Destination' => '']),
             '🛑 empty is unset on both sides, and unset never matches',
-            message: 'the response is addressed to `nothing`',
+            message: 'the response names no destination',
             destination: '',
         );
     }
 
-    /** 🛑 `InResponseTo`, named in each of its refusals. */
+    /** 🛑 `InResponseTo`, in each of its refusals: the mismatch named, the value never (RM-221). */
     public function test_in_response_to_is_named_in_each_refusal(): void
     {
         $this->assertRefusal(
@@ -656,14 +656,14 @@ final class ResponseValidatorTest extends TestCase
             SamlRejection::InResponseToUnknown,
             $this->idp->idp_initiated(),
             'no answer when a request is awaited',
-            message: 'the response answers `nothing`',
+            message: 'the response answers no request',
         );
 
         $this->assertRefusal(
             SamlRejection::InResponseToUnknown,
             $this->idp->idp_initiated(),
             '🛑 an empty request id is not one an empty answer matches',
-            message: 'the response answers `nothing`',
+            message: 'the response answers no request',
             inResponseTo: '',
         );
     }
@@ -809,7 +809,7 @@ final class ResponseValidatorTest extends TestCase
             SamlRejection::ConditionsExpired,
             $shortBearer('bearer-expired'),
             '🛑 the bearer confirmation expires on its own clock',
-            message: 'the subject confirmation has expired',
+            message: 'a bearer subject confirmation has expired',
             now: $at + 220,
         );
     }
