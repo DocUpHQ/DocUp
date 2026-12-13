@@ -53,13 +53,23 @@ final readonly class OidcExchange
     public const int TTL_SECONDS = 600;
 
     /**
-     * 🛑 Attempts against one row before it is spent.
+     * 🛑 Attempts against one row before it is spent: **one** (RM-219).
      *
-     * Two, for the reason `ReaderHandoff::MAX_ATTEMPTS` is two: a reader whose
-     * browser retried a redirect should not be locked out, and anybody probing
-     * should not get a third try at the same row.
+     * This was two, with a `recordAttempt()` meant to release the row for a
+     * retry after a token-endpoint failure. Nothing ever called it, and nothing
+     * should: the callback keeps a failed exchange's row consumed, because the
+     * authorisation code is single-use at the provider too, and a retry that
+     * reached the token endpoint again would be DocUp replaying somebody's
+     * code. A timeout does not say the provider did not redeem it. So the
+     * second attempt the constant promised could never happen, and a claim
+     * with nothing behind it is worse than none. One attempt is what the
+     * protocol allows, as `SamlExchange::MAX_ATTEMPTS` argues for SAML.
+     *
+     * The guard stays in the latch's `WHERE` even though `consumed_at` already
+     * refuses a second claim: it is one condition, it costs nothing, and it
+     * holds if a future change ever clears `consumed_at`.
      */
-    public const int MAX_ATTEMPTS = 2;
+    public const int MAX_ATTEMPTS = 1;
 
     /**
      * Open an exchange, returning the secrets to put in the authorisation URL.
@@ -292,29 +302,6 @@ final readonly class OidcExchange
     public function nonceMatches(string $storedHash, string $presented): bool
     {
         return hash_equals($storedHash, SecretToken::hash($presented));
-    }
-
-    /**
-     * Record a failed attempt without consuming the row.
-     *
-     * 🛑 Used where the exchange fails for a reason that is **not** the
-     * reader's doing — a token endpoint timeout, say. The attempt counter still
-     * moves, so a provider that fails forever cannot be retried forever, but
-     * the row stays usable for the one retry `MAX_ATTEMPTS` allows. A failure
-     * that consumed the row would turn a transient provider error into a
-     * reader who has to start again.
-     */
-    public function recordAttempt(string $id, ?int $now = null): void
-    {
-        $now ??= time();
-
-        DB::table('oidc_authorisation_requests')
-            ->where('id', $id)
-            ->update([
-                'consumed_at' => null,
-                'attempts' => DB::raw('`attempts` + 1'),
-                'updated_at' => date('Y-m-d H:i:s.v', $now),
-            ]);
     }
 
     /**

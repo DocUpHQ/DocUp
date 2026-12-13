@@ -191,6 +191,51 @@ final class OidcExchangeTest extends TestCase
     }
 
     /** 🛑 And the nonce is matched against a stored **hash**, never a plaintext. */
+    /**
+     * 🛑 RM-219: one attempt, and the latch's guard holds on its own.
+     *
+     * `MAX_ATTEMPTS` was two, with a releaser nothing called. It is one, so a
+     * row that has been claimed once stays spent even if a future change
+     * cleared `consumed_at`: the attempt counter alone refuses the second
+     * claim. With the old value of two this second consume succeeded.
+     */
+    public function test_a_claimed_state_stays_spent_even_with_its_latch_cleared(): void
+    {
+        $this->assertSame(1, OidcExchange::MAX_ATTEMPTS);
+
+        $exchange = app(OidcExchange::class);
+
+        $opened = $this->open($exchange);
+        $first = $exchange->consume($opened['state']);
+
+        DB::table('oidc_authorisation_requests')->where('id', $first['id'])->update(['consumed_at' => null]);
+
+        try {
+            $exchange->consume($opened['state']);
+            $this->fail('a claimed state was claimed again once its latch was cleared');
+        } catch (OidcRefused $refused) {
+            $this->assertSame(OidcRejection::StateExpired, $refused->rejection);
+        }
+    }
+
+    /**
+     * 🛑 And no way to release a row for a retry, asserted over the public
+     * surface as `SamlExchangeTest` does: a releaser would tell the next
+     * reader that a retry path existed, and a retried authorisation code is
+     * a replay at the provider.
+     */
+    public function test_an_oidc_exchange_cannot_be_released_for_a_retry(): void
+    {
+        $surface = array_map(
+            static fn (\ReflectionMethod $method): string => $method->getName(),
+            (new \ReflectionClass(OidcExchange::class))->getMethods(\ReflectionMethod::IS_PUBLIC),
+        );
+
+        sort($surface);
+
+        $this->assertSame(['consume', 'nonceMatches', 'open', 'presentedNonce', 'sweep'], $surface);
+    }
+
     public function test_the_nonce_is_compared_against_a_stored_digest(): void
     {
         $exchange = app(OidcExchange::class);
