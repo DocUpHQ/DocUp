@@ -20,7 +20,7 @@
 # The tag names the line and the digest the bytes (CI-10; §9.3.6);
 # deploy/Dockerfile says why. Alpine 3.24.4, resolved on 2026-12-13 (RM-210):
 # 3.21 left support on 2026-11-01, so its scan passed by construction.
-FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
 
 # 🛑 `apk upgrade` first (CI-10; §9.3.6). A fix published between two base
 # images arrives in the line's repository first. busybox for CVE-2026-140044
