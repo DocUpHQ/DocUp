@@ -104,7 +104,7 @@ final class IsolationSelfTest
                 '--read-only',
                 '--memory', '64m', '--memory-swap', '64m', '--pids-limit', '32',
                 '--label', ArgvTemplate::OWNER_LABEL,
-                'busybox:stable',
+                ArgvTemplate::UTILITY_IMAGE,
                 'sh', '-c', $this->script($proxy),
             ]);
         } finally {

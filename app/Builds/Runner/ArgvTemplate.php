@@ -53,6 +53,18 @@ final readonly class ArgvTemplate
     public const OWNER_LABEL = 'docup.owner=build-runner';
 
     /**
+     * 🛑 The one third-party image the runner starts itself: the isolation
+     * self-test's probe and the output export (RM-106, S2-12; CI-10).
+     *
+     * Pinned by digest, because a retagged `busybox:stable` would otherwise
+     * run, unverified, inside the sandbox network and over every build's
+     * workspace. The digest is the multi-architecture index, resolved on
+     * 2026-12-13. Dependabot reads only `FROM` lines, so this one is bumped
+     * by hand, and ImageSupplyChainTest refuses an unpinned reference.
+     */
+    public const UTILITY_IMAGE = 'busybox:stable@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662';
+
+    /**
      * @param  string  $imageReference  resolved from the allowlist by the caller,
      *                                  never taken from the specification
      * @param  string  $envFilePath  a file the runner wrote, mode 0600
