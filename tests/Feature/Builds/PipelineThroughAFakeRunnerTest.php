@@ -14,6 +14,7 @@ use App\Builds\Log\BuildLogArchive;
 use App\Builds\Runner\Spool;
 use App\Builds\Stage;
 use App\Composition\Components;
+use App\Composition\CompositionRejection;
 use App\Egress\DnsResolver;
 use App\Egress\Transport;
 use App\Models\Build;
@@ -295,6 +296,42 @@ final class PipelineThroughAFakeRunnerTest extends TestCase
         $this->version->refresh();
         $this->assertNull($this->version->published_manifest_id);
         $this->assertNotSame('completed', $request->refresh()->state);
+    }
+
+    /**
+     * A source whose repository was deleted is refused before a build, in
+     * each of SPEC 8.7.12's two modes, and with each mode's own identifier:
+     * the remedy differs ("attach a repository" against "mount something").
+     *
+     * @return iterable<string, array{string, string}>
+     */
+    public static function modes(): iterable
+    {
+        yield 'one component, one source' => ['mount', 'rejected.no_repository_attached'];
+        yield 'single pass' => ['single_pass', CompositionRejection::SinglePassNoSources->value];
+    }
+
+    #[DataProvider('modes')]
+    public function test_a_deleted_repository_is_refused_before_any_build(string $policy, string $outcome): void
+    {
+        $this->version->project?->forceFill(['merge_policy' => $policy])->save();
+
+        // Soft-deleted, as an operator's removal leaves it: the source row is
+        // still active, and only its repository is gone.
+        $this->repository->delete();
+
+        $request = app(BuildTrigger::class)->record(
+            version: $this->version,
+            trigger: 'manual',
+            componentId: $this->component->id,
+        );
+
+        $this->assertNull(app(BuildPipeline::class)->run($request, waitSeconds: 20));
+
+        $request->refresh();
+        $this->assertSame('rejected', $request->state);
+        $this->assertSame($outcome, $request->outcome_identifier);
+        $this->assertSame([], $this->runner->jobs(), 'nothing reached the runner');
     }
 
     /**
