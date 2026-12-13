@@ -20,8 +20,7 @@ use Illuminate\Support\Carbon;
 /**
  * A serving hostname and its §8.10.6 state machine (§10.5).
  *
- * The table has existed since Phase 04 with its full column set and nothing
- * driving it. This model, and `App\Domains`, are what drive it.
+ * This model and `App\Domains` are what drive the table.
  *
  * 🛑 `claimed_host` is a STORED generated column and the application never
  * writes it: it is NULL while `verified_at` is, and carries §8.10.5's unique

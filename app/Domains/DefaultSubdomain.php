@@ -23,19 +23,18 @@ use App\Support\Origins;
  * > 'exactly one canonical mount' is satisfied **from the moment a project
  * > exists** rather than only constrained to at most one."
  *
- * 🛑 **Nothing created that row.** {@see Domains::mount()} makes the first
+ * 🛑 **This is the row's writer.** {@see Domains::mount()} makes the first
  * mount canonical correctly, {@see HostMatcher} offers the
  * single-label candidate correctly, and {@see RoutingSnapshotLoader}
  * serves a `default_subdomain` while still `pending` correctly — because its
- * proof is ownership of the apex. But no caller joined them up, so before
- * Phase 34 a project created through `Projects::create()` had no `domains`
- * row, no mount, and therefore **no URL at all**: the loader matches candidates
- * against rows in `domains`, and a host with no row resolves to nothing. The
- * gap was invisible because 28 test files insert the pair by hand, each one
- * compensating locally for a writer that did not exist.
+ * proof is ownership of the apex. Without a caller joining them up, a project
+ * has no `domains` row, no mount, and therefore **no URL at all**: the loader
+ * matches candidates against rows in `domains`, and a host with no row
+ * resolves to nothing. Test files that insert the pair by hand cannot see
+ * that gap; each compensates locally for the writer.
  *
- * That is the phase's recurring shape once more — a control correct everywhere
- * it is called and not called everywhere — and §8.21.1's importer is where it
+ * That is a control correct everywhere it is called and not called
+ * everywhere, and §8.21.1's importer is where it
  * stopped being survivable: an import whose URLs resolve nowhere is not a
  * migration, and §8.2.5's `Collections::attach()` refuses outright with
  * `collection.parent_not_mounted` when the superproject has no canonical
@@ -44,11 +43,9 @@ use App\Support\Origins;
  * 🛑 This class is the **single writer** of a project's default subdomain, and
  * it is idempotent: a project that already has a canonical mount keeps it.
  * {@see Projects} does not yet call it on the ordinary creation path — doing so
- * means migrating those 28 files off their hand-inserted pairs, which is its
- * own change and not this phase's — so §8.10.2/2's "from the moment a project
- * exists" is satisfied for an imported project and still owed for a
- * dashboard-created one. Recorded in the build log rather than left for
- * somebody to rediscover.
+ * means migrating the test files off their hand-inserted pairs, which is its
+ * own change — so §8.10.2/2's "from the moment a project exists" is satisfied
+ * for an imported project and still owed for a dashboard-created one.
  */
 final readonly class DefaultSubdomain
 {

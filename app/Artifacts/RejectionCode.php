@@ -15,11 +15,11 @@ namespace App\Artifacts;
  * identifier is a broken alert at somebody's 3am, so the values here are part
  * of the §8.1.11 public contract and may not be edited — only added to.
  *
- * 🛑 **The values are the abuse corpus's, not this file's invention.** Phase 00
- * authored `tests/Fixtures/AbuseCorpus/corpus.json` *before* any production
- * code existed, precisely so that the implementation would be measured against
- * a commitment rather than against itself, and it names the expected identifier
- * for twelve hostile archives. §8.5.15's own worked example —
+ * 🛑 **The values are the abuse corpus's, not this file's invention.**
+ * `tests/Fixtures/AbuseCorpus/corpus.json` was written *before* any production
+ * code, so that the implementation is measured against a commitment rather than
+ * against itself, and it names the expected identifier for twelve hostile
+ * archives. §8.5.15's own worked example —
  * `contract.multiple_pdf_files` — is one of them. Every value below either
  * comes from that file or follows its spelling.
  *
@@ -181,8 +181,8 @@ enum RejectionCode: string
     /**
      * Two entries with the same name.
      *
-     * 🛑 Not in §8.8.2's list — see the amendment proposed in the Phase 03
-     * build-log entry. It belongs there because §8.8.1's store is
+     * 🛑 Not in §8.8.2's list; this is a proposed amendment to it. It belongs
+     * there because §8.8.1's store is
      * **write-once**, so a duplicate has no representation at all. Tar's
      * last-one-wins convention would have the manifest record one entry's
      * sha256 while the store held the other's bytes, breaking the strong ETag

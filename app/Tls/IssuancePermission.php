@@ -267,7 +267,7 @@ final readonly class IssuancePermission
      * Where this installation says its ingress is.
      *
      * 🛑 Two sources, in order. `DOCUP_INGRESS_ADDRESSES` is the operator's
-     * declaration and wins. Where it is unset — Phase 18 shipped it empty on
+     * declaration and wins. Where it is unset — it ships empty on
      * purpose, because "DocUp cannot discover its own public address and
      * guessing it from a request would print the last proxy hop" — the
      * documentation apex is resolved instead, which is the target every

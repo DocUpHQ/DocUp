@@ -19,9 +19,9 @@ use App\Models\RoleAssignment;
  * §12 gives `installation.organisation.create` to `installation_owner`
  * alone and §8.13.6 forbids any bearer token from holding it, so an
  * installation with no owner cannot be bootstrapped — not through the
- * dashboard, not through the API, not at all. Phase 33 found that
- * `docup:install` had never written the role, so every installation created
- * before this check was in exactly that state while reporting healthy.
+ * dashboard, not through the API, not at all. An installation whose
+ * installer never wrote the role is in exactly that state while every other
+ * check reports healthy.
  *
  * A **failure** rather than a warning. A warning is for a configuration
  * that is worse than it could be; this is a product that cannot be used,

@@ -27,12 +27,12 @@ use Symfony\Component\HttpFoundation\Cookie;
 /**
  * 🛑 The seam between a request's cookies and §12.3's one decision.
  *
- * {@see ReaderContext}'s own comment, written in Phase 21, says what this class
- * is for: "Phase 22 fills it from `docs_sessions` and a verified grant; Phase 21
- * constructs it directly". That is the whole of this class's job, and the reason
- * it is a class rather than a few lines in a controller is that **four surfaces
- * need it** (§8.12.21's proxy, download, search and addons) and a reader
- * established differently on any one of them would be a disclosure on that one.
+ * {@see ReaderContext} is filled from `docs_sessions` and a verified grant,
+ * and that is the whole of this class's job. The reason it is a class
+ * rather than a few lines in a controller is that **four surfaces need
+ * it** (§8.12.21's proxy, download, search and addons) and a reader
+ * established differently on any one of them would be a disclosure on
+ * that one.
  *
  * ## 🛑 §8.12.13's two tiers, from one code path
  *
@@ -351,7 +351,7 @@ final readonly class ReaderResolver
         bool $credentialRejected,
     ): EstablishedReader {
         /*
-         * 🛑 **Phase 23: the bindings run even when a session resolved.**
+         * 🛑 **The bindings run even when a session resolved.**
          *
          * The obvious shape is "session, or else providers", and it is wrong:
          * §12.3 lets a rule name a specific binding, so a dashboard member who
@@ -419,7 +419,7 @@ final readonly class ReaderResolver
             /*
              * 🛑 The session is passed **whole**, not just its level. See
              * {@see ProviderOutcome::toReaderContext()}: taking only the level
-             * lost the `{binding}` leaf a Phase 22 member holds on a project
+             * would lose the `{binding}` leaf a dashboard member holds on a project
              * with no bindings configured, which is the case §17 requires to
              * keep working.
              */

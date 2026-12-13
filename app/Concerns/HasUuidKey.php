@@ -94,8 +94,8 @@ trait HasUuidKey
      *
      * Returning null makes the framework raise ModelNotFoundException, which the
      * exception handler renders as 404. Converting first and letting
-     * InvalidArgumentException escape would produce a 500, which is the exact
-     * failure mode the Phase 00 spike was written to catch.
+     * InvalidArgumentException escape would produce a 500 for what is only a
+     * malformed id in a URL.
      */
     public function resolveRouteBinding(mixed $value, mixed $field = null): ?Model
     {

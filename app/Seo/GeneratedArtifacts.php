@@ -244,9 +244,9 @@ final readonly class GeneratedArtifacts
      * 🛑 **Each link is then decided at its own path** (§8.12.9, C-02). The
      * version was decided at its root by {@see self::publishedVersions()},
      * and a rule written with `path_patterns` never matches the root — so
-     * until Phase 40 the sitemap and both `llms` files listed, to every
-     * crawler, each page a `/internal` rule refused them, by title and URL.
-     * Now a link is listed only when the anonymous reader these files are
+     * without this the sitemap and both `llms` files would list, to every
+     * crawler, each page a `/internal` rule refuses them, by title and URL.
+     * A link is listed only when the anonymous reader these files are
      * written for may read the page it lands on, under the ceiling of the
      * component that answers it; {@see ReaderGate::anonymousMayReadEach()}
      * resolves the link the way a crawler will before it decides.

@@ -16,7 +16,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 /**
- * §8.19.1's "reader policies": a project's policy (§8.12.9; Phase 42, RM-2,
+ * §8.19.1's "reader policies": a project's policy (§8.12.9; RM-2,
  * RM-26). Its rules are {@see ReaderPolicyRuleController}'s.
  *
  * Every write goes through {@see ReaderPolicies}, which refuses an

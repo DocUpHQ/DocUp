@@ -35,7 +35,7 @@ final class ApiTokens
      *
      * Defined here rather than in the middleware that sets it, so that code
      * outside the HTTP layer, such as `BuildAccess`, reads it without
-     * depending on `App\Http` (Phase 45, RM-88: the `laravel` preset's
+     * depending on `App\Http` (RM-88: the `laravel` preset's
      * `App\Http` rule).
      */
     public const REQUEST_ATTRIBUTE = 'api_token';
@@ -107,10 +107,10 @@ final class ApiTokens
         /*
          * 🛑 "Anywhere in the organisation", not "at organisation scope".
          *
-         * This read `capabilitiesFor($user, null, $organisation->id)` until
-         * Phase 03, which resolves installation and organisation scope but not
-         * project scope — so a `project_admin` was told they could not mint a
-         * token carrying `project.version.publish`, a capability they hold.
+         * Not `capabilitiesFor($user, null, $organisation->id)`, which resolves
+         * installation and organisation scope but not project scope — so a
+         * `project_admin` would be told they could not mint a token carrying
+         * `project.version.publish`, a capability they hold.
          * §8.13.6's rule is that a token may not exceed its minter; it is not
          * that the minter must hold it at organisation level.
          *
@@ -119,19 +119,6 @@ final class ApiTokens
          * and the token's own `scope_type`/`scope_id` are compared against that
          * project's identity ({@see \App\Http\Middleware\RequireTokenCapability},
          * {@see ApiToken::reaches()}).
-         *
-         * 🛑 **This paragraph used to claim the second half and it was not
-         * true.** It read "the token is re-checked against the specific project
-         * on every request, so a project admin's token can publish to their
-         * project and nowhere else" — but only the *holder's roles* were
-         * re-checked, and those are project-scoped for a `project_admin`, so
-         * the sentence described the right outcome reached for the wrong
-         * reason. For an `org_admin`, whose roles reach every project, a token
-         * deliberately minted with `Scope::Project` reached every project too:
-         * the operator who took the trouble to narrow a CI credential got
-         * nothing for it. Phase 33 made the claim true; it is recorded here
-         * because a comment asserting a control that does not exist is worse
-         * than no comment, and this one survived two phases of review.
          */
         $held = app(RoleResolver::class)->capabilitiesAnywhereIn($user, $organisation->id);
 
@@ -157,11 +144,9 @@ final class ApiTokens
          * 🛑 §8.13.6's "optional CIDR binding", **validated and
          * canonicalised** rather than stored as typed.
          *
-         * Phase 26b found the column written at mint and read by nothing, so a
-         * token bound to an office range was usable from anywhere. Enforcing it
-         * without validating it would have been worse than leaving it unread:
-         * an unparseable range matches nothing, {@see self::find()} fails
-         * closed, and the operator would get the same 401 a stolen token gets.
+         * Validated here because it is enforced on every request: an unparseable range
+         * matches nothing, {@see self::find()} fails closed, and the operator would get
+         * the same 401 a stolen token gets.
          */
         $cidrAllowlist = self::binding($cidrAllowlist);
 
@@ -232,7 +217,7 @@ final class ApiTokens
      * @param  string|null  $remoteAddress  the client's address, from
      *                                      `$request->ip()`. Only the client's
      *                                      once §8.9.4's trusted-proxy list is
-     *                                      configured; before Phase 26b it was
+     *                                      configured; otherwise it is
      *                                      the edge's.
      */
     public function find(string $plaintext, ?string $remoteAddress): ?ApiToken

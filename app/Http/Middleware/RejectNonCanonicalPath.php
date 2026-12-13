@@ -30,9 +30,7 @@ use Symfony\Component\HttpFoundation\Response;
  *
  * Only the global stack runs before it, because it runs before the router has
  * matched a route at all; the header of `routes/docs.php` lists it and says why
- * none of it is a cache lookup or a resolution. Until Phase 40 (S2-17) this
- * docblock said "first" while both document groups put three middleware ahead
- * of it, one of which reads the cache on a search.
+ * none of it is a cache lookup or a resolution (S2-17).
  *
  * 🛑 It reads the **raw** path, not Laravel's. `$request->path()` has already
  * been through the framework's own tidying, and §8.9.6's check is on the bytes

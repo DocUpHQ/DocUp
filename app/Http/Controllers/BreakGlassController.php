@@ -54,11 +54,9 @@ final class BreakGlassController extends Controller
      *                                    Unused — {@see ResolveOrganisation}
      *                                    has already resolved and authorised it — but
      *                                    declared because route parameters bind by
-     *                                    POSITION. Until Phase 40 it was missing
-     *                                    here, so Laravel passed the slug as the
-     *                                    next argument and both routes failed with
-     *                                    a TypeError: no window had ever been
-     *                                    opened or closed over HTTP (C-17).
+     *                                    POSITION: without it, Laravel passes the
+     *                                    slug as the next argument and the route
+     *                                    fails with a TypeError (C-17).
      */
     public function store(Request $request, string $organisationSlug, Project $project): JsonResponse|RedirectResponse
     {
@@ -133,11 +131,9 @@ final class BreakGlassController extends Controller
      *                                    Unused — {@see ResolveOrganisation}
      *                                    has already resolved and authorised it — but
      *                                    declared because route parameters bind by
-     *                                    POSITION. Until Phase 40 it was missing
-     *                                    here, so Laravel passed the slug as the
-     *                                    next argument and both routes failed with
-     *                                    a TypeError: no window had ever been
-     *                                    opened or closed over HTTP (C-17).
+     *                                    POSITION: without it, Laravel passes the
+     *                                    slug as the next argument and the route
+     *                                    fails with a TypeError (C-17).
      */
     public function destroy(Request $request, string $organisationSlug, BreakGlassGrant $grant): JsonResponse|RedirectResponse
     {

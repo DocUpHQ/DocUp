@@ -18,7 +18,7 @@ use App\Support\Uuid;
 use Illuminate\Console\Command;
 
 /**
- * `docup:auth:test-login` — §8.12.19's human test login (Phase 42, RM-2,
+ * `docup:auth:test-login` — §8.12.19's human test login (RM-2,
  * RM-22): for an OIDC binding, start it and print the URL to sign in at; for
  * a share-link, reader-token or password binding, check a credential issued
  * on it, read from standard input, with the driver's own code.

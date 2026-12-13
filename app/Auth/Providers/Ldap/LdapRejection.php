@@ -32,7 +32,7 @@ enum LdapRejection: string
     /**
      * 🛑 `ext-ldap` is not installed on this installation.
      *
-     * §11.2 makes it a composer `suggest` (amended in Phase 26b), so this is a
+     * §11.2 makes it a composer `suggest`, so this is a
      * supported state rather than a broken one — and the message has to name
      * the extension, because the alternative is a fatal error about an
      * undefined function in a stack trace an operator cannot act on.

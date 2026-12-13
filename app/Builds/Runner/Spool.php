@@ -30,14 +30,12 @@ use App\Builds\RunSpecification;
  * which is the heartbeat lease, and the lease belongs on the step row where
  * an operator can see it.
  *
- * 🛑 **The credential never crosses this directory.** Phase 06 passed it as
- * a mode-0600 file here and recorded the compromise as owed: a secret
- * briefly at rest on a shared volume, which is what §9.1.7 spends an
- * envelope avoiding everywhere else. Phase 07 pays it off —
- * {@see CredentialChannel} is an `AF_UNIX` socket, and the only thing in
- * this directory is the rendezvous node. §8.5.7's own requirement, that the
- * credential reach *git* through a file descriptor and never argv, the URL
- * or the environment, was satisfied from Phase 06 and is unchanged.
+ * 🛑 **The credential never crosses this directory.** A file here would be a
+ * secret briefly at rest on a shared volume, which is what §9.1.7 spends an
+ * envelope avoiding everywhere else. {@see CredentialChannel} is an `AF_UNIX`
+ * socket, and the only thing in this directory is the rendezvous node. §8.5.7's
+ * own requirement, that the credential reach *git* through a file descriptor and
+ * never argv, the URL or the environment, holds as well.
  */
 final readonly class Spool
 {
@@ -101,11 +99,10 @@ final readonly class Spool
     /**
      * Where the runner streams a stage's output WHILE it runs (§8.5.21).
      *
-     * 🛑 The whole point of Phase 08. Until now a stage's log crossed in
-     * the result document, which meant a nine-minute build produced
-     * nothing to read for nine minutes and then produced all of it — and
-     * §8.5.23's queue position and §8.5.22's offset contract both exist to
-     * be watched, not to be delivered at the end.
+     * 🛑 A stage's log streams here rather than crossing in the result document,
+     * where a nine-minute build would produce nothing to read for nine minutes and
+     * then all of it — and §8.5.23's queue position and §8.5.22's offset contract
+     * both exist to be watched, not to be delivered at the end.
      *
      * The runner writes here; the worker tails it, redacts and persists.
      * The file holds whatever the container printed, so it is the one

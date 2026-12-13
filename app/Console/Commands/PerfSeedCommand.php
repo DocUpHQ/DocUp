@@ -477,9 +477,9 @@ final class PerfSeedCommand extends Command
         /*
          * 🛑 Generation 1 becomes live only now, after every section exists,
          * and only through the registry (RM-232).
-         * Until Phase 45 this seed set `search_generation` itself, before
-         * writing any section, and the architecture rule that reads epoch
-         * increments could not see an assignment.
+         * Setting `search_generation` here directly, before writing any section,
+         * would be an assignment the architecture rule that reads epoch increments
+         * cannot see.
          */
         foreach ($projects as $projectId) {
             Invalidation::advanceSearchGeneration(

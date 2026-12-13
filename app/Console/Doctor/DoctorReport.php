@@ -57,7 +57,7 @@ final class DoctorReport
     /**
      * Records a check that a later phase delivers.
      *
-     * 🛑 No caller as of Phase 36, and kept deliberately. §8.1.9's list is
+     * 🛑 No caller, and kept deliberately. §8.1.9's list is
      * complete, so nothing is pending today. The MECHANISM is why this stays:
      * the alternative to a `pending` row is a check that is simply absent, and
      * an absent check is read as a check that passed. A phase that defers one

@@ -42,11 +42,11 @@ use Illuminate\Support\Facades\DB;
  * stopped.
  *
  * 🛑 The models it reaches are declared in {@see Purgeable::MODELS}, not
- * written here. Phase 02 shipped this command against the two soft-deletable
- * models that existed; by Phase 34 there were seven and this still reached
- * two, so a deleted team's membership rows — personal data by §8.22.7's own
- * register — sat behind a `deleted_at` for ever while the report said success.
- * An architecture test now holds the list to the schema.
+ * written here, and an architecture test holds the list to the schema. A
+ * list written here falls behind as soft-deletable models are added, and a
+ * model it misses keeps its rows — a deleted team's membership rows are
+ * personal data by §8.22.7's own register — behind a `deleted_at` for ever
+ * while the report says success.
  *
  * ## §8.22.8's one purge job
  *
@@ -298,7 +298,7 @@ final class PurgeCommand extends Command
                 'dry_run' => $dryRun,
 
                 /*
-                 * Kept from Phase 02's shape. A machine-readable key is a
+                 * These two keys stay beside `purged`. A machine-readable key is a
                  * published interface the moment anything reads it, and
                  * §8.19.7's stability promise covers this output.
                  */

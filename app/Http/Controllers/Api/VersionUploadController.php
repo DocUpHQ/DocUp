@@ -28,7 +28,7 @@ use Illuminate\Http\UploadedFile;
  * That requirement is why this class does so little. It takes an upload, hands
  * it to {@see Publisher}, and renders the outcome. Every rule — §8.8.2's
  * validation, §8.8.10's quota, §8.8.4's compare-and-swap — lives behind that one
- * call, so the runner in Phase 06 arrives as another caller rather than as a
+ * call, so the build runner is another caller rather than a
  * second implementation with its own near-miss of the same logic.
  */
 final class VersionUploadController

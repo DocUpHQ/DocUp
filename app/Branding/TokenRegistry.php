@@ -24,10 +24,9 @@ use App\Docs\GeneratedBlocks;
  * ## 🛑 Closed means a key the registry does not define is refused
  *
  * Not ignored, not stored for later: refused, with
- * {@see TokenRejection::UnknownToken}. Phase 26b's build log records the same
- * choice being made about provider configuration and the reason it is the
- * right one — "a config key nothing reads is a key an operator believes is
- * doing something". A theme that silently dropped `colour.brand.primary`
+ * {@see TokenRejection::UnknownToken}, because a config key nothing reads is a
+ * key an operator believes is doing something. A theme that silently dropped
+ * `colour.brand.primary`
  * (British spelling, wrong key) would be a theme that saved cleanly and
  * changed nothing, and the operator would go looking in the CSS.
  *
@@ -840,10 +839,8 @@ final class TokenRegistry
                  *
                  * A security setting an operator can change and that does
                  * nothing is worse than one that is absent: they would believe
-                 * their documentation was protected. Phase 26b's build log
-                 * records the same rule about configuration generally — "a
-                 * config key nothing reads is a key an operator believes is
-                 * doing something" — so the registry itself tells the truth,
+                 * their documentation was protected, as a config key nothing reads is a key an
+                 * operator believes is doing something. So the registry itself tells the truth,
                  * and the generated table an operator reads carries it.
                  */
                 purpose: '🛑 §8.14.16: per project, an explicit allowlist, never a wildcard. '

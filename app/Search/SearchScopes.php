@@ -26,8 +26,8 @@ use Illuminate\Support\Facades\DB;
  * > `min_access`."
  *
  * This is the only class that turns a reader into a set of documents they may
- * search. Everything downstream — both engines, the URL computation, whatever
- * Phase 30 builds on top — receives an {@see AuthorisedScope} and can only
+ * search. Everything downstream — both engines, the URL computation, the
+ * endpoint — receives an {@see AuthorisedScope} and can only
  * narrow it.
  *
  * ## 🛑 One decision per version, through the one function
@@ -48,7 +48,7 @@ use Illuminate\Support\Facades\DB;
  * 🛑 That loop decides versions, and a rule written with `path_patterns`
  * (§8.12.6) names pages. So every hit is decided a second time, at the path its
  * result names, by {@see self::readable()} before it becomes a result — §8.12.9's
- * "search […] filtered", which until Phase 40 (C-02) it was not.
+ * "search […] filtered" (C-02).
  *
  * ## 🛑 Why the gate is checked before the loop and not inside it
  *
@@ -137,14 +137,13 @@ final readonly class SearchScopes
      * — the worst a reach bug can do is make this method ask about a project
      * that then refuses it.
      *
-     * 🛑 The cross-project *refusals* Phase 29 wrote here have moved to
-     * {@see SearchReach} rather than being deleted, and their reasons went with
-     * them: a `collection:` request the host cannot resolve, and a `project:`
-     * request naming a project outside the reader's own collections, both still
-     * narrow to nothing, and both still do it without saying so — an empty
-     * result is indistinguishable from "that collection has nothing matching",
-     * which is what stops the filter becoming an existence oracle. The abuse
-     * corpus carries them as `search-012` and `search-017`.
+     * 🛑 The cross-project *refusals* live in {@see SearchReach}, with their
+     * reasons: a `collection:` request the host cannot resolve, and a
+     * `project:` request naming a project outside the reader's own
+     * collections, both narrow to nothing, and both do it without saying so —
+     * an empty result is indistinguishable from "that collection has nothing
+     * matching", which is what stops the filter becoming an existence oracle.
+     * The abuse corpus carries them as `search-012` and `search-017`.
      *
      * @param  list<SnapshotMount>  $mounts  every mount this query may look at,
      *                                       resolved mount first
@@ -298,8 +297,8 @@ final readonly class SearchScopes
                  * asks whether the reader may search this version at all, so a
                  * version they may not read is never put to the engine. It
                  * cannot decide a page: a rule written with `path_patterns`
-                 * never matches the root, which is how every page such a rule
-                 * protected reached search until Phase 40 (C-02). The other
+                 * never matches the root, so alone it would let every page such a rule
+                 * protects reach search (C-02). The other
                  * half is {@see self::readable()}, which decides each hit at
                  * the path its result names before the reader sees it.
                  *
@@ -329,9 +328,9 @@ final readonly class SearchScopes
                  * from the manifest's mount table", and the snapshot is loaded
                  * per request — so a version that republished since the last
                  * indexing pass contributes its new mount table and the URL is
-                 * right. Reading it from the join would have been a second
-                 * source for one fact, which is the failure Phase 28 recorded
-                 * three times over.
+                 * right. Reading it from the join would be a second
+                 * source for one fact, and two sources for one fact
+                 * drift apart.
                  */
                 manifestId: $version->publishedManifestId,
                 buildId: $row['build_id'],
@@ -344,9 +343,9 @@ final readonly class SearchScopes
                  * 🛑 §8.16.10's federation. The prefix comes from the mount
                  * this loop was handed, which is the only place it is known:
                  * `rowsFor()` reads versions and builds and has never heard of
-                 * a host. Phase 30 found this by asserting a federated
-                 * result's URL — the cross-project result was correct in every
-                 * field except the one a reader clicks.
+                 * a host. Without it a cross-project result is correct in every
+                 * field except the one a reader clicks, which is why the tests
+                 * assert a federated result's URL.
                  */
                 mountPrefix: $mount->pathPrefix,
                 mount: $mount,
@@ -366,10 +365,10 @@ final readonly class SearchScopes
      * > sitemap, `llms.txt`, flyout and manifests are filtered […]"
      *
      * {@see self::forMounts()} decides which versions a reader may search, and
-     * a path rule names pages, not versions — so until Phase 40 (C-02) a
-     * search answered every page of an admitted version, and a reader without
-     * the grant found the pages a `/internal` rule protected by title,
-     * excerpt and URL. Here every candidate is put to the gate at its own
+     * a path rule names pages, not versions — so without this a search would
+     * answer every page of an admitted version, and a reader without the grant
+     * would find the pages a `/internal` rule protects by title, excerpt and
+     * URL (C-02). Here every candidate is put to the gate at its own
      * remainder, with the ceiling of the component that answers it, exactly as
      * the request for its URL will be.
      *
@@ -588,10 +587,10 @@ final readonly class SearchScopes
      *
      * 🛑 Exposed on this mount **and servable** (RM-234). A version
      * withdrawn from serving, deactivated or unpublished, keeps its index rows
-     * until the next pass sweeps them, and until Phase 45 search answered from
-     * them: results for pages serving would not answer. The rows carry the
-     * ceiling of the build that wrote them, so it was never a widening; search
-     * now answers for exactly what serving does.
+     * until the next pass sweeps them, and answering from them would list
+     * pages serving does not answer. The rows carry the ceiling of the build
+     * that wrote them, so that would not be a widening; search answers for
+     * exactly what serving does.
      */
     private function versionIn(SnapshotMount $mount, string $versionId): ?SnapshotVersion
     {

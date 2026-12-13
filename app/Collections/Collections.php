@@ -28,10 +28,10 @@ use Illuminate\Support\Facades\DB;
  *
  * 🛑 **Attaching a member materialises a `domain_mounts` row, and that is the
  * whole design.** §8.10.1 already names "collection grouping" as one of the
- * seven hosting shapes that MUST be a `domain_mounts` row, and §17.4 froze
- * §7.3's grammar at the end of Phase 04 — so a collection cannot be a step in
+ * seven hosting shapes that MUST be a `domain_mounts` row, and §17.4 freezes
+ * §7.3's grammar — so a collection cannot be a step in
  * the grammar. It is a *management* construct over rows the resolver already
- * understands, which is why Phase 16 adds no line to {@see App\Serving\Resolver}.
+ * understands, which is why it adds no line to {@see App\Serving\Resolver}.
  *
  * The checks here are the ones an index cannot express: that an alias is a
  * usable path segment (§8.2.6), that it does not collide with a version slug
@@ -577,9 +577,9 @@ final readonly class Collections
      * 🛑 §8.10.20 for a member, in the transaction that mounted it (L-09).
      *
      * A member is a mount on its parent's hostname (§8.10.1), so attaching one
-     * makes that hostname a shared origin. Until Phase 40 nothing checked it,
-     * so a public portal could carry a restricted member on one browser
-     * origin, and §8.1.5's single-origin mode did not stop it either.
+     * makes that hostname a shared origin. Unchecked, a public portal could carry a
+     * restricted member on one browser origin, and §8.1.5's single-origin mode would
+     * not stop it either.
      *
      * Re-reported under this service's identifiers, because the API and both
      * importers branch on `CollectionRefused`. A `DomainRefused` escaping from

@@ -48,7 +48,7 @@ final readonly class Redirects
      * A constant rather than a literal inside {@see self::assertStatus()}
      * because §8.19.1's endpoint publishes the set a client may send, and the
      * published set and the enforced set must be the same declaration — two
-     * reads of one fact is the shape that has failed repeatedly in Phase 33.
+     * reads of one fact drift apart.
      *
      * @var list<int>
      */
@@ -86,13 +86,12 @@ final readonly class Redirects
          * {@see self::normaliseTarget()} two methods down already says it:
          * for `clean_url` and `html_extension` the operator supplies a
          * **scope**, not a destination, and "validating it as a target would
-         * refuse `/`, which is the commonest scope there is". The cycle
-         * detector did not know that, because the knowledge was not shared —
-         * so it read `/ → /` as a self-loop and `redirect.cycle_detected`
-         * made **both** of §8.11.2's URL-style kinds impossible to create,
-         * at any scope, since Phase 20. Found by §8.21.1's importer, where
-         * `html_to_clean_url` is one of the six types Read the Docs offers
-         * and the one a theme switch produces.
+         * refuse `/`, which is the commonest scope there is". The cycle detector
+         * has to share that knowledge: without it, `/ → /` reads as a self-loop
+         * and `redirect.cycle_detected` makes **both** of §8.11.2's URL-style
+         * kinds impossible to create, at any scope — including the
+         * `html_to_clean_url` §8.21.1's importer meets, one of the six types Read
+         * the Docs offers and the one a theme switch produces.
          *
          * The termination argument for these two is runtime, not static, and
          * it is now a property of the engine rather than a hope: §8.11.3
@@ -213,8 +212,8 @@ final readonly class Redirects
                  * this runs on the serving path where no organisation is
                  * current and none can be — a request is a hostname and a
                  * path. The scope would raise "No organisation context
-                 * declared (§8.2.1)", which is exactly the trap Phase 19's
-                 * `PermittedHosts` hit on the handshake path. The project id
+                 * declared (§8.2.1)", which is exactly the trap
+                 * `PermittedHosts` meets on the handshake path. The project id
                  * is already the boundary here: it came out of the routing
                  * snapshot, which resolved it from the host.
                  *

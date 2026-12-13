@@ -52,14 +52,13 @@ final class ManifestReader
      * {@see self::composition()} caches `mounts_json` with `rememberForever`
      * against an immutable manifest id, so an entry written by an older DocUp
      * is read by a newer one for ever — there is no TTL and nothing invalidates
-     * it, by design. This reader dropped §8.7.7's `min_access` from Phase 13
-     * until 2026-12-06, so every deployed installation holds entries with three
-     * keys per mount where the gate now needs four. Restoring the field alone
-     * would have left those installations serving from the stale entries, and
-     * because an absent ceiling fails **closed** it would then have 404'd every
-     * composed document on upgrade rather than serving it unprotected. Bumping
-     * this is how the fix actually lands: the old keys are simply never
-     * addressed again.
+     * it, by design. So a change to the cached shape lands by bumping this:
+     * the old keys are simply never addressed again. A reader that once
+     * dropped §8.7.7's `min_access` (until 2026-12-06) left installations
+     * holding entries with three keys per mount where the gate needs four,
+     * and because an absent ceiling fails **closed**, restoring the field
+     * without a bump would have 404'd every composed document on upgrade
+     * rather than serving it unprotected.
      *
      * 🛑 Not an epoch, and §10.8 is the reason it must not be one. An epoch
      * tracks a change in the **data** and lives on the row the data came from;
@@ -97,11 +96,10 @@ final class ManifestReader
      *
      * 🛑 `is_primary` is carried because §8.7.19 needs it: "only the
      * **primary** component mount MAY emit `pdf`, `epub` and `htmlzip`."
-     * `Publisher` has written the flag into `mounts_json` since Phase 03 and
-     * this reader dropped it, so the downloads endpoint would have had to
-     * guess — and the guess available today, "the mount at the version root",
-     * is right only while there is exactly one mount. Reading the flag costs
-     * nothing and stops being a guess in Phase 13.
+     * `Publisher` writes the flag into `mounts_json`, and without it the
+     * downloads endpoint would have to guess — and the only guess available,
+     * "the mount at the version root", is right only while there is exactly
+     * one mount.
      *
      * 🛑 `min_access` is carried because §8.7.7 needs it: the ceiling is
      * "denormalised into the published manifest, and **re-evaluated on every
@@ -140,7 +138,7 @@ final class ManifestReader
      * method existed. That is why this one may answer `none()` while
      * {@see self::ceilingFor()} may not: here it means no component was
      * identified, and there it would mean one was identified and then ignored.
-     * Until Phase 40 it said so with null, which the kernel could not tell from
+     * It says so with `none()` rather than null, which the kernel could not tell from
      * a caller that never asked (B-02).
      *
      * @param  string|null  $manifestId  raw 16 bytes, or null when the version
@@ -268,7 +266,7 @@ final class ManifestReader
      * 🛑 Both halves of `mounts_json`, cached together.
      *
      * One cache read, not two. Every document request asks for the mounts,
-     * and since Phase 14 it also asks for the shadow redirects — and the
+     * and it also asks for the shadow redirects — and the
      * two come out of the same immutable column, so caching them apart
      * would double the round trips on the hottest path in the product to
      * re-read one document. §9.2's budgets are per request, and "one more
@@ -410,7 +408,7 @@ final class ManifestReader
 
                 /*
                  * 🛑 Absent means NOT primary, never "probably". A manifest
-                 * written before Phase 03 added the flag, or one whose JSON a
+                 * written before the flag existed, or one whose JSON a
                  * restore truncated, must not make an arbitrary mount the one
                  * that emits downloads — §8.7.19's whole purpose is that the
                  * answer be unambiguous. A version with no primary mount has
@@ -447,7 +445,7 @@ final class ManifestReader
                 /*
                  * §8.11.5. Absent or not a boolean is "unknown", and the
                  * chain reads unknown as root-absolute: every manifest
-                 * written before Phase 43 lands here, and none of them may
+                 * written before the flag existed lands here, and none of them may
                  * have their 404 pages served at a prefix on a guess.
                  */
                 'notfound_root_absolute' => is_bool($mount['notfound_root_absolute'] ?? null)

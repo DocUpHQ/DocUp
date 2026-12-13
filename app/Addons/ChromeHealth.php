@@ -25,10 +25,10 @@ use App\Models\ProjectVersion;
  * > `chrome_mode: api_only` for that build, surfaced as a **per-project
  * > warning naming the affected files**."
  *
- * Phase 03 recorded the coverage onto `builds.chrome_coverage` and Phase 28
- * reports it. The record and the report are different jobs and were deliberately
- * built in different phases: §8.15.3's record is a property of ingest, and the
- * warning is a thing somebody has to be able to read.
+ * Ingest records the coverage onto `builds.chrome_coverage`, and this class
+ * reports it. The record and the report are different jobs: §8.15.3's record is
+ * a property of ingest, and the warning is a thing somebody has to be able to
+ * read.
  *
  * ## 🛑 Two warnings, two scopes, and they are not the same set
  *

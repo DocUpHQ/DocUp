@@ -28,7 +28,7 @@ use Inertia\Response as InertiaResponse;
 use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 
 /**
- * §8.12.16's credential page for the `password` driver (Phase 43, RM-51 C-05,
+ * §8.12.16's credential page for the `password` driver (RM-51 C-05,
  * RM-25 O-04).
  *
  * Before it, a password-protected project had no page: the password was a

@@ -12,7 +12,7 @@ namespace App\Branding;
  *
  * 🛑 **A declared vocabulary, so the abuse corpus can name an outcome that
  * either exists or fails CI.** The corpus README's rule 3 wants "a status code
- * or a stable error identifier", and Phase 25 found what `reject` costs: one
+ * or a stable error identifier", and a coarse `reject` costs this: one
  * surviving control keeps every coarse case green while the rest have
  * regressed. §9.4's corpus gate for this phase asserts each case's `expect`
  * against this enum, so a rename breaks the build rather than orphaning a

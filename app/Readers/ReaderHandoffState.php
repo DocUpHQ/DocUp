@@ -109,7 +109,7 @@ final readonly class ReaderHandoffState
             return null;
         }
 
-        // 🛑 `is_numeric` then cast, not `is_int` — Phase 20's finding.
+        // 🛑 `is_numeric` then cast, not `is_int`: a JSON round trip can change a number's type.
         $n = is_numeric($attempt) ? (int) $attempt : 1;
 
         return new self(

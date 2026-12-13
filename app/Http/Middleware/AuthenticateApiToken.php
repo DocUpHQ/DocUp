@@ -75,8 +75,8 @@ final class AuthenticateApiToken
         /*
          * 🛑 The address is passed because §8.13.6's CIDR binding is
          * enforced in the resolver, and `find()` has no default for it —
-         * Phase 26b found that column written at mint and read by nothing, and
-         * an optional parameter is how that state comes back.
+         * a column written at mint and read by nothing is the state an optional
+         * parameter brings back.
          *
          * `$request->ip()` is the CLIENT's address only because
          * {@see TrustEdgeProxies} runs first and §8.9.4's trusted-proxy list

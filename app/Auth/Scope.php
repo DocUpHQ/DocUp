@@ -22,10 +22,8 @@ namespace App\Auth;
  * request unioning four scopes. Laravel's `Gate` and policies are the only call
  * site.
  *
- * `Collection` has no table in Phase 02 — collections arrive with hosting
- * (§8.2.5) — but the case exists from the start because `role_assignments`
- * stores `scope_type` (§10.1). Adding an enum case later would mean migrating
- * stored values; reserving it costs nothing.
+ * The `Collection` case exists because `role_assignments` stores `scope_type`
+ * (§10.1), and adding an enum case later would mean migrating stored values.
  */
 enum Scope: string
 {

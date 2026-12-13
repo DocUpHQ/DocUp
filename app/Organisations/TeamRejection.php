@@ -45,9 +45,8 @@ enum TeamRejection: string
      *
      * `components.owner_team_id` is `ON DELETE SET NULL`, so a team deletion
      * silently turns a team-owned component into an organisation-owned one.
-     * Until Phase 40 that widened access: a null owner was read as "every
-     * project admin may mount" (B-03). Since then §8.7.8 is applied as
-     * written, "Mounting is not implicitly organisation-wide", so after the
+     * §8.7.8 is applied as written (B-03), "Mounting is not implicitly
+     * organisation-wide", so after the
      * deletion nobody may make a new mount of the component until a grant
      * names a team ({@see MountPolicy::permitsActor()}).
      * Existing mounts stay, because the grant is asked only when a mount is

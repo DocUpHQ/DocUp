@@ -305,7 +305,7 @@ final class BuildLog
      * say what went wrong; the forty thousand lines in between are a
      * generator enumerating files. Capping from the front would lose the
      * error, capping from the back would lose the configuration, and a
-     * naive "stop at 10 MiB" — which is what Phase 06 shipped — loses the
+     * naive "stop at 10 MiB" loses the
      * error, every time, on exactly the builds that need reading.
      */
     private function compact(): void

@@ -333,7 +333,7 @@ final class AppServiceProvider extends ServiceProvider
 
     /**
      * 🛑 Debug mode on an origin another machine can reach refuses to boot
-     * (Phase 38, S2-03; {@see Origins::assertDebugIsLocal()} has the why).
+     * (S2-03; {@see Origins::assertDebugIsLocal()} has the why).
      *
      * 🛑 **Debug is switched off before the refusal is thrown.** The exception
      * is rendered by the same handler that renders every other error, and that

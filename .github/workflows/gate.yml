@@ -1158,7 +1158,14 @@ jobs:
     name: mutation score (${{ matrix.group.name }})
     needs: mutation-scope
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Measured. A group's run time is its surviving mutants, each re-running
+    # every test that covers its line, and a changed group grows with the
+    # diff. Six changed Serving classes needed more than 45 minutes:
+    # RoutingSnapshotLoader took 24 by itself and DocumentController 16. The
+    # cancelled job was a red check with no score in it. Splitting a group
+    # into jobs scored one by one would change which mutants a score is
+    # computed over, which is §9.4's open question (RM-28), not a setting.
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -1248,6 +1255,7 @@ jobs:
       - name: SPEC 9.4's mutation score
         env:
           CLASSES: ${{ matrix.group.classes }}
+          FILES: ${{ matrix.group.paths }}
           TESTS: ${{ matrix.group.tests }}
         run: |
           set -o pipefail
@@ -1266,19 +1274,26 @@ jobs:
 
           echo "minimum mutation score: ${min}%"
           echo "classes: ${CLASSES}"
+          echo "files: ${FILES}"
           echo "tests: ${TESTS}"
 
           read -r -a tests <<< "$TESTS"
 
-          # 🛑 ONE `--class` WITH A COMMA-SEPARATED LIST, not one flag per
-          # class. Pest's `--class` does NOT accumulate: a second occurrence
-          # REPLACES the first, silently. Measured in Phase 27: two flags
-          # reported 70 mutations, exactly the second class's own count, and
-          # the comma form reported 175.
+          # 🛑 THE GROUP'S FILES, AS `--path`, AND NO `--class`. Pest matches
+          # a `--class` value by prefix, and only where `class` or `trait`
+          # precedes the name: `App\Auth\Role` mutated three classes no
+          # group named, and never the `Role` enum it did name (RM-257).
+          # With no `--class`, Pest mutates exactly the files listed.
+          #
+          # 🛑 ONE FLAG WITH A COMMA-SEPARATED LIST, not one flag per file.
+          # Pest's options do NOT accumulate: a second occurrence REPLACES
+          # the first, silently. Measured with `--class`: two flags reported
+          # 70 mutations, exactly the second class's own count, and the comma
+          # form reported 175.
           ./vendor/bin/pest \
             --mutate \
             --min="$min" \
-            --class="$CLASSES" \
+            --path="$FILES" \
             "${tests[@]}" \
             --colors=never 2>&1 | tee /tmp/mutation.log
 

@@ -23,7 +23,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  *
  * 🛑 Both the manifest ids and the build ids are stored. The manifest ids are
  * what actually flipped (§8.8.3); the build ids are what §10.4 names and what a
- * human reading an incident timeline recognises. In Phase 03's degenerate
+ * human reading an incident timeline recognises. In the degenerate
  * single-component case there is one build per manifest so the two agree; once a
  * manifest spans several components they diverge, and the manifest columns are
  * the ones that still mean something. The proposed amendment is recorded in the

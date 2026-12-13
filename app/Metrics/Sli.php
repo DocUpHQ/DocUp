@@ -19,8 +19,8 @@ namespace App\Metrics;
  * iterates it, the operator documentation is generated from it, and
  * `MetricsTest` asserts every case appears in a scrape — so an SLI cannot be
  * half-added. A list repeated in three files is a list that disagrees with
- * itself by the third phase that touches it; §10.9's partition horizon was
- * written down three times and had drifted by one month before Phase 36 looked.
+ * itself by the third change that touches it; §10.9's partition horizon
+ * was written down three times and drifted by a month.
  *
  * ## 🛑 Why no percentile is computed here
  *

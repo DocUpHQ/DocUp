@@ -126,8 +126,8 @@ final class CatalogueNotification extends Notification
      * 🛑 §8.14.13's slots for this mail's project, and the values its
      * placeholders may name (RM-56 D1-04).
      *
-     * Until Phase 43 a tenant's slots were validated and stored and then
-     * never read: every mail was this class's fixed text. The values are
+     * A tenant's validated, stored slots are read here; without that, every
+     * mail would be this class's fixed text. The values are
      * DocUp's own — the installation's, the organisation's and the project's
      * names — never anything from the event's payload, so §8.22.5's rule for
      * this class holds for the tenant's text too. Read across organisations

@@ -8,7 +8,7 @@ declare(strict_types=1);
 namespace App\Artifacts;
 
 /**
- * Artifacts in an S3-compatible object store (§11.1, §17 Phase 03).
+ * Artifacts in an S3-compatible object store (§11.1).
  *
  * The same interface and the same key construction as the local driver; §17
  * asks for both "behind the same interface" so that an installation can move

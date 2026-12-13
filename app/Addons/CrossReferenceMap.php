@@ -17,9 +17,6 @@ use App\Serving\VersionUrl;
  * > client progressively rewrites visible hrefs for humans, with the 302
  * > remaining the no-JavaScript and AI-agent path."
  *
- * Phase 27 recorded this as owed ("§8.7.17's addons payload does not carry the
- * cross-reference map").
- *
  * ## What the client needs, and why it is a base rather than a table
  *
  * A reference in built HTML is `/_/x/{component}/{path}` (§8.7.16). The final

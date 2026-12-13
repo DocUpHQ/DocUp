@@ -14,11 +14,10 @@ use App\Serving\Hreflang;
  *
  * > "`hreflang` MUST be generated across versions, mounts **and** domains."
  *
- * Phase 16 shipped that computation as an RFC 8288 `Link` header, because
- * P16 was built before P20 and a header was the only surface it had. This
+ * The same computation is an RFC 8288 `Link` header on each document; this
  * is the surface the requirement actually names, and the two read the same
- * {@see Hreflang} — so a reader and a crawler cannot be told
- * different things about where a page's translations live.
+ * {@see Hreflang} — so a reader and a crawler cannot be told different
+ * things about where a page's translations live.
  *
  * 🛑 **Hidden versions are omitted**, which is §17's exit criterion for
  * this file and is a §8.6 distinction rather than an access one. P10 makes

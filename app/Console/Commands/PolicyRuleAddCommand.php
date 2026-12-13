@@ -16,8 +16,8 @@ use App\Support\Uuid;
 use Illuminate\Console\Command;
 
 /**
- * `docup:policy:rule-add` — add a rule to a project's reader policy (§8.12.9;
- * Phase 42, RM-22).
+ * `docup:policy:rule-add` — add a rule to a project's reader policy
+ * (§8.12.9; RM-22).
  *
  * 🛑 The rule is checked when it is written, by the same parser and
  * satisfiability check as the API and the dashboard: an unsatisfiable

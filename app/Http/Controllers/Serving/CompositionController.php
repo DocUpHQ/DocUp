@@ -35,15 +35,14 @@ use Illuminate\Support\Facades\DB;
  * immutable so that answer cannot drift. An auditor asking about 4 March
  * needs the second one.
  *
- * 🛑 **Public versions only, and that is fail-closed rather than final.**
- * Reader authorisation is Phase 21's (§8.12), so there is no actor to ask
- * about yet. Listing a `members` version's components here would disclose
- * which repositories feed a private manual — §8.2.2's own concern — to
- * anyone who can reach the host. So the filter is the §12.3 lattice applied
- * to the version and its project, maximum of the two per §12.3, and
- * anything above `public` is simply absent. Phase 21 replaces the filter
- * with the real `EffectiveAccess` decision; until then absence is the safe
- * answer, and it is indistinguishable from a version that does not exist.
+ * 🛑 **Public versions only, which is fail-closed.** Listing a `members`
+ * version's components here would disclose which repositories feed a
+ * private manual — §8.2.2's own concern — to anyone who can reach the host.
+ * So the filter is the §12.3 lattice applied to the version and its
+ * project, maximum of the two per §12.3, and anything above `public` is
+ * simply absent, indistinguishable from a version that does not exist. An
+ * authorised reader is not asked about: the real `EffectiveAccess` decision
+ * here is still owed.
  */
 final class CompositionController
 {

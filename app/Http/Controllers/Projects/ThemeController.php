@@ -30,11 +30,10 @@ use Inertia\Response;
  * 🛑 The dashboard's theme screen (RM-19 D1-01): §8.14.6's draft,
  * preview and publish, and §8.14.11's upload, for one project.
  *
- * Until Phase 43 the whole branding service layer had no caller outside the
- * tests, so on an installation an operator could brand nothing without
- * writing code. This screen and the API v3 routes beside it are its callers,
- * and both reach the same services, so a rule cannot hold on one surface and
- * not the other:
+ * This screen and the API v3 routes beside it are the branding service
+ * layer's callers, without which an operator could brand nothing without
+ * writing code. Both reach the same services, so a rule cannot hold on one
+ * surface and not the other:
  *
  * - a draft is validated when it is saved, by {@see ThemeRevisions::draft()};
  * - a preview is {@see ThemeDelivery::previewOf()} on the chosen version,

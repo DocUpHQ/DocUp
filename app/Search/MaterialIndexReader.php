@@ -30,8 +30,8 @@ use App\Versions\PageExistence;
  * style: `guide/` with directory URLs on, `guide/index.html` with them off,
  * and either followed by `#anchor`. So it is split at the `#` and the path half
  * is put through §8.9.7's directory→`index.html` mapping — through
- * {@see PageExistence::manifestPathFor()}, which is where Phase 28 put that
- * rule, rather than spelled out a third time here.
+ * {@see PageExistence::manifestPathFor()}, which is where that
+ * rule lives, rather than spelled out a third time here.
  *
  * 🛑 And then it is **checked against the file manifest**. A `location` naming
  * a page the build did not publish is not indexed, whatever it says. That is

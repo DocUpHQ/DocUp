@@ -19,12 +19,10 @@ use App\Models\Build;
  * grammar it would have to rebuild to do so is §8.8.1's — which has exactly
  * one construction site for the same reason.
  *
- * 🛑 **This class exists because Phase 10 tried to do without it.**
- * §8.6.7's "wipe version" called `deletePrefix` from `App\Versions`, the
- * architecture test refused it, and the refusal was right: a version wipe
- * and §8.8.9's garbage collector are two callers of one operation, and
- * giving them each their own would mean two places that know how a build's
- * bytes are addressed.
+ * 🛑 **One class for both callers.** §8.6.7's "wipe version" and §8.8.9's
+ * garbage collector are two callers of one operation, and the architecture test
+ * refuses `deletePrefix` anywhere else: giving them each their own would mean
+ * two places that know how a build's bytes are addressed.
  *
  * 🛑 **It discards bytes and touches no rows.** The caller owns the
  * database side — clearing a published pointer, recording an audit event —

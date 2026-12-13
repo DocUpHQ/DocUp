@@ -139,10 +139,9 @@ final readonly class BreakGlass
              * 🛑 §8.12.20's "3/hour" is counted under this actor's row lock,
              * in the transaction that inserts the grant (C-17).
              *
-             * Counted before the transaction, as it was until Phase 40, two
-             * concurrent requests from one owner could both read two grants
-             * and both insert a third, so the limit was a check-then-act
-             * race: three per hour per request rather than per person. The
+             * Counted before the transaction, two concurrent requests from one owner
+             * could both read two grants and both insert a third, so the limit would be a
+             * check-then-act race: three per hour per request rather than per person. The
              * `users` row is the lock because the limit is per person, and
              * every open by this person takes it first, so the second waits
              * for the first to commit and then counts its grant.
@@ -232,9 +231,9 @@ final readonly class BreakGlass
          * 🛑 The holder, or any installation owner, and nobody else (C-17).
          *
          * Closing narrows access, which is why it takes no step-up. It does
-         * not make it everybody's to do: until Phase 40 any signed-in member
-         * of the organisation who could name a grant could end an owner's
-         * window in the middle of an incident. The holder may close their
+         * not make it everybody's to do: otherwise any signed-in member of the
+         * organisation who could name a grant could end an owner's window in the
+         * middle of an incident. The holder may close their
          * own window even after losing the owner role, because closing only
          * ever narrows.
          */

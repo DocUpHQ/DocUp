@@ -51,8 +51,8 @@ final class Uuid
      *
      * For the boundary where a malformed identifier is a 404 rather than an
      * error: a controller taking a UUID out of a URL should answer "no such
-     * thing" for `../../etc`, not raise. Added in Phase 06 for the §8.5.24
-     * provenance endpoint, which is the first route to take a raw UUID — and
+     * thing" for `../../etc`, not raise, as §8.5.24's
+     * provenance endpoint does — and
      * §8.2.2's "404, never 403" reasoning applies to malformed input for the
      * same reason it applies to another tenant's row.
      */
@@ -112,11 +112,11 @@ final class Uuid
             return false;
         }
 
-        // 🛑 Length alone is not identification, and this check used to be
-        // length alone. '../../etc/passwd' is exactly 16 characters, so it was
-        // accepted as raw key bytes and toBytes() handed it straight back
-        // unconverted - reporting success on attacker-controlled text. So were
-        // 16 null bytes. Found by tests/Unit/UuidTest.php in Phase 01.
+        // 🛑 Length alone is not identification. '../../etc/passwd' is exactly
+        // 16 characters, so a length check accepts it as raw key bytes and
+        // toBytes() hands it straight back unconverted - reporting success on
+        // attacker-controlled text. So would 16 null bytes. tests/Unit/UuidTest.php
+        // asserts both.
         //
         // Parameter binding meant this was never SQL injection, and such a key
         // simply matched no row, so nothing was exploitable. It was still

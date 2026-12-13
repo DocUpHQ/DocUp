@@ -23,17 +23,13 @@ use Illuminate\Http\Request;
 /**
  * Putting a project on a hostname (§8.10.1, §8.19.1).
  *
- * 🛑 **This is the endpoint §8.20.2's amendment was waiting for.** Phase 32
- * recorded: *"The 422 itself is owed to Phase 33, which must return it from the
- * domain-mount endpoint for a `version_scope` naming a preview version … the
- * risk is that Phase 33 builds the endpoint without the check."* The check is
- * not here — it is in {@see Domains::mount()}, which refuses with
+ * 🛑 **§8.20.2's 422, for a `version_scope` naming a preview version, is not
+ * checked here.** It is in {@see Domains::mount()}, which refuses with
  * `domain.preview_version_not_mountable`, rendered as 422 by the central
- * {@see Refusal} handler. 🛑 **Deliberately not in the
- * controller**: a validation rule here would guard this door and leave the
- * dashboard's, the importer's and the CLI's open, which is the exact failure
- * shape this phase has now found four times — a control correct everywhere it
- * is called and not called everywhere.
+ * {@see Refusal} handler. 🛑 **Deliberately not in the controller**: a
+ * validation rule here would guard this door and leave the dashboard's, the
+ * importer's and the CLI's open — a control correct everywhere it is called
+ * and not called everywhere.
  *
  * 🛑 `mode` is **not** accepted. §8.10.2 derives it: the first mount a project
  * gets is `canonical` and every later one is `serve`, and `is_indexable` is

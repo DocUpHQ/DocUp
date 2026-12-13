@@ -17,12 +17,11 @@ namespace App\Auth;
  * relation rather than three mappings**, and four independent string columns
  * with four comparison helpers is how they drift apart.
  *
- * Phase 02 uses it for `projects.visibility` only, which §8.2.10 makes the
- * operator's single kill switch. The reader-side decision function that
- * consumes all four — `EffectiveAccess` — arrives in Phase 21, and this enum
- * deliberately contains **no decision logic**: only the ordering and the three
- * relations §12.3 defines on it. Access decisions have exactly one call site
- * (§4.3/7) and it is not here.
+ * It types `projects.visibility`, which §8.2.10 makes the operator's single kill
+ * switch, and the reader-side decision function, `EffectiveAccess`, consumes all
+ * four. This enum deliberately contains **no decision logic**: only the ordering
+ * and the three relations §12.3 defines on it. Access decisions have exactly one
+ * call site (§4.3/7) and it is not here.
  *
  * `domain_mounts.mount_exposure` additionally keeps an `inherit` sentinel
  * meaning "take the project's value". That is resolved to one of these four

@@ -35,7 +35,7 @@ use Symfony\Component\HttpFoundation\Response;
  * same-origin interstitial that sets the cookie and navigates with
  * `location.replace()`. One extra paint per domain, no model change."
  *
- * Phase 22 ships the remedy **unconditionally**, so the assumption's outcome
+ * The remedy ships **unconditionally**, so the assumption's outcome
  * changes nothing:
  *
  * 1. It cannot be verified here. Safari and Firefox under their strictest
@@ -140,9 +140,8 @@ final readonly class AuthCallbackController
          * **exactly one** — the table's CHECK guarantees it, so the branch here
          * is a read of which column is set rather than a decision.
          *
-         * Phase 24 added the second case. `ReaderSessions::establish()` has
-         * taken `User|ReaderIdentity` since Phase 22, which is the seam that
-         * made this two lines rather than a refactor.
+         * `ReaderSessions::establish()` takes `User|ReaderIdentity`, the seam that
+         * makes the second case two lines rather than a refactor.
          */
         $subject = $redeemed['userId'] !== null
             ? User::query()->find($redeemed['userId'])

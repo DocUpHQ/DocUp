@@ -56,15 +56,15 @@ enum BindingRejection: string
 
     /**
      * 🛑 §8.12.19's human test login, attempted and failed: the credential a
-     * person presented did not satisfy the binding's own driver (Phase 42,
-     * RM-2). Nothing is recorded, so the binding stays in `verifying`.
+     * person presented did not satisfy the binding's own driver
+     * (RM-2). Nothing is recorded, so the binding stays in `verifying`.
      */
     case TestLoginFailed = 'binding.test_login_failed';
 
     /**
      * A binding whose driver has no test login DocUp can run for it yet —
      * SAML, LDAP and mTLS sign a person in through their own reader pages,
-     * and Phase 42 built the test login for OIDC and the credential drivers
+     * and the test login exists for OIDC and the credential drivers
      * only. Refused by name, so the operator is not left guessing.
      */
     case TestLoginUnavailable = 'binding.test_login_unavailable';

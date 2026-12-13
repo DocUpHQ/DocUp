@@ -95,8 +95,8 @@ enum DomainRejection: string
 
     /**
      * 🛑 §8.1.5: under `DOCUP_UNSAFE_SINGLE_ORIGIN` shared-origin domain mounts
-     * are disabled, so a second mount on one hostname is refused (Phase 38,
-     * A-01), whether it is a domain mount or a collection member.
+     * are disabled, so a second mount on one hostname is refused (A-01),
+     * whether it is a domain mount or a collection member.
      */
     case SharedOriginDisabled = 'domain.shared_origin_disabled';
 
@@ -148,16 +148,14 @@ enum DomainRejection: string
     case PreviewApexNotMountable = 'domain.preview_apex_not_mountable';
 
     /**
-     * 🛑 §8.20.2's 422, owed to Phase 33 by Phase 32's amendment.
+     * 🛑 §8.20.2's 422.
      *
      * "A preview version **cannot** be attached to a custom domain — the UI
-     * refuses and the API returns 422." Phase 32 recorded that the criterion
-     * had no surface to be returned from, because §8.19.1's domain endpoints
-     * did not exist yet, and that the substance was met another way:
-     * `RoutingSnapshotLoader` omits preview versions from every host whose
-     * kind is not `preview`, so a preview is absent from the resolver by
-     * construction. That amendment also recorded the risk — "that Phase 33
-     * builds the endpoint without the check".
+     * refuses and the API returns 422." `RoutingSnapshotLoader` also omits
+     * preview versions from every host whose kind is not `preview`, so a
+     * preview is absent from the resolver by construction; this refusal is the
+     * endpoint's half, so that an endpoint never stores what the resolver
+     * ignores.
      *
      * 🛑 Containment by omission is not enough once `version_scope` exists.
      * §10.5's scope is an **allowlist**, and a caller naming a preview slug in

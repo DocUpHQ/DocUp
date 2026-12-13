@@ -119,8 +119,8 @@ final class Presenter
              */
             'versioning_scheme' => VersioningScheme::of($project->getAttribute('versioning_scheme'))->value,
             /*
-             * §8.15's reader-chrome settings and §8.6.5's ordering (Phase 43,
-             * RM-55 D1-03, RM-111 A-12), readable for the reason the scheme
+             * §8.15's reader-chrome settings and §8.6.5's ordering (RM-55 D1-03,
+             * RM-111 A-12), readable for the reason the scheme
              * is: they are now writable, and a write a client cannot read back
              * is one it cannot check.
              */

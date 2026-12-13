@@ -17,9 +17,8 @@ namespace App\Operations;
  * has backed up two of those three categories and lost every provider secret.
  *
  * So each member declares which of these it is, and `BackupSetTest` asserts the
- * declaration matches what `docup:backup` actually writes. A set declared and
- * not enforced is the shape §20.3 had before Phase 35: a published list nothing
- * read.
+ * declaration matches what `docup:backup` actually writes. A set declared
+ * and not enforced is a published list nothing reads.
  */
 enum BackupKind: string
 {

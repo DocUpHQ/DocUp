@@ -12,8 +12,8 @@ use App\Versions\VersionSlug;
 /**
  * 🛑 What a collection alias may be, stated once (§8.2.6, §8.21.2).
  *
- * An alias is a **path segment**, and §17.4 froze §7.3's grammar at the end
- * of Phase 04 — so every collision an alias could cause has to be refused by
+ * An alias is a **path segment**, and §17.4 freezes §7.3's grammar
+ * — so every collision an alias could cause has to be refused by
  * name rather than resolved by a new rule. Phase 16's exit criterion names
  * three of them: "A collection alias colliding with a version slug, a
  * language code or `/_/` is rejected."

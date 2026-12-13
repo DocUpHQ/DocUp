@@ -58,8 +58,8 @@ final class ProjectVisibilityController
         ]);
 
         /*
-         * 🛑 The write itself moved to {@see Projects::setVisibility()} in
-         * Phase 33, and the move is the requirement rather than tidiness.
+         * 🛑 The write itself is {@see Projects::setVisibility()}'s, and that is
+         * the requirement rather than tidiness.
          * §8.19.1: "every capability reachable in the dashboard MUST be
          * reachable through the API" — so this column now has two callers, and
          * what it has to do is not one line. It is the column write, the audit

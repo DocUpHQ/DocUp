@@ -126,7 +126,7 @@ final class ContainmentCommand extends Command
         $this->line('host='.$plan['host']);
         $this->line('path='.$plan['path']);
 
-        // Phase 38: the same asset's derived surfaces, one line each.
+        // The same asset's derived surfaces, one line each (S1-11, S1-12).
         foreach ($plan['probes'] as $probe) {
             $this->line('probe='.$probe);
         }
@@ -175,7 +175,7 @@ final class ContainmentCommand extends Command
         }
 
         /*
-         * 🛑 Phase 38's derived surfaces, under the same rule. The cross-
+         * 🛑 The derived surfaces, under the same rule. The cross-
          * reference map, the inventory and the provenance document of a
          * private version answered 200 while its pages were refused (S1-11,
          * S1-12), and a self-test that probed only the page passed through all
@@ -207,8 +207,8 @@ final class ContainmentCommand extends Command
         }
 
         /*
-         * 🛑 The negative control, which is what Phase 22 adds to Phase 21's
-         * half. A probe that only ever sees a refusal cannot tell containment
+         * 🛑 The negative control, the probe's other half. A probe that only ever
+         * sees a refusal cannot tell containment
          * from a broken edge: an installation whose documentation host is
          * misconfigured refuses *everything*, and the positive half would pass
          * on it forever. So the script may also fetch the same asset **with**

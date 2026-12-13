@@ -58,8 +58,8 @@ final readonly class TranslationNotice
      * A header rather than a rewritten document, because 🛑 nothing rewrites
      * documentation on the serving path (§4.3/2, §8.9.8) — and a 404 has no
      * document to rewrite in any case. §8.15.6's three banners are rendered
-     * by the closed-shadow-root component in Phase 28; this is the value it
-     * renders, available now so that the refusal and the banner cannot
+     * by the closed-shadow-root component; this is the value it
+     * renders, so that the refusal and the banner cannot
      * disagree about what happened.
      *
      * Deliberately not JSON: a header is read by a proxy, a log line and a
@@ -86,9 +86,8 @@ final readonly class TranslationNotice
      * pattern" is in the DDoS runbook, so the cheapest request to generate
      * must not become the most expensive to answer. A Blade layout with
      * translations and a theme lookup would make a 404 cost more than a page.
-     * Phase 20's branded built-in 404 replaces this body; the banner survives
-     * it, because §8.6.13 is about what the reader is told and not about what
-     * it looks like.
+     * §8.6.13 is about what the reader is told, not about what it looks like,
+     * so the plainest page that tells them is enough.
      *
      * Every interpolated value is escaped even though all of them come from
      * constrained grammars — a language code, a version slug, a mount prefix.

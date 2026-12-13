@@ -25,8 +25,8 @@ use Illuminate\Support\Carbon;
  *
  * 🛑 **This is the endpoint that would have created an escalation, and the
  * reason it is worth saying so is that the control it needed already existed
- * and was the wrong one.** {@see ApiTokens::mint()} has refused to mint beyond
- * the minter's capabilities since Phase 02, resolved against the **user**. That
+ * and was the wrong one.** {@see ApiTokens::mint()} refuses to mint beyond
+ * the minter's capabilities, resolved against the **user**. That
  * is right in the dashboard, where the actor is a person. Here the actor is a
  * credential, and an operator's whole reason for issuing a narrow one is that
  * it is narrower than they are — so a mint clamped to the holder would have let
@@ -238,7 +238,7 @@ final class ApiTokenController
      * caller sends a slug or a canonical UUID, so a controller that passed the
      * reference straight through would store a value nothing matches — and a
      * token scoped to a value nothing matches is a token bound to nothing,
-     * which is the Phase 26b failure the CIDR binding already taught this
+     * which is the failure the CIDR binding already taught this
      * service. A reference that does not resolve inside the tenant is 404.
      */
     private function scopeId(Scope $scope, ?string $reference): ?string

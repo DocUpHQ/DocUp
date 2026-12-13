@@ -12,7 +12,7 @@ use App\Builds\RunSpecification;
 /**
  * §11.4's `RunnerDriver` seam: `runc | gvisor | kubernetes | external`.
  *
- * Phase 06 ships the `runc` case, as a Docker CLI driver. The seam exists
+ * The `runc` case ships as a Docker CLI driver. The seam exists
  * from the first implementation rather than being extracted later because
  * §11.5's `scale` profile is a driver swap and nothing else — and a seam
  * introduced after three callers have grown around one implementation is a

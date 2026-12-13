@@ -246,14 +246,11 @@ final readonly class AddonsPayload
     /**
      * §8.15.2's "search configuration".
      *
-     * 🛑 `enabled` is now **computed**, and Phase 30 is where it moved. Phase 29
-     * shipped the index with the flag hard-coded false and recorded why at
-     * length: the endpoint did not exist, and §9.3.5 attaches a penalty-box
-     * limiter to search, so shipping one without the other would have been the
-     * control-that-does-nothing failure Phase 26b named. Both exist now —
+     * 🛑 `enabled` is **computed**, because it may only say true when the endpoint
+     * and §9.3.5's penalty-box limiter both exist: one without the other would be a
+     * control that does nothing. They are
      * `App\Http\Controllers\Serving\SearchController` and
-     * `App\Http\Middleware\PenaltyBoxLimiter` — so the flag can tell the
-     * truth.
+     * `App\Http\Middleware\PenaltyBoxLimiter`.
      *
      * 🛑 **And the truth is per project, not per installation.** The value is
      * whether there is an index to search: a live generation
@@ -443,9 +440,9 @@ final readonly class AddonsPayload
      * > sitemap, `llms.txt`, flyout and manifests are filtered […]"
      *
      * The request was authorised for the page being read, and the tree names
-     * every page of the version. Until Phase 40 (C-02) it went out whole, so a
-     * reader allowed one page was handed the title and URL of each page a
-     * `/internal` rule refused them. Now every link in it is decided at its own
+     * every page of the version. Sent whole, it would hand a reader allowed one page
+     * the title and URL of each page a `/internal` rule refuses them (C-02). So every
+     * link in it is decided at its own
      * path, for this reader, with the ceiling of the component that answers it
      * — one batch through {@see ReaderGate::mayReadEach()}, which resolves each
      * link the way the client will before it decides.

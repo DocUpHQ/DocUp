@@ -34,14 +34,12 @@ use App\Auth\AccessLevel;
  * new expectations; a sixth leaf kind fails the test until a reader holds it
  * and a policy accepts it.
  *
- * 🛑 **Why the product and not one axis.** Until Phase 40 this table held the
- * project public, the policy absent, the mount at `inherit` and the component
- * at none, and varied only the version: 48 cases, which was §17's Phase 21
- * exit criterion and then the table's whole extent (C-07). Its `listed` axis
- * never reached the request, so the test that `listed` changes nothing could
- * not fail. The failures §12.3 exists to prevent live in the interactions:
- * S1-01 was a share link, no policy row and an `authenticated` column together,
- * and no single axis shows it.
+ * 🛑 **Why the product and not one axis.** §17's Phase 21 exit criterion asks
+ * for 48 cases that vary only the version, with the project public, the policy
+ * absent, the mount at `inherit` and the component at none. Those cases are
+ * inside this table (C-07), but the failures §12.3 exists to prevent live in the
+ * interactions: S1-01 was a share link, no policy row and an `authenticated`
+ * column together, and no single axis shows it.
  *
  * ## Held constant, each for a stated reason
  *
@@ -89,8 +87,8 @@ use App\Auth\AccessLevel;
  * the test reads this file's code to keep it so.
  *
  * The same class renders the operator guide's table ({@see self::toMarkdown()}),
- * so the page and the suite cannot disagree: the lesson Phase 17 paid for,
- * where §8.7.13's mode matrix was prose that had drifted from the code.
+ * so the page and the suite cannot disagree: a matrix restated in prose drifts
+ * from the code, as §8.7.13's mode matrix did.
  *
  * @phpstan-type DecisionCase array{
  *     case: int,
@@ -234,7 +232,7 @@ final class DecisionTable
      * Two readers test §12.3's conditional. `member-with-share` is a member
      * whose link does not cover the page, who must not be narrowed to it.
      * `share-and-bearer` holds two scoped credentials, only one of which
-     * covers the page: Phase 23's case, where each leaf is judged on its own
+     * covers the page, so each leaf must be judged on its own
      * scope.
      *
      * @var array<string, array{means: string, level: AccessLevel, leaves: list<AccessLeaf>, unscoped: AccessLevel, covers: array<string, bool>, presented: bool, rejected: bool, break_glass: bool}>
@@ -401,7 +399,7 @@ final class DecisionTable
      * > 100%."
      *
      * The 48 cases of a public project with no policy row, no mount override
-     * and no component, read by the three readers Phase 21 could construct.
+     * and no component, read by the three readers that criterion names.
      * "Private" is `members`: §8.6.2 is explicit that "`hidden` is not
      * `private`", the lattice has no level called private, and `members` is
      * the level that tells "signed in" from "signed in *here*". With
@@ -446,8 +444,8 @@ final class DecisionTable
      * to the kernel: a rule's `listed_override`. `project_versions.listed` is
      * not a parameter of the request at all, so in the `hidden` half every
      * rule of the policy hides the version, and a kernel that consulted it
-     * would answer differently there. Before Phase 40 the axis reached
-     * nothing, so the test that it changes nothing could not fail (C-07).
+     * would answer differently there. Wired any other way, the axis would reach
+     * nothing, and the test that it changes nothing could not fail (C-07).
      *
      * @param  DecisionCase  $case
      *
@@ -489,7 +487,7 @@ final class DecisionTable
     /**
      * The reader context for one axis value.
      *
-     * The three readers Phases 21 and 22 named come from the production
+     * The three readers §17's Phases 21 and 22 name come from the production
      * factories, so a change to what a factory builds is a change this table
      * sees. The rest are built as `ProviderOutcome::toReaderContext()` builds
      * them: an identity-bearing leaf raises a reader to `authenticated`, a
@@ -717,7 +715,7 @@ final class DecisionTable
                 /*
                  * §9.3.2: public only when the resource demands nothing and the
                  * admitting rule permits it. With no policy row nothing forbids
-                 * it, which is how a public project built before Phase 21 keeps
+                 * it, which is how a public project with no policy keeps
                  * its edge caching.
                  */
                 'publicly_cacheable' => $required === AccessLevel::Public && (! $rules['row'] || $rules['cacheable']),

@@ -112,8 +112,8 @@ final readonly class NotFoundChain
     {
         /*
          * One template for every reader-facing page DocUp renders, in the
-         * documentation's language (§9.5.3, Phase 43 RM-20 D1-06). With no
-         * language it is the English page this method always returned.
+         * documentation's language (§9.5.3, RM-20 D1-06). With no
+         * language it is the English page.
          */
         return ReaderPages::notFound($language, $custom);
     }

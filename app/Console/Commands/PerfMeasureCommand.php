@@ -25,8 +25,8 @@ use Illuminate\Support\Facades\DB;
 /**
  * Measure §9.2's latency budgets at the scale §9.2 names.
  *
- * 🛑 **This command's only job is to be hard to fool.** Phase 37 has already
- * found three gates that passed while measuring nothing — a TLS floor probed
+ * 🛑 **This command's only job is to be hard to fool.** Three gates here have
+ * already passed while measuring nothing — a TLS floor probed
  * against a host with no certificate, a redirect test asserting a matcher's
  * text, a capability list that enumerated itself — so the design decisions
  * below are all in service of one property: *a figure this prints must be

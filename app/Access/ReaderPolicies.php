@@ -62,7 +62,7 @@ final readonly class ReaderPolicies
      * request**". A bump addresses a different key, so there is no window in
      * which a stale policy can be read — and no purge to fail.
      *
-     * 🛑 `DB::table`, not the model, for the two reasons Phase 20 recorded on
+     * 🛑 `DB::table`, not the model, for the two reasons recorded on
      * `Redirects::setFor()`: the serving path has no current organisation and
      * cannot have one (a request is a hostname and a path), so §8.2.1's global
      * scope would raise; and hydrating models with casts and events spends the
@@ -96,8 +96,8 @@ final readonly class ReaderPolicies
         return ReaderPolicy::of(
             $rules,
             /*
-             * 🛑 Cast, never read raw. Phase 20's finding: "a cache read returns
-             * whatever the driver made of the value" — the array store returns
+             * 🛑 Cast, never read raw: a cache read returns
+             * whatever the driver made of the value — the array store returns
              * what it was given and Redis returns what it serialised, and a
              * boolean that came back as the string "1" would make `is_bool`
              * false and a strict comparison wrong. The whole payload is
@@ -564,9 +564,9 @@ final readonly class ReaderPolicies
      * requirement is a value object parsed on the serving path, where
      * {@see EffectiveAccess} must issue no queries.
      *
-     * 🛑 **Phase 23 added this check and the corpus case `provider-009`
-     * found that it was missing.** The gap failed *closed* — a gate records no
-     * binding id at read time, so such a rule admitted nobody — but failing
+     * 🛑 **Corpus case `provider-009` pins this check.** Without it, such a rule
+     * fails *closed* — a gate records no binding id at read time, so the rule admits
+     * nobody — but failing
      * closed silently is the configuration mistake §8.12.7's family of
      * write-time refusals exists to prevent: the rule reads as "signed in via
      * the office allowlist" and in fact denies everybody, and the operator's
@@ -797,7 +797,7 @@ final readonly class ReaderPolicies
     }
 
     /**
-     * The project's policy row, or null (Phase 42's API).
+     * The project's policy row, or null, for the API.
      *
      * 🛑 Here because this namespace is the one reader of the policy tables
      * (§17 Phase 21): a second reader would be a second reading of

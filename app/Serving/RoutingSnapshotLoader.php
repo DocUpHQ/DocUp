@@ -372,8 +372,8 @@ final class RoutingSnapshotLoader
                  * is what makes a policy edit take effect on the next request
                  * without a purge (§8.12.15).
                  *
-                 * `permission_epoch` is the grant's third term (Phase 40,
-                 * RM-79). The minter and the verifier both read it from here,
+                 * `permission_epoch` is the grant's third term
+                 * (RM-79). The minter and the verifier both read it from here,
                  * so a dashboard role change is seen on the next request
                  * without a query of its own.
                  */
@@ -547,7 +547,7 @@ final class RoutingSnapshotLoader
      * empty allowlist. The alternative fails closed and would be defensible,
      * but it would take a project offline because of a bad write to a
      * presentation column, and §10.5 makes null the documented "no restriction"
-     * value. A scope that must restrict is Phase 18's to validate at write time.
+     * value. A scope that must restrict is validated at write time, by `Domains::mount()`.
      *
      * @return list<string>|null
      */

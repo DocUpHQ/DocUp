@@ -15,7 +15,7 @@ use Illuminate\Http\Request;
 
 /**
  * Run a binding's probe from the Access screen (§8.12.19's automated half;
- * Phase 42, RM-2). The verdict is recorded on the binding and shown with it.
+ * RM-2). The verdict is recorded on the binding and shown with it.
  */
 final class AccessBindingProbeController
 {

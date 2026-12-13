@@ -27,7 +27,7 @@ use App\Redirects\RedirectKind;
  * | Read the Docs | DocUp | Why |
  * |---|---|---|
  * | `page` | `version_agnostic` | "redirect a page across all versions"; `from_url` carries no `/<lang>/<version>` prefix |
- * | `page` + trailing `*` | `version_agnostic` with `:splat` | §8.11.2 as amended in Phase 34 |
+ * | `page` + trailing `*` | `version_agnostic` with `:splat` | §8.11.2, as amended |
  * | `exact` | `exact` | "takes into account the full URL (including language and version)" |
  * | `exact` + trailing `*` | `prefix` with `:splat` | the same remainder, the same token |
  * | `html_to_clean_url` | `clean_url` | 🛑 **the names invert** |

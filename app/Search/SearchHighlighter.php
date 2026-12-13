@@ -10,11 +10,11 @@ namespace App\Search;
 /**
  * 🛑 §17's "result highlighting", computed here rather than by either engine.
  *
- * Phase 29 left the excerpt as the section's opening and said why: "a snippet
- * around the match is half of highlighting and differs per engine". Both halves
- * are this class, and the reason they are one class is that they have to agree —
- * a window chosen by one component and marks computed by another is two
- * answers to "where is the match", and they disagree at every boundary.
+ * A snippet around the match is half of highlighting and the marks are the
+ * other half. Both are this class, and the reason they are one class is that
+ * they have to agree — a window chosen by one component and marks computed
+ * by another is two answers to "where is the match", and they disagree at
+ * every boundary.
  *
  * ## 🛑 Why not the engine's own highlighter
  *

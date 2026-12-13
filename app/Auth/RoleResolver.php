@@ -118,8 +118,8 @@ final class RoleResolver
      * exceed the capabilities of the person minting it." A project admin
      * genuinely holds `project.version.publish` — at project scope — so
      * refusing to let them mint a token carrying it was wrong, and it made the
-     * publish API unusable by precisely the role that should use it. Phase 03
-     * found that; the check now asks the right question, and
+     * publish API unusable by precisely the role that should use it. So the check
+     * asks that question, and
      * `App\Http\Middleware\RequireTokenCapability` still re-checks the
      * holder against the specific project on every request. Minting is broad;
      * acting is narrow.
@@ -172,7 +172,7 @@ final class RoleResolver
     /**
      * 🛑 Every role this person holds, in **every** scope.
      *
-     * Added in Phase 26a because §8.13.4 attaches MFA to the role rather than
+     * Here because §8.13.4 attaches MFA to the role rather than
      * to the request: "required above `project_writer`". A person who
      * administers one project is an administrator, and
      * {@see self::rolesFor()} cannot answer that — it includes project-scope
@@ -181,8 +181,7 @@ final class RoleResolver
      *
      * 🛑 Here rather than in {@see MfaEnforcement}, because this class is
      * where roles are resolved, and `ConfinedTablesTest` confines every read
-     * of `role_assignments` to the classes it names (Phase 45, RM-231: until
-     * then this sentence claimed a test that did not exist). A query written
+     * of `role_assignments` to the classes it names (RM-231). A query written
      * anywhere else would be a second permission resolver, and the
      * first thing it would get wrong is the installation scope's NULL
      * `scope_id` — which a `WHERE scope_id = ?` silently filters away, taking

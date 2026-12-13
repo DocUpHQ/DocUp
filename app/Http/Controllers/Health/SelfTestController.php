@@ -27,9 +27,9 @@ use Illuminate\Http\JsonResponse;
  * has checked the sandbox — which is the same operational fact as a
  * failure, and this endpoint exists to surface facts.
  *
- * 🛑 **Phase 22 added §8.12.22's containment assertion**, which this file said
- * it was waiting for — and it arrives on exactly the same terms as the sandbox
- * one. The probe is `deploy/containment-self-test.sh`, because the fetch has to
+ * 🛑 **§8.12.22's containment assertion is on exactly the same terms as the
+ * sandbox one.** The probe is `deploy/containment-self-test.sh`, because the
+ * fetch has to
  * leave the application and come back through the real edge and §8.3.9 gives
  * PHP no way to do that; {@see Containment} explains why at length. This
  * endpoint reports the verdict, and a **missing** verdict on an installation

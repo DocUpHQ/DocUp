@@ -17,7 +17,7 @@ use Illuminate\Console\Command;
 
 /**
  * `docup:auth:create` — configure a project's authentication binding (§8.12.2;
- * Phase 42, RM-2, RM-22).
+ * RM-2, RM-22).
  *
  * The binding is created in `draft`, exactly as through the API. Moving it on
  * is `docup:auth:transition`, and `active` needs a passed probe and a human

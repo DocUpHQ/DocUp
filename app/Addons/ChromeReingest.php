@@ -190,7 +190,7 @@ final readonly class ChromeReingest
 
         /*
          * Null means the build produced no HTML at all, which is never stale:
-         * there is nothing in it carrying §8.15.1's tags. Phase 03 writes the
+         * there is nothing in it carrying §8.15.1's tags. Ingest writes the
          * null for exactly this reason — "so the re-ingest job's query does not
          * return artifacts with nothing to do".
          */

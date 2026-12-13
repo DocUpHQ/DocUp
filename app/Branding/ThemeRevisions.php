@@ -171,7 +171,7 @@ final readonly class ThemeRevisions
     }
 
     /**
-     * Every revision at one scope, oldest first (Phase 42's API).
+     * Every revision at one scope, oldest first, for the API.
      *
      * Here rather than in a controller because this class is the one reader
      * of `theme_revisions` (see the model's note): the table carries no tenant
@@ -325,7 +325,7 @@ final readonly class ThemeRevisions
 
         /*
          * 🛑 §8.14.16's `frame-ancestors`, recomputed for every project this
-         * publication can affect. Phase 28 added it, and the reason it is HERE
+         * publication can affect. The reason it is HERE
          * rather than on the serving path is in
          * {@see ResolvedFrameAncestors}: §8.9.1 forbids a query on the
          * resolution path and §9.2 has no room for a four-rung cascade per

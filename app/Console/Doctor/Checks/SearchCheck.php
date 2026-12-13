@@ -68,10 +68,10 @@ final class SearchCheck implements DoctorCheck
          * 🛑 The figures in this message were measured, replaced once, and
          * are the reason this row exists at all — so they are worth guarding.
          *
-         * It used to say "p95 80 ms against 10 ms unfiltered at that size",
-         * taken from §8.16.11's measurement at ~200,000 sections. Phase 37 ran
-         * §9.2's own scale (`docup:perf:seed`, 500,004 sections) and found the
-         * **`MATCH` predicate alone costs ~199 ms** there - a bare `COUNT(*)`
+         * §8.16.11's measurement at ~200,000 sections gave "p95 80 ms against 10 ms
+         * unfiltered at that size", and this message once quoted it. At §9.2's own
+         * scale (`docup:perf:seed`, 500,004 sections) the **`MATCH` predicate alone
+         * costs ~199 ms** - a bare `COUNT(*)`
          * over the corpus for a rare term, no ranking, no scope filter, no
          * rows returned. §9.2's whole 200 ms budget goes on the index lookup.
          * The shipped query, with §8.16.3's three-level boost, measured 774 ms.

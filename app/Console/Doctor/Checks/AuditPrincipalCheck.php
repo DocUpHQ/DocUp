@@ -12,7 +12,7 @@ use App\Console\Doctor\DoctorReport;
 use App\Operations\SchemaPrivileges;
 
 /**
- * 🛑 §8.22.1, Phase 38 (D2-03): the application's database account cannot
+ * 🛑 §8.22.1 (D2-03): the application's database account cannot
  * change a table's definition.
  *
  * The check above finds the triggers. This one finds out whether they

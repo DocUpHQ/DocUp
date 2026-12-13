@@ -17,8 +17,8 @@ use Illuminate\Console\Command;
 
 /**
  * `docup:organisations:inheritance-approval` — whether a project's §8.2.9
- * inheritance change needs a second approver in this organisation (Phase 42,
- * RM-77 A-13). Off by default, because §8.2.9 makes dual approval optional
+ * inheritance change needs a second approver in this organisation (RM-77 A-13).
+ * Off by default, because §8.2.9 makes dual approval optional
  * and a one-administrator organisation could otherwise never change the flag.
  */
 final class OrganisationsInheritanceApprovalCommand extends Command

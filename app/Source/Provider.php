@@ -67,7 +67,7 @@ enum Provider: string
         };
     }
 
-    /** Where the identifier sits in a webhook payload, for Phase 11. */
+    /** Where the identifier sits in a webhook payload. */
     public function webhookIdentifierPath(): ?string
     {
         return match ($this) {

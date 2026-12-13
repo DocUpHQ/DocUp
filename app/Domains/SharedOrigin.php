@@ -84,10 +84,9 @@ final class SharedOrigin
      *
      * Called inside the transaction that wrote the new mount, after the write
      * and before its audit entry. A refusal therefore rolls the mount back
-     * with it. Until Phase 40 the check ran after the row was saved and
-     * outside any transaction, so a refused mount stayed in the table with no
-     * audit entry and no routing bump, and was served once the hostname's
-     * snapshot was next built (L-09).
+     * with it: checked after the save and outside any transaction, a refused
+     * mount would stay in the table with no audit entry and no routing bump,
+     * and be served once the hostname's snapshot was next built (L-09).
      *
      * @throws DomainRefused
      */
@@ -193,9 +192,9 @@ final class SharedOrigin
     /**
      * 🛑 §8.1.5's "disable shared-origin domain mounts" (A-01).
      *
-     * Here rather than in {@see Domains::mount()}, where Phase 38 put it,
-     * because a collection member is a second mount on its parent's hostname
-     * too, and that path never reached the check.
+     * Here rather than in {@see Domains::mount()}, because a collection member
+     * is a second mount on its parent's hostname too, and that path does not
+     * go through it.
      *
      * @throws DomainRefused
      */
@@ -233,9 +232,9 @@ final class SharedOrigin
      * 🛑 §8.10.20's "one privacy level across those mounts", compared on what
      * a reader without credentials actually gets (L-09).
      *
-     * Until Phase 40 this compared the stored `mount_exposure` strings, whose
-     * default is `inherit`. A public project and a restricted one, both
-     * mounted with the default, compared equal, and that pair is exactly what
+     * Not the stored `mount_exposure` strings, whose default is `inherit`: a
+     * public project and a restricted one, both mounted with the default,
+     * would compare equal, and that pair is exactly what
      * the rule exists to refuse: built documentation is attacker-controlled
      * script (§14), so on one origin the public project's pages can fetch the
      * restricted project's pages in a signed-in reader's browser and send
@@ -354,7 +353,7 @@ final class SharedOrigin
     /**
      * 🛑 The projects on this hostname that refuse a reader with no
      * credential somewhere, asked as {@see self::assertOnePrivacyLevel()}
-     * asks (Phase 45, RM-236 P40-F26).
+     * asks (RM-236 P40-F26).
      *
      * §8.10.21's `passthrough` hands every response to a device outside the
      * installation, so it is safe only where every byte the hostname can

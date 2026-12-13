@@ -516,8 +516,7 @@ final readonly class PreviewVersions
                  * public version stays Restricted. A clone that let this
                  * fall to its column default would serve a restricted
                  * component anonymously from the preview host — the same
-                 * defect class as the one Phase 13 shipped on the serving
-                 * path.
+                 * defect class as §18.23 records on the serving path.
                  */
                 'min_access_snapshot' => $source->min_access_snapshot,
             ])->save();

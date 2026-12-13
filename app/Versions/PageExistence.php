@@ -50,11 +50,12 @@ final readonly class PageExistence
      * taken deliberately rather than by touching the freeze, and
      * `PageExistenceTest` asserts the two agree for both forms.
      *
-     * Added in Phase 28, because §8.6.11's answer is only as good as the key it
-     * looks up: asking the manifest for `html/guide/` finds nothing in a tree
-     * that holds `html/guide/index.html`, so every directory URL reported the
-     * page as absent in every other version and the flyout sent readers to the
-     * version root. Found by `Tests\Feature\Addons\ExitCriteriaTest`.
+     * §8.6.11's answer is only as good as the key it looks up: asking the
+     * manifest for `html/guide/` finds nothing in a tree that holds
+     * `html/guide/index.html`, so without this every directory URL would
+     * report the page as absent in every other version and the flyout would
+     * send readers to the version root. `Tests\Feature\Addons\ExitCriteriaTest`
+     * covers it.
      *
      * @param  string  $within  the path inside the version, as the resolver
      *                          leaves it: `''` for the version root

@@ -131,7 +131,7 @@ final readonly class Bindings
                 /*
                  * 🛑 §8.12.4 on the read path too (L-08). A row the
                  * write path refuses, such as an organisation-scope `ldap`
-                 * binding written before Phase 38 or by hand, is not used. It
+                 * binding written by an older release or by hand, is not used. It
                  * would otherwise outrank the installation's own binding of the
                  * type, which is the binding the requirement says is the only
                  * one there may be. A type this installation does not register
@@ -444,7 +444,7 @@ final readonly class Bindings
      * One binding, by id, as a driver context.
      *
      * 🛑 **Not cached**, unlike {@see self::forProject()}. This exists for
-     * Phase 24's OIDC callback, which resolves the binding a stored exchange
+     * the OIDC callback, which resolves the binding a stored exchange
      * names — a login completes against the binding's state *now*, not as some
      * earlier request's epoch saw it. A binding degraded or disabled while the
      * reader was at their identity provider must deny, which is §8.12.19, and
@@ -504,7 +504,7 @@ final readonly class Bindings
 
         /*
          * 🛑 `is_numeric` then cast, never a bare cast of a query-builder
-         * value — Phase 20's finding, and level 9 refuses the cast outright.
+         * value, and level 9 refuses the cast outright.
          * A `value()` returns `mixed`, and a NULL column cast to int is 0,
          * which would silently reset the failure counter on every probe of a
          * row whose counter had never been written.
@@ -591,7 +591,7 @@ final readonly class Bindings
      * key is hashed into `password_hash` here, on the way into the envelope,
      * and the plaintext is dropped — no interface has to know the driver's
      * storage format, and no interface can store the plaintext by mistake
-     * (Phase 42, RM-2: the API, CLI and dashboard all pass through here).
+     * (RM-2: the API, CLI and dashboard all pass through here).
      *
      * @param  array<string, string>  $secrets
      * @return array<string, string>
@@ -635,12 +635,10 @@ final readonly class Bindings
         ]);
 
         /*
-         * 🛑 A new password ends every session the old one opened (Phase 43,
-         * RM-51 C-05). Before the credential page a password was checked on
-         * every request, so changing it shut everybody out at once; now a
-         * reader keeps a session, and without this a rotation meant to remove
-         * the people who knew the old password would leave them reading until
-         * their sessions expired.
+         * 🛑 A new password ends every session the old one opened (RM-51 C-05). A
+         * reader keeps a session after the credential page, so without this a rotation
+         * meant to remove the people who knew the old password would leave them reading
+         * until their sessions expired.
          */
         if ($type === 'password' && isset($secrets['password_hash'])) {
             $this->passwordReaders->endSessions($bindingId);
@@ -743,7 +741,7 @@ final readonly class Bindings
     }
 
     /**
-     * A project's own bindings, oldest first, as rows (Phase 42's API).
+     * A project's own bindings, oldest first, as rows, for the API.
      *
      * 🛑 Here because this namespace is the one reader of
      * `auth_provider_bindings` (§8.12.2): every column a caller could leak a

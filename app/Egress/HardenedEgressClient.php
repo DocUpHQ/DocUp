@@ -75,7 +75,7 @@ final readonly class HardenedEgressClient
     /**
      * A POST with an explicit body.
      *
-     * 🛑 Added in Phase 19 for ACME, and deliberately here rather than in a
+     * 🛑 For ACME, and deliberately here rather than in a
      * second client. RFC 8555 is POST-only — even its reads are "POST-as-GET"
      * with an empty payload — so an installation that had to speak to a
      * certificate authority through a GET-only client would have grown a
@@ -147,7 +147,7 @@ final readonly class HardenedEgressClient
             $host,
             $this->options->enforceAddressPolicy,
             /*
-             * 🛑 §8.10.14, Phase 19. The operator named this exact hostname
+             * 🛑 §8.10.14. The operator named this exact hostname
              * in `egress.internal_destinations`, so its private addresses
              * are theirs; loopback, link-local and metadata stay refused.
              * Empty by default, so for every installation that has not

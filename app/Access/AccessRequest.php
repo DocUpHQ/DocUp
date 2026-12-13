@@ -81,7 +81,7 @@ final class AccessRequest
      *                                 `projects.search_generation`, which counts
      *                                 reindexes and is not on the same scale as a
      *                                 policy-write counter. §8.12.21 was amended
-     *                                 in Phase 30 (2026-12-05) to name all three.
+     *                                 to name all three.
      *                                 The parameter keeps its name because
      *                                 `EffectiveAccess` is a frozen interface
      *                                 (§17.4) and a rename needs an ADR. What is

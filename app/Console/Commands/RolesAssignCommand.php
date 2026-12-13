@@ -21,7 +21,7 @@ use Illuminate\Console\Command;
 
 /**
  * `docup:roles:assign` — grant a role to an existing account (§8.13.1;
- * Phase 42, RM-131 C-11, RM-22 O-01).
+ * RM-131 C-11, RM-22 O-01).
  *
  * 🛑 **The grantor is a person, and their authority is checked** by
  * {@see RoleGrants}, as an invitation's is: running on the host is not a

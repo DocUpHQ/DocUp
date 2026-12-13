@@ -167,14 +167,8 @@ enum Role: string
             ],
 
             /*
-             * Phase 03 is what Phase 02's note here was waiting for. It read:
-             * "`project_writer` and `project_reader` differ only once there is
-             * something to write: publishing, versions and builds arrive in
-             * Phase 03 and later, and §4.3 forbids inventing a capability
-             * before the thing it governs exists."
-             *
-             * Publishing exists now, so the two roles finally differ by
-             * something other than requiresMfa(). A writer publishes; only a
+             * `project_writer` and `project_reader` differ by more than requiresMfa(). A
+             * writer publishes; only a
              * maintainer and above can roll back.
              */
             self::ProjectWriter => [

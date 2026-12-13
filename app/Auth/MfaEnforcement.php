@@ -52,11 +52,11 @@ use App\Models\User;
  * ## 🛑 Passkeys are deliberately absent
  *
  * §8.13.4 says "with passkeys where the library proves production-ready (§18)"
- * and §18 carries **no passkey row** — not an unverified one, none at all. Phase
- * 02's `config/fortify.php` already recorded the consequence by leaving
- * `Features::passkeys()` commented out. Phase 26a proposes the amendment that
- * adds the §18 assumption rather than inventing a verdict for an assumption
- * nobody wrote. TOTP is the mandatory path and is what this enforces.
+ * and §18 carries **no passkey row** — not an unverified one, none at all. So
+ * `config/fortify.php` leaves `Features::passkeys()` commented out, and the
+ * amendment proposed is to add the §18 assumption rather than invent a verdict
+ * for an assumption nobody wrote. TOTP is the mandatory path and is what this
+ * enforces.
  */
 final readonly class MfaEnforcement
 {

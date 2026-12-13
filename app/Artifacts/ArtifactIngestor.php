@@ -133,10 +133,10 @@ final class ArtifactIngestor
      * §8.8.2's list is `*.php*`, which is `/\.php/i` and catches `x.php`,
      * `x.php.txt`, `x.php5` and `x.phps`. The rest here are **additions**:
      * `.phtml`, `.phar` and `.pht` are mapped to the PHP handler by default or
-     * near-default configurations and `*.php*` misses all three. Recorded as a
-     * proposed amendment to §8.8.2 in the Phase 03 build-log entry rather than
-     * taken silently — §8.8.2's list is a floor, but widening it changes what
-     * authors see, and a widening nobody wrote down is one nobody can audit.
+     * near-default configurations and `*.php*` misses all three. They are a
+     * proposed amendment to §8.8.2, not a silent widening: the list is a floor, but
+     * widening it changes what authors see, and a widening nobody wrote down is one
+     * nobody can audit.
      */
     private const RESERVED_EXTENSION_PATTERN = '/\.(php|phtml|phar|pht)/i';
 

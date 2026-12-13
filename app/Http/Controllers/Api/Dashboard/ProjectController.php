@@ -79,7 +79,7 @@ final class ProjectController
 
             /*
              * 🛑 §8.15.4's per-project warning, which the requirement asks to
-             * be "surfaced" and which nothing surfaced until Phase 28:
+             * be "surfaced":
              * "An artifact that cannot be injected MUST fall back to
              * `chrome_mode: api_only` for that build, surfaced as a
              * **per-project warning naming the affected files**."

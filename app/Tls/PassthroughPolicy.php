@@ -76,7 +76,7 @@ final class PassthroughPolicy
      * credential anywhere it can be served.
      *
      * 🛑 Asked of §12.3's one function, not read from the `visibility`
-     * column (Phase 45, RM-236 P40-F26). The column is one of the kernel's
+     * column (RM-236 P40-F26). The column is one of the kernel's
      * inputs, not its answer. A project marked public with a `members`
      * version, a narrowing mount exposure, a reader policy that turns
      * anonymous readers away, or a restricted primary component, would

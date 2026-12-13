@@ -47,10 +47,8 @@ use Illuminate\Console\Command;
  *
  *   🛑 This is retention and **not** authorisation: both `consume()` methods
  *   check the expiry inside the latch, so an unswept row authorises nothing.
- *   Phase 24 wrote `OidcExchange::sweep()` and never scheduled it, which went
- *   unnoticed because an unswept row is harmless — the kind of omission that
- *   surfaces as a table an operator finds two years later. Phase 25 would have
- *   doubled it.
+ *   A sweep nobody schedules goes unnoticed for that very reason — the kind
+ *   of omission that surfaces as a table an operator finds two years later.
  * - 🛑 **The key rotation advanced.** This is the one that matters: {@see KeyState}
  *   has four states and three of the transitions are time-based, so a key sits
  *   in `retiring` forever on an installation where nobody runs a command. The

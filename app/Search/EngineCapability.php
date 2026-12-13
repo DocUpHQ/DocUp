@@ -45,7 +45,7 @@ enum EngineCapability: string
     /** Per-field weighting beyond what a FULLTEXT index can express. */
     case FieldWeights = 'field_weights';
 
-    /** §8.16.10's result highlighting — Phase 30's surface, the engine's ability. */
+    /** §8.16.10's result highlighting — the reader's surface, the engine's ability. */
     case Highlighting = 'highlighting';
 
     /** One line for the published matrix. */
