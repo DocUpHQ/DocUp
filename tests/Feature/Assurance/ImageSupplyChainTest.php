@@ -226,8 +226,31 @@ final class ImageSupplyChainTest extends TestCase
     }
 
     /**
+     * 🛑 RM-179 (A-18): the Node toolchain image is on the line §11.1 names,
+     * which is also the one `package.json` requires. The image said 22 while
+     * the README and `engines` said 24, and nothing compared them.
+     */
+    public function test_the_node_image_runs_the_node_line_package_json_requires(): void
+    {
+        $dockerfile = (string) file_get_contents(self::ROOT.'/deploy/Dockerfile.node');
+        /** @var array{engines?: array{node?: string}} $package */
+        $package = json_decode((string) file_get_contents(self::ROOT.'/package.json'), true, 512, JSON_THROW_ON_ERROR);
+
+        if (preg_match('/^FROM node:(\d+)-alpine@sha256:[0-9a-f]{64}$/m', $dockerfile, $from) !== 1) {
+            $this->fail('deploy/Dockerfile.node is not FROM a digest-pinned node:<major>-alpine');
+        }
+
+        if (preg_match('/^>=(\d+)$/', $package['engines']['node'] ?? '', $engines) !== 1) {
+            $this->fail('package.json does not state engines.node as >=<major>');
+        }
+
+        $this->assertSame('24', $from[1], '§11.1: Node 24 LTS');
+        $this->assertSame($engines[1], $from[1], 'the image and package.json disagree about the Node line');
+    }
+
+    /**
      * 🛑 The node image installs Antora from a lock the repository commits,
-     * as written, and replaces the npm Node 22 bundles with an exact release.
+     * as written, and replaces the npm its Node bundles with an exact release.
      *
      * `npm install -g` pinned Antora's two packages and resolved everything
      * beneath them inside Antora 3.1's ranges, so the first image scan found
