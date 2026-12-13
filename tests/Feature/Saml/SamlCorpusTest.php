@@ -107,6 +107,11 @@ final class SamlCorpusTest extends TestCase
 
         /* Phase 40: SAML Profiles §4.1.4.3's `Recipient`, which nothing read before (L-03). */
         'saml-036' => [ResponseValidatorTest::class, 'test_a_recipient_naming_another_acs_is_refused'],
+
+        /* RM-220: every bearer confirmation's window, and its end required. */
+        'saml-037' => [ResponseValidatorTest::class, 'test_a_bearer_confirmation_without_an_end_is_refused'],
+        'saml-038' => [ResponseValidatorTest::class, 'test_an_expired_second_bearer_confirmation_is_refused'],
+        'saml-039' => [ResponseValidatorTest::class, 'test_a_bearer_confirmation_not_yet_valid_is_refused'],
     ];
 
     /**

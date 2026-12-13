@@ -175,6 +175,54 @@ final class ResponseValidatorTest extends TestCase
     }
 
     /**
+     * 🛑 `saml-037`: a bearer confirmation must say when it ends (RM-220).
+     *
+     * SAML Profiles §4.1.4.2 requires `NotOnOrAfter` on a bearer
+     * `SubjectConfirmationData`. Without one the confirmation never expires,
+     * and the Conditions' window is the only thing left bounding a replay.
+     */
+    public function test_a_bearer_confirmation_without_an_end_is_refused(): void
+    {
+        $this->assertSame(SamlRejection::SubjectConfirmationInvalid->value, AbuseCorpus::expect('saml-037'));
+
+        $this->assertRefusal(
+            SamlRejection::SubjectConfirmationInvalid,
+            $this->idp->bearer_without_notonorafter(),
+            '🛑 SAML Profiles §4.1.4.2: a bearer confirmation carries NotOnOrAfter',
+        );
+    }
+
+    /**
+     * 🛑 `saml-038`: every bearer confirmation's window, not the first one's.
+     *
+     * The first confirmation is current and addressed to DocUp; the second is
+     * addressed to DocUp too, so only its expired window is wrong. Accepted
+     * before RM-220, because only the first was read.
+     */
+    public function test_an_expired_second_bearer_confirmation_is_refused(): void
+    {
+        $this->assertSame(SamlRejection::ConditionsExpired->value, AbuseCorpus::expect('saml-038'));
+
+        $this->assertRefusal(
+            SamlRejection::ConditionsExpired,
+            $this->idp->second_bearer_expired(),
+            '🛑 §8.12.18: every bearer confirmation is inside its window',
+        );
+    }
+
+    /** 🛑 `saml-039`: a bearer confirmation that starts beyond the skew. */
+    public function test_a_bearer_confirmation_not_yet_valid_is_refused(): void
+    {
+        $this->assertSame(SamlRejection::ConditionsExpired->value, AbuseCorpus::expect('saml-039'));
+
+        $this->assertRefusal(
+            SamlRejection::ConditionsExpired,
+            $this->idp->bearer_not_yet_valid(),
+            '🛑 §8.12.18: ≤120 s skew, at the start of the bearer window too',
+        );
+    }
+
+    /**
      * 🛑 §8.12.18's "≤120 s skew", asserted at **both** edges.
      *
      * A ceiling only matters if something is on each side of it: 130 seconds
@@ -277,6 +325,41 @@ final class ResponseValidatorTest extends TestCase
         } catch (SamlRefused $refused) {
             $this->assertSame(SamlRejection::InResponseToUnknown, $refused->rejection);
             $this->assertSame('the response answers `docup-request-1`', $refused->getMessage());
+        }
+    }
+
+    /**
+     * 🛑 RM-221: a refusal names the mismatch, never the provider's value.
+     *
+     * The detail reaches the audit chain and the logs, and both values are
+     * written by whoever sent the response, so echoing them would let a
+     * sender put its own text there.
+     */
+    public function test_a_refusal_never_echoes_the_value_the_response_carried(): void
+    {
+        try {
+            $this->validate($this->idp->wrong_destination());
+            $this->fail('a response addressed elsewhere was accepted');
+        } catch (SamlRefused $refused) {
+            $this->assertSame(SamlRejection::DestinationMismatch, $refused->rejection);
+            $this->assertSame('the response is addressed to another assertion consumer service', $refused->getMessage());
+            $this->assertStringNotContainsString('evil.test', $refused->getMessage());
+        }
+
+        try {
+            $this->validator->validate(
+                xml: $this->idp->valid('ATTACKER-CHOSEN-REQUEST-ID'),
+                certificate: $this->idp->certificate(),
+                issuer: HostileSamlResponses::ISSUER,
+                audience: HostileSamlResponses::audience(),
+                destination: HostileSamlResponses::acs(),
+                inResponseTo: 'docup-request-1',
+            );
+            $this->fail('a response to another request was accepted');
+        } catch (SamlRefused $refused) {
+            $this->assertSame(SamlRejection::InResponseToUnknown, $refused->rejection);
+            $this->assertSame('the response answers a different request', $refused->getMessage());
+            $this->assertStringNotContainsString('ATTACKER', $refused->getMessage());
         }
     }
 
