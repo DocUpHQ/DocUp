@@ -544,7 +544,7 @@ Route::middleware(['auth', 'tenant'])
 /*
 | The dashboard's own API reads.
 |
-| 🛑 `api/v3`, not `api/v1`. §8.21.1 names "REST API v3", and the number is
+| 🛑 `api/v3`, not `api/v1`. §8.19.1 names "REST API v3", and the number is
 | not cosmetic: §3 and §20.4 make RTD compatibility a goal, so an imported CI
 | script or importer looking for a v3 path should find the shape it expects
 | where it expects it. Shipping v1 and v3 side by side would be two public
@@ -552,7 +552,7 @@ Route::middleware(['auth', 'tenant'])
 |
 | These carry session authentication and a tenant in the path; the
 | publish endpoints under the same prefix carry a bearer token and take their
-| tenant from it (§8.21.2, §8.9.4). One API surface, two credential types — the
+| tenant from it (§8.19.2, §8.9.4). One API surface, two credential types — the
 | dashboard is a first-party client, not a third-party one.
 */
 /*

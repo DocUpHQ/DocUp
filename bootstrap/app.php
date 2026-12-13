@@ -60,7 +60,7 @@ return Application::configure(basePath: dirname(__DIR__))
          * and middleware come from the file. Laravel's `api:` helper applies its
          * own `api` prefix and group, which would have produced /api/api/v3 and
          * attached the stateless group to routes that declare their own —
-         * SPEC 8.21.2's bearer authentication is ours, not the framework's.
+         * SPEC 8.19.2's bearer authentication is ours, not the framework's.
          */
         using: function (): void {
             /*
@@ -243,7 +243,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'docup.security_headers' => DashboardSecurityHeaders::class,
             'tenant' => ResolveOrganisation::class,
             'stepup' => RequireRecentAuthentication::class,
-            // SPEC 8.21.2: bearer tokens. An alias for the same reason `tenant`
+            // SPEC 8.19.2: bearer tokens. An alias for the same reason `tenant`
             // is one - the API declares its own authentication and the web
             // group must not inherit it.
             'api.token' => AuthenticateApiToken::class,
@@ -278,7 +278,7 @@ return Application::configure(basePath: dirname(__DIR__))
          * Adding AuthenticateApiToken to it looked like the same fix, and it
          * was the opposite: the priority list re-sorts every middleware on the
          * route, which hoisted `throttle:api` ahead of authentication. The
-         * limiter then never saw a token, so SPEC 8.21.2's per-token limit
+         * limiter then never saw a token, so SPEC 8.19.2's per-token limit
          * silently degraded to the anonymous per-IP one on every request — a
          * control that is configured, reviewed and not doing its job, which is
          * the failure mode this file already carries two other warnings about.

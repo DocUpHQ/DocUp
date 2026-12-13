@@ -70,9 +70,9 @@ use Illuminate\Support\Facades\Route;
 
 /*
 |------------------------------------------------------------------------------
-| REST API v3 (SPEC 8.21)
+| REST API v3 (SPEC 8.19)
 |------------------------------------------------------------------------------
-| 🛑 v3, not v1. SPEC 8.21.1 names "REST API v3" and the version number is part
+| 🛑 v3, not v1. SPEC 8.19.1 names "REST API v3" and the version number is part
 | of the Read the Docs compatibility story (SPEC 3, SPEC 20.4): an importer and a
 | CI script written against RTD's v3 should find the shape it expects at the
 | path it expects. Starting at v1 would have been a tidier-looking decision that

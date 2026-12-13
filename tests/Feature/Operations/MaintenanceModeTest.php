@@ -214,7 +214,7 @@ final class MaintenanceModeTest extends TestCase
     /**
      * 🛑 The write API goes down with the dashboard.
      *
-     * §8.21.1's API publishes versions and rolls back pointers. Running either
+     * §8.19.1's API publishes versions and rolls back pointers. Running either
      * against a schema mid-migration is the event maintenance mode exists to
      * prevent, so the API is refused too — and refused as JSON, because an
      * HTML error page arriving where an object was expected is a parse error
