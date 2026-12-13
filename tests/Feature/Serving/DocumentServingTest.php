@@ -388,6 +388,14 @@ final class DocumentServingTest extends TestCase
 
         $second->assertStatus(304);
 
+        /*
+         * RFC 9110 §15.4.5: a 304 carries the validator a 200 would have sent,
+         * which is how the client knows which copy it may keep. And it names
+         * its rule, as every answer on this path does.
+         */
+        $second->assertHeader('ETag', $etag);
+        $second->assertHeader(RejectNonCanonicalPath::RESOLVER_HEADER, 'file.not_modified');
+
         // 🛑 No handoff header: the edge was never asked to open the file.
         $this->assertFalse(
             $second->headers->has('X-Accel-Redirect'),
@@ -472,12 +480,61 @@ final class DocumentServingTest extends TestCase
     {
         $this->publish();
 
-        $this->getExactly("http://{$this->host}/en/latest/nothing-here.html")
+        $response = $this->getExactly("http://{$this->host}/en/latest/nothing-here.html")
             ->assertNotFound()
             ->assertHeader(
                 RejectNonCanonicalPath::RESOLVER_HEADER,
                 'file.no_match:file.not_found',
-            );
+            )
+            ->assertHeader('X-Content-Type-Options', 'nosniff')
+            ->assertHeader('Content-Type', 'text/html; charset=utf-8');
+
+        /*
+         * 🛑 §8.11.8's edge-cacheable 404, through the controller. The rule
+         * itself is `CachePolicy`'s and `NotFoundTest` proves it there; this
+         * proves the controller hands it the project's and the version's own
+         * visibility, both public here, so the page missing from them is the
+         * one absence the edge may keep. Symfony re-renders `Cache-Control`,
+         * so the directives are asked for by name.
+         */
+        $this->assertTrue($response->headers->hasCacheControlDirective('public'));
+        $this->assertFalse($response->headers->hasCacheControlDirective('no-store'));
+        $this->assertStringStartsWith('public', (string) $response->headers->get('CDN-Cache-Control'));
+    }
+
+    /**
+     * 🛑 §8.10.2: "Only the canonical mount is indexable". A page served
+     * through it carries no `noindex`, and the same page through a serving
+     * alias does. A canonical page wrongly marked `noindex` takes the project
+     * out of every search engine without an error anywhere.
+     */
+    public function test_only_the_canonical_mount_serves_an_indexable_page(): void
+    {
+        $this->publish();
+
+        $mirror = $this->sharedHost();
+        $this->mountAlsoAt($mirror, 'mirror');
+
+        $canonical = $this->getExactly("http://{$this->host}/en/latest/guide.html");
+        $alias = $this->getExactly("http://{$mirror}/mirror/en/latest/guide.html");
+
+        $canonical->assertOk()->assertHeader(RejectNonCanonicalPath::RESOLVER_HEADER, 'version.matched');
+        $alias->assertOk();
+
+        $this->assertFalse($canonical->headers->has('X-Robots-Tag'), 'the canonical mount is the indexable one');
+        $this->assertSame('noindex', $alias->headers->get('X-Robots-Tag'));
+
+        /*
+         * 🛑 §8.11.9: "For N domains serving identical content, canonical MUST
+         * always point at the project's canonical mount." From the alias as
+         * from the canonical mount itself, and the whole URL, because a link
+         * that names the right relation and the wrong address is the failure
+         * this requirement exists to prevent.
+         */
+        $link = '<https://'.$this->host.'/en/latest/guide.html>; rel="canonical"';
+
+        $this->assertStringContainsString($link, (string) $alias->headers->get('Link'));
+        $this->assertStringContainsString($link, (string) $canonical->headers->get('Link'));
     }
 
     public function test_an_unknown_version_is_404(): void

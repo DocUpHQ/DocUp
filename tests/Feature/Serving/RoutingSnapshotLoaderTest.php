@@ -10,8 +10,10 @@ namespace Tests\Feature\Serving;
 use App\Auth\OrganisationContext;
 use App\Models\Organisation;
 use App\Models\Project;
+use App\Models\ProjectVersion;
 use App\Serving\HostKind;
 use App\Serving\RoutingSnapshotLoader;
+use App\Serving\SnapshotVersion;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
@@ -102,6 +104,115 @@ final class RoutingSnapshotLoaderTest extends TestCase
     }
 
     /**
+     * A known host that may not serve is still reported as the kind it is:
+     * "known and answers nothing" is a different fact from "unknown" (§8.10.6),
+     * and the kind is part of it.
+     */
+    public function test_a_suspended_host_is_still_reported_as_its_kind(): void
+    {
+        config(['docup.origins.docs' => 'docs.example.test']);
+        $host = 'suspended-'.bin2hex(random_bytes(3)).'.docs.example.test';
+
+        DB::table('domains')->insert([
+            'id' => Uuid::v7(),
+            'organisation_id' => $this->organisation->id,
+            'host' => $host,
+            'kind' => HostKind::DefaultSubdomain->value,
+            'state' => 'suspended',
+            'verified_at' => now(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $snapshot = $this->loader()->load($host);
+
+        $this->assertFalse($snapshot->servable);
+        $this->assertSame(HostKind::DefaultSubdomain, $snapshot->kind);
+        $this->assertSame([], $snapshot->mounts);
+    }
+
+    /**
+     * A deleted project's mount drops out on its own: the host's other mounts,
+     * after it in order, still serve.
+     */
+    public function test_a_deleted_projects_mount_does_not_take_the_mounts_after_it(): void
+    {
+        $this->context->for($this->organisation->id);
+        $other = Project::query()->create(['slug' => 'other', 'name' => 'Other', 'visibility' => 'public']);
+        $this->context->forget();
+
+        $host = $this->host();
+        $this->mount($host);
+        $this->mount($host, projectId: $other->id, prefix: 'other', position: 1);
+
+        DB::table('projects')->where('id', $this->project->id)->update(['deleted_at' => now()]);
+
+        $mounts = $this->loader()->load($host)->mounts;
+
+        $this->assertCount(1, $mounts);
+        $this->assertSame('other', $mounts[0]->project->slug);
+    }
+
+    /** §7.3's optional project URL prefix reaches the resolver, and its absence stays an absence. */
+    public function test_a_projects_url_prefix_reaches_the_snapshot(): void
+    {
+        $host = $this->host();
+        $this->mount($host);
+
+        $this->assertNull($this->loader()->load($host)->mounts[0]->project->urlPrefix);
+
+        DB::table('projects')->where('id', $this->project->id)->update(['url_prefix' => 'manual']);
+
+        $this->assertSame('manual', $this->loader()->load($host)->mounts[0]->project->urlPrefix);
+    }
+
+    /**
+     * §8.20.1: a host that is not a preview host loads no preview version, and
+     * leaving one out loses nothing listed after it.
+     */
+    public function test_a_preview_is_left_out_and_takes_no_other_version_with_it(): void
+    {
+        $host = $this->host();
+        $this->mount($host);
+
+        $this->context->for($this->organisation->id);
+
+        foreach (['pr-7' => 'preview', 'v1' => 'channel'] as $slug => $kind) {
+            (new ProjectVersion)->forceFill([
+                'organisation_id' => $this->organisation->id,
+                'project_id' => $this->project->id,
+                'slug' => $slug,
+                'kind' => $kind,
+                'language' => 'en',
+                'visibility' => 'public',
+                'publish_mode' => ProjectVersion::defaultPublishModeFor($kind),
+            ])->save();
+        }
+
+        $this->context->forget();
+
+        $slugs = array_map(
+            static fn (SnapshotVersion $version): string => $version->slug,
+            $this->loader()->load($host)->mounts[0]->project->versions,
+        );
+
+        $this->assertSame(['v1'], $slugs);
+    }
+
+    /**
+     * A stored scope keeps its slugs, in order, as a list, and drops anything
+     * that is not one. Only `Domains::mount()` validates a scope, so a row
+     * written any other way reaches this decoder as it is.
+     */
+    public function test_a_version_scope_keeps_its_slugs_and_drops_anything_else(): void
+    {
+        $host = $this->host();
+        $this->mount($host, versionScope: '[1, "v1", null, "v2"]');
+
+        $this->assertSame(['v1', 'v2'], $this->loader()->load($host)->mounts[0]->versionScope);
+    }
+
+    /**
      * A version scope that is JSON but not a list resolves to every version,
      * as decodeScope() decides and explains; a scope that must restrict is
      * validated where it is written.
@@ -140,6 +251,9 @@ final class RoutingSnapshotLoaderTest extends TestCase
         $this->assertSame(RoutingSnapshotLoader::cacheKey('docs.example.org'), RoutingSnapshotLoader::cacheKey('docs.example.org'));
         $this->assertNotSame(RoutingSnapshotLoader::cacheKey('docs.example.org'), RoutingSnapshotLoader::cacheKey('api.example.org'));
         $this->assertStringNotContainsString('docs.example.org', RoutingSnapshotLoader::cacheKey('docs.example.org'));
+
+        // In a namespace of its own, so it cannot collide with another cache's key in the shared store.
+        $this->assertStringStartsWith('routing:host:', RoutingSnapshotLoader::cacheKey('docs.example.org'));
     }
 
     public function test_an_identifier_is_written_as_canonical_text(): void
@@ -173,18 +287,19 @@ final class RoutingSnapshotLoaderTest extends TestCase
         return $host;
     }
 
-    private function mount(string $host, ?string $versionScope = null): void
+    /** A mount on the host, of the fixture's project unless another is named. */
+    private function mount(string $host, ?string $versionScope = null, ?string $projectId = null, string $prefix = '', int $position = 0): void
     {
         DB::table('domain_mounts')->insert([
             'id' => Uuid::v7(),
             'organisation_id' => $this->organisation->id,
             'domain_id' => DB::table('domains')->where('host', $host)->value('id'),
-            'project_id' => $this->project->id,
-            'path_prefix' => '',
+            'project_id' => $projectId ?? $this->project->id,
+            'path_prefix' => $prefix,
             'mode' => 'canonical',
             'mount_exposure' => 'inherit',
             'version_scope' => $versionScope,
-            'position' => 0,
+            'position' => $position,
             'created_at' => now(),
             'updated_at' => now(),
         ]);
