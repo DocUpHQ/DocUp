@@ -81,6 +81,16 @@ final readonly class ArgvTemplate
             'docker', 'run',
 
             /*
+             * 🛑 §8.5.14's images are pre-baked: built or pulled and verified
+             * at install, never fetched by a build (RM-70, S2-09). Without
+             * this, a missing `docup/fetch:1` is pulled from Docker Hub, from
+             * a namespace this project does not control, into the one
+             * container that is handed a repository credential. A missing
+             * image now fails the stage instead.
+             */
+            '--pull', 'never',
+
+            /*
              * 🛑 **No `--rm`, deliberately.** §8.5.15 requires OOM to be read
              * "authoritatively from cgroup `memory.events:oom_kill`" rather
              * than guessed from an exit code — and a container removed the

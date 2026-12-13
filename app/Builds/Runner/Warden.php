@@ -113,6 +113,8 @@ final class Warden
 
         $argv = [
             'run', '--detach',
+            // RM-70: the warden image is local too, for ArgvTemplate's reason.
+            '--pull', 'never',
             '--name', $name,
             '--label', ArgvTemplate::OWNER_LABEL,
             '--label', 'docup.build='.$buildId,
