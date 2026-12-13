@@ -22,13 +22,13 @@ use Tests\TestCase;
  * 🛑 S2-01 (CWE-59): the runner never writes, creates or changes ownership
  * through a path a build can have replaced with a symbolic link.
  *
- * The runner is root and holds the Docker socket. Until Phase 38 it wrote
- * each stage's script to `<workspace>/.docup/build.sh`, and that path is
- * writable by every stage: a `post_checkout` hook could replace it with a
- * link to `/app/routes/console.php`, and the next stage's script, which the
- * author also writes, went there. `createWorkspace()`, which runs before every
- * stage, also `chown`ed `source` and `output` through whatever they had
- * become.
+ * The runner is root and holds the Docker socket, and every stage can write
+ * to the workspace, so any path in it may be a link by the next stage. A
+ * stage script written to `<workspace>/.docup/build.sh` would follow a link a
+ * `post_checkout` hook left there, to `/app/routes/console.php` say, and the
+ * next stage's script, which the author also writes, would land there. And
+ * `createWorkspace()`, which runs before every stage, would `chown` `source`
+ * and `output` through whatever they had become.
  *
  * These tests need no Docker, so they run everywhere: the application
  * container, CI's suite, and the sandbox job, which runs them as root. Root

@@ -407,9 +407,9 @@ final class OneRepositoryManyProjectsTest extends TestCase
             ),
             // 🛑 §8.5.10's trust level. An untrusted build receives no
             // component variables, so it is a different build of the same
-            // commit — and this was missing until Phase 32, which let a
-            // preview build's variable-free output be published to an
-            // ordinary version of the same commit.
+            // commit. Without it in the key, a preview build's variable-free
+            // output could be published to an ordinary version of the same
+            // commit.
             'an untrusted source' => ContentKey::compute(
                 organisationId: $base['organisationId'],
                 componentId: $base['componentId'],

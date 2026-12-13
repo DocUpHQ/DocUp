@@ -27,9 +27,8 @@ use Illuminate\Database\Seeder;
  * looks in a seeder. In this codebase the `creating` model event is what MINTS
  * the UUIDv7 primary key (App\Concerns\HasUuidKey, ADR 0006) - the columns are
  * BINARY(16) with no database default, so suppressing events makes every insert
- * fail with "Field 'id' doesn't have a default value". The trait was here from
- * Phase 00 until Phase 36's restore drill became the first thing in the project
- * ever to run `db:seed`, which is how it went unnoticed for thirty-six phases.
+ * fail with "Field 'id' doesn't have a default value". Little ever runs
+ * `db:seed`, so a seeder broken this way goes unnoticed until something does:
  * tests/Feature/Operations/InstallSeedTest.php is the tripwire.
  */
 final class DatabaseSeeder extends Seeder

@@ -749,8 +749,8 @@ final class ReaderAuthorisationTest extends TestCase
      * policy takes effect on the **next request**".
      *
      * §10.8 requires "**one test proving a bump takes effect within its
-     * bound**" per epoch, and this is that test for the two epochs Phase 21
-     * makes live. The mechanism is the key, not a purge: the cached policy is
+     * bound**" per epoch, and this is that test for the two epochs a policy
+     * write bumps. The mechanism is the key, not a purge: the cached policy is
      * addressed by `authz:policy:<project>:<epoch>`, so a bump addresses a
      * different entry and the old one is simply never read again.
      */

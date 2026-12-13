@@ -25,11 +25,11 @@ use Tests\TestCase;
  *
  * 🛑 **"Streams" is a claim about WHEN, and timestamps are how it is
  * proved.** Every other assertion about a log can be satisfied by a
- * runner that buffered everything and wrote it at the end — which is
- * exactly what Phase 06 did, and why a nine-minute build produced nothing
- * to read for nine minutes. Each record carries the millisecond it was
- * written, so a log whose first and last lines are seconds apart was
- * written progressively and one that was buffered is not.
+ * runner that buffers everything and writes it at the end, and that
+ * runner leaves a nine-minute build with nothing to read for nine
+ * minutes. Each record carries the millisecond it was written, so a log
+ * whose first and last lines are seconds apart was written progressively
+ * and one that was buffered is not.
  *
  * Runs in the `runner` container, which is the only one with a Docker
  * client (§8.5.13).
