@@ -86,7 +86,7 @@ final class EdgeTlsPolicyTest extends TestCase
      * No cipher list, so the forward-secret defaults stand.
      *
      * 🛑 An enumerated list is the directive most likely to rot: a suite that
-     * was prudent at Phase 19 is a finding at 2.0, and the list is read by
+     * is prudent at 1.0 is a finding at 2.0, and the list is read by
      * nobody between those two dates.
      */
     public function test_the_shipped_edge_configures_no_cipher_list(): void
@@ -134,11 +134,11 @@ final class EdgeTlsPolicyTest extends TestCase
     /**
      * 🛑 HTTP is not an alternative route to the same bytes (§8.10.18).
      *
-     * This is the requirement that was specified and never built: §8.10.18
-     * names "the HTTPS redirect" as one of the three things the ACME challenge
-     * must be matched before, and from Phase 01 to Phase 36 there was no HTTPS
-     * redirect for it to be matched before. An installation on a real domain
-     * served documentation on plaintext HTTP with no upgrade.
+     * This requirement was once specified and not built: §8.10.18 names "the
+     * HTTPS redirect" as one of the three things the ACME challenge must be
+     * matched before, and there was no HTTPS redirect for it to be matched
+     * before. An installation on a real domain served documentation on
+     * plaintext HTTP with no upgrade.
      *
      * The three exempt paths are asserted individually, because each one is a
      * different way the redirect could have broken the installation and the

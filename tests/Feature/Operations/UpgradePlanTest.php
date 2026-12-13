@@ -47,7 +47,7 @@ final class UpgradePlanTest extends TestCase
      * `RefreshDatabase` wraps each test in a transaction, and MySQL's DDL
      * auto-commits — so a `Schema::create` inside a staged migration SURVIVES
      * the rollback and stays in the schema for every test that runs
-     * afterwards. Found at Phase 36's gate: `upgrade_window_probe` outlived
+     * afterwards. It has happened: `upgrade_window_probe` outlived
      * this file and failed §8.22.7's column-coverage test
      * (`Tests\Feature\DataProtection\ColumnCoverageTest`) two suites later,
      * with two unclassified columns and no hint of where they came from.
@@ -96,7 +96,7 @@ final class UpgradePlanTest extends TestCase
      * makes `RefreshDatabase` rebuild the whole schema before the next test
      * (`RefreshDatabase::beginDatabaseTransaction()` checks `inTransaction()`
      * as the test ends). Dropping unconditionally therefore made every test in
-     * this file pay for a full `migrate:fresh`. At the Phase 40 gate that was 23
+     * this file pay for a full `migrate:fresh`. Measured once, that was 23
      * rebuilds: 2,188 s of the local suite's 4,072 s of test time.
      *
      * `hasTable()` is a SELECT on information_schema and commits nothing, so
@@ -228,7 +228,7 @@ final class UpgradePlanTest extends TestCase
     }
 
     /**
-     * 🛑 Phase 38 (D2-03): the hardened application account is refused before
+     * 🛑 D2-03: the hardened application account is refused before
      * maintenance mode, not by the first `ALTER`.
      *
      * Once `30-application-principal.sql` is applied the application's own

@@ -29,15 +29,15 @@ use Tests\Support\ArchiveWriter;
 use Tests\TestCase;
 
 /**
- * 🛑 §8.11.5's build-supplied link, end to end in the application (Phase 43,
- * RM-49 B-60; ADR 0014).
+ * 🛑 §8.11.5's build-supplied link, end to end in the application (RM-49,
+ * B-60; ADR 0014).
  *
  * > "The 404 chain MUST be: … the matched mount's `404.html` → the primary
  * > mount's → the default version's → the branded built-in."
  *
  * And the trap ADR 0003 measured: a root-absolute `404.html` is skipped at a
- * prefix. Both halves were specified since Phase 17 and neither had a caller:
- * the ingestor recorded nothing, and every miss got DocUp's page. The edge's
+ * prefix. Both halves are specified, and without a caller for either, the
+ * ingestor records nothing and every miss gets DocUp's page. The edge's
  * half — that the handed-off page keeps its 404 — is deploy/verify-edge.sh's,
  * on both drivers, because only a real edge can show it.
  */

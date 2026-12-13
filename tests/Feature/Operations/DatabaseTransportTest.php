@@ -16,11 +16,11 @@ use Tests\TestCase;
  * 🛑 Is the database link encrypted? (§9.3, ASVS 5.0.0 V12.3.1.)
  *
  * Phase 36's exit criterion names "a non-TLS database link" as one of the
- * seven conditions `docup:doctor` must catch, and Phase 36's build log
- * recorded all seven as present by name. **This one was not there.** The
- * check that looked like it — "Database version" — reads `SELECT VERSION()`,
- * which is a different fact about the same connection. Phase 37's ASVS matrix
- * found it while mapping V12.3.1, which is what a matrix is for: it asks the
+ * seven conditions `docup:doctor` must catch, and the build log once recorded
+ * all seven as present by name. **This one was not there.** The check that
+ * looked like it — "Database version" — reads `SELECT VERSION()`, which is a
+ * different fact about the same connection. The ASVS matrix found it while
+ * mapping V12.3.1, which is what a matrix is for: it asks the
  * question from the outside, in somebody else's words, and that is how a
  * criterion that was ticked off against the wrong evidence comes apart.
  *

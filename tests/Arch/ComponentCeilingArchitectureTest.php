@@ -20,11 +20,11 @@ use PHPUnit\Framework\TestCase;
  * > non-nullable, and Larastan level 9 rejects a call that omits it."
  * > — §17, Phase 40's exit criteria
  *
- * For nineteen phases the ceiling was `?AccessLevel $componentMinAccess = null`,
- * and the kernel skipped the conjunct on null. Null meant both "no component
- * answers this path" and "this caller never passed it", so the second was
- * invisible, and it is how the conjunct stayed dead until Phase 31 (§18.23)
- * and how the policy simulator was still ignoring it in Phase 40.
+ * A ceiling of `?AccessLevel $componentMinAccess = null`, with the kernel
+ * skipping the conjunct on null, makes null mean both "no component answers
+ * this path" and "this caller never passed it", and the second is invisible.
+ * That is how the conjunct stayed dead (§18.23), and how the policy simulator
+ * came to ignore it.
  *
  * PHP and Larastan now refuse a call that omits it. These tests pin the shape
  * that makes them refuse, and make the one remaining way to say "no ceiling",

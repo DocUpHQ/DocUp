@@ -33,10 +33,10 @@ use Tests\TestCase;
  * a signed-in installation owner. §17's Phase 33 exit criterion rests on that,
  * because its one non-token step is exactly this.
  *
- * Phase 33 found nothing in `app/` had ever written the role.
- * `docup:install` created a `users` row and stopped, so a correctly installed
- * DocUp could not create its first organisation through the dashboard, the API
- * or anything else, while `docup:doctor` reported it healthy.
+ * Nothing in `app/` once wrote the role: `docup:install` created a `users` row
+ * and stopped, so a correctly installed DocUp could not create its first
+ * organisation through the dashboard, the API or anything else, while
+ * `docup:doctor` reported it healthy.
  *
  * 🛑 It was invisible because every test that needed the role **inserted it
  * directly**, this file's own fixtures included until it was written. That is
@@ -119,9 +119,9 @@ final class InstallationOwnerTest extends TestCase
 
         /*
          * 🛑 §8.13.2: "On a fresh single-operator install the owner holds
-         * both" (RM-131). Before Phase 42 the installer granted the owner
-         * role alone, so identity-provider configuration and the audit
-         * export had no holder on any installation.
+         * both" (RM-131). An installer that granted the owner role alone
+         * would leave identity-provider configuration and the audit export
+         * with no holder on any installation.
          */
         $this->assertDatabaseHas('role_assignments', [
             'subject_type' => 'user',

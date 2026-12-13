@@ -14,20 +14,21 @@ use Tests\TestCase;
 /**
  * §8.5.14 pinning, reported — and the §20.4 flag that acknowledges it.
  *
- * This file exists because of a defect rather than a design: §20.4 reserves
- * DOCUP_ALLOW_UNVERIFIED_BUILD_IMAGES and `config/builds.php` has said since
- * Phase 06 that `doctor` reports an unpinned image and that the flag is what a
- * production installation needs in order to boot that way. Neither half was
- * true. Nothing reported pinning, nothing refused to boot, and the flag had no
- * reader anywhere in the codebase until Phase 35 built the registry and went
- * looking for the five readers it expected to find.
+ * This file exists because of a defect rather than a design. §20.4 reserves
+ * DOCUP_ALLOW_UNVERIFIED_BUILD_IMAGES, and `config/builds.php` says that
+ * `doctor` reports an unpinned image and that the flag is what a production
+ * installation needs in order to boot that way. Nothing reported pinning, and
+ * the flag had no reader anywhere in the codebase, until the unsafe-mode
+ * registry went looking for the readers it expected to find.
+ * `BuildImagePinningCheck` is now both.
  *
- * 🛑 The boot refusal is deliberately NOT here. Every shipped image carries a
- * null digest by default, so refusing to boot would stop every installation
- * that has not published a pinned set — a release-process change belonging to
- * §17's Phases 36 and 37, not a thing to slip into a data-protection phase.
- * The build log records it as owed; this file is the reporting half, which is
- * what §8.22.11 can honestly promise today.
+ * 🛑 The boot refusal is NOT here, and it does not exist anywhere: an
+ * installation boots unpinned with or without the flag, so the second half of
+ * `config/builds.php`'s sentence is still untrue (RM-70, S2-09). Every shipped
+ * image carries a null digest by default, so refusing to boot would stop every
+ * installation that has not published a pinned set, which is a release-process
+ * change. This file is the reporting half, which is what §8.22.11 can honestly
+ * promise today.
  *
  * One `doctor` call per test: `Illuminate\Console\Application` caches command
  * instances, so a second in-process run appends to the first run's results.

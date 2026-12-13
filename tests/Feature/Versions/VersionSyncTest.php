@@ -136,10 +136,10 @@ final class VersionSyncTest extends TestCase
          *
          * Asserted at **birth**, because that is the only moment a version
          * learns its kind and a column default cannot say two things.
-         * `ProjectVersion::defaultPublishModeFor()` existed from Phase 10 and
-         * nothing called it, so every tag-born version was created `auto` and
-         * §8.8.7's drift gate would never have engaged on a real release.
-         * Found while implementing the gate in Phase 14.
+         * A `ProjectVersion::defaultPublishModeFor()` that nothing calls
+         * leaves every tag-born version created `auto`, and §8.8.7's drift
+         * gate would never engage on a real release. That happened once, and
+         * implementing the gate found it.
          */
         $this->assertSame('manual', $after->created[0]->publish_mode, 'a release does not republish itself');
 

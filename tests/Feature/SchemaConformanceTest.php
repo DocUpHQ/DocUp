@@ -28,9 +28,8 @@ final class SchemaConformanceTest extends TestCase
      * comparison is byte-exact and case-folding a hostname under a Unicode
      * collation is how two different hosts come to look like one.
      *
-     * Those columns arrive with domains in Phase 10. Listed here now so the
-     * exception is explicit when they land rather than being added as a
-     * convenient loosening at the time.
+     * The exception is listed here, explicitly, rather than added as a
+     * convenient loosening beside the next hostname column.
      */
     private const ASCII_BIN_ALLOWED = [
         'ascii_bin',
@@ -43,8 +42,8 @@ final class SchemaConformanceTest extends TestCase
      * `utf8mb4_0900_ai_ci` column and a `utf8mb4_unicode_ci` one fails with
      * "Illegal mix of collations", so a schema that is half converted does not
      * behave slightly differently — it throws on the first query spanning the
-     * boundary. Phase 01 shipped entirely on the skeleton's
-     * `utf8mb4_unicode_ci`, which is why this test exists.
+     * boundary. The framework skeleton's default is `utf8mb4_unicode_ci`,
+     * so a table created without thought lands on the wrong side of it.
      */
     public function test_every_table_uses_the_required_collation(): void
     {
@@ -161,8 +160,8 @@ final class SchemaConformanceTest extends TestCase
         $foreignIdentifierColumns = [
             'repositories.provider_repo_id',    // §18.27 / ADR 0009: the provider's own id
             'build_requests.delivery_id',       // §8.5.4: the provider's own webhook delivery id
-            // Phase 11, and the same column for the same reason one table
-            // along: §8.19.3's replay ledger is keyed on whatever the
+            // The same column for the same reason, one table along:
+            // §8.19.3's replay ledger is keyed on whatever the
             // provider calls its delivery, and the five of §8.3.1 do not
             // agree — GitHub sends a UUIDv4 string, Bitbucket a braced one,
             // Gitea an opaque token. Storing it as BINARY(16) would mean

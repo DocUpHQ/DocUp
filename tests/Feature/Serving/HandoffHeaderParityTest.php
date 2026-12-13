@@ -437,10 +437,10 @@ final class HandoffHeaderParityTest extends TestCase
      * 🛑 `config('docup.edge.internal_prefix')` and
      * {@see ArtifactHandoff::INTERNAL_PREFIX} must agree.
      *
-     * Phase 01 put the prefix in configuration; Phase 04 made it a constant on
-     * the interface, because the two edge configurations — deploy/Caddyfile and
-     * deploy/nginx.conf — hardcode it and an operator changing the config value
-     * alone would break every handoff with no error anywhere. Rather than
+     * The prefix is a configuration value and a constant on the interface. The
+     * constant exists because the two edge configurations — deploy/Caddyfile
+     * and deploy/nginx.conf — hardcode it, and an operator changing the config
+     * value alone would break every handoff with no error anywhere. Rather than
      * delete either, they are asserted equal: the constant is what the code
      * uses, and the config value is what an operator reads, so a drift between
      * them is a documentation lie about a security boundary.
@@ -516,7 +516,7 @@ final class HandoffHeaderParityTest extends TestCase
      *
      * No test caught it, and the reason is worth recording: Laravel's
      * `UploadedFile(..., test: true)` bypasses PHP's upload machinery entirely,
-     * so the whole Phase 03 suite exercised the ingestor without ever sending a
+     * so the ingestor's whole suite exercised it without ever sending a
      * real multipart body. Only a curl through the real edge found it.
      *
      * This asserts the ini against the configured cap, which is the part a test

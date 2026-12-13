@@ -14,10 +14,10 @@
  * > §17: "Escape closes the search modal and returns focus; result counts are
  * > announced."
  *
- * Phase 27's build log recorded all of this as unasserted: "Focus order,
- * keyboard traps, `prefers-reduced-motion` honouring and §8.15.8's combobox
- * behaviour are runtime properties Phase 28 ships and none is asserted." This
- * file is that assertion.
+ * Focus order, keyboard traps, `prefers-reduced-motion` honouring and
+ * §8.15.8's combobox behaviour are runtime properties, which `npm run axe`
+ * cannot see because it audits a rendered page with no runtime in it. This
+ * file asserts them against the runtime itself.
  *
  * ## What jsdom gives and what it does not
  *

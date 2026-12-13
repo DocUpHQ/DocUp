@@ -34,11 +34,12 @@ use Tests\TestCase;
  * > `shared_origin` flag requiring one organisation, one authentication
  * > profile and one privacy level across those mounts…"
  *
- * Until Phase 40 the level compared was the stored `mount_exposure`, whose
- * default is `inherit`, so a public project and a restricted one on their
- * defaults compared equal. And the check ran after the mount was saved,
- * outside any transaction, so a refused mount stayed in the table and was
- * served. Each test here fails against at least one of those two defects.
+ * There are two ways to get this wrong, and both have happened. Compare the
+ * stored `mount_exposure`, whose default is `inherit`, and a public project
+ * and a restricted one on their defaults compare equal. Run the check after
+ * the mount is saved, outside any transaction, and a refused mount stays in
+ * the table and is served. Each test here fails against at least one of the
+ * two.
  */
 final class SharedOriginTest extends TestCase
 {
@@ -146,8 +147,9 @@ final class SharedOriginTest extends TestCase
      * And one level stored two ways is one level.
      *
      * `inherit` on a public project and an explicit `public` are different
-     * strings and the same level. The comparison before Phase 40 refused this
-     * pair, which is how a check on the wrong value fails in both directions.
+     * strings and the same level. A comparison of the stored strings refuses
+     * this pair, which is how a check on the wrong value fails in both
+     * directions.
      */
     public function test_two_projects_at_one_effective_level_share_a_hostname(): void
     {
@@ -179,11 +181,11 @@ final class SharedOriginTest extends TestCase
      * 🛑 A removal is never refused, even from a hostname that already mixes
      * levels.
      *
-     * The mounts here are written directly, as a hostname shared before Phase
-     * 40 could have been, and their stored exposures differ as well as their
-     * levels. Before Phase 40, detaching one re-ran the mount-time check on
-     * those strings after the delete had committed, threw, and skipped the
-     * routing bump and the audit entry.
+     * The mounts here are written directly, as rows written before the check
+     * existed, or restored from a backup, could be, and their stored
+     * exposures differ as well as their levels. A detach that re-ran the
+     * mount-time check on those strings after the delete committed would
+     * throw, and skip the routing bump and the audit entry.
      */
     public function test_detaching_from_a_hostname_that_already_mixes_levels_is_never_refused(): void
     {
