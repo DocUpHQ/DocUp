@@ -87,6 +87,13 @@ final class GeneratedBlocks
             'docs/operator/docs/data-protection.md' => [
                 'retention-owners' => RetentionOwners::toMarkdown(...),
             ],
+            /*
+             * §13/5's licence boundaries (RM-151). Generated so that a new
+             * copyleft dependency fails `--check` until its boundary is written.
+             */
+            'NOTICE' => [
+                'licence-boundaries' => NoticeBoundaries::toText(...),
+            ],
             'docs/operator/docs/installing.md' => [
                 'configuration-reference' => ConfigurationReference::toMarkdown(...),
             ],
