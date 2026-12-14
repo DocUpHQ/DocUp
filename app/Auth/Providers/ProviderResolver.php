@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace App\Auth\Providers;
 
+use App\Metrics\SwallowedErrors;
+use App\Metrics\SwallowSite;
 use App\Serving\SnapshotProject;
 
 /**
@@ -107,8 +109,13 @@ final readonly class ProviderResolver
 
             try {
                 $attempts[] = ['binding' => $binding, 'result' => $driver->attempt($binding, $presented)];
-            } catch (\Throwable) {
-                /* See the class note: a throwing driver is a degraded binding. */
+            } catch (\Throwable $thrown) {
+                /*
+                 * See the class note: a throwing driver is a degraded binding.
+                 * Counted (RM-238): the reader sees a 503, and without the
+                 * count the operator sees nothing about why.
+                 */
+                SwallowedErrors::report(SwallowSite::ProviderDriverAttempt, $thrown);
                 $attempts[] = ['binding' => $binding, 'result' => AttemptResult::degraded()];
             }
         }

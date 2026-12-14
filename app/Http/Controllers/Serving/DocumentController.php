@@ -22,6 +22,8 @@ use App\Domains\Domains;
 use App\Http\Middleware\RejectNonCanonicalPath;
 use App\Metrics\Sli;
 use App\Metrics\Stopwatch;
+use App\Metrics\SwallowedErrors;
+use App\Metrics\SwallowSite;
 use App\Readers\EstablishedReader;
 use App\Readers\ReaderResolver;
 use App\Redirects\RedirectEngine;
@@ -1361,13 +1363,15 @@ final class DocumentController
                  * of its two sites is how the second one gets written without
                  * it, so the sites now name each other.
                  *
-                 * `report()` and not a silent swallow: the failure reaches the
-                 * log and `doctor`, so an operator whose broken-link list
-                 * stopped filling can find out why. The beacon endpoint
-                 * deliberately does NOT do this — there a failure costs a 204
-                 * nobody reads, and hiding it would hide the bug.
+                 * Reported and not a silent swallow: the failure is counted
+                 * on `/metrics` and logged (throttled, so a locked rollup
+                 * table does not write a line per 404), so an operator whose
+                 * broken-link list stopped filling can find out why (RM-238).
+                 * The beacon endpoint deliberately does NOT do this — there a
+                 * failure costs a 204 nobody reads, and hiding it would hide
+                 * the bug.
                  */
-                report($e);
+                SwallowedErrors::report(SwallowSite::AnalyticsBrokenLink, $e);
             }
         }
 

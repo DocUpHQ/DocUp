@@ -33,6 +33,57 @@ enum SwallowSite: string
     /** `App\Readers\Containment::record()`: §8.12.22's stored verdict. */
     case ContainmentVerdict = 'containment_verdict';
 
+    /**
+     * `App\Auth\Providers\ProviderResolver::resolve()`: a driver that threw,
+     * answered as §8.12.19's degraded binding (RM-238).
+     */
+    case ProviderDriverAttempt = 'provider_driver_attempt';
+
+    /**
+     * `App\Auth\Providers\Bindings`: a binding's sealed secrets that would
+     * not open (a KEK rotated without its predecessor, say), so the binding
+     * is degraded. One failure here can degrade every binding at once.
+     */
+    case BindingSecretsOpen = 'binding_secrets_open';
+
+    /**
+     * `App\Search\SectionExtractor::parse()`: a page the HTML5 parser
+     * refused, left unindexed. A parser regression would empty search page by
+     * page, and this is where that shows.
+     */
+    case SearchDocumentParse = 'search_document_parse';
+
+    /**
+     * `App\Readers\Containment::verdict()`: a stored §8.12.22 verdict that
+     * could not be read, reported as `never_run`.
+     */
+    case ContainmentVerdictRead = 'containment_verdict_read';
+
+    /** `App\Http\Controllers\Health\ReadyController`: one readiness dependency that failed its probe. */
+    case ReadinessProbe = 'readiness_probe';
+
+    /**
+     * `App\Search\Engines\MysqlFulltextEngine::variable()`: an InnoDB
+     * variable that could not be read, so §8.11's specified default was used
+     * instead. A permissions problem reads like this.
+     */
+    case SearchServerVariable = 'search_server_variable';
+
+    /** The same engine's count of InnoDB's default stopword list, defaulted. */
+    case SearchDefaultStopwords = 'search_default_stopwords';
+
+    /** The same engine's read of the operator's configured stopword table's name. */
+    case SearchStopwordTable = 'search_stopword_table';
+
+    /** The same engine's count of the operator's configured stopword table. */
+    case SearchStopwordTableCount = 'search_stopword_table_count';
+
+    /** `App\Http\Controllers\Serving\DocumentController`: §8.17's broken-link record on a 404. */
+    case AnalyticsBrokenLink = 'analytics_broken_link';
+
+    /** `App\Http\Controllers\Serving\SearchController`: §8.17's search-query record. */
+    case AnalyticsSearchQuery = 'analytics_search_query';
+
     /** {@see PulledGauges::collect()}: one scrape-time gauge query. */
     case PulledGauge = 'pulled_gauge';
 

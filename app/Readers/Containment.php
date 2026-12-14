@@ -309,7 +309,11 @@ final readonly class Containment
 
             $raw = (string) Storage::disk('local')->get(self::VERDICT_PATH);
             $decoded = json_decode($raw, true, 8, JSON_THROW_ON_ERROR);
-        } catch (\Throwable) {
+        } catch (\Throwable $unreadable) {
+            // Safe as it stands (health reports `never_run`), but the cause
+            // would otherwise be lost (RM-238).
+            SwallowedErrors::report(SwallowSite::ContainmentVerdictRead, $unreadable);
+
             return null;
         }
 
