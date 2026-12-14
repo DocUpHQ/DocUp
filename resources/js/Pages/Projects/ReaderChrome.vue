@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import { computed, reactive } from 'vue'
 import { router, usePage } from '@inertiajs/vue3'
+import CodedText from '../../Components/CodedText.vue'
+import { fill } from '../../messages.js'
 
 // 🛑 SPEC 8.15's per-project reader-chrome settings and SPEC 8.6.5's version order
 // (RM-55 D1-03, RM-111 A-12). Every rule is the server's: the
@@ -15,6 +17,9 @@ const props = defineProps({
   comparators: { type: Array, required: true },
   version_slugs: { type: Array, default: () => [] },
   status: { type: String, default: null },
+
+  // §9.5.2: every string on the page, from lang/<locale>/dashboard.php (RM-71).
+  t: { type: Object, required: true },
 })
 
 const page = usePage()
@@ -57,10 +62,9 @@ function save() {
 
 <template>
   <main class="mx-auto max-w-4xl p-8">
-    <h1 class="text-2xl font-semibold">Reader chrome</h1>
+    <h1 class="text-2xl font-semibold">{{ t.title }}</h1>
     <p class="mt-2 text-sm text-gray-600">
-      What readers of <strong>{{ project.name }}</strong> see around the documentation: the chrome,
-      its banners, search, and the order of the version list.
+      {{ t.intro_before }} <strong>{{ project.name }}</strong> {{ t.intro_after }}
     </p>
 
     <p
@@ -83,19 +87,19 @@ function save() {
     <form class="mt-8 space-y-8" @submit.prevent="save">
       <!-- ───────────────────────────────────────────── SPEC 8.15.7's mode -->
       <fieldset class="space-y-2">
-        <legend class="text-lg font-medium">Chrome</legend>
+        <legend class="text-lg font-medium">{{ t.chrome }}</legend>
         <label v-for="mode in chrome_modes" :key="mode" class="flex items-start gap-3 text-sm">
           <input v-model="form.chrome_mode" type="radio" :value="mode" class="mt-1" />
           <span>
             <strong>{{ mode }}</strong>
             <span v-if="mode === 'injected'" class="block text-gray-600">
-              DocUp's version switcher, search and banners on every page.
+              {{ t.mode_injected }}
             </span>
             <span v-else-if="mode === 'api_only'" class="block text-gray-600">
-              Nothing drawn; your theme reads the same data from <code>/_/addons</code>.
+              <CodedText :text="t.mode_api_only" />
             </span>
             <span v-else class="block text-gray-600">
-              No chrome and no data. The generator's own search keeps working.
+              {{ t.mode_off }}
             </span>
           </span>
         </label>
@@ -103,33 +107,32 @@ function save() {
 
       <!-- ─────────────────────────────────────────── SPEC 8.15.6's banners -->
       <fieldset class="space-y-2">
-        <legend class="text-lg font-medium">Banners</legend>
+        <legend class="text-lg font-medium">{{ t.banners }}</legend>
         <label class="flex items-center gap-3 text-sm">
           <input v-model="form.notify_old_version" type="checkbox" />
-          A reader on an older version than the default is told so
+          {{ t.notify_old }}
         </label>
         <label class="flex items-center gap-3 text-sm">
           <input v-model="form.notify_development_version" type="checkbox" />
-          A reader on a development version is told so
+          {{ t.notify_development }}
         </label>
         <label class="flex items-center gap-3 text-sm">
           <input v-model="form.notify_pull_request" type="checkbox" />
-          A reader on a pull-request preview is told so
+          {{ t.notify_pull_request }}
         </label>
       </fieldset>
 
       <!-- ─────────────────────────────────────────── SPEC 8.15.12's takeover -->
       <fieldset class="space-y-2">
-        <legend class="text-lg font-medium">Search</legend>
+        <legend class="text-lg font-medium">{{ t.search }}</legend>
         <label class="flex items-center gap-3 text-sm">
           <input v-model="form.addons_search_takeover" type="checkbox" />
-          Replace the generator's own search box with DocUp's search
+          {{ t.search_takeover }}
         </label>
         <label class="block text-sm" for="search-selector">
-          <strong>Search box selector</strong>
+          <strong>{{ t.search_selector }}</strong>
           <span class="block text-gray-600">
-            Type, <code>#id</code>, <code>.class</code> and <code>[attribute]</code> parts only.
-            Empty uses the default, <code>input[type='search'], [role='search'] input</code>.
+            <CodedText :text="t.search_selector_help" />
           </span>
         </label>
         <input
@@ -143,12 +146,12 @@ function save() {
 
       <!-- ─────────────────────────────────────── SPEC 8.6.5's version order -->
       <fieldset class="space-y-2">
-        <legend class="text-lg font-medium">Version order</legend>
+        <legend class="text-lg font-medium">{{ t.version_order }}</legend>
         <p class="text-sm text-gray-600">
-          The same order decides the version list and which version is <code>stable</code>.
+          <CodedText :text="t.version_order_intro" />
         </p>
         <label class="block text-sm" for="comparator">
-          <strong>Order by</strong>
+          <strong>{{ t.order_by }}</strong>
         </label>
         <select
           id="comparator"
@@ -161,7 +164,7 @@ function save() {
         </select>
         <label class="flex items-center gap-3 text-sm">
           <input v-model="form.pin_channels_to_top" type="checkbox" />
-          Pin <code>latest</code> and <code>stable</code> to the top of the list
+          <span><CodedText :text="t.pin_channels" /></span>
         </label>
 
         <ol
@@ -179,7 +182,7 @@ function save() {
             <button
               type="button"
               class="rounded border px-2"
-              :aria-label="`Move ${slug} up`"
+              :aria-label="fill(t.move_up, { slug })"
               @click="move(index, -1)"
             >
               ↑
@@ -187,7 +190,7 @@ function save() {
             <button
               type="button"
               class="rounded border px-2"
-              :aria-label="`Move ${slug} down`"
+              :aria-label="fill(t.move_down, { slug })"
               @click="move(index, 1)"
             >
               ↓
@@ -201,7 +204,7 @@ function save() {
         class="rounded bg-gray-900 px-3 py-1.5 text-sm font-medium text-white"
         data-testid="save-reader-chrome"
       >
-        Save
+        {{ t.save }}
       </button>
     </form>
   </main>

@@ -8,6 +8,7 @@
 defineProps({
   organisation: { type: Object, required: true },
   projects: { type: Array, required: true },
+  t: { type: Object, required: true },
 })
 </script>
 
@@ -24,6 +25,6 @@ defineProps({
       </li>
     </ul>
 
-    <p v-else class="mt-6 text-gray-500">No projects yet.</p>
+    <p v-else class="mt-6 text-gray-500">{{ t.empty }}</p>
   </main>
 </template>

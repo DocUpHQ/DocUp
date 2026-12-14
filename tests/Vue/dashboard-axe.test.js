@@ -118,10 +118,11 @@ const PAGES = {
   'Auth/ReaderSignIn': { installationName: 'DocUp', label: 'Directory', csrfToken: 'token', t },
   'Auth/ResetPassword': { installationName: 'DocUp', t },
   'Auth/TwoFactorChallenge': { installationName: 'DocUp', t },
-  'Auth/TwoFactorEnrol': { required: true },
+  'Auth/TwoFactorEnrol': { required: true, t },
   'Dashboard/Home': { organisations: [organisation], t },
-  'Projects/Index': { organisation, projects: [project] },
+  'Projects/Index': { organisation, projects: [project], t },
   'Projects/Show': {
+    t,
     organisation,
     project,
     builds: [
@@ -175,6 +176,7 @@ const PAGES = {
     },
   },
   'Projects/Access': {
+    t,
     organisation,
     project,
     bindings: [
@@ -218,6 +220,7 @@ const PAGES = {
     status: 'Saved.',
   },
   'Projects/Analytics': {
+    t,
     project,
     settings: {
       installation_enabled: true,
@@ -251,6 +254,7 @@ const PAGES = {
     broken_links: [{ path: '/en/latest/old', referer: '/en/latest/', hits: 3 }],
   },
   'Projects/PolicySimulator': {
+    t,
     organisation,
     project,
     hosts: [{ host: 'docs.example.test', state: 'active' }],
@@ -294,6 +298,7 @@ const PAGES = {
     },
   },
   'Projects/ReaderChrome': {
+    t,
     project,
     settings: { version_order: ['latest', 'stable'] },
     chrome_modes: ['flyout', 'none'],
@@ -301,6 +306,7 @@ const PAGES = {
     version_slugs: ['latest', 'stable'],
   },
   'Projects/SearchSettings': {
+    t,
     project,
     limits: {
       driver_label: 'MySQL full-text',
@@ -331,6 +337,7 @@ const PAGES = {
     ranking: { declared: true, ranking: [{ pattern: 'guide/*', weight: 2 }], ignore: ['drafts/*'] },
   },
   'Projects/Theme': {
+    t,
     project,
     revisions: [
       {

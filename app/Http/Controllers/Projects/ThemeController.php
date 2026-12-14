@@ -103,6 +103,8 @@ final class ThemeController
                 ->all(),
             'preview' => $this->preview($request, $project, $revisions),
             'status' => $request->session()->get('status'),
+            // §9.5.2: the page's copy comes from the message file (RM-71).
+            't' => __('dashboard.theme'),
         ]);
     }
 

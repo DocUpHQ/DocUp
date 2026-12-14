@@ -141,6 +141,8 @@ final class AnalyticsController
             'queries' => $reports->topQueries($projectId, $from, $to),
             'feedback' => $reports->feedback($projectId, $from, $to),
             'broken_links' => $reports->brokenLinks($projectId, $from, $to),
+            // §9.5.2: the page's copy comes from the message file (RM-71).
+            't' => __('dashboard.analytics'),
         ]);
     }
 

@@ -85,11 +85,13 @@ final class BedrockTest extends TestCase
         $this->get('/login?locale=zz')->assertOk()->assertSee('Sign in');
     }
 
-    public function test_every_user_facing_string_comes_from_a_message_file(): void
+    public function test_the_sign_in_strings_are_translated_not_copied(): void
     {
         // SPEC 9.5.2: all UI strings in message files from the first string.
-        // If a component hard-codes copy, the locale test above cannot catch it
-        // unless we also assert the message files are the source.
+        // This checks only that the French sign-in strings are translations
+        // rather than copies of the English. That every template takes its copy
+        // from a message file, and that every locale has every key, is
+        // MessageFilesTest (RM-71). This test's old name claimed both.
         $en = require lang_path('en/auth.php');
         $fr = require lang_path('fr/auth.php');
 

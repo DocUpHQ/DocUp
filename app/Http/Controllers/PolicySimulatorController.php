@@ -165,6 +165,8 @@ final class PolicySimulatorController
             ],
             'refused' => $refused,
             'answer' => $answer === null ? null : Presenter::policySimulation($answer),
+            // §9.5.2: the page's copy comes from the message file (RM-71).
+            't' => __('dashboard.policy_simulator'),
         ]);
     }
 

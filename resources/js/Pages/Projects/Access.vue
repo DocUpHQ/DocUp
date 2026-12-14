@@ -20,6 +20,7 @@
 <script setup>
 import { Head, useForm, router, usePage } from '@inertiajs/vue3'
 import { computed, ref } from 'vue'
+import { fill } from '../../messages.js'
 
 const props = defineProps({
   organisation: { type: Object, required: true },
@@ -30,6 +31,9 @@ const props = defineProps({
   shareLinks: { type: Array, required: true },
   issuedSecret: { type: Object, default: null },
   status: { type: String, default: null },
+
+  // §9.5.2: every string on the page, from lang/<locale>/dashboard.php (RM-71).
+  t: { type: Object, required: true },
 })
 
 const base = computed(() => `/o/${props.organisation.slug}/projects/${props.project.slug}/access`)
@@ -146,11 +150,11 @@ const nextStates = {
 </script>
 
 <template>
-  <Head :title="`Access — ${project.name}`" />
+  <Head :title="fill(t.title, { project: project.name })" />
 
   <main class="mx-auto max-w-4xl p-8">
-    <h1 class="text-xl font-semibold">Access — {{ project.name }}</h1>
-    <p class="mt-1 text-sm text-gray-600">Who may read this project, and how they prove it.</p>
+    <h1 class="text-xl font-semibold">{{ fill(t.title, { project: project.name }) }}</h1>
+    <p class="mt-1 text-sm text-gray-600">{{ t.intro }}</p>
 
     <p
       v-if="status || statusFromQuery"
@@ -163,7 +167,7 @@ const nextStates = {
 
     <!-- Bindings -->
     <section class="mt-8" aria-labelledby="bindings-heading">
-      <h2 id="bindings-heading" class="text-lg font-semibold">Authentication bindings</h2>
+      <h2 id="bindings-heading" class="text-lg font-semibold">{{ t.bindings_heading }}</h2>
       <p
         v-if="errors.binding"
         class="mt-2 text-sm text-red-700"
@@ -176,11 +180,11 @@ const nextStates = {
       <table v-if="bindings.length" class="mt-3 w-full text-left text-sm">
         <thead>
           <tr>
-            <th>Name</th>
-            <th>Type</th>
-            <th>State</th>
-            <th>Probe</th>
-            <th>Verified</th>
+            <th>{{ t.col_name }}</th>
+            <th>{{ t.type }}</th>
+            <th>{{ t.col_state }}</th>
+            <th>{{ t.probe }}</th>
+            <th>{{ t.col_verified }}</th>
             <th></th>
           </tr>
         </thead>
@@ -192,15 +196,15 @@ const nextStates = {
             <td>
               {{
                 binding.probe?.passed === true
-                  ? 'passed'
+                  ? t.probe_passed
                   : binding.probe?.passed === false
-                    ? 'failed'
+                    ? t.probe_failed
                     : '—'
               }}
             </td>
-            <td>{{ binding.verified_at ? 'yes' : 'no' }}</td>
+            <td>{{ binding.verified_at ? t.yes : t.no }}</td>
             <td class="space-x-2 whitespace-nowrap">
-              <button type="button" class="underline" @click="probe(binding)">Probe</button>
+              <button type="button" class="underline" @click="probe(binding)">{{ t.probe }}</button>
               <button
                 v-if="binding.type === 'oidc' && binding.state === 'verifying'"
                 type="button"
@@ -208,7 +212,7 @@ const nextStates = {
                 :data-testid="`test-login-${binding.name}`"
                 @click="testLogin(binding)"
               >
-                Test login
+                {{ t.test_login }}
               </button>
               <button
                 v-if="
@@ -220,7 +224,7 @@ const nextStates = {
                 :data-testid="`test-login-${binding.name}`"
                 @click="testing = binding.id"
               >
-                Test login
+                {{ t.test_login }}
               </button>
               <button
                 v-for="next in nextStates[binding.state] ?? []"
@@ -233,13 +237,13 @@ const nextStates = {
                 {{ next }}
               </button>
               <button type="button" class="text-red-700 underline" @click="removeBinding(binding)">
-                Delete
+                {{ t.delete }}
               </button>
             </td>
           </tr>
         </tbody>
       </table>
-      <p v-else class="mt-2 text-sm text-gray-600">No bindings yet.</p>
+      <p v-else class="mt-2 text-sm text-gray-600">{{ t.no_bindings }}</p>
 
       <form
         v-for="binding in bindings.filter((b) => b.id === testing)"
@@ -249,10 +253,10 @@ const nextStates = {
         @submit.prevent="testWithCredential(binding)"
       >
         <p class="w-full">
-          Test {{ binding.name }}: present a credential issued on it, as a reader would.
+          {{ fill(t.test_intro, { binding: binding.name }) }}
         </p>
         <label v-if="binding.type !== 'password'"
-          >Credential
+          >{{ t.credential }}
           <input
             v-model="credentialTest.credential"
             name="credential"
@@ -261,7 +265,7 @@ const nextStates = {
           />
         </label>
         <label
-          >Password
+          >{{ t.password }}
           <input
             v-model="credentialTest.password"
             name="password"
@@ -275,7 +279,7 @@ const nextStates = {
           class="rounded bg-gray-900 px-3 py-1 text-white"
           :disabled="credentialTest.processing"
         >
-          Test
+          {{ t.test }}
         </button>
       </form>
 
@@ -285,20 +289,20 @@ const nextStates = {
         @submit.prevent="createBinding"
       >
         <label
-          >Type
+          >{{ t.type }}
           <select
             v-model="bindingForm.type"
             name="type"
             class="mt-1 block w-full rounded border px-2 py-1"
           >
-            <option value="oidc">OIDC</option>
-            <option value="shared_link">Share link</option>
-            <option value="reader_token">Reader token</option>
-            <option value="password">Password</option>
+            <option value="oidc">{{ t.oidc }}</option>
+            <option value="shared_link">{{ t.share_link }}</option>
+            <option value="reader_token">{{ t.reader_token }}</option>
+            <option value="password">{{ t.password }}</option>
           </select>
         </label>
         <label
-          >Name
+          >{{ t.col_name }}
           <input
             v-model="bindingForm.name"
             name="name"
@@ -307,7 +311,7 @@ const nextStates = {
         /></label>
         <template v-if="bindingForm.type === 'oidc'">
           <label
-            >Issuer
+            >{{ t.issuer }}
             <input
               v-model="bindingForm.issuer"
               name="issuer"
@@ -315,14 +319,14 @@ const nextStates = {
               class="mt-1 block w-full rounded border px-2 py-1"
           /></label>
           <label
-            >Client ID
+            >{{ t.client_id }}
             <input
               v-model="bindingForm.client_id"
               name="client_id"
               class="mt-1 block w-full rounded border px-2 py-1"
           /></label>
           <label
-            >Client secret
+            >{{ t.client_secret }}
             <input
               v-model="bindingForm.client_secret"
               name="client_secret"
@@ -331,19 +335,19 @@ const nextStates = {
               class="mt-1 block w-full rounded border px-2 py-1"
           /></label>
           <label
-            >Provisioning
+            >{{ t.provisioning }}
             <select
               v-model="bindingForm.provisioning"
               name="provisioning"
               class="mt-1 block w-full rounded border px-2 py-1"
             >
-              <option value="create_reader">Create readers on first sign-in</option>
-              <option value="existing_only">Existing readers only</option>
+              <option value="create_reader">{{ t.create_readers }}</option>
+              <option value="existing_only">{{ t.existing_only }}</option>
             </select>
           </label>
         </template>
         <label class="col-span-2"
-          >Other configuration (JSON)
+          >{{ t.other_config }}
           <textarea
             v-model="bindingForm.config"
             name="config"
@@ -352,27 +356,26 @@ const nextStates = {
           ></textarea>
         </label>
         <label class="flex items-center gap-2"
-          ><input v-model="bindingForm.shareable" type="checkbox" name="shareable" /> Shareable
-          across the organisation</label
+          ><input v-model="bindingForm.shareable" type="checkbox" name="shareable" />
+          {{ t.shareable }}</label
         >
         <button
           type="submit"
           class="rounded bg-gray-900 px-3 py-1 text-white"
           :disabled="bindingForm.processing"
         >
-          Create binding
+          {{ t.create_binding }}
         </button>
       </form>
     </section>
 
     <!-- Policy -->
     <section class="mt-10" aria-labelledby="policy-heading">
-      <h2 id="policy-heading" class="text-lg font-semibold">Reader policy</h2>
+      <h2 id="policy-heading" class="text-lg font-semibold">{{ t.reader_policy }}</h2>
 
       <div v-if="!policy" class="mt-2 text-sm">
         <p class="text-gray-600">
-          No reader policy: the project's visibility ({{ project.visibility }}) alone decides who
-          reads it.
+          {{ fill(t.no_policy, { visibility: project.visibility }) }}
         </p>
         <button
           type="button"
@@ -380,7 +383,7 @@ const nextStates = {
           data-testid="create-policy"
           @click="createPolicy"
         >
-          Create a policy
+          {{ t.create_policy }}
         </button>
       </div>
 
@@ -391,7 +394,7 @@ const nextStates = {
           role="alert"
           data-testid="zero-rule-banner"
         >
-          This policy has no rules, so it refuses every reader. Add a rule to let anyone in.
+          {{ t.zero_rules }}
         </div>
 
         <p
@@ -408,7 +411,7 @@ const nextStates = {
             <strong>{{ rule.effect }}</strong> — {{ rule.label }}
             <code class="ml-2 text-xs">{{ JSON.stringify(rule.requirement) }}</code>
             <button type="button" class="ml-2 text-red-700 underline" @click="removeRule(rule)">
-              Remove
+              {{ t.remove }}
             </button>
           </li>
         </ol>
@@ -419,7 +422,7 @@ const nextStates = {
           @submit.prevent="addRule"
         >
           <label
-            >Label
+            >{{ t.label }}
             <input
               v-model="ruleForm.label"
               name="label"
@@ -427,18 +430,18 @@ const nextStates = {
               class="mt-1 block w-full rounded border px-2 py-1"
           /></label>
           <label
-            >Effect
+            >{{ t.effect }}
             <select
               v-model="ruleForm.effect"
               name="effect"
               class="mt-1 block w-full rounded border px-2 py-1"
             >
-              <option value="allow">Allow</option>
-              <option value="deny">Deny</option>
+              <option value="allow">{{ t.allow }}</option>
+              <option value="deny">{{ t.deny }}</option>
             </select>
           </label>
           <label class="col-span-2"
-            >Who
+            >{{ t.who }}
             <select
               :value="choice"
               class="mt-1 block w-full rounded border px-2 py-1"
@@ -451,7 +454,7 @@ const nextStates = {
             </select>
           </label>
           <label class="col-span-2"
-            >Requirement (JSON)
+            >{{ t.requirement }}
             <textarea
               v-model="ruleForm.requirement"
               name="requirement"
@@ -460,14 +463,14 @@ const nextStates = {
             ></textarea>
           </label>
           <label
-            >Versions (comma-separated)
+            >{{ t.versions }}
             <input
               v-model="ruleForm.versions"
               name="versions"
               class="mt-1 block w-full rounded border px-2 py-1"
           /></label>
           <label
-            >Paths (comma-separated)
+            >{{ t.paths }}
             <input
               v-model="ruleForm.paths"
               name="paths"
@@ -478,7 +481,7 @@ const nextStates = {
             class="rounded bg-gray-900 px-3 py-1 text-white"
             :disabled="ruleForm.processing"
           >
-            Add rule
+            {{ t.add_rule }}
           </button>
         </form>
       </template>
@@ -486,7 +489,7 @@ const nextStates = {
 
     <!-- Share links and reader tokens -->
     <section class="mt-10" aria-labelledby="share-heading">
-      <h2 id="share-heading" class="text-lg font-semibold">Share links and reader tokens</h2>
+      <h2 id="share-heading" class="text-lg font-semibold">{{ t.share_heading }}</h2>
 
       <div
         v-if="issuedSecret"
@@ -494,7 +497,7 @@ const nextStates = {
         role="status"
         data-testid="issued-secret"
       >
-        <p class="font-semibold">Copy this now — it is shown once.</p>
+        <p class="font-semibold">{{ t.copy_now }}</p>
         <p class="mt-1 break-all font-mono">{{ issuedSecret.url ?? issuedSecret.secret }}</p>
       </div>
 
@@ -510,11 +513,11 @@ const nextStates = {
       <table v-if="shareLinks.length" class="mt-3 w-full text-left text-sm">
         <thead>
           <tr>
-            <th>Label</th>
-            <th>Kind</th>
-            <th>Expires</th>
-            <th>Uses</th>
-            <th>Status</th>
+            <th>{{ t.label }}</th>
+            <th>{{ t.kind }}</th>
+            <th>{{ t.expires }}</th>
+            <th>{{ t.uses }}</th>
+            <th>{{ t.col_status }}</th>
             <th></th>
           </tr>
         </thead>
@@ -526,7 +529,7 @@ const nextStates = {
             <td>
               {{ link.uses }}<template v-if="link.max_uses"> / {{ link.max_uses }}</template>
             </td>
-            <td>{{ link.revoked_at ? 'revoked' : 'live' }}</td>
+            <td>{{ link.revoked_at ? t.revoked : t.live }}</td>
             <td>
               <button
                 v-if="!link.revoked_at"
@@ -535,7 +538,7 @@ const nextStates = {
                 :data-testid="`revoke-${link.label}`"
                 @click="revoke(link)"
               >
-                Revoke
+                {{ t.revoke }}
               </button>
             </td>
           </tr>
@@ -549,7 +552,7 @@ const nextStates = {
         @submit.prevent="issue"
       >
         <label
-          >Binding
+          >{{ t.binding }}
           <select
             v-model="shareForm.binding_id"
             name="binding_id"
@@ -560,18 +563,18 @@ const nextStates = {
           </select>
         </label>
         <label
-          >Kind
+          >{{ t.kind }}
           <select
             v-model="shareForm.kind"
             name="kind"
             class="mt-1 block w-full rounded border px-2 py-1"
           >
-            <option value="shared_link">Share link</option>
-            <option value="reader_token">Reader token</option>
+            <option value="shared_link">{{ t.share_link }}</option>
+            <option value="reader_token">{{ t.reader_token }}</option>
           </select>
         </label>
         <label
-          >Label
+          >{{ t.label }}
           <input
             v-model="shareForm.label"
             name="label"
@@ -579,7 +582,7 @@ const nextStates = {
             class="mt-1 block w-full rounded border px-2 py-1"
         /></label>
         <label
-          >Expires
+          >{{ t.expires }}
           <input
             v-model="shareForm.expires_at"
             name="expires_at"
@@ -587,7 +590,7 @@ const nextStates = {
             class="mt-1 block w-full rounded border px-2 py-1"
         /></label>
         <label
-          >Maximum uses
+          >{{ t.max_uses }}
           <input
             v-model="shareForm.max_uses"
             name="max_uses"
@@ -596,7 +599,7 @@ const nextStates = {
             class="mt-1 block w-full rounded border px-2 py-1"
         /></label>
         <label
-          >Password (optional)
+          >{{ t.password_optional }}
           <input
             v-model="shareForm.password"
             name="password"
@@ -609,11 +612,11 @@ const nextStates = {
           class="rounded bg-gray-900 px-3 py-1 text-white"
           :disabled="shareForm.processing"
         >
-          Issue
+          {{ t.issue }}
         </button>
       </form>
       <p v-else class="mt-2 text-sm text-gray-600">
-        Create a share-link or reader-token binding to issue links.
+        {{ t.no_share_bindings }}
       </p>
     </section>
   </main>

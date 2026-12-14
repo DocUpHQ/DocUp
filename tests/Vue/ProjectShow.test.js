@@ -40,9 +40,33 @@ describe('Project page: break-glass', () => {
   })
   afterEach(() => page?.unmount())
 
+  /*
+   * The page's copy arrives as `t` (§9.5.2, RM-71). The messages these tests
+   * read are given in full, so the placeholders are seen being filled. Every
+   * other key answers with its own name in brackets.
+   */
+  const t = new Proxy(
+    {
+      break_glass_used: ':used of :max openings used this hour.',
+      break_glass_open_by: 'Open, by :who, until :until: :reason',
+      you: 'you',
+      queue_position: 'position :position, :running running; starts in :wait',
+      wait_minutes: 'about :minutes minutes',
+      wait_one_minute: 'about a minute',
+    },
+    {
+      get: (messages, key) =>
+        typeof key !== 'string' || key.startsWith('__v') || key === 'then' || key === 'toJSON'
+          ? undefined
+          : (messages[key] ?? `[${key}]`),
+      has: () => true,
+    },
+  )
+
   const base = {
     organisation: { slug: 'acme' },
     project: { slug: 'guide', name: 'Guide' },
+    t,
   }
 
   const owner = (overrides = {}) => ({
@@ -105,13 +129,36 @@ describe('Project page: break-glass', () => {
     })
 
     const open = page.el.querySelector('[data-testid="break-glass-open"]').textContent
-    expect(open).toContain('Dana')
-    expect(open).toContain('Restoring the release notes')
+    expect(open).toContain('Open, by Dana, until')
+    expect(open).toContain(': Restoring the release notes')
 
     page.el.querySelector('[data-testid="break-glass-close-0193-aaaa"]').click()
     await settle()
 
     expect(destroy).toHaveBeenCalledTimes(1)
     expect(destroy.mock.calls[0][0]).toBe('/o/acme/break-glass/0193-aaaa')
+  })
+
+  it('fills a queued build with its position and wait', async () => {
+    const queued = (id, seconds) => ({
+      id,
+      version: 'latest',
+      state: 'queued',
+      queue_position: 2,
+      running: 1,
+      estimated_wait_seconds: seconds,
+      started_at: null,
+    })
+
+    page = await mount(Show, {
+      ...base,
+      builds: [queued('b-1', 150), queued('b-2', 70), queued('b-3', 30), queued('b-4', null)],
+    })
+
+    const cell = (id) => page.el.querySelector(`[data-testid="queue-${id}"]`).textContent.trim()
+    expect(cell('b-1')).toBe('position 2, 1 running; starts in about 3 minutes')
+    expect(cell('b-2')).toBe('position 2, 1 running; starts in about a minute')
+    expect(cell('b-3')).toBe('position 2, 1 running; starts in [wait_under_minute]')
+    expect(cell('b-4')).toBe('position 2, 1 running; starts in [wait_unknown]')
   })
 })

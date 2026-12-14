@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import { computed, reactive, ref } from 'vue'
 import { router, usePage } from '@inertiajs/vue3'
+import CodedText from '../../Components/CodedText.vue'
+import { fill } from '../../messages.js'
 
 // 🛑 SPEC 8.14.6's draft, preview and publish, and SPEC 8.14.11's upload (Phase 43,
 // RM-19 D1-01). Every rule is the server's: a draft is validated when it is
@@ -19,6 +21,9 @@ const props = defineProps({
   assets: { type: Array, default: () => [] },
   preview: { type: Object, default: null },
   status: { type: String, default: null },
+
+  // §9.5.2: every string on the page, from lang/<locale>/dashboard.php (RM-71).
+  t: { type: Object, required: true },
 })
 
 const page = usePage()
@@ -84,11 +89,9 @@ const previewColour = (name) => props.preview?.branding?.theme?.tokens?.[name]?.
 
 <template>
   <main class="mx-auto max-w-5xl p-8">
-    <h1 class="text-2xl font-semibold">Theme</h1>
+    <h1 class="text-2xl font-semibold">{{ t.title }}</h1>
     <p class="mt-2 text-sm text-gray-600">
-      Branding for <strong>{{ project.name }}</strong>. A draft changes nothing a reader sees until
-      it is published, and the preview below is the exact branding a reader of the chosen version
-      would receive.
+      {{ t.intro_before }} <strong>{{ project.name }}</strong>. {{ t.intro_after }}
     </p>
 
     <p
@@ -102,13 +105,12 @@ const previewColour = (name) => props.preview?.branding?.theme?.tokens?.[name]?.
 
     <!-- ───────────────────────────────────────────── SPEC 8.14.6's draft -->
     <section class="mt-8" data-testid="theme-draft">
-      <h2 class="text-lg font-medium">Draft a revision</h2>
+      <h2 class="text-lg font-medium">{{ t.draft }}</h2>
       <form class="mt-4 space-y-3" @submit.prevent="saveDraft">
         <label class="block text-sm" for="theme-tokens">
-          <strong>Tokens</strong>
+          <strong>{{ t.tokens }}</strong>
           <span class="block text-gray-600">
-            A JSON object of token names and values. Colour tokens take a value or a
-            <code>{"light": …, "dark": …}</code> pair.
+            <CodedText :text="t.tokens_help" />
           </span>
         </label>
         <textarea
@@ -130,7 +132,7 @@ const previewColour = (name) => props.preview?.branding?.theme?.tokens?.[name]?.
         </p>
 
         <label class="block text-sm" for="theme-version">
-          <strong>Preview on version</strong>
+          <strong>{{ t.preview_version }}</strong>
         </label>
         <select
           id="theme-version"
@@ -147,7 +149,7 @@ const previewColour = (name) => props.preview?.branding?.theme?.tokens?.[name]?.
         </select>
 
         <details class="text-sm text-gray-600">
-          <summary>Token names</summary>
+          <summary>{{ t.token_names }}</summary>
           <p class="mt-2 font-mono text-xs">{{ token_names.join(', ') }}</p>
         </details>
 
@@ -156,7 +158,7 @@ const previewColour = (name) => props.preview?.branding?.theme?.tokens?.[name]?.
           class="rounded bg-gray-900 px-3 py-1.5 text-sm font-medium text-white"
           data-testid="save-draft"
         >
-          Save draft and preview
+          {{ t.save_draft }}
         </button>
       </form>
     </section>
@@ -164,10 +166,13 @@ const previewColour = (name) => props.preview?.branding?.theme?.tokens?.[name]?.
     <!-- ─────────────────────────────────────────── SPEC 8.14.6's preview -->
     <section v-if="preview" class="mt-10" data-testid="theme-preview">
       <h2 class="text-lg font-medium">
-        Preview of this revision<span v-if="preview.version"> on {{ preview.version }}</span>
+        {{ t.preview_title
+        }}<span v-if="preview.version">
+          {{ fill(t.preview_on, { version: preview.version }) }}</span
+        >
       </h2>
       <p class="mt-1 text-sm text-gray-600">
-        Stylesheet:
+        {{ t.stylesheet }}
         <a :href="preview.branding.theme.stylesheet" class="underline">{{
           preview.branding.theme.stylesheet
         }}</a>
@@ -189,19 +194,21 @@ const previewColour = (name) => props.preview?.branding?.theme?.tokens?.[name]?.
             color: previewColour('color.brand.on-primary') ?? 'inherit',
           }"
         >
-          Primary
+          {{ t.primary }}
         </span>
       </div>
 
       <table class="mt-4 w-full text-left text-sm">
         <caption class="sr-only">
-          Resolved tokens
+          {{
+            t.resolved_tokens
+          }}
         </caption>
         <thead>
           <tr>
-            <th scope="col" class="py-1">Token</th>
-            <th scope="col" class="py-1">Light</th>
-            <th scope="col" class="py-1">Dark</th>
+            <th scope="col" class="py-1">{{ t.col_token }}</th>
+            <th scope="col" class="py-1">{{ t.col_light }}</th>
+            <th scope="col" class="py-1">{{ t.col_dark }}</th>
           </tr>
         </thead>
         <tbody>
@@ -221,15 +228,14 @@ const previewColour = (name) => props.preview?.branding?.theme?.tokens?.[name]?.
         <label class="flex items-start gap-3 text-sm">
           <input v-model="publishing.override_contrast" type="checkbox" class="mt-1" />
           <span>
-            <strong>Publish below 3:1 contrast.</strong>
+            <strong>{{ t.override_contrast }}</strong>
             <span class="block text-gray-600">
-              Publication is refused below 3:1. An override needs a reason and is audited for as
-              long as the revision is live.
+              {{ t.override_help }}
             </span>
           </span>
         </label>
         <label v-if="publishing.override_contrast" class="block text-sm" for="theme-reason">
-          <strong>Reason</strong>
+          <strong>{{ t.reason }}</strong>
         </label>
         <input
           v-if="publishing.override_contrast"
@@ -246,27 +252,31 @@ const previewColour = (name) => props.preview?.branding?.theme?.tokens?.[name]?.
           class="rounded bg-gray-900 px-3 py-1.5 text-sm font-medium text-white"
           data-testid="publish-revision"
         >
-          Publish this revision
+          {{ t.publish }}
         </button>
       </form>
     </section>
 
     <!-- ────────────────────────────────────────────────────── revisions -->
     <section class="mt-10" data-testid="theme-revisions">
-      <h2 class="text-lg font-medium">Revisions</h2>
+      <h2 class="text-lg font-medium">{{ t.revisions }}</h2>
       <p v-if="revisions.length === 0" class="mt-2 text-sm text-gray-600">
-        No revision yet. The project inherits its organisation's theme.
+        {{ t.no_revisions }}
       </p>
       <table v-else class="mt-4 w-full text-left text-sm">
         <caption class="sr-only">
-          Theme revisions, newest first
+          {{
+            t.revisions_caption
+          }}
         </caption>
         <thead>
           <tr>
-            <th scope="col" class="py-1">Revision</th>
-            <th scope="col" class="py-1">State</th>
-            <th scope="col" class="py-1">Contrast</th>
-            <th scope="col" class="py-1"><span class="sr-only">Actions</span></th>
+            <th scope="col" class="py-1">{{ t.col_revision }}</th>
+            <th scope="col" class="py-1">{{ t.col_state }}</th>
+            <th scope="col" class="py-1">{{ t.col_contrast }}</th>
+            <th scope="col" class="py-1">
+              <span class="sr-only">{{ t.col_actions }}</span>
+            </th>
           </tr>
         </thead>
         <tbody>
@@ -275,7 +285,7 @@ const previewColour = (name) => props.preview?.branding?.theme?.tokens?.[name]?.
             <td class="py-1">{{ revision.state }}</td>
             <td class="py-1">
               {{ revision.contrast_verdict
-              }}<span v-if="revision.contrast_override"> (overridden)</span>
+              }}<span v-if="revision.contrast_override"> {{ t.overridden }}</span>
             </td>
             <td class="py-1">
               <button
@@ -283,7 +293,7 @@ const previewColour = (name) => props.preview?.branding?.theme?.tokens?.[name]?.
                 class="underline"
                 @click="previewOn(revision.id, draft.version)"
               >
-                Preview
+                {{ t.preview }}
               </button>
             </td>
           </tr>
@@ -293,20 +303,19 @@ const previewColour = (name) => props.preview?.branding?.theme?.tokens?.[name]?.
 
     <!-- ───────────────────────────────────────────── SPEC 8.14.11's upload -->
     <section class="mt-10" data-testid="theme-assets">
-      <h2 class="text-lg font-medium">Assets</h2>
+      <h2 class="text-lg font-medium">{{ t.assets }}</h2>
       <p class="mt-2 text-sm text-gray-600">
-        Uploads are sniffed and re-encoded, SVG is sanitised, and the file's own name is discarded.
-        The stored hash is the value an asset token takes.
+        {{ t.assets_intro }}
       </p>
       <form class="mt-4 flex flex-wrap items-end gap-3" @submit.prevent="sendUpload">
         <label class="text-sm" for="asset-kind">
-          <strong class="block">Kind</strong>
+          <strong class="block">{{ t.kind }}</strong>
           <select id="asset-kind" v-model="upload.kind" class="rounded border border-gray-300 p-1">
             <option v-for="kind in asset_kinds" :key="kind" :value="kind">{{ kind }}</option>
           </select>
         </label>
         <label class="text-sm" for="asset-label">
-          <strong class="block">Label</strong>
+          <strong class="block">{{ t.label }}</strong>
           <input
             id="asset-label"
             v-model="upload.label"
@@ -315,7 +324,7 @@ const previewColour = (name) => props.preview?.branding?.theme?.tokens?.[name]?.
           />
         </label>
         <label class="text-sm" for="asset-file">
-          <strong class="block">File</strong>
+          <strong class="block">{{ t.file }}</strong>
           <input id="asset-file" ref="file" type="file" />
         </label>
         <button
@@ -323,7 +332,7 @@ const previewColour = (name) => props.preview?.branding?.theme?.tokens?.[name]?.
           class="rounded bg-gray-900 px-3 py-1.5 text-sm font-medium text-white"
           data-testid="upload-asset"
         >
-          Upload
+          {{ t.upload }}
         </button>
       </form>
       <p v-if="errors.file" class="mt-2 text-sm text-red-700" data-testid="theme-file-error">

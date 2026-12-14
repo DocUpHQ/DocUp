@@ -11,6 +11,8 @@ defineProps({
   // question the installation could have answered.
   required: { type: Boolean, default: false },
   enrolled: { type: Boolean, default: false },
+  // §9.5.2: every string on the page, from lang/<locale>/auth.php (RM-71).
+  t: { type: Object, required: true },
 
   // SPEC 12.1's role names — only the ones that oblige enrolment. Listing all
   // of them would invite the reader to work out which, and they would guess
@@ -110,23 +112,19 @@ function done() {
 
 <template>
   <main class="mx-auto max-w-xl p-8">
-    <h1 class="text-2xl font-semibold">Set up two-factor authentication</h1>
+    <h1 class="text-2xl font-semibold">{{ t.title }}</h1>
 
     <p v-if="required" class="mt-3 rounded bg-amber-50 p-4 text-sm text-amber-900">
       <!-- SPEC 8.13.4: "required above `project_writer`" — so the reason is
            knowable, and printing it saves one support conversation per person. -->
-      Your account holds a role that requires it:
-      <strong>{{ because.join(', ') || 'an administrative role' }}</strong>.
-      <template v-if="installationWide">
-        Two-factor authentication is required across this installation.
-      </template>
-      <template v-else> It is required by an organisation you are a member of. </template>
-      You will not be able to use the dashboard until this is finished.
+      {{ t.required_because }}
+      <strong>{{ because.join(', ') || t.an_administrative_role }}</strong>.
+      {{ installationWide ? t.required_installation : t.required_organisation }}
+      {{ t.blocked_until_done }}
     </p>
 
     <p v-else class="mt-3 text-sm text-gray-600">
-      Two-factor authentication is not required for your account. Setting it up anyway is a good
-      idea.
+      {{ t.optional }}
     </p>
 
     <p
@@ -134,7 +132,7 @@ function done() {
       class="mt-6 rounded bg-green-50 p-4 text-sm text-green-900"
       data-testid="already-enrolled"
     >
-      Two-factor authentication is already set up on this account.
+      {{ t.already_enrolled }}
     </p>
 
     <section v-if="!enrolled" class="mt-8">
@@ -146,25 +144,25 @@ function done() {
         data-testid="begin"
         @click="begin"
       >
-        Start
+        {{ t.start }}
       </button>
 
       <div v-else-if="!recovery.length">
         <p class="text-sm text-gray-600">
-          Scan this with an authenticator app, then enter the six-digit code it shows.
+          {{ t.scan }}
         </p>
 
         <!-- Fortify renders the SVG server-side; it carries no script. -->
         <div class="mt-4 inline-block rounded border border-gray-200 p-4" v-html="qr" />
 
         <p class="mt-3 text-xs text-gray-500">
-          Cannot scan it? Enter this key by hand:
+          {{ t.manual_key }}
           <code class="font-mono">{{ secret }}</code>
         </p>
 
         <form class="mt-6 flex items-end gap-3" @submit.prevent="confirm">
           <label class="block text-sm">
-            <span class="text-gray-500">Code from your app</span>
+            <span class="text-gray-500">{{ t.code }}</span>
             <input
               v-model="code"
               class="mt-1 w-32 rounded border-gray-300 font-mono text-sm"
@@ -180,22 +178,21 @@ function done() {
             :disabled="working || !code"
             data-testid="confirm"
           >
-            Confirm
+            {{ t.confirm }}
           </button>
         </form>
       </div>
 
       <div v-else data-testid="recovery-codes">
         <p class="rounded bg-green-50 p-4 text-sm text-green-900">
-          Two-factor authentication is on.
+          {{ t.enabled }}
         </p>
 
         <!-- 🛑 Shown once, and said to be shown once. A person who closes this
              without saving them has one route back in: an operator clearing
              the columns. -->
         <p class="mt-6 text-sm text-gray-600">
-          Save these recovery codes somewhere safe. Each one works once, and this is the only time
-          they are shown.
+          {{ t.save_codes }}
         </p>
 
         <ul class="mt-3 grid grid-cols-2 gap-1 rounded bg-gray-50 p-4 font-mono text-xs">
@@ -208,7 +205,7 @@ function done() {
           data-testid="done"
           @click="done"
         >
-          Continue to the dashboard
+          {{ t.continue }}
         </button>
       </div>
     </section>
