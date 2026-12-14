@@ -133,6 +133,21 @@ that is not counted. No hostname then reads as pointed at DocUp, so none is
 certified, and `docup:doctor` warns that the wildcard "answers only with
 private, link-local or reserved addresses".
 
+## Hostnames that look like other hostnames
+
+A custom domain is refused as `domain.host_confusable` when an address bar would
+show it as a different name:
+
+- **Mixed scripts in one label.** `dоcs.example.com` with a Cyrillic `о`.
+- **A label that reads as ASCII.** `аррӏе.com` is wholly Cyrillic, yet it reads as
+  `apple`. It is refused when every non-ASCII character in the label is a
+  look-alike of an ASCII letter or digit, as Unicode's confusables data (UTS 39)
+  defines them.
+
+A label with even one character that has no ASCII double stands, so Russian,
+Greek, German, Korean, Hebrew and Japanese names work as they should. The
+`xn--` spelling of a name gets the same answer as the name itself.
+
 ## Checking it
 
 ```bash
