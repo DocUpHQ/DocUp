@@ -791,6 +791,28 @@ A `503` is sent with `Cache-Control: no-store`. A cached `503` would outlive the
 window and keep the dashboard "down" for whoever happened to ask during it,
 clearing by itself later — which is the hardest kind of fault to diagnose.
 
+## More than one host
+
+One host running `docker compose` is the supported topology, and nothing
+else has been tested. What follows is what a second host would need. Each
+line is either already true of DocUp or something you would have to
+provide. None of it has been run, so treat it as preconditions, not as a
+recipe.
+
+| Precondition | Why | Where DocUp stands |
+|---|---|---|
+| Shared artifact storage | Every replica serves the same artifacts and writes the same publish pointers. A per-host directory serves whatever that host happened to ingest. | `DOCUP_ARTIFACT_DRIVER=s3` is built. With `local`, the directory has to be a volume every host mounts read-write. |
+| One database, one Valkey | Sessions, the queue, the cache and the scheduler's locks all live there, and a replica with its own copy keeps its own idea of who is signed in. | The defaults (`SESSION_DRIVER`, `QUEUE_CONNECTION` and `CACHE_STORE` all `database`) are already shared, as long as every host points at the same database. |
+| One scheduler run per task | A sweep that runs on two hosts at once double-sends notifications and writes the same audit anchors twice. | Every scheduled task in `routes/console.php` carries `onOneServer()`, which takes a lock in the shared cache store. Running the scheduler on every host is safe for that reason, and only while the cache store is shared. |
+| Exactly one runtime-socket holder per build host | The `runner` service mounts the container runtime's socket, and the build sandbox's guarantees assume one process on that host starts build containers. | Run one `runner` per build host. Scale out by adding build hosts, not by adding runners on one host. |
+| A bounded authorisation cache per worker | Under the nginx edge's Tier B, nginx caches each authorisation subrequest on the host that made it. Each replica keeps its own cache, so how soon a revoked reader stops being served differs between replicas. | `deploy/nginx.conf` ships this cache commented out. Once you enable it, `max_size=256m` bounds its size, and `fastcgi_cache_valid 200 204 5m` caps how long one replica keeps serving a revoked reader at five minutes. Replicas don't share it. |
+| Shared certificate storage for the edge | A certificate the proxy obtained on one host isn't on the others. No maintained first-party SQL storage module exists for the edge's own certificate store. | Use an RWX volume or an object store for the proxy's storage, or serve certificates from the database (§8.10.14, `docup:tls:certificate`), which every replica already reads at handshake. |
+
+The last row is the one most likely to fail quietly. On-demand issuance
+still works on each host, which makes this look healthy. What actually
+happens is that every host spends the CA's rate limit on its own copy of
+each custom domain's certificate.
+
 ## When DocUp is down
 
 This manual builds with plain `mkdocs build` and no DocUp involved. That is
