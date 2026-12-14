@@ -81,6 +81,26 @@ return [
         'password_optional' => 'Mot de passe (facultatif)',
         'issue' => 'Émettre',
         'no_share_bindings' => 'Créez une liaison de type lien de partage ou jeton de lecteur pour émettre des liens.',
+        // The flash statuses the access controllers send, by code (RM-71).
+        'statuses' => [
+            'binding-created' => 'Liaison créée. Elle commence à l’état de brouillon : vérifiez-la avant que les lecteurs puissent l’utiliser.',
+            'binding-draft' => 'Liaison repassée en brouillon.',
+            'binding-verifying' => 'Liaison passée en vérification. Sondez-la et testez une connexion avant de l’activer.',
+            'binding-active' => 'Liaison activée. Les lecteurs peuvent maintenant se connecter avec elle.',
+            'binding-degraded' => 'Liaison marquée comme dégradée.',
+            'binding-disabled' => 'Liaison désactivée. Aucun lecteur ne peut plus se connecter avec elle.',
+            'binding-deleted' => 'Liaison supprimée.',
+            'binding-probe-passed' => 'La sonde a réussi.',
+            'binding-probe-failed' => 'La sonde a échoué. La liaison reste dans son état.',
+            'binding-test-login-passed' => 'La connexion de test a réussi.',
+            'binding-test-login-failed' => 'La connexion de test a échoué. Rien n’a été activé.',
+            'policy-created' => 'Politique de lecture créée. Elle n’a encore aucune règle, elle refuse donc tous les lecteurs.',
+            'rule-added' => 'Règle ajoutée.',
+            'rule-removed' => 'Règle retirée.',
+            'share-link-revoked' => 'Révoqué. Le lien cesse de fonctionner dès sa prochaine utilisation.',
+            'break-glass-opened' => 'Accès d’urgence ouvert. Il est audité et expire de lui-même.',
+            'break-glass-closed' => 'Accès d’urgence fermé.',
+        ],
     ],
 
     /*

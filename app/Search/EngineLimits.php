@@ -89,44 +89,44 @@ final readonly class EngineLimits
     {
         $min = $this->minTokenSize;
 
+        // §9.5.2: the words are in lang/<locale>/search.php (RM-71). The
+        // English there is the wording the API has always returned.
+        $t = static fn (string $key, array $values = []): string => (string) __('search.illustration.'.$key, $values);
+        $count = $this->stopwordCount;
+
         return [
             [
                 'term' => 'go',
-                'outcome' => $min > 2 ? 'no results' : 'results',
+                'outcome' => $min > 2 ? $t('no_results') : $t('results'),
                 'why' => $min > 2
-                    ? "two characters, and this server's minimum indexed token is {$min}"
-                    : "this server's minimum indexed token has been lowered to {$min}, so two-character terms do match",
+                    ? $t('short_refused', ['min' => $min])
+                    : $t('short_allowed', ['min' => $min]),
                 'live' => true,
             ],
             [
                 'term' => 'the',
-                'outcome' => 'no results',
+                'outcome' => $t('no_results'),
                 'why' => $this->stopwordTable === null
-                    ? "a stopword; this server has {$this->stopwordCount} of them"
-                    : "a stopword in {$this->stopwordTable}, this server's configured list of {$this->stopwordCount}",
+                    ? $t('stopword', ['count' => $count])
+                    : $t('stopword_table', ['table' => $this->stopwordTable, 'count' => $count]),
                 'live' => true,
             ],
             [
                 'term' => 'authentcation',
-                'outcome' => 'no results',
-                'why' => $this->typoTolerance
-                    ? 'this engine tolerates typos, so a misspelling still matches'
-                    : 'a misspelling, and this engine has no typo tolerance',
+                'outcome' => $t('no_results'),
+                'why' => $this->typoTolerance ? $t('typo_tolerated') : $t('typo_refused'),
                 'live' => true,
             ],
             [
                 'term' => 'deploying',
-                'outcome' => $this->stemming ? 'matches deploy' : 'does not match deploy',
-                'why' => $this->stemming
-                    ? 'this engine stems, so the two share a root'
-                    : 'this engine does not stem: a word matches only itself',
+                'outcome' => $this->stemming ? $t('matches_deploy') : $t('not_deploy'),
+                'why' => $this->stemming ? $t('stems') : $t('no_stem'),
                 'live' => true,
             ],
             [
                 'term' => 'api',
-                'outcome' => 'about 100,000 results',
-                'why' => 'three characters clears the minimum, so a common term matches half the corpus '
-                    .'(measured at '.number_format(self::MEASURED_AT_SECTIONS).' sections, ADR 0004)',
+                'outcome' => $t('about_100k'),
+                'why' => $t('common_term', ['sections' => number_format(self::MEASURED_AT_SECTIONS)]),
                 'live' => false,
             ],
         ];

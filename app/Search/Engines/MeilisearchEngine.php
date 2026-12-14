@@ -174,9 +174,8 @@ final readonly class MeilisearchEngine implements SearchEngine
                 EngineCapability::Highlighting->value => true,
             ],
             [
-                EngineCapability::Stemming->value => 'No stemming. Meilisearch tolerates typos, which covers many of the same misses, but '
-                    .'`deploying` still does not match `deploy` — the same limit the default engine has, '
-                    .'reached by a different route.',
+                // §9.5.2: the notes are in lang/<locale>/search.php (RM-71).
+                EngineCapability::Stemming->value => (string) __('search.note.meilisearch_stemming'),
                 /*
                  * 🛑 The two capabilities this engine HAS and DocUp does not
                  * offer are stated here rather than silently enjoyed.
@@ -188,9 +187,7 @@ final readonly class MeilisearchEngine implements SearchEngine
                  * which is a better result for the same reader with no syntax
                  * at all.
                  */
-                EngineCapability::Prefix->value => 'Applied by the engine to the last word of a query, as Meilisearch does by default. There is '
-                    .'no prefix OPERATOR, because §8.16.12 fixes one syntax for every driver and the default '
-                    .'engine has none.',
+                EngineCapability::Prefix->value => (string) __('search.note.meilisearch_prefix'),
             ],
         );
     }
