@@ -174,16 +174,18 @@ final class SharedOrigin
             ->where('shared_origin', true)
             ->get();
 
+        /*
+         * No "more than one mount" short-cut: every hostname found carries this
+         * project's mount, and a single mount is one privacy level, which the
+         * check answers for itself in one query.
+         */
         foreach ($shared as $domain) {
             self::lock($domain);
 
-            $mounts = array_values(
+            self::assertOnePrivacyLevel(
+                $domain,
                 DomainMount::query()->withoutGlobalScopes()->where('domain_id', $domain->id)->sharedLock()->get()->all(),
             );
-
-            if (count($mounts) > 1) {
-                self::assertOnePrivacyLevel($domain, $mounts, uncommitted: true);
-            }
         }
     }
 
@@ -194,17 +196,15 @@ final class SharedOrigin
      *
      * Rows stored before the rule was enforced, and versions that discovery
      * created on a shared hostname, are the states this exists to find.
+     *
+     * Ask it only of a hostname flagged `shared_origin`, as doctor does. One
+     * project whose versions differ is not a shared-origin question, and on
+     * an unshared hostname this would report it as one.
      */
     public static function mismatch(Domain $domain): ?string
     {
-        $mounts = array_values(DomainMount::query()->where('domain_id', $domain->id)->get()->all());
-
-        if (count($mounts) < 2) {
-            return null;
-        }
-
         try {
-            self::assertOnePrivacyLevel($domain, $mounts);
+            self::assertOnePrivacyLevel($domain, DomainMount::query()->where('domain_id', $domain->id)->get()->all());
         } catch (DomainRefused $mixed) {
             return $mixed->getMessage();
         }
@@ -343,14 +343,11 @@ final class SharedOrigin
      * are compared first because they cost one query, and the kernel is asked
      * only about a hostname whose columns already agree.
      *
-     * @param  list<DomainMount>  $mounts
-     * @param  bool  $uncommitted  asked inside a write that changed a project's
-     *                             access and may still roll back
-     *                             ({@see self::recheck()})
+     * @param  array<int, DomainMount>  $mounts
      *
      * @throws DomainRefused
      */
-    private static function assertOnePrivacyLevel(Domain $domain, array $mounts, bool $uncommitted = false): void
+    private static function assertOnePrivacyLevel(Domain $domain, array $mounts): void
     {
         $projects = self::projectsOf($mounts);
 
@@ -422,7 +419,14 @@ final class SharedOrigin
                         '',
                     ),
                     language: $version->language,
-                    uncommitted: $uncommitted,
+                    /*
+                     * 🛑 Uncached, always. admit() and recheck() both ask from
+                     * inside a write that may still roll back, and a rolled-back
+                     * epoch is reused by the next real bump, so an answer cached
+                     * here would be served under that future epoch (RM-229).
+                     * doctor's read is rare enough not to need the cache.
+                     */
+                    uncommitted: true,
                 );
 
                 $answers[$admitted ? 'admitted' : 'refused'] = true;
@@ -543,7 +547,7 @@ final class SharedOrigin
      * organisation. The epoch is what keys the reader-policy cache the kernel
      * consults.
      *
-     * @param  list<DomainMount>  $mounts
+     * @param  array<int, DomainMount>  $mounts
      * @return array<string, array{visibility: string, authz_epoch: int}>
      */
     private static function projectsOf(array $mounts): array
@@ -632,7 +636,7 @@ final class SharedOrigin
     }
 
     /**
-     * @param  list<DomainMount>  $mounts
+     * @param  array<int, DomainMount>  $mounts
      * @return list<string>
      */
     private static function projectIdsOf(array $mounts): array

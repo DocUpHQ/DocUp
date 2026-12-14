@@ -22,6 +22,7 @@ use App\Projects\Projects;
 use App\Support\Invalidation;
 use App\Support\Uuid;
 use App\Versions\VersionOperations;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
@@ -447,6 +448,36 @@ final class SharedOriginTest extends TestCase
         $this->assertSame('public', DB::table('projects')->where('id', $runbooks->id)->value('visibility'));
         $this->assertSame($authzBefore, $this->authzEpoch($runbooks), 'no epoch bump survives the refusal');
         $this->assertSame(0, $this->auditCount('project.visibility.changed'));
+    }
+
+    /**
+     * 🛑 The recheck holds the hostname's lock, the one admit() takes, so a
+     * visibility change and a mount arriving on the same hostname are
+     * serialised. Unlocked, each would check the other's committed state and
+     * both would pass, leaving the hostname split.
+     */
+    public function test_a_visibility_change_takes_the_shared_hostnames_lock(): void
+    {
+        $domain = $this->domain();
+        $this->domains->mount($domain, $this->project('handbook', AccessLevel::Public));
+        $runbooks = $this->project('runbooks', AccessLevel::Public);
+        $this->domains->mount($domain, $runbooks, 'runbooks');
+
+        $locks = 0;
+        DB::listen(static function (QueryExecuted $query) use (&$locks): void {
+            if (str_contains($query->sql, 'from `domains`') && str_ends_with($query->sql, 'for update')) {
+                $locks++;
+            }
+        });
+
+        try {
+            app(Projects::class)->setVisibility($runbooks, AccessLevel::Restricted);
+            $this->fail('🛑 §8.10.20: a visibility change split one origin into two privacy levels');
+        } catch (DomainRefused) {
+            // The refusal is the test above's subject; this one is about what was held while it was decided.
+        }
+
+        $this->assertSame(1, $locks, 'the recheck locks the one shared hostname before it reads its mounts');
     }
 
     /** The same change on a hostname of its own is not this rule's business. */
