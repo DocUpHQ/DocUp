@@ -196,7 +196,7 @@ place as the one that fills up.
 
 | Store | What it holds | Where | Who can read it | Retention |
 |---|---|---|---|---|
-| **Application log** | one line of JSON per record, carrying the request identifier | `stdout`, via the `stack` → `single` channel | whoever reads container logs | 90 days (`DOCUP_LOG_RETENTION_DAYS`) |
+| **Application log** | one line of JSON per record, carrying the request identifier | standard error, and a daily file on the host (`storage/logs/laravel-<date>.log`), via `stack` → `daily,stderr` | whoever reads container logs or the host | the host copy: 90 days (`DOCUP_LOG_RETENTION_DAYS`), enforced by the daily rotation. The standard-error copy: whatever your container log driver keeps |
 | **Audit log** | every administrative and security-relevant action, hash-linked | `audit_events`, append-only at the database | installation administrators | 400 days (`DOCUP_AUDIT_RETENTION_DAYS`), never below 365 |
 | **Decision log** | every reader denial, challenge and break-glass read individually, a break-glass read naming the window that admitted it; other allows aggregated | `access_decisions` | installation administrators | 90 days (`DOCUP_ACCESS_DECISION_RETENTION_DAYS`) |
 | **Security event log** | a named attack with its raw source address: today, a redeemed OIDC sign-in presented again | `security_events` | whoever can query the database; no screen shows it | 7 days (`DOCUP_SECURITY_EVENT_RETENTION_DAYS`), at most 30 |
@@ -229,8 +229,8 @@ intention.
 
 ### What DocUp does not do
 
-**It does not ship logs anywhere.** Everything goes to stdout, which is where
-every container log driver already looks, and configuring a collector is your
+**It does not ship logs anywhere.** Everything goes to standard error, which is
+where every container log driver already looks, and configuring a collector is your
 decision rather than ours — a bundled shipper would be a daemon with its own
 credentials, its own egress and its own failure modes, on a profile whose whole
 claim is that it has none of those.
@@ -641,7 +641,7 @@ expects:
  "extra":{"request_id":"56a7ecb3b68ab52b2179d23f5aee68f4"}}
 ```
 
-Set `DOCUP_LOG_FORMAT=text` while you are reading `storage/logs/laravel.log` by
+Set `DOCUP_LOG_FORMAT=text` while you are reading `storage/logs/laravel-<date>.log` by
 hand during a first install. It changes the format and nothing else — the
 identifier is still there.
 

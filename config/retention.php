@@ -365,9 +365,16 @@ return [
             'max' => 400,
             'variable' => 'DOCUP_LOG_RETENTION_DAYS',
             'tables' => [],
-            // files on disk rather than rows; swept outside SQL, which is why the tables list is empty
-            'owner' => 'log-rotation',
-            'note' => 'files on disk, redacted by the §8.5.21 Monolog processor; swept by the log rotation, not by SQL',
+            /*
+             * Files on disk rather than rows, so no tables. Swept by the
+             * `daily` channel's own rotation, which AppServiceProvider sets
+             * from this figure (RM-59: before that, nothing read it and the
+             * shipped channel was one file never rotated). The stderr copy
+             * belongs to the container log driver and the operator's
+             * collector, and its retention is theirs; the note says so.
+             */
+            'owner' => 'logging.channels.daily',
+            'note' => 'the on-host daily file, redacted by the §8.5.21 Monolog processor and rotated at this figure; the stderr copy is kept by your container log driver',
         ],
 
         'notification_deliveries' => [
