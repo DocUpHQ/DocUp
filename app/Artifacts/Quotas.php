@@ -87,18 +87,38 @@ final class Quotas
     {
         $limit = $this->versionLimit();
 
-        if ($limit === null) {
+        if ($limit === null || $this->versionSlotAvailable($projectId)) {
             return;
         }
 
-        $used = ProjectVersion::query()->where('project_id', $projectId)->count();
+        throw IngestRejected::because(
+            RejectionCode::QuotaExceeded,
+            detail: sprintf('versions per project: %d of %d used', $this->versionsUsed($projectId), $limit),
+        );
+    }
 
-        if ($used >= $limit) {
-            throw IngestRejected::because(
-                RejectionCode::QuotaExceeded,
-                detail: sprintf('versions per project: %d of %d used', $used, $limit),
-            );
-        }
+    /**
+     * Whether a project may gain one more version.
+     *
+     * The question every path that makes a version asks first (RM-272): the
+     * API's create and branch and tag discovery. Until then the quota was
+     * configured, documented and asserted by a test, and no path consulted
+     * it. Preview versions are counted, because they occupy the same rows,
+     * but are not refused: a preview is closed within §8.20.4's seven days
+     * and refusing one would fail a pull request for its project's age.
+     *
+     * @param  string  $projectId  raw 16 bytes
+     */
+    public function versionSlotAvailable(string $projectId): bool
+    {
+        $limit = $this->versionLimit();
+
+        return $limit === null || $this->versionsUsed($projectId) < $limit;
+    }
+
+    private function versionsUsed(string $projectId): int
+    {
+        return ProjectVersion::query()->where('project_id', $projectId)->count();
     }
 
     /**

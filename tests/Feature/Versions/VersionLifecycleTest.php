@@ -10,6 +10,7 @@ namespace Tests\Feature\Versions;
 use App\Artifacts\ArtifactStore;
 use App\Artifacts\FileManifest;
 use App\Auth\OrganisationContext;
+use App\Builds\FailureCatalogue;
 use App\Models\Build;
 use App\Models\Component;
 use App\Models\Organisation;
@@ -287,6 +288,20 @@ final class VersionLifecycleTest extends TestCase
         }
 
         $this->assertNull($this->project->refresh()->default_version_id);
+    }
+
+    /**
+     * Every version refusal has an explanation an operator can read (RM-272).
+     *
+     * The API returns the identifier and the dashboard looks its sentence up
+     * in {@see FailureCatalogue}; an uncatalogued one reaches the operator as
+     * a bare code. Two had no entry when the quota's was added.
+     */
+    public function test_every_version_refusal_is_catalogued(): void
+    {
+        foreach (VersionRejection::identifiers() as $identifier) {
+            $this->assertTrue(FailureCatalogue::has($identifier), $identifier.' has no catalogue entry');
+        }
     }
 
     /** 🛑 And a version of another project, which nothing in the types relates. */

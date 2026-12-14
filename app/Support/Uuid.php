@@ -102,7 +102,12 @@ final class Uuid
      */
     public static function v7(): string
     {
-        return self::toBytes(Str::uuid7()->toString());
+        // The generator's own bytes, not a round trip through toBytes(): the
+        // trip proved nothing about a value this method made, and it joined
+        // every fresh key to whatever toBytes() was last handed, which is how
+        // Psalm's taint run carried a route parameter into sixteen file, SSRF,
+        // header and HTML sinks (taint-triage.md, *Fixed*).
+        return Str::uuid7()->getBytes();
     }
 
     /** True when the value really is the 16 raw bytes of a UUID. */

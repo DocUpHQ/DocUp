@@ -11,6 +11,7 @@ use App\Access\ReaderPolicies;
 use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
 use App\Domains\DomainRefused;
+use App\Domains\DomainRejection;
 use App\Domains\Domains;
 use App\Domains\SharedOrigin;
 use App\Models\Domain;
@@ -582,7 +583,11 @@ final class SharedOriginTest extends TestCase
         $this->mountDirectly($domain, $this->project('runbooks', AccessLevel::Restricted), 'runbooks');
         DB::table('domains')->where('id', $domain->id)->update(['shared_origin' => true, 'shared_origin_acknowledged_at' => now()]);
 
-        $this->assertStringContainsString($domain->host.' mixes public and restricted', (string) SharedOrigin::mismatch($this->refreshed($domain)));
+        $this->assertSame(
+            DomainRejection::SharedOriginExposureMismatch->identifier().': '.$domain->host.' mixes public and restricted',
+            SharedOrigin::mismatch($this->refreshed($domain)),
+            'doctor quotes the refusal admit() would have thrown, identifier first',
+        );
 
         $this->context->forget();
         Artisan::call('docup:doctor', ['--json' => true]);
