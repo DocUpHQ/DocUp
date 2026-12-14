@@ -11,6 +11,7 @@ use App\Builds\Runner\ArgvTemplate;
 use App\Builds\Runner\Docker;
 use App\Builds\Runner\DockerRunnerDriver;
 use App\Builds\Runner\IsolationSelfTest;
+use App\Builds\Runner\SelfTestResult;
 use App\Builds\Runner\Warden;
 use App\Builds\RunSpecification;
 use App\Builds\Sandbox\EgressMode;
@@ -148,6 +149,50 @@ final class RunnerArgvRecordingTest extends TestCase
         $argv = $this->invocation('run');
 
         $this->assertAdjacent([ArgvTemplate::UTILITY_IMAGE, 'sh'], $argv, 'the self-test does not run the pinned utility image');
+    }
+
+    /**
+     * 🛑 RM-187: §8.5.12's self-test runs under the runtime builds get.
+     *
+     * It passed no `--runtime`, so a declared gVisor installation certified
+     * its sandbox from a runc container, and a host without `runsc` passed.
+     * The script names the runtime too, so the verdict in the spool says
+     * what was tested.
+     */
+    public function test_the_isolation_self_test_runs_under_the_declared_runtime(): void
+    {
+        config(['builds.sandbox.egress' => 'open', 'builds.sandbox.isolation' => 'gvisor']);
+
+        $docker = new Docker($this->stub);
+        (new IsolationSelfTest($docker, new Warden($docker)))->run();
+
+        $argv = $this->invocation('run');
+
+        $this->assertAdjacent(['--runtime', 'runsc'], $argv, 'the self-test ran under a runtime builds do not get');
+        $this->assertStringContainsString('docup-selftest runtime OK started under runsc', (string) end($argv));
+    }
+
+    /** No declaration, no flag: the daemon's default is what a build would get, and the verdict says so. */
+    public function test_an_undeclared_isolation_adds_no_runtime_flag(): void
+    {
+        config(['builds.sandbox.egress' => 'open', 'builds.sandbox.isolation' => null]);
+
+        $docker = new Docker($this->stub);
+        (new IsolationSelfTest($docker, new Warden($docker)))->run();
+
+        $argv = $this->invocation('run');
+
+        $this->assertNotContains('--runtime', $argv);
+        $this->assertStringContainsString('docup-selftest runtime OK the daemon default (no isolation declared)', (string) end($argv));
+    }
+
+    /** The runtime line parses as a passing check that keeps its detail whole. */
+    public function test_the_runtime_verdict_reaches_the_summary(): void
+    {
+        $result = SelfTestResult::fromOutput("docup-selftest runtime OK started under runsc\n", 'docup-selftest');
+
+        $this->assertSame([true, 'started under runsc'], $result->checks['runtime']);
+        $this->assertStringContainsString('runtime: ok (started under runsc)', $result->summary);
     }
 
     /** RM-106: the pin is a digest, so a retagged `busybox:stable` cannot change what runs. */
