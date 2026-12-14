@@ -31,6 +31,27 @@ final class GeneratorFixtures
     public const CONFIGURATION_BUDGET = 12;
 
     /**
+     * The npm fixtures' `.npmrc`: resolve as of a fixed date (RM-268).
+     *
+     * The fixtures pin their direct dependencies and ship no lockfile, so
+     * the presets take the `npm install --no-package-lock` branch and every
+     * transitive range resolves at run time. CI failed twice in an hour on a
+     * version published thirty seconds earlier that the registry's CDN did
+     * not have yet (a 404). The same float made each run install a
+     * different tree.
+     *
+     * `before` makes npm resolve every range to the newest version published
+     * before this date. The tree becomes reproducible and immune to fresh
+     * publishes, with no lockfile to generate, which would need a registry
+     * fetch. The date must stay later than every pinned version's release:
+     * moving a pin forward means moving this date with it.
+     *
+     * Repository content, read by npm inside the build sandbox. It is not the
+     * project's own `.npmrc`, whose cooldown policy is separate (§9.3.6).
+     */
+    public const string NPMRC = "before=2026-12-01T00:00:00.000Z\n";
+
+    /**
      * Every fixture, keyed by toolchain.
      *
      * @return array<string, array<string, string>> toolchain => path => contents
@@ -194,6 +215,8 @@ final class GeneratorFixtures
                 nodejs: "22"
             YAML,
 
+            '.npmrc' => self::NPMRC,
+
             // Exact versions, not ranges. §18.13's determinism note says the
             // fragment cache depends on the resolved tree being stable, and
             // a fixture that floated would also make this test's duration
@@ -235,6 +258,8 @@ final class GeneratorFixtures
                 nodejs: "22"
             YAML,
 
+            '.npmrc' => self::NPMRC,
+
             'package.json' => json_encode([
                 'name' => 'docup-fixture',
                 'private' => true,
@@ -259,6 +284,8 @@ final class GeneratorFixtures
               tools:
                 nodejs: "22"
             YAML,
+
+            '.npmrc' => self::NPMRC,
 
             'package.json' => json_encode([
                 'name' => 'docup-fixture',
