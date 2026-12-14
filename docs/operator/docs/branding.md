@@ -454,8 +454,11 @@ change; removed keys and changed grammars are, and they get a new version.
 
 These are the per-project and per-component options that trade a default
 protection for something else. None of them is an environment flag — those are
-in the unsafe-modes registry under [Running it](operations.md) — but each is
-audited when it changes and surfaced in the project's settings as a weakening.
+in the unsafe-modes registry under [Running it](operations.md). Each is set
+where the thing it belongs to is edited, through the API or the dashboard, and
+the dashboard does **not** gather them on one screen or mark them as
+weakenings. This table is the one place they are listed together; check it
+before you assume a project runs on the defaults.
 
 | Option | What it gives up | Where |
 |---|---|---|
