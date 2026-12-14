@@ -307,7 +307,7 @@ jobs:
           NO_COLOR: '1'
         run: |
           set -o pipefail
-          if php artisan test --colors=never 2>&1 | tee /tmp/tests.log; then
+          if php artisan test --colors=never --log-junit /tmp/junit-baseline.xml 2>&1 | tee /tmp/tests.log; then
             exit 0
           fi
           # Annotations take one line, so newlines are percent-encoded per the
@@ -320,6 +320,16 @@ jobs:
           )"
           echo "::error title=Test failures::${encoded}"
           exit 1
+
+      # RM-72: kept for the ASVS evidence job, which judges every citation
+      # against what the gate's jobs actually ran.
+      - name: Keep the test report as ASVS evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-baseline-${{ matrix.php }}
+          path: /tmp/junit-baseline.xml
+          if-no-files-found: error
+          retention-days: 7
 
       # 🛑 §9.3.6 says `--abandoned=fail`, and until CI-13 this said
       # `report` (CI-13): an abandoned dependency, which nobody will patch
@@ -497,6 +507,54 @@ jobs:
           php artisan docup:asvs --json > /tmp/asvs.json
           test -s /tmp/asvs.json
           ./vendor/bin/pest tests/Feature/Docs/AssurancePageTest.php
+
+  # 🛑 RM-72 (review D2-09): "every requirement maps to a PASSING test" was
+  # checked only as "every cited test EXISTS". `asvs` above stays the fast,
+  # always-on check that catches a renamed method. This job proves the rest:
+  # every cited test passed in some job of this run and failed in none.
+  #
+  # It waits on every job that runs PHP tests and keeps their JUnit reports.
+  # A cited test that skips in `baseline` for want of a container runtime, a
+  # directory or a search engine is evidence when the job built for it ran
+  # it. A citation no job runs, or that only ever skips, fails here and names
+  # its row. A failed upstream job fails this one too, which is correct: a run
+  # whose tests failed has no evidence to offer.
+  asvs-evidence:
+    name: every ASVS citation ran and passed
+    needs: [baseline, sandbox, ldap, meilisearch, tls]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.4'
+          extensions: pdo_mysql, intl, zip, gd, bcmath, sodium, pcntl, curl
+          coverage: none
+          tools: composer:v2
+
+      - name: Provide an environment file before anything boots the app
+        run: cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env
+
+      - name: Install dependencies
+        env:
+          COMPOSER_AUTH: '{"github-oauth":{"github.com":"${{ secrets.GITHUB_TOKEN }}"}}'
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Collect every job's test report
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: junit-*
+          path: /tmp/junit
+
+      - name: Every cited test passed somewhere and failed nowhere
+        run: |
+          php artisan key:generate
+          php artisan docup:asvs --check --evidence=/tmp/junit
 
   # 🛑 §17: "The abuse corpus and the sandbox-escape suite gate CI."
   # Its own job rather than a line inside the baseline run, because attribution
@@ -1232,7 +1290,17 @@ jobs:
             "NO_COLOR=${NO_COLOR}" \
             ./vendor/bin/pest \
             tests/Feature/Builds \
-            --colors=never 2>&1 | tee /tmp/sandbox.log
+            --colors=never --log-junit /tmp/junit-sandbox.xml 2>&1 | tee /tmp/sandbox.log
+
+      # RM-72: kept for the ASVS evidence job, which judges every citation
+      # against what the gate's jobs actually ran.
+      - name: Keep the test report as ASVS evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-sandbox
+          path: /tmp/junit-sandbox.xml
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Runner log, on failure
         if: failure()
@@ -1604,7 +1672,17 @@ jobs:
           set -o pipefail
           docker compose -f compose.yaml -f compose.ldap.yaml exec -T \
             -e DB_DATABASE=docup_test -e DOCUP_LDAP_E2E=1 -e NO_COLOR=1 app \
-            ./vendor/bin/pest tests/Feature/Ldap --colors=never
+            ./vendor/bin/pest tests/Feature/Ldap --colors=never --log-junit storage/logs/junit-ldap.xml
+
+      # RM-72: kept for the ASVS evidence job, which judges every citation
+      # against what the gate's jobs actually ran.
+      - name: Keep the test report as ASVS evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-ldap
+          path: storage/logs/junit-ldap.xml
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Logs, on failure
         if: failure()
@@ -1913,7 +1991,17 @@ jobs:
           set -o pipefail
           docker compose -f compose.yaml -f compose.meilisearch.yaml exec -T \
             -e DB_DATABASE=docup_test -e DOCUP_SEARCH_E2E=1 -e NO_COLOR=1 app \
-            ./vendor/bin/pest tests/Feature/Search/EngineContractTest.php --colors=never
+            ./vendor/bin/pest tests/Feature/Search/EngineContractTest.php --colors=never --log-junit storage/logs/junit-meilisearch.xml
+
+      # RM-72: kept for the ASVS evidence job, which judges every citation
+      # against what the gate's jobs actually ran.
+      - name: Keep the test report as ASVS evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-meilisearch
+          path: storage/logs/junit-meilisearch.xml
+          if-no-files-found: error
+          retention-days: 7
 
       # D1-15 (RM-146): on the default driver nothing reads the
       # engine's URL, so "no response names the engine" can only fail here.
@@ -2069,7 +2157,17 @@ jobs:
         run: |
           set -o pipefail
           docker compose -f compose.yaml -f compose.tls.yaml exec -T -e DOCUP_E2E=1 -e NO_COLOR=1 app \
-            ./vendor/bin/pest tests/Feature/Tls tests/Unit/Tls --colors=never 2>&1 | tee /tmp/tls.log
+            ./vendor/bin/pest tests/Feature/Tls tests/Unit/Tls --colors=never --log-junit storage/logs/junit-tls.xml 2>&1 | tee /tmp/tls.log
+
+      # RM-72: kept for the ASVS evidence job, which judges every citation
+      # against what the gate's jobs actually ran.
+      - name: Keep the test report as ASVS evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-tls
+          path: storage/logs/junit-tls.xml
+          if-no-files-found: error
+          retention-days: 7
 
       # §8.10.18's HTTPS redirect, through the real edge.
       #

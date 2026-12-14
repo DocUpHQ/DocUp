@@ -112,6 +112,22 @@ final class UuidTest extends TestCase
      * worth its index locality if the bytes actually sort in creation order.
      * Asserted on the raw bytes, because that is what InnoDB compares.
      */
+    /**
+     * v7() takes the generator's bytes rather than parsing its text back
+     * (taint-triage.md, *Fixed*). They must still be the bytes of a canonical
+     * version-7 UUID, which is what every key column assumes.
+     */
+    public function test_a_generated_key_is_the_bytes_of_a_canonical_version_7_uuid(): void
+    {
+        $bytes = Uuid::v7();
+        $text = Uuid::toText($bytes);
+
+        $this->assertTrue(Uuid::isBytes($bytes));
+        $this->assertSame($bytes, Uuid::toBytes($text));
+        $this->assertSame('7', $text[14], 'the version nibble');
+        $this->assertContains($text[19], ['8', '9', 'a', 'b'], 'the RFC 9562 variant');
+    }
+
     public function test_generated_keys_sort_in_creation_order(): void
     {
         $keys = [];

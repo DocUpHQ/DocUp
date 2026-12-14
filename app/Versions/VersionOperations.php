@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Versions;
 
 use App\Artifacts\ArtifactReaper;
+use App\Artifacts\Quotas;
 use App\Audit\ActorType;
 use App\Audit\Audit;
 use App\Auth\AccessLevel;
@@ -112,6 +113,14 @@ final readonly class VersionOperations
 
         if ($taken) {
             throw VersionRefused::of(VersionRejection::SlugTaken, $normalised);
+        }
+
+        // §8.8.10 (RM-272): after the slug checks, so a typo is reported as a
+        // typo even on a full project.
+        $quotas = app(Quotas::class);
+
+        if (! $quotas->versionSlotAvailable($project->id)) {
+            throw VersionRefused::of(VersionRejection::QuotaExceeded, 'versions per project: '.$quotas->versionLimit());
         }
 
         return DB::transaction(function () use ($project, $normalised, $kind, $language, $active, $listed, $actorId): ProjectVersion {

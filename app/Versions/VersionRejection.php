@@ -77,6 +77,16 @@ enum VersionRejection: string
      */
     case DefaultMustBeActive = 'default_must_be_active';
 
+    /**
+     * 🛑 §8.8.10's versions-per-project quota is full.
+     *
+     * A refusal of its own rather than `contract.quota_exceeded`, which is
+     * the ingest's code and fails a build: nothing is being ingested when a
+     * version is created by hand, and the caller's remedy is to retire a
+     * version, not to shrink an archive.
+     */
+    case QuotaExceeded = 'quota_exceeded';
+
     /** `version.<reason>`, as §8.5.15 spells an identifier. */
     public function identifier(): string
     {
