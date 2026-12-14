@@ -46,7 +46,6 @@ final class MessageFilesTest extends TestCase
         'resources/js/Pages/Projects/PolicySimulator.vue' => 44,
         'resources/js/Pages/Projects/ReaderChrome.vue' => 32,
         'resources/js/Pages/Projects/SearchSettings.vue' => 59,
-        'resources/js/Pages/Projects/Show.vue' => 29,
         'resources/js/Pages/Projects/Theme.vue' => 38,
     ];
 

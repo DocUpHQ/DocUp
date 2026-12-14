@@ -20,6 +20,51 @@ return [
     ],
 
     /*
+    | One project's page (RM-71, §9.5.2).
+    */
+    'project' => [
+        'nav_label' => 'Project settings',
+        'nav_access' => 'Access',
+        'nav_search' => 'Search',
+        'nav_policy_simulator' => 'Policy simulator',
+        'nav_analytics' => 'Analytics',
+        'nav_theme' => 'Theme',
+        'nav_reader_chrome' => 'Reader chrome',
+        'visibility' => 'Visibility',
+        'inherits_roles' => 'Inherits organisation roles',
+        'yes' => 'yes',
+        'no' => 'no',
+        'builds' => 'Builds',
+        'no_builds' => 'No builds yet.',
+        'col_version' => 'Version',
+        'col_state' => 'State',
+        'col_queue' => 'Queue',
+        'col_started' => 'Started',
+        'queue_position' => 'position :position, :running running; starts in :wait',
+        'wait_unknown' => 'unknown until a build of this version has finished',
+        'wait_under_minute' => 'under a minute',
+        'wait_one_minute' => 'about a minute',
+        'wait_minutes' => 'about :minutes minutes',
+        'composition' => 'Composition',
+        'mount_version' => 'Version',
+        'mounted_at' => 'Mounted at',
+        'primary' => '/ (primary)',
+        'source' => 'Source',
+        'repository_root' => 'repository root',
+        'min_access' => 'Minimum access',
+        'base_url_mode' => 'Base URL mode',
+        'break_glass' => 'Break-glass read access',
+        'break_glass_intro' => 'Reads this project\'s documentation for :minutes minutes, whatever its policy says. Every installation owner is alerted, and the reason is recorded. It needs a second factor and a sign-in confirmed in the last five minutes.',
+        'break_glass_used' => ':used of :max openings used this hour.',
+        'break_glass_open_by' => 'Open, by :who, until :until: :reason',
+        'you' => 'you',
+        'close' => 'Close',
+        'reason' => 'Reason',
+        'reason_help' => 'At least :min characters, in words: what is broken, and why reading this project is the way to fix it.',
+        'open_window' => 'Open a break-glass window',
+    ],
+
+    /*
     | An organisation's project list (RM-71, §9.5.2).
     */
     'projects' => [

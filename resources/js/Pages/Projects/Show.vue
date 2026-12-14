@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The DocUp contributors
 // SPDX-License-Identifier: Apache-2.0
 import { router, useForm } from '@inertiajs/vue3'
+import { fill } from '../../messages.js'
 
 const props = defineProps({
   organisation: { type: Object, required: true },
@@ -22,6 +23,9 @@ const props = defineProps({
   // App\Access\BreakGlass decides, and a refusal comes back as the form's
   // error with its identifier, so nothing here second-guesses the service.
   breakGlass: { type: Object, default: null },
+
+  // §9.5.2: every string on the page, from lang/<locale>/dashboard.php (RM-71).
+  t: { type: Object, required: true },
 })
 
 const breakGlassForm = useForm({ reason: '' })
@@ -44,11 +48,10 @@ function when(iso) {
 }
 
 function wait(seconds) {
-  if (seconds === null || seconds === undefined)
-    return 'unknown until a build of this version has finished'
-  if (seconds < 60) return 'under a minute'
+  if (seconds === null || seconds === undefined) return props.t.wait_unknown
+  if (seconds < 60) return props.t.wait_under_minute
   const minutes = Math.round(seconds / 60)
-  return minutes === 1 ? 'about a minute' : `about ${minutes} minutes`
+  return minutes === 1 ? props.t.wait_one_minute : fill(props.t.wait_minutes, { minutes })
 }
 </script>
 
@@ -73,62 +76,62 @@ function wait(seconds) {
       find is one they cannot discharge — and the same page is where they
       read the k-threshold in force and the retention actually applied.
     -->
-    <nav class="mt-6 flex gap-4 text-sm" aria-label="Project settings">
+    <nav class="mt-6 flex gap-4 text-sm" :aria-label="t.nav_label">
       <a
         class="text-blue-700 underline"
         :href="`/o/${props.organisation.slug}/projects/${props.project.slug}/access`"
         data-testid="access-link"
-        >Access</a
+        >{{ t.nav_access }}</a
       >
       <a
         class="text-blue-700 underline"
         :href="`/o/${props.organisation.slug}/projects/${props.project.slug}/search`"
         data-testid="search-settings-link"
-        >Search</a
+        >{{ t.nav_search }}</a
       >
       <a
         class="text-blue-700 underline"
         :href="`/o/${props.organisation.slug}/projects/${props.project.slug}/policy/simulate`"
         data-testid="policy-simulator-link"
-        >Policy simulator</a
+        >{{ t.nav_policy_simulator }}</a
       >
       <a
         class="text-blue-700 underline"
         :href="`/o/${props.organisation.slug}/projects/${props.project.slug}/analytics`"
         data-testid="analytics-link"
-        >Analytics</a
+        >{{ t.nav_analytics }}</a
       >
       <a
         class="text-blue-700 underline"
         :href="`/o/${props.organisation.slug}/projects/${props.project.slug}/theme`"
         data-testid="theme-link"
-        >Theme</a
+        >{{ t.nav_theme }}</a
       >
       <a
         class="text-blue-700 underline"
         :href="`/o/${props.organisation.slug}/projects/${props.project.slug}/reader-chrome`"
         data-testid="reader-chrome-link"
-        >Reader chrome</a
+        >{{ t.nav_reader_chrome }}</a
       >
     </nav>
 
     <dl class="mt-6 grid grid-cols-2 gap-2 text-sm">
-      <dt class="text-gray-500">Visibility</dt>
+      <dt class="text-gray-500">{{ t.visibility }}</dt>
       <dd>{{ project.visibility }}</dd>
-      <dt class="text-gray-500">Inherits organisation roles</dt>
-      <dd>{{ project.inherits_organisation_roles ? 'yes' : 'no' }}</dd>
+      <dt class="text-gray-500">{{ t.inherits_roles }}</dt>
+      <dd>{{ project.inherits_organisation_roles ? t.yes : t.no }}</dd>
     </dl>
 
     <section class="mt-10" data-testid="builds">
-      <h2 class="text-lg font-semibold">Builds</h2>
-      <p v-if="!builds.length" class="mt-2 text-sm text-gray-600">No builds yet.</p>
+      <h2 class="text-lg font-semibold">{{ t.builds }}</h2>
+      <p v-if="!builds.length" class="mt-2 text-sm text-gray-600">{{ t.no_builds }}</p>
       <table v-else class="mt-4 w-full text-left text-sm">
         <thead class="text-gray-500">
           <tr>
-            <th class="py-1">Version</th>
-            <th>State</th>
-            <th>Queue</th>
-            <th>Started</th>
+            <th class="py-1">{{ t.col_version }}</th>
+            <th>{{ t.col_state }}</th>
+            <th>{{ t.col_queue }}</th>
+            <th>{{ t.col_started }}</th>
           </tr>
         </thead>
         <tbody>
@@ -137,8 +140,13 @@ function wait(seconds) {
             <td>{{ build.state }}</td>
             <td :data-testid="`queue-${build.id}`">
               <template v-if="build.queue_position !== null">
-                position {{ build.queue_position }}, {{ build.running }} running; starts in
-                {{ wait(build.estimated_wait_seconds) }}
+                {{
+                  fill(t.queue_position, {
+                    position: build.queue_position,
+                    running: build.running,
+                    wait: wait(build.estimated_wait_seconds),
+                  })
+                }}
               </template>
               <template v-else>-</template>
             </td>
@@ -149,7 +157,7 @@ function wait(seconds) {
     </section>
 
     <section v-if="composition.length" class="mt-10">
-      <h2 class="text-lg font-semibold">Composition</h2>
+      <h2 class="text-lg font-semibold">{{ t.composition }}</h2>
 
       <ul class="mt-4 space-y-4">
         <li
@@ -163,20 +171,20 @@ function wait(seconds) {
           </div>
 
           <dl class="mt-3 grid grid-cols-2 gap-1 text-xs">
-            <dt class="text-gray-500">Version</dt>
+            <dt class="text-gray-500">{{ t.mount_version }}</dt>
             <dd>{{ mount.language }}/{{ mount.version }}</dd>
 
-            <dt class="text-gray-500">Mounted at</dt>
-            <dd>{{ mount.mount_path === '' ? '/ (primary)' : `/${mount.mount_path}` }}</dd>
+            <dt class="text-gray-500">{{ t.mounted_at }}</dt>
+            <dd>{{ mount.mount_path === '' ? t.primary : `/${mount.mount_path}` }}</dd>
 
-            <dt class="text-gray-500">Source</dt>
-            <dd>{{ mount.source_path === '' ? 'repository root' : mount.source_path }}</dd>
+            <dt class="text-gray-500">{{ t.source }}</dt>
+            <dd>{{ mount.source_path === '' ? t.repository_root : mount.source_path }}</dd>
 
             <!-- SPEC 8.7.7's ceiling, visible beside the mount it governs. -->
-            <dt class="text-gray-500">Minimum access</dt>
+            <dt class="text-gray-500">{{ t.min_access }}</dt>
             <dd>{{ mount.min_access }}</dd>
 
-            <dt class="text-gray-500">Base URL mode</dt>
+            <dt class="text-gray-500">{{ t.base_url_mode }}</dt>
             <dd>{{ mount.base_url_mode }}</dd>
           </dl>
 
@@ -197,12 +205,15 @@ function wait(seconds) {
     </section>
 
     <section v-if="breakGlass" class="mt-10" data-testid="break-glass">
-      <h2 class="text-lg font-semibold">Break-glass read access</h2>
+      <h2 class="text-lg font-semibold">{{ t.break_glass }}</h2>
       <p class="mt-1 text-sm text-gray-600">
-        Reads this project's documentation for {{ breakGlass.window_minutes }} minutes, whatever its
-        policy says. Every installation owner is alerted, and the reason is recorded. It needs a
-        second factor and a sign-in confirmed in the last five minutes.
-        {{ breakGlass.opened_this_hour }} of {{ breakGlass.max_per_hour }} openings used this hour.
+        {{ fill(t.break_glass_intro, { minutes: breakGlass.window_minutes }) }}
+        {{
+          fill(t.break_glass_used, {
+            used: breakGlass.opened_this_hour,
+            max: breakGlass.max_per_hour,
+          })
+        }}
       </p>
 
       <ul v-if="breakGlass.open.length" class="mt-4 space-y-2" data-testid="break-glass-open">
@@ -212,8 +223,13 @@ function wait(seconds) {
           class="flex items-start justify-between gap-4 rounded border border-amber-300 bg-amber-50 p-3 text-sm"
         >
           <span>
-            Open, by {{ window.mine ? 'you' : window.opened_by }}, until
-            {{ when(window.expires_at) }}: {{ window.reason }}
+            {{
+              fill(t.break_glass_open_by, {
+                who: window.mine ? t.you : window.opened_by,
+                until: when(window.expires_at),
+                reason: window.reason,
+              })
+            }}
           </span>
           <button
             type="button"
@@ -221,13 +237,13 @@ function wait(seconds) {
             :data-testid="`break-glass-close-${window.uuid}`"
             @click="closeBreakGlass(window.uuid)"
           >
-            Close
+            {{ t.close }}
           </button>
         </li>
       </ul>
 
       <form class="mt-4" data-testid="break-glass-form" @submit.prevent="openBreakGlass">
-        <label for="break-glass-reason" class="block text-sm font-medium">Reason</label>
+        <label for="break-glass-reason" class="block text-sm font-medium">{{ t.reason }}</label>
         <textarea
           id="break-glass-reason"
           v-model="breakGlassForm.reason"
@@ -240,8 +256,7 @@ function wait(seconds) {
           required
         />
         <p id="break-glass-reason-help" class="mt-1 text-xs text-gray-500">
-          At least {{ breakGlass.min_reason }} characters, in words: what is broken, and why reading
-          this project is the way to fix it.
+          {{ fill(t.reason_help, { min: breakGlass.min_reason }) }}
         </p>
         <p
           v-if="breakGlassForm.errors.reason"
@@ -259,7 +274,7 @@ function wait(seconds) {
           class="mt-3 rounded bg-red-700 px-3 py-2 text-sm text-white disabled:opacity-50"
           :disabled="breakGlassForm.processing"
         >
-          Open a break-glass window
+          {{ t.open_window }}
         </button>
       </form>
     </section>

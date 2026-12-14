@@ -19,6 +19,51 @@ return [
     ],
 
     /*
+    | La page d'un projet (RM-71, §9.5.2).
+    */
+    'project' => [
+        'nav_label' => 'Réglages du projet',
+        'nav_access' => 'Accès',
+        'nav_search' => 'Recherche',
+        'nav_policy_simulator' => 'Simulateur de politique',
+        'nav_analytics' => 'Statistiques',
+        'nav_theme' => 'Thème',
+        'nav_reader_chrome' => 'Habillage lecteur',
+        'visibility' => 'Visibilité',
+        'inherits_roles' => 'Hérite des rôles de l\'organisation',
+        'yes' => 'oui',
+        'no' => 'non',
+        'builds' => 'Compilations',
+        'no_builds' => 'Aucune compilation pour le moment.',
+        'col_version' => 'Version',
+        'col_state' => 'État',
+        'col_queue' => 'File d\'attente',
+        'col_started' => 'Démarrée',
+        'queue_position' => 'position :position, :running en cours ; démarre dans :wait',
+        'wait_unknown' => 'inconnu tant qu\'aucune compilation de cette version n\'est terminée',
+        'wait_under_minute' => 'moins d\'une minute',
+        'wait_one_minute' => 'environ une minute',
+        'wait_minutes' => 'environ :minutes minutes',
+        'composition' => 'Composition',
+        'mount_version' => 'Version',
+        'mounted_at' => 'Monté sur',
+        'primary' => '/ (principal)',
+        'source' => 'Source',
+        'repository_root' => 'racine du dépôt',
+        'min_access' => 'Accès minimal',
+        'base_url_mode' => 'Mode d\'URL de base',
+        'break_glass' => 'Accès en lecture d\'urgence',
+        'break_glass_intro' => 'Permet de lire la documentation de ce projet pendant :minutes minutes, quelle que soit sa politique. Chaque propriétaire de l\'installation est alerté, et le motif est enregistré. Cela exige un second facteur et une connexion confirmée dans les cinq dernières minutes.',
+        'break_glass_used' => ':used ouverture(s) sur :max utilisée(s) cette heure-ci.',
+        'break_glass_open_by' => 'Ouvert par :who, jusqu’à :until : :reason',
+        'you' => 'vous',
+        'close' => 'Fermer',
+        'reason' => 'Motif',
+        'reason_help' => 'Au moins :min caractères, en toutes lettres : ce qui est cassé, et pourquoi lire ce projet est le moyen de le réparer.',
+        'open_window' => 'Ouvrir une fenêtre d\'accès d\'urgence',
+    ],
+
+    /*
     | La liste des projets d'une organisation (RM-71, §9.5.2).
     */
     'projects' => [

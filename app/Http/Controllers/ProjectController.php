@@ -124,6 +124,8 @@ final class ProjectController
 
             // §8.12.20's break-glass control (RM-239), for installation owners only.
             'breakGlass' => $this->breakGlassFor($request->user(), $project),
+            // §9.5.2: the page's copy comes from the message file (RM-71).
+            't' => __('dashboard.project'),
         ]);
     }
 
