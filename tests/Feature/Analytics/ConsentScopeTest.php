@@ -16,6 +16,8 @@ use App\Analytics\DailySalt;
 use App\Analytics\VisitorHash;
 use App\Auth\OrganisationContext;
 use App\Http\Controllers\Serving\SearchController;
+use App\Metrics\SwallowedErrors;
+use App\Metrics\SwallowSite;
 use App\Models\Project;
 use App\Search\Indexer;
 use App\Search\SearchContract;
@@ -174,6 +176,29 @@ final class ConsentScopeTest extends TestCase
             $this->recordedQueries(),
             'with consent asserted, §8.17.5 records the query',
         );
+    }
+
+    /**
+     * 🛑 A query that cannot be recorded is still answered, and counted
+     * (RM-238). The results exist before the upsert; a deadlocked rollup
+     * must not be able to discard them, and must not vanish either.
+     */
+    public function test_a_search_that_cannot_be_recorded_is_answered_and_counted(): void
+    {
+        $before = SwallowedErrors::count(SwallowSite::AnalyticsSearchQuery);
+        $lock = new \ArrayObject(['held' => true]);
+        DB::connection()->beforeExecuting(static function (string $query) use ($lock): void {
+            if ($lock['held'] === true && str_contains($query, 'search_queries')) {
+                throw new \RuntimeException('search_queries deadlocked');
+            }
+        });
+
+        $response = $this->search('deadlock', consent: '1');
+        $lock['held'] = false; // tearDown clears this table too
+
+        $response->assertOk();
+        $this->assertNotSame([], $this->resultsOf($response));
+        $this->assertSame($before + 1, SwallowedErrors::count(SwallowSite::AnalyticsSearchQuery));
     }
 
     // ------------------------------------------------------------------- 2
