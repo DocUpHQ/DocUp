@@ -299,6 +299,33 @@ final class PipelineThroughAFakeRunnerTest extends TestCase
     }
 
     /**
+     * 🛑 §8.4.12's `project_bound` is refused at Plan, not built as `agnostic` (RM-270).
+     *
+     * The pipeline digests and injects only the agnostic set, so a component
+     * stored as `project_bound` used to be built without the four project
+     * variables it asked for, and nobody was told (§4.3/1).
+     */
+    public function test_a_project_bound_component_is_refused_before_anything_runs(): void
+    {
+        $this->component->forceFill(['build_context_mode' => 'project_bound'])->save();
+
+        [$request, $build] = $this->build();
+
+        $this->assertSame('failed', $build->state, $this->explain($build));
+
+        [$states, $reasons] = $this->steps($build);
+
+        $this->assertSame('failed', $states[Stage::Plan->value] ?? null);
+        $this->assertStringContainsString('project_bound_unavailable', (string) ($reasons[Stage::Plan->value] ?? ''));
+        $this->assertNotSame('succeeded', $states[Stage::Fetch->value] ?? null, 'nothing was fetched');
+        $this->assertNotSame('succeeded', $states[Stage::Build->value] ?? null, 'nothing was built');
+        $this->assertStringContainsString('build_context_mode: project_bound', $this->log($build));
+
+        $this->version->refresh();
+        $this->assertNull($this->version->published_manifest_id);
+    }
+
+    /**
      * A source whose repository was deleted is refused before a build, in
      * each of SPEC 8.7.12's two modes, and with each mode's own identifier:
      * the remedy differs ("attach a repository" against "mount something").

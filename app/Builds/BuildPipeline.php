@@ -1979,6 +1979,8 @@ final class BuildPipeline
      * a container. `READTHEDOCS_GIT_CLONE_URL` is read by `conf.py` files
      * and printed into build logs, and an operator's `https://x:TOKEN@host/…`
      * remote would be in both.
+     *
+     * @throws BuildFailure when the component asks for `project_bound` (§8.4.12)
      */
     private function resolveBaseEnvironment(
         Component $component,
@@ -2007,6 +2009,25 @@ final class BuildPipeline
              */
             basePath: ContentKey::mountPathFor($mount, $component),
         );
+
+        /*
+         * 🛑 §8.4.12's `project_bound` is not implemented, so a component
+         * that asks for it is refused here, at Plan, before anything runs
+         * (RM-270). The digest above is computed as `agnostic` and the
+         * container gets only the agnostic variables, so building it anyway
+         * would hand the author a site built without the four project
+         * variables they asked for, and say nothing (§4.3/1). No write path
+         * sets the column today; this is the guard for the day one does.
+         */
+        if ($component->build_context_mode === 'project_bound') {
+            $this->narrate(
+                'This component asks for build_context_mode: project_bound, which this '
+                .'installation does not support (§8.4.12). Set it back to agnostic: '
+                .'the canonical URL that mode exists for is sent when each page is served.',
+            );
+
+            throw BuildFailure::of(FailureClass::Config, 'project_bound_unavailable', Stage::Plan);
+        }
     }
 
     /** `https://user:pass@host/x` becomes `https://host/x`. */
