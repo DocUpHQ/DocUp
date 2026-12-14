@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace App\Search;
 
+use App\Metrics\SwallowedErrors;
+use App\Metrics\SwallowSite;
 use Dom\Element;
 use Dom\HTMLDocument;
 use Dom\Node;
@@ -91,6 +93,15 @@ final readonly class SectionExtractor
 
     /** The longest stored section body, in characters. */
     public const int MAX_CONTENT_CHARS = 20_000;
+
+    /**
+     * @param  (\Closure(string): HTMLDocument)|null  $parser  a stand-in for
+     *                                                         the HTML5 parser. Production passes none. It exists for
+     *                                                         the one test that proves a refused page is counted:
+     *                                                         no input found makes the real parser throw, so the
+     *                                                         catch below cannot otherwise be reached (RM-238).
+     */
+    public function __construct(private ?\Closure $parser = null) {}
 
     /**
      * 🛑 How far {@see self::anchorOf()} looks up for an `id`.
@@ -310,16 +321,21 @@ final readonly class SectionExtractor
     private function parse(string $html): ?HTMLDocument
     {
         try {
-            return HTMLDocument::createFromString($html, LIBXML_NOERROR, 'UTF-8');
+            return $this->parser === null
+                ? HTMLDocument::createFromString($html, LIBXML_NOERROR, 'UTF-8')
+                : ($this->parser)($html);
         } catch (\ValueError $invalid) {
             throw $invalid;
-        } catch (\Throwable) {
+        } catch (\Throwable $refused) {
             /*
              * A document the HTML5 parser refuses is a document no browser
              * renders either. Returning null makes the page unindexed rather
              * than failing the build's whole indexing pass — one unparseable
-             * file must not cost a project its search.
+             * file must not cost a project its search. Counted (RM-238): a
+             * parser regression would empty search page by page, silently.
              */
+            SwallowedErrors::report(SwallowSite::SearchDocumentParse, $refused);
+
             return null;
         }
     }

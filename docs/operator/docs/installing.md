@@ -18,6 +18,24 @@ name, and `docup:doctor` fails on `Debug mode`. Debug error pages show the
 stack, the SQL and every request header, so they would hand a visitor's
 session cookie to whoever made the request fail.
 
+## What `docup:install` checks before you start
+
+After the migrations, the installer asks the same questions `docup:doctor`
+does about what a reader's browser will need:
+
+- **Dashboard DNS.** Does the dashboard hostname have an address?
+- **Docs and Preview DNS wildcards.** Does a random name under each apex
+  resolve? See [the DNS wildcard](#the-dns-wildcard) for why a random name.
+- **Certificates.** On a public installation, whether the edge can obtain
+  them: port 80 published, and an ACME account if you configured a directory
+  (see the [TLS guide](tls.md)). On `.localhost` origins there is nothing to
+  issue. Development serves over HTTP on the loopback, which browsers treat as
+  a secure context.
+
+A finding does not stop the install. DNS is often created after the software,
+so the installer prints the missing record and finishes, and `docup:doctor`
+asks again whenever you run it.
+
 ## The first administrator, without a terminal
 
 `docup:install` asks for the first administrator when it has a terminal. A
@@ -153,6 +171,12 @@ for the apex instead would pass on every installation, wildcard or not.
 | `cannot confirm: the configured resolvers disagree` | a half-propagated change. A warning; re-run it in a few minutes |
 | `cannot check: no DNS-over-HTTPS resolvers are configured` | set `DOCUP_DNS_RESOLVERS`. Nothing has been proven either way |
 | `docs.localhost is a .localhost name` | the development default; every label under it resolves to the loopback by convention |
+
+The dashboard gets one row of its own, **Dashboard DNS**. The dashboard is
+one host, so the row asks for its address rather than for a random label. It
+reads the answer the same way: no address at all is a failure, and an outage,
+a disagreement or an answer with only private addresses is a warning that says
+which.
 
 The preview apex gets the same check as a **warning** rather than a failure:
 previews silently not working is bad, and it is not your installation being

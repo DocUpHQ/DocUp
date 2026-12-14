@@ -14,6 +14,8 @@ use App\Analytics\AnalyticsRecorder;
 use App\Analytics\AnalyticsTarget;
 use App\Auth\OrganisationContext;
 use App\Http\Middleware\PenaltyBoxLimiter;
+use App\Metrics\SwallowedErrors;
+use App\Metrics\SwallowSite;
 use App\Readers\ReaderResolver;
 use App\Search\AuthorisedScope;
 use App\Search\QueryParser;
@@ -226,10 +228,11 @@ final readonly class SearchController
                  * of its two sites, which is how the second one came to be
                  * written without it.
                  *
-                 * `report()` and not a silent swallow: an operator whose query
+                 * Reported and not a silent swallow: counted on `/metrics`
+                 * and logged, throttled (RM-238), so an operator whose query
                  * list stopped filling can then find out why.
                  */
-                report($e);
+                SwallowedErrors::report(SwallowSite::AnalyticsSearchQuery, $e);
             }
         }
 

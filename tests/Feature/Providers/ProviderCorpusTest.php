@@ -7,11 +7,14 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Providers;
 
+use App\Access\AccessLeaf;
 use App\Access\PolicyRefused;
 use App\Access\ReaderPolicies;
 use App\Access\RequirementRejection;
 use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
+use App\Auth\Providers\AttemptResult;
+use App\Auth\Providers\AuthComponent;
 use App\Auth\Providers\BindingContext;
 use App\Auth\Providers\BindingRefused;
 use App\Auth\Providers\BindingRejection;
@@ -22,10 +25,13 @@ use App\Auth\Providers\Drivers\IpAllowlistDriver;
 use App\Auth\Providers\Federation\ReaderProvisioning;
 use App\Auth\Providers\Ldap\LdapRejection;
 use App\Auth\Providers\Mtls\MtlsRejection;
+use App\Auth\Providers\ProbeResult;
 use App\Auth\Providers\ProviderOutcome;
 use App\Auth\Providers\ProviderResolver;
 use App\Auth\Providers\ReaderCredentials;
 use App\Auth\Providers\ReaderPresentation;
+use App\Metrics\SwallowedErrors;
+use App\Metrics\SwallowSite;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\User;
@@ -586,12 +592,72 @@ final class ProviderCorpusTest extends TestCase
             ->update(['wrapped_key' => random_bytes(60)]);
 
         Cache::flush();
+        $unopened = SwallowedErrors::count(SwallowSite::BindingSecretsOpen);
 
         $outcome = $this->resolve(password: 'correct horse');
 
         $this->assertTrue($outcome->degraded, '🛑 §8.12.19: an unreadable secret degrades');
         $this->assertSame('the unreadable portal', $outcome->degradedBinding);
         $this->assertSame([], $outcome->leaves, '🛑 a degraded outcome carries no leaf, not even public');
+        $this->assertGreaterThan($unopened, SwallowedErrors::count(SwallowSite::BindingSecretsOpen), 'RM-238: and it is counted');
+    }
+
+    /**
+     * RM-238: a driver that throws degrades its binding, as before, and the
+     * throw is counted. Without the count the reader saw a 503 and the
+     * operator saw nothing about why.
+     */
+    public function test_a_throwing_driver_degrades_and_is_counted(): void
+    {
+        $this->activeBinding('ip_allowlist', 'the office', config: ['ranges' => ['203.0.113.0/24']]);
+
+        $this->app->instance(IpAllowlistDriver::class, new class(new IpAllowlistDriver) implements AuthComponent
+        {
+            public function __construct(private readonly IpAllowlistDriver $real) {}
+
+            public static function type(): string
+            {
+                return IpAllowlistDriver::type();
+            }
+
+            public static function leaf(): AccessLeaf
+            {
+                return IpAllowlistDriver::leaf();
+            }
+
+            public static function allowsProjectScope(): bool
+            {
+                return IpAllowlistDriver::allowsProjectScope();
+            }
+
+            public static function mayMapDashboardRoles(): bool
+            {
+                return IpAllowlistDriver::mayMapDashboardRoles();
+            }
+
+            public function validate(array $config): array
+            {
+                return $this->real->validate($config);
+            }
+
+            public function probe(BindingContext $binding): ProbeResult
+            {
+                return $this->real->probe($binding);
+            }
+
+            public function attempt(BindingContext $binding, ReaderPresentation $presented): AttemptResult
+            {
+                throw new \RuntimeException('driver defect');
+            }
+        });
+
+        $before = SwallowedErrors::count(SwallowSite::ProviderDriverAttempt);
+
+        $outcome = $this->resolve(remoteAddress: '203.0.113.9');
+
+        $this->assertTrue($outcome->degraded);
+        $this->assertSame('the office', $outcome->degradedBinding);
+        $this->assertSame($before + 1, SwallowedErrors::count(SwallowSite::ProviderDriverAttempt));
     }
 
     /**

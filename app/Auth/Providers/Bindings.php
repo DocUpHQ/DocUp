@@ -12,6 +12,8 @@ use App\Audit\Audit;
 use App\Auth\RoleResolver;
 use App\Credentials\EnvelopeCipher;
 use App\Credentials\SealedSecret;
+use App\Metrics\SwallowedErrors;
+use App\Metrics\SwallowSite;
 use App\Models\Project;
 use App\Readers\PasswordReaders;
 use App\Support\Uuid;
@@ -206,12 +208,15 @@ final readonly class Bindings
                     ),
                     self::aad($id),
                 );
-            } catch (\Throwable) {
+            } catch (\Throwable $sealed) {
                 /*
                  * 🛑 Degraded, not thrown. See the method note: §8.12.19 has an
                  * answer for a provider that cannot currently work, and it is a
                  * 503 naming the binding rather than a 500 naming nothing.
+                 * Counted (RM-238): a KEK rotated without its predecessor
+                 * degrades every binding at once, and that must reach an alert.
                  */
+                SwallowedErrors::report(SwallowSite::BindingSecretsOpen, $sealed);
                 $state = BindingState::Degraded;
                 $secrets = [];
             }

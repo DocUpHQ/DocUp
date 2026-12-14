@@ -11,6 +11,8 @@ use App\Analytics\DailySalt;
 use App\Artifacts\Publisher;
 use App\Auth\OrganisationContext;
 use App\Http\Controllers\Serving\DocumentController;
+use App\Metrics\SwallowedErrors;
+use App\Metrics\SwallowSite;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
@@ -20,7 +22,6 @@ use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\Response;
 use Tests\Support\ArchiveWriter;
@@ -153,12 +154,12 @@ final class BrokenLinkTest extends TestCase
     /**
      * 🛑 Reported, never raised. A 404 that became a 500 because the rollup
      * table was locked, full or mid-migration would turn every broken link
-     * into an error page; the reader still gets the 404, and the operator the
-     * exception.
+     * into an error page; the reader still gets the 404, and the operator a
+     * count on `/metrics` and a throttled log line (RM-238).
      */
     public function test_a_broken_link_that_cannot_be_recorded_is_still_a_404(): void
     {
-        Exceptions::fake();
+        $before = SwallowedErrors::count(SwallowSite::AnalyticsBrokenLink);
         DB::connection()->beforeExecuting(static function (string $query): void {
             if (str_contains($query, 'broken_links')) {
                 throw new \RuntimeException('broken_links is locked');
@@ -168,7 +169,7 @@ final class BrokenLinkTest extends TestCase
         $response = $this->document('/en/v1/moved.html');
 
         $this->assertSame(404, $response->getStatusCode());
-        Exceptions::assertReported(static fn (\RuntimeException $e): bool => $e->getMessage() === 'broken_links is locked');
+        $this->assertSame($before + 1, SwallowedErrors::count(SwallowSite::AnalyticsBrokenLink));
     }
 
     /** The same link followed twice is one row and two hits. */
