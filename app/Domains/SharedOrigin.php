@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Domains;
 
 use App\Access\ReaderGate;
+use App\Access\ReaderPolicies;
 use App\Auth\AccessLevel;
 use App\Collections\MountExposure;
 use App\Models\Domain;
@@ -127,6 +128,88 @@ final class SharedOrigin
         $count = DomainMount::query()->where('domain_id', $domain->id)->sharedLock()->count();
 
         self::record($domain, $count > 1);
+    }
+
+    /**
+     * 🛑 Re-ask §8.10.20's one-privacy-level rule of every shared hostname this
+     * project is mounted on, after a write that changed what the project
+     * serves and inside that write's transaction (RM-229).
+     *
+     * {@see self::admit()} asks when a mount is added. But a hostname's
+     * privacy level also moves when nothing about its mounts does: a project
+     * or a version changes visibility, or a reader policy is created or edited
+     * (§8.12.19's zero-rule policy turns every anonymous reader away). Asked
+     * only at mount time, two projects mounted together while both public
+     * could be split by either one going restricted, and the restricted one's
+     * pages would then be readable by the public one's script (§14).
+     *
+     * Called after the write and after its epoch bump, so the kernel sees the
+     * new state, and a refusal rolls the write back with it. The policy is read
+     * uncached for that reason ({@see ReaderPolicies::forProject()}).
+     *
+     * The hostname's row lock is taken first, as {@see self::lock()} requires,
+     * so a mount being added concurrently is either seen here or waits and
+     * sees this write. Mounts are read with a shared lock for the same reason.
+     *
+     * A version created by discovery is not refused here: refusing it would
+     * fail a build for a state an operator did not ask for. `docup:doctor`
+     * reports such a hostname instead, through {@see self::mismatch()}.
+     *
+     * @param  string  $projectId  raw 16 bytes
+     *
+     * @throws DomainRefused
+     */
+    public static function recheck(string $projectId): void
+    {
+        /*
+         * Without §8.2.1's scope, deliberately: the policy writes this guards
+         * run on `DB::table` with no organisation declared (the serving path
+         * has none to declare), and the scope would throw there. The project
+         * id bounds the search to this project's hostnames, and admit() has
+         * already confined each of those to one organisation.
+         */
+        $shared = Domain::query()
+            ->withoutGlobalScopes()
+            ->whereIn('id', DB::table('domain_mounts')->where('project_id', $projectId)->select('domain_id'))
+            ->where('shared_origin', true)
+            ->get();
+
+        foreach ($shared as $domain) {
+            self::lock($domain);
+
+            $mounts = array_values(
+                DomainMount::query()->withoutGlobalScopes()->where('domain_id', $domain->id)->sharedLock()->get()->all(),
+            );
+
+            if (count($mounts) > 1) {
+                self::assertOnePrivacyLevel($domain, $mounts, uncommitted: true);
+            }
+        }
+    }
+
+    /**
+     * Why a shared hostname serves more than one privacy level, or null when
+     * it serves one: the question {@see self::admit()} refuses on, asked of
+     * what is stored now, for `docup:doctor` (RM-229).
+     *
+     * Rows stored before the rule was enforced, and versions that discovery
+     * created on a shared hostname, are the states this exists to find.
+     */
+    public static function mismatch(Domain $domain): ?string
+    {
+        $mounts = array_values(DomainMount::query()->where('domain_id', $domain->id)->get()->all());
+
+        if (count($mounts) < 2) {
+            return null;
+        }
+
+        try {
+            self::assertOnePrivacyLevel($domain, $mounts);
+        } catch (DomainRefused $mixed) {
+            return $mixed->getMessage();
+        }
+
+        return null;
     }
 
     /**
@@ -261,10 +344,13 @@ final class SharedOrigin
      * only about a hostname whose columns already agree.
      *
      * @param  list<DomainMount>  $mounts
+     * @param  bool  $uncommitted  asked inside a write that changed a project's
+     *                             access and may still roll back
+     *                             ({@see self::recheck()})
      *
      * @throws DomainRefused
      */
-    private static function assertOnePrivacyLevel(Domain $domain, array $mounts): void
+    private static function assertOnePrivacyLevel(Domain $domain, array $mounts, bool $uncommitted = false): void
     {
         $projects = self::projectsOf($mounts);
 
@@ -336,6 +422,7 @@ final class SharedOrigin
                         '',
                     ),
                     language: $version->language,
+                    uncommitted: $uncommitted,
                 );
 
                 $answers[$admitted ? 'admitted' : 'refused'] = true;

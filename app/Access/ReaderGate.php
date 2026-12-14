@@ -340,6 +340,9 @@ final readonly class ReaderGate
      *                                              the version alone says so
      *                                              with
      *                                              {@see ComponentCeiling::none()}.
+     * @param  bool  $uncommitted  the caller is inside a transaction that may
+     *                             roll back, so the policy is read uncached
+     *                             ({@see ReaderPolicies::forProject()})
      */
     public function anonymousMayRead(
         string $projectId,
@@ -352,13 +355,14 @@ final readonly class ReaderGate
         string $language = 'en',
         AccessSurface $surface = AccessSurface::Proxy,
         ?int $now = null,
+        bool $uncommitted = false,
     ): bool {
         return EffectiveAccess::decide(new AccessRequest(
             projectId: $projectId,
             projectVisibility: self::level($projectVisibility),
             versionVisibility: self::level($versionVisibility),
             mountExposure: $mountExposure,
-            policy: $this->policies->forProject($projectId, $authzEpoch),
+            policy: $this->policies->forProject($projectId, $authzEpoch, $uncommitted),
             reader: ReaderContext::anonymous(),
             versionSlug: $versionSlug,
             componentCeiling: $componentCeiling,

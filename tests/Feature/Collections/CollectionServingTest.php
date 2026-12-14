@@ -28,11 +28,11 @@ use App\Models\DomainMount;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
-use App\Projects\Projects;
 use App\Serving\Resolver;
 use App\Serving\RoutingSnapshotLoader;
 use App\Serving\SnapshotMount;
 use App\Serving\SnapshotVersion;
+use App\Support\Invalidation;
 use App\Support\Uuid;
 use App\Versions\TranslationGroup;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -713,7 +713,14 @@ final class CollectionServingTest extends TestCase
         $private = $this->project('internal-'.bin2hex(random_bytes(3)), AccessLevel::Public);
         $this->collections->attach($this->collection, $private, 'internal');
 
-        (new Projects)->setVisibility($private, AccessLevel::Members);
+        /*
+         * Written to the row, not through Projects::setVisibility(): since
+         * RM-229 that refuses to split the collection's shared hostname. The
+         * index still has to hide a member in this state, which rows stored
+         * before RM-229 can be in, and which docup:doctor reports.
+         */
+        DB::table('projects')->where('id', $private->id)->update(['visibility' => AccessLevel::Members->value]);
+        Invalidation::bumpAuthz(projectId: (string) $private->id, cause: 'test', organisationId: (string) $private->organisation_id);
 
         $members = app(CollectionIndex::class)->publicMembersOf($this->collection);
         $aliases = array_column($members, 'alias');

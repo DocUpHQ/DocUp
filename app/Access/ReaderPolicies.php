@@ -11,6 +11,8 @@ use App\Audit\ActorType;
 use App\Audit\Audit;
 use App\Auth\AccessLevel;
 use App\Auth\Providers\Bindings;
+use App\Domains\DomainRefused;
+use App\Domains\SharedOrigin;
 use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Support\Invalidation;
@@ -68,12 +70,21 @@ final readonly class ReaderPolicies
      * scope would raise; and hydrating models with casts and events spends the
      * request budget on objects this closure throws away.
      *
+     * 🛑 `$uncached` for a caller inside a transaction that may yet roll back
+     * (RM-229). What that transaction reads includes its own uncommitted
+     * writes, and the epoch it has bumped is a number the next committed
+     * bump will reuse once it rolls back, since the bump is `authz_epoch + 1`
+     * on the row. Cached, the policy it read would be served to readers under
+     * that epoch: rules that never existed. Read and never stored is the only
+     * safe answer there.
+     *
      * @param  string  $projectId  raw 16 bytes
+     * @param  bool  $uncached  read the rows as this connection sees them, and cache nothing
      */
-    public function forProject(string $projectId, int $authzEpoch): ReaderPolicy
+    public function forProject(string $projectId, int $authzEpoch, bool $uncached = false): ReaderPolicy
     {
         /** @var array{exists: bool, allow_network_only: bool, epoch: int, rules: list<array<string, mixed>>} $cached */
-        $cached = Cache::remember(
+        $cached = $uncached ? $this->load($projectId) : Cache::remember(
             'authz:policy:'.Uuid::toText($projectId).':'.$authzEpoch,
             self::CACHE_SECONDS,
             fn (): array => $this->load($projectId),
@@ -123,29 +134,32 @@ final readonly class ReaderPolicies
      *                                        be set silently.
      *
      * @throws PolicyRefused
+     * @throws DomainRefused §8.10.20, when the write would split a shared hostname (RM-229)
      */
     public function createFor(Project $project, bool $allowNetworkOnlyAccess = false, ?string $actorId = null): string
     {
         $id = Uuid::v7();
 
-        DB::table('reader_policies')->insert([
-            'id' => $id,
-            'organisation_id' => $project->organisation_id,
-            'project_id' => $project->id,
-            'fail_mode' => 'closed',
-            'default_effect' => 'deny',
-            'allow_network_only_access' => $allowNetworkOnlyAccess,
-            'epoch' => 0,
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
+        DB::transaction(function () use ($id, $project, $allowNetworkOnlyAccess, $actorId): void {
+            DB::table('reader_policies')->insert([
+                'id' => $id,
+                'organisation_id' => $project->organisation_id,
+                'project_id' => $project->id,
+                'fail_mode' => 'closed',
+                'default_effect' => 'deny',
+                'allow_network_only_access' => $allowNetworkOnlyAccess,
+                'epoch' => 0,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
 
-        $this->settle(
-            $project,
-            'reader_policy.created',
-            $actorId,
-            ['network_only' => $allowNetworkOnlyAccess ? '1' : '0'],
-        );
+            $this->settle(
+                $project,
+                'reader_policy.created',
+                $actorId,
+                ['network_only' => $allowNetworkOnlyAccess ? '1' : '0'],
+            );
+        });
 
         return $id;
     }
@@ -232,6 +246,7 @@ final readonly class ReaderPolicies
      *                                      a regex.
      *
      * @throws PolicyRefused
+     * @throws DomainRefused §8.10.20, when the write would split a shared hostname (RM-229)
      */
     public function addRule(
         Project $project,
@@ -289,32 +304,34 @@ final readonly class ReaderPolicies
 
         $id = Uuid::v7();
 
-        DB::table('reader_policy_rules')->insert([
-            'id' => $id,
-            'organisation_id' => $project->organisation_id,
-            'policy_id' => $policyId,
-            'position' => $position,
-            'label' => $label,
-            // Already lists by declared type, so no `array_values` — JSON would
-            // otherwise encode a gapped array as an object and the reader would
-            // get a shape its own type annotation forbids.
-            'version_selector' => json_encode(['slugs' => $versionSlugs, 'languages' => $languages]),
-            'path_patterns' => json_encode($pathPatterns),
-            'effect' => $allow ? 'allow' : 'deny',
-            'requirement' => json_encode($parsed->toArray()),
-            'grant_ttl_seconds' => $grantTtlSeconds,
-            'cache_mode' => $publicCacheMode ? 'public' : 'private',
-            'listed_override' => $listedOverride,
-            'shadow' => $shadow,
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
+        DB::transaction(function () use ($id, $project, $policyId, $position, $label, $versionSlugs, $languages, $pathPatterns, $allow, $parsed, $grantTtlSeconds, $publicCacheMode, $listedOverride, $shadow, $actorId): void {
+            DB::table('reader_policy_rules')->insert([
+                'id' => $id,
+                'organisation_id' => $project->organisation_id,
+                'policy_id' => $policyId,
+                'position' => $position,
+                'label' => $label,
+                // Already lists by declared type, so no `array_values` — JSON would
+                // otherwise encode a gapped array as an object and the reader would
+                // get a shape its own type annotation forbids.
+                'version_selector' => json_encode(['slugs' => $versionSlugs, 'languages' => $languages]),
+                'path_patterns' => json_encode($pathPatterns),
+                'effect' => $allow ? 'allow' : 'deny',
+                'requirement' => json_encode($parsed->toArray()),
+                'grant_ttl_seconds' => $grantTtlSeconds,
+                'cache_mode' => $publicCacheMode ? 'public' : 'private',
+                'listed_override' => $listedOverride,
+                'shadow' => $shadow,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
 
-        $this->settle($project, 'reader_policy_rule.created', $actorId, [
-            'rule' => Uuid::toText($id),
-            'position' => (string) $position,
-            'effect' => $allow ? 'allow' : 'deny',
-        ]);
+            $this->settle($project, 'reader_policy_rule.created', $actorId, [
+                'rule' => Uuid::toText($id),
+                'position' => (string) $position,
+                'effect' => $allow ? 'allow' : 'deny',
+            ]);
+        });
 
         return $id;
     }
@@ -368,6 +385,8 @@ final readonly class ReaderPolicies
      *
      * @param  string  $ruleId  raw 16 bytes
      * @return bool whether the project's policy held that rule
+     *
+     * @throws DomainRefused §8.10.20, when the write would split a shared hostname (RM-229)
      */
     public function removeRule(Project $project, string $ruleId, ?string $actorId = null): bool
     {
@@ -377,18 +396,20 @@ final readonly class ReaderPolicies
             return false;
         }
 
-        $removed = DB::table('reader_policy_rules')
-            ->where('policy_id', $policyId)
-            ->where('id', $ruleId)
-            ->delete();
+        return DB::transaction(function () use ($project, $policyId, $ruleId, $actorId): bool {
+            $removed = DB::table('reader_policy_rules')
+                ->where('policy_id', $policyId)
+                ->where('id', $ruleId)
+                ->delete();
 
-        if ($removed === 0) {
-            return false;
-        }
+            if ($removed === 0) {
+                return false;
+            }
 
-        $this->settle($project, 'reader_policy_rule.deleted', $actorId, ['rule' => Uuid::toText($ruleId)]);
+            $this->settle($project, 'reader_policy_rule.deleted', $actorId, ['rule' => Uuid::toText($ruleId)]);
 
-        return true;
+            return true;
+        });
     }
 
     /**
@@ -637,9 +658,17 @@ final readonly class ReaderPolicies
      * `policy_generation`, and routing them all through here is what makes that
      * true of every write rather than of the writes somebody remembered.
      *
+     * 🛑 And it re-asks §8.10.20 of every shared hostname the project is on
+     * (RM-229): a policy is the commonest way to turn anonymous readers away,
+     * so it is the commonest way to split one origin into two privacy levels.
+     * Every caller runs this inside the transaction that made the write, so a
+     * refusal takes the write back with it.
+     *
      * @param  array<string, string>  $payload  §8.22.5: identifiers and fixed
      *                                          vocabulary only, never names or
      *                                          free text
+     *
+     * @throws DomainRefused
      */
     private function settle(Project $project, string $action, ?string $actorId, array $payload): void
     {
@@ -660,6 +689,8 @@ final readonly class ReaderPolicies
             subjectId: (string) $project->id,
             payload: $payload,
         );
+
+        SharedOrigin::recheck((string) $project->id);
     }
 
     /**

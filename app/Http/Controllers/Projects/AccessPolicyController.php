@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Projects;
 
 use App\Access\ReaderPolicies;
+use App\Domains\DomainRefused;
 use App\Http\Controllers\Projects\Concerns\AuthorisesAccessConfiguration;
 use App\Models\Project;
 use Illuminate\Http\RedirectResponse;
@@ -31,7 +32,14 @@ final class AccessPolicyController
         $actor = $this->authoriseAccess($request, $project);
 
         if ($policies->policyRow($project) === null) {
-            $policies->createFor(project: $project, allowNetworkOnlyAccess: false, actorId: $actor->id);
+            try {
+                $policies->createFor(project: $project, allowNetworkOnlyAccess: false, actorId: $actor->id);
+            } catch (DomainRefused $refused) {
+                // §8.10.20 (RM-229): a project sharing a hostname with an open one
+                // cannot close itself alone. The message names the hostname, which
+                // this operator administers, so it is theirs to read.
+                return back()->withErrors(['policy' => $refused->identifier().': '.$refused->getMessage()]);
+            }
         }
 
         return back()->with('status', 'policy-created');
