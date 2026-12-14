@@ -425,6 +425,8 @@ final class RtdImportTest extends TestCase
 
         $this->assertStringContainsString('rbrennan', $findings);
         $this->assertStringContainsString('--maintainer', $findings, 'and it says how to fix it');
+        // RM-273: in the syntax the option parses; `rbrennan=…` is ignored.
+        $this->assertStringContainsString('--maintainer=rbrennan:someone@example.com', $findings);
         $this->assertSame(0, Invitation::query()->count());
     }
 
