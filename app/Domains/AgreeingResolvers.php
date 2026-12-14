@@ -7,7 +7,9 @@ declare(strict_types=1);
 
 namespace App\Domains;
 
+use App\Egress\AddressClass;
 use App\Egress\HardenedEgressClient;
+use App\Egress\IpAddressClassifier;
 
 /**
  * 🛑 §8.10.6's "two independent resolvers that must agree".
@@ -92,15 +94,69 @@ final readonly class AgreeingResolvers
      */
     public function addresses(string $name): ResolverAnswer
     {
+        /*
+         * 🛑 §8.10.6: "rejecting private and link-local answers" (RM-125).
+         * Only a public address, or one the operator has declared as this
+         * installation's ingress, counts as an answer. A name that answers
+         * 10.0.0.5, 169.254.169.254 or ::1 is not "pointed here" because
+         * the ingress happens to share a private network with it, and the
+         * apex lookup that stands in for an undeclared ingress must not
+         * adopt such an address either. An internal installation whose
+         * ingress really is private says so in DOCUP_INGRESS_ADDRESSES.
+         *
+         * The resolvers' raw answers stay in `observed`, so a caller can
+         * tell "no address" from "only addresses that were refused".
+         */
+        $classifier = new IpAddressClassifier;
+        $declared = self::declaredIngress();
+
         return $this->agree(
             static fn (DnsRecords $resolver): ?array => $resolver->addresses($name),
+            static fn (string $address): bool => in_array($address, $declared, true)
+                || $classifier->classify($address) === AddressClass::Public,
         );
     }
 
     /**
-     * @param  callable(DnsRecords): (list<string>|null)  $ask
+     * The ingress addresses the operator declared, in canonical form.
+     *
+     * One reading of `domains.ingress_addresses`, for the filter above and
+     * for §8.10.11's permission check, so that the address a host must
+     * point at is never one the filter has already thrown away.
+     *
+     * @return list<string> as inet_ntop() spells them; malformed entries dropped
      */
-    private function agree(callable $ask): ResolverAnswer
+    public static function declaredIngress(): array
+    {
+        $configured = config('domains.ingress_addresses');
+        $addresses = [];
+
+        foreach (is_array($configured) ? $configured : [] as $address) {
+            if (! is_string($address)) {
+                continue;
+            }
+
+            $packed = @inet_pton(trim($address));
+
+            if ($packed === false) {
+                continue;
+            }
+
+            $printable = inet_ntop($packed);
+
+            if ($printable !== false) {
+                $addresses[] = $printable;
+            }
+        }
+
+        return $addresses;
+    }
+
+    /**
+     * @param  callable(DnsRecords): (list<string>|null)  $ask
+     * @param  (callable(string): bool)|null  $accept  which values count; `observed` keeps them all
+     */
+    private function agree(callable $ask, ?callable $accept = null): ResolverAnswer
     {
         $answers = [];
         $observed = [];
@@ -114,7 +170,8 @@ final readonly class AgreeingResolvers
                 continue;
             }
 
-            $sorted = $answer;
+            // sort() reindexes, so the filter's gaps in the keys do not survive it.
+            $sorted = $accept === null ? $answer : array_filter($answer, $accept);
             sort($sorted, SORT_STRING);
             $answers[] = $sorted;
         }
