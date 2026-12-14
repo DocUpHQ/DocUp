@@ -11,6 +11,7 @@ use App\Operations\BackupItem;
 use App\Operations\BackupKind;
 use App\Operations\KeyFingerprint;
 use App\Operations\OperatorAudit;
+use App\Support\PrivateFile;
 use Illuminate\Console\Command;
 
 /**
@@ -124,31 +125,28 @@ final class KeysExportCommand extends Command
     /**
      * Write the escrow file, or say why not.
      *
-     * 🛑 Created with mode 0600 BEFORE anything is written to it, not chmodded
-     * afterwards. Between an open() at the default umask and a later chmod
-     * there is a window in which every local account can read the file, and on
-     * a host where that matters the window is the only thing that matters.
+     * 🛑 Created at mode 0600, not chmodded afterwards: between an open() at
+     * the default umask and a later chmod, any local account can open the
+     * file and keep a descriptor that the chmod does not revoke. PrivateFile
+     * creates it exclusively under a 0077 umask, so it is private from the
+     * moment it exists and a link planted at the path is refused, not
+     * followed. With --force the new file is renamed over the old one, so an
+     * old file's readers never see the new keys (§15.2).
      *
      * @param  array<string, string|null>  $fingerprints
      * @return string|null the reason it was not written
      */
     private function write(string $path, array $fingerprints): ?string
     {
-        if (file_exists($path) && $this->option('force') !== true) {
+        $replace = $this->option('force') === true;
+
+        if (! $replace && (file_exists($path) || is_link($path))) {
             return $path.' exists. Refusing to overwrite an escrow file; pass --force if you mean to.';
         }
 
-        $handle = fopen($path, 'wb');
-
-        if ($handle === false) {
-            return 'cannot write '.$path;
-        }
-
-        chmod($path, 0600);
-
-        fwrite($handle, '# '.self::FORMAT.' — DocUp operator-held keys (SPEC 15.2)'.PHP_EOL);
-        fwrite($handle, '# Exported '.gmdate('c').'. These keys are NOT in any backup archive, by design.'.PHP_EOL);
-        fwrite($handle, '# Losing them is unrecoverable; see docs/operator/docs/keys.md.'.PHP_EOL);
+        $contents = '# '.self::FORMAT.' — DocUp operator-held keys (SPEC 15.2)'.PHP_EOL
+            .'# Exported '.gmdate('c').'. These keys are NOT in any backup archive, by design.'.PHP_EOL
+            .'# Losing them is unrecoverable; see docs/operator/docs/keys.md.'.PHP_EOL;
 
         foreach (BackupItem::ofKind(BackupKind::OperatorHeld) as $item) {
             $variable = $item->variable();
@@ -157,16 +155,19 @@ final class KeysExportCommand extends Command
                 continue;
             }
 
-            $value = $this->value($item);
             $fingerprint = $fingerprints[$variable] ?? null;
 
-            fwrite($handle, PHP_EOL);
-            fwrite($handle, '# '.$item->describes().PHP_EOL);
-            fwrite($handle, '# fingerprint: '.($fingerprint ?? 'not configured').PHP_EOL);
-            fwrite($handle, $variable.'='.$value.PHP_EOL);
+            $contents .= PHP_EOL
+                .'# '.$item->describes().PHP_EOL
+                .'# fingerprint: '.($fingerprint ?? 'not configured').PHP_EOL
+                .$variable.'='.$this->value($item).PHP_EOL;
         }
 
-        fclose($handle);
+        try {
+            PrivateFile::write($path, $contents, $replace);
+        } catch (\RuntimeException $refused) {
+            return $refused->getMessage();
+        }
 
         return null;
     }
