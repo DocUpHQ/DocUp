@@ -209,7 +209,9 @@ final class SharedOrigin
             // The same text as the message, built from what the refusal
             // carries. A thrown message is input to Psalm's taint run, and
             // this one reached a notification's HTML (taint-triage.md, *Fixed*).
-            return $mixed->identifier().($mixed->detail === '' ? '' : ': '.$mixed->detail);
+            // Both refusals in assertOnePrivacyLevel() name the hostname, so
+            // the detail is never empty here.
+            return $mixed->identifier().': '.$mixed->detail;
         }
 
         return null;
