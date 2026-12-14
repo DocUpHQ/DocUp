@@ -847,8 +847,9 @@ requirements:
     level: 2
     disposition: compensating
     claim: >-
-      DocUp writes structured logs to stdout and writes its audit anchor to a
-      second store. It does not itself ship logs to a separate system.
+      DocUp writes structured logs to standard error, keeps a rotated copy on
+      the host, and writes its audit anchor to a second store. It does not
+      itself ship logs to a separate system.
     control: >-
       §11's profile is one host and one compose file, and §4.2 excludes
       bundling a log pipeline: an installation that needs one has one, and a
@@ -859,15 +860,18 @@ requirements:
       What is in place so that shipping is an operator's configuration rather
       than an engineering project: every channel is one line of JSON with the
       same keys, so any collector reads it without a parser; everything goes to
-      stdout, which is where every container log driver already looks; the log
-      inventory documents each channel and its retention; and 🛑 the one thing
+      standard error, which is where every container log driver already looks,
+      and to a daily file on the host rotated at §20.3's application-log
+      period; the log inventory documents each channel and its retention; and
+      🛑 the one thing
       that genuinely cannot wait for an external system - proof that the audit
       chain was not rewritten - is solved inside the product by anchoring the
       daily head to an independently configured store, which `audit:verify`
       and `docup:doctor` both check.
 
       The residual risk is an installation that never configures a collector:
-      its logs live and die with the host. The operator documentation states
+      its logs live and die with the host, for the retention period and no
+      longer. The operator documentation states
       that plainly, and the backup documentation names the log archive as one
       of the things a backup must include.
     accepted_on: '2026-12-09'

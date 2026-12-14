@@ -65,9 +65,11 @@ final class LogInventoryPageTest extends TestCase
          * answer an operator can act on rather than "the log".
          */
         $this->assertSame('stack', config('logging.default'));
-        $this->assertSame(['single'], config('logging.channels.stack.channels'));
-        $this->assertStringContainsString('`stack` → `single`', $page);
-        $this->assertStringContainsString('`stdout`', $page);
+        // The shipped stack, read from the file an installation copies: phpunit.xml pins tests to `daily` alone.
+        $this->assertMatchesRegularExpression('/^LOG_STACK=daily,stderr$/m', (string) file_get_contents(base_path('.env.example')));
+        $this->assertStringContainsString('`stack` → `daily,stderr`', $page);
+        $this->assertStringContainsString('standard error', $page);
+        $this->assertStringNotContainsString('`stdout`', $page, 'RM-59: the page said stdout while the channel wrote one unrotated file');
     }
 
     /**

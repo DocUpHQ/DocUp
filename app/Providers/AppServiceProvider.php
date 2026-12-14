@@ -23,6 +23,8 @@ use App\Metrics\Stopwatch;
 use App\Models\ApiToken;
 use App\Notifications\AttachUnsubscribeHeader;
 use App\Operations\DevelopmentServices;
+use App\Retention\Retention;
+use App\Retention\RetentionClass;
 use App\Search\Engines\MeilisearchEngine;
 use App\Search\Engines\MysqlFulltextEngine;
 use App\Search\SearchDriver;
@@ -53,6 +55,17 @@ final class AppServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
+        /*
+         * 🛑 §20.3's application-log period, enforced by the daily channel's
+         * rotation (RM-59). The registry is the one place the figure and its
+         * 7..400 clamp live, and config/logging.php cannot ask it, because
+         * config files load before anything that could. Set here, in
+         * register(), so it is in place before the first record is written
+         * and the channel is built. Before this, `LOG_DAILY_DAYS` (14) decided
+         * and nothing read DOCUP_LOG_RETENTION_DAYS at all.
+         */
+        config(['logging.channels.daily.max_files' => (new Retention)->days(RetentionClass::ApplicationLogs)]);
+
         /*
          * 🛑 The session manager that keeps binary strings through JSON
          * session serialization. Without it the signed-in person's
