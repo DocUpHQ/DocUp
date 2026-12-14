@@ -219,6 +219,7 @@ const PAGES = {
     status: 'Saved.',
   },
   'Projects/Analytics': {
+    t,
     project,
     settings: {
       installation_enabled: true,

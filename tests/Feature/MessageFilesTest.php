@@ -42,7 +42,6 @@ final class MessageFilesTest extends TestCase
      */
     private const array CEILINGS = [
         'resources/js/Pages/Projects/Access.vue' => 64,
-        'resources/js/Pages/Projects/Analytics.vue' => 57,
     ];
 
     /** Every key in one locale's message files exists in every other's. */
