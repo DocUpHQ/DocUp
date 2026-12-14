@@ -12,6 +12,7 @@ use App\Builds\FailureClass;
 use App\Builds\RunSpecification;
 use App\Builds\Sandbox\EgressMode;
 use App\Builds\Sandbox\SandboxPolicy;
+use App\Support\PrivateFile;
 
 /**
  * The `runc` case of §11.4's `RunnerDriver`, over the Docker CLI.
@@ -1025,22 +1026,15 @@ final class DockerRunnerDriver implements RunnerDriver
         $path = $this->temporaryPath('env');
 
         /*
-         * 🛑 `x` mode: create exclusively, or fail. `tempnam` creates the
-         * file and returns its path, leaving a window between creation and
-         * the open in which another process can replace it with a symlink —
-         * and this file is about to be handed to the container runtime as
-         * `--env-file`. The mode is set on the handle before a byte is
-         * written, so the contents are never briefly world-readable.
+         * 🛑 Created exclusively, or not at all: `tempnam` creates the file
+         * and returns its path, leaving a window in which another process
+         * can replace it with a symlink — and this file is about to be
+         * handed to the container runtime as `--env-file`. PrivateFile also
+         * fixes the mode by the umask at creation; a chmod after the open
+         * left a window in which any local account could open the file and
+         * keep reading it.
          */
-        $handle = fopen($path, 'xb');
-
-        if ($handle === false) {
-            throw new \RuntimeException('could not create an environment file for the container');
-        }
-
-        @chmod($path, 0o600);
-        fwrite($handle, $this->template->renderEnvFile($spec, $extra));
-        fclose($handle);
+        PrivateFile::write($path, $this->template->renderEnvFile($spec, $extra));
 
         return $path;
     }
