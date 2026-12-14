@@ -129,12 +129,11 @@ final readonly class MysqlFulltextEngine implements SearchEngine
                 EngineCapability::Highlighting->value => true,
             ],
             [
-                EngineCapability::TypoTolerance->value => 'A misspelling returns nothing. InnoDB matches whole words against an exact index (§8.16.2).',
-                EngineCapability::Prefix->value => 'Boolean-mode prefix matching exists in MySQL but is not offered: it would be a term DocUp '
-                    .'accepts here and ignores on Meilisearch, which would make §8.16.12\'s "identical suite" false.',
-                EngineCapability::Proximity->value => 'Terms are ANDed; how near they are does not affect the score. An exact phrase is the way to '
-                    .'ask for adjacency.',
-                EngineCapability::Stemming->value => 'A word matches only itself: `deploying` does not match `deploy` (§8.16.2).',
+                // §9.5.2: the notes are in lang/<locale>/search.php (RM-71).
+                EngineCapability::TypoTolerance->value => (string) __('search.note.mysql_typo_tolerance'),
+                EngineCapability::Prefix->value => (string) __('search.note.mysql_prefix'),
+                EngineCapability::Proximity->value => (string) __('search.note.mysql_proximity'),
+                EngineCapability::Stemming->value => (string) __('search.note.mysql_stemming'),
             ],
         );
     }

@@ -54,17 +54,8 @@ enum EngineCapability: string
     /** One line for the published matrix. */
     public function label(): string
     {
-        return match ($this) {
-            self::ImplicitAnd => 'Implicit AND between terms',
-            self::ExactPhrase => 'Exact phrase in double quotes',
-            self::ScopeFilters => 'Scope filters (project, collection, self)',
-            self::TypoTolerance => 'Typo tolerance',
-            self::Prefix => 'Prefix matching',
-            self::Proximity => 'Proximity ranking',
-            self::Stemming => 'Stemming',
-            self::FieldWeights => 'Per-field weighting',
-            self::Highlighting => 'Result highlighting',
-        };
+        // §9.5.2: from lang/<locale>/search.php, keyed by the case's value (RM-71).
+        return (string) __('search.capability.'.$this->value);
     }
 
     /**

@@ -82,6 +82,26 @@ return [
         'password_optional' => 'Password (optional)',
         'issue' => 'Issue',
         'no_share_bindings' => 'Create a share-link or reader-token binding to issue links.',
+        // The flash statuses the access controllers send, by code (RM-71).
+        'statuses' => [
+            'binding-created' => 'Binding created. It starts as a draft: verify it before readers can use it.',
+            'binding-draft' => 'Binding moved back to draft.',
+            'binding-verifying' => 'Binding moved to verifying. Probe it and test a login before activating it.',
+            'binding-active' => 'Binding activated. Readers can now sign in with it.',
+            'binding-degraded' => 'Binding marked degraded.',
+            'binding-disabled' => 'Binding disabled. No reader can sign in with it.',
+            'binding-deleted' => 'Binding deleted.',
+            'binding-probe-passed' => 'The probe passed.',
+            'binding-probe-failed' => 'The probe failed. The binding stays where it is.',
+            'binding-test-login-passed' => 'The test login passed.',
+            'binding-test-login-failed' => 'The test login failed. Nothing was activated.',
+            'policy-created' => 'Reader policy created. It has no rules yet, so it refuses every reader.',
+            'rule-added' => 'Rule added.',
+            'rule-removed' => 'Rule removed.',
+            'share-link-revoked' => 'Revoked. The link stops working on its next use.',
+            'break-glass-opened' => 'Break-glass access opened. It is audited and expires on its own.',
+            'break-glass-closed' => 'Break-glass access closed.',
+        ],
     ],
 
     /*

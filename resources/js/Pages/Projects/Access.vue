@@ -40,6 +40,14 @@ const base = computed(() => `/o/${props.organisation.slug}/projects/${props.proj
 const errors = computed(() => usePage().props.errors ?? {})
 const statusFromQuery = new URLSearchParams(window.location.search).get('status')
 
+// §9.5.2: a status arrives as a code; the reader sees its message. A code
+// with no message, such as one typed into the query string, shows as itself.
+const statusText = computed(() => {
+  const code = props.status || statusFromQuery
+  const messages = typeof props.t.statuses === 'object' ? props.t.statuses : {}
+  return code ? (messages[code] ?? code) : null
+})
+
 const bindingForm = useForm({
   type: 'oidc',
   name: '',
@@ -157,12 +165,12 @@ const nextStates = {
     <p class="mt-1 text-sm text-gray-600">{{ t.intro }}</p>
 
     <p
-      v-if="status || statusFromQuery"
+      v-if="statusText"
       class="mt-4 rounded border border-green-300 bg-green-50 p-3 text-sm text-green-800"
       role="status"
       data-testid="access-status"
     >
-      {{ status || statusFromQuery }}
+      {{ statusText }}
     </p>
 
     <!-- Bindings -->
