@@ -4120,6 +4120,14 @@
       "input": "a genuine Standard Webhooks delivery (GitLab signing token) captured and resent inside its five-minute window, once unchanged and once with a fresh unsigned X-Gitlab-Event-UUID",
       "expect": "webhook.delivery_replayed",
       "note": "S2-15 (RM-176). Only the three timestamp-less schemes were recorded in the delivery ledger, so a captured Standard Webhooks delivery re-triggered its builds for as long as the window stayed open. Expected: the second delivery is refused with 401 and audited, the ledger keyed on the SIGNED webhook-id so that changing the provider's unsigned id does not make it new."
+    },
+    {
+      "id": "host-008",
+      "category": "host",
+      "defends": "8.10.7",
+      "input": "a hostname whose label is wholly Cyrillic and reads as ASCII (аррӏе.com, 'apple'), typed or pre-encoded as punycode",
+      "expect": "reject-at-save",
+      "note": "B-41 (review of 2026-12-10), RM-117. Hostname checked mixed scripts only, so a single-script look-alike passed normalisation; ICU's whole-script check has been a no-op since ICU 58. Expected: a label whose every non-ASCII character is UTS 39-confusable with an ASCII letter or digit is refused as domain.host_confusable, in either spelling; a label with one character that has no ASCII double stands."
     }
   ]
 }

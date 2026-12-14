@@ -45,6 +45,12 @@ final class Hostname
      */
     private const LABEL = '/^_?[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/';
 
+    /** What an A-label can spell, and so what a look-alike is trying to be. */
+    private const ASCII_ALNUM = 'abcdefghijklmnopqrstuvwxyz0123456789';
+
+    /** Built once: ICU loads its confusables data on construction. */
+    private static ?\Spoofchecker $spoofchecker = null;
+
     /**
      * Normalise a hostname to its lowercase punycode A-label form.
      *
@@ -165,6 +171,7 @@ final class Hostname
 
         if (preg_match('/^[\x20-\x7e]*$/', $label) !== 1) {
             self::assertSingleScript($label, $host);
+            self::assertNotWhollyConfusable($label, $host);
 
             $converted = idn_to_ascii($label, IDNA_NONTRANSITIONAL_TO_ASCII, INTL_IDNA_VARIANT_UTS46);
 
@@ -189,6 +196,7 @@ final class Hostname
 
             if (is_string($decoded) && $decoded !== '' && $decoded !== $label) {
                 self::assertSingleScript($decoded, $host);
+                self::assertNotWhollyConfusable($decoded, $host);
             }
         }
 
@@ -254,5 +262,64 @@ final class Hostname
                 $host.' mixes '.implode(' and ', array_keys($scripts)),
             );
         }
+    }
+
+    /**
+     * 🛑 §8.10.7's confusable rejection, for the label a script check cannot see.
+     *
+     * `аррӏе` is wholly Cyrillic, so {@see self::assertSingleScript()} passes
+     * it, and in an address bar it is `apple`. UTS 39 calls this a
+     * whole-script confusable. The test is per character: a label whose every
+     * non-ASCII character is the double of some ASCII letter or digit can be
+     * read as an ASCII name, which is the name an attacker means a reader to
+     * see. One character with no ASCII double (`п`, `ü`, `δ`, any Han) and the
+     * label can be told apart, so it stands.
+     *
+     * ICU's own whole-script check is not used because it does not exist any
+     * more: from ICU 58 `Spoofchecker::isSuspicious()` ignores
+     * WHOLE_SCRIPT_CONFUSABLE and passes this label. `areConfusable()`
+     * compares UTS 39 skeletons and is still maintained, so each character is
+     * asked about directly (RM-117).
+     *
+     * Accented Latin is unaffected: `ü`, `é`, `ß` and `ø` have no ASCII double
+     * in the confusables data, while `ı`, `ɡ` and `ɑ` do, and are refused.
+     *
+     * @throws DomainRefused
+     */
+    private static function assertNotWhollyConfusable(string $label, string $host): void
+    {
+        $checker = self::$spoofchecker ??= new \Spoofchecker;
+        $characters = preg_split('//u', $label, -1, PREG_SPLIT_NO_EMPTY);
+
+        if ($characters === false) {
+            throw DomainRefused::of(DomainRejection::HostMalformed, 'not UTF-8: '.$host);
+        }
+
+        foreach ($characters as $character) {
+            if (strlen($character) === 1) {
+                continue;
+            }
+
+            if (! self::hasAsciiDouble($checker, $character)) {
+                return;
+            }
+        }
+
+        throw DomainRefused::of(
+            DomainRejection::HostConfusable,
+            $host.' reads as an ASCII name',
+        );
+    }
+
+    /** Whether some ASCII letter or digit is confusable with this one character. */
+    private static function hasAsciiDouble(\Spoofchecker $checker, string $character): bool
+    {
+        foreach (str_split(self::ASCII_ALNUM) as $ascii) {
+            if ($checker->areConfusable($character, $ascii)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }
