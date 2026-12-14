@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Builds\RepositoryFanout;
+use App\Http\Middleware\RefuseOversizedWebhook;
 use App\Models\Repository;
 use App\Models\WebhookIntegration;
 use App\Previews\PreviewFanout;
@@ -53,7 +54,7 @@ final class WebhookController extends Controller
          */
         $delivery = $ingestor->ingest(
             integrationId: $integration,
-            rawBody: $request->getContent(),
+            rawBody: self::boundedBody($request),
             headers: new DeliveryHeaders($request->headers->all()),
         );
 
@@ -129,5 +130,28 @@ final class WebhookController extends Controller
          * been told the wrong thing.
          */
         return response()->json(['accepted' => $enqueued, 'skipped' => $skipped], 202);
+    }
+
+    /**
+     * The body, read no further than one byte past the cap.
+     *
+     * 🛑 S2-22 (RM-191). {@see RefuseOversizedWebhook}
+     * refuses a body that declares its length. One sent chunked declares
+     * none, and reading it whole is the memory exhaustion the finding
+     * describes. One byte past the cap is enough for the ingestor's own
+     * check to refuse it, with its own answer.
+     */
+    private static function boundedBody(Request $request): string
+    {
+        $cap = config('webhooks.max_body_bytes');
+
+        if (! is_int($cap) || $cap < 0) {
+            return $request->getContent();
+        }
+
+        $stream = $request->getContent(true);
+        $body = stream_get_contents($stream, $cap + 1);
+
+        return is_string($body) ? $body : '';
     }
 }

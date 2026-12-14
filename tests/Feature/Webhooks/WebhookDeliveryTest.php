@@ -156,6 +156,59 @@ final class WebhookDeliveryTest extends TestCase
         $this->assertSame($this->integration->id, $request->integration_id);
     }
 
+    /**
+     * 🛑 S2-22 (RM-191): a body that declares a length over the cap is
+     * refused before anything reads it, with the ingestor's own answer. The
+     * delivery is otherwise valid and signed, so only the declared length
+     * can be what refuses it; before the fix it was read whole and accepted.
+     */
+    public function test_a_body_declared_over_the_cap_is_refused_before_it_is_read(): void
+    {
+        $body = $this->pushBody('refs/heads/main', 'cafebabe'.str_repeat('1', 32));
+
+        foreach ([(string) (config('webhooks.max_body_bytes') + 1), '9999999999999999999999'] as $declared) {
+            $this->call('POST', $this->url(), [], [], [], [
+                ...$this->serverHeaders($this->githubHeaders($body, 'delivery-declared-'.strlen($declared))),
+                'CONTENT_TYPE' => 'application/json',
+                'CONTENT_LENGTH' => $declared,
+            ], $body)
+                ->assertStatus(401)
+                ->assertExactJson(['error' => 'webhook.body_too_large']);
+        }
+
+        Queue::assertNothingPushed();
+        $this->assertSame(0, BuildRequest::query()->count());
+    }
+
+    /**
+     * 🛑 S2-22 (RM-191): a body sent with no declared length is read no
+     * further than one byte past the cap, which the ingestor then refuses.
+     * A body of exactly the cap is still accepted, so the bound is the cap
+     * and not one byte short of it.
+     */
+    public function test_an_undeclared_body_is_read_only_to_the_cap(): void
+    {
+        $body = $this->pushBody('refs/heads/main', 'cafebabe'.str_repeat('2', 32));
+        $send = fn (string $delivery) => $this->call('POST', $this->url(), [], [], [], [
+            ...$this->serverHeaders($this->githubHeaders($body, $delivery)),
+            'CONTENT_TYPE' => 'application/json',
+        ], $body);
+
+        config(['webhooks.max_body_bytes' => strlen($body) - 1]);
+        $send('delivery-over-cap')->assertStatus(401)->assertExactJson(['error' => 'webhook.body_too_large']);
+
+        config(['webhooks.max_body_bytes' => strlen($body)]);
+        $send('delivery-at-cap')->assertStatus(202);
+    }
+
+    /** The early refusal is for the webhook path only; any other path is not its business. */
+    public function test_an_oversized_declaration_elsewhere_is_left_alone(): void
+    {
+        $response = $this->call('GET', '/_/health', [], [], [], ['CONTENT_LENGTH' => (string) (config('webhooks.max_body_bytes') + 1)]);
+
+        $this->assertStringNotContainsString('webhook.body_too_large', (string) $response->getContent());
+    }
+
     /** 🛑 "A forged signature ... returns 401 and is audited." */
     public function test_a_forged_signature_is_refused_and_audited(): void
     {
