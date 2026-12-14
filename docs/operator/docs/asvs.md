@@ -3262,12 +3262,12 @@ The defences are the ones V15.1.3 documents, asserted: a stage timeout, a PID ce
 
 **Tested** · Level 2
 
-🛑 MailPit and phpMyAdmin are ABSENT from the production compose file as images, not merely disabled - a disabled service is a service somebody enables. The production stack is the five services the specification names, the development overlay provides the rest on loopback only, and the Docker client exists in the runner image alone.
+🛑 MailPit and phpMyAdmin are ABSENT from the production compose file as images, not merely disabled - a disabled service is a service somebody enables. The production stack is exactly eight services, each mapped to one of the five components the specification names; the development overlay provides the rest on loopback only, and the Docker client exists in the runner image alone.
 
 <details><summary>Evidence (4)</summary>
 
 - `tests/Feature/ComposeFilesTest.php::test_the_production_compose_file_contains_no_development_images`
-- `tests/Feature/ComposeFilesTest.php::test_the_production_stack_is_the_five_services_the_spec_names`
+- `tests/Feature/ComposeFilesTest.php::test_the_production_stack_is_the_five_components_the_spec_names`
 - `tests/Feature/ComposeFilesTest.php::test_the_development_overlay_provides_them_on_loopback_only`
 - `tests/Feature/Builds/RunnerIsolationTest.php::test_the_docker_client_is_only_in_the_runner_image`
 

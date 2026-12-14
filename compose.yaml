@@ -11,7 +11,19 @@
 #   development:  docker compose -f compose.yaml -f compose.dev.yaml up
 #   production:   docker compose up
 #
-# Five services, no external account required, per SPEC 8.1.1.
+# Eight services and no external account, per SPEC 8.1.1. The specification
+# names five components; three of them run as more than one service:
+#
+#   the application   app, scheduler (the same image running schedule:work),
+#                     containment (a one-shot that proves the app's edge
+#                     serves no private asset, SPEC 8.12.22)
+#   MySQL             db
+#   Valkey            cache
+#   a queue worker    worker
+#   a build runner    runner, proxy (the runner's egress proxy, SPEC 8.5.9)
+#
+# tests/Feature/ComposeFilesTest.php holds this list to the file, so a ninth
+# service has to say which component it belongs to.
 
 name: docup
 

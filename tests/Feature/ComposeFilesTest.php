@@ -72,12 +72,44 @@ final class ComposeFilesTest extends TestCase
         }
     }
 
-    public function test_the_production_stack_is_the_five_services_the_spec_names(): void
+    public function test_the_production_stack_is_the_five_components_the_spec_names(): void
     {
         $production = $this->compose('compose.yaml');
 
-        // SPEC 8.1.1: application, MySQL, Valkey, a queue worker and the egress
-        // proxy, with no external service account required.
+        /*
+         * SPEC 8.1.1: "the application, MySQL, Valkey, a queue worker and a
+         * build runner". The EXACT service set, each mapped to the component it
+         * implements (RM-158). The test used to check six names with no upper
+         * bound under a name that said five while the file had seven, so a
+         * new service went unremarked. Now a ninth fails here until somebody
+         * decides which of the five it belongs to; a sixth component would
+         * need the amendment to §8.1.1 that says why.
+         */
+        $components = [
+            'app' => 'the application',
+            'scheduler' => 'the application',
+            'containment' => 'the application',
+            'db' => 'MySQL',
+            'cache' => 'Valkey',
+            'worker' => 'a queue worker',
+            'runner' => 'a build runner',
+            'proxy' => 'a build runner',
+        ];
+
+        /** @var array{services: array<string, mixed>} $parsed */
+        $parsed = Yaml::parse($production);
+        $services = array_keys($parsed['services']);
+        sort($services);
+        $expected = array_keys($components);
+        sort($expected);
+
+        $this->assertSame($expected, $services, 'compose.yaml defines a service §8.1.1 does not account for, or lost one');
+        // And every one of the five is present: a component with no service is a stack that cannot run.
+        $named = array_values(array_unique($components));
+        sort($named);
+        $this->assertSame(['MySQL', 'Valkey', 'a build runner', 'a queue worker', 'the application'], $named);
+        $this->assertStringContainsString('# Eight services and no external account', $production, 'the header states the count this test asserts');
+
         //
         // 🛑 `worker` and `runner` are both here from Phase 06, and they are
         // different things: `worker` is the queue worker in SPEC 11.2's app
