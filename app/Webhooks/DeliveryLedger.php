@@ -40,9 +40,16 @@ use Illuminate\Database\UniqueConstraintViolationException;
  * Bitbucket: GitHub, Gitea and Forgejo send no timestamp either. Reading the
  * requirement as "Bitbucket is the exception" leaves GitHub unprotected,
  * which is the opposite of the intended reading.
+ *
+ * Standard Webhooks deliveries are recorded too, keyed on their signed
+ * `webhook-id` (RM-176): its timestamp window bounds a replay to five
+ * minutes, and the ledger closes those five minutes.
  */
 final readonly class DeliveryLedger
 {
+    /** `incoming_webhook_deliveries.delivery_id`'s width, in characters. */
+    private const int ID_LENGTH = 191;
+
     /**
      * Record a delivery, or report that it has been seen before.
      *
@@ -63,7 +70,7 @@ final readonly class DeliveryLedger
                 'id' => Uuid::v7(),
                 'organisation_id' => $integration->organisation_id,
                 'integration_id' => $integration->id,
-                'delivery_id' => $deliveryId,
+                'delivery_id' => self::key($deliveryId),
                 'event' => $event,
                 'received_at' => now(),
             ])->save();
@@ -72,5 +79,23 @@ final readonly class DeliveryLedger
         }
 
         return true;
+    }
+
+    /**
+     * The id as the ledger stores it.
+     *
+     * The column holds 191 characters, and an id is whatever the sender put
+     * in a header. A longer one would otherwise fail the insert with a
+     * database error rather than being recorded, so it is stored as its
+     * SHA-256: the same id always maps to the same key, which is all a
+     * replay check needs. Idempotent, so applying it twice is harmless.
+     */
+    public static function key(string $deliveryId): string
+    {
+        if (strlen($deliveryId) <= self::ID_LENGTH) {
+            return $deliveryId;
+        }
+
+        return 'sha256:'.hash('sha256', $deliveryId);
     }
 }

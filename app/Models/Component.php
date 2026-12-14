@@ -44,6 +44,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property string $name
  * @property AccessLevel $min_access
  * @property string $default_base_url_mode §8.7.11; a mount may override it
+ * @property string $build_context_mode §8.4.12; `agnostic`, or `project_bound`, which the pipeline refuses
  * @property string $state
  */
 #[Tenancy(TenancyPosture::OrganisationScoped)]

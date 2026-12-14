@@ -828,26 +828,22 @@ final class TokenRegistry
                 default: "'self'",
                 deepest: CascadeLevel::Project,
                 /*
-                 * 🛑 The purpose text says what the value does, and that
-                 * sentence is load-bearing: the generated table an operator
-                 * reads carries it, and the operator believes it.
+                 * 🛑 The purpose text states what the value does, and that
+                 * sentence is load-bearing. It said "not yet enforced … protects
+                 * nothing" for nine phases after `DocumentController` began
+                 * carrying it on every served file (RM-142), which is the same
+                 * failure in the other direction: an operator told a control is
+                 * inert will not trust it, or will add a second one.
                  *
-                 * §8.14.16 makes this a token and §8.14.15 makes the
-                 * documentation CSP the header that carries it. Emitting it
-                 * needs the resolved value in the routing snapshot rather than
-                 * a theme resolution per request (§9.2), and
-                 * `DocumentationPolicyTest` follows a published value from the
-                 * theme to the header.
-                 *
-                 * A security setting described as doing nothing when it acts
-                 * misleads as surely as one described as acting when it does
-                 * nothing: this text once said "not yet enforced" about a
-                 * header that was being sent (RM-266).
+                 * The theme publish writes the resolved value to the project
+                 * row, so the header needs no theme resolution per request
+                 * (§9.2). `DocumentationPolicyTest` proves the chain, and
+                 * `OperatorDocsAccuracyTest` holds this text to the enforcing code.
                  */
                 purpose: '🛑 §8.14.16: per project, an explicit allowlist, never a wildcard. '
-                    .'Enforced as the `frame-ancestors` directive of §8.14.15’s documentation '
-                    .'Content-Security-Policy, on documents and assets alike. A wildcard that '
-                    .'reached the stored value by another route is replaced by the default, not sent.',
+                    .'**Enforced** as the `frame-ancestors` directive of §8.14.15’s documentation '
+                    .'Content-Security-Policy, on every file the project serves, HTML or not. '
+                    .'A published change takes effect on the next request, with no rebuild.',
             ),
         ];
     }

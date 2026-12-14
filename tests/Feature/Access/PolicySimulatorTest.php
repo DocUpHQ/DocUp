@@ -26,6 +26,7 @@ use App\Auth\Providers\Drivers\PortalSessionDriver;
 use App\Auth\Providers\Federation\GroupMappings;
 use App\Auth\Providers\Federation\ProvisioningMode;
 use App\Auth\Providers\Federation\ReaderProvisioning;
+use App\Auth\Providers\Ldap\DirectoryGroups;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
@@ -802,6 +803,40 @@ final class PolicySimulatorTest extends TestCase
     }
 
     /**
+     * 🛑 RM-217: a simulation at a later instant does not count directory
+     * groups that will have lapsed by then, and shows them as lapsed rather
+     * than as plain groups beside a verdict that ignores them.
+     *
+     * The confirmation is fresh now and lapses a minute after the bound, so
+     * the same reader is a member at one instant and not at the other.
+     */
+    public function test_a_future_simulation_does_not_count_groups_lapsed_by_then(): void
+    {
+        $now = time();
+        DB::table('reader_identities')->where('id', $this->reader->id)->update([
+            'directory_checked_at' => date('Y-m-d H:i:s.v', $now),
+        ]);
+
+        $today = $this->simulate(SimulatedIdentity::reader($this->reader->id), '/en/wide/', $now);
+
+        $this->assertNotNull($today->decision);
+        $this->assertSame('members', $today->decision->established->value);
+        $this->assertFalse($today->identityGroupsLapsed);
+
+        $later = $this->simulate(
+            SimulatedIdentity::reader($this->reader->id),
+            '/en/wide/',
+            $now + DirectoryGroups::LAPSE_AFTER_SECONDS + 60,
+        );
+
+        $this->assertNotNull($later->decision);
+        $this->assertSame('authenticated', $later->decision->established->value, '🛑 the lapse is judged at the simulated instant');
+        $this->assertFalse($later->decision->allowed);
+        $this->assertSame(['engineering'], $later->identityGroups, 'the groups are still on record');
+        $this->assertTrue($later->identityGroupsLapsed, '🛑 and shown as lapsed beside the verdict that ignores them');
+    }
+
+    /**
      * 🛑 And a reader with **no** group stays at `authenticated` — and is
      * therefore refused, which is what makes the previous test mean something.
      *
@@ -923,12 +958,12 @@ final class PolicySimulatorTest extends TestCase
         Cache::flush();
     }
 
-    private function simulate(SimulatedIdentity $identity, string $path): SimulationAnswer
+    private function simulate(SimulatedIdentity $identity, string $path, ?int $now = null): SimulationAnswer
     {
         $this->context->for($this->organisation->id);
 
         try {
-            return app(PolicySimulator::class)->simulate($identity, $this->host, $path);
+            return app(PolicySimulator::class)->simulate($identity, $this->host, $path, now: $now);
         } finally {
             $this->context->forget();
         }

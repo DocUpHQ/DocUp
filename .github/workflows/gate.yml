@@ -120,7 +120,7 @@ jobs:
           --health-interval=5s --health-timeout=5s --health-retries=20
 
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -158,8 +158,12 @@ jobs:
       # to separate, so the assertion throws and `composer install` exits 1.
       # That is the guard working correctly; CI simply has to give it an
       # environment before it runs. Do not move this below the install step.
+      # S2-11 (RM-174): .env.example ships the database passwords empty, and
+      # compose refuses to start without them. Every job fills in CI's own
+      # fixture values, the user phpunit.xml pins and the root password the
+      # service containers use. No installation inherits them.
       - name: Provide an environment file before anything boots the app
-        run: cp .env.example .env
+        run: cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env
 
       - name: Install dependencies
         env:
@@ -186,7 +190,7 @@ jobs:
       # it means a broken front-end build fails the gate instead of shipping.
       # Nothing else in CI compiles the front end.
       - name: Set up Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
           cache: npm
@@ -303,7 +307,7 @@ jobs:
           NO_COLOR: '1'
         run: |
           set -o pipefail
-          if php artisan test --colors=never 2>&1 | tee /tmp/tests.log; then
+          if php artisan test --colors=never --log-junit /tmp/junit-baseline.xml 2>&1 | tee /tmp/tests.log; then
             exit 0
           fi
           # Annotations take one line, so newlines are percent-encoded per the
@@ -316,6 +320,16 @@ jobs:
           )"
           echo "::error title=Test failures::${encoded}"
           exit 1
+
+      # RM-72: kept for the ASVS evidence job, which judges every citation
+      # against what the gate's jobs actually ran.
+      - name: Keep the test report as ASVS evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-baseline-${{ matrix.php }}
+          path: /tmp/junit-baseline.xml
+          if-no-files-found: error
+          retention-days: 7
 
       # 🛑 §9.3.6 says `--abandoned=fail`, and until CI-13 this said
       # `report` (CI-13): an abandoned dependency, which nobody will patch
@@ -361,7 +375,7 @@ jobs:
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000')
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -398,7 +412,7 @@ jobs:
           --health-interval=5s --health-timeout=5s --health-retries=20
 
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -417,7 +431,7 @@ jobs:
       # post-autoload-dump boots the application and the SPEC 8.1.4 assertion
       # needs origins to exist.
       - name: Provide an environment file before anything boots the app
-        run: cp .env.example .env
+        run: cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env
 
       - name: Install dependencies
         env:
@@ -453,7 +467,7 @@ jobs:
     timeout-minutes: 10
 
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -465,7 +479,7 @@ jobs:
           tools: composer:v2
 
       - name: Provide an environment file before anything boots the app
-        run: cp .env.example .env
+        run: cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env
 
       - name: Install dependencies
         env:
@@ -493,6 +507,54 @@ jobs:
           php artisan docup:asvs --json > /tmp/asvs.json
           test -s /tmp/asvs.json
           ./vendor/bin/pest tests/Feature/Docs/AssurancePageTest.php
+
+  # 🛑 RM-72 (review D2-09): "every requirement maps to a PASSING test" was
+  # checked only as "every cited test EXISTS". `asvs` above stays the fast,
+  # always-on check that catches a renamed method. This job proves the rest:
+  # every cited test passed in some job of this run and failed in none.
+  #
+  # It waits on every job that runs PHP tests and keeps their JUnit reports.
+  # A cited test that skips in `baseline` for want of a container runtime, a
+  # directory or a search engine is evidence when the job built for it ran
+  # it. A citation no job runs, or that only ever skips, fails here and names
+  # its row. A failed upstream job fails this one too, which is correct: a run
+  # whose tests failed has no evidence to offer.
+  asvs-evidence:
+    name: every ASVS citation ran and passed
+    needs: [baseline, sandbox, ldap, meilisearch, tls]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.4'
+          extensions: pdo_mysql, intl, zip, gd, bcmath, sodium, pcntl, curl
+          coverage: none
+          tools: composer:v2
+
+      - name: Provide an environment file before anything boots the app
+        run: cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env
+
+      - name: Install dependencies
+        env:
+          COMPOSER_AUTH: '{"github-oauth":{"github.com":"${{ secrets.GITHUB_TOKEN }}"}}'
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Collect every job's test report
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: junit-*
+          path: /tmp/junit
+
+      - name: Every cited test passed somewhere and failed nowhere
+        run: |
+          php artisan key:generate
+          php artisan docup:asvs --check --evidence=/tmp/junit
 
   # 🛑 §17: "The abuse corpus and the sandbox-escape suite gate CI."
   # Its own job rather than a line inside the baseline run, because attribution
@@ -535,7 +597,7 @@ jobs:
           --health-interval=5s --health-timeout=5s --health-retries=20
 
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -556,7 +618,7 @@ jobs:
           ini-values: upload_max_filesize=1G, post_max_size=1G, memory_limit=512M
 
       - name: Provide an environment file before anything boots the app
-        run: cp .env.example .env
+        run: cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env
 
       - name: Install dependencies
         env:
@@ -634,7 +696,7 @@ jobs:
     if: github.event_name == 'pull_request'
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -758,14 +820,14 @@ jobs:
             services: db cache app edge
 
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Compose an environment
         run: |
           set -euo pipefail
-          cp .env.example .env
+          cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env
 
           {
             # Written directly rather than with `artisan key:generate`, which
@@ -895,7 +957,7 @@ jobs:
       # The runner's own Google Chrome is the browser, so nothing is downloaded
       # for it. `DOCUP_E2E=1` turns the tests' skip into a failure.
       - name: Set up Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
           cache: npm
@@ -973,7 +1035,7 @@ jobs:
       DOCUP_CGROUP_ROOT: /sys/fs/cgroup
 
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -987,7 +1049,7 @@ jobs:
           ini-values: upload_max_filesize=1G, post_max_size=1G, memory_limit=512M
 
       - name: Provide an environment file before anything boots the app
-        run: cp .env.example .env
+        run: cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env
 
       - name: Install dependencies
         env:
@@ -1004,7 +1066,7 @@ jobs:
       # reason the baseline gate gives: without it this job answers 500
       # with "Vite manifest not found".
       - name: Set up Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
           cache: npm
@@ -1044,6 +1106,17 @@ jobs:
           busybox='busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662'
           docker pull -q "$busybox"
           docker tag "$busybox" busybox:stable
+
+      # §15.7's dogfood, built the way a project's MkDocs site is (RM-84):
+      # the operator, author and reference sites, with plain MkDocs, in the
+      # pinned build image builds use, offline, and with --strict so a broken
+      # link or a page missing from nav fails here rather than on the site.
+      - name: The documentation sites build with plain MkDocs, strictly
+        run: |
+          set -euo pipefail
+          for site in operator author reference; do
+            docker run --rm --network none -v "$PWD/docs/$site:/docs:ro" -w /docs --entrypoint mkdocs docup/build-mkdocs:1 build --strict -d /tmp/site
+          done
 
       # 🛑 §8.5.14: "the default image — which carries a LaTeX distribution
       # for PDF output — MUST stay under a stated compressed-size ceiling,
@@ -1225,7 +1298,17 @@ jobs:
             "NO_COLOR=${NO_COLOR}" \
             ./vendor/bin/pest \
             tests/Feature/Builds \
-            --colors=never 2>&1 | tee /tmp/sandbox.log
+            --colors=never --log-junit /tmp/junit-sandbox.xml 2>&1 | tee /tmp/sandbox.log
+
+      # RM-72: kept for the ASVS evidence job, which judges every citation
+      # against what the gate's jobs actually ran.
+      - name: Keep the test report as ASVS evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-sandbox
+          path: /tmp/junit-sandbox.xml
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Runner log, on failure
         if: failure()
@@ -1266,7 +1349,7 @@ jobs:
     outputs:
       matrix: ${{ steps.scope.outputs.matrix }}
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -1329,7 +1412,7 @@ jobs:
     steps:
       # The whole history: the score is taken over the lines the diff
       # changed, so the base commit must be here to diff against.
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -1350,7 +1433,7 @@ jobs:
           ini-values: upload_max_filesize=1G, post_max_size=1G
 
       - name: Provide an environment file before anything boots the app
-        run: cp .env.example .env
+        run: cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env
 
       - name: Install dependencies
         env:
@@ -1361,7 +1444,7 @@ jobs:
       # ones that render the dashboard, and without the manifest they fail
       # before a single mutant runs.
       - name: Set up Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
           cache: npm
@@ -1489,14 +1572,14 @@ jobs:
     timeout-minutes: 20
 
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Compose an environment
         run: |
           set -euo pipefail
-          cp .env.example .env
+          cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env
           {
             printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)"
             printf 'APP_ENV=local\n'
@@ -1594,7 +1677,17 @@ jobs:
           set -o pipefail
           docker compose -f compose.yaml -f compose.ldap.yaml exec -T \
             -e DB_DATABASE=docup_test -e DOCUP_LDAP_E2E=1 -e NO_COLOR=1 app \
-            ./vendor/bin/pest tests/Feature/Ldap --colors=never
+            ./vendor/bin/pest tests/Feature/Ldap --colors=never --log-junit storage/logs/junit-ldap.xml
+
+      # RM-72: kept for the ASVS evidence job, which judges every citation
+      # against what the gate's jobs actually ran.
+      - name: Keep the test report as ASVS evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-ldap
+          path: storage/logs/junit-ldap.xml
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Logs, on failure
         if: failure()
@@ -1622,14 +1715,14 @@ jobs:
     timeout-minutes: 25
 
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Compose an environment
         run: |
           set -euo pipefail
-          cp .env.example .env
+          cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env
           {
             printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)"
             printf 'APP_ENV=local\n'
@@ -1659,7 +1752,7 @@ jobs:
       # 500. The checkout is the container's
       # /app, so a build on the runner is what the container serves.
       - name: Set up Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
           cache: npm
@@ -1813,14 +1906,14 @@ jobs:
     timeout-minutes: 20
 
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Compose an environment
         run: |
           set -euo pipefail
-          cp .env.example .env
+          cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env
           {
             printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)"
             printf 'APP_ENV=local\n'
@@ -1902,7 +1995,17 @@ jobs:
           set -o pipefail
           docker compose -f compose.yaml -f compose.meilisearch.yaml exec -T \
             -e DB_DATABASE=docup_test -e DOCUP_SEARCH_E2E=1 -e NO_COLOR=1 app \
-            ./vendor/bin/pest tests/Feature/Search/EngineContractTest.php --colors=never
+            ./vendor/bin/pest tests/Feature/Search/EngineContractTest.php --colors=never --log-junit storage/logs/junit-meilisearch.xml
+
+      # RM-72: kept for the ASVS evidence job, which judges every citation
+      # against what the gate's jobs actually ran.
+      - name: Keep the test report as ASVS evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-meilisearch
+          path: storage/logs/junit-meilisearch.xml
+          if-no-files-found: error
+          retention-days: 7
 
       # D1-15 (RM-146): on the default driver nothing reads the
       # engine's URL, so "no response names the engine" can only fail here.
@@ -1939,14 +2042,14 @@ jobs:
     timeout-minutes: 25
 
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Compose an environment
         run: |
           set -euo pipefail
-          cp .env.example .env
+          cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env
           {
             printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)"
             printf 'APP_ENV=local\n'
@@ -2058,7 +2161,17 @@ jobs:
         run: |
           set -o pipefail
           docker compose -f compose.yaml -f compose.tls.yaml exec -T -e DOCUP_E2E=1 -e NO_COLOR=1 app \
-            ./vendor/bin/pest tests/Feature/Tls tests/Unit/Tls --colors=never 2>&1 | tee /tmp/tls.log
+            ./vendor/bin/pest tests/Feature/Tls tests/Unit/Tls --colors=never --log-junit storage/logs/junit-tls.xml 2>&1 | tee /tmp/tls.log
+
+      # RM-72: kept for the ASVS evidence job, which judges every citation
+      # against what the gate's jobs actually ran.
+      - name: Keep the test report as ASVS evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-tls
+          path: storage/logs/junit-tls.xml
+          if-no-files-found: error
+          retention-days: 7
 
       # §8.10.18's HTTPS redirect, through the real edge.
       #
@@ -2179,7 +2292,7 @@ jobs:
           --health-interval=5s --health-timeout=5s --health-retries=20
 
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -2196,7 +2309,7 @@ jobs:
       # file, so the restored chain is checked under the key that wrote it.
       - name: Provide an environment file before anything boots the app
         run: |
-          cp .env.example .env
+          cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env
           printf 'DOCUP_AUDIT_KEY=%s\n' "$(openssl rand -hex 32)" >> .env
 
       - name: Install dependencies

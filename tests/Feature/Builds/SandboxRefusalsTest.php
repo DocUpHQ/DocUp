@@ -18,6 +18,7 @@ use App\Builds\Runner\Workspace;
 use App\Builds\RunSpecification;
 use App\Builds\Sandbox\EgressMode;
 use App\Builds\Stage;
+use Tests\Support\AbuseCorpus;
 use Tests\Support\RequiresBuildImages;
 use Tests\TestCase;
 
@@ -225,6 +226,27 @@ final class SandboxRefusalsTest extends TestCase
     }
 
     /** §8.5.18's wall clock, with the stage's own timeout standing in for it. */
+    /**
+     * 🛑 RM-70 (S2-09, §8.5.14): a build image missing from the host is not
+     * pulled. The stage fails, and the runtime says the image is absent rather
+     * than that a registry refused it.
+     */
+    public function test_a_missing_image_is_not_pulled(): void
+    {
+        $this->assertSame('not pulled', AbuseCorpus::expect('sandbox-013'));
+        $missing = 'docup/build-absent-'.bin2hex(random_bytes(4)).':1';
+        config()->set('builds.images.mkdocs.reference', $missing);
+        config()->set('builds.images.mkdocs.digest', null);
+
+        $outcome = $this->runInSandbox('echo RAN');
+        $log = implode("\n", $outcome->log);
+
+        $this->assertFalse($outcome->succeeded(), 'a stage ran on an image that does not exist');
+        $this->assertStringNotContainsString('RAN', $log);
+        $this->assertStringNotContainsString('pull access denied', $log, 'the runtime tried a registry');
+        $this->assertStringNotContainsString('Unable to find image', $log, 'the runtime tried a registry');
+    }
+
     public function test_a_long_sleep_hits_the_stage_timeout(): void
     {
         $outcome = $this->runInSandbox(
@@ -354,10 +376,10 @@ final class SandboxRefusalsTest extends TestCase
     /**
      * Every identifier-shaped expectation in the `sandbox` family.
      *
-     * Two of the ten cases expect prose rather than an identifier
-     * (`sandbox-009` and `sandbox-010` are demonstrated by
-     * `SandboxIsolationTest`, where the evidence is an nft counter and a
-     * non-zero exit). Those are excluded here by shape rather than by name, so
+     * Three cases expect prose rather than an identifier. `sandbox-009` and
+     * `sandbox-010` are demonstrated by `SandboxIsolationTest`, where the
+     * evidence is an nft counter and a non-zero exit. `sandbox-011` is pinned
+     * on the proxy's rendered configuration by `EgressProxyConfigTest`. Those are excluded here by shape rather than by name, so
      * the filter does not need maintaining.
      *
      * @return list<string>

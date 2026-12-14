@@ -7,7 +7,9 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Portability;
 
+use App\Auth\Invitations;
 use App\Auth\OrganisationContext;
+use App\Auth\Role;
 use App\Domains\Domains;
 use App\Models\Collection;
 use App\Models\CollectionProject;
@@ -18,6 +20,7 @@ use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Models\RedirectRule;
+use App\Models\User;
 use App\Portability\ImportOptions;
 use App\Portability\ImportReport;
 use App\Portability\RtdArchiveSource;
@@ -26,8 +29,10 @@ use App\Redirects\RedirectEngine;
 use App\Redirects\RedirectKind;
 use App\Redirects\Redirects;
 use App\Support\Origins;
+use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Testing\PendingCommand;
 use Tests\TestCase;
 
 /**
@@ -423,6 +428,85 @@ final class RtdImportTest extends TestCase
         $this->assertSame(0, Invitation::query()->count());
     }
 
+    /**
+     * 🛑 RM-61: an addressed maintainer is invited, and the link reaches the
+     * operator. Only the code's hash is stored (§9.1.4), so the import report
+     * is the one place the link can be. The importer used to drop it, which
+     * issued invitations nobody could ever accept.
+     */
+    public function test_an_addressed_maintainer_is_invited_and_the_link_is_reported(): void
+    {
+        $report = $this->importer->import(
+            $this->organisation,
+            'acme-sdk',
+            new RtdArchiveSource(__DIR__.'/../../Fixtures/rtd'),
+            new ImportOptions(dryRun: false, maintainerEmails: ['rbrennan' => 'r.brennan@example.test'], invitedBy: $this->administrator()),
+        );
+
+        $invited = $report->invitations();
+
+        $this->assertCount(1, $invited);
+        $this->assertSame(['acme-sdk', 'rbrennan', 'r.brennan@example.test'], [$invited[0]['project'], $invited[0]['username'], $invited[0]['email']]);
+        $this->assertIsString($invited[0]['url'], 'the link is the deliverable');
+        $this->assertSame($invited, $report->toArray()['invitations'], 'and --json carries it');
+
+        $code = basename((string) parse_url($invited[0]['url'], PHP_URL_PATH));
+        $invitation = app(Invitations::class)->peek($code);
+
+        $this->assertInstanceOf(Invitation::class, $invitation, 'the reported link redeems the invitation that was issued');
+        $this->assertSame('r.brennan@example.test', $invitation->email);
+        $this->assertSame(Role::ProjectMaintainer, $invitation->role);
+        $this->assertSame($this->project('acme-sdk')->id, $invitation->scope_id);
+        $this->get($invited[0]['url'])->assertOk();
+
+        // The unaddressed one is still a finding, not a guess.
+        $this->assertStringContainsString('acme-docs', implode(' ', $this->findingsFor($report, 'acme-sdk')));
+    }
+
+    /**
+     * A dry run rolls its invitation back, so it must not print a link that
+     * would lead nowhere. It still says who would be invited.
+     */
+    public function test_a_dry_run_names_the_invitation_and_prints_no_link(): void
+    {
+        $report = $this->importer->import(
+            $this->organisation,
+            'acme-sdk',
+            new RtdArchiveSource(__DIR__.'/../../Fixtures/rtd'),
+            new ImportOptions(dryRun: true, maintainerEmails: ['rbrennan' => 'r.brennan@example.test'], invitedBy: $this->administrator()),
+        );
+
+        $this->assertCount(1, $report->invitations());
+        $this->assertNull($report->invitations()[0]['url']);
+        $this->assertSame(0, Invitation::query()->count());
+    }
+
+    /** The command prints the link, once, as `docup:users:invite` does. */
+    public function test_the_command_prints_the_link(): void
+    {
+        $administrator = $this->administrator();
+
+        /** @var PendingCommand $command */
+        $command = $this->artisan('docup:import:rtd', [
+            'slug' => 'acme-sdk',
+            '--organisation' => $this->organisation->slug,
+            '--capture' => __DIR__.'/../../Fixtures/rtd',
+            '--maintainer' => ['rbrennan:r.brennan@example.test'],
+            '--invited-by' => $administrator->email,
+            '--commit' => true,
+        ]);
+
+        $command->expectsOutputToContain('invited rbrennan <r.brennan@example.test> to acme-sdk; send them this link (shown once): ')->run();
+
+        $this->assertSame(1, Invitation::query()->count());
+
+        // The migration guide tells the operator where the link is.
+        $guide = (string) file_get_contents(base_path('docs/operator/docs/migrating.md'));
+
+        $this->assertMatchesRegularExpression('/prints each\s+maintainer\S*\s+acceptance link \*\*once\*\*/', $guide);
+        $this->assertMatchesRegularExpression('/`--json` carries it under\s+`invitations`/', $guide);
+    }
+
     /** The imported project is reachable, which is what "its URLs resolve" means. */
     public function test_the_imported_project_is_served_somewhere(): void
     {
@@ -488,6 +572,31 @@ final class RtdImportTest extends TestCase
     }
 
     // ------------------------------------------------------------ helpers
+
+    /** An organisation administrator, who may grant a project role (RM-189). */
+    private function administrator(): User
+    {
+        $user = User::query()->create([
+            'name' => 'Importer',
+            'email' => 'importer-'.bin2hex(random_bytes(4)).'@example.test',
+            'password' => 'x',
+        ]);
+
+        DB::table('role_assignments')->insert([
+            'id' => Uuid::v7(),
+            'organisation_id' => $this->organisation->id,
+            'subject_type' => 'user',
+            'subject_id' => $user->id,
+            'scope_type' => 'organisation',
+            'scope_id' => $this->organisation->id,
+            'role' => Role::OrgAdmin->value,
+            'source' => 'manual',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        return $user;
+    }
 
     private function import(): ImportReport
     {

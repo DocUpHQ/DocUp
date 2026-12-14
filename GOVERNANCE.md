@@ -37,7 +37,7 @@ this is the same guarantee at the legal layer.
 | Minor cadence | roughly every 8 weeks, when there is something worth shipping |
 | Patch cadence | as needed; a security patch does not wait for a cadence |
 | `main` | always releasable |
-| Tags | signed, and the release workflow verifies the signature it just made |
+| Tags | signed by a key listed in `.github/allowed_signers` on `main`; the release workflow refuses any other tag before it builds anything, and verifies the signature it makes over the assets |
 | Release assets | the source archive, two SBOMs (CycloneDX and SPDX) each attested against it, a signature over all three, and `VERIFYING.md`; published only after the gate passes on the tagged commit |
 
 "Roughly every 8 weeks" is deliberately not a promise of a release every 8

@@ -20,7 +20,9 @@ use App\Console\Doctor\Checks\BuildSandboxCheck;
 use App\Console\Doctor\Checks\ClockSkewCheck;
 use App\Console\Doctor\Checks\CompiledAssetsCheck;
 use App\Console\Doctor\Checks\ContainmentCheck;
+use App\Console\Doctor\Checks\DashboardDnsCheck;
 use App\Console\Doctor\Checks\DatabaseCheck;
+use App\Console\Doctor\Checks\DatabaseCredentialsCheck;
 use App\Console\Doctor\Checks\DatabaseTransportCheck;
 use App\Console\Doctor\Checks\DebugModeCheck;
 use App\Console\Doctor\Checks\DevelopmentServicesCheck;
@@ -38,6 +40,7 @@ use App\Console\Doctor\Checks\OriginsCheck;
 use App\Console\Doctor\Checks\PartitionsCheck;
 use App\Console\Doctor\Checks\SearchCheck;
 use App\Console\Doctor\Checks\SeparationOfDutyCheck;
+use App\Console\Doctor\Checks\SharedOriginCheck;
 use App\Console\Doctor\Checks\TelemetryCheck;
 use App\Console\Doctor\Checks\ThirdPartyDriversCheck;
 use App\Console\Doctor\Checks\TlsIssuanceCheck;
@@ -82,6 +85,7 @@ final class DoctorCommand extends Command
     private const array CHECKS = [
         ApplicationKeyCheck::class,
         OriginsCheck::class,
+        DashboardDnsCheck::class,
         DnsWildcardCheck::class,
         ClockSkewCheck::class,
         UnsafeModesCheck::class,
@@ -91,7 +95,9 @@ final class DoctorCommand extends Command
         TelemetryCheck::class,
         DatabaseCheck::class,
         DatabaseTransportCheck::class,
+        DatabaseCredentialsCheck::class,
         HstsCheck::class,
+        SharedOriginCheck::class,
         ArgonCheck::class,
         InstallationOwnerCheck::class,
         SeparationOfDutyCheck::class,

@@ -22,6 +22,9 @@ use App\Logging\RequestId;
 use App\Metrics\Stopwatch;
 use App\Models\ApiToken;
 use App\Notifications\AttachUnsubscribeHeader;
+use App\Operations\DevelopmentServices;
+use App\Retention\Retention;
+use App\Retention\RetentionClass;
 use App\Search\Engines\MeilisearchEngine;
 use App\Search\Engines\MysqlFulltextEngine;
 use App\Search\SearchDriver;
@@ -29,6 +32,7 @@ use App\Search\SearchEngine;
 use App\Search\SearchTransport;
 use App\Session\SessionManager;
 use App\Support\Origins;
+use App\Support\TrustedProxies;
 use App\Unsafe\UnsafeMode;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
@@ -51,6 +55,17 @@ final class AppServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
+        /*
+         * 🛑 §20.3's application-log period, enforced by the daily channel's
+         * rotation (RM-59). The registry is the one place the figure and its
+         * 7..400 clamp live, and config/logging.php cannot ask it, because
+         * config files load before anything that could. Set here, in
+         * register(), so it is in place before the first record is written
+         * and the channel is built. Before this, `LOG_DAILY_DAYS` (14) decided
+         * and nothing read DOCUP_LOG_RETENTION_DAYS at all.
+         */
+        config(['logging.channels.daily.max_files' => (new Retention)->days(RetentionClass::ApplicationLogs)]);
+
         /*
          * 🛑 The session manager that keeps binary strings through JSON
          * session serialization. Without it the signed-in person's
@@ -216,7 +231,9 @@ final class AppServiceProvider extends ServiceProvider
         Event::listen(MessageSending::class, AttachUnsubscribeHeader::class);
 
         $this->assertOriginSeparation();
+        $this->refuseLooseProxyTrust();
         $this->refuseDebugOnAReachableOrigin();
+        $this->refuseReachableDevelopmentServices();
         $this->hardenFrameworkDefaults();
         $this->defineRateLimiters();
     }
@@ -309,6 +326,25 @@ final class AppServiceProvider extends ServiceProvider
     }
 
     /**
+     * 🛑 §8.9.5: refuse to boot unless the trusted proxies are explicit
+     * addresses or CIDRs (RM-107, S2-13).
+     *
+     * On every boot, artisan included, so `DOCUP_TRUSTED_PROXIES=*` is found
+     * by the operator who set it, at deploy time, rather than by a client
+     * that sets its own `X-Forwarded-For`.
+     *
+     * @throws \RuntimeException when the setting is a wildcard or malformed
+     */
+    private function refuseLooseProxyTrust(): void
+    {
+        try {
+            TrustedProxies::parse(config('docup.edge.trusted_proxies'));
+        } catch (\InvalidArgumentException $refused) {
+            throw new \RuntimeException($refused->getMessage(), 0, $refused);
+        }
+    }
+
+    /**
      * 🛑 SPEC 8.1.4: refuse to boot when the dashboard and documentation origins
      * share a registrable domain. This runs on every boot, including artisan, so
      * a misconfiguration cannot lie dormant until the first reader arrives.
@@ -366,6 +402,35 @@ final class AppServiceProvider extends ServiceProvider
             config()->set('app.debug', false);
 
             throw $refused;
+        }
+    }
+
+    /**
+     * 🛑 §8.1.3: production refuses to boot while MailPit or phpMyAdmin is
+     * reachable (RM-36, A-02).
+     *
+     * A production stack started with the development overlay would otherwise
+     * serve, with a database browser on the data network. HTTP only, for the
+     * same reason as {@see self::refuseDebugOnAReachableOrigin()}: the
+     * worker, the scheduler and an artisan command answer to their own
+     * operator, and `docup:doctor` has to stay runnable to report this very
+     * finding, which it does as a failure.
+     *
+     * @throws \RuntimeException when either service is reachable in production
+     */
+    private function refuseReachableDevelopmentServices(): void
+    {
+        if ($this->app->runningInConsole() || ! $this->app->environment('production')) {
+            return;
+        }
+
+        $reachable = $this->app->make(DevelopmentServices::class)->reachable();
+
+        if ($reachable !== []) {
+            throw new \RuntimeException(
+                'DocUp refuses to start in production while '.implode(' and ', $reachable)
+                .' is reachable (§8.1.3). Start the stack without compose.dev.yaml.',
+            );
         }
     }
 

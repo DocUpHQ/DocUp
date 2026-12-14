@@ -310,24 +310,17 @@ final readonly class ReaderSessions
      * 🛑 C-15: whether the identity's groups are still vouched for by a
      * directory DocUp can ask again.
      *
-     * The rule and its bound belong to {@see DirectoryGroups}; this only reads
-     * the one column it needs from the row {@see self::identityFor()} already
-     * fetched. A timestamp that will not parse is treated as the oldest there
-     * is, so a malformed value lapses the groups rather than keeping them.
+     * The rule, its bound and the reading of the column all belong to
+     * {@see DirectoryGroups}; this only passes the one column it needs from the
+     * row {@see self::identityFor()} already fetched.
      *
      * @param  array{binding_id?: string, reader_groups?: string, directory_checked_at?: string}  $identity
+     * @param  int  $now  unix seconds: the request's, or the instant a
+     *                    simulation asks about (RM-217)
      */
-    private static function groupsStillConfirmed(array $identity): bool
+    private static function groupsStillConfirmed(array $identity, int $now): bool
     {
-        $stored = $identity['directory_checked_at'] ?? null;
-
-        if ($stored === null) {
-            return DirectoryGroups::stillConfirmed(null, time());
-        }
-
-        $checkedAt = strtotime($stored);
-
-        return DirectoryGroups::stillConfirmed($checkedAt === false ? 0 : $checkedAt, time());
+        return DirectoryGroups::stillConfirmedAt($identity['directory_checked_at'] ?? null, $now);
     }
 
     /**
@@ -394,8 +387,12 @@ final readonly class ReaderSessions
      * the backstop; not asking is the design.
      *
      * @param  Project|null  $project  null for the session's own project
+     * @param  int|null  $now  unix seconds; null for now. §8.12.25's
+     *                         simulator passes the instant it asks about, so
+     *                         directory groups lapsed by then are not counted
+     *                         (RM-217)
      */
-    public function contextFor(SessionRecord $session, ?Project $project = null): ReaderContext
+    public function contextFor(SessionRecord $session, ?Project $project = null, ?int $now = null): ReaderContext
     {
         if ($session->userId === null) {
             /*
@@ -421,7 +418,7 @@ final readonly class ReaderSessions
              */
             $identity = $this->identityFor($session);
 
-            return self::hasGroups($identity) && self::groupsStillConfirmed($identity)
+            return self::hasGroups($identity) && self::groupsStillConfirmed($identity, $now ?? time())
                 ? ReaderContext::member($session->id)
                 : ReaderContext::authenticated($session->id);
         }
@@ -727,6 +724,35 @@ final readonly class ReaderSessions
      * database's clock where every other expiry decision in the serving path
      * reads the application's.
      */
+    /**
+     * Whether this handle was ever issued for this project on this domain,
+     * live or not: §8.12.23 case (a)'s proof that a refused session handle
+     * was a credential for this resource ({@see ReaderResolver}, RM-222).
+     *
+     * Asked only after {@see self::resolve()} found nothing live, so a
+     * reader with a working session never pays for it.
+     *
+     * @param  string  $projectId  raw 16 bytes
+     * @param  string  $domainId  raw 16 bytes
+     */
+    public function wasIssued(string $handle, string $projectId, string $domainId): bool
+    {
+        $hashes = DB::table('docs_sessions')
+            ->where('handle_hash_prefix', SecretToken::prefix($handle))
+            ->where('project_id', $projectId)
+            ->where('domain_id', $domainId)
+            ->limit(8)
+            ->pluck('handle_hash');
+
+        foreach ($hashes as $hash) {
+            if (is_string($hash) && SecretToken::matches($handle, $hash)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private function lookup(
         string $column,
         string $presented,

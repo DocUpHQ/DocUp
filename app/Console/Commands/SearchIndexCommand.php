@@ -57,6 +57,7 @@ final class SearchIndexCommand extends Command
     protected $signature = 'docup:search-index
         {--project= : Limit to one project, by slug or UUID}
         {--force : Re-extract every build even if it is already indexed at this extractor version}
+        {--accept-filter-change : Declare a changed filterable attribute set and re-extract everything (§8.16.8)}
         {--limit=0 : Stop after this many projects (0 means no limit)}';
 
     protected $description
@@ -67,6 +68,11 @@ final class SearchIndexCommand extends Command
     {
         $this->line('  <options=bold>DocUp search index</>');
         $this->line('  engine: '.$engine->driver()->label());
+
+        $acceptFilterChange = (bool) $this->option('accept-filter-change');
+        $force = (bool) $this->option('force') || $acceptFilterChange;
+
+        $this->line('  re-extract every build: '.($force ? 'yes' : 'no'));
 
         /*
          * 🛑 The index's settings before the first document. §8.16.8's
@@ -79,13 +85,20 @@ final class SearchIndexCommand extends Command
          * and it stops the command: §8.16.8 calls that "a migration event", so
          * it is an operator's decision and not a thing the pass performs on its
          * own.
+         *
+         * `--accept-filter-change` is that decision (RM-151). It is a separate
+         * flag rather than part of `--force` because `--force` is an ordinary
+         * re-extraction an operator may run for other reasons, and it must
+         * not rebuild the engine's whole index as a side effect. Accepting the
+         * change implies `--force`: documents indexed before the change lack
+         * the new attribute, so every one has to be written again.
          */
         if ($engine instanceof MeilisearchEngine) {
             try {
-                $engine->declareSettings();
+                $engine->declareSettings(allowReindex: $acceptFilterChange);
             } catch (SearchRefused $refused) {
                 $this->components->error($refused->identifier().' — '.$refused->rejection->reason());
-                $this->line('  Run with DOCUP_SEARCH_DRIVER unset to use the default engine, or reindex deliberately.');
+                $this->line('  Run with DOCUP_SEARCH_DRIVER unset to use the default engine, or run again with --accept-filter-change to reindex deliberately.');
 
                 return self::FAILURE;
             }
@@ -108,7 +121,6 @@ final class SearchIndexCommand extends Command
         }
 
         $limit = max(0, (int) $this->option('limit'));
-        $force = (bool) $this->option('force');
 
         $done = 0;
         $sections = 0;

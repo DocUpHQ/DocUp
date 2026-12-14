@@ -111,6 +111,26 @@ consulted — but [the trusted-proxy settings](incidents.md#a-flood-docup-cannot
 become load-bearing, because every reader IP and every `X-Forwarded-Proto` now
 arrives from your terminator.
 
+## The nginx edge terminates no TLS
+
+The nginx edge (`compose.nginx.yaml`, `deploy/nginx.conf`) is an equal
+alternative for **serving**: the same handoff, the same re-emitted headers, and
+its own leg of the CI matrix. It is not one for **certificates**. It listens on
+port 80 only, and none of the three answers above reaches it as written:
+
+- Answers 1 and 2, and the import in 3, are delivered at the handshake by
+  Caddy. Before issuing it asks `/_/edge/tls-permission` whether the hostname
+  is one of yours, and for each handshake it fetches the certificate from
+  `/_/edge/certificate`, which reads it from the database. nginx has no hook
+  that calls out during a handshake, so neither endpoint is ever consulted.
+- So the nginx edge needs a TLS terminator in front of it, and that is the
+  "terminate in front" case above. Its certificates are yours to obtain and
+  renew. DocUp's issuance path, its rate budget and the `docup:tls:*` commands
+  play no part, and the trusted-proxy settings become load-bearing.
+
+Choosing the edge is therefore also choosing who manages certificates: Caddy
+if you want DocUp to, nginx if you already run a terminator you trust.
+
 ## Telling your readers where to point DNS
 
 ```dotenv
@@ -124,6 +144,29 @@ documentation apex instead — which is what every `CNAME` points at anyway.
 
 Set it and your authors also get **A-record** instructions, which lets them put
 documentation on an apex domain their DNS provider will not `CNAME`.
+
+**If your ingress is on a private network, you must set it.** DocUp counts a
+DNS answer only if it is a public address or one you declared here. Private,
+link-local and reserved answers are refused (§8.10.6). Left unset on an
+internal installation, the documentation apex resolves to a private address
+that is not counted. No hostname then reads as pointed at DocUp, so none is
+certified, and `docup:doctor` warns that the wildcard "answers only with
+private, link-local or reserved addresses".
+
+## Hostnames that look like other hostnames
+
+A custom domain is refused as `domain.host_confusable` when an address bar would
+show it as a different name:
+
+- **Mixed scripts in one label.** `dоcs.example.com` with a Cyrillic `о`.
+- **A label that reads as ASCII.** `аррӏе.com` is wholly Cyrillic, yet it reads as
+  `apple`. It is refused when every non-ASCII character in the label is a
+  look-alike of an ASCII letter or digit, as Unicode's confusables data (UTS 39)
+  defines them.
+
+A label with even one character that has no ASCII double stands, so Russian,
+Greek, German, Korean, Hebrew and Japanese names work as they should. The
+`xn--` spelling of a name gets the same answer as the name itself.
 
 ## Checking it
 

@@ -289,22 +289,6 @@ return [
 
     /*
     |---------------------------------------------------------------------------
-    | Artifact storage (SPEC 8.8.1, 10.3)
-    |---------------------------------------------------------------------------
-    | Write-once, keyed only by the build identifier. 🛑 No project slug, version
-    | slug, language or user-supplied name may appear in a storage key, so that
-    | renaming can never strand or invalidate stored artifacts.
-    */
-    'artifacts' => [
-        'disk' => env('DOCUP_ARTIFACT_DISK', 'artifacts'),
-        'max_files' => (int) env('DOCUP_ARTIFACT_MAX_FILES', 50_000),
-        'max_bytes' => (int) env('DOCUP_ARTIFACT_MAX_BYTES', 5 * 1024 * 1024 * 1024),
-        'max_file_bytes' => (int) env('DOCUP_ARTIFACT_MAX_FILE_BYTES', 1024 * 1024 * 1024),
-        'max_compression_ratio' => (int) env('DOCUP_ARTIFACT_MAX_RATIO', 100),
-    ],
-
-    /*
-    |---------------------------------------------------------------------------
     | Edge driver (SPEC 11.3, ADR 0001)
     |---------------------------------------------------------------------------
     | Both drivers exist from day one behind one ArtifactHandoff interface and
@@ -338,11 +322,11 @@ return [
         | entirely and `ip()` is the direct peer. An installation with no `ip_allowlist` binding needs
         | nothing here.
         |
-        | `*` trusts whatever is in front, which is correct ONLY where the
-        | application is unreachable except through that proxy — the shipped
-        | compose topology, where the app port is not published. On a host where
-        | the application port is reachable, `*` lets any client set its own
-        | address: name the proxy's CIDR instead.
+        | 🛑 Explicit addresses and CIDRs only, comma-separated (§8.9.5, RM-107).
+        | `*`, `private` and a `/0` are refused at boot. In the shipped Caddy
+        | topology the application IS the edge and its ports are published, so
+        | `*` trusted the client itself and let any client choose its own
+        | address. Name the proxy's own address or CIDR.
         */
         'trusted_proxies' => env('DOCUP_TRUSTED_PROXIES', ''),
 

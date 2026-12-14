@@ -12,6 +12,7 @@ use App\Artifacts\GarbageCollector;
 use App\Audit\ActorType;
 use App\Audit\Audit;
 use App\Auth\OrganisationContext;
+use App\Auth\RoleAssignments;
 use App\Models\Build;
 use App\Models\ProjectVersion;
 use App\Retention\Purgeable;
@@ -212,6 +213,15 @@ final class PurgeCommand extends Command
                         subjectId: (string) $row->getKey(),
                         payload: ['recovery_window_days' => $days],
                     );
+
+                    /*
+                     * 🛑 RM-227 (§10.8): before the row goes, because the
+                     * cascade that follows removes the rows naming its
+                     * members and calls no code on the way.
+                     */
+                    if ($row->getTable() === 'organisations') {
+                        app(RoleAssignments::class)->organisationPurged((string) $row->getKey());
+                    }
 
                     $row->forceDelete();
                 }

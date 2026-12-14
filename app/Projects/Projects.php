@@ -13,6 +13,7 @@ use App\Auth\AccessLevel;
 use App\Collections\CollectionAlias;
 use App\Domains\DefaultSubdomain;
 use App\Domains\DomainRefused;
+use App\Domains\SharedOrigin;
 use App\Models\DomainMount;
 use App\Models\Project;
 use App\Models\ProjectVersion;
@@ -102,6 +103,7 @@ final class Projects
         bool $defaultSubdomain = true,
     ): Project {
         $this->assertSlugUsable($slug);
+        $this->assertProjectSlotAvailable($organisationId);
 
         /*
          * 🛑 §8.1.5's "mechanically force every project public" (A-01),
@@ -419,6 +421,7 @@ RE;
      *
      * @throws ProjectRefused under `DOCUP_UNSAFE_SINGLE_ORIGIN`, for any level
      *                        but public (§8.1.5)
+     * @throws DomainRefused §8.10.20, when the change would split a shared hostname (RM-229)
      */
     public function setVisibility(Project $project, AccessLevel $level, ?string $actorId = null): Project
     {
@@ -468,6 +471,9 @@ RE;
                 organisationId: (string) $project->organisation_id,
                 actorId: $actorId,
             );
+
+            // 🛑 §8.10.20: last, so a refusal rolls back everything above.
+            SharedOrigin::recheck((string) $project->id);
 
             return $project;
         });
@@ -549,6 +555,46 @@ RE;
     {
         if (! CollectionAlias::isUsable($slug, 'projects')) {
             throw ProjectRefused::of(ProjectRejection::SlugUnusable, $slug);
+        }
+    }
+
+    /**
+     * §8.8.10's projects-per-organisation quota (RM-45, B-22).
+     *
+     * Live projects only: a soft-deleted project holds its tombstone (§8.22),
+     * not a slot, so deleting one frees a slot as an operator would expect.
+     * Counted before the insert, as the artifact quotas are. Two creations
+     * racing at the limit can both pass, and the quota is a tenant bound,
+     * not a security boundary, so one project over is the accepted cost of
+     * not locking the organisation row on every create.
+     *
+     * @param  string  $organisationId  raw 16 bytes
+     *
+     * @throws ProjectRefused
+     */
+    private function assertProjectSlotAvailable(string $organisationId): void
+    {
+        $configured = config('artifacts.quotas.projects_per_organisation');
+
+        if (! is_numeric($configured)) {
+            return;
+        }
+
+        $limit = (int) $configured;
+
+        // The tenant scope is anonymous, so every scope goes and the
+        // soft-delete filter comes back by name.
+        $used = Project::query()
+            ->withoutGlobalScopes()
+            ->where('organisation_id', $organisationId)
+            ->whereNull('deleted_at')
+            ->count();
+
+        if ($used >= $limit) {
+            throw ProjectRefused::of(
+                ProjectRejection::QuotaExceeded,
+                sprintf('projects per organisation: %d of %d used', $used, $limit),
+            );
         }
     }
 }

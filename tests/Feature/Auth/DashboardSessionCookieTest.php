@@ -102,6 +102,32 @@ final class DashboardSessionCookieTest extends TestCase
     }
 
     /**
+     * 🛑 RM-160 (O-17): the environment cannot weaken the cookie.
+     *
+     * Each attribute is presented with the value that would weaken it, and
+     * the file still ships §12.4's. They had been `env()` reads, a second way
+     * to unset Secure or widen the Domain outside the unsafe-modes registry.
+     */
+    public function test_the_environment_cannot_weaken_the_cookie(): void
+    {
+        $config = self::shippedSessionConfig([
+            'SESSION_SECURE_COOKIE' => 'false',
+            'SESSION_HTTP_ONLY' => 'false',
+            'SESSION_SAME_SITE' => 'none',
+            'SESSION_DOMAIN' => '.example.com',
+            'SESSION_PATH' => '/docs',
+            'SESSION_PARTITIONED_COOKIE' => 'true',
+        ]);
+
+        $this->assertTrue($config['secure']);
+        $this->assertTrue($config['http_only']);
+        $this->assertSame('lax', $config['same_site']);
+        $this->assertNull($config['domain']);
+        $this->assertSame('/', $config['path']);
+        $this->assertFalse($config['partitioned']);
+    }
+
+    /**
      * 🛑 And `.env.example` restates none of it.
      *
      * A value in `.env` silently overrides `config/session.php`, so any copy

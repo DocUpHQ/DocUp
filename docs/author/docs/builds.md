@@ -10,7 +10,7 @@ it.
 build:
   jobs:
     post_checkout:
-      - git fetch --unshallow
+      - python scripts/fetch-diagrams.py
     pre_build:
       - python scripts/generate-api.py
 ```
@@ -39,6 +39,14 @@ Your build runs in a sandbox with:
 - hard caps on wall time, memory, disk and log output;
 - a checkout DocUp performed before any of your code ran, with `.git`
   removed.
+
+Without `.git`, any `git` command that reads history fails, and under
+`set -euo pipefail` it fails the build. A Read the Docs configuration that
+runs `git fetch --unshallow` in `post_checkout` has to drop that line. The
+commit, the ref and the repository URL are in `READTHEDOCS_GIT_COMMIT_HASH`,
+`READTHEDOCS_GIT_IDENTIFIER` and `READTHEDOCS_GIT_CLONE_URL` (and their
+`DOCUP_` twins). A theme or plugin that reads a "last updated" date from
+`git log` gets no date.
 
 Secrets you configure are available as environment variables and are redacted
 from the log by value, not by name.

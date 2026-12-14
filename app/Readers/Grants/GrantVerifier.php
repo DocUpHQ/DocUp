@@ -153,18 +153,33 @@ final readonly class GrantVerifier
     }
 
     /**
-     * Whether a presented token is structurally a grant this installation
-     * minted — the input to §8.12.23's case (a).
+     * Whether a presented token is a grant this installation minted **for
+     * this project on this domain**: the input to §8.12.23's case (a).
      *
      * 🛑 Deliberately **weaker** than {@see self::grantFor()}: it answers "was a
-     * credential presented", not "is it good". A reader whose grant expired
-     * sixty seconds ago presented a credential and should be challenged rather
-     * than told the resource does not exist; a reader sending nineteen bytes of
-     * noise presented nothing a challenge would help with.
+     * credential for this resource presented", not "is it good". A reader
+     * whose grant the epoch has overtaken (a revoked role, a withdrawn link)
+     * presented a credential and may be challenged; nineteen bytes of noise
+     * presented nothing a challenge would help with.
+     *
+     * 🛑 **For this project and domain, and that is an existence boundary**
+     * (RM-222). A genuine grant for project A, replayed on project B's mount
+     * of a shared hostname, must not make B answer 401 where a path nothing
+     * serves answers 404. That difference would tell anyone holding one grant
+     * which private projects exist beside it. The same line the share-link
+     * driver draws at "proof of the link".
+     *
+     * @param  string  $domainId  raw 16 bytes
+     * @param  string  $projectId  raw 16 bytes
      */
-    public function looksLikeGrant(string $token): bool
+    public function wasMintedFor(string $token, string $domainId, string $projectId): bool
     {
-        return $this->decode($token) !== null;
+        $claims = $this->decode($token);
+        $grant = $claims === null ? null : self::fromClaims($claims);
+
+        return $grant !== null
+            && hash_equals($grant->domainId, $domainId)
+            && hash_equals($grant->projectId, $projectId);
     }
 
     /**
@@ -203,7 +218,7 @@ final readonly class GrantVerifier
              * library distinguishes an expired token from a bad signature from
              * malformed JSON, and acting on that distinction here would make
              * the response vary with what an attacker sent — which §8.12.23
-             * forbids in as many words. {@see self::looksLikeGrant()} is the
+             * forbids in as many words. {@see self::wasMintedFor()} is the
              * one place a weaker question is asked, and it asks it of the same
              * code.
              */

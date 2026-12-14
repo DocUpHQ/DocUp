@@ -33,7 +33,7 @@ final class ForwardedClientsCheck implements DoctorCheck
             'a proxy at '.$peer.' is forwarding client addresses and DOCUP_TRUSTED_PROXIES trusts nothing, so every '
             .'visitor looks like '.$peer.'. Every per-client limit is then one bucket for everybody: five wrong '
             .'guesses from a stranger close a password-protected project to all of its readers for fifteen minutes. '
-            .'Set DOCUP_TRUSTED_PROXIES to that proxy\'s address (or `*` if the application is reachable only through it).',
+            .'Set DOCUP_TRUSTED_PROXIES to that proxy\'s own address or CIDR. Wildcards are refused at boot (§8.9.5).',
             $ref,
         );
     }

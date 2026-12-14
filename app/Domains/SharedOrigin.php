@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Domains;
 
 use App\Access\ReaderGate;
+use App\Access\ReaderPolicies;
 use App\Auth\AccessLevel;
 use App\Collections\MountExposure;
 use App\Models\Domain;
@@ -45,10 +46,9 @@ use Illuminate\Support\Facades\DB;
  * 🛑 **Not yet enforced**, stated so nobody reads it in: one authentication
  * profile, because nothing writes `domain_mounts.auth_profile_id`, so every
  * mount carries the installation's default and there is no second profile to
- * refuse; the operator acknowledgement, which {@see self::acknowledge()} can
- * record and nothing yet asks for; and the tenant CSS and JavaScript ban,
- * which {@see self::permitsTenantAssets()} answers and the theme pipeline
- * does not yet ask.
+ * refuse. The operator acknowledgement is recorded with the flag (RM-226),
+ * and the tenant CSS and JavaScript ban holds because DocUp has neither; see
+ * the note above {@see self::record()}.
  *
  * The flag itself is derived from the mount count and maintained here,
  * because MySQL cannot generate a column from another table's row count.
@@ -131,6 +131,93 @@ final class SharedOrigin
     }
 
     /**
+     * 🛑 Re-ask §8.10.20's one-privacy-level rule of every shared hostname this
+     * project is mounted on, after a write that changed what the project
+     * serves and inside that write's transaction (RM-229).
+     *
+     * {@see self::admit()} asks when a mount is added. But a hostname's
+     * privacy level also moves when nothing about its mounts does: a project
+     * or a version changes visibility, or a reader policy is created or edited
+     * (§8.12.19's zero-rule policy turns every anonymous reader away). Asked
+     * only at mount time, two projects mounted together while both public
+     * could be split by either one going restricted, and the restricted one's
+     * pages would then be readable by the public one's script (§14).
+     *
+     * Called after the write and after its epoch bump, so the kernel sees the
+     * new state, and a refusal rolls the write back with it. The policy is read
+     * uncached for that reason ({@see ReaderPolicies::forProject()}).
+     *
+     * The hostname's row lock is taken first, as {@see self::lock()} requires,
+     * so a mount being added concurrently is either seen here or waits and
+     * sees this write. Mounts are read with a shared lock for the same reason.
+     *
+     * A version created by discovery is not refused here: refusing it would
+     * fail a build for a state an operator did not ask for. `docup:doctor`
+     * reports such a hostname instead, through {@see self::mismatch()}.
+     *
+     * @param  string  $projectId  raw 16 bytes
+     *
+     * @throws DomainRefused
+     */
+    public static function recheck(string $projectId): void
+    {
+        /*
+         * Without §8.2.1's scope, deliberately: the policy writes this guards
+         * run on `DB::table` with no organisation declared (the serving path
+         * has none to declare), and the scope would throw there. The project
+         * id bounds the search to this project's hostnames, and admit() has
+         * already confined each of those to one organisation.
+         */
+        $shared = Domain::query()
+            ->withoutGlobalScopes()
+            ->whereIn('id', DB::table('domain_mounts')->where('project_id', $projectId)->select('domain_id'))
+            ->where('shared_origin', true)
+            ->get();
+
+        /*
+         * No "more than one mount" short-cut: every hostname found carries this
+         * project's mount, and a single mount is one privacy level, which the
+         * check answers for itself in one query.
+         */
+        foreach ($shared as $domain) {
+            self::lock($domain);
+
+            self::assertOnePrivacyLevel(
+                $domain,
+                DomainMount::query()->withoutGlobalScopes()->where('domain_id', $domain->id)->sharedLock()->get()->all(),
+            );
+        }
+    }
+
+    /**
+     * Why a shared hostname serves more than one privacy level, or null when
+     * it serves one: the question {@see self::admit()} refuses on, asked of
+     * what is stored now, for `docup:doctor` (RM-229).
+     *
+     * Rows stored before the rule was enforced, and versions that discovery
+     * created on a shared hostname, are the states this exists to find.
+     *
+     * Ask it only of a hostname flagged `shared_origin`, as doctor does. One
+     * project whose versions differ is not a shared-origin question, and on
+     * an unshared hostname this would report it as one.
+     */
+    public static function mismatch(Domain $domain): ?string
+    {
+        try {
+            self::assertOnePrivacyLevel($domain, DomainMount::query()->where('domain_id', $domain->id)->get()->all());
+        } catch (DomainRefused $mixed) {
+            // The same text as the message, built from what the refusal
+            // carries. A thrown message is input to Psalm's taint run, and
+            // this one reached a notification's HTML (taint-triage.md, *Fixed*).
+            // Both refusals in assertOnePrivacyLevel() name the hostname, so
+            // the detail is never empty here.
+            return $mixed->identifier().': '.$mixed->detail;
+        }
+
+        return null;
+    }
+
+    /**
      * Whether the stored flag matches the derivation, for the test that keeps
      * every write path honest.
      */
@@ -141,31 +228,15 @@ final class SharedOrigin
         return $domain->shared_origin === ($count > 1);
     }
 
-    /**
-     * 🛑 Whether a hostname may carry tenant CSS or JavaScript.
-     *
-     * §8.10.20 forbids both on a shared origin. Tenant CSS on a page that
-     * shares an origin with another tenant's documentation is a styling
-     * primitive pointed at somebody else's content, and tenant JavaScript is
-     * the same thing without the pretence.
+    /*
+     * 🛑 §8.10.20 also forbids tenant CSS and JavaScript on a shared origin.
+     * DocUp has neither: §8.8.9's custom CSS was not built (recorded in place,
+     * RM-144) and there is no tenant script at all, so the ban holds by their
+     * absence. A `permitsTenantAssets()` gate stood here with no caller until
+     * RM-226, which read as enforcement where there was nothing to enforce.
+     * Whoever adds either feature gates it on `Domain::$shared_origin`, and
+     * a project's CSS on a page beside another project's documentation is why.
      */
-    public static function permitsTenantAssets(Domain $domain): bool
-    {
-        return ! $domain->shared_origin;
-    }
-
-    /**
-     * 🛑 §8.10.20's operator acknowledgement.
-     *
-     * Recorded rather than prompted-for, and the distinction matters: the
-     * question is not "do you agree?" but "is it written down that somebody
-     * was told?". `docup:doctor` can then report a shared origin nobody has
-     * acknowledged, which is the state worth noticing.
-     */
-    public static function acknowledge(Domain $domain): void
-    {
-        $domain->forceFill(['shared_origin_acknowledged_at' => now()])->save();
-    }
 
     /**
      * The flag, written when the stored row disagrees with the derivation.
@@ -177,13 +248,30 @@ final class SharedOrigin
      * `includeSubDomains` on the row's word. Read under the lock the writer
      * took, so the value is the latest committed one even in a transaction
      * whose snapshot is older, such as an import's.
+     *
+     * 🛑 §8.10.20's operator acknowledgement is written with the flag
+     * (RM-226): stamped by the operator's mount that makes the hostname
+     * shared, and cleared when it stops being shared, so a hostname shared
+     * again is acknowledged again. It is recorded rather than prompted for,
+     * because the question is whether it is written down that somebody
+     * shared the origin, and the mount that does it is that somebody's act.
+     * `docup:doctor` names a shared hostname with no acknowledgement, which
+     * is the state worth noticing, as a row shared before RM-226 is.
      */
     private static function record(Domain $domain, bool $shared): void
     {
         $stored = (bool) DB::table('domains')->where('id', $domain->id)->lockForUpdate()->value('shared_origin');
 
         if ($stored !== $shared) {
-            $domain->newModelQuery()->whereKey($domain->id)->update(['shared_origin' => $shared]);
+            $acknowledged = $shared ? now() : null;
+
+            $domain->newModelQuery()->whereKey($domain->id)->update([
+                'shared_origin' => $shared,
+                'shared_origin_acknowledged_at' => $acknowledged,
+            ]);
+
+            $domain->forceFill(['shared_origin_acknowledged_at' => $acknowledged])
+                ->syncOriginalAttribute('shared_origin_acknowledged_at');
         }
 
         $domain->forceFill(['shared_origin' => $shared])->syncOriginalAttribute('shared_origin');
@@ -260,7 +348,7 @@ final class SharedOrigin
      * are compared first because they cost one query, and the kernel is asked
      * only about a hostname whose columns already agree.
      *
-     * @param  list<DomainMount>  $mounts
+     * @param  array<int, DomainMount>  $mounts
      *
      * @throws DomainRefused
      */
@@ -336,6 +424,14 @@ final class SharedOrigin
                         '',
                     ),
                     language: $version->language,
+                    /*
+                     * 🛑 Uncached, always. admit() and recheck() both ask from
+                     * inside a write that may still roll back, and a rolled-back
+                     * epoch is reused by the next real bump, so an answer cached
+                     * here would be served under that future epoch (RM-229).
+                     * doctor's read is rare enough not to need the cache.
+                     */
+                    uncommitted: true,
                 );
 
                 $answers[$admitted ? 'admitted' : 'refused'] = true;
@@ -456,7 +552,7 @@ final class SharedOrigin
      * organisation. The epoch is what keys the reader-policy cache the kernel
      * consults.
      *
-     * @param  list<DomainMount>  $mounts
+     * @param  array<int, DomainMount>  $mounts
      * @return array<string, array{visibility: string, authz_epoch: int}>
      */
     private static function projectsOf(array $mounts): array
@@ -545,7 +641,7 @@ final class SharedOrigin
     }
 
     /**
-     * @param  list<DomainMount>  $mounts
+     * @param  array<int, DomainMount>  $mounts
      * @return list<string>
      */
     private static function projectIdsOf(array $mounts): array

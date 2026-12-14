@@ -211,7 +211,7 @@ designed and a dark scheme nobody checked.
 |---|---|---|---|---|
 | `security.frame-ancestors` | origin_list | `'self'`, `'none'` or `https://` origins; never a wildcard | installation → project | `'self'` |
 
-- `security.frame-ancestors` — 🛑 §8.14.16: per project, an explicit allowlist, never a wildcard. Enforced as the `frame-ancestors` directive of §8.14.15’s documentation Content-Security-Policy, on documents and assets alike. A wildcard that reached the stored value by another route is replaced by the default, not sent.
+- `security.frame-ancestors` — 🛑 §8.14.16: per project, an explicit allowlist, never a wildcard. **Enforced** as the `frame-ancestors` directive of §8.14.15’s documentation Content-Security-Policy, on every file the project serves, HTML or not. A published change takes effect on the next request, with no rebuild.
 
 **45 tokens.** §8.14.1 budgets "roughly 45", and `BrandingArchitectureTest` asserts the count — so a forty-sixth is a decision somebody makes rather than one that happens. Every token is a row in this table, a value the contrast gate may have to reason about, and a property a migrating theme has to find a counterpart for.
 
@@ -454,8 +454,11 @@ change; removed keys and changed grammars are, and they get a new version.
 
 These are the per-project and per-component options that trade a default
 protection for something else. None of them is an environment flag — those are
-in the unsafe-modes registry under [Running it](operations.md) — but each is
-audited when it changes and surfaced in the project's settings as a weakening.
+in the unsafe-modes registry under [Running it](operations.md). Each is set
+where the thing it belongs to is edited, through the API or the dashboard, and
+the dashboard does **not** gather them on one screen or mark them as
+weakenings. This table is the one place they are listed together; check it
+before you assume a project runs on the defaults.
 
 | Option | What it gives up | Where |
 |---|---|---|

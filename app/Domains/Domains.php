@@ -21,6 +21,7 @@ use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Retention\Retention;
 use App\Retention\RetentionClass;
+use App\Serving\HostMatcher;
 use App\Support\Invalidation;
 use App\Support\Uuid;
 use App\Tls\PermittedHosts;
@@ -74,7 +75,13 @@ final readonly class Domains
     {
         $normalised = Hostname::normalise($host);
 
-        $this->assertNotReserved($normalised);
+        /*
+         * A default subdomain is the one name beneath the docs apex that is
+         * the installation's to give, so only it skips the beneath-apex
+         * rule. Its kind cannot come from a request: the API and the bundle
+         * importer both narrow `kind` to `custom` or `apex`.
+         */
+        $this->assertNotReserved($normalised, beneath: $kind !== 'default_subdomain');
         $this->assertClaimable($organisationId, $normalised);
 
         $domain = new Domain;
@@ -399,6 +406,8 @@ final readonly class Domains
             );
         }
 
+        $this->assertDomainSlotAvailable($domain, $project);
+
         /*
          * 🛑 §8.12.8 and §12.3 at write time (C-03): a per-domain "exposure
          * override MUST be permitted only where it narrows, enforced as an
@@ -603,38 +612,73 @@ final readonly class Domains
         $projectId = $mount->project_id;
         $wasCanonical = $mount->mode === 'canonical';
 
-        $promoted = DB::transaction(function () use ($domain, $mount, $projectId, $wasCanonical): ?DomainMount {
-            // 🛑 First, before the DELETE: SharedOrigin::lock() says why.
-            SharedOrigin::lock($domain);
-
-            $mount->delete();
+        $promoted = DB::transaction(function () use ($domain, $mount, $projectId, $wasCanonical, $actorId): ?DomainMount {
+            $promoted = $this->detach($domain, $mount, $projectId, $wasCanonical);
 
             /*
-             * 🛑 §8.10.20's derived flag, in the transaction that changed the
-             * mount set. {@see SharedOrigin::reconcile()} never refuses: re-running
-             * the mount-time checks after the delete had committed would throw for a
-             * hostname whose remaining mounts already disagree, and skip the routing
-             * bump and the audit entry below.
+             * 🛑 §8.22.4 (RM-230): the audit entry and the ledger record commit
+             * with the change they record. Written after the commit, a failure
+             * between the two left an unmount with no record of it.
              */
-            SharedOrigin::reconcile($domain);
+            /*
+             * 🛑 The **audit** log, not the domain ledger, and the distinction is
+             * the enum's. `domain_events.event` is a closed set describing a
+             * hostname's own lifecycle — claimed, verified, released, reclaimed,
+             * `mode_changed` — and a detachment is none of those: the hostname is
+             * unchanged, a project stopped being served on it. Widening that enum
+             * to carry mount bookkeeping would make a hash-chained lifecycle record
+             * into a general-purpose event table. §8.22.1's dashboard audit log is
+             * where an operator's configuration changes belong, which is also where
+             * {@see \App\Composition\Mounts} records the component equivalents.
+             */
+            Audit::record(
+                action: 'domain.unmounted',
+                actorType: $actorId === null ? ActorType::System : ActorType::User,
+                organisationId: $mount->organisation_id,
+                actorId: $actorId,
+                subjectType: 'domain_mount',
+                subjectId: $mount->id,
+                payload: [
+                    'host' => $domain->host,
+                    'project' => Uuid::toText($projectId),
+                    'path_prefix' => $mount->path_prefix,
+                    'was_canonical' => $wasCanonical,
+                ],
+            );
 
-            if (! $wasCanonical) {
-                return null;
+            /*
+             * The promotion, on the other hand, IS a `mode_changed` — the ledger's
+             * own words for it — because it changes which hostname is the canonical
+             * answer for a project, which is exactly what §10.5 says this chain
+             * records.
+             */
+            if ($wasCanonical && $promoted instanceof DomainMount) {
+                /*
+                 * The **promoted** mount's own hostname, which is usually not the
+                 * one just detached: the chain is read by host, and recording the
+                 * detached host here would file the promotion under the hostname it
+                 * did not happen on.
+                 */
+                $successorDomain = $promoted->domain;
+                $successorHost = $successorDomain instanceof Domain
+                    ? $successorDomain->host
+                    : $domain->host;
+
+                $this->ledger->record(
+                    $mount->organisation_id,
+                    $promoted->domain_id,
+                    $successorHost,
+                    'mode_changed',
+                    [
+                        'project' => Uuid::toText($projectId),
+                        'to' => 'canonical',
+                        'because' => 'the canonical mount was detached',
+                    ],
+                    $actorId,
+                );
             }
 
-            $successor = DomainMount::query()
-                ->where('project_id', $projectId)
-                ->orderBy('position')
-                ->orderBy('id')
-                ->first();
-
-            if (! $successor instanceof DomainMount) {
-                return null;
-            }
-
-            $successor->forceFill(['mode' => 'canonical'])->save();
-
-            return $successor;
+            return $promoted;
         });
 
         /*
@@ -649,63 +693,45 @@ final readonly class Domains
 
         $this->bumpRouting($domain);
 
-        /*
-         * 🛑 The **audit** log, not the domain ledger, and the distinction is
-         * the enum's. `domain_events.event` is a closed set describing a
-         * hostname's own lifecycle — claimed, verified, released, reclaimed,
-         * `mode_changed` — and a detachment is none of those: the hostname is
-         * unchanged, a project stopped being served on it. Widening that enum
-         * to carry mount bookkeeping would make a hash-chained lifecycle record
-         * into a general-purpose event table. §8.22.1's dashboard audit log is
-         * where an operator's configuration changes belong, which is also where
-         * {@see \App\Composition\Mounts} records the component equivalents.
-         */
-        Audit::record(
-            action: 'domain.unmounted',
-            actorType: $actorId === null ? ActorType::System : ActorType::User,
-            organisationId: $mount->organisation_id,
-            actorId: $actorId,
-            subjectType: 'domain_mount',
-            subjectId: $mount->id,
-            payload: [
-                'host' => $domain->host,
-                'project' => Uuid::toText($projectId),
-                'path_prefix' => $mount->path_prefix,
-                'was_canonical' => $wasCanonical,
-            ],
-        );
+    }
+
+    /**
+     * The detachment itself: lock, delete, reconcile, and promote a successor
+     * when the canonical mount went. Inside unmount()'s transaction.
+     */
+    private function detach(Domain $domain, DomainMount $mount, string $projectId, bool $wasCanonical): ?DomainMount
+    {
+        // 🛑 First, before the DELETE: SharedOrigin::lock() says why.
+        SharedOrigin::lock($domain);
+
+        $mount->delete();
 
         /*
-         * The promotion, on the other hand, IS a `mode_changed` — the ledger's
-         * own words for it — because it changes which hostname is the canonical
-         * answer for a project, which is exactly what §10.5 says this chain
-         * records.
+         * 🛑 §8.10.20's derived flag, in the transaction that changed the
+         * mount set. {@see SharedOrigin::reconcile()} never refuses: re-running
+         * the mount-time checks after the delete had committed would throw for a
+         * hostname whose remaining mounts already disagree, and skip the routing
+         * bump and the audit entry below.
          */
-        if ($wasCanonical && $promoted instanceof DomainMount) {
-            /*
-             * The **promoted** mount's own hostname, which is usually not the
-             * one just detached: the chain is read by host, and recording the
-             * detached host here would file the promotion under the hostname it
-             * did not happen on.
-             */
-            $successorDomain = $promoted->domain;
-            $successorHost = $successorDomain instanceof Domain
-                ? $successorDomain->host
-                : $domain->host;
+        SharedOrigin::reconcile($domain);
 
-            $this->ledger->record(
-                $mount->organisation_id,
-                $promoted->domain_id,
-                $successorHost,
-                'mode_changed',
-                [
-                    'project' => Uuid::toText($projectId),
-                    'to' => 'canonical',
-                    'because' => 'the canonical mount was detached',
-                ],
-                $actorId,
-            );
+        if (! $wasCanonical) {
+            return null;
         }
+
+        $successor = DomainMount::query()
+            ->where('project_id', $projectId)
+            ->orderBy('position')
+            ->orderBy('id')
+            ->first();
+
+        if (! $successor instanceof DomainMount) {
+            return null;
+        }
+
+        $successor->forceFill(['mode' => 'canonical'])->save();
+
+        return $successor;
     }
 
     /**
@@ -827,11 +853,22 @@ final readonly class Domains
     }
 
     /**
-     * The installation's own apexes are not claimable by a tenant.
+     * The installation's own apexes, and every name beneath them, are not
+     * claimable by a tenant.
+     *
+     * 🛑 RM-175 (S2-14): equal **or under**. A claim for `victim.<docs apex>`
+     * is another tenant's default subdomain, and {@see HostMatcher}
+     * tries a custom domain before the default subdomain, so one DNS mistake
+     * (a wildcard TXT, a delegated sub-zone) would let the claim shadow it.
+     * Beneath the app or asset host it would plant documentation under the
+     * dashboard's own registrable name (§8.1.4). Verification alone is not
+     * the defence here, because the operator's DNS is what it trusts.
+     *
+     * @param  bool  $beneath  false only for the installation's own default subdomain
      *
      * @throws DomainRefused
      */
-    private function assertNotReserved(string $host): void
+    private function assertNotReserved(string $host, bool $beneath = true): void
     {
         foreach (['docs', 'preview', 'app', 'assets'] as $key) {
             $origin = config('docup.origins.'.$key);
@@ -843,7 +880,9 @@ final readonly class Domains
             $apex = parse_url($origin, PHP_URL_HOST);
             $apex = is_string($apex) ? $apex : $origin;
 
-            if ($host === $apex) {
+            $apex = strtolower(rtrim($apex, '.'));
+
+            if ($host === $apex || ($beneath && str_ends_with($host, '.'.$apex))) {
                 throw DomainRefused::of(DomainRejection::HostReserved, $host);
             }
         }
@@ -902,5 +941,41 @@ final readonly class Domains
         $context = $this->context ?? app(OrganisationContext::class);
 
         return $context->acrossAllOrganisations($callback);
+    }
+
+    /**
+     * §8.8.10's domains-per-project quota (RM-45, B-22).
+     *
+     * Counted as distinct hostnames mounting the project, because that is
+     * what a domain "per project" is in §10.5's model: a domain belongs to the
+     * organisation, and a mount puts a project on it. A second mount of a
+     * hostname the project is already on, at another path prefix, is not a
+     * new domain and is not counted.
+     *
+     * @throws DomainRefused
+     */
+    private function assertDomainSlotAvailable(Domain $domain, Project $project): void
+    {
+        $configured = config('artifacts.quotas.domains_per_project');
+
+        if (! is_numeric($configured)) {
+            return;
+        }
+
+        $limit = (int) $configured;
+
+        $mounted = DomainMount::query()
+            ->withoutGlobalScopes()
+            ->where('project_id', $project->id)
+            ->where('domain_id', '!=', $domain->id)
+            ->distinct()
+            ->count('domain_id');
+
+        if ($mounted >= $limit) {
+            throw DomainRefused::of(
+                DomainRejection::QuotaExceeded,
+                sprintf('domains per project: %d of %d used', $mounted, $limit),
+            );
+        }
     }
 }

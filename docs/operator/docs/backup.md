@@ -181,11 +181,37 @@ new home.
 Nothing in DocUp schedules a backup, deliberately: the right cadence, retention
 and destination are an operator's decisions, and a default that wrote a
 gigabyte a night to the same disk as the database would be worse than nothing.
-A cron entry and your own retention policy:
+A cron entry on the host and your own retention policy:
 
 ```
-15 2 * * *  docup backup --destination=/mnt/backups/$(date -u +%Y%m%dT%H%M%SZ)
+15 2 * * *  cd /srv/docup && docker compose exec -T app php artisan docup:backup
 ```
+
+`/srv/docup` stands for the directory you cloned DocUp into. There is no
+`docup` executable on the host: every command on this page is an Artisan
+command inside the `app` container. `-T` is there because cron gives the job no
+terminal.
+
+Give it no `--destination`. Without one, `docup:backup` writes to
+`DOCUP_BACKUP_ROOT` plus a UTC timestamp, so the line needs no `date`. That
+matters because cron turns every unescaped `%` in a crontab line into a
+newline, so `date -u +%Y%m%d` in a cron entry runs a different command from
+the one you tested in a shell.
+
+🛑 `DOCUP_BACKUP_ROOT` (`/var/lib/docup/backups`) is inside the container and
+is not a volume in `compose.yaml`, so backups written there are lost the next
+time the container is recreated. Mount a host directory over it, on another
+disk if you have one, with a `compose.override.yaml` beside `compose.yaml`:
+
+```yaml
+services:
+  app:
+    volumes:
+      - /srv/docup-backups:/var/lib/docup/backups
+```
+
+Paths such as `/mnt/backups` in the examples above work the same way: they are
+paths inside the container, and need a mount to outlive it.
 
 Keep enough generations to outlive the time it takes somebody to notice a
 problem. That is longer than you think.

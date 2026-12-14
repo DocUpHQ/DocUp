@@ -549,9 +549,7 @@ final class BuildPipeline
             ])->save();
         });
 
-        $this->narrate($outcome->published
-            ? 'published — the version now serves this build'
-            : 'succeeded, but another build won the pointer (§8.8.4)');
+        $this->narrate(self::publishNarration($outcome));
 
         $request->forceFill(['state' => 'completed', 'build_id' => $build->id])->save();
     }
@@ -1106,13 +1104,24 @@ final class BuildPipeline
      */
     private function publishReused(BuildRequest $request, ProjectVersion $version, Build $reused): Build
     {
-        $this->publisher->publishExistingBuild($version, $reused);
+        $outcome = $this->publisher->publishExistingBuild($version, $reused);
+        $refusal = $outcome->refusal();
 
+        /*
+         * RM-228: the identifier says whether the reuse was published, and
+         * if not, why. It used to say `reused_existing_build` whether or not
+         * the pin or the approval gate had refused it, so a pinned version
+         * looked as if it had just started serving a new build.
+         */
         $request->forceFill([
             'state' => 'completed',
-            'outcome_identifier' => 'completed.reused_existing_build',
+            'outcome_identifier' => $refusal === null
+                ? 'completed.reused_existing_build'
+                : 'completed.reused_existing_build.'.$refusal,
             'build_id' => $reused->id,
         ])->save();
+
+        $this->narrate('reused build '.Uuid::toText($reused->id).': '.self::publishNarration($outcome));
 
         Audit::record(
             action: 'build.reused',
@@ -1123,10 +1132,26 @@ final class BuildPipeline
             payload: [
                 'project_version' => Uuid::toText($version->id),
                 'content_key' => $reused->content_key,
+                'published' => $outcome->published,
+                'refusal' => $refusal,
             ],
         );
 
         return $reused;
+    }
+
+    /**
+     * What a publish did, in the words an operator reading the build log
+     * needs: each refusal by its own reason and remedy (RM-228).
+     */
+    private static function publishNarration(PublishOutcome $outcome): string
+    {
+        return match ($outcome->refusal()) {
+            null => 'published — the version now serves this build',
+            'awaiting_approval' => 'succeeded, but not published: the composition changed and needs approval (§8.8.7)',
+            'pinned' => 'succeeded, but not published: the version is pinned (§8.8.5)',
+            'lost_race' => 'succeeded, but another build won the pointer (§8.8.4)',
+        };
     }
 
     /** Create the build row, or null when §10.3's `inflight` index refuses. */
@@ -1507,6 +1532,20 @@ final class BuildPipeline
                 Stage::Fetch,
                 $outcome->exitCode,
             );
+        }
+
+        /*
+         * 🛑 RM-97 (S2-07): a fetch that succeeded but left no readable record
+         * of what it checked out stops the build here. The runner reads that
+         * record as "no facts" when it is missing, too large or not JSON, and
+         * every later check treats a missing fact as an absent one. So
+         * §8.5.1's pin check below would pass, and §8.4.1's configuration
+         * file would read as "none", for a build whose fetch said neither.
+         * The commit is the one fact every pass writes, so its absence is
+         * the test.
+         */
+        if (! is_string($outcome->facts['commit_sha'] ?? null)) {
+            throw BuildFailure::of(FailureClass::Infra, 'fetch_result_unreadable', Stage::Fetch);
         }
 
         return $outcome;
@@ -1940,6 +1979,8 @@ final class BuildPipeline
      * a container. `READTHEDOCS_GIT_CLONE_URL` is read by `conf.py` files
      * and printed into build logs, and an operator's `https://x:TOKEN@host/…`
      * remote would be in both.
+     *
+     * @throws BuildFailure when the component asks for `project_bound` (§8.4.12)
      */
     private function resolveBaseEnvironment(
         Component $component,
@@ -1968,6 +2009,25 @@ final class BuildPipeline
              */
             basePath: ContentKey::mountPathFor($mount, $component),
         );
+
+        /*
+         * 🛑 §8.4.12's `project_bound` is not implemented, so a component
+         * that asks for it is refused here, at Plan, before anything runs
+         * (RM-270). The digest above is computed as `agnostic` and the
+         * container gets only the agnostic variables, so building it anyway
+         * would hand the author a site built without the four project
+         * variables they asked for, and say nothing (§4.3/1). No write path
+         * sets the column today; this is the guard for the day one does.
+         */
+        if ($component->build_context_mode === 'project_bound') {
+            $this->narrate(
+                'This component asks for build_context_mode: project_bound, which this '
+                .'installation does not support (§8.4.12). Set it back to agnostic: '
+                .'the canonical URL that mode exists for is sent when each page is served.',
+            );
+
+            throw BuildFailure::of(FailureClass::Config, 'project_bound_unavailable', Stage::Plan);
+        }
     }
 
     /** `https://user:pass@host/x` becomes `https://host/x`. */

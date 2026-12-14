@@ -11,6 +11,7 @@ use App\Artifacts\Publisher;
 use App\Audit\Exceptions\AuditKeyMissing;
 use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
+use App\Auth\Role;
 use App\Composition\Components;
 use App\Composition\Mounts;
 use App\Domains\AgreeingResolvers;
@@ -31,6 +32,8 @@ use App\Models\DomainTombstone;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
+use App\Models\User;
+use App\Notifications\CatalogueNotification;
 use App\Retention\Retention;
 use App\Retention\RetentionClass;
 use App\Support\Uuid;
@@ -40,9 +43,11 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Symfony\Component\HttpFoundation\Response;
+use Tests\Support\AbuseCorpus;
 use Tests\Support\ArchiveWriter;
 use Tests\Support\FakeDnsRecords;
 use Tests\TestCase;
@@ -239,6 +244,40 @@ final class CustomDomainTest extends TestCase
     }
 
     /** 🛑 §8.10.4: an unverified host serves nothing, mounted or not. */
+    /**
+     * 🛑 RM-45 (B-22, §8.8.10): the domains-per-project quota exists and is
+     * counted in hostnames, not mounts.
+     */
+    public function test_the_domains_per_project_quota_refuses_one_hostname_more(): void
+    {
+        $first = $this->domains->add($this->organisation->id, 'docs.acme.example');
+        $second = $this->domains->add($this->organisation->id, 'manual.acme.example');
+        $third = $this->domains->add($this->organisation->id, 'guide.acme.example');
+
+        $already = DomainMount::query()->withoutGlobalScopes()
+            ->where('project_id', $this->project->id)->distinct()->count('domain_id');
+        config()->set('artifacts.quotas.domains_per_project', $already + 2);
+
+        $this->domains->mount($first, $this->project);
+        // A second prefix on a hostname the project is already on is not a new
+        // domain, so the next hostname still fits.
+        $this->domains->mount($first, $this->project, pathPrefix: 'v2');
+        $this->domains->mount($second, $this->project, pathPrefix: 'manual');
+
+        try {
+            $this->domains->mount($third, $this->project, pathPrefix: 'guide');
+            $this->fail('a hostname past the quota was mounted');
+        } catch (DomainRefused $refused) {
+            $this->assertSame(DomainRejection::QuotaExceeded, $refused->rejection);
+            $this->assertSame('domain.quota_exceeded', $refused->identifier());
+        }
+
+        // The control: with no quota configured, the same mount succeeds.
+        config()->set('artifacts.quotas.domains_per_project', null);
+        $this->domains->mount($third, $this->project, pathPrefix: 'guide');
+        $this->assertSame(1, DomainMount::query()->where('domain_id', $third->id)->count());
+    }
+
     public function test_an_unverified_host_serves_nothing(): void
     {
         $this->publishTheDefaultSubdomain();
@@ -465,6 +504,35 @@ final class CustomDomainTest extends TestCase
     }
 
     /**
+     * 🛑 RM-175 (S2-14): nor is any name beneath them. `victim.<docs apex>` is
+     * another tenant's default subdomain, and a claim on it would be tried
+     * first by the host matcher. A sibling that merely ends in the same
+     * letters (`evildocs.hosting.example`) is not beneath the apex, and
+     * stays claimable.
+     */
+    public function test_names_beneath_the_installations_apexes_are_not_claimable(): void
+    {
+        config()->set('docup.origins.docs', 'https://docs.hosting.example');
+        config()->set('docup.origins.preview', 'preview.hosting.example');
+        config()->set('docup.origins.app', 'https://app.hosting.example');
+        config()->set('docup.origins.assets', null);
+
+        foreach (['victim.docs.hosting.example', 'a.b.preview.hosting.example', 'x.app.hosting.example', 'VICTIM.DOCS.hosting.example'] as $host) {
+            try {
+                $this->domains->add($this->organisation->id, $host);
+                $this->fail('🛑 '.$host.' is beneath the installation\'s own apex');
+            } catch (DomainRefused $refused) {
+                $this->assertSame(AbuseCorpus::expect('domain-006'), $refused->identifier(), $host);
+            }
+        }
+
+        $this->assertSame(0, Domain::query()->where('host', 'like', '%hosting.example')->count());
+
+        $this->domains->add($this->organisation->id, 'evildocs.hosting.example');
+        $this->assertSame(1, Domain::query()->where('host', 'evildocs.hosting.example')->count());
+    }
+
+    /**
      * 🛑 The installation's own apexes are never a tenant's. An origin left
      * unset is skipped rather than read as the end of the list, so the
      * apexes after it are still refused, and one written without a scheme
@@ -634,6 +702,80 @@ final class CustomDomainTest extends TestCase
         foreach (['failing', 'suspended'] as $event) {
             $this->assertSame([['domain.'.$event, 'system']], $this->auditTwins($event, 'docs.acme.example'));
         }
+    }
+
+    /**
+     * §8.18.1's domain.verification_expiring, once, on the last failed check
+     * before suspension (RM-192).
+     *
+     * On §8.10.6's schedule the checks fall at 0, 24 and 72 hours. The third
+     * schedules the next at the grace deadline, so it is the last chance to
+     * act: it warns, and the two before it do not. Neither a check at the
+     * deadline nor the suspension warns again, and a sweep that runs late
+     * suspends without warning of an expiry that has already happened.
+     */
+    public function test_the_last_check_before_suspension_warns_that_the_claim_is_expiring(): void
+    {
+        Notification::fake();
+
+        $owner = User::query()->create([
+            'name' => 'Owner',
+            'email' => 'owner-'.bin2hex(random_bytes(4)).'@example.test',
+            'password' => 'x',
+        ]);
+
+        DB::table('role_assignments')->insert([
+            'id' => Uuid::v7(),
+            'organisation_id' => $this->organisation->id,
+            'subject_type' => 'user',
+            'subject_id' => $owner->id,
+            'scope_type' => 'organisation',
+            'scope_id' => $this->organisation->id,
+            'role' => Role::OrgAdmin->value,
+            'source' => 'manual',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $this->travelTo(Carbon::parse('2026-12-01 12:00:00'));
+        $domain = $this->verifiedDomain('expiring.acme.example');
+        $blind = new Reverification($this->verifierSeeing([]));
+
+        $expiring = fn (): int => Notification::sent($owner, CatalogueNotification::class)
+            ->filter(fn (CatalogueNotification $sent): bool => $sent->toArray($owner)['event'] === 'domain.verification_expiring')
+            ->count();
+
+        foreach (['2026-12-01 12:00:00' => 0, '2026-12-02 12:00:00' => 0, '2026-12-04 12:00:00' => 1] as $at => $warned) {
+            $this->travelTo(Carbon::parse($at));
+            $this->assertSame('failing', $blind->check($domain->refresh()), $at);
+            $this->assertSame($warned, $expiring(), 'expiring warnings after the check at '.$at);
+        }
+
+        $this->assertSame('2026-12-08 12:00:00', $this->refreshed($domain)->next_check_at?->toDateTimeString());
+
+        $mail = Notification::sent($owner, CatalogueNotification::class)
+            ->first(fn (CatalogueNotification $sent): bool => $sent->toArray($owner)['event'] === 'domain.verification_expiring');
+        $this->assertInstanceOf(CatalogueNotification::class, $mail);
+        $this->assertContains('host: expiring.acme.example', array_map(strval(...), $mail->toMail($owner)->introLines));
+
+        // At the deadline itself the grace has not passed, and the check it
+        // schedules was already past the deadline: no second warning.
+        $this->travelTo(Carbon::parse('2026-12-08 12:00:00'));
+        $this->assertSame('failing', $blind->check($domain->refresh()));
+        $this->assertSame(1, $expiring(), 'the check at the deadline warned again');
+
+        $this->travelTo(Carbon::parse('2026-12-08 12:00:01'));
+        $this->assertSame('suspended', $blind->check($domain->refresh()));
+        $this->assertSame(1, $expiring(), 'the suspension warned of expiry again');
+
+        // A sweep that runs late, after the grace, suspends without warning
+        // of an expiry that has already happened.
+        $late = $this->verifiedDomain('late.acme.example');
+        $this->assertSame('failing', $blind->check($late->refresh()));
+        $late->forceFill(['failing_since' => now()->subDays(8), 'next_check_at' => now()->subDays(2)])->save();
+
+        $this->assertSame('suspended', $blind->check($late->refresh()));
+        $this->assertSame(1, $expiring(), 'a late suspension warned of expiry');
     }
 
     /**
@@ -1029,6 +1171,28 @@ final class CustomDomainTest extends TestCase
             ['system'],
             DB::table('audit_events')->where('subject_type', 'domain_claim')->where('subject_id', $unattended->id)->pluck('actor_type')->all(),
         );
+    }
+
+    /**
+     * 🛑 RM-230 (§8.22.4): an unmount the audit log cannot record is not made.
+     * The entry used to be written after the commit, so a failure there left
+     * a mount gone with no record of who removed it.
+     */
+    public function test_an_unmount_the_audit_log_cannot_take_is_not_made(): void
+    {
+        $domain = $this->domains->add($this->organisation->id, 'unmount.acme.example');
+        $mount = $this->domains->mount($domain, $this->project, pathPrefix: 'gone');
+
+        config(['docup.audit.key' => null]);
+
+        try {
+            $this->domains->unmount($mount);
+            $this->fail('an unmount was made that the audit log could not record');
+        } catch (AuditKeyMissing) {
+            // expected
+        }
+
+        $this->assertSame(1, DomainMount::query()->whereKey($mount->id)->count(), 'the mount was removed without its audit entry');
     }
 
     /** 🛑 §8.22.4's "one transaction": a claim the audit log cannot record is not made. */

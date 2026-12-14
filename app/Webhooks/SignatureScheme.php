@@ -56,14 +56,39 @@ enum SignatureScheme: string
     }
 
     /**
-     * Whether this scheme's replay protection is the §8.19.3 fallback.
+     * Whether the delivery ledger is this scheme's ONLY replay protection.
      *
-     * 🛑 True for three of four. The fallback is weaker — see
-     * {@see DeliveryLedger} — and the documentation says so.
+     * 🛑 True for three of four: they carry no timestamp, so §8.19.3's
+     * fallback is all there is, and it is weaker — see {@see DeliveryLedger}
+     * — and the documentation says so. Standard Webhooks has the timestamp
+     * window as well; since RM-176 it is in the ledger too, because the
+     * window alone lets a captured delivery be replayed for five minutes.
      */
     public function needsDeliveryIdReplayProtection(): bool
     {
         return $this !== self::StandardWebhooks;
+    }
+
+    /**
+     * The id the delivery ledger records for this delivery (RM-176).
+     *
+     * 🛑 For Standard Webhooks it is `webhook-id`, never the provider's own
+     * delivery header. `webhook-id` is inside the signed payload
+     * (`id.timestamp.body`); GitLab's `X-Gitlab-Event-UUID`, which its
+     * profile reads first, is not. Keyed on the unsigned one, a captured
+     * delivery could be replayed inside the window by changing one header.
+     * The other three schemes sign no id at all, which is why their
+     * fallback is the weaker guarantee §8.19.3 requires to be documented.
+     *
+     * @param  string|null  $deliveryId  the provider profile's delivery id
+     */
+    public function replayKey(DeliveryHeaders $headers, ?string $deliveryId): ?string
+    {
+        if ($this === self::StandardWebhooks) {
+            return $headers->get('webhook-id');
+        }
+
+        return $deliveryId;
     }
 
     /**

@@ -123,6 +123,23 @@ final class DnsWildcardCheck implements DoctorCheck
                 continue;
             }
 
+            /*
+             * The resolvers answered with addresses, and every one was
+             * refused as private, link-local or reserved (§8.10.6, RM-125).
+             * That is not a missing wildcard, and saying so would send the
+             * operator to fix a record that exists. It is an internal
+             * ingress nobody declared.
+             */
+            if (array_filter($answer->observed, static fn (?array $raw): bool => $raw !== null && $raw !== []) !== []) {
+                $report->warn(
+                    $label,
+                    "*.{$apex} answers only with private, link-local or reserved addresses, which are not counted as an answer. If that is this installation's ingress, declare it in DOCUP_INGRESS_ADDRESSES.",
+                    'SPEC 8.10.6',
+                );
+
+                continue;
+            }
+
             $detail = "no wildcard record: a random label under {$apex} resolves to nothing";
 
             if ($required) {

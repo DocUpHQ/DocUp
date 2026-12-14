@@ -8,11 +8,14 @@ declare(strict_types=1);
 namespace App\Versions;
 
 use App\Artifacts\ArtifactReaper;
+use App\Artifacts\Quotas;
 use App\Audit\ActorType;
 use App\Audit\Audit;
 use App\Auth\AccessLevel;
 use App\Automation\AutomationAction;
 use App\Automation\AutomationEngine;
+use App\Domains\DomainRefused;
+use App\Domains\SharedOrigin;
 use App\Models\Build;
 use App\Models\Project;
 use App\Models\ProjectVersion;
@@ -110,6 +113,14 @@ final readonly class VersionOperations
 
         if ($taken) {
             throw VersionRefused::of(VersionRejection::SlugTaken, $normalised);
+        }
+
+        // §8.8.10 (RM-272): after the slug checks, so a typo is reported as a
+        // typo even on a full project.
+        $quotas = app(Quotas::class);
+
+        if (! $quotas->versionSlotAvailable($project->id)) {
+            throw VersionRefused::of(VersionRejection::QuotaExceeded, 'versions per project: '.$quotas->versionLimit());
         }
 
         return DB::transaction(function () use ($project, $normalised, $kind, $language, $active, $listed, $actorId): ProjectVersion {
@@ -421,6 +432,8 @@ final readonly class VersionOperations
      *
      * @param  string|null  $actorId  raw 16 bytes, or null when the system did it
      * @return bool whether anything changed
+     *
+     * @throws DomainRefused §8.10.20, when the change would split a shared hostname (RM-229)
      */
     public function setVisibility(ProjectVersion $version, AccessLevel $level, ?string $actorId = null): bool
     {
@@ -468,6 +481,9 @@ final readonly class VersionOperations
                 organisationId: $version->organisation_id,
                 actorId: $actorId,
             );
+
+            // 🛑 §8.10.20: last, so a refusal rolls back everything above.
+            SharedOrigin::recheck($version->project_id);
         });
 
         return true;

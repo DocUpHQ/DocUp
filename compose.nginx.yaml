@@ -21,7 +21,7 @@ services:
   # --- nginx, the edge under test ---
   edge:
     # Tag for the reader and Dependabot, digest for the bytes (CI-10).
-    image: nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10
+    image: nginx:1.29-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de
     depends_on:
       app: { condition: service_started }
     ports:
@@ -56,7 +56,7 @@ services:
       DB_PORT: "3306"
       DB_DATABASE: ${DB_DATABASE:-docup}
       DB_USERNAME: ${DB_USERNAME:-docup}
-      DB_PASSWORD: ${DB_PASSWORD:-docup}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is not set; see .env.example}
       REDIS_HOST: cache
       CACHE_STORE: redis
       SESSION_DRIVER: database
@@ -79,12 +79,15 @@ services:
     command:
       - --innodb-buffer-pool-size=256M
     environment:
-      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-docup-root}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?DB_ROOT_PASSWORD is not set; see .env.example}
       MYSQL_DATABASE: ${DB_DATABASE:-docup}
       MYSQL_USER: ${DB_USERNAME:-docup}
-      MYSQL_PASSWORD: ${DB_PASSWORD:-docup}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is not set; see .env.example}
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-p${DB_ROOT_PASSWORD:-docup-root}"]
+      # No password: `mysqladmin ping` exits 0 whenever the server answers,
+      # even with "Access denied", and 1 when nothing listens. A password
+      # here would sit in `docker inspect` and in `ps` (S2-11).
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
       interval: 5s
       timeout: 5s
       retries: 20

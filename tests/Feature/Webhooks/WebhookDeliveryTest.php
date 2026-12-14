@@ -25,6 +25,8 @@ use App\Webhooks\IntegrationSecrets;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Support\AbuseCorpus;
 use Tests\TestCase;
 
 /**
@@ -156,6 +158,59 @@ final class WebhookDeliveryTest extends TestCase
         $this->assertSame($this->integration->id, $request->integration_id);
     }
 
+    /**
+     * 🛑 S2-22 (RM-191): a body that declares a length over the cap is
+     * refused before anything reads it, with the ingestor's own answer. The
+     * delivery is otherwise valid and signed, so only the declared length
+     * can be what refuses it; before the fix it was read whole and accepted.
+     */
+    public function test_a_body_declared_over_the_cap_is_refused_before_it_is_read(): void
+    {
+        $body = $this->pushBody('refs/heads/main', 'cafebabe'.str_repeat('1', 32));
+
+        foreach ([(string) (config('webhooks.max_body_bytes') + 1), '9999999999999999999999'] as $declared) {
+            $this->call('POST', $this->url(), [], [], [], [
+                ...$this->serverHeaders($this->githubHeaders($body, 'delivery-declared-'.strlen($declared))),
+                'CONTENT_TYPE' => 'application/json',
+                'CONTENT_LENGTH' => $declared,
+            ], $body)
+                ->assertStatus(401)
+                ->assertExactJson(['error' => 'webhook.body_too_large']);
+        }
+
+        Queue::assertNothingPushed();
+        $this->assertSame(0, BuildRequest::query()->count());
+    }
+
+    /**
+     * 🛑 S2-22 (RM-191): a body sent with no declared length is read no
+     * further than one byte past the cap, which the ingestor then refuses.
+     * A body of exactly the cap is still accepted, so the bound is the cap
+     * and not one byte short of it.
+     */
+    public function test_an_undeclared_body_is_read_only_to_the_cap(): void
+    {
+        $body = $this->pushBody('refs/heads/main', 'cafebabe'.str_repeat('2', 32));
+        $send = fn (string $delivery) => $this->call('POST', $this->url(), [], [], [], [
+            ...$this->serverHeaders($this->githubHeaders($body, $delivery)),
+            'CONTENT_TYPE' => 'application/json',
+        ], $body);
+
+        config(['webhooks.max_body_bytes' => strlen($body) - 1]);
+        $send('delivery-over-cap')->assertStatus(401)->assertExactJson(['error' => 'webhook.body_too_large']);
+
+        config(['webhooks.max_body_bytes' => strlen($body)]);
+        $send('delivery-at-cap')->assertStatus(202);
+    }
+
+    /** The early refusal is for the webhook path only; any other path is not its business. */
+    public function test_an_oversized_declaration_elsewhere_is_left_alone(): void
+    {
+        $response = $this->call('GET', '/_/health', [], [], [], ['CONTENT_LENGTH' => (string) (config('webhooks.max_body_bytes') + 1)]);
+
+        $this->assertStringNotContainsString('webhook.body_too_large', (string) $response->getContent());
+    }
+
     /** 🛑 "A forged signature ... returns 401 and is audited." */
     public function test_a_forged_signature_is_refused_and_audited(): void
     {
@@ -245,6 +300,74 @@ final class WebhookDeliveryTest extends TestCase
 
         $this->assertAudited('webhook.timestamp_outside_window');
         Queue::assertNothingPushed();
+    }
+
+    /**
+     * 🛑 RM-176: a Standard Webhooks delivery replayed INSIDE its window is
+     * refused. The timestamp alone would accept it again for five minutes,
+     * re-triggering whatever it triggered.
+     */
+    public function test_a_replayed_standard_webhooks_delivery_inside_the_window_is_refused(): void
+    {
+        [$body, $headers] = $this->gitlabStandardWebhooksDelivery('msg_fresh');
+
+        $this->call('POST', $this->url(), [], [], [], $this->serverHeaders($headers), $body)->assertStatus(202);
+
+        $this->call('POST', $this->url(), [], [], [], $this->serverHeaders($headers), $body)
+            ->assertStatus(401)
+            ->assertJson(['error' => AbuseCorpus::expect('webhook-001')]);
+
+        $this->assertAudited('webhook.delivery_replayed');
+        $this->assertSame(1, IncomingWebhookDelivery::query()->where('delivery_id', 'msg_fresh')->count());
+    }
+
+    /**
+     * 🛑 RM-176: the ledger keys a Standard Webhooks delivery on the SIGNED
+     * `webhook-id`. GitLab's own `X-Gitlab-Event-UUID` is not signed, so a
+     * replay that changes it is still the same delivery.
+     */
+    public function test_a_standard_webhooks_replay_with_a_new_unsigned_id_is_still_refused(): void
+    {
+        [$body, $headers] = $this->gitlabStandardWebhooksDelivery('msg_signed');
+
+        $this->call('POST', $this->url(), [], [], [], $this->serverHeaders($headers + ['X-Gitlab-Event-UUID' => 'first']), $body)
+            ->assertStatus(202);
+
+        $this->call('POST', $this->url(), [], [], [], $this->serverHeaders($headers + ['X-Gitlab-Event-UUID' => 'second']), $body)
+            ->assertStatus(401)
+            ->assertJson(['error' => 'webhook.delivery_replayed']);
+    }
+
+    /**
+     * A long delivery id is accepted once and caught as a replay, rather
+     * than failing an insert with a 500 (RM-176).
+     *
+     * 180 characters fits the ledger but not the fan-out's per-version key,
+     * which adds 33; that overflowed before. 300 fits neither and is stored
+     * by its digest.
+     */
+    #[DataProvider('longDeliveryIds')]
+    public function test_a_long_delivery_id_is_still_a_replay_key(int $length, string $stored): void
+    {
+        $body = $this->pushBody('refs/heads/main', 'cafe0123'.str_repeat('0', 32));
+        $headers = $this->githubHeaders($body, str_repeat('d', $length));
+        $payload = $this->decode($body);
+
+        $this->postJson($this->url(), $payload, $headers)->assertStatus(202);
+        $this->postJson($this->url(), $payload, $headers)
+            ->assertStatus(401)
+            ->assertJson(['error' => 'webhook.delivery_replayed']);
+
+        $this->assertSame(1, IncomingWebhookDelivery::query()->where('delivery_id', $stored)->count());
+    }
+
+    /** @return array<string, array{int, string}> */
+    public static function longDeliveryIds(): array
+    {
+        return [
+            'too long for the fan-out key' => [180, str_repeat('d', 180)],
+            'too long for the column' => [300, 'sha256:'.hash('sha256', str_repeat('d', 300))],
+        ];
     }
 
     /**
@@ -399,6 +522,40 @@ final class WebhookDeliveryTest extends TestCase
         $decoded = json_decode($body, true, 512, JSON_THROW_ON_ERROR);
 
         return $decoded;
+    }
+
+    /**
+     * A GitLab push signed with Standard Webhooks, timestamped now.
+     *
+     * @return array{0: string, 1: array<string, string>}
+     */
+    private function gitlabStandardWebhooksDelivery(string $id): array
+    {
+        $this->repository->forceFill(['provider' => 'gitlab'])->save();
+        $this->integration->forceFill(['provider' => 'gitlab', 'scheme' => 'standard_webhooks'])->save();
+
+        $body = (string) json_encode([
+            'object_kind' => 'push',
+            'ref' => 'refs/heads/main',
+            'before' => str_repeat('0', 40),
+            'after' => 'beef0123'.str_repeat('0', 32),
+            'checkout_sha' => 'beef0123'.str_repeat('0', 32),
+            'project_id' => 4242,
+            'total_commits_count' => 1,
+            'commits' => [['id' => 'beef0123', 'message' => 'docs: update', 'modified' => ['docs/index.md']]],
+        ]);
+
+        $signedAt = time();
+
+        return [$body, [
+            'webhook-id' => $id,
+            'webhook-timestamp' => (string) $signedAt,
+            'webhook-signature' => 'v1,'.base64_encode(
+                hash_hmac('sha256', $id.'.'.$signedAt.'.'.$body, $this->secret, true)
+            ),
+            'X-Gitlab-Event' => 'Push Hook',
+            'Content-Type' => 'application/json',
+        ]];
     }
 
     /** @return array<string, string> */

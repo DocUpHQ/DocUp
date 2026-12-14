@@ -8,6 +8,8 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Health;
 
 use App\Http\Controllers\Controller;
+use App\Metrics\SwallowedErrors;
+use App\Metrics\SwallowSite;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -48,7 +50,11 @@ final class ReadyController extends Controller
             $check();
 
             return true;
-        } catch (\Throwable) {
+        } catch (\Throwable $failed) {
+            // The probe answers "not ready" either way; the count and the
+            // throttled log line keep the reason (RM-238).
+            SwallowedErrors::report(SwallowSite::ReadinessProbe, $failed);
+
             return false;
         }
     }

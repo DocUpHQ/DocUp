@@ -247,8 +247,10 @@ RUN php -r 'exit(defined("PASSWORD_ARGON2ID") ? 0 : 1);' \
 
 WORKDIR /app
 
-# Composer is used at build time for a release image and is intentionally not
-# left in the runtime image.
+# Composer IS in the runtime image (RM-106, S2-12: this comment used to say the
+# opposite). The code is bind-mounted rather than baked in, so installing runs
+# `composer install` inside this container, as the README's install step
+# does. It can leave the image when the image carries the code (RM-29).
 COPY --from=composer /usr/bin/composer /usr/local/bin/composer
 
 # The storage and cache directories must be writable; everything else is

@@ -104,7 +104,12 @@ final class HostileSamlResponses
 
     private string $certificate;
 
-    public function __construct()
+    /**
+     * @param  string  $algorithm  the SignatureMethod every fixture is signed
+     *                             with; an `ecdsa-*` one gets an EC key on
+     *                             the matching NIST curve, anything else RSA
+     */
+    public function __construct(private readonly string $algorithm = XMLSecurityKey::RSA_SHA256)
     {
         /*
          * A self-signed certificate, because a SAML signature is verified
@@ -112,10 +117,16 @@ final class HostileSamlResponses
          * there is no chain to validate and no CA involved. §8.12.18 says
          * nothing about chains for the same reason.
          */
-        $key = openssl_pkey_new([
-            'private_key_type' => OPENSSL_KEYTYPE_RSA,
-            'private_key_bits' => 2048,
-        ]);
+        $curve = match ($algorithm) {
+            XMLSecurityKey::ECDSA_SHA256 => 'prime256v1',
+            XMLSecurityKey::ECDSA_SHA384 => 'secp384r1',
+            XMLSecurityKey::ECDSA_SHA512 => 'secp521r1',
+            default => null,
+        };
+
+        $key = openssl_pkey_new($curve === null
+            ? ['private_key_type' => OPENSSL_KEYTYPE_RSA, 'private_key_bits' => 2048]
+            : ['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => $curve]);
 
         if ($key === false) {
             throw new \RuntimeException('openssl could not generate a test key');
@@ -484,6 +495,30 @@ final class HostileSamlResponses
         return $this->valid($requestId, overrides: ['Recipient' => 'https://evil.test/_/auth/saml/acs']);
     }
 
+    /** `saml-037`: a bearer confirmation with no `NotOnOrAfter`, so no end. */
+    public function bearer_without_notonorafter(?string $requestId = 'docup-request-1'): string
+    {
+        return $this->valid($requestId, overrides: ['BearerNotOnOrAfter' => '']);
+    }
+
+    /**
+     * `saml-038`: the first bearer confirmation is current, a second one
+     * (addressed to DocUp, so only its window is wrong) expired an hour ago.
+     */
+    public function second_bearer_expired(?string $requestId = 'docup-request-1'): string
+    {
+        return $this->valid($requestId, overrides: [
+            'AdditionalRecipient' => self::acs(),
+            'AdditionalNotOnOrAfter' => self::instant(time() - 3600),
+        ]);
+    }
+
+    /** `saml-039`: a bearer confirmation that only starts in an hour. */
+    public function bearer_not_yet_valid(?string $requestId = 'docup-request-1'): string
+    {
+        return $this->valid($requestId, overrides: ['BearerNotBefore' => self::instant(time() + 3600)]);
+    }
+
     /** `saml-008`: `NotOnOrAfter` is in the past. */
     public function expired_notonorafter(?string $requestId = 'docup-request-1'): string
     {
@@ -746,7 +781,20 @@ final class HostileSamlResponses
         $confirmation->setAttribute('Method', 'urn:oasis:names:tc:SAML:2.0:cm:bearer');
 
         $confirmationData = $document->createElementNS(self::ASSERTION, 'saml:SubjectConfirmationData');
-        $confirmationData->setAttribute('NotOnOrAfter', self::instant($now + 300));
+
+        /*
+         * `BearerNotOnOrAfter` replaces the bearer window's end, and an empty
+         * one leaves it out; `BearerNotBefore` adds a start (RM-220).
+         */
+        $bearerEnd = $overrides['BearerNotOnOrAfter'] ?? self::instant($now + 300);
+
+        if ($bearerEnd !== '') {
+            $confirmationData->setAttribute('NotOnOrAfter', $bearerEnd);
+        }
+
+        if (isset($overrides['BearerNotBefore'])) {
+            $confirmationData->setAttribute('NotBefore', $overrides['BearerNotBefore']);
+        }
 
         /*
          * 🛑 `Recipient` follows `Destination` unless overridden on its own, so
@@ -780,7 +828,7 @@ final class HostileSamlResponses
             $second->setAttribute('Method', 'urn:oasis:names:tc:SAML:2.0:cm:bearer');
 
             $secondData = $document->createElementNS(self::ASSERTION, 'saml:SubjectConfirmationData');
-            $secondData->setAttribute('NotOnOrAfter', self::instant($now + 300));
+            $secondData->setAttribute('NotOnOrAfter', $overrides['AdditionalNotOnOrAfter'] ?? self::instant($now + 300));
             $secondData->setAttribute('Recipient', $overrides['AdditionalRecipient']);
 
             if ($requestId !== null) {
@@ -865,7 +913,7 @@ final class HostileSamlResponses
             ['id_name' => 'ID', 'overwrite' => false, 'force_uri' => true],
         );
 
-        $key = new XMLSecurityKey(XMLSecurityKey::RSA_SHA256, ['type' => 'private']);
+        $key = new XMLSecurityKey($this->algorithm, ['type' => 'private']);
         $key->loadKey($this->privateKeyPem);
 
         $dsig->sign($key);

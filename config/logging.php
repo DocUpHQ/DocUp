@@ -87,7 +87,8 @@ return [
 
         'stack' => [
             'driver' => 'stack',
-            'channels' => explode(',', (string) env('LOG_STACK', 'single')),
+            // .env.example's value, so a .env written without the line gets the same two copies (RM-59).
+            'channels' => explode(',', (string) env('LOG_STACK', 'daily,stderr')),
             'ignore_exceptions' => false,
         ],
 
@@ -104,7 +105,15 @@ return [
             'driver' => 'daily',
             'path' => storage_path('logs/laravel.log'),
             'level' => env('LOG_LEVEL', 'debug'),
-            'max_files' => env('LOG_DAILY_DAYS', 14),
+            /*
+             * 🛑 Not read from here. AppServiceProvider::register() replaces
+             * it with §20.3's application-log period from the retention
+             * registry (DOCUP_LOG_RETENTION_DAYS, clamped to 7..400), so the
+             * figure `docup:retention:report` prints is the one the rotation
+             * keeps (RM-59). 90 is the registry's default, written here only
+             * so a read before that line runs is not Laravel's 7.
+             */
+            'max_files' => 90,
             'replace_placeholders' => true,
         ],
 

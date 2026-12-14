@@ -489,6 +489,13 @@ final class ResourceBreadthTest extends TestCase
     {
         [, $token] = $this->tenant();
 
+        /* RM-218: on create too, where it used to reach the ENUM and come back as a 500. */
+        $this->withToken($token)
+            ->postJson('/api/v3/collections', ['slug' => 'other', 'name' => 'Other', 'prefix_convention' => 'docs'])
+            ->assertStatus(422)
+            ->assertJsonPath('error', 'collection.convention_unknown');
+        $this->assertDatabaseMissing('collections', ['slug' => 'other']);
+
         $collection = $this->withToken($token)
             ->postJson('/api/v3/collections', ['slug' => 'suite', 'name' => 'The Suite'])
             ->assertCreated()
@@ -508,6 +515,54 @@ final class ResourceBreadthTest extends TestCase
     }
 
     // --------------------------------------------------------------- manifests
+
+    /**
+     * 🛑 §8.8.10's versions-per-project quota refuses a version the project
+     * has no room for (RM-272).
+     *
+     * The quota was configured, documented and asserted by a direct test, and
+     * no path that makes a version consulted it, so a full project took a
+     * version like any other.
+     */
+    public function test_a_version_beyond_the_quota_is_refused_with_its_own_identifier(): void
+    {
+        [$organisation, $token] = $this->tenant();
+
+        $slug = $this->withToken($token)
+            ->postJson('/api/v3/projects', ['slug' => 'quota', 'name' => 'Quota'])
+            ->assertCreated()
+            ->json('data.slug');
+
+        $this->assertIsString($slug);
+
+        $this->withToken($token)
+            ->postJson('/api/v3/projects/'.$slug.'/versions', ['slug' => 'v1'])
+            ->assertCreated();
+
+        $this->context->for($organisation->id);
+        $project = Project::query()->where('slug', $slug)->firstOrFail();
+        $held = ProjectVersion::query()->where('project_id', $project->id)->count();
+        $this->context->forget();
+
+        config(['artifacts.quotas.versions_per_project' => $held]);
+
+        $this->withToken($token)
+            ->postJson('/api/v3/projects/'.$slug.'/versions', ['slug' => 'v2'])
+            ->assertStatus(422)
+            ->assertJsonPath('error', 'version.quota_exceeded');
+
+        $this->context->for($organisation->id);
+        $this->assertSame($held, ProjectVersion::query()->where('project_id', $project->id)->count());
+        $this->context->forget();
+
+        // One more slot and the same request is taken: the refusal is the
+        // quota's, not the request's.
+        config(['artifacts.quotas.versions_per_project' => $held + 1]);
+
+        $this->withToken($token)
+            ->postJson('/api/v3/projects/'.$slug.'/versions', ['slug' => 'v2'])
+            ->assertCreated();
+    }
 
     /**
      * §8.8's manifests, newest first, and no write path — the reason is on

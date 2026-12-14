@@ -72,12 +72,44 @@ final class ComposeFilesTest extends TestCase
         }
     }
 
-    public function test_the_production_stack_is_the_five_services_the_spec_names(): void
+    public function test_the_production_stack_is_the_five_components_the_spec_names(): void
     {
         $production = $this->compose('compose.yaml');
 
-        // SPEC 8.1.1: application, MySQL, Valkey, a queue worker and the egress
-        // proxy, with no external service account required.
+        /*
+         * SPEC 8.1.1: "the application, MySQL, Valkey, a queue worker and a
+         * build runner". The EXACT service set, each mapped to the component it
+         * implements (RM-158). The test used to check six names with no upper
+         * bound under a name that said five while the file had seven, so a
+         * new service went unremarked. Now a ninth fails here until somebody
+         * decides which of the five it belongs to; a sixth component would
+         * need the amendment to §8.1.1 that says why.
+         */
+        $components = [
+            'app' => 'the application',
+            'scheduler' => 'the application',
+            'containment' => 'the application',
+            'db' => 'MySQL',
+            'cache' => 'Valkey',
+            'worker' => 'a queue worker',
+            'runner' => 'a build runner',
+            'proxy' => 'a build runner',
+        ];
+
+        /** @var array{services: array<string, mixed>} $parsed */
+        $parsed = Yaml::parse($production);
+        $services = array_keys($parsed['services']);
+        sort($services);
+        $expected = array_keys($components);
+        sort($expected);
+
+        $this->assertSame($expected, $services, 'compose.yaml defines a service §8.1.1 does not account for, or lost one');
+        // And every one of the five is present: a component with no service is a stack that cannot run.
+        $named = array_values(array_unique($components));
+        sort($named);
+        $this->assertSame(['MySQL', 'Valkey', 'a build runner', 'a queue worker', 'the application'], $named);
+        $this->assertStringContainsString('# Eight services and no external account', $production, 'the header states the count this test asserts');
+
         //
         // 🛑 `worker` and `runner` are both here, and they are different
         // things: `worker` is the queue worker in SPEC 11.2's app zone,
@@ -212,6 +244,49 @@ final class ComposeFilesTest extends TestCase
             $this->withoutComments($runner),
             'port 2019 is Caddy\'s admin API; the runner serves no HTTP',
         );
+    }
+
+    /**
+     * 🛑 RM-113 (A-15): a published port is reachable only from a network
+     * Docker publishes from, and it publishes nothing from an `internal`
+     * one. phpMyAdmin sat on `data` alone, so its loopback binding was dead
+     * and nothing said so. Every service with `ports`, in either file, joins
+     * at least one network that is not internal.
+     */
+    public function test_every_published_port_is_on_a_network_docker_publishes_from(): void
+    {
+        $internal = [];
+        $services = [];
+
+        foreach (['compose.yaml', 'compose.dev.yaml'] as $file) {
+            /** @var array{services?: array<string, array<string, mixed>>, networks?: array<string, mixed>} $parsed */
+            $parsed = Yaml::parse($this->compose($file));
+
+            foreach ($parsed['networks'] ?? [] as $name => $network) {
+                $internal[$name] = is_array($network) && ($network['internal'] ?? false) === true;
+            }
+
+            foreach ($parsed['services'] ?? [] as $name => $service) {
+                $services[$name] = array_merge($services[$name] ?? [], $service);
+            }
+        }
+
+        $published = 0;
+
+        foreach ($services as $name => $service) {
+            if (empty($service['ports'])) {
+                continue;
+            }
+
+            $published++;
+            $networks = $service['networks'] ?? ['default'];
+            $networks = array_is_list($networks) ? $networks : array_keys($networks);
+            $routable = array_filter($networks, static fn (string $n): bool => ! ($internal[$n] ?? false));
+
+            $this->assertNotEmpty($routable, "{$name} publishes a port but joins only internal networks");
+        }
+
+        $this->assertGreaterThanOrEqual(3, $published, 'app, MailPit and phpMyAdmin all publish');
     }
 
     /**

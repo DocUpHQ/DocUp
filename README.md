@@ -19,8 +19,8 @@ MkDocs · Sphinx · mdBook · Docusaurus → built in a sandbox → served from 
 
 ## Install it
 
-**Fifteen minutes on a clean host, including the first built project.** Follow
-this verbatim; every command is meant to be pasted.
+**Fifteen minutes on a clean host, to a running installation you are signed in
+to.** Follow this verbatim; every command is meant to be pasted.
 
 ### 0. What you need
 
@@ -44,7 +44,14 @@ cd DocUp
 cp .env.example .env
 ```
 
-The shipped defaults are `docup.localhost` and `docup-docs.localhost`. Those
+Give the database its two passwords. Compose refuses to start without them,
+because a default password is one every reader of this repository holds:
+
+```bash
+sed -i "s/^DB_PASSWORD=$/DB_PASSWORD=$(openssl rand -hex 24)/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=$(openssl rand -hex 24)/" .env
+```
+
+The shipped host names are `docup.localhost` and `docup-docs.localhost`. Those
 are two different registrable domains, every browser resolves `*.localhost` to
 the loopback, and nothing needs editing to try it. For a real installation, set
 these three in `.env`:
@@ -146,10 +153,10 @@ hold them. Both scripts are safe to run twice.
 docker compose exec app php artisan docup:doctor
 ```
 
-Forty-four checks (44). It is meant to be read, not merely to exit zero: it
+Forty-seven checks (47). It is meant to be read, not merely to exit zero: it
 finds a missing DNS wildcard, weak Argon2 parameters, an exposed phpMyAdmin, a
 non-TLS database link, debug mode left on in production, a serving domain with
-no HSTS policy, an unsandboxed build runtime, a missing next-month partition, a
+no HSTS policy, a shared-origin hostname nobody acknowledged, an unsandboxed build runtime, a missing next-month partition, a
 cached private asset, an unbuilt dashboard, an ACME directory with no account
 behind it, and an application account that can still alter its own audit log.
 A failure names the remedy rather than the symptom.
@@ -166,8 +173,29 @@ visibility-filtered list of what you publish, with its own `robots.txt` and
 `sitemap.xml`. It is empty until you add a project, and it says nothing about
 how many private ones you have.
 
-Sign in on the dashboard, add a project pointing at a repository with a
-`.docup.yaml`, and trigger a build.
+Sign in on the dashboard. It lists and configures projects, but it has no
+form that creates one. Projects, components and the repositories they build
+from are created through the API. Mint yourself a token for it:
+
+```bash
+docker compose exec app php artisan docup:tokens:create you@example.com <organisation> \
+    --capability=organisation.repository.manage \
+    --capability=organisation.component.manage \
+    --capability=project.create --capability=project.update
+```
+
+With it, the first project takes six calls: `POST /api/v3/repositories`,
+`POST /api/v3/components`, `POST /api/v3/components/{component}/sources`,
+`POST /api/v3/projects`, `POST /api/v3/projects/{project}/versions`, and
+`POST /api/v3/projects/{project}/versions/{version}/mounts`.
+`/api/v3/openapi.json` on the dashboard host describes each request body, and
+[Your first project](docs/operator/docs/first-project.md) walks the shortest
+path to a published page. A test runs every command on that page.
+
+There is no "build now" button or endpoint. A build starts when the
+repository's push webhook arrives at `/_/webhook/{integration}`, or on a
+schedule (`POST /api/v3/projects/{project}/schedules`, which needs the same
+`project.update`).
 
 Contributing rather than operating? `compose.dev.yaml` adds MailPit and
 phpMyAdmin — both bound to loopback, and both **absent from `compose.yaml` as
@@ -230,8 +258,8 @@ Stated up front, because finding out after a migration is worse:
   is `docker compose` on one host. It will probably work on more; nobody has
   proven it, and we would rather say so.
 
-[The full list of exclusions, each with its reason, is in the operator
-guide](docs/operator/docs/index.md#what-docup-does-not-do).
+[The operator guide states each of these with its
+reason](docs/operator/docs/index.md#what-docup-does-not-do).
 
 ---
 

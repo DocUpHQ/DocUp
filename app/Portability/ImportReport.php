@@ -42,6 +42,9 @@ final class ImportReport
     /** @var list<array<string, string>> */
     private array $findings = [];
 
+    /** @var list<array{project: string, username: string, email: string, url: string|null, expires_at: string|null}> */
+    private array $invitations = [];
+
     /**
      * @param  string  $source  where the import read from, as the operator named it
      * @param  string  $organisation  the organisation it imported into
@@ -82,6 +85,38 @@ final class ImportReport
         $this->findings[] = ['subject' => $subject, 'detail' => $detail];
     }
 
+    /**
+     * An invitation the import issued, with the one copy of its link.
+     *
+     * 🛑 RM-61: only the code's hash is stored (§9.1.4), so the link exists
+     * here and nowhere else. An importer that dropped it issued invitations
+     * nobody could ever accept. A dry run rolls the invitation back, so it
+     * records the invitation with no link: a link printed from a rolled-back
+     * run would lead to "no such invitation".
+     *
+     * @param  string  $project  the Read the Docs slug the maintainer came from
+     * @param  string  $username  their Read the Docs username
+     * @param  string  $email  the address the operator supplied
+     * @param  string|null  $url  the acceptance link, or null in a dry run
+     * @param  string|null  $expiresAt  when the link stops working, ISO 8601
+     */
+    public function invitation(string $project, string $username, string $email, ?string $url, ?string $expiresAt): void
+    {
+        $this->invitations[] = [
+            'project' => $project,
+            'username' => $username,
+            'email' => $email,
+            'url' => $this->dryRun ? null : $url,
+            'expires_at' => $expiresAt,
+        ];
+    }
+
+    /** @return list<array{project: string, username: string, email: string, url: string|null, expires_at: string|null}> */
+    public function invitations(): array
+    {
+        return $this->invitations;
+    }
+
     /** Whether there is anything the operator has to decide about. */
     public function hasFindings(): bool
     {
@@ -115,6 +150,7 @@ final class ImportReport
             'dry_run' => $this->dryRun,
             'projects' => $this->projects,
             'collections' => $this->collections,
+            'invitations' => $this->invitations,
             'findings' => $this->findings,
         ];
     }

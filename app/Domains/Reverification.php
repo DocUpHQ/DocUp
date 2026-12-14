@@ -205,7 +205,31 @@ final readonly class Reverification
             );
         }
 
-        $suspend = $failingSince->copy()->addDays(self::GRACE_DAYS)->isPast();
+        $graceUntil = $failingSince->copy()->addDays(self::GRACE_DAYS);
+        $suspend = $graceUntil->isPast();
+        $next = self::backoff($failures);
+
+        /*
+         * §8.18.1's domain.verification_expiring (RM-192): the last failed
+         * check before suspension. It is the one whose next check falls at or
+         * past the grace deadline while the one before it fell inside. That
+         * crossing happens once per failing spell, about four days before
+         * suspension on §8.10.6's schedule, so it is a second, dated warning
+         * and not a repeat of the first.
+         */
+        $previous = $domain->next_check_at;
+
+        if (! $suspend && $next->greaterThanOrEqualTo($graceUntil) && ($previous === null || $previous->lessThan($graceUntil))) {
+            app(Notifications::class)->dispatch(
+                event: NotificationEvent::DomainVerificationExpiring,
+                organisationId: $domain->organisation_id,
+                data: [
+                    'domain' => $domain->host,
+                    'host' => $domain->host,
+                    'identifier' => $result->detail,
+                ],
+            );
+        }
 
         $domain->forceFill([
             'state' => $suspend ? 'suspended' : 'failing',
@@ -213,7 +237,7 @@ final readonly class Reverification
             'failing_since' => $failingSince,
             'last_checked_at' => now(),
             'check_failures' => $failures,
-            'next_check_at' => self::backoff($failures),
+            'next_check_at' => $next,
         ])->save();
 
         if ($suspend) {

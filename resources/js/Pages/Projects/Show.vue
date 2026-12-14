@@ -1,6 +1,8 @@
 <script setup>
 // SPDX-FileCopyrightText: 2026 The DocUp contributors
 // SPDX-License-Identifier: Apache-2.0
+import { router, useForm } from '@inertiajs/vue3'
+
 const props = defineProps({
   organisation: { type: Object, required: true },
   project: { type: Object, required: true },
@@ -14,7 +16,32 @@ const props = defineProps({
   // SPEC 8.5.23: the latest builds, a queued one with its queue position and
   // estimated wait, computed by App\Builds\BuildProgress as the API's are.
   builds: { type: Array, default: () => [] },
+
+  // SPEC 8.12.20's break-glass override (RM-239). Null unless the viewer is an
+  // installation owner. The page offers the control and shows what is open;
+  // App\Access\BreakGlass decides, and a refusal comes back as the form's
+  // error with its identifier, so nothing here second-guesses the service.
+  breakGlass: { type: Object, default: null },
 })
+
+const breakGlassForm = useForm({ reason: '' })
+
+function openBreakGlass() {
+  breakGlassForm.post(`/o/${props.organisation.slug}/projects/${props.project.slug}/break-glass`, {
+    preserveScroll: true,
+    onSuccess: () => breakGlassForm.reset(),
+  })
+}
+
+// Closing takes no step-up and no confirmation: it narrows access, and a
+// control harder to turn off than on is one nobody turns off.
+function closeBreakGlass(uuid) {
+  router.delete(`/o/${props.organisation.slug}/break-glass/${uuid}`, { preserveScroll: true })
+}
+
+function when(iso) {
+  return new Date(iso).toLocaleString()
+}
 
 function wait(seconds) {
   if (seconds === null || seconds === undefined)
@@ -166,6 +193,74 @@ function wait(seconds) {
           </p>
         </li>
       </ul>
+    </section>
+
+    <section v-if="breakGlass" class="mt-10" data-testid="break-glass">
+      <h2 class="text-lg font-semibold">Break-glass read access</h2>
+      <p class="mt-1 text-sm text-gray-600">
+        Reads this project's documentation for {{ breakGlass.window_minutes }} minutes, whatever its
+        policy says. Every installation owner is alerted, and the reason is recorded. It needs a
+        second factor and a sign-in confirmed in the last five minutes.
+        {{ breakGlass.opened_this_hour }} of {{ breakGlass.max_per_hour }} openings used this hour.
+      </p>
+
+      <ul v-if="breakGlass.open.length" class="mt-4 space-y-2" data-testid="break-glass-open">
+        <li
+          v-for="window in breakGlass.open"
+          :key="window.uuid"
+          class="flex items-start justify-between gap-4 rounded border border-amber-300 bg-amber-50 p-3 text-sm"
+        >
+          <span>
+            Open, by {{ window.mine ? 'you' : window.opened_by }}, until
+            {{ when(window.expires_at) }}: {{ window.reason }}
+          </span>
+          <button
+            type="button"
+            class="shrink-0 rounded border px-2 py-1"
+            :data-testid="`break-glass-close-${window.uuid}`"
+            @click="closeBreakGlass(window.uuid)"
+          >
+            Close
+          </button>
+        </li>
+      </ul>
+
+      <form class="mt-4" data-testid="break-glass-form" @submit.prevent="openBreakGlass">
+        <label for="break-glass-reason" class="block text-sm font-medium">Reason</label>
+        <textarea
+          id="break-glass-reason"
+          v-model="breakGlassForm.reason"
+          class="mt-1 w-full rounded border p-2 text-sm"
+          rows="3"
+          :minlength="breakGlass.min_reason"
+          :maxlength="breakGlass.max_reason"
+          :aria-invalid="breakGlassForm.errors.reason ? 'true' : undefined"
+          aria-describedby="break-glass-reason-help"
+          required
+        />
+        <p id="break-glass-reason-help" class="mt-1 text-xs text-gray-500">
+          At least {{ breakGlass.min_reason }} characters, in words: what is broken, and why reading
+          this project is the way to fix it.
+        </p>
+        <p
+          v-if="breakGlassForm.errors.reason"
+          class="mt-2 text-sm text-red-700"
+          role="alert"
+          data-testid="break-glass-refusal"
+        >
+          {{ breakGlassForm.errors.reason }}
+          <code v-if="breakGlassForm.errors.refusal" class="text-xs">{{
+            breakGlassForm.errors.refusal
+          }}</code>
+        </p>
+        <button
+          type="submit"
+          class="mt-3 rounded bg-red-700 px-3 py-2 text-sm text-white disabled:opacity-50"
+          :disabled="breakGlassForm.processing"
+        >
+          Open a break-glass window
+        </button>
+      </form>
     </section>
   </main>
 </template>

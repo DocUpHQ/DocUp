@@ -112,6 +112,10 @@ front, not after the migration:
 - **No unsigned webhook endpoint.** Every incoming hook is signed and
   replay-checked; the generic unsigned endpoint other products ship is a
   build-trigger oracle and does not exist here.
+- **No Helm chart, and no multi-replica validation.** The supported
+  deployment is `docker compose` on one host. It will probably work on more;
+  nobody has proven it, and a deployment shape nobody has tested is not one
+  this guide will recommend.
 
 ## Where to go next
 

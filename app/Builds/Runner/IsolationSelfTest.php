@@ -79,7 +79,8 @@ final class IsolationSelfTest
          * no build ever runs in — which is the precise shape of a control
          * that reports success about something it did not check.
          */
-        $egress = SandboxPolicy::fromConfig()->egressFor(Stage::Build);
+        $policy = SandboxPolicy::fromConfig();
+        $egress = $policy->egressFor(Stage::Build);
         $id = bin2hex(random_bytes(16));
         $warden = null;
 
@@ -91,9 +92,21 @@ final class IsolationSelfTest
             }
         }
 
+        /*
+         * 🛑 The runtime builds get, for the same reason as the network
+         * above (RM-187). Without it, a declared gVisor installation
+         * certified its sandbox from a runc container, and a host with no
+         * `runsc` installed passed a self-test that no build could. With it,
+         * the daemon refuses a runtime it does not have, the container does
+         * not start, and the runner refuses to boot: the declaration is
+         * tested, not just read.
+         */
+        $runtime = $policy->runtime === null ? [] : ['--runtime', $policy->runtime];
+
         try {
             [$status, $output] = $this->cli->capture([
                 'run', '--rm',
+                ...$runtime,
                 '--network', match (true) {
                     $warden !== null => 'container:'.$warden,
                     $egress === EgressMode::Open => 'bridge',
@@ -104,8 +117,8 @@ final class IsolationSelfTest
                 '--read-only',
                 '--memory', '64m', '--memory-swap', '64m', '--pids-limit', '32',
                 '--label', ArgvTemplate::OWNER_LABEL,
-                'busybox:stable',
-                'sh', '-c', $this->script($proxy),
+                ArgvTemplate::UTILITY_IMAGE,
+                'sh', '-c', $this->script($proxy, $policy->runtime),
             ]);
         } finally {
             if ($warden !== null) {
@@ -130,10 +143,20 @@ final class IsolationSelfTest
      * is easy to invert by accident, so each line states its own verdict
      * rather than leaving a caller to interpret an exit code.
      */
-    private function script(string $proxy): string
+    private function script(string $proxy, ?string $runtime): string
     {
         $port = BuildConfig::positiveInt('sandbox.proxy_port', 3128);
-        $lines = [];
+        /*
+         * Which runtime produced these verdicts, so the spool and
+         * `docup:doctor` say what was tested rather than what was declared.
+         * A verdict exists only if the container started, and the daemon
+         * starts none under a runtime it lacks.
+         */
+        $lines = [sprintf(
+            'echo "%s runtime OK %s"',
+            self::MARKER,
+            $runtime === null ? 'the daemon default (no isolation declared)' : 'started under '.$runtime,
+        )];
 
         /** @var array<string, mixed> $forbidden */
         $forbidden = BuildConfig::map('sandbox.self_test.forbidden');

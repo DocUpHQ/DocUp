@@ -444,6 +444,40 @@ final class InjectionSafetyTest extends TestCase
         );
     }
 
+    /**
+     * 🛑 RM-225: a withdrawn version is not stale, however old its stamp.
+     *
+     * §8.7.7 withdraws a version by its `published` flag and keeps the
+     * manifest pointer, so a selection on the pointer alone re-ingested the
+     * withdrawn version on every run, each time into a build no reader can
+     * reach.
+     */
+    public function test_a_withdrawn_version_is_never_reingested(): void
+    {
+        $this->publish(['html/index.html' => self::page()]);
+
+        DB::table('builds')
+            ->where('id', Uuid::toBytes($this->buildId()))
+            ->update(['injector_version' => ChromeInjector::VERSION - 1]);
+
+        Cache::flush();
+
+        /** @var ChromeReingest $reingest */
+        $reingest = app(ChromeReingest::class);
+
+        $this->assertCount(1, $reingest->stale(), 'the published version is stale before it is withdrawn');
+
+        app(OrganisationContext::class)->for($this->version->organisation_id);
+        $this->assertTrue(app(Publisher::class)->unpublish($this->version, 'test.withdrawn', 'withdrawn by a test'));
+
+        $this->version->refresh();
+        $this->assertFalse((bool) $this->version->published);
+        $this->assertNotNull($this->version->published_manifest_id, 'withdrawal keeps the pointer, which is the trap');
+
+        Cache::flush();
+        $this->assertSame([], $reingest->stale());
+    }
+
     /** §8.15.3's build warning, on the build the API serves. */
     public function test_the_build_endpoint_reports_the_injection_coverage(): void
     {

@@ -7,10 +7,13 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Builds;
 
+use App\Builds\ComponentEnvironment;
 use App\Builds\Runner\DockerRunnerDriver;
 use App\Builds\RunSpecification;
 use App\Builds\Sandbox\EgressMode;
+use App\Builds\Sandbox\SandboxPolicy;
 use App\Builds\Stage;
+use App\Models\Component;
 use Tests\Support\AbuseCorpus;
 use Tests\Support\RequiresBuildImages;
 use Tests\TestCase;
@@ -188,5 +191,90 @@ final class CredentialIsolationTest extends TestCase
         // assertions above are about absence rather than about a container
         // that failed to look.
         $this->assertStringContainsString('DOCUP_COMPONENT=probe', $output);
+    }
+
+    /**
+     * 🛑 RM-201 (§8.5.10): a fork or preview build sees no secret and reaches
+     * no host the allowlist does not name, measured inside the container.
+     *
+     * `UntrustedSourceTest` proves the policy: the predicate, the withheld
+     * variables, the downgraded egress. This runs what that policy produces.
+     * The operator's loosest egress setting, `open`, is configured, and the
+     * build container gets exactly what the pipeline gives an untrusted
+     * build. Its environment is {@see ComponentEnvironment::forComponent()}
+     * for a fork, and its egress is the policy's answer for an untrusted
+     * source. The probe then looks for the fetch credential and tries a host
+     * no allowlist names.
+     */
+    public function test_a_fork_or_preview_build_sees_no_secret_and_no_open_egress(): void
+    {
+        $this->assertSame('finds-nothing', AbuseCorpus::expect('runner-009'));
+        $this->requireBuildImages(['docup/fetch:1', 'docup/build-mkdocs:1']);
+
+        config()->set('builds.sandbox.egress', 'open');
+        $egress = SandboxPolicy::fromConfig()->egressFor(Stage::Build, untrustedSource: true);
+        $this->assertSame(EgressMode::Allowlist, $egress, '§8.5.10: open egress is downgraded for an untrusted source');
+
+        $environment = ComponentEnvironment::forComponent(new Component, fromFork: true)->forStage(Stage::Build);
+        $this->assertSame([], $environment, '§8.5.10: a fork build receives no component variable');
+
+        $this->driver = new DockerRunnerDriver;
+        $buildId = bin2hex(random_bytes(16));
+
+        try {
+            $this->volume = $this->driver->createWorkspace($buildId);
+        } catch (\RuntimeException $unavailable) {
+            $this->skipOrFailForImages('no container runtime: '.$unavailable->getMessage());
+        }
+
+        $fetch = $this->driver->run(
+            new RunSpecification(
+                buildId: $buildId,
+                stage: Stage::Fetch,
+                imageKey: 'fetch',
+                command: ['https://github.com/mkdocs/mkdocs', 'master', '/workspace/source', '.'],
+                environment: [],
+                volume: (string) $this->volume,
+                workdir: '/workspace',
+                timeoutSeconds: 300,
+                egress: EgressMode::Allowlist,
+                acceptsStdin: true,
+            ),
+            "username=x-access-token\npassword=".self::CREDENTIAL."\n",
+        );
+
+        if (! $fetch->succeeded()) {
+            $this->skipOrFailForImages('the fetch stage did not run: '.implode(' | ', array_slice($fetch->log, 0, 3)));
+        }
+
+        // `example.com` is on no allowlist DocUp ships or a test configures.
+        $probe = implode('; ', [
+            'echo "ENV>"', 'env | sort',
+            'echo "CRED>"', 'cat /run/cred 2>&1',
+            'echo "GREP>"', "grep -ri 'ghp_' /workspace 2>/dev/null | head -5",
+            'echo "EGRESS>"', 'wget -q -T 8 -O /dev/null https://example.com/ && echo EGRESS-OPEN || echo EGRESS-REFUSED',
+            'echo "DONE>"',
+        ]);
+
+        $build = $this->driver->run(new RunSpecification(
+            buildId: $buildId,
+            stage: Stage::Build,
+            imageKey: 'mkdocs',
+            command: ['sh', '-c', $probe],
+            environment: array_merge($environment, ['DOCUP_COMPONENT' => 'fork-probe']),
+            volume: (string) $this->volume,
+            workdir: '/workspace',
+            timeoutSeconds: 120,
+            egress: $egress,
+        ));
+
+        $output = implode("\n", $build->log);
+
+        $this->assertStringContainsString('DONE>', $output, 'the probe did not run to completion');
+        $this->assertStringContainsString('DOCUP_COMPONENT=fork-probe', $output, 'the probe saw its own environment');
+        $this->assertStringNotContainsString(self::CREDENTIAL, $output, 'a fork build can see the fetch credential');
+        $this->assertStringNotContainsString('password=', $output);
+        $this->assertStringContainsString('EGRESS-REFUSED', $output, 'a fork build reached a host no allowlist names');
+        $this->assertStringNotContainsString('EGRESS-OPEN', $output);
     }
 }

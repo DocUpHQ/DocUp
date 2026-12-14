@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Edge;
 
 use App\Http\Middleware\TrustEdgeProxies;
+use App\Providers\AppServiceProvider;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Config;
 use Symfony\Component\HttpFoundation\Response;
@@ -96,38 +97,52 @@ final class TrustedProxyTest extends TestCase
     }
 
     /**
-     * `*` means the address directly in front.
+     * 🛑 §8.9.5 (RM-107, S2-13): a wildcard set after boot trusts NOTHING.
      *
-     * 🛑 Asserted because the first implementation passed `*` straight to
-     * Symfony, which trusts **nothing** for it — `*` is Laravel's convention,
-     * translated by its own middleware. A setting that silently does nothing is
-     * worse than one that is absent: the operator reads the name, believes it,
-     * and the gate they configured compares the wrong address.
+     * `*` used to trust the address directly in front and `private` any
+     * private address. In the shipped Caddy topology the application is the
+     * edge, so "directly in front" was the client, and any client chose its
+     * own address. Boot now refuses both (see
+     * {@see test_boot_refuses_a_wildcard}); a value changed after boot reads
+     * as trust-nothing rather than as trust-everybody.
      */
-    public function test_a_star_trusts_the_address_directly_in_front(): void
+    public function test_a_wildcard_set_after_boot_trusts_nothing(): void
     {
-        $this->assertSame(self::CLAIMED, $this->resolve('*'));
+        foreach (['*', 'private', '0.0.0.0/0', '::/0', 'PRIVATE_SUBNETS', 'REMOTE_ADDR'] as $loose) {
+            $this->assertSame(self::PEER, $this->resolve($loose), 'trusted the header with '.json_encode($loose));
+            $this->assertSame(
+                '198.51.100.1',
+                $this->resolve($loose, peer: '198.51.100.1'),
+                'trusted a public peer with '.json_encode($loose),
+            );
+        }
     }
 
-    /**
-     * `private` means any RFC1918 address, for a topology with several
-     * internal hops.
-     *
-     * Safe by construction: a public client cannot present a private source
-     * address, so trusting the range cannot trust a client.
-     */
-    public function test_private_trusts_any_private_address(): void
+    /** 🛑 §8.9.5's boot check: the application will not start with a wildcard. */
+    public function test_boot_refuses_a_wildcard(): void
     {
-        $this->assertSame(self::CLAIMED, $this->resolve('private'));
+        foreach (['*', 'private', '10.0.0.0/8, *', '0.0.0.0/0', 'not-an-address'] as $loose) {
+            Config::set('docup.edge.trusted_proxies', $loose);
 
-        /*
-         * 🛑 And a **public** peer is not trusted by it, which is the half that
-         * makes `private` safe rather than convenient.
-         */
-        $this->assertSame(
-            '198.51.100.1',
-            $this->resolve('private', peer: '198.51.100.1'),
-        );
+            /*
+             * Caught into a variable and asserted outside the `try`: PHPUnit's
+             * own failure is a `\RuntimeException` too, so a `fail()` inside
+             * it would be caught and the test would pass on code that boots.
+             */
+            $refused = null;
+
+            $provider = $this->app->getProvider(AppServiceProvider::class);
+            $this->assertInstanceOf(AppServiceProvider::class, $provider);
+
+            try {
+                $provider->boot();
+            } catch (\RuntimeException $thrown) {
+                $refused = $thrown;
+            }
+
+            $this->assertNotNull($refused, '🛑 booted with DOCUP_TRUSTED_PROXIES = '.json_encode($loose));
+            $this->assertInstanceOf(\InvalidArgumentException::class, $refused->getPrevious(), 'refused by something other than the proxy check');
+        }
     }
 
     /**
@@ -203,8 +218,8 @@ final class TrustedProxyTest extends TestCase
      */
     public function test_trust_does_not_leak_between_requests(): void
     {
-        /* A request that trusts the peer. */
-        $this->resolve('*');
+        /* A request that trusts the peer, named. */
+        $this->resolve(self::PEER);
 
         $this->assertNotSame(
             [],

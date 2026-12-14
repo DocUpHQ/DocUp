@@ -12,6 +12,7 @@ use App\Audit\Audit;
 use App\Auth\EmailChanges;
 use App\Auth\SessionStamps;
 use App\Models\User;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
@@ -61,7 +62,16 @@ final class UpdateUserProfileInformation implements UpdatesUserProfileInformatio
                 'string',
                 'email',
                 'max:255',
-                Rule::unique('users')->ignore($user->id),
+                /*
+                 * 🛑 The account's own row is excluded by a bound condition, never
+                 * by `->ignore($user->id)` (RM-269). `ignore()` writes the id into
+                 * a string rule that the validator parses back: a `[...]` in it
+                 * reads as a field reference, and `stripslashes` eats a `\`. A
+                 * binary UUIDv7 key (§9.1) carries those bytes about once in 375
+                 * accounts, and those accounts were told their own address was
+                 * taken. A binding carries the 16 bytes as they are.
+                 */
+                Rule::unique('users')->where(static fn (Builder $query): Builder => $query->where('id', '!=', $user->id)),
             ],
         ])->validateWithBag('updateProfileInformation');
 

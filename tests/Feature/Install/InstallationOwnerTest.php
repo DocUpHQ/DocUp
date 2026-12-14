@@ -20,7 +20,9 @@ use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Testing\PendingCommand;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\Console\Output\BufferedOutput;
 use Tests\TestCase;
 
@@ -142,6 +144,88 @@ final class InstallationOwnerTest extends TestCase
      * `Tests\Feature\Analytics\RetentionTest` documents for the
      * `PendingCommand|int` union Larastan refuses a method call on.
      */
+    /**
+     * 🛑 RM-202 (P33's owed obligation): a provisioning script with no
+     * terminal names the first administrator with flags and hands the
+     * password over in a file. The account gets both of its roles and the
+     * password, and the password is never an argument.
+     */
+    public function test_the_installer_creates_the_first_administrator_without_a_terminal(): void
+    {
+        DB::table('role_assignments')->delete();
+        DB::table('users')->delete();
+
+        $file = tempnam(sys_get_temp_dir(), 'docup-admin-');
+        file_put_contents($file, "ferrous-lantern-antiquary-7\n");
+
+        try {
+            /** @var PendingCommand $command */
+            $command = $this->artisan('docup:install', [
+                '--skip-migrations' => true,
+                '--no-interaction' => true,
+                '--admin-name' => 'Grace Hopper',
+                '--admin-email' => 'grace@example.test',
+                '--admin-password-file' => $file,
+            ]);
+            $command->assertExitCode(0)->run();
+        } finally {
+            @unlink($file);
+        }
+
+        $user = User::query()->where('email', 'grace@example.test')->sole();
+
+        $this->assertSame('Grace Hopper', $user->name);
+        $this->assertTrue(Hash::check('ferrous-lantern-antiquary-7', (string) $user->password), 'the trailing newline became part of the password');
+        $this->assertTrue($user->can(Capability::InstallationOrganisationCreate->value), 'the first administrator cannot create the first organisation');
+        $this->assertDatabaseHas('role_assignments', ['subject_id' => $user->id, 'role' => Role::InstallationOwner->value]);
+        $this->assertDatabaseHas('role_assignments', ['subject_id' => $user->id, 'role' => Role::InstallationSecurityAdmin->value]);
+    }
+
+    /**
+     * The flag path is held to the same password policy as the prompt, and
+     * an incomplete set of flags creates nothing rather than half an account.
+     *
+     * @param  array<string, string>  $flags
+     */
+    #[DataProvider('incompleteAdministrators')]
+    public function test_an_unusable_non_interactive_administrator_creates_nothing(array $flags, ?string $password): void
+    {
+        DB::table('role_assignments')->delete();
+        DB::table('users')->delete();
+
+        $file = null;
+
+        if ($password !== null) {
+            $file = tempnam(sys_get_temp_dir(), 'docup-admin-');
+            file_put_contents($file, $password);
+            $flags['--admin-password-file'] = $file;
+        }
+
+        try {
+            $this->artisan('docup:install', ['--skip-migrations' => true, '--no-interaction' => true, ...$flags]);
+        } finally {
+            if ($file !== null) {
+                @unlink($file);
+            }
+        }
+
+        $this->assertSame(0, User::query()->count());
+    }
+
+    /** @return array<string, array{array<string, string>, string|null}> */
+    public static function incompleteAdministrators(): array
+    {
+        $named = ['--admin-name' => 'Grace Hopper', '--admin-email' => 'grace@example.test'];
+
+        return [
+            'a password under the policy' => [$named, 'short'],
+            'no password file' => [$named, null],
+            'a missing password file' => [[...$named, '--admin-password-file' => '/nonexistent/docup-admin'], null],
+            'no name' => [['--admin-email' => 'grace@example.test'], 'ferrous-lantern-antiquary-7'],
+            'not an e-mail address' => [['--admin-name' => 'Grace Hopper', '--admin-email' => 'grace'], 'ferrous-lantern-antiquary-7'],
+        ];
+    }
+
     private function driveTheInstaller(): void
     {
         /** @var PendingCommand $command */

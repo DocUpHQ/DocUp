@@ -40,7 +40,7 @@ one-line claim in DocUp's words instead, which is what makes it reviewable.
 | V2 Validation and Business Logic | 11 | 11 | 0 | 0 |
 | V3 Web Frontend Security | 19 | 17 | 1 | 1 |
 | V4 API and Web Service | 10 | 7 | 1 | 2 |
-| V5 File Handling | 13 | 11 | 1 | 1 |
+| V5 File Handling | 13 | 12 | 1 | 0 |
 | V6 Authentication | 35 | 30 | 3 | 2 |
 | V7 Session Management | 18 | 16 | 2 | 0 |
 | V8 Authorization | 13 | 10 | 1 | 2 |
@@ -53,7 +53,7 @@ one-line claim in DocUp's words instead, which is what makes it reviewable.
 | V15 Secure Coding and Architecture | 17 | 17 | 0 | 0 |
 | V16 Security Logging and Error Handling | 17 | 15 | 2 | 0 |
 | V17 WebRTC | 7 | 0 | 0 | 7 |
-| **Total** | **269** | **214** | **15** | **40** |
+| **Total** | **269** | **215** | **15** | **39** |
 
 ## V1 Encoding and Sanitization
 
@@ -1050,11 +1050,18 @@ A symlink in an archive is refused outright. There is no allowlist, because a do
 
 ### V5.2.6
 
-**Not applicable** · Level 3
+**Tested** · Level 3
 
-DocUp never decodes an image.
+The one image DocUp decodes, an uploaded branding asset, is refused from its header when it declares more pixels than the cap (4,000,000 by default), before any pixel buffer is allocated; a documentation image is never decoded at all.
 
-**Why it does not apply.** 🛑 §4.3/2 and §8.9.8: documentation bytes never traverse PHP, and nothing rewrites documentation on the serving path. An image inside a documentation tree is stored and handed to the edge as bytes; no pixel buffer is ever allocated for it, so there is no pixel flood to bound. The total-size and per-file caps still apply to it as bytes. The one place DocUp does decode an image is an organisation logo, which is not part of a documentation tree and is covered by V5.2.1's caps.
+**Note.** Re-dispositioned under RM-72. This row was "not applicable" on the ground that DocUp never decodes an image. That holds for documentation trees (§4.3/2, §8.9.8: their bytes never traverse PHP), but RasterReencoder decodes every raster logo, favicon and social image to strip metadata, which is exactly the pixel-flood surface this requirement names. The cap is checked by getimagesizefromstring, which reads the header and allocates nothing.
+
+<details><summary>Evidence (2)</summary>
+
+- `tests/Feature/Branding/AssetPipelineTest.php::test_a_decompression_bomb_is_refused_from_its_header`
+- `tests/Feature/Branding/AssetPipelineTest.php::test_a_large_logo_is_downscaled_and_a_small_one_is_left_alone`
+
+</details>
 
 ### V5.3.1
 
@@ -3262,12 +3269,12 @@ The defences are the ones V15.1.3 documents, asserted: a stage timeout, a PID ce
 
 **Tested** · Level 2
 
-🛑 MailPit and phpMyAdmin are ABSENT from the production compose file as images, not merely disabled - a disabled service is a service somebody enables. The production stack is the five services the specification names, the development overlay provides the rest on loopback only, and the Docker client exists in the runner image alone.
+🛑 MailPit and phpMyAdmin are ABSENT from the production compose file as images, not merely disabled - a disabled service is a service somebody enables. The production stack is exactly eight services, each mapped to one of the five components the specification names; the development overlay provides the rest on loopback only, and the Docker client exists in the runner image alone.
 
 <details><summary>Evidence (4)</summary>
 
 - `tests/Feature/ComposeFilesTest.php::test_the_production_compose_file_contains_no_development_images`
-- `tests/Feature/ComposeFilesTest.php::test_the_production_stack_is_the_five_services_the_spec_names`
+- `tests/Feature/ComposeFilesTest.php::test_the_production_stack_is_the_five_components_the_spec_names`
 - `tests/Feature/ComposeFilesTest.php::test_the_development_overlay_provides_them_on_loopback_only`
 - `tests/Feature/Builds/RunnerIsolationTest.php::test_the_docker_client_is_only_in_the_runner_image`
 
@@ -3277,12 +3284,13 @@ The defences are the ones V15.1.3 documents, asserted: a stage timeout, a PID ce
 
 **Tested** · Level 3
 
-Every build image is pinned by digest and drawn from the allowlist, and 🛑 the acknowledgement flag for an unpinned one does not turn the finding into a pass - it stays a finding, which is the difference between an operator accepting a risk and an operator hiding it.
+Every build image is drawn from the allowlist and run with `--pull never`, so an image missing from the host fails the stage rather than being fetched from a registry. A digest pin is the operator's to set: `doctor` reports an unpinned image, and 🛑 the acknowledgement flag for an unpinned one does not turn the finding into a pass - it stays a finding, which is the difference between an operator accepting a risk and an operator hiding it.
 
-<details><summary>Evidence (3)</summary>
+<details><summary>Evidence (4)</summary>
 
 - `tests/Feature/Unsafe/BuildImagePinningTest.php::test_a_fully_pinned_set_passes`
 - `tests/Feature/Unsafe/BuildImagePinningTest.php::test_an_unpinned_image_is_reported`
+- `tests/Feature/Builds/RunSpecificationTest.php::test_the_rendered_argv_carries_the_hardening_flags`
 - `tests/Feature/Unsafe/BuildImagePinningTest.php::test_the_acknowledgement_does_not_turn_the_finding_into_a_pass`
 
 </details>
@@ -3575,9 +3583,9 @@ An unexpected failure is logged with its trace and without its arguments, and a 
 
 **Compensating control** · Level 2
 
-DocUp writes structured logs to stdout and writes its audit anchor to a second store. It does not itself ship logs to a separate system.
+DocUp writes structured logs to standard error, keeps a rotated copy on the host, and writes its audit anchor to a second store. It does not itself ship logs to a separate system.
 
-**The control instead.** §11's profile is one host and one compose file, and §4.2 excludes bundling a log pipeline: an installation that needs one has one, and a second opinionated shipper in this repository would be a daemon with its own credentials, its own egress and its own failure modes on a profile whose claim is that it has none of those. What is in place so that shipping is an operator's configuration rather than an engineering project: every channel is one line of JSON with the same keys, so any collector reads it without a parser; everything goes to stdout, which is where every container log driver already looks; the log inventory documents each channel and its retention; and 🛑 the one thing that genuinely cannot wait for an external system - proof that the audit chain was not rewritten - is solved inside the product by anchoring the daily head to an independently configured store, which `audit:verify` and `docup:doctor` both check. The residual risk is an installation that never configures a collector: its logs live and die with the host. The operator documentation states that plainly, and the backup documentation names the log archive as one of the things a backup must include.
+**The control instead.** §11's profile is one host and one compose file, and §4.2 excludes bundling a log pipeline: an installation that needs one has one, and a second opinionated shipper in this repository would be a daemon with its own credentials, its own egress and its own failure modes on a profile whose claim is that it has none of those. What is in place so that shipping is an operator's configuration rather than an engineering project: every channel is one line of JSON with the same keys, so any collector reads it without a parser; everything goes to standard error, which is where every container log driver already looks, and to a daily file on the host rotated at §20.3's application-log period; the log inventory documents each channel and its retention; and 🛑 the one thing that genuinely cannot wait for an external system - proof that the audit chain was not rewritten - is solved inside the product by anchoring the daily head to an independently configured store, which `audit:verify` and `docup:doctor` both check. The residual risk is an installation that never configures a collector: its logs live and die with the host, for the retention period and no longer. The operator documentation states that plainly, and the backup documentation names the log archive as one of the things a backup must include.
 
 *Accepted 2026-12-09 in 8a7a9db.*
 

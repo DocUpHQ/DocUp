@@ -13,6 +13,10 @@ use App\Auth\PasswordPolicy;
 use App\Auth\Role;
 use App\Auth\Scope;
 use App\Auth\SeparationOfDuty;
+use App\Console\Doctor\Checks\DashboardDnsCheck;
+use App\Console\Doctor\Checks\DnsWildcardCheck;
+use App\Console\Doctor\Checks\TlsIssuanceCheck;
+use App\Console\Doctor\DoctorReport;
 use App\Models\User;
 use App\Support\Origins;
 use App\Unsafe\UnsafeMode;
@@ -43,7 +47,10 @@ final class InstallCommand extends Command
 {
     protected $signature = 'docup:install
         {--no-interaction-defaults : Accept every default without prompting}
-        {--skip-migrations : Do not run migrations}';
+        {--skip-migrations : Do not run migrations}
+        {--admin-name= : Without a terminal: the first administrator\'s name}
+        {--admin-email= : Without a terminal: the first administrator\'s e-mail}
+        {--admin-password-file= : Without a terminal: a file holding the password (/dev/stdin for a pipe)}';
 
     protected $description = 'Prepare this installation for first use (SPEC 8.1.8)';
 
@@ -69,6 +76,7 @@ final class InstallCommand extends Command
             return self::FAILURE;
         }
 
+        $this->preflight();
         $this->createFirstAdministrator();
         $this->reportNextSteps();
 
@@ -195,6 +203,70 @@ DOCUP_AUDIT_KEY='.$key.'
         return true;
     }
 
+    /**
+     * 🛑 §8.1.8's DNS, wildcard-record and certificate pre-flight.
+     *
+     * Asked with `doctor`'s own checks rather than a copy of them, so the
+     * installer and `doctor` cannot give one installation two answers. After
+     * the migrations, because the certificate check reads the ACME account
+     * table.
+     *
+     * Never stops the install. DNS is routinely created after the software,
+     * and an installer that refused to finish until it was would be run with
+     * this step removed. A failure is printed as a failure, with the record
+     * that is missing, and `doctor` asks again.
+     */
+    private function preflight(): void
+    {
+        $report = new DoctorReport;
+
+        foreach ([DashboardDnsCheck::class, DnsWildcardCheck::class] as $check) {
+            $this->laravel->make($check)->run($report);
+        }
+
+        if ($this->developmentOrigins()) {
+            /*
+             * §8.1.8 asks for a development certificate, and there is none to
+             * issue: the edge serves `.localhost` names over HTTP on the
+             * loopback (the Caddyfile's HTTPS redirect exempts them by suffix),
+             * and a browser treats loopback HTTP as a secure context. Issuing
+             * one would mean a CA the application holds. The amendment is
+             * recorded against the requirement (RM-37).
+             */
+            $report->pass('Certificates', 'development origins are served over HTTP on the loopback, so no certificate is needed', 'SPEC 8.1.8');
+        } else {
+            $this->laravel->make(TlsIssuanceCheck::class)->run($report);
+        }
+
+        foreach ($report->results() as $row) {
+            $status = match ($row['status']) {
+                'pass' => '<fg=green>ok</>  ',
+                'fail' => '<fg=red>FAIL</>',
+                default => '<fg=yellow>warn</>',
+            };
+
+            $this->line('  '.$status.'  '.$row['check'].': '.wordwrap($row['detail'], 80, "\n        "));
+        }
+
+        if ($report->hasFailures()) {
+            $this->line('        <fg=gray>Installation continues: DNS is often created afterwards. `docup:doctor` asks again.</>');
+        }
+    }
+
+    /** Whether every configured origin is a `.localhost` name: the development stack. */
+    private function developmentOrigins(): bool
+    {
+        foreach (['app', 'docs', 'preview'] as $key) {
+            $origin = $this->stringConfig('docup.origins.'.$key);
+
+            if ($origin !== null && $origin !== 'localhost' && ! str_ends_with($origin, '.localhost')) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     private function runMigrations(): bool
     {
         if ($this->option('skip-migrations')) {
@@ -240,8 +312,23 @@ DOCUP_AUDIT_KEY='.$key.'
             return;
         }
 
+        /*
+         * RM-202 (P33's owed obligation): without a terminal, the account
+         * comes from flags, and the password from a file or a pipe, never
+         * from an argument, for the reason above. Named, or skipped as
+         * before: a provisioning script that names no administrator gets
+         * none, rather than a prompt it cannot answer.
+         */
+        $email = $this->option('admin-email');
+
+        if (is_string($email) && $email !== '') {
+            $this->createAdministratorFromOptions($email);
+
+            return;
+        }
+
         if ($this->option('no-interaction-defaults') || ! $this->input->isInteractive()) {
-            $this->line('  <fg=gray>skip</>  first administrator (non-interactive; run docup:install again to create one)');
+            $this->line('  <fg=gray>skip</>  first administrator (non-interactive; name one with --admin-email, --admin-name and --admin-password-file)');
 
             return;
         }
@@ -260,6 +347,50 @@ DOCUP_AUDIT_KEY='.$key.'
             PasswordPolicy::MINIMUM_LENGTH,
         ));
 
+        $this->createAdministrator((string) $name, (string) $email, is_string($password) ? $password : '');
+    }
+
+    /**
+     * The non-interactive path: name and e-mail from flags, the password
+     * read from a file (RM-202).
+     *
+     * The password's trailing newline is dropped, because `echo` and a
+     * here-string add one and nobody means it as part of a password.
+     */
+    private function createAdministratorFromOptions(string $email): void
+    {
+        $name = $this->option('admin-name');
+        $file = $this->option('admin-password-file');
+
+        if (! is_string($name) || trim($name) === '') {
+            $this->line('  <fg=red>FAIL</>  --admin-email needs --admin-name; no account created');
+
+            return;
+        }
+
+        if (filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
+            $this->line('  <fg=red>FAIL</>  --admin-email is not an email address; no account created');
+
+            return;
+        }
+
+        $password = is_string($file) && $file !== '' && is_readable($file) ? file_get_contents($file) : false;
+
+        if (! is_string($password)) {
+            $this->line('  <fg=red>FAIL</>  --admin-email needs a readable --admin-password-file; no account created');
+
+            return;
+        }
+
+        $this->createAdministrator(trim($name), $email, rtrim($password, "\r\n"));
+    }
+
+    /**
+     * The account and its two roles, under the password policy, in one
+     * transaction. Both paths come here, so neither can be the weaker one.
+     */
+    private function createAdministrator(string $name, string $email, string $password): void
+    {
         /*
          * 🛑 The SAME policy every later password change uses, not a weaker
          * one of this command's own.

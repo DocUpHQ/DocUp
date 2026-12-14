@@ -94,6 +94,11 @@ final readonly class ChromeReingest
      * flip a pointer backwards. The query is therefore over the versions, not
      * over `builds`.
      *
+     * 🛑 And `published`, not only a manifest pointer (RM-225). A withdrawn
+     * version keeps its `published_manifest_id` (§8.7.7 withdraws by the
+     * flag and pins it), so selecting on the pointer alone re-ingested every
+     * withdrawn version on every run, each into a build no reader can reach.
+     *
      * @return list<ProjectVersion>
      */
     public function stale(): array
@@ -101,6 +106,7 @@ final readonly class ChromeReingest
         return $this->context->acrossAllOrganisations(function (): array {
             /** @var list<ProjectVersion> $versions */
             $versions = ProjectVersion::withoutGlobalScopes()
+                ->where('published', true)
                 ->whereNotNull('published_manifest_id')
                 ->orderBy('created_at')
                 ->get()

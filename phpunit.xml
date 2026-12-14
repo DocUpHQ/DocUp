@@ -144,6 +144,11 @@
         <env name="DOCUP_DOCS_APEX" value="docup-docs.test"/>
         <env name="DOCUP_PREVIEW_APEX" value="docup-previews.test"/>
         <env name="APP_MAINTENANCE_DRIVER" value="file"/>
+        <!-- The rotated file only. .env.example ships `daily,stderr` (RM-59),
+             and CI copies it, so without this every record a test writes
+             would land in the job's output. The daily channel is the one
+             whose retention is tested, so it is the one kept. -->
+        <env name="LOG_STACK" value="daily"/>
         <env name="BCRYPT_ROUNDS" value="4"/>
         <env name="BROADCAST_CONNECTION" value="null"/>
         <env name="CACHE_STORE" value="array"/>

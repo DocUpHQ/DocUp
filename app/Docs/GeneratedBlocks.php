@@ -72,6 +72,39 @@ final class GeneratedBlocks
             'docs/operator/docs/operations.md' => [
                 'unsafe-modes' => UnsafeMode::toMarkdown(...),
             ],
+            /*
+             * Every DOCUP_ variable in one table (RM-91). `.env.example`
+             * explains each beside the line an operator edits; this is the
+             * index. Rendered from that file and `config/`, so a variable added
+             * to either appears here without anyone remembering to add it.
+             */
+            /*
+             * Every retention class and the job that sweeps it (RM-149).
+             * Seven jobs share twenty classes, so "which one deletes this?"
+             * needs a map, and a hand-kept one named an unswept class that
+             * had gained an owner.
+             */
+            'docs/operator/docs/data-protection.md' => [
+                'retention-owners' => RetentionOwners::toMarkdown(...),
+            ],
+            /*
+             * §13/5's licence boundaries (RM-151). Generated so that a new
+             * copyleft dependency fails `--check` until its boundary is written.
+             */
+            'NOTICE' => [
+                'licence-boundaries' => NoticeBoundaries::toText(...),
+            ],
+            /*
+             * §8.4.13's fourteen-variable table, owed to the migration guide
+             * and absent from it until RM-109. Rendered from the map that
+             * injects the variables, so it cannot list one that is not set.
+             */
+            'docs/operator/docs/migrating.md' => [
+                'readthedocs-variables' => ReadTheDocsVariables::toMarkdown(...),
+            ],
+            'docs/operator/docs/installing.md' => [
+                'configuration-reference' => ConfigurationReference::toMarkdown(...),
+            ],
             'docs/operator/docs/redirects.md' => [
                 'url-cases' => UrlCases::toMarkdown(...),
             ],

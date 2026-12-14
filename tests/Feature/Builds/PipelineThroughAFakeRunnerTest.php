@@ -299,6 +299,33 @@ final class PipelineThroughAFakeRunnerTest extends TestCase
     }
 
     /**
+     * 🛑 §8.4.12's `project_bound` is refused at Plan, not built as `agnostic` (RM-270).
+     *
+     * The pipeline digests and injects only the agnostic set, so a component
+     * stored as `project_bound` used to be built without the four project
+     * variables it asked for, and nobody was told (§4.3/1).
+     */
+    public function test_a_project_bound_component_is_refused_before_anything_runs(): void
+    {
+        $this->component->forceFill(['build_context_mode' => 'project_bound'])->save();
+
+        [$request, $build] = $this->build();
+
+        $this->assertSame('failed', $build->state, $this->explain($build));
+
+        [$states, $reasons] = $this->steps($build);
+
+        $this->assertSame('failed', $states[Stage::Plan->value] ?? null);
+        $this->assertStringContainsString('project_bound_unavailable', (string) ($reasons[Stage::Plan->value] ?? ''));
+        $this->assertNotSame('succeeded', $states[Stage::Fetch->value] ?? null, 'nothing was fetched');
+        $this->assertNotSame('succeeded', $states[Stage::Build->value] ?? null, 'nothing was built');
+        $this->assertStringContainsString('build_context_mode: project_bound', $this->log($build));
+
+        $this->version->refresh();
+        $this->assertNull($this->version->published_manifest_id);
+    }
+
+    /**
      * A source whose repository was deleted is refused before a build, in
      * each of SPEC 8.7.12's two modes, and with each mode's own identifier:
      * the remedy differs ("attach a repository" against "mount something").
@@ -332,6 +359,50 @@ final class PipelineThroughAFakeRunnerTest extends TestCase
         $this->assertSame('rejected', $request->state);
         $this->assertSame($outcome, $request->outcome_identifier);
         $this->assertSame([], $this->runner->jobs(), 'nothing reached the runner');
+    }
+
+    /**
+     * 🛑 RM-228: a reuse that the pin refuses says so. publishReused()
+     * ignored the publish outcome and recorded `reused_existing_build`, so
+     * a pinned version read as if it had just started serving the build.
+     */
+    public function test_a_pinned_version_reusing_a_build_records_the_pin(): void
+    {
+        [, $first] = $this->build();
+
+        $project = Project::query()->create(['slug' => 'pinned-'.bin2hex(random_bytes(3)), 'name' => 'Pinned', 'visibility' => 'public']);
+        $pinned = new ProjectVersion;
+        $pinned->forceFill([
+            'organisation_id' => $this->version->organisation_id,
+            'project_id' => $project->id,
+            'slug' => 'latest',
+            'kind' => 'channel',
+            'language' => 'en',
+            'visibility' => 'public',
+            'pinned' => true,
+        ])->save();
+
+        $mount = new ComponentMount;
+        $mount->forceFill([
+            'organisation_id' => $this->version->organisation_id,
+            'project_version_id' => $pinned->id,
+            'component_id' => $this->component->id,
+            'mount_path' => '',
+            'is_primary' => true,
+            'min_access_snapshot' => 'public',
+        ])->save();
+
+        [$request, $reused] = $this->build($pinned);
+
+        $this->assertSame($first->id, $reused->id, 'the second version built again instead of reusing');
+        $this->assertSame('completed.reused_existing_build.pinned', $request->refresh()->outcome_identifier);
+        $this->assertNull($pinned->refresh()->published_manifest_id, 'the pin did not hold');
+
+        $audit = DB::table('audit_events')->where('action', 'build.reused')->where('subject_id', $first->id)->sole();
+        $payload = json_decode((string) $audit->payload, true);
+        $this->assertIsArray($payload);
+        $this->assertFalse($payload['published']);
+        $this->assertSame('pinned', $payload['refusal']);
     }
 
     /**

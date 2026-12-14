@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: 2026 The DocUp contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# The keys allowed to sign a release tag (CI-18). The release job reads this
+# file from `main`, never from the tagged tree, so a tag cannot vouch for
+# itself. Format: ssh-keygen(1) ALLOWED SIGNERS. The principal is `*`: the
+# key is what is trusted, not the tagger name or address a tag claims.
+#
+# Adding or removing a key is a reviewed change to `main`, like any other.
+* namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBiuvcBgW///CthHAXcM34aI+FUau25grCOsb70MFTWM

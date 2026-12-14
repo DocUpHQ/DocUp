@@ -27,6 +27,7 @@ use App\Readers\ReaderHandoffState;
 use App\Readers\ReaderSessions;
 use App\Support\Epoch;
 use App\Support\Invalidation;
+use App\Support\SecretToken;
 use App\Support\Uuid;
 use App\Unsafe\UnsafeMode;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -392,6 +393,72 @@ final class ReaderSessionTest extends TestCase
     }
 
     /**
+     * 🛑 RM-222's existence boundary: a session cookie this project never
+     * issued is not a refused credential. A 401 for any cookie value, where a
+     * path nothing serves answers 404, would tell anybody which private
+     * projects exist. The tossed handle above is the same boundary for a real
+     * handle of another origin.
+     */
+    public function test_a_session_cookie_this_project_never_issued_is_the_404(): void
+    {
+        $response = $this->read($this->alphaOne, [ReaderCookies::SESSION => str_repeat('n', 43)]);
+
+        $this->assertSame((int) AbuseCorpus::expect('reader-022'), $response->getStatusCode());
+        $this->assertNull($response->headers->get('WWW-Authenticate'), '🛑 no challenge for a credential this project never issued');
+    }
+
+    /**
+     * 🛑 RM-222 on the session leg alone: a revoked handle this project
+     * issued, presented with no grant beside it, is challenged.
+     *
+     * The revocation test below also carries the grant, whose refusal is
+     * challenged on its own, so it would pass with the session leg answering
+     * 404. This one presents nothing else.
+     */
+    public function test_a_revoked_session_handle_alone_is_challenged(): void
+    {
+        $this->actingAs($this->member);
+
+        $handle = $this->signIn($this->alphaOne)[ReaderCookies::SESSION];
+
+        DB::table('docs_sessions')
+            ->where('user_id', $this->member->id)
+            ->update(['revoked_at' => now(), 'revoked_reason' => 'test']);
+
+        $this->assertChallenged($this->read($this->alphaOne, [ReaderCookies::SESSION => $handle]));
+    }
+
+    /**
+     * 🛑 A row found by the handle's prefix is not the handle (RM-222).
+     *
+     * The lookup is by an indexed prefix of the hash, so a row can share it
+     * with a handle it was never issued for. Only the constant-time match of
+     * the whole hash says the project issued this one; without it, a value
+     * that collides on the prefix would be answered as a refused credential
+     * of this project.
+     */
+    public function test_a_handle_that_shares_only_a_prefix_was_never_issued(): void
+    {
+        $this->actingAs($this->member);
+        $this->signIn($this->alphaOne);
+
+        $stranger = str_repeat('s', 43);
+
+        DB::table('docs_sessions')
+            ->where('user_id', $this->member->id)
+            ->update([
+                'handle_hash_prefix' => SecretToken::prefix($stranger),
+                'revoked_at' => now(),
+                'revoked_reason' => 'test',
+            ]);
+
+        $response = $this->read($this->alphaOne, [ReaderCookies::SESSION => $stranger]);
+
+        $this->assertSame((int) AbuseCorpus::expect('reader-022'), $response->getStatusCode());
+        $this->assertNull($response->headers->get('WWW-Authenticate'));
+    }
+
+    /**
      * 🛑 "Revoking a session … stops service within one subsequent request."
      *
      * §8.12.15's bound, and the mechanism is what makes it exact: the revoke
@@ -420,8 +487,12 @@ final class ReaderSessionTest extends TestCase
          * 🛑 The **same cookies**, including the still-unexpired grant. The
          * grant's signature is as valid as it was a moment ago; what changed is
          * one integer in one row.
+         *
+         * 🛑 And the refusal is §8.12.23 case (a)'s challenge, not the 404: the
+         * handle was this project's, so the reader is asked to sign in again
+         * rather than told the project vanished (RM-222).
          */
-        $this->assertNotFound($this->read($this->alphaOne, $cookies));
+        $this->assertChallenged($this->read($this->alphaOne, $cookies));
     }
 
     /**
@@ -605,7 +676,7 @@ final class ReaderSessionTest extends TestCase
         $logout->assertRedirect('/');
 
         /* Alpha is out… */
-        $this->assertNotFound($this->read($this->alphaOne, $onAlpha));
+        $this->assertChallenged($this->read($this->alphaOne, $onAlpha));
 
         /* …and beta has not noticed. */
         $this->read($this->betaHost, $onBeta)->assertOk();
@@ -698,7 +769,7 @@ final class ReaderSessionTest extends TestCase
         ));
 
         $logout->assertRedirect('/');
-        $this->assertNotFound($this->read($this->alphaOne, $signedIn));
+        $this->assertChallenged($this->read($this->alphaOne, $signedIn));
     }
 
     /**
@@ -1078,6 +1149,17 @@ final class ReaderSessionTest extends TestCase
         }
 
         return $cookies;
+    }
+
+    /**
+     * §8.12.23 case (a): this project's credential was presented and refused.
+     *
+     * @param  TestResponse<Response>  $response
+     */
+    private function assertChallenged(TestResponse $response): void
+    {
+        $this->assertSame((int) AbuseCorpus::expect('reader-021'), $response->getStatusCode(), '🛑 §8.12.23 (a): a refused credential of this project is challenged');
+        $this->assertNotNull($response->headers->get('WWW-Authenticate'));
     }
 
     /** @param  TestResponse<Response>  $response */

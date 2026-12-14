@@ -148,7 +148,7 @@ final readonly class ReaderResolver
                 $domainId,
                 $project,
                 $now,
-                credentialRejected: $this->verifier->looksLikeGrant($presented),
+                credentialRejected: $this->verifier->wasMintedFor($presented, $domainId, $project->id),
             );
         }
 
@@ -239,14 +239,22 @@ final readonly class ReaderResolver
             $session = $this->sessions->resolve($handle, $project->id, $domainId, $now);
 
             /*
-             * 🛑 A session handle that resolves to nothing **is** a rejected
-             * credential, even though nothing cryptographic failed. §8.12.23's
-             * case (a) names "an expired, revoked or out-of-scope grant, bearer
-             * token or share cookie"; a revoked session handle is the same
-             * fact, and a reader whose session an administrator ended should be
-             * asked to sign in again rather than told the project vanished.
+             * 🛑 A session handle this project issued that no longer resolves
+             * **is** a rejected credential, even though nothing cryptographic
+             * failed. §8.12.23's case (a) names "an expired, revoked or
+             * out-of-scope grant, bearer token or share cookie"; a revoked
+             * session handle is the same fact, and a reader whose session an
+             * administrator ended should be asked to sign in again rather than
+             * told the project vanished.
+             *
+             * 🛑 Only one this project issued (RM-222). An unknown handle, or
+             * another project's on a shared hostname, proves nothing about
+             * this project, and answering it with a 401 where a path nothing
+             * serves answers 404 would be an existence oracle for any cookie
+             * value at all. See {@see GrantVerifier::wasMintedFor()}.
              */
-            $sessionRejected = $session === null;
+            $sessionRejected = $session === null
+                && $this->sessions->wasIssued($handle, $project->id, $domainId);
         }
 
         /*
@@ -343,12 +351,15 @@ final readonly class ReaderResolver
      * @param  SessionRecord|null  $session  null for a reader with no session,
      *                                       which is the anonymous and
      *                                       credential-only cases both
+     * @param  int|null  $now  unix seconds; null for now. The simulator passes
+     *                         the instant it simulates (RM-217)
      */
     public function establishAs(
         ?SessionRecord $session,
         SnapshotProject $project,
         ReaderPresentation $presented,
         bool $credentialRejected,
+        ?int $now = null,
     ): EstablishedReader {
         /*
          * 🛑 **The bindings run even when a session resolved.**
@@ -364,7 +375,7 @@ final readonly class ReaderResolver
          * So the session supplies the **floor** — `members`, which no driver
          * can reach on its own — and the providers add leaves on top.
          */
-        $sessionContext = $session === null ? null : $this->sessions->contextFor($session);
+        $sessionContext = $session === null ? null : $this->sessions->contextFor($session, null, $now);
 
         /*
          * 🛑 §8.12.20's break-glass window, resolved here because this is
@@ -415,15 +426,33 @@ final readonly class ReaderResolver
             );
         }
 
+        /*
+         * 🛑 The session is passed **whole**, not just its level. See
+         * {@see ProviderOutcome::toReaderContext()}: taking only the level
+         * would lose the `{binding}` leaf a dashboard member holds on a project
+         * with no bindings configured, which is the case §17 requires to
+         * keep working.
+         */
+        $context = $outcome->toReaderContext($sessionContext, $breakGlassId);
+
+        /*
+         * 🛑 §8.12.23 case (a), for the two credentials the providers never see
+         * (RM-222). A refused grant or session handle reached the decision
+         * only on EstablishedReader, which EffectiveAccess does not read, so a
+         * reader whose session had been revoked got the 404 and was never
+         * asked to sign in again.
+         *
+         * Only when nothing else identified the reader. A grant refused under
+         * a live session is routine: grants live ten minutes and the session
+         * re-derives the reader. That reader is identified, so a refusal is
+         * about their level, and it stays the 404 (reader-012).
+         */
+        if ($credentialRejected && ! $context->isAuthenticated()) {
+            $context = $context->withCredentialRejected();
+        }
+
         return new EstablishedReader(
-            /*
-             * 🛑 The session is passed **whole**, not just its level. See
-             * {@see ProviderOutcome::toReaderContext()}: taking only the level
-             * would lose the `{binding}` leaf a dashboard member holds on a project
-             * with no bindings configured, which is the case §17 requires to
-             * keep working.
-             */
-            context: $outcome->toReaderContext($sessionContext, $breakGlassId),
+            context: $context,
             session: $session,
             credentialRejected: $credentialRejected,
         );

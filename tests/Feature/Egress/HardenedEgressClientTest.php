@@ -73,6 +73,41 @@ final class HardenedEgressClientTest extends TestCase
     }
 
     /**
+     * 🛑 RM-177 (S2-16): a proxy in the worker's environment is ignored.
+     *
+     * curl reads these variables on its own, and a proxy resolves the name
+     * itself, so the pin would decide nothing. The proxy named here does not
+     * exist, so a request that consulted it would fail. The request reaching
+     * the pinned origin is the proof.
+     */
+    public function test_a_proxy_in_the_environment_is_ignored(): void
+    {
+        $this->server = (new LoopbackHttpServer(<<<'PHP'
+            <?php
+            echo 'direct';
+            PHP))->start();
+
+        $names = ['http_proxy', 'https_proxy', 'HTTPS_PROXY', 'ALL_PROXY', 'all_proxy'];
+        $saved = [];
+
+        foreach ($names as $name) {
+            $saved[$name] = getenv($name);
+            putenv($name.'=http://127.0.0.1:9');
+        }
+
+        try {
+            $response = $this->client()->get($this->url('pinned.test', '/probe'));
+        } finally {
+            foreach ($saved as $name => $value) {
+                putenv($value === false ? $name : $name.'='.$value);
+            }
+        }
+
+        $this->assertSame(200, $response->status);
+        $this->assertSame('direct', $response->body);
+    }
+
+    /**
      * 🛑 The §8.3.9 byte cap, aborted **mid-transfer**.
      *
      * The origin writes a marker file only after it has finished sending.

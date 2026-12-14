@@ -162,7 +162,25 @@ return [
         'versions_per_project' => env('DOCUP_QUOTA_VERSIONS_PER_PROJECT') !== null
             ? (int) env('DOCUP_QUOTA_VERSIONS_PER_PROJECT')
             : null,
+        /*
+         * §8.8.10's "(default 200)". Read by {@see \App\Redirects\Redirects::ruleLimit()}
+         * (RM-45: it was read by nothing, and the constant 500 decided). The
+         * constant stays as the ceiling a configured value cannot exceed.
+         */
         'redirects_per_project' => (int) env('DOCUP_QUOTA_REDIRECTS_PER_PROJECT', 200),
+
+        /*
+         * §8.8.10's two quotas that did not exist (RM-45). Counted at the
+         * write: hostnames mounting one project at Domains::mount(), and
+         * live projects at Projects::create(). Unlimited by default, for the
+         * reason above.
+         */
+        'domains_per_project' => env('DOCUP_QUOTA_DOMAINS_PER_PROJECT') !== null
+            ? (int) env('DOCUP_QUOTA_DOMAINS_PER_PROJECT')
+            : null,
+        'projects_per_organisation' => env('DOCUP_QUOTA_PROJECTS_PER_ORGANISATION') !== null
+            ? (int) env('DOCUP_QUOTA_PROJECTS_PER_ORGANISATION')
+            : null,
     ],
 
 ];

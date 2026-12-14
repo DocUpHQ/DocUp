@@ -52,6 +52,15 @@ while IFS= read -r line || [ -n "$line" ]; do
             echo "docup-proxy: $ALLOWLIST line $LINE_NO: '$host' is not a hostname" >&2
             exit 1
             ;;
+        *[!0-9.]*)
+            ;;
+        *)
+            # An address, not a name. With "-n" below, a listed address would
+            # admit an IP-literal CONNECT straight past the name check, which
+            # is the hole "-n" closes, re-opened by configuration (§8.5.9).
+            echo "docup-proxy: $ALLOWLIST line $LINE_NO: '$host' is an address; only hostnames are permitted (§8.5.9)" >&2
+            exit 1
+            ;;
     esac
 
     HOSTS="$HOSTS $host"
@@ -69,7 +78,14 @@ cat > "$CONF" <<CONF
 http_port $PORT
 
 # --- what a build may ask for ------------------------------------------------
-acl docup_allowed dstdomain$HOSTS
+# 🛑 "-n": match the name the build asked for, and nothing else. Without it
+# squid answers an IP-literal request that matches no name by looking up the
+# address's PTR record, and whoever owns an address can set its PTR to say
+# "pypi.org". A build could then CONNECT to any public address on 443 whose
+# owner chose that name, and the allowlist would admit it (CWE-350). With
+# "-n" an IP literal can only match an IP literal on the list, and the list
+# holds names.
+acl docup_allowed dstdomain -n$HOSTS
 acl CONNECT method CONNECT
 acl TLS_port port 443
 

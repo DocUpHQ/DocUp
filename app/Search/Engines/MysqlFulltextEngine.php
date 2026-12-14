@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace App\Search\Engines;
 
+use App\Metrics\SwallowedErrors;
+use App\Metrics\SwallowSite;
 use App\Search\AuthorisedScope;
 use App\Search\DocumentHit;
 use App\Search\EngineCapabilities;
@@ -490,7 +492,10 @@ final readonly class MysqlFulltextEngine implements SearchEngine
              */
             /** @var object{v: int|string|null}|null $row */
             $row = DB::selectOne('SELECT @@global.'.$name.' AS v');
-        } catch (\Throwable) {
+        } catch (\Throwable $unread) {
+            // The default would hide a permissions problem; counted (RM-238).
+            SwallowedErrors::report(SwallowSite::SearchServerVariable, $unread);
+
             return $default;
         }
 
@@ -520,7 +525,9 @@ final readonly class MysqlFulltextEngine implements SearchEngine
         try {
             /** @var object{n: int|string|null}|null $row */
             $row = DB::selectOne('SELECT COUNT(*) AS n FROM INFORMATION_SCHEMA.INNODB_FT_DEFAULT_STOPWORD');
-        } catch (\Throwable) {
+        } catch (\Throwable $unread) {
+            SwallowedErrors::report(SwallowSite::SearchDefaultStopwords, $unread);
+
             return EngineLimits::SPEC_STOPWORD_COUNT;
         }
 
@@ -535,7 +542,9 @@ final readonly class MysqlFulltextEngine implements SearchEngine
         try {
             /** @var object{v: string|null}|null $row */
             $row = DB::selectOne('SELECT @@global.innodb_ft_server_stopword_table AS v');
-        } catch (\Throwable) {
+        } catch (\Throwable $unread) {
+            SwallowedErrors::report(SwallowSite::SearchStopwordTable, $unread);
+
             return null;
         }
 
@@ -565,7 +574,9 @@ final readonly class MysqlFulltextEngine implements SearchEngine
         try {
             /** @var object{n: int|string|null}|null $row */
             $row = DB::selectOne('SELECT COUNT(*) AS n FROM `'.$schema.'`.`'.$name.'`');
-        } catch (\Throwable) {
+        } catch (\Throwable $unread) {
+            SwallowedErrors::report(SwallowSite::SearchStopwordTableCount, $unread);
+
             return null;
         }
 

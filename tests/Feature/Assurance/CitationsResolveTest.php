@@ -66,11 +66,17 @@ final class CitationsResolveTest extends TestCase
     private const string TEST_NAME = '/\b([A-Z][A-Za-z0-9]+Test)\b(?:::(test_\w+))?/';
 
     /**
-     * The two names `resources/assurance/asvs-matrix.yaml` uses to show its
-     * citation forms, and `AsvsMatrixTest` repeats in a message: examples of
-     * a shape, not citations.
+     * Names that are examples of a shape, not citations:
+     * - `SomeTest` and `ToTest`, which `resources/assurance/asvs-matrix.yaml`
+     *   uses to show its citation forms and `AsvsMatrixTest` repeats in a
+     *   message;
+     * - the metasyntactic `FooTest`, `BarTest` and `OtherTest`, which
+     *   `AsvsEvidence` and its test use as invented classes in a JUnit
+     *   report. No real test carries one of these names. A plausible
+     *   name does not belong here, because a stale citation under that name
+     *   would then pass unseen.
      */
-    private const array PLACEHOLDER_TESTS = ['SomeTest', 'ToTest'];
+    private const array PLACEHOLDER_TESTS = ['SomeTest', 'ToTest', 'FooTest', 'BarTest', 'OtherTest'];
 
     /** A named document just before the citation, or an RFC's number. */
     private const string ANOTHER_DOCUMENT = '/(?:RFC|OIDC|OpenID|Core|SAML|Profiles|Bindings|ASVS|WCAG|OAuth|JWS|JWT|JWA|ACME|NIST|PKCS|X\.509|draft-|ISO|DSS|PCI|CSS|Scoping|\d{4}\s*$)/';

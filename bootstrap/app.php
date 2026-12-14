@@ -12,6 +12,7 @@ use App\Http\Middleware\DashboardMaintenance;
 use App\Http\Middleware\DashboardSecurityHeaders;
 use App\Http\Middleware\EnforceSessionLifetime;
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Http\Middleware\RefuseOversizedWebhook;
 use App\Http\Middleware\RegenerateSessionOnPrivilegeChange;
 use App\Http\Middleware\RequireDashboardHost;
 use App\Http\Middleware\RequireMfaEnrolment;
@@ -95,6 +96,18 @@ return Application::configure(basePath: dirname(__DIR__))
 
             require __DIR__.'/../routes/docs.php';
 
+            /*
+             * 🛑 The probes, outside the `web` group's session stack, with the
+             * four request-shaping middleware they still need named one by
+             * one (RM-169). See routes/probes.php.
+             */
+            Route::middleware([
+                TrustEdgeProxies::class,
+                DashboardSecurityHeaders::class,
+                RequireDashboardHost::class,
+                DashboardMaintenance::class,
+            ])->group(__DIR__.'/../routes/probes.php');
+
             Route::middleware('web')->group(__DIR__.'/../routes/web.php');
 
             require __DIR__.'/../routes/api.php';
@@ -138,6 +151,30 @@ return Application::configure(basePath: dirname(__DIR__))
          */
         $middleware->prepend([
             AssignRequestId::class,
+
+            /*
+             * 🛑 S2-22 (RM-191): ahead of ValidatePostSize, TrimStrings and
+             * ConvertEmptyStringsToNull, because the last two decode a JSON
+             * body to walk its strings, which reads all of it. After the
+             * request id, so its refusal is logged under one.
+             */
+            RefuseOversizedWebhook::class,
+        ]);
+
+        /*
+         * S2-22 (RM-191), continued.
+         *
+         * The two string middlewares then skip the webhook path altogether.
+         * The HMAC is over the raw body, the ingestor parses that body
+         * itself, and nothing on the path reads `input()`, so trimming it
+         * would do nothing except read a chunked body that declared no
+         * length, unbounded, before the controller's bounded read.
+         */
+        $middleware->trimStrings(except: [
+            static fn (Request $request): bool => $request->is(RefuseOversizedWebhook::PATH),
+        ]);
+        $middleware->convertEmptyStringsToNull(except: [
+            static fn (Request $request): bool => $request->is(RefuseOversizedWebhook::PATH),
         ]);
 
         // 🛑 One call. Two separate web(append:) calls did not accumulate — the
@@ -223,6 +260,17 @@ return Application::configure(basePath: dirname(__DIR__))
             ThrottlePasswordResets::class,
         ]);
 
+        /*
+         * 🛑 §8.9.5: `allowSameSite: false`, stated rather than defaulted
+         * (RM-46, B-23). The documentation origin and the dashboard's are
+         * siblings under one site (§8.9.2), and a documentation page runs
+         * whatever script its author wrote. With same-site allowed, that
+         * script could POST to the dashboard and pass on `Sec-Fetch-Site`
+         * alone, with no token. Laravel's default is the same today. A
+         * framework upgrade can change a default; it does not edit this.
+         */
+        $middleware->preventRequestForgery(originOnly: false, allowSameSite: false);
+
         // 🛑 An alias, not appended globally. Declaring the §8.2.1 tenancy
         // context on every request would mean guessing a tenant for routes
         // that have none — login, the health check — and a guessed tenant is
@@ -237,7 +285,9 @@ return Application::configure(basePath: dirname(__DIR__))
              * with the dashboard. Documentation reads do not pass through here.
              */
             'docup.maintenance' => DashboardMaintenance::class,
-            // §8.9.5 (S2-02): routes/api.php names it second.
+            // RM-69 (S1-09): routes/api.php names it first, before anything reads the client's address.
+            'docup.trust_proxies' => TrustEdgeProxies::class,
+            // §8.9.5 (S2-02): routes/api.php names it after the proxy trust and the headers.
             'docup.dashboard_host' => RequireDashboardHost::class,
             // §8.14.16 (D1-02, S2-21): routes/api.php names it first.
             'docup.security_headers' => DashboardSecurityHeaders::class,

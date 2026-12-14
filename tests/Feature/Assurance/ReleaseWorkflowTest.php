@@ -159,6 +159,56 @@ final class ReleaseWorkflowTest extends TestCase
     }
 
     /**
+     * 🛑 CI-18: nothing is built from a tag that is not signed by an allowed
+     * key, and the allowed keys come from `main`, not from the tag's own tree.
+     *
+     * Run by hand against a throwaway repository with RM-141's fix: a tag
+     * signed by the allowed key passed; one signed by another key, an
+     * unsigned annotated tag, a lightweight tag, and a tag whose own tree
+     * added its signer's key were each refused. This test pins the
+     * properties that made that true.
+     */
+    public function test_the_tag_signature_is_checked_before_anything_is_built(): void
+    {
+        /** @var list<array{name?: string, uses?: string, run?: string}> $steps */
+        $steps = self::jobs()['build']['steps'];
+
+        $at = static function (callable $match) use ($steps): int {
+            foreach ($steps as $i => $step) {
+                if ($match($step)) {
+                    return $i;
+                }
+            }
+
+            return -1;
+        };
+
+        $checkout = $at(static fn (array $s): bool => str_starts_with($s['uses'] ?? '', 'actions/checkout@'));
+        $verify = $at(static fn (array $s): bool => str_contains($s['run'] ?? '', 'verify-tag'));
+        $archive = $at(static fn (array $s): bool => ($s['id'] ?? null) === 'archive');
+
+        $this->assertGreaterThan(-1, $verify, '🛑 the release builds from a tag nobody checked the signature of');
+        $this->assertGreaterThan($checkout, $verify);
+        $this->assertLessThan($archive, $verify, '🛑 the archive is made before the signature is checked');
+
+        $script = $steps[$verify]['run'] ?? '';
+        $this->assertStringContainsString('gpg.format=ssh', $script);
+        $this->assertStringContainsString('refs/remotes/origin/main:.github/allowed_signers', $script, '🛑 the signers must come from main');
+        $this->assertStringNotContainsString('allowedSignersFile=.github', $script, '🛑 a signers file from the tagged tree lets a tag vouch for itself');
+
+        $signers = array_values(array_filter(
+            (array) file(dirname(self::RELEASE, 2).'/allowed_signers', FILE_IGNORE_NEW_LINES),
+            static fn (mixed $line): bool => is_string($line) && $line !== '' && ! str_starts_with($line, '#'),
+        ));
+
+        $this->assertNotEmpty($signers, 'no key is allowed to sign a release');
+
+        foreach ($signers as $line) {
+            $this->assertMatchesRegularExpression('/^\* namespaces="git" ssh-ed25519 AAAA[0-9A-Za-z+\/=]+$/', (string) $line);
+        }
+    }
+
+    /**
      * 🛑 CI-08: every verification names one signer, this workflow on a tag
      * pushed to it. Until then a pattern over the repository accepted a
      * certificate from any workflow on any ref, a feature branch included,

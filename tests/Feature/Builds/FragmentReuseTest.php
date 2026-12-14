@@ -203,9 +203,10 @@ final class FragmentReuseTest extends TestCase
          * cost this feature exists to avoid, and the one a build count
          * alone would not catch.
          */
+        // Scoped to this test's organisation: a run killed elsewhere commits rows this transaction cannot roll back.
         $this->assertSame(
             1,
-            (int) DB::table('build_outputs')->where('format', 'html')->count(),
+            (int) DB::table('build_outputs')->where('organisation_id', $this->organisation->id)->where('format', 'html')->count(),
             'the reused publish must not ingest a second copy of the bytes',
         );
 

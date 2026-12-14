@@ -17,6 +17,7 @@ use App\Artifacts\LocalArtifactStore;
 use App\Support\Uuid;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Support\AbuseCorpus;
 use Tests\Support\ArchiveWriter;
 use Tests\TestCase;
 
@@ -457,6 +458,47 @@ final class ChromeInjectionTest extends TestCase
             $this->fail('an undecompressable sidecar was accepted');
         } catch (IngestRejected $rejection) {
             $this->assertSame('contract.compressed_html_refused', $rejection->rejection->value);
+        }
+    }
+
+    /**
+     * 🛑 RM-173 (S2-10, CWE-409): a sidecar that inflates past the injection
+     * ceiling is refused, not inflated whole into the worker's memory.
+     *
+     * The ceiling is lowered so the bomb stays small: 64 KiB of zeros compress
+     * to about 100 bytes, and one byte more than the ceiling is refused while
+     * exactly the ceiling is injected.
+     */
+    public function test_a_sidecar_that_inflates_past_the_ceiling_is_refused(): void
+    {
+        AbuseCorpus::expect('archive-026');
+        config()->set('artifacts.chrome.max_html_bytes', 65_536);
+
+        $page = static fn (int $size): string => '<html><head></head><body>'
+            .str_repeat('0', $size - 39).'</body></html>';
+
+        $this->assertSame(65_536, strlen($page(65_536)));
+
+        $fits = (new ArchiveWriter)
+            ->add('html/index.html', '<html><head></head><body>hi</body></html>')
+            ->add('html/page.html.gz', (string) gzencode($page(65_536), 9))
+            ->toTarGz($this->fixtures.'/fits.tar.gz');
+        $this->ingestor->ingest(Uuid::v7(), $fits);
+
+        $bomb = (string) gzencode($page(65_537), 9);
+        $this->assertLessThan(1_024, strlen($bomb), 'the entry must pass every archive-layer cap');
+
+        $archive = (new ArchiveWriter)
+            ->add('html/index.html', '<html><head></head><body>hi</body></html>')
+            ->add('html/page.html.gz', $bomb)
+            ->toTarGz($this->fixtures.'/bomb.tar.gz');
+
+        try {
+            $this->ingestor->ingest(Uuid::v7(), $archive);
+            $this->fail('🛑 a sidecar past the injection ceiling was inflated');
+        } catch (IngestRejected $rejection) {
+            $this->assertSame('contract.compressed_html_refused', $rejection->rejection->value);
+            $this->assertStringContainsString('65536-byte', $rejection->getMessage());
         }
     }
 

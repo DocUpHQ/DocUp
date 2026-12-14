@@ -1574,6 +1574,30 @@
       "note": "both signatures genuine and Destination is DocUp's ACS, but the bearer SubjectConfirmationData Recipient names another ACS (SAML Profiles 4.1.4.3); accepted before Phase 40 because nothing read Recipient"
     },
     {
+      "id": "saml-037",
+      "category": "saml",
+      "defends": "8.12.18",
+      "builder": "bearer_without_notonorafter",
+      "expect": "saml.subject_confirmation_invalid",
+      "note": "the bearer SubjectConfirmationData carries no NotOnOrAfter, which SAML Profiles 4.1.4.2 requires, so the confirmation would never expire; accepted before RM-220"
+    },
+    {
+      "id": "saml-038",
+      "category": "saml",
+      "defends": "8.12.18",
+      "builder": "second_bearer_expired",
+      "expect": "saml.conditions_expired",
+      "note": "two bearer confirmations, both addressed to DocUp; the first is current and the second expired an hour ago; accepted before RM-220 because only the first confirmation's window was read"
+    },
+    {
+      "id": "saml-039",
+      "category": "saml",
+      "defends": "8.12.18",
+      "builder": "bearer_not_yet_valid",
+      "expect": "saml.conditions_expired",
+      "note": "the bearer SubjectConfirmationData NotBefore is an hour ahead, beyond the 120-second skew; accepted before RM-220"
+    },
+    {
       "id": "policy-001",
       "category": "policy",
       "defends": "8.12.25",
@@ -3937,6 +3961,14 @@
       "note": "RM-2 (C-01) / RM-26, Phase 42. The share-credential API made the binding a request parameter for the first time; ReaderCredentials::issue looked the binding up by id alone, so an identifier from another tenant would have minted a link that authenticates through someone else's provider. Expected: 422 with the 'no such binding' reason and no credential row; the binding must be the project's own, its organisation's or the installation's, and of the credential's own kind."
     },
     {
+      "id": "provider-028",
+      "category": "provider",
+      "defends": "8.12.18",
+      "input": "an LDAP reader signed in with a live session, whose directory entry is then deleted; the between-sign-ins re-read finds no entry at the DN on record",
+      "expect": "directory_entry_gone",
+      "note": "RM-223. The re-read dropped the reader's groups (C-15) but the authenticated leaf lived on until the session expired, so a deleted account kept reading what any authenticated reader may. Expected: every session of the identity revoked with this reason, and the identity NOT deprovisioned, because a missing entry at one DN is also what a moved entry looks like and a deprovisioned identity is refused at sign-in for good."
+    },
+    {
       "id": "reader-019",
       "category": "reader",
       "defends": "8.12.24",
@@ -3951,6 +3983,22 @@
       "input": "a reader signs in once through /_/auth/password; the operator then sets a new project password; the reader replays the session cookie the old password opened",
       "expect": "401",
       "note": "RM-51 (C-05), Phase 43. The password used to travel as docup_password on every request (query or body), so it sat in every access log and history entry; a session fixes that, and a session that outlived a password change would make rotating the password pointless. Expected: the old session is refused at once and the change is audited as reader.password.sessions_ended."
+    },
+    {
+      "id": "reader-021",
+      "category": "reader",
+      "defends": "8.12.23",
+      "input": "GET /en/latest/ on a members-only project's host, replaying a session cookie the reader was issued there, after an administrator revoked that session",
+      "expect": "401",
+      "note": "RM-222. A refused session handle and a refused grant were recorded on EstablishedReader, which EffectiveAccess never read, so case (a) never fired for them and the reader was told the project did not exist. Expected: the challenge, with WWW-Authenticate, so the reader is asked to sign in again."
+    },
+    {
+      "id": "reader-022",
+      "category": "reader",
+      "defends": "8.12.23",
+      "input": "GET /en/latest/ on a members-only project's host with a session cookie this project never issued: noise, or another origin's real handle",
+      "expect": "404",
+      "note": "RM-222's existence boundary. If any unresolvable cookie counted as a refused credential, a private project would answer 401 where a path nothing serves answers 404, an existence oracle for any cookie value. Expected: the default 404. A refused grant counts only when it was minted for this project on this domain (GrantVerifier::wasMintedFor), for the same reason on a shared hostname."
     },
     {
       "id": "logging-003",
@@ -3991,6 +4039,111 @@
       "input": "anonymous GETs of /_/composition on an unknown host and on a members-only project's host, with deny_status 404 and then 403",
       "expect": "404",
       "note": "RM-260 (P45-F14, found while asserting RM-254's refusal headers). The composition endpoint answered the private host with an empty 404 naming X-DocUp-Resolver: access.version_visibility, and the unknown host with its JSON not_found, so the difference enumerated private project hosts under the documentation apex. Expected: identical responses, status, every header and body, as the document path and /_/addons give since S2-08 and RM-240."
+    },
+    {
+      "id": "sandbox-011",
+      "category": "sandbox",
+      "defends": "8.5.9",
+      "input": "a build issuing CONNECT 203.0.113.7:443 through the egress proxy, where the owner of 203.0.113.7 has set its PTR record to pypi.org",
+      "expect": "the allowlist matches the requested name only",
+      "note": "RM-96 (S2-06, CWE-350). squid's dstdomain ACL without -n falls back to a reverse lookup for an IP-literal request, so any public address whose owner chose an allowlisted PTR name was reachable on 443. Expected: every dstdomain ACL the proxy entrypoint renders carries -n, and an address on the allowlist refuses start-up. Pinned on the rendered configuration, because CI cannot choose a PTR record."
+    },
+    {
+      "id": "runner-008",
+      "category": "runner",
+      "defends": "8.5.1",
+      "input": "a repository whose tree holds docs/café.md, a name with a double quote and one with a backslash, fetched for a build pinned to a commit while the branch moves",
+      "expect": "pin-check-still-runs",
+      "note": "RM-97 (S2-07, CWE-116/354). The fetcher wrote its result as hand-built JSON and git C-quotes non-ASCII names, so docs/caf\\303\\251.md made the file invalid; the runner read that as no facts, which skipped the planned-versus-fetched commit check and the author's configuration file. Expected: the result stays valid JSON (quoted names are left out of the preset file list), and a fetch whose result has no commit fails as infra.fetch_result_unreadable."
+    },
+    {
+      "id": "header-008",
+      "category": "header",
+      "defends": "8.9.5",
+      "input": "X-DocUp-Project: victim, X-Accel-Redirect: /etc/passwd, X-Forwarded-Host: evil.example and X-Client-Cert: forged, sent to the DEFAULT edge (Caddy) rather than nginx",
+      "expect": "stripped-before-php",
+      "note": "RM-95 (S2-05) and RM-46 (B-23). header-002 was defended on nginx only; the default Caddy edge had no request_header directive, so all four reached PHP (measured on a running Caddy from the app image). Expected: both listeners import one strip snippet before any handler, and every X-DocUp-* name in the product is stripped by both edges except the four exempt pending the §8.9.5 amendment."
+    },
+    {
+      "id": "firstrun-006",
+      "category": "firstrun",
+      "defends": "8.1.3",
+      "input": "APP_ENV=production with the development overlay up, so MailPit answers on mailpit:8025, then an HTTP request",
+      "expect": "refuses-to-boot",
+      "note": "RM-36 (A-02). Only docup:doctor probed, and it refused nothing: a production stack started with compose.dev.yaml served, with a database browser on the data network. An HTTP boot now throws, naming the service. The console stands aside so the doctor can still report it, as a failure."
+    },
+    {
+      "id": "archive-026",
+      "category": "archive",
+      "defends": "8.15.10",
+      "builder": "compressed_html_bomb",
+      "input": "an artifact whose html/page.html.gz is a few hundred bytes that inflate past the HTML injection ceiling (4 MiB by default; gigabytes are possible)",
+      "expect": "contract.compressed_html_refused",
+      "note": "RM-173 (S2-10, CWE-409). The archive's ratio caps measure the archive layer, so the entry passed them and gzdecode() inflated it whole in the queue worker. It is now bounded at the ceiling."
+    },
+    {
+      "id": "runner-009",
+      "category": "runner",
+      "defends": "8.5.10",
+      "input": "a fork or preview build, with the operator's egress set to open and the fetch handed a credential, whose build stage prints its environment, greps the workspace for the token and fetches https://example.com/",
+      "expect": "finds-nothing",
+      "note": "RM-201 (P32). Only the policy was tested for untrusted builds. This runs what the policy produces in a real container: no component variable, no credential, and egress downgraded to the allowlist, so example.com is refused."
+    },
+    {
+      "id": "sandbox-012",
+      "category": "sandbox",
+      "defends": "8.5.12",
+      "input": "a build in the warden's namespace asks Docker's embedded resolver at 127.0.0.11 for example.com, a name off every allowlist",
+      "expect": "unresolved",
+      "note": "RM-178 (S2-18). Whether the embedded resolver forwards external names for a container on an internal network depends on the engine. Where it does, DNS queries are a channel out that neither the CONNECT allowlist nor the L3 backstop sees. A control off the sandbox proves the probe can resolve."
+    },
+    {
+      "id": "sandbox-013",
+      "category": "sandbox",
+      "defends": "8.5.14",
+      "input": "a build stage whose configured image is not on the host, under a docup/ name anyone could publish on Docker Hub",
+      "expect": "not pulled",
+      "note": "RM-70 (S2-09, CWE-494). Docker pulled a missing image by default, into the container that is handed a repository credential. The argv carries --pull never, so the stage fails instead."
+    },
+    {
+      "id": "domain-006",
+      "category": "domain",
+      "defends": "8.1.4",
+      "input": "Domains::add() of victim.<docs apex>, x.<preview apex> or x.<app host> as a tenant's custom domain",
+      "expect": "domain.host_reserved",
+      "note": "S2-14 (RM-175). Only the exact apexes were refused, so a tenant could file a claim on another tenant's default subdomain, which the host matcher tries a custom domain before. One DNS mistake would then let it shadow that subdomain. Expected: any name equal to or beneath an installation origin is refused, except the installation's own default subdomain, and a sibling that only shares the suffix's letters stays claimable."
+    },
+    {
+      "id": "domain-007",
+      "category": "domain",
+      "defends": "8.10.6",
+      "input": "a verified tenant hostname answering 10.0.0.5 and 169.254.169.254 from both resolvers, on an installation with no declared ingress whose documentation apex also answers 10.0.0.5",
+      "expect": "not_pointed_here",
+      "note": "B-89 (RM-125). Resolver answers were normalised but never classified, so two private addresses matching made a hostname 'pointed here' and certifiable. Expected: private, link-local and reserved answers are not answers at all unless the operator declared that address as the ingress (DOCUP_INGRESS_ADDRESSES), and the refused answers stay visible to doctor."
+    },
+    {
+      "id": "webhook-001",
+      "category": "webhook",
+      "defends": "8.19.3",
+      "input": "a genuine Standard Webhooks delivery (GitLab signing token) captured and resent inside its five-minute window, once unchanged and once with a fresh unsigned X-Gitlab-Event-UUID",
+      "expect": "webhook.delivery_replayed",
+      "note": "S2-15 (RM-176). Only the three timestamp-less schemes were recorded in the delivery ledger, so a captured Standard Webhooks delivery re-triggered its builds for as long as the window stayed open. Expected: the second delivery is refused with 401 and audited, the ledger keyed on the SIGNED webhook-id so that changing the provider's unsigned id does not make it new."
+    },
+    {
+      "id": "domain-008",
+      "category": "domain",
+      "defends": "8.10.20",
+      "input": "two public projects mounted on one hostname; one is then made restricted, one of its versions is made restricted, it is given a zero-rule reader policy, or the rule that kept it open is removed",
+      "expect": "domain.shared_origin_exposure_mismatch",
+      "note": "P40-F19 (RM-229). The one-privacy-level rule ran only when a mount was written, so any later visibility or policy write split a shared origin without a check, and docup:doctor did not report it. Expected: each of those writes is refused inside its own transaction, leaving no row, epoch bump or audit entry, and the policy it read is never cached under the epoch the rolled-back transaction bumped; docup:doctor fails on a shared hostname that already mixes levels."
+    },
+    {
+      "id": "host-008",
+      "category": "host",
+      "defends": "8.10.7",
+      "input": "a hostname whose label is wholly Cyrillic and reads as ASCII (аррӏе.com, 'apple'), typed or pre-encoded as punycode",
+      "expect": "reject-at-save",
+      "note": "B-41 (review of 2026-12-10), RM-117. Hostname checked mixed scripts only, so a single-script look-alike passed normalisation; ICU's whole-script check has been a no-op since ICU 58. Expected: a label whose every non-ASCII character is UTS 39-confusable with an ASCII letter or digit is refused as domain.host_confusable, in either spelling; a label with one character that has no ASCII double stands."
     }
   ]
 }

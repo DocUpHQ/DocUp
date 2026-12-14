@@ -790,7 +790,11 @@ final class PolicyLinterTest extends TestCase
         $this->context->forget();
         $this->lintExitCode();
 
-        Notification::assertNothingSent();
+        // No alert while nothing has widened. Not assertNothingSent(): the
+        // binding the rule sits on announced itself when it was created
+        // (installation.idp_binding_created, RM-192), which is not this test's
+        // subject.
+        Notification::assertSentTimes(PolicyReachabilityChanged::class, 0);
 
         $this->context->for($this->organisation->id);
 

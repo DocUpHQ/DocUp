@@ -12,6 +12,7 @@ use App\Builds\FailureClass;
 use App\Builds\RunSpecification;
 use App\Builds\Sandbox\EgressMode;
 use App\Builds\Sandbox\SandboxPolicy;
+use App\Support\PrivateFile;
 
 /**
  * The `runc` case of §11.4's `RunnerDriver`, over the Docker CLI.
@@ -239,7 +240,9 @@ final class DockerRunnerDriver implements RunnerDriver
         // Removing it would be racing the other runner; refusing is correct.
         $this->cli->capture(['rm', '--force', $name]);
 
-        $argv = $this->template->render($spec, $image, $envFile, $placement, $scriptDirectory);
+        // The template names `docker`; the stage runs through the same CLI
+        // as every other call this driver makes, which is the one injected.
+        $argv = [$this->cli->binary(), ...array_slice($this->template->render($spec, $image, $envFile, $placement, $scriptDirectory), 1)];
 
         try {
             $result = $this->execute($argv, $spec, $credential, $name);
@@ -456,7 +459,7 @@ final class DockerRunnerDriver implements RunnerDriver
             '--security-opt', 'no-new-privileges', '--read-only',
             '--mount', 'type=bind,source='.Workspace::pathFor($volume).',target=/workspace,readonly',
             '--label', ArgvTemplate::OWNER_LABEL,
-            'busybox:stable',
+            ArgvTemplate::UTILITY_IMAGE,
             'tar', '-cf', '-', '-C', $containerPath, '.',
         ];
 
@@ -927,6 +930,20 @@ final class DockerRunnerDriver implements RunnerDriver
     }
 
     /**
+     * The largest fetch result the runner reads (RM-97).
+     *
+     * Sized from what the fetcher can legitimately write, not from a typical
+     * one. §8.4.9's 256 KiB configuration file is 349,528 bytes of base64.
+     * The file list is at most 400 names of at most 255 bytes, about 104 KB
+     * with its quoting. The old 64 KiB limit sat below the first figure, so
+     * a large but valid `.docup.yaml` made the whole result unreadable, and
+     * the build went ahead as if the repository had none.
+     * The build pipeline now fails a fetch whose result is unreadable, so
+     * this limit has to admit every valid one.
+     */
+    public const int MAX_FACTS_BYTES = 1_048_576;
+
+    /**
      * A stage may leave a small JSON document for the worker — the fetcher
      * reports ADR 0010's "filter honoured" flag this way.
      *
@@ -938,9 +955,15 @@ final class DockerRunnerDriver implements RunnerDriver
      * code (§8.5.7) — but the decode is still bounded in depth and the
      * result is still only used for facts nothing is authorised by.
      *
+     * A result that is missing, a link, too large or not JSON reads as no
+     * facts. That is not an answer the pipeline accepts from a fetch: it
+     * refuses one with no commit (RM-97). Static and public so that a test
+     * can read a result without a container; it touches nothing but the
+     * file.
+     *
      * @return array<string, mixed>
      */
-    private function readFacts(RunSpecification $spec): array
+    public static function readFacts(RunSpecification $spec): array
     {
         if (! $spec->stage->receivesCredentials()) {
             return [];
@@ -953,7 +976,7 @@ final class DockerRunnerDriver implements RunnerDriver
          * writes a plain file; a link here would make the runner read, as
          * root, a file a build chose and record it as the build's facts.
          */
-        if (is_link($path) || ! is_file($path) || filesize($path) > 65536) {
+        if (is_link($path) || ! is_file($path) || filesize($path) > self::MAX_FACTS_BYTES) {
             return [];
         }
 
@@ -1005,22 +1028,15 @@ final class DockerRunnerDriver implements RunnerDriver
         $path = $this->temporaryPath('env');
 
         /*
-         * 🛑 `x` mode: create exclusively, or fail. `tempnam` creates the
-         * file and returns its path, leaving a window between creation and
-         * the open in which another process can replace it with a symlink —
-         * and this file is about to be handed to the container runtime as
-         * `--env-file`. The mode is set on the handle before a byte is
-         * written, so the contents are never briefly world-readable.
+         * 🛑 Created exclusively, or not at all: `tempnam` creates the file
+         * and returns its path, leaving a window in which another process
+         * can replace it with a symlink — and this file is about to be
+         * handed to the container runtime as `--env-file`. PrivateFile also
+         * fixes the mode by the umask at creation; a chmod after the open
+         * left a window in which any local account could open the file and
+         * keep reading it.
          */
-        $handle = fopen($path, 'xb');
-
-        if ($handle === false) {
-            throw new \RuntimeException('could not create an environment file for the container');
-        }
-
-        @chmod($path, 0o600);
-        fwrite($handle, $this->template->renderEnvFile($spec, $extra));
-        fclose($handle);
+        PrivateFile::write($path, $this->template->renderEnvFile($spec, $extra));
 
         return $path;
     }

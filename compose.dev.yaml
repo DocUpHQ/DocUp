@@ -71,13 +71,21 @@ services:
     # zone must never be routable from the BUILD network; a browser bound to
     # 127.0.0.1 in a developer's own stack is a different question, and this
     # service does not exist at all in compose.yaml.
-    networks: [data]
+    #
+    # 🛑 And `devtools`, because `data` is `internal: true` and Docker
+    # publishes no port from an internal network (RM-113, A-15). On `data`
+    # alone, the binding below was silently dead. `devtools` is this
+    # service's own network: no other container is on it, so it routes
+    # nothing to the database except through phpMyAdmin itself.
+    networks: [data, devtools]
+    # 8081, not §8.1.2's 8080: compose.yaml publishes the application on
+    # 8080 (DOCUP_HTTP_PORT). An amendment to §8.1.2 is proposed on RM-113.
     ports:
       - "127.0.0.1:8081:80"
     environment:
       PMA_HOST: db
       PMA_USER: ${DB_USERNAME:-docup}
-      PMA_PASSWORD: ${DB_PASSWORD:-docup}
+      PMA_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is not set; see .env.example}
       UPLOAD_LIMIT: 64M
 
   # 🛑 No `db` override any more, and that is the fix rather than a tidy-up.
@@ -90,3 +98,8 @@ services:
   # each script twice, and would put them back in the directory the image
   # executes directly — which is what aborted first initialisation on an empty
   # schema and, from MySQL 8.4.13, killed the container outright.
+
+networks:
+  # phpMyAdmin's own, so its published port has a network Docker will publish
+  # from. Not internal, and nothing else joins it.
+  devtools:
