@@ -12,6 +12,7 @@ use App\Artifacts\Publisher;
 use App\Auth\OrganisationContext;
 use App\Auth\Providers\Bindings;
 use App\Auth\Role;
+use App\Domains\Domains;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
@@ -22,6 +23,7 @@ use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Testing\PendingCommand;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Support\ArchiveWriter;
 use Tests\TestCase;
@@ -126,6 +128,41 @@ final class CatalogueProducersTest extends TestCase
             'quota: organisation_artifact_bytes',
             'limit: 8',
             'identifier: contract.quota_exceeded',
+        ]);
+    }
+
+    #[Test]
+    public function a_failed_certificate_issuance_tells_the_organisations_owners(): void
+    {
+        $domain = app(Domains::class)->add($this->organisation->id, 'tls-'.bin2hex(random_bytes(4)).'.example');
+
+        $directory = storage_path('framework/testing');
+
+        if (! is_dir($directory)) {
+            mkdir($directory, 0o755, true);
+        }
+
+        // Not PEM, so the upload source refuses it before anything is stored.
+        $chain = $directory.'/chain-'.bin2hex(random_bytes(4)).'.pem';
+        file_put_contents($chain, 'not a certificate');
+
+        /** @var PendingCommand $command */
+        $command = $this->artisan('docup:tls:certificate', [
+            'host' => $domain->host,
+            '--source' => 'upload',
+            '--chain' => $chain,
+            '--key' => $chain,
+            '--force' => true,
+        ]);
+        $command->assertFailed();
+        $command->run();
+
+        unlink($chain);
+
+        $this->assertEvent('certificate.issuance_failing', [
+            'host: '.$domain->host,
+            'failure_identifier: certificate.chain_unreadable',
+            'count: 1',
         ]);
     }
 
