@@ -34,6 +34,16 @@ use App\Webhooks\PushEvent;
  *
  * So the default here IS "rebuild", and a filter only ever makes a build
  * *not* happen when the evidence is complete.
+ *
+ * 🛑 RM-73 (L-01): until then the default was not "rebuild". With no
+ * `path_filters`, a filter was **derived** from `source_path`, so a component
+ * rooted at `docs/` was never rebuilt for a push that touched only `src/`.
+ * That is exactly the case §18.15 doubts, Sphinx `autodoc` importing code
+ * from outside the docs folder, and it fails silently: the build is simply
+ * never scheduled, and the API reference goes stale. While §18.15 is
+ * unverified, only an explicit `path_filters` list narrows anything.
+ * Content addressing (§8.7.9) means a rebuild of unchanged sources
+ * deduplicates, so the cost of the default is build time, not storage.
  */
 final readonly class SourceDirtiness
 {
@@ -47,12 +57,12 @@ final readonly class SourceDirtiness
      *   2. §8.5.4 detected truncation, or the provider sent no file list.
      *      Dirty, per the requirement's "treat the payload as everything
      *      changed".
-     *   3. A changed path matches this source's filters. Dirty, obviously.
-     *   4. The source is rooted at the repository root with no explicit
-     *      filters, so every path is inside it. Dirty.
+     *   3. The source declares no `path_filters`. Dirty, wherever it is
+     *      rooted (§18.15).
+     *   4. A changed path matches one of its filters. Dirty, obviously.
      *
      * Clean is the single remaining case: a complete file list, none of
-     * which is inside a subtree this source genuinely narrows.
+     * which matches a filter the source explicitly declared.
      */
     public function isDirty(ComponentSource $source, ?PushEvent $event): bool
     {
@@ -68,10 +78,10 @@ final readonly class SourceDirtiness
 
         if ($globs === []) {
             /*
-             * A source at the repository root with no filters narrows
-             * nothing, so every push touches it. Returning true here rather
-             * than matching `**` is the same answer with one fewer regex,
-             * and it says the reason out loud.
+             * No declared filters narrow nothing, so every push touches the
+             * source. Returning true here rather than matching `**` is the
+             * same answer with one fewer regex, and it says the reason out
+             * loud.
              */
             return true;
         }
@@ -80,12 +90,14 @@ final readonly class SourceDirtiness
     }
 
     /**
-     * The globs that decide dirtiness for one source.
+     * The globs that decide dirtiness for one source: its explicit
+     * `path_filters`, and nothing else.
      *
-     * 🛑 Explicit `path_filters` win; otherwise the filter is derived from
-     * `source_path`. The derivation is what makes this useful without
-     * configuration: a component rooted at `docs/api` is dirty when
-     * `docs/api/**` changes, which is what every operator would have typed.
+     * 🛑 Not derived from `source_path` (RM-73). A component rooted at
+     * `docs/api` that wants to rebuild only when `docs/api/**` changes
+     * says so, knowing what its generator reads. One that says nothing
+     * rebuilds on every push, which §18.15 makes the default until
+     * path-filter dirtiness is shown to be trustworthy.
      *
      * An empty list means "no narrowing", which {@see isDirty()} reads as
      * always dirty — never as "matches nothing".
@@ -108,8 +120,6 @@ final readonly class SourceDirtiness
             return $globs;
         }
 
-        $path = trim($source->source_path, '/');
-
-        return $path === '' ? [] : [$path.'/**'];
+        return [];
     }
 }
