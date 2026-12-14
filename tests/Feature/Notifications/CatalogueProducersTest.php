@@ -1,0 +1,198 @@
+<?php
+
+// SPDX-FileCopyrightText: 2026 The DocUp contributors
+// SPDX-License-Identifier: Apache-2.0
+
+declare(strict_types=1);
+
+namespace Tests\Feature\Notifications;
+
+use App\Artifacts\Exceptions\IngestRejected;
+use App\Artifacts\Publisher;
+use App\Auth\OrganisationContext;
+use App\Auth\Providers\Bindings;
+use App\Auth\Role;
+use App\Models\Organisation;
+use App\Models\Project;
+use App\Models\ProjectVersion;
+use App\Models\User;
+use App\Notifications\CatalogueNotification;
+use App\Support\Uuid;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Storage;
+use PHPUnit\Framework\Attributes\Test;
+use Tests\Support\ArchiveWriter;
+use Tests\TestCase;
+
+/**
+ * §8.18.1's catalogue events reach someone from the code path they describe (RM-192).
+ *
+ * The catalogue declared sixteen events and nine had no producer, so a
+ * subscription to any of them was a promise nothing kept. Each test here drives
+ * the real code path and asserts the event reached its default audience,
+ * which is the only proof a producer exists: an enum case that nothing
+ * dispatches passes every test of the dispatcher.
+ */
+final class CatalogueProducersTest extends TestCase
+{
+    use DatabaseTransactions;
+
+    private Organisation $organisation;
+
+    private Project $project;
+
+    private User $owner;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Notification::fake();
+        Storage::fake('artifacts');
+
+        $context = app(OrganisationContext::class);
+        $context->spanAllOrganisations();
+
+        $this->organisation = Organisation::query()->create([
+            'name' => 'Produced',
+            'slug' => 'prod-'.bin2hex(random_bytes(4)),
+        ]);
+
+        $context->for($this->organisation->id);
+
+        $this->project = Project::query()->create([
+            'slug' => 'prod-'.bin2hex(random_bytes(3)),
+            'name' => 'Produced',
+            'visibility' => 'public',
+        ]);
+
+        // An organisation administrator owns the organisation and, through
+        // the role model, every project in it: one default recipient for
+        // both audiences these events use.
+        $this->owner = User::query()->create([
+            'name' => 'Owner',
+            'email' => 'owner-'.bin2hex(random_bytes(4)).'@example.test',
+            'password' => 'x',
+        ]);
+
+        DB::table('role_assignments')->insert([
+            'id' => Uuid::v7(),
+            'organisation_id' => $this->organisation->id,
+            'subject_type' => 'user',
+            'subject_id' => $this->owner->id,
+            'scope_type' => 'organisation',
+            'scope_id' => $this->organisation->id,
+            'role' => Role::OrgAdmin->value,
+            'source' => 'manual',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+    }
+
+    protected function tearDown(): void
+    {
+        app(OrganisationContext::class)->forget();
+
+        parent::tearDown();
+    }
+
+    #[Test]
+    public function an_upload_over_the_byte_quota_tells_the_projects_owners(): void
+    {
+        config(['artifacts.quotas.organisation_artifact_bytes' => 8]);
+
+        // project_id is not fillable, as in PublishPointerTest.
+        $version = new ProjectVersion;
+        $version->forceFill([
+            'organisation_id' => $this->organisation->id,
+            'project_id' => $this->project->id,
+            'slug' => 'latest',
+            'kind' => 'channel',
+            'language' => 'en',
+            'publish_mode' => ProjectVersion::defaultPublishModeFor('channel'),
+        ])->save();
+
+        try {
+            app(Publisher::class)->publishUpload($version, $this->archive());
+            $this->fail('the quota did not refuse the upload');
+        } catch (IngestRejected $refused) {
+            $this->assertSame('contract.quota_exceeded', $refused->rejection->value);
+        }
+
+        $this->assertEvent('quota.exceeded', [
+            'version: latest',
+            'quota: organisation_artifact_bytes',
+            'limit: 8',
+            'identifier: contract.quota_exceeded',
+        ]);
+    }
+
+    #[Test]
+    public function a_new_organisation_binding_tells_the_organisations_owners(): void
+    {
+        app(Bindings::class)->create(
+            scopeType: 'organisation',
+            scopeId: $this->organisation->id,
+            type: 'reader_token',
+            name: 'Partner tokens',
+            organisationId: $this->organisation->id,
+        );
+
+        $this->assertEvent('installation.idp_binding_created', ['identifier: reader_token']);
+    }
+
+    #[Test]
+    public function an_installation_binding_has_no_organisation_to_tell(): void
+    {
+        app(Bindings::class)->create(
+            scopeType: 'installation',
+            scopeId: null,
+            type: 'reader_token',
+            name: 'Installation tokens',
+        );
+
+        Notification::assertNothingSentTo($this->owner);
+    }
+
+    /**
+     * The event reached the owner, and its mail states each fact given.
+     *
+     * @param  list<string>  $facts  lines the mail must carry
+     */
+    private function assertEvent(string $event, array $facts): void
+    {
+        Notification::assertSentTo(
+            $this->owner,
+            CatalogueNotification::class,
+            function (CatalogueNotification $sent) use ($event, $facts): bool {
+                if ($sent->toArray($this->owner)['event'] !== $event) {
+                    return false;
+                }
+
+                $lines = array_map(strval(...), $sent->toMail($this->owner)->introLines);
+
+                foreach ($facts as $fact) {
+                    $this->assertContains($fact, $lines);
+                }
+
+                return true;
+            },
+        );
+    }
+
+    /** A built tree larger than the eight-byte quota above, in the shape an upload takes. */
+    private function archive(): string
+    {
+        $directory = storage_path('framework/testing');
+
+        if (! is_dir($directory)) {
+            mkdir($directory, 0o755, true);
+        }
+
+        return (new ArchiveWriter)
+            ->add('html/index.html', '<!doctype html><title>x</title><p>more than eight bytes</p>')
+            ->toTarGz($directory.'/producers-'.bin2hex(random_bytes(4)).'.tar.gz');
+    }
+}
