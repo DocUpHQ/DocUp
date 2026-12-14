@@ -18,6 +18,24 @@ name, and `docup:doctor` fails on `Debug mode`. Debug error pages show the
 stack, the SQL and every request header, so they would hand a visitor's
 session cookie to whoever made the request fail.
 
+## The first administrator, without a terminal
+
+`docup:install` asks for the first administrator when it has a terminal. A
+provisioning script has none, so it names the account with flags and hands
+the password over in a file or a pipe:
+
+```
+printf '%s' "$ADMIN_PASSWORD" | docker compose exec -T app php artisan docup:install \
+    --no-interaction --admin-name='Grace Hopper' --admin-email=grace@example.com \
+    --admin-password-file=/dev/stdin
+```
+
+There is deliberately no `--admin-password`: an argument lands in the shell
+history and the process list. The password meets the same policy as one typed
+at the prompt, and the account gets the same two roles, installation owner and
+security administrator. Without `--admin-email` the step is skipped, as
+before.
+
 ## The one manual step
 
 !!! warning "The audit log is not append-only until you say so"
