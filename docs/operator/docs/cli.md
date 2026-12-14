@@ -162,12 +162,15 @@ cannot quietly disagree with the application.
 
 ## Scheduling
 
-Everything that needs to run periodically is already on DocUp's own scheduler.
-You need exactly one thing in cron:
+Everything that needs to run periodically is already on DocUp's own scheduler,
+and `compose.yaml` runs it: the `scheduler` service is `php artisan
+schedule:work`. You need nothing in cron for it.
 
-```cron
-* * * * * cd /path/to/docup && php artisan schedule:run >> /dev/null 2>&1
-```
+🛑 Do not also add the usual Laravel `schedule:run` cron line. On the host it
+fails, because the host has no PHP and no DocUp. Pointed into a container with
+`docker compose exec`, it runs every task a second time beside the `scheduler`
+service. The one cron entry an operator does need is a backup, which is
+deliberately not scheduled for you ([Backup](backup.md#scheduling)).
 
 See [Running it](operations.md) for what that scheduler actually runs and
 which parts of DocUp stop working if it does not.
