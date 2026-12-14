@@ -287,22 +287,6 @@ return [
 
     /*
     |---------------------------------------------------------------------------
-    | Artifact storage (SPEC 8.8.1, 10.3)
-    |---------------------------------------------------------------------------
-    | Write-once, keyed only by the build identifier. 🛑 No project slug, version
-    | slug, language or user-supplied name may appear in a storage key, so that
-    | renaming can never strand or invalidate stored artifacts.
-    */
-    'artifacts' => [
-        'disk' => env('DOCUP_ARTIFACT_DISK', 'artifacts'),
-        'max_files' => (int) env('DOCUP_ARTIFACT_MAX_FILES', 50_000),
-        'max_bytes' => (int) env('DOCUP_ARTIFACT_MAX_BYTES', 5 * 1024 * 1024 * 1024),
-        'max_file_bytes' => (int) env('DOCUP_ARTIFACT_MAX_FILE_BYTES', 1024 * 1024 * 1024),
-        'max_compression_ratio' => (int) env('DOCUP_ARTIFACT_MAX_RATIO', 100),
-    ],
-
-    /*
-    |---------------------------------------------------------------------------
     | Edge driver (SPEC 11.3, ADR 0001)
     |---------------------------------------------------------------------------
     | Both drivers exist from day one behind one ArtifactHandoff interface and

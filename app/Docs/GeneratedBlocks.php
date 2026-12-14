@@ -72,6 +72,15 @@ final class GeneratedBlocks
             'docs/operator/docs/operations.md' => [
                 'unsafe-modes' => UnsafeMode::toMarkdown(...),
             ],
+            /*
+             * Every DOCUP_ variable in one table (RM-91). `.env.example`
+             * explains each beside the line an operator edits; this is the
+             * index. Rendered from that file and `config/`, so a variable added
+             * to either appears here without anyone remembering to add it.
+             */
+            'docs/operator/docs/installing.md' => [
+                'configuration-reference' => ConfigurationReference::toMarkdown(...),
+            ],
             'docs/operator/docs/redirects.md' => [
                 'url-cases' => UrlCases::toMarkdown(...),
             ],
