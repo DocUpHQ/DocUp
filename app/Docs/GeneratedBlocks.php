@@ -88,6 +88,13 @@ final class GeneratedBlocks
                 'retention-owners' => RetentionOwners::toMarkdown(...),
             ],
             /*
+             * §13/5's licence boundaries (RM-151). Generated so that a new
+             * copyleft dependency fails `--check` until its boundary is written.
+             */
+            'NOTICE' => [
+                'licence-boundaries' => NoticeBoundaries::toText(...),
+            ],
+            /*
              * §8.4.13's fourteen-variable table, owed to the migration guide
              * and absent from it until RM-109. Rendered from the map that
              * injects the variables, so it cannot list one that is not set.

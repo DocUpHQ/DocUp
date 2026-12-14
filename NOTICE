@@ -14,6 +14,44 @@ License section 4(d) requires to be reproduced; it is not the dependency
 inventory, because an inventory maintained by hand goes stale and an SBOM
 generated from the lock files cannot.
 
+What the SBOM does not say is where a licence's obligations stop. That is
+below, generated from the same lock files.
+
+<!-- BEGIN GENERATED: licence-boundaries -->
+
+Licence boundaries
+------------------
+
+Generated from composer.lock and package-lock.json by
+`php artisan docup:docs:render`; CI fails when it is stale. It lists
+every dependency a release ships whose licence is not permissive, and
+where the boundary runs. Development-only dependencies are not
+distributed, and are not listed.
+
+* matomo/device-detector 6.5.2: LGPL-3.0-or-later. A Composer requirement,
+  never vendored into DocUp's own source, so the boundary runs at the package
+  edge. DocUp calls it from one class, App\Analytics\BotFilter, which neither
+  subclasses nor patches it, and an operator can replace it without touching
+  DocUp.
+* nette/schema v1.4.0: BSD-3-Clause OR GPL-2.0-only OR GPL-3.0-only. DocUp
+  takes it under BSD-3-Clause.
+* nette/utils v4.1.6: BSD-3-Clause OR GPL-2.0-only OR GPL-3.0-only. DocUp
+  takes it under BSD-3-Clause.
+
+Services DocUp talks to and never bundles or links:
+
+* Meilisearch: MIT AND BUSL-1.1. The optional search engine, reached over
+  HTTP and never bundled. Its Enterprise Edition features, the BUSL-1.1 part,
+  are unreachable from DocUp's code: an architecture test
+  (SearchArchitectureTest) refuses every endpoint off an allowlist.
+* Typesense: GPL-3.0. No Typesense driver ships. One would talk to the
+  server over HTTP only, never bundle or link it.
+
+DocUp's default theme and its own documentation (docs/) are part of
+this repository and are licensed under Apache-2.0, like the code.
+
+<!-- END GENERATED: licence-boundaries -->
+
 "DocUp" and the DocUp logo are marks of the project. The licence grants rights
 to the software, not to the marks; see TRADEMARKS.md for what a fork may and
 may not call itself.
