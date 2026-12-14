@@ -350,7 +350,6 @@ default is what it is.
 | `DOCUP_QUOTA_VERSIONS_PER_PROJECT` | *empty* (commented out) | `config/artifacts.php` |
 | `DOCUP_RECOVERY_WINDOW_DAYS` | `30` (commented out) | `config/retention.php` |
 | `DOCUP_REDIRECT_REGEX` | `true` (commented out) | `config/redirects.php` |
-| `DOCUP_RELEASE` | *empty* | `config/docup.php` |
 | `DOCUP_RTD_TOKEN` | *empty* | `config/docup.php` |
 | `DOCUP_RUNNER_SPOOL` | `/var/lib/docup/spool` (commented out) | `config/builds.php` |
 | `DOCUP_SANDBOX_EGRESS` | `allowlist` | `config/builds.php` |

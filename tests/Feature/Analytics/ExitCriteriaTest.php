@@ -163,9 +163,8 @@ final class ExitCriteriaTest extends TestCase
         $this->assertTrue($shipped['honour_objection_headers']);
 
         /*
-         * §8.17.4's 90 days. The figure moved to `config/retention.php` in
-         * Phase 35 — §8.22.8's one retention block — so this asserts it where
-         * it now lives rather than where it used to, and it is still the
+         * §8.17.4's 90 days. The figure lives in `config/retention.php`,
+         * §8.22.8's one retention block, so this asserts it there. It is the
          * SHIPPED file being read rather than the runtime value, because the
          * requirement is about what a fresh install does before anyone touches
          * it.

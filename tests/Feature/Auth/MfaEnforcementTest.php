@@ -368,19 +368,18 @@ final class MfaEnforcementTest extends TestCase
             ->assertJsonPath('code', 'mfa_enrolment_required');
     }
 
-    // ------------------------------------------- the Phase 02 gap
+    // ------------------------------- the trait the challenge depends on
 
     /**
      * 🛑 **`User` uses `TwoFactorAuthenticatable`, and this test is the reason
      * it is a test.**
      *
-     * Phase 02 enabled `Features::twoFactorAuthentication()`, published the
-     * columns and wired the challenge view — and left the trait off.
-     * {@see RedirectIfTwoFactorAuthenticatable} gates
-     * the challenge on `in_array(TwoFactorAuthenticatable::class,
-     * class_uses_recursive($user))`, so an enrolled user would have been issued
-     * a secret, shown a QR code, and then signed in with a password alone for
-     * ever.
+     * `Features::twoFactorAuthentication()`, the columns and the challenge
+     * view do nothing without it. {@see RedirectIfTwoFactorAuthenticatable}
+     * gates the challenge on `in_array(TwoFactorAuthenticatable::class,
+     * class_uses_recursive($user))`, so without the trait an enrolled user is
+     * issued a secret, shown a QR code, and then signed in with a password
+     * alone for ever.
      *
      * Asserted **by name** rather than behaviourally, because the behavioural
      * version is "a challenge appears", and a challenge can be made to appear
@@ -453,7 +452,7 @@ final class MfaEnforcementTest extends TestCase
      * `organisation.view` a **404**, so a `project_writer` asking for
      * `/o/<slug>/projects` is refused whether or not this middleware ran. `/`
      * carries no capability requirement and sends a signed-in person to the
-     * dashboard (Phase 42, RM-24; it used to be the login page), so the two
+     * dashboard (RM-24), so the two
      * destinations tell the two layers apart — which is what makes these tests
      * about §8.13.4 rather than about §12.2.
      */

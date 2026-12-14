@@ -28,6 +28,7 @@ use App\Serving\CanonicalPath;
 use App\Source\SourceRejection;
 use App\Versions\VersioningScheme;
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Tests\Support\CookieTable;
 use Tests\Support\WebhookSurface;
@@ -85,8 +86,8 @@ final class ArchitectureTest extends TestCase
      * deployment scripts beside it (RM-232).
      *
      * 🛑 `deploy/*.php` seeds the fixtures that the edge and access-walk
-     * verifications run against. Until Phase 45 those fixtures wrote
-     * `role_assignments` themselves, and no rule read them. A fixture that
+     * verifications run against. Those fixtures once wrote `role_assignments`
+     * themselves, and no rule read them (RM-232). A fixture that
      * bypasses a registry builds a state the product never produces, so a
      * verification against it proves less than it claims. Only the registry
      * rules read this set: the other rules here are about the product's own
@@ -103,9 +104,8 @@ final class ArchitectureTest extends TestCase
      * Source with comments removed.
      *
      * String literals are kept, because the rules match table and column
-     * names, and those are strings. Until Phase 45 (RM-232) this line said
-     * that string literals were removed too, which the code below has never
-     * done.
+     * names, and those are strings. This line once said that string literals
+     * were removed too, which the code below has never done (RM-232).
      *
      * These tests analyse CODE. Twice now a version of this suite has failed on
      * its own documentation - a comment explaining the rule tripping the rule -
@@ -152,8 +152,7 @@ final class ArchitectureTest extends TestCase
      * a later phase happens to need a partition.
      *
      * Removal is governed by the test after this one, for a different reason:
-     * since Phase 38 who may drop a partition is a security boundary, not a
-     * performance one.
+     * who may drop a partition is a security boundary, not a performance one.
      */
     public function test_only_the_partition_manager_adds_partitions(): void
     {
@@ -288,25 +287,31 @@ final class ArchitectureTest extends TestCase
         $offenders = [];
 
         foreach ($this->migrations() as $file) {
-            $source = $this->code($file);
-
-            // Laravel spells an auto-incrementing column id(), increments(),
-            // bigIncrements() and friends. uuidKey() is ours and is not one.
-            if (! preg_match('/\$table->(id|increments|bigIncrements|smallIncrements|mediumIncrements|tinyIncrements)\s*\(/', $source)) {
-                continue;
-            }
-
-            $isAllowed = false;
-
-            foreach ($allowed as $table) {
-                if (str_contains($source, "'{$table}'")) {
-                    $isAllowed = true;
-                    break;
+            /*
+             * 🛑 Per table, not per file (RM-147 D1-16). This used to
+             * pass any file whose text named an allowlisted table anywhere, so
+             * a migration creating `jobs` and one more table with `id()`
+             * passed. Each `Schema::create()` or `Schema::table()` call is now
+             * read up to the next one, and the table it names is what the
+             * allowlist judges; a name that is not a literal is judged as
+             * `?`, which no allowlist entry matches.
+             */
+            foreach (preg_split('/(?=Schema::(?:create|table)\()/', $this->code($file)) ?: [] as $segment) {
+                if (! str_starts_with($segment, 'Schema::')) {
+                    continue;
                 }
-            }
 
-            if (! $isAllowed) {
-                $offenders[] = basename($file);
+                // Laravel spells an auto-incrementing column id(), increments(),
+                // bigIncrements() and friends. uuidKey() is ours and is not one.
+                if (! preg_match('/\$table->(id|increments|bigIncrements|smallIncrements|mediumIncrements|tinyIncrements)\s*\(/', $segment)) {
+                    continue;
+                }
+
+                $table = preg_match("/^Schema::(?:create|table)\\(\\s*'([A-Za-z0-9_]+)'/", $segment, $named) === 1 ? $named[1] : '?';
+
+                if (! in_array($table, $allowed, true)) {
+                    $offenders[] = basename($file).': '.$table;
+                }
             }
         }
 
@@ -315,6 +320,100 @@ final class ArchitectureTest extends TestCase
             $offenders,
             'auto-incrementing keys outside the allowlist (SPEC 9.1.3). Use $table->uuidKey(). Offenders: '
             .implode(', ', $offenders),
+        );
+    }
+
+    /**
+     * 🛑 SPEC 9.1.3 against the schema MySQL built, not the migrations' text
+     * (RM-147 D1-16).
+     *
+     * The scan above reads what the migrations say. This reads the columns
+     * themselves, so it also sees the one table no migration file creates:
+     * Laravel's own `migrations` ledger. The framework's three tables keep
+     * the keys the framework reads; DocUp's data model has exactly one.
+     */
+    public function test_the_live_schema_auto_increments_only_the_allowlisted_tables(): void
+    {
+        $tables = [];
+
+        foreach (DB::select("SELECT DISTINCT TABLE_NAME AS t FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND EXTRA LIKE '%auto_increment%' ORDER BY t") as $row) {
+            $tables[] = (string) (get_object_vars($row)['t'] ?? '');
+        }
+
+        $this->assertSame(['failed_jobs', 'jobs', 'migrations', 'search_documents'], $tables);
+    }
+
+    /**
+     * 🛑 SPEC 8.22.13 as a ratchet (RM-150 D2-18): "All timestamps
+     * MUST be stored UTC as `DATETIME(3)`, never `TIMESTAMP`."
+     *
+     * 243 columns follow the rule. These 42 do not, because ten migrations
+     * used Laravel's `timestamps()` and `timestamp()` rather than the
+     * `datetime(..., 3)` every other migration uses. Two of the ten are the
+     * framework's own (`failed_jobs`, `password_reset_tokens`). Nothing
+     * checked the rule before this test, which is how they accumulated.
+     * Converting them is a migration of its own, and SPEC 8.22.13's
+     * amendment records that it is owed. Until then this list may only
+     * shrink: a new `TIMESTAMP` column fails here, and so does a converted
+     * one left on the list, so the list cannot go stale.
+     */
+    public function test_no_timestamp_column_beyond_the_owed_list(): void
+    {
+        $owed = [
+            'analytics_salts.created_at',
+            'broken_links.created_at',
+            'broken_links.updated_at',
+            'data_class_annotations.created_at',
+            'data_class_annotations.updated_at',
+            'erasure_requests.created_at',
+            'erasure_requests.updated_at',
+            'failed_jobs.failed_at',
+            'feature_flag_overrides.created_at',
+            'feature_flag_overrides.updated_at',
+            'notification_digest_items.created_at',
+            'notification_digest_items.sent_at',
+            'notification_digest_items.updated_at',
+            'notification_subscriptions.created_at',
+            'notification_subscriptions.updated_at',
+            'notification_suppressions.created_at',
+            'notification_suppressions.expires_at',
+            'notification_suppressions.updated_at',
+            'page_feedback.created_at',
+            'page_feedback.updated_at',
+            'page_views.created_at',
+            'page_views.updated_at',
+            'password_reset_tokens.created_at',
+            'schema_releases.created_at',
+            'schema_releases.finished_at',
+            'schema_releases.started_at',
+            'schema_releases.updated_at',
+            'search_queries.created_at',
+            'search_queries.updated_at',
+            'theme_assets.created_at',
+            'theme_assets.updated_at',
+            'theme_assignments.created_at',
+            'theme_assignments.updated_at',
+            'theme_revisions.created_at',
+            'theme_revisions.published_at',
+            'theme_revisions.updated_at',
+            'token_definitions.created_at',
+            'token_definitions.updated_at',
+            'users.created_at',
+            'users.email_verified_at',
+            'users.two_factor_confirmed_at',
+            'users.updated_at',
+        ];
+        $columns = [];
+
+        foreach (DB::select("SELECT TABLE_NAME AS t, COLUMN_NAME AS c FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND DATA_TYPE = 'timestamp' ORDER BY t, c") as $row) {
+            $vars = get_object_vars($row);
+            $columns[] = (string) ($vars['t'] ?? '').'.'.(string) ($vars['c'] ?? '');
+        }
+
+        $this->assertSame(
+            $owed,
+            $columns,
+            'SPEC 8.22.13: use $table->datetime(\'...\', 3), never timestamp(). A converted column leaves this list.',
         );
     }
 
@@ -342,9 +441,9 @@ final class ArchitectureTest extends TestCase
             foreach ($forbidden as $needle) {
                 /*
                  * No exemption (RM-157). `code()` already strips
-                 * the comments that explain this rule. Until Phase 45 a file
-                 * was also exempt if its code contained the string
-                 * "SPEC 4.4", which anyone could add to a gate.
+                 * the comments that explain this rule. A file was once also
+                 * exempt if its code contained the string "SPEC 4.4", which
+                 * anyone could add to a gate.
                  */
                 if (str_contains($source, $needle)) {
                     $offenders[] = basename($file).' => '.$needle;
@@ -473,8 +572,8 @@ final class ArchitectureTest extends TestCase
      * SPEC 15.6: SPDX headers on first-party source.
      *
      * The tests and the deployment scripts are first-party source too
-     * (RM-188). Until Phase 45 this rule read only `sourceFiles()`,
-     * and two test files had no header.
+     * (RM-188). This rule once read only `sourceFiles()`, and two test
+     * files had no header.
      */
     public function test_first_party_source_carries_an_spdx_header(): void
     {
@@ -510,9 +609,9 @@ final class ArchitectureTest extends TestCase
      * byte without going through the ingestor.
      *
      * 🛑 **Writes, not references.** The first version forbade naming the store
-     * at all outside the namespace, and Phase 04 showed that to be wrong rather
+     * at all outside the namespace, which proved wrong rather
      * than merely strict: the serving path legitimately READS `manifest.json`
-     * through the store, which is the thing §8.4.18 requires it to do instead of
+     * through the store, which is the thing §8.7.18 requires it to do instead of
      * probing storage per request. §8.8.2's rule is about ingest — "no caller
      * bypasses it" — and a read bypasses nothing. So the assertion is on the
      * mutating calls, which is where the requirement actually lives.
@@ -788,9 +887,9 @@ final class ArchitectureTest extends TestCase
      *
      * SPEC 8.9.1: "Hostname and path resolution MUST be performed by **one
      * pure resolver** taking a pre-loaded routing snapshot, with no database
-     * queries and no framework dependencies." Until Phase 45 no rule named
-     * it. Two failures are checked: a second class that answers the same
-     * three questions, and the one resolver reaching for the framework, which
+     * queries and no framework dependencies." Two failures are checked: a
+     * second class that answers the same three questions, and the one
+     * resolver reaching for the framework, which
      * is how a pure function comes to need a database in its tests.
      */
     public function test_one_pure_resolver_answers_routes_mounts_and_files(): void
@@ -822,8 +921,7 @@ final class ArchitectureTest extends TestCase
     }
 
     /**
-     * No alias can hide a name another rule looks for (Phase 45, RM-162,
-     * Q-15).
+     * No alias can hide a name another rule looks for (RM-162, Q-15).
      *
      * Many rules in this file match source text, such as `Http::`, `DB::`,
      * `EffectiveAccess` or `resolveFile(`. An alias defeats all of them at
@@ -923,9 +1021,8 @@ final class ArchitectureTest extends TestCase
             $relative = str_replace(DIRECTORY_SEPARATOR, '/', str_replace(base_path().DIRECTORY_SEPARATOR, '', $file));
 
             /*
-             * The serving controllers as well as App\Serving (Phase 45,
-             * RM-157). Until Phase 45 only App\Serving was read, and the
-             * controllers are where a response is assembled.
+             * The serving controllers as well as App\Serving (RM-157),
+             * because the controllers are where a response is assembled.
              * ChromeLoaderController serves DocUp's own loader script, a
              * file from the release and not documentation, so it is allowed
              * by path. The allowance cannot be claimed by wording.
@@ -1040,10 +1137,9 @@ final class ArchitectureTest extends TestCase
     }
 
     /**
-     * 🛑 SPEC 10.8: an epoch is also *set* only by the registry (Phase 45,
-     * RM-232).
+     * 🛑 SPEC 10.8: an epoch is also *set* only by the registry (RM-232).
      *
-     * The test above reads increments. Phase 40 found the perf seed assigning
+     * The test above reads increments. The perf seed once assigned
      * `search_generation` directly, which that test cannot see. Assignment is
      * the other way to move an epoch, and the only way to move one backwards.
      *
@@ -1159,8 +1255,8 @@ final class ArchitectureTest extends TestCase
      * a permission epoch compared on every request", and a reader's `members`
      * level is a role. A write that skips the bump leaves both stale: the
      * session keeps its identifier across the change, and a reader keeps a
-     * grant for a role they no longer hold until it expires. Phase 40 found two
-     * writers of `role_assignments`, neither of which bumped anything, so the
+     * grant for a role they no longer hold until it expires. There were once
+     * two writers of `role_assignments` that bumped nothing, so the
      * rule is about who may write, not about remembering.
      *
      * Crude by design, like the rest of this file: a model constructed or
@@ -1479,7 +1575,7 @@ final class ArchitectureTest extends TestCase
              * socket does not leave the process's own filesystem: it has no
              * address, no DNS, no port and no route, so none of the
              * resolve-then-pin machinery the egress client exists for has
-             * anything to act on. Phase 07's worker→runner credential
+             * anything to act on. The worker→runner credential
              * channel is one, and routing it through `HardenedEgressClient`
              * would be meaningless — the client would have nothing to
              * resolve.
@@ -1506,7 +1602,7 @@ final class ArchitectureTest extends TestCase
      *
      * `EgressOptions::$enforceAddressPolicy` exists so that the redirect and
      * byte-cap controls can be proven against a **running** loopback origin -
-     * SPEC 18.18's lesson from Phase 04, that a config asserted only against a
+     * SPEC 18.18's lesson, that a config asserted only against a
      * constant is a config nobody has run. The flag is a test affordance, and
      * this is what keeps it one.
      *
@@ -1689,10 +1785,10 @@ final class ArchitectureTest extends TestCase
      * Every `git_url` case in the abuse corpus names an identifier
      * `App\Source\SourceRejection` actually carries.
      *
-     * The corpus is the commitment Phase 00 made before any of this code
-     * existed; this is what stops the implementation quietly choosing
-     * different words. Cases that predate Phase 05 say `reject` rather than an
-     * identifier and are skipped - the corpus README records why they were
+     * The corpus was committed before any of this code existed; this is what
+     * stops the implementation quietly choosing different words. The oldest
+     * cases say `reject` rather than an identifier and are skipped - the
+     * corpus README records why they were
      * restated rather than edited.
      */
     public function test_the_corpus_git_url_expectations_name_real_rejections(): void
@@ -1737,7 +1833,7 @@ final class ArchitectureTest extends TestCase
             'corpus cases expecting an identifier no SourceRejection carries: '.implode('; ', $unknown),
         );
 
-        $this->assertGreaterThanOrEqual(9, $named, 'Phase 05 appended nine git_url cases naming an identifier');
+        $this->assertGreaterThanOrEqual(9, $named, 'the corpus has nine git_url cases naming an identifier');
     }
 
     /**
@@ -1990,7 +2086,7 @@ final class ArchitectureTest extends TestCase
      * (SPEC 8.19.4's outgoing signatures, SPEC 8.12's tokens). What may not
      * happen twice is a webhook signature comparison.
      *
-     * 🛑 **Two allowlists since Phase 33, and the asymmetry is the rule.**
+     * 🛑 **Two allowlists, and the asymmetry is the rule.**
      * §8.19.4's outgoing signer lives under `app/Webhooks/` and computes an
      * HMAC, so the single-list version of this test failed for it — and the
      * tempting fix was to add it beside `RawBodyVerifier` and move on, which
@@ -2174,7 +2270,7 @@ final class ArchitectureTest extends TestCase
      * an environment check, a config flag, a `local`-only group — that the
      * test suite does not satisfy and production does.
      *
-     * 🛑 **Two halves since Phase 33, because "webhook" stopped meaning
+     * 🛑 **Two halves, because "webhook" does not only mean
      * "ingress".** §8.19.4's outgoing endpoints are *managed* through the
      * credentialed API — nine routes whose paths contain the word and which
      * receive no delivery from anybody — so a single equality against one
@@ -2286,8 +2382,8 @@ final class ArchitectureTest extends TestCase
      *
      * `app/Access` is allowlisted **by path**, as the egress and artifact tests
      * allowlist `app/Providers`, so the exemption cannot be claimed by writing
-     * the right words in a file somewhere else. `app/Providers` was exempt
-     * here too until Phase 40 (C-19), though no provider decides access; an
+     * the right words in a file somewhere else. `app/Providers` is not
+     * exempt (C-19): no provider decides access, and an
      * exemption nothing uses is one somebody eventually does. How many
      * deciders the fence holds is the next test's question.
      */
@@ -2335,8 +2431,8 @@ final class ArchitectureTest extends TestCase
      * 🛑 §12.3's "sole call site", counted rather than fenced (C-19).
      *
      * The test above fences the function inside `app/Access`, which says
-     * nothing about how many deciders live inside the fence. Phase 40's review
-     * found four, each assembling its own `AccessRequest`, and a fifth written
+     * nothing about how many deciders live inside the fence. There were once
+     * four, each assembling its own `AccessRequest`, and a fifth written
      * there would have passed. So the call sites are listed by file and
      * counted, each with the reason it exists, and a new one fails until it
      * is added here, where it has to be argued for.
@@ -2498,7 +2594,7 @@ final class ArchitectureTest extends TestCase
      * then lets a controller pick the body shape from `Accept`, which is why
      * the ban is on these four files and not on the serving namespace.
      *
-     * The same technique as Phase 20's clock test on `RedirectEngine`, and for
+     * The same technique as the clock test on `RedirectEngine`, and for
      * the same reason: a property asserted by grepping the source cannot be
      * lost to a refactor that still passes its behavioural tests.
      */
@@ -2564,9 +2660,9 @@ final class ArchitectureTest extends TestCase
          * The decision function and its inputs: no cache, no store, no
          * memoisation. SPEC 8.12.13's Tier A does permit "a short per-worker
          * LRU memoising (cache-key cookie, version, directory) → decision" —
-         * that arrives with the grant in Phase 22, is keyed on the reader's own
-         * opaque cookie, and will live beside the gate rather than inside the
-         * function. Nothing here may anticipate it.
+         * that is keyed on the reader's own opaque cookie and belongs beside
+         * the gate, with the grant, rather than inside the function. Nothing
+         * here may do it.
          */
         foreach (['EffectiveAccess', 'AccessRequest', 'AccessDecision', 'Requirement', 'ReaderContext'] as $class) {
             $source = $this->code(base_path('app/Access/'.$class.'.php'));
@@ -2702,7 +2798,7 @@ final class ArchitectureTest extends TestCase
             'grant_type' => 'calls a token endpoint itself',
             'id_token' => 'reads a provider token itself',
             /*
-             * 🛑 Phase 25's half. SAML is where this requirement earns its
+             * 🛑 The SAML half. SAML is where this requirement earns its
              * keep: every notorious service-provider vulnerability of the last
              * decade — XML signature wrapping, comment truncation, XXE — was an
              * SP validating its own XML, and most were reachable by
@@ -2884,7 +2980,7 @@ final class ArchitectureTest extends TestCase
      * reach into OIDC's table and vice versa: two protocols sharing a consumer
      * would be the single-use latch written twice, which is exactly what this
      * exists to prevent. `provider_group_mappings` is owned by `Federation`,
-     * where Phase 25 moved SPEC 8.13.7's one implementation.
+     * which holds SPEC 8.13.7's one implementation.
      */
     public function test_only_one_namespace_reads_each_exchange_table(): void
     {
@@ -3522,7 +3618,7 @@ final class ArchitectureTest extends TestCase
      * decision half and much easier to get wrong *quietly*: SPEC 8.12.19's
      * degraded short-circuit, the session floor that only a portal session can
      * reach, the leaf union SPEC 12.3 needs for a rule naming a binding, and the
-     * per-leaf scopes Phase 23 added are all merge rules with a plausible wrong
+     * per-leaf scopes are all merge rules with a plausible wrong
      * answer. `ProviderOutcome::toReaderContext()` holds them, reached through
      * `ReaderResolver::establishAs()`, and the simulator must go through that
      * door.
@@ -3671,8 +3767,8 @@ final class ArchitectureTest extends TestCase
      * 🛑 The configured Inertia page directory exists **with the case it is
      * configured with**.
      *
-     * A platform-dependent trap, found in Phase 26a and worth a permanent
-     * tripwire because of how it hides. `inertiajs/inertia-laravel` defaults
+     * A platform-dependent trap, worth a permanent tripwire because of how
+     * it hides. `inertiajs/inertia-laravel` defaults
      * `pages.paths` to `resource_path('js/pages')` — lowercase — while this
      * repository uses Laravel's own `resources/js/Pages`. On a
      * case-insensitive filesystem (Windows, macOS as shipped) the lookup
@@ -3835,7 +3931,7 @@ final class ArchitectureTest extends TestCase
      * purpose: no header an operator can configure as an asserted IDENTITY may
      * be one that names a host.
      *
-     * Phase 26b's `mtls` and `header_trust` read operator-named headers, which
+     * The `mtls` and `header_trust` providers read operator-named headers, which
      * is the one place in the product where a header decides who a reader is.
      * The requirement is about the PROJECT, so the two must not meet: a
      * configuration naming `X-Forwarded-Host` as the subject header would put
@@ -4469,10 +4565,10 @@ final class ArchitectureTest extends TestCase
      * A controller that builds a resource body by hand is a second presenter
      * for a resource that already has one, and it drifts silently: every test
      * of that endpoint asserts the fields it does answer, so nothing fails
-     * when it stops answering one. Phase 33's contract walk found two of
-     * them — the organisation creation endpoint answered four of seven fields,
-     * and the dashboard's project and version reads answered `uuid` where
-     * every other response answers `id` — and both had been wrong for phases.
+     * when it stops answering one. A contract walk found two of them: the
+     * organisation creation endpoint answered four of seven fields, and the
+     * dashboard's project and version reads answered `uuid` where every other
+     * response answers `id`. Neither had failed a test.
      *
      * Mechanical, and deliberately crude: a controller that emits a `data`
      * envelope must mention {@see Presenter}. It cannot tell a hand
@@ -4578,7 +4674,7 @@ final class ArchitectureTest extends TestCase
      *
      * The requirement this protects is §8.18.4's — a preference centre,
      * digests, unsubscribe handling and bounce handling — all four of which
-     * live in {@see Notifications}. Phase 33 found FOUR other
+     * live in {@see Notifications}. A review found FOUR other
      * senders: `BuildGovernor` looped over project owners, `BreakGlass`
      * called the facade with installation owners, and `DomainFailing` and
      * `PolicyReachabilityChanged` each carried a static `dispatch()` that
@@ -4654,7 +4750,7 @@ final class ArchitectureTest extends TestCase
         $unproduced = [
             'MemberInvited' => '§8.3.6 invitations send their own transactional mail with a join token; folding it in needs the Subject audience wired through the invite flow',
             'PasswordReset' => "Fortify's own notification, which carries a reset token; §8.18.3 makes it mail-only and it has no catalogue producer",
-            'MfaEnrolled' => '§8.13.9 enrolment; the audit row exists and the notification does not',
+            'MfaEnrolled' => '§8.13.4 enrolment; the audit row exists and the notification does not',
             'AuditExportReady' => '§8.22.9 export is synchronous today, so "ready" is the command returning',
             'ErasureCompleted' => '§8.22.9 erasure is synchronous today, for the same reason',
         ];
@@ -4797,10 +4893,9 @@ final class ArchitectureTest extends TestCase
     /**
      * 🛑 SPEC 8.6.14 and SPEC 8.6.2: each version-pointer column has one writer.
      *
-     * Phase 34 needed `projects.default_version_id` set, because its exit
-     * criterion is reproducing a Read the Docs project's `stable`/`latest`
-     * pointers — and found that no write path existed for an operator at all,
-     * while two classes wrote the column directly. Counting the writers of
+     * The Read the Docs importer needs `projects.default_version_id` set, to
+     * reproduce a project's `stable`/`latest` pointers. No write path existed
+     * for an operator at all, while two classes wrote the column directly. Counting the writers of
      * the neighbouring column found three, each correct in a different
      * respect and none correct in all of them:
      *

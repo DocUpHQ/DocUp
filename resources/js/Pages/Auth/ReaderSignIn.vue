@@ -9,9 +9,7 @@
 // authentication MUST redirect to the dashboard host with installation
 // branding only, so a tenant-controlled domain can never present a
 // DocUp-styled login form." `installationName` and `directory` are the only
-// names on this page, and both are the operator's. Phase 27 owns the
-// enforcement of that rule; this page is written to it now so it is not one
-// that has to be fixed then.
+// names on this page, and both are the operator's.
 //
 // 🛑 The form carries NO domain, challenge or return path. Those live in the
 // server-side session — see LdapSignInController — so the only reader-chosen
@@ -24,7 +22,7 @@
 // locked out: anything more specific would enumerate the operator's employee
 // directory to anyone who can reach this page.
 //
-// Phase 43 (RM-51 C-05): the same page serves the `password` driver, which
+// RM-51 (C-05): the same page serves the `password` driver, which
 // asks for a password and nothing else. `action` and `askUsername` are the
 // only differences, and both are set by the server, never by the reader.
 defineProps({

@@ -11,13 +11,13 @@ namespace Tests\Support;
  * A real HTTP origin on loopback, for the controls that cannot be proven
  * against their own configuration.
  *
- * 🛑 Phase 04 recorded this lesson at a cost of a day (§18.18): "a config
- * asserted only against a constant is a config nobody has run". Two of
- * §8.3.9's clauses are exactly that shape. `CURLOPT_FOLLOWLOCATION => false`
- * in a test that asserts the options array proves the array; it does not
- * prove that a 302 is not followed, which is a claim about libcurl. And a
- * byte cap asserted against `strlen($body)` proves nothing about whether the
- * transfer was aborted mid-flight or buffered whole and then measured.
+ * 🛑 §18.18 records this lesson, which cost a day: "a config asserted only
+ * against a constant is a config nobody has run". Two of §8.3.9's clauses
+ * are exactly that shape. `CURLOPT_FOLLOWLOCATION => false` in a test that
+ * asserts the options array proves the array; it does not prove that a 302
+ * is not followed, which is a claim about libcurl. And a byte cap asserted
+ * against `strlen($body)` proves nothing about whether the transfer was
+ * aborted mid-flight or buffered whole and then measured.
  *
  * So this serves real bytes over a real socket. It is PHP's built-in server
  * with a router script, started as a child process and reaped in `stop()`.
@@ -226,8 +226,7 @@ final class LoopbackHttpServer
      * exits with code 1 within 100 ms. This checks `proc_get_status()` each
      * pass and fails at once with the exit code and the server's own words.
      *
-     * That mystery cost PR #27 a CI cycle and PR #29 another, which is why a
-     * Phase 29 branch is touching a Phase 05 fixture at all.
+     * That mystery cost PR #27 a CI cycle and PR #29 another.
      */
     private function waitUntilListening(): void
     {

@@ -1436,8 +1436,7 @@ function hasAnalyticsConsent(analytics) {
  * is the reason the payload is this thin, and it is thin here rather than
  * filtered at the server so that there is nothing to filter.
  *
- * 🛑 The `build` id Phase 28 sent has been **removed**, and its removal is the
- * point: §8.9.4 permits a project to be resolved from the request's host and
+ * 🛑 The payload carries no `build` id, and that absence is the point: §8.9.4 permits a project to be resolved from the request's host and
  * path and from nothing else, so a build id in the body could only ever be
  * either ignored or a trusted project-resolution input arriving from a reader.
  * The server resolves `path` through the one `Resolver`, exactly as it resolves
@@ -1826,11 +1825,11 @@ function renderBanner(banner, payload) {
 }
 
 /**
- * 🛑 The chrome's own words (§9.5.3, Phase 43 RM-20 D1-06).
+ * 🛑 The chrome's own words (§9.5.3, RM-20 D1-06).
  *
  * §8.14.3 makes chrome content structured data, so the payload carries a key and
- * substitutions rather than a sentence (`App\Addons\Banner`), and since Phase 43
- * it also carries the sentences' templates in the DOCUMENTATION's language
+ * substitutions rather than a sentence (`App\Addons\Banner`), and it
+ * also carries the sentences' templates in the DOCUMENTATION's language
  * (`App\Addons\ChromeStrings`, from `lang/<code>/reader.php`). This runtime is a
  * static file and cannot read `lang/`, which is why they travel in the payload.
  *
@@ -1900,7 +1899,7 @@ function bannerText(banner, payload) {
         return ''
     }
 
-    // As before Phase 43: a missing version renders as nothing, and a missing
+    // A missing version renders as nothing, and a missing
     // language as "this language", rather than as a visible placeholder.
     const values = { version: '', ...(banner.values ?? {}) }
 
@@ -2024,8 +2023,8 @@ async function start() {
 /**
  * 🛑 §8.14.7's logo, as an `<img>` from the asset host (RM-57 D1-05).
  *
- * Until Phase 43 an uploaded, sanitised logo reached the payload and nothing
- * drew it. The URL is the payload's — `ThemeAssets::urlFor()`, the
+ * The uploaded, sanitised logo reaches the payload, and this is what draws
+ * it. The URL is the payload's — `ThemeAssets::urlFor()`, the
  * content-addressed asset host §8.14.11 serves and §8.14.16's `img-src` admits
  * — and only an absolute `http(s)` URL or a root-relative path is used, so a
  * payload carrying `javascript:` or `data:` draws no image rather than an

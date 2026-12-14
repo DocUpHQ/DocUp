@@ -15,8 +15,8 @@ use PHPUnit\Framework\TestCase;
  * with a documented permitted set, collision suffix, maximum length and
  * empty-name rule (RM-115).
  *
- * Until Phase 45 the suffix, the 80-character cap and the empty-name rule
- * had no test. The expected values come from the rules in VersionSlug's own
+ * The suffix, the 80-character cap and the empty-name rule once had no
+ * test. The expected values come from the rules in VersionSlug's own
  * documentation, not from running the code, so a changed rule fails here.
  */
 final class VersionSlugTest extends TestCase

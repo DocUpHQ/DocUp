@@ -37,7 +37,7 @@ use Tests\TestCase;
  * canonicalisation, where a hostname answers every request with a 301 to the
  * project's canonical mount.
  *
- * Until Phase 43 the value existed only in the schema: nothing wrote it and
+ * The value once existed only in the schema: nothing wrote it and
  * the resolver rejected it, so a row inserted by the API or an import would
  * have silently 404'd a whole hostname.
  */

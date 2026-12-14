@@ -19,9 +19,9 @@ use Tests\TestCase;
  * after the request receives the organisation's slug there and fails with a
  * TypeError: a 500 that reads like a type mistake rather than a routing one.
  * `ProjectController` learned this in its own docblock. Both of §8.12.20's
- * break-glass actions still had it until Phase 40 (C-17), so no window had
- * ever been opened or closed over HTTP; their tests called the service and
- * never the route, which is how a broken emergency control went unnoticed.
+ * break-glass actions once had it too (C-17), so no window had ever been
+ * opened or closed over HTTP; their tests called the service and never the
+ * route, which is how a broken emergency control went unnoticed.
  *
  * Asserted over every route rather than in each controller's tests, because
  * the failure needs no logic to be wrong: one missing parameter, on an action

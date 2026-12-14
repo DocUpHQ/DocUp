@@ -35,15 +35,15 @@
     </source>
     <php>
         <!--
-            🛑 512M, because the architecture suite parses the whole source
+            🛑 768M, because the architecture suite parses the whole source
             tree.
 
             Pest's arch presets build an AST for every file in app/ through
-            nikic/php-parser, and PHP's default 128M was exhausted once Phase 04
-            added the Serving namespace: "Allowed memory size of 134217728 bytes
-            exhausted ... in PhpParser/Lexer.php". It failed as a FATAL mid-run
-            rather than as a test failure, which reads as a broken suite rather
-            than a resource limit.
+            nikic/php-parser, and PHP's default 128M is exhausted by it:
+            "Allowed memory size of 134217728 bytes exhausted ... in
+            PhpParser/Lexer.php". That fails as a FATAL mid-run rather than as
+            a test failure, which reads as a broken suite rather than a
+            resource limit.
 
             Raising it is not lowering a gate (CLAUDE.md rule 4): no threshold
             moves and no assertion is skipped. The work is genuinely larger than
@@ -53,64 +53,38 @@
             Scoped here rather than in the Dockerfile so a queue worker and a
             build runner keep the production default.
 
-            🛑 512M -> 1G at Phase 31, the same situation one phase-count
-            later. CI's baseline gate died with "Allowed memory size of
-            536870912 bytes exhausted" inside an architecture test, and the
-            test was the straw rather than the cause: tokenising all 764 files
-            under app/ peaks at 4 MB, measured. `php artisan test` runs the
-            whole suite in ONE process, so what grew is the cumulative
-            footprint of thirty-one phases of tests.
-
             THIS is the limit that binds, not setup-php's `ini-values` in
-            .github/workflows/gate.yml. An earlier attempt at this fix raised
-            that one, which PHPUnit would have overwritten with the value on
-            the line below - a change that reads as a fix and does nothing.
-            If the limit ever needs raising again, raise it here.
+            .github/workflows/gate.yml: PHPUnit overwrites that with the value
+            on the line below, so raising it reads as a fix and does nothing.
+            If the limit ever needs raising, raise it here.
 
             🛑 AND THERE IS A CEILING ON IT. 768M, not 1G, because
             HandoffHeaderParityTest::test_the_memory_limit_is_far_below_the_archive_cap
             asserts this value is strictly under `artifacts.caps.archive_bytes`
             - 1 GiB by default - on the ground that "a memory limit at or above
-            the archive cap would let an upload be buffered whole". 1G was
-            tried first and CI refused it, correctly: equal is not under.
+            the archive cap would let an upload be buffered whole". 1G fails
+            it, correctly: equal is not under.
 
             That test reads the ambient `memory_limit`, which under the suite
             is THIS line, so every rise here spends margin the invariant is
-            made of. Production is unaffected - the paragraph below explains
+            made of. Production is unaffected - the paragraph above explains
             why this is scoped to PHPUnit - but the attestation is weaker the
             closer the two numbers get. Keep the gap wide; if a future rise
             would need to cross 1 GiB, the answer is to find what the suite
             retains between tests, not to raise the archive cap to make room.
 
-            Not reproducible locally, and the reason is worth recording: the
-            suite completes at 512M on a development machine with ~40 tests
-            skipped for absent services, and CI runs those. So the extra
-            footprint is in the tests only CI reaches, which is also why no
-            local run could have caught this before the push.
-
-            🛑 CORRECTED, Phase 40 (2026-12-11). The Phase 31 diagnosis above
-            was wrong, and the measurement that shows it is kept here. The
-            full suite died again at 768M, in tests/Arch after 3,528 passing
-            tests. PHPUnit's event log (`log-events-verbose-text`) then
-            showed:
-              - Unit and Feature as far as Feature/Operations (about 1,900
-                tests) peaked at 197 MB;
-              - tests/Arch/PresetsTest.php alone took memory to 590 MB and
-                kept it, because pest-plugin-arch holds every syntax tree it
-                parses in a process-wide singleton. Dropping the singleton
-                takes it back to 71 MB, so the trees are about 520 MB.
-            That log prints the PEAK since the current test was prepared
-            (PHPUnit resets the peak at every test), not current usage. Read
-            it as an upper bound, and use memory_get_usage() for a level.
-            So the test that died was indeed not the cause, but neither was
-            "the cumulative footprint of thirty-one phases of tests": it was
-            the presets' cache, parsed last, on top of everything else.
-
-            The fix moved no limit. PresetsTest releases the cache when it
-            finishes, and the Arch suite runs first, so the presets parse on
-            a small base. In the full run that followed, the presets' file
-            peaked at 652 MB, and Unit and Feature as far as Operations at
-            261 MB (both figures from the event log, so both are peaks).
+            🛑 What the limit is spent on is the presets' cache, not the
+            number of tests. pest-plugin-arch holds every syntax tree it
+            parses in a process-wide singleton, about 520 MB of them, so
+            tests/Arch/PresetsTest.php releases the cache when it finishes,
+            and the Arch suite runs first, so the presets parse on a small
+            base. Measured with PHPUnit's event log
+            (`log-events-verbose-text`) over a full run, the presets' file
+            peaks at 652 MB, and Unit and Feature as far as
+            Feature/Operations (about 1,900 tests) at 261 MB. That log prints
+            the PEAK since the current test was prepared (PHPUnit resets the
+            peak at every test), not current usage. Read it as an upper
+            bound, and use memory_get_usage() for a level.
         -->
         <ini name="memory_limit" value="768M"/>
 
@@ -138,7 +112,7 @@
               DOCUP_DOCS_APEX  declared .test  -> actually .localhost
               DOCUP_PREVIEW_APEX declared .test -> actually .localhost
 
-            The fifth was found in Phase 34 (2026-12-07) by
+            The fifth was found on 2026-12-07 by
             tests/Feature/Portability/RtdImportTest.php, whose first draft
             asserted the literal `acme-sdk.docup-docs.test` and got
             `acme-sdk.docup-docs.localhost`. It now reads the apex from
@@ -146,7 +120,7 @@
             until these are pinned. DOCUP_PREVIEW_APEX was then measured the
             same way, by reading getenv() inside the container, and is the
             sixth — so EVERY declared host variable here is overridden, not
-            just the one Phase 33 happened to check.
+            just the one first checked.
 
             Measured by reading getenv() inside the container. The consequence
             is not cosmetic: CACHE_STORE means limiter and cache state is

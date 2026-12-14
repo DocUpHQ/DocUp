@@ -11,11 +11,11 @@ use App\Artifacts\Exceptions\IngestRejected;
 use App\Audit\CanonicalJson;
 
 /**
- * The per-build file manifest: `path → sha256, bytes, content type` (§8.4.18).
+ * The per-build file manifest: `path → sha256, bytes, content type` (§8.7.18).
  *
  * 🛑 Not to be confused with the **version** manifest of §8.8.3, which is a
  * database row naming the mounted components a version serves. This is the
- * artifact-level index of one build's bytes, stored beside them. §8.4.18 gives
+ * artifact-level index of one build's bytes, stored beside them. §8.7.18 gives
  * it five jobs and they share one property: all five must be answerable
  * **without a storage existence probe per request**. The 404 chain, strong
  * ETags, 404 suggestions, cross-version page existence and link validation are
@@ -24,7 +24,7 @@ use App\Audit\CanonicalJson;
  * replaces.
  *
  * 🛑 It must also never become a SQL routing table on the serving path
- * (§8.4.18). That is why it is stored as bytes in the artifact store rather
+ * (§8.7.18). That is why it is stored as bytes in the artifact store rather
  * than exploded into rows: the serving edge loads one object and answers from
  * it, and no request pattern turns into a query.
  *

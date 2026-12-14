@@ -33,8 +33,9 @@ use Illuminate\Support\Facades\View;
  * 🛑 **Generated, and a test asserts the committed files match what DocUp
  * emits.** A reference example that drifts from the implementation is worse
  * than none: an integrator builds against it and finds the difference in
- * production. `ApiOnlyContractTest` regenerates and compares, so drift turns
- * CI red.
+ * production.
+ * `BrandingRegistryTest::test_the_api_only_reference_matches_what_docup_emits()`
+ * regenerates and compares, so drift turns CI red.
  */
 final class BrandingReferenceCommand extends Command
 {

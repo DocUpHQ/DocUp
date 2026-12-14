@@ -105,8 +105,8 @@ final class AuditAppendOnlyTest extends TestCase
             .'own: it uses `DatabaseTransactions`, so it will not wipe its own '
             ."precondition.\n"
             .'CI gets the ordering right by hardening immediately after `migrate --force`, '
-            .'before any suite runs. Five of the seven failures at Phase 36 gate were this '
-            .'one artefact wearing five different hats.'
+            .'before any suite runs. Out of order, this one artefact has shown up as five '
+            .'different failures in a single gate.'
         );
     }
 

@@ -23,7 +23,7 @@ abstract class TestCase extends BaseTestCase
     /**
      * 🛑 No test makes a real outbound request unless it says so.
      *
-     * Phase 32 made this necessary. Until §8.20.5 nothing in a request path
+     * §8.20.5 made this necessary. Before it, nothing in a request path
      * called a provider's API, so an unfaked {@see Transport} was harmless;
      * {@see PreviewAnnouncer} now posts a status check on
      * every delivery, and a fixture that attached a credential would have CI

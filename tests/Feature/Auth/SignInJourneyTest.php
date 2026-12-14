@@ -25,12 +25,11 @@ use Tests\TestCase;
  * RM-21 (D1-09) and RM-24 (O-03): a person can sign in to the dashboard and
  * land somewhere.
  *
- * 🛑 Every journey here FOLLOWS its redirects, with a hop limit. The tests
- * that existed before Phase 42 asserted only the first hop, which is how a
- * `/` → `/login` → `/` cycle after every successful sign-in went unnoticed
- * for forty phases. Laravel's own `followingRedirects()` would loop forever
- * on that cycle rather than fail, so {@see self::follow()} records each hop
- * and fails on the first repeat.
+ * 🛑 Every journey here FOLLOWS its redirects, with a hop limit. Tests that
+ * assert only the first hop are how a `/` → `/login` → `/` cycle after every
+ * successful sign-in once went unnoticed for a long time. Laravel's own
+ * `followingRedirects()` would loop forever on that cycle rather than fail,
+ * so {@see self::follow()} records each hop and fails on the first repeat.
  *
  * What an HTTP test cannot see is the Vue page itself: that the form really
  * posts and that the branding really renders. The browser test owns that.

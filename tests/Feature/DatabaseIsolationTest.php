@@ -16,17 +16,16 @@ use Tests\TestCase;
  * This exists because it already happened. PHPUnit's `<env>` elements do not
  * override a variable that is already set in the environment, and PHPUnit 13
  * removed the attribute that used to make them - so the app container's
- * `DB_DATABASE=docup` and `APP_ENV=local` simply won. Every test in Phase 01
- * ran against the developer's
- * own database while `phpunit.xml` said `docup_test`, and nothing failed -
- * the schemas are identical, so the tests passed and proved what they claimed
- * to prove, just not in isolation.
+ * `DB_DATABASE=docup` and `APP_ENV=local` simply won. Every test ran against
+ * the developer's own database while `phpunit.xml` said `docup_test`, and
+ * nothing failed - the schemas are identical, so the tests passed and proved
+ * what they claimed to prove, just not in isolation.
  *
  * What makes it worth a permanent test rather than a fixed config and a note:
- * the damage is latent and arrives later. Phase 01's tests only read schema
- * and insert a row or two. The first test to use `RefreshDatabase` would have
- * dropped every table in the developer's database, and the commit that added
- * that trait would have looked completely innocent.
+ * the damage is latent and arrives later. The tests of the time only read
+ * schema and inserted a row or two. The first test to use `RefreshDatabase`
+ * would have dropped every table in the developer's database, and the commit
+ * that added that trait would have looked completely innocent.
  *
  * So this asserts the outcome - which database am I actually connected to -
  * rather than the setting that is supposed to produce it. A configuration

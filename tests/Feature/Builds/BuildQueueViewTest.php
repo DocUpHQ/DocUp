@@ -27,10 +27,9 @@ use Tests\TestCase;
  * > "a queued build MUST show its queue position and an estimated start
  * > time, in the UI and the API".
  *
- * The API has carried both since Phase 08 (`BuildLogApiTest`); no page showed
- * them. The project page now lists its latest builds, and a queued one shows
- * the same position the API reports — asserted against the API, so the two
- * cannot drift apart.
+ * The API carries both (`BuildLogApiTest`). The project page lists its
+ * latest builds, and a queued one shows the same position the API reports —
+ * asserted against the API, so the two cannot drift apart.
  */
 final class BuildQueueViewTest extends TestCase
 {

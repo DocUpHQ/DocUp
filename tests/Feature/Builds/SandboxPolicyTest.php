@@ -24,9 +24,7 @@ use Tests\TestCase;
  * 🛑 **Both directions, every time.** A test that only proved the refusal
  * would pass just as well against an application that refused to boot
  * always, which is a different and much worse defect — and one that would
- * be found by an operator rather than by CI. Phase 01's build log makes the
- * same point about the development seeder's production guard, and the
- * reasoning has not changed.
+ * be found by an operator rather than by CI.
  */
 final class SandboxPolicyTest extends TestCase
 {

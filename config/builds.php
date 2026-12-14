@@ -142,7 +142,7 @@ return [
 
     /*
      *--------------------------------------------------------------------
-     * SPEC 8.7.25: component-scoped build environment variables
+     * SPEC 8.5.25: component-scoped build environment variables
      *--------------------------------------------------------------------
      *
      * > "Per-variable and per-component size caps MUST be configurable with
@@ -231,7 +231,7 @@ return [
          *                 warden's nftables backstop, and the one CONNECT
          *                 proxy. Nothing else is reachable.
          *   `none`      - no network namespace at all (`--network none`),
-         *                 which is what Phase 06 shipped and is STRICTER
+         *                 which is STRICTER
          *                 than the allowlist rather than weaker.
          *   `open`      - a routed network with no proxy and no backstop.
          *                 This is the one that needs the acknowledgement.
@@ -273,9 +273,8 @@ return [
          * Where the runner mounts the host's cgroup hierarchy, read-only.
          *
          * SPEC 8.5.15 requires OOM to be read "authoritatively from cgroup
-         * `memory.events:oom_kill`" rather than inferred. 🛑 Measured in
-         * Phase 07: a container's cgroup is REMOVED when the container
-         * exits, so the file can only be read while the build is running -
+         * `memory.events:oom_kill`" rather than inferred. 🛑 Measured: a
+         * container's cgroup is REMOVED when the container exits, so the file can only be read while the build is running -
          * `CgroupSampler` polls it in the runner's existing output loop.
          * Empty disables sampling, and the driver then says so rather than
          * silently falling back.
@@ -326,7 +325,7 @@ return [
      * carry it — is deliberately not read in this mode. A remote URL,
      * fetched during the build stage through SPEC 8.5.9's CONNECT proxy;
      * gitlab.com is already on the allowlist because it is a git host, and
-     * the Phase 09 Antora fixture has fetched the same bundle since then.
+     * the Antora fixture fetches the same bundle.
      *
      * Configuration rather than a literal, because an air-gapped
      * installation has to be able to point this at its own mirror and a
@@ -358,8 +357,9 @@ return [
          * `resources/toolchains/*.yaml` carries an `image:` that must be one
          * of these keys - never a reference - so SPEC 11.4's "a new
          * generator is a data file" has not quietly become "a new image is a
-         * YAML value". `ToolchainPresetTest` asserts every shipped preset
-         * names a key that exists here.
+         * YAML value".
+         * `ArchitectureTest::test_every_preset_names_an_allowlisted_image_key()`
+         * asserts every shipped preset names a key that exists here.
          *
          * Four images for seven presets, because the division that matters
          * is the language runtime rather than the generator: Sphinx and
@@ -407,9 +407,8 @@ return [
      * directory be both "the workspace the build writes to" and "a
      * directory this process can measure with `stat`".
      *
-     * It replaces the per-build named volume Phase 06 used, for a reason
-     * measured in Phase 07: SPEC 8.5.18 requires an ENFORCED disk limit, and
-     * neither portable alternative works. `--storage-opt size=` is
+     * It is not a per-build named volume, for a measured reason: SPEC 8.5.18
+     * requires an ENFORCED disk limit, and neither portable alternative works. `--storage-opt size=` is
      * "supported only for overlay over xfs with 'pquota'" (the daemon's own
      * refusal on an ordinary host), and a `local` volume with
      * `type=tmpfs` - which does carry a kernel-enforced size - is REMOUNTED

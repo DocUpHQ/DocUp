@@ -33,8 +33,9 @@
  *
  * **Anything that needs a browser.** Focus order, keyboard traps, the
  * `prefers-reduced-motion` honouring and §8.15.8's combobox behaviour are
- * runtime properties of chrome that Phase 28 ships. They are not asserted
- * here, and the build log records that.
+ * runtime properties of the injected chrome. They are not asserted here:
+ * `tests/Js/chrome-keyboard.test.mjs` asserts them against the runtime, and
+ * `tests/Js/chrome-axe.test.mjs` runs axe over the chrome the runtime builds.
  */
 
 import { readFileSync } from 'node:fs'

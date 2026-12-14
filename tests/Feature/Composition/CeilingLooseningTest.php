@@ -58,9 +58,9 @@ use Tests\TestCase;
  * stands. Loosening the ceiling removed the backstop: the next automatic
  * publication minted a manifest at the loosened ceiling and served the
  * component to every reader the version admits, with nobody deciding.
- * Phase 13 called the loosening harmless because "every existing mount was
- * validated against a stricter ceiling", which was true when the mount was
- * made and false by the time it mattered.
+ * Calling the loosening harmless because "every existing mount was validated
+ * against a stricter ceiling" is the trap: that is true when the mount is made
+ * and false by the time it matters.
  */
 final class CeilingLooseningTest extends TestCase
 {
@@ -257,7 +257,7 @@ final class CeilingLooseningTest extends TestCase
      * This is the path B-01 ran through — a webhook build after the
      * loosening — so it is asserted directly rather than left to the pin's
      * existence. §8.8.5's pin "blocks automatic republication until a human
-     * unpins", and before Phase 40 nothing read it. A person may still
+     * unpins", and a pin nothing reads blocks nothing. A person may still
      * republish, deliberately, and only then is the component served under
      * its new ceiling: that is the decision the withdrawal hands back.
      */

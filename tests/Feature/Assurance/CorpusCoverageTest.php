@@ -13,16 +13,16 @@ use Tests\TestCase;
 /**
  * 🛑 §17's Phase 37 criterion: "the abuse corpus ... gates CI".
  *
- * The corpus was authored in Phase 00 as a commitment made before any
- * production code existed, and §9.4 requires every security-critical phase to
- * append a named case to it. Thirty phases later it held 397 cases — and
- * nothing had ever asked whether a case was *driven* by anything.
+ * The corpus is a commitment made before any production code existed, and
+ * §9.4 requires every security-critical phase to append a named case to it.
+ * Hundreds of cases say nothing until something asks whether each one is
+ * *driven* by anything.
  *
- * It mostly was. But Phase 37 measured it and found **40 cases across seven
- * families that nothing ran**, including all ten `sandbox` cases named in this
- * phase's own exit criterion. The behaviour was covered: `SandboxRefusalsTest`
- * had been firing a fork bomb at the sandbox since Phase 07. What was missing
- * was any connection between the test and the case, which has two costs.
+ * Most were. Measured, **40 cases across seven families were run by
+ * nothing**, including all ten `sandbox` cases that the same criterion names.
+ * The behaviour was covered: `SandboxRefusalsTest` fires a fork bomb at the
+ * sandbox. What was missing was any connection between the test and the case,
+ * which has two costs.
  *
  * The first is that a case can be appended and never driven, and the suite
  * still reports green — an attack written down and filed as if it were

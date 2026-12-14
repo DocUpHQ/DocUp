@@ -44,8 +44,8 @@ use PhpParser\ParserFactory;
  *
  * "Reaches" means a path exists, not that every branch takes it. The
  * analysis catches the action with no route to the audit log at all, the
- * kind Phase 34 found. Whether a refused or partial change writes its event
- * stays with each feature's own tests.
+ * kind that once let version pointers move unaudited. Whether a refused or
+ * partial change writes its event stays with each feature's own tests.
  */
 final class AuditReach
 {

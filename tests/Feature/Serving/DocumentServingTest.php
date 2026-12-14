@@ -46,7 +46,7 @@ use Tests\TestCase;
  * "A browser loads the P03 tree at `demo.docs.<apex>/en/latest/` with working
  * assets and anchors."
  *
- * So this publishes a real tree through the Phase 03 ingestor and then requests
+ * So this publishes a real tree through the real ingestor and then requests
  * it over HTTP on a real documentation host — the whole path, with the resolver,
  * the manifests and the handoff all in it. Nothing is faked except the artifact
  * disk.
@@ -655,11 +655,10 @@ final class DocumentServingTest extends TestCase
     /**
      * §7.3: `/_/` is reserved and unmountable.
      *
-     * 🛑 The path is one with **no route**, and Phase 28 is why it had to
-     * change. This test asked for `/_/addons`, which was reserved and unrouted
-     * when Phase 04 wrote it and is §8.15.2's addons payload now — so the
-     * assertion would have started failing for the right reason and reading
-     * like the wrong one.
+     * 🛑 The path is one with **no route**. A reserved path can gain one:
+     * `/_/addons` was reserved and unrouted, and is §8.15.2's addons payload
+     * now, so an assertion on it starts failing for the right reason and
+     * reads like the wrong one.
      *
      * The subject is the **resolver**, not any particular path: §7.3 makes the
      * first segment reserved so that no project can mount a path which shadows
@@ -967,9 +966,9 @@ final class DocumentServingTest extends TestCase
      * 🛑 The concealed 404's reason is in the server log (S2-08).
      *
      * Phase 04's exit criterion has the resolver header name the matched
-     * rule. Phase 40 moved the name of every rule that refuses something
-     * which might be private out of the response and into the log, so this is
-     * where those assertions now look.
+     * rule. The name of every rule that refuses something which might be
+     * private goes to the log rather than the response, so this is where
+     * those assertions look.
      *
      * @param  MockInterface  $log  what `Log::spy()` returned before the request
      * @param  string  $reason  the exact `<rule>:<reason>`, or a prefix ending in `.`
@@ -986,7 +985,7 @@ final class DocumentServingTest extends TestCase
     }
 
     /**
-     * Publish a three-file tree through the real Phase 03 path.
+     * Publish a three-file tree through the real ingest path.
      *
      * @param  array<string, string>  $extra  additional manifest-relative files
      * @param  ProjectVersion|null  $version  the version to publish to; the fixture's own when null
@@ -1085,11 +1084,9 @@ final class DocumentServingTest extends TestCase
      * §8.10.2: "The **first** domain mount created for a project — normally its
      * default subdomain — MUST be created with `mode='canonical'`."
      *
-     * Written here with raw inserts because Phase 04 has no domain-management
-     * surface: §17 puts domain claims and verification in Phase 18 and gives
-     * this phase "the `domains` and `domain_mounts` tables with their full
-     * §10.5 column set (rows only)". A factory would be inventing the write
-     * side early.
+     * Written with raw inserts: the rows are the §10.5 column set the
+     * resolver reads, and this test depends on nothing else. The domain
+     * write side (`DefaultSubdomain`, §8.10.4) has tests of its own.
      */
     private function giveTheProjectADefaultSubdomain(string $slug): void
     {

@@ -119,7 +119,7 @@ final class HandoffSafetyTest extends TestCase
             '\\\\evil.example',
             'evil.example/path',
             /*
-             * 🛑 The scheme cases, added in Phase 37 because Psalm's
+             * 🛑 The scheme cases, added because Psalm's
              * `TaintedUrlScheme` rule reaches this value through
              * `AuthCallbackController`'s interstitial — which puts it in a
              * `<meta http-equiv="refresh">`, an `href` and a
@@ -250,7 +250,7 @@ final class HandoffSafetyTest extends TestCase
             $this->assertSame(
                 $expected,
                 $parsed->attempt,
-                // 🛑 Phase 20's finding: `is_numeric` then cast, never `is_int`.
+                // 🛑 `is_numeric` then cast, never `is_int`.
                 'a numeric string must read as its number: '.json_encode($stored),
             );
         }
@@ -411,7 +411,7 @@ final class HandoffSafetyTest extends TestCase
      * 🛑 §9.4: a security-critical phase "additionally appends a named case to
      * the permanent abuse corpus".
      *
-     * This asserts the cases Phase 22 appended are *real* — that each names a
+     * This asserts the `reader` cases are *real* — that each names a
      * refusal the code can actually produce, or an HTTP status. A corpus case
      * naming a vocabulary that has been renamed is worse than no case: it
      * passes, it looks like coverage, and it defends nothing.
@@ -463,10 +463,10 @@ final class HandoffSafetyTest extends TestCase
              * Five expectation shapes, each legitimate: a {@see HandoffRejection}
              * value, an HTTP status (§8.12.23's rule is about a response), a
              * normalised return path (`reader-003`, whose whole point is what
-             * the value becomes rather than that it is refused), since
-             * Phase 38 a generated-file resolver outcome (`reader-011`, whose
-             * whole point is which copy is served, not that anything is
-             * refused), and since Phase 40 a row of §12.4 that the response
+             * the value becomes rather than that it is refused), a
+             * generated-file resolver outcome (`reader-011`, whose whole
+             * point is which copy is served, not that anything is refused),
+             * and a row of §12.4 that the response
              * must expire (`reader-013`, whose whole point is what a sign-out
              * leaves behind).
              */
@@ -487,7 +487,7 @@ final class HandoffSafetyTest extends TestCase
         $this->assertGreaterThanOrEqual(
             8,
             $named,
-            '§9.4: Phase 22 appends its own cases and they stay appended',
+            '§9.4: the reader cases stay appended',
         );
 
         $this->assertSame([], $unknown, 'corpus cases naming no real refusal: '.implode(', ', $unknown));

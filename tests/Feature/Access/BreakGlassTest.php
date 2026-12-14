@@ -107,10 +107,10 @@ final class BreakGlassTest extends TestCase
      * 🛑 §8.12.20's "behind MFA" is asked of the SESSION (C-17, §9.4's
      * `authz-009`).
      *
-     * `two_factor_confirmed_at` says the account has a second factor. Until
-     * Phase 40 that was all break-glass asked, so a session that began before
-     * its owner enrolled, or one a remember-me cookie restored, opened a
-     * window on a password alone.
+     * `two_factor_confirmed_at` says the account has a second factor. Were
+     * that all break-glass asked, a session that began before its owner
+     * enrolled, or one a remember-me cookie restored, would open a window on
+     * a password alone.
      */
     public function test_an_enrolled_owner_whose_session_never_used_the_factor_is_refused(): void
     {
@@ -185,13 +185,13 @@ final class BreakGlassTest extends TestCase
      * 🛑 §8.12.20's "3/hour" is read under the actor's lock, inside the
      * transaction that inserts the grant (C-17).
      *
-     * Counted before that transaction, as it was until Phase 40, two
-     * concurrent opens by one owner each read two grants and each insert a
-     * third. A single PHP process cannot run two requests at once, so this
-     * asserts the order the database sees instead: the locking read of the
-     * owner's row, then the count, then the insert, with the lock's
-     * transaction never committed in between. Moving the count out of the
-     * transaction, or dropping the lock, fails it.
+     * Counted before that transaction, two concurrent opens by one owner
+     * would each read two grants and each insert a third. A single PHP
+     * process cannot run two requests at once, so this asserts the order the
+     * database sees instead: the locking read of the owner's row, then the
+     * count, then the insert, with the lock's transaction never committed in
+     * between. Moving the count out of the transaction, or dropping the lock,
+     * fails it.
      */
     public function test_the_hourly_count_is_read_under_the_owners_lock_in_the_inserting_transaction(): void
     {
@@ -248,10 +248,10 @@ final class BreakGlassTest extends TestCase
     /**
      * 🛑 The route, not only the service (C-17).
      *
-     * Until Phase 40 every break-glass test called {@see BreakGlass} directly,
-     * so nothing proved that the controller, the tenant middleware and
-     * `stepup:5` let a qualified owner through, or that a refusal reached the
-     * client as its reason rather than as a 500.
+     * A test that calls {@see BreakGlass} directly proves nothing about the
+     * controller, the tenant middleware and `stepup:5`: that they let a
+     * qualified owner through, or that a refusal reaches the client as its
+     * reason rather than as a 500.
      */
     public function test_the_route_opens_a_window_and_reports_a_refusal_by_its_reason(): void
     {
@@ -288,10 +288,10 @@ final class BreakGlassTest extends TestCase
      * 🛑 Only the holder, or another installation owner, may close a window
      * (C-17).
      *
-     * Closing takes no step-up, because it narrows access. Until Phase 40 it
-     * took nothing else either, so any signed-in member of the organisation
-     * who could name a grant could end an owner's window mid-incident
-     * (§9.4's `authz-010`).
+     * Closing takes no step-up, because it narrows access. Were it to take
+     * nothing else either, any signed-in member of the organisation who could
+     * name a grant could end an owner's window mid-incident (§9.4's
+     * `authz-010`).
      */
     public function test_only_the_holder_or_an_installation_owner_may_close_a_window(): void
     {

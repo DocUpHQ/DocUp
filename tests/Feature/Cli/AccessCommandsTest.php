@@ -21,7 +21,7 @@ use Illuminate\Testing\PendingCommand;
 use Tests\TestCase;
 
 /**
- * Phase 42's operator commands (O-01, RM-22): the third way in, beside the
+ * The operator commands (O-01, RM-22): the third way in, beside the
  * dashboard and the API, onto the same services.
  *
  * Each test drives a command as an operator would and checks what the

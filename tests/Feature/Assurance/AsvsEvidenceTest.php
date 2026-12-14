@@ -59,22 +59,22 @@ final class AsvsEvidenceTest extends TestCase
     public function skipped_in_one_job_and_passed_in_another_is_evidence(): void
     {
         $evidence = $this->evidence(
-            self::report([['Tests\Feature\Builds\SandboxTest', 'The container cannot reach the network', 'skipped']]),
-            self::report([['Tests\Feature\Builds\SandboxTest', 'The container cannot reach the network', 'passed']]),
+            self::report([['Tests\Feature\Builds\FooTest', 'The container cannot reach the network', 'skipped']]),
+            self::report([['Tests\Feature\Builds\FooTest', 'The container cannot reach the network', 'passed']]),
         );
 
-        $this->assertNull($evidence->verdict('tests/Feature/Builds/SandboxTest.php::test_the_container_cannot_reach_the_network'));
+        $this->assertNull($evidence->verdict('tests/Feature/Builds/FooTest.php::test_the_container_cannot_reach_the_network'));
     }
 
     #[Test]
     public function a_test_that_only_ever_skipped_is_not_evidence(): void
     {
         $evidence = $this->evidence(
-            self::report([['Tests\Feature\Builds\SandboxTest', 'The container cannot reach the network', 'skipped']]),
-            self::report([['Tests\Feature\Builds\SandboxTest', 'The container cannot reach the network', 'skipped']]),
+            self::report([['Tests\Feature\Builds\FooTest', 'The container cannot reach the network', 'skipped']]),
+            self::report([['Tests\Feature\Builds\FooTest', 'The container cannot reach the network', 'skipped']]),
         );
 
-        $this->assertSame('only ever skipped', $evidence->verdict('tests/Feature/Builds/SandboxTest.php::test_the_container_cannot_reach_the_network'));
+        $this->assertSame('only ever skipped', $evidence->verdict('tests/Feature/Builds/FooTest.php::test_the_container_cannot_reach_the_network'));
     }
 
     #[Test]
@@ -112,15 +112,15 @@ final class AsvsEvidenceTest extends TestCase
     public function a_whole_file_citation_is_judged_by_every_case_in_the_file(): void
     {
         $passing = $this->evidence(self::report([
-            ['Tests\Arch\LayersTest', 'Controllers do not query', 'passed'],
-            ['Tests\Arch\LayersTest', 'Models do not render', 'passed'],
+            ['Tests\Arch\FooTest', 'Controllers do not query', 'passed'],
+            ['Tests\Arch\FooTest', 'Models do not render', 'passed'],
         ]));
 
-        $this->assertNull($passing->verdict('tests/Arch/LayersTest.php'));
+        $this->assertNull($passing->verdict('tests/Arch/FooTest.php'));
 
-        $skipping = $this->evidence(self::report([['Tests\Arch\LayersTest', 'Controllers do not query', 'skipped']]));
+        $skipping = $this->evidence(self::report([['Tests\Arch\FooTest', 'Controllers do not query', 'skipped']]));
 
-        $this->assertSame('only ever skipped', $skipping->verdict('tests/Arch/LayersTest.php'));
+        $this->assertSame('only ever skipped', $skipping->verdict('tests/Arch/FooTest.php'));
     }
 
     #[Test]

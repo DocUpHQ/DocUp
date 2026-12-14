@@ -573,8 +573,8 @@ final class ReaderSessionTest extends TestCase
      *
      * §12.3 puts this reader at `members` because of their role on alpha, and
      * the grant in their cookie carries that level so that Tier A reads
-     * nothing. Until Phase 40 nothing told the grant the role had gone, so it
-     * was honoured for the rest of its lifetime. The revoke now bumps alpha's
+     * nothing. If nothing told the grant the role had gone, it would be
+     * honoured for the rest of its lifetime. So the revoke bumps alpha's
      * `permission_epoch`, the grant's third term: the next request refuses the
      * grant, reads the session, re-derives the level from `role_assignments`,
      * finds `authenticated`, and a `members` version does not admit that.

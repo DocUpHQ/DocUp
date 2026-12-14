@@ -34,7 +34,7 @@ use Tests\TestCase;
  * §8.10.21's passthrough boundary.
  *
  * Every assertion here is against something **shipped** rather than against
- * a value the test invented. That is Phase 05's lesson, recorded in
+ * a value the test invented. That is the lesson recorded in
  * `EgressOptions`: a control asserted only against configurations the tests
  * made up is a control nobody has run.
  */
@@ -365,7 +365,7 @@ final class TlsConfigurationTest extends TestCase
 
     /**
      * 🛑 §8.10.21 decided by what a reader actually gets, not by the
-     * `visibility` column (Phase 45, RM-236 P40-F26).
+     * `visibility` column (RM-236, P40-F26).
      *
      * A project marked public can still refuse an anonymous reader. Here
      * its one version is `members`, which is §12.3's version conjunct. A

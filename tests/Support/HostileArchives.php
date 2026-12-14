@@ -20,7 +20,7 @@ use App\Artifacts\IngestCaps;
  * that silently stops running — which is worse than no case at all, because the
  * suite still reports it green.
  *
- * Phase 00 wrote `archives/build_archives.py` for the same fixtures. These are
+ * `archives/build_archives.py` was written for the same fixtures. These are
  * in PHP because neither the container nor CI has a Python interpreter, so the
  * Python version cannot run where it matters; the README records which is which.
  *

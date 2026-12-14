@@ -52,6 +52,42 @@ final class ReleaseLineTest extends TestCase
     }
 
     /**
+     * 🛑 The stamp is what the tree's RELEASE file says (RM-261): the number
+     * in a tagged tree, and null in any other.
+     */
+    public function test_the_stamp_is_what_the_release_file_says(): void
+    {
+        $file = sys_get_temp_dir().'/docup-release-'.bin2hex(random_bytes(6));
+
+        try {
+            file_put_contents($file, "1.4.0\n");
+            $this->assertSame('1.4.0', ReleaseLine::stampIn($file), 'the line ending is not part of the release');
+
+            file_put_contents($file, ReleaseLine::UNRELEASED."\n");
+            $this->assertNull(ReleaseLine::stampIn($file), 'between releases the tree is not one');
+
+            file_put_contents($file, " \n");
+            $this->assertNull(ReleaseLine::stampIn($file), 'an empty file names nothing');
+        } finally {
+            unlink($file);
+        }
+
+        $this->assertNull(ReleaseLine::stampIn($file), 'a tree with no file is not a release');
+    }
+
+    /**
+     * 🛑 The value between releases cannot be read as one.
+     *
+     * Why it is a word and not a `-dev` suffix: {@see ReleaseLine::tryParse()}
+     * discards suffixes on purpose, so `1.5.0-dev` would upgrade as `1.5.0`.
+     */
+    public function test_the_value_between_releases_is_not_a_release(): void
+    {
+        $this->assertNull(ReleaseLine::tryParse(ReleaseLine::UNRELEASED));
+        $this->assertNotNull(ReleaseLine::tryParse('1.5.0-dev'), 'the reason UNRELEASED is not a suffix');
+    }
+
+    /**
      * 🛑 The stated maximum skip of §15.3, at its exact boundary.
      *
      * Two minors is supported and three is not. A test that only checked "a

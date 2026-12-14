@@ -26,12 +26,9 @@ use Tests\TestCase;
  * which is what makes a forgotten family a named failing assertion rather than
  * a silence.
  *
- * 🛑 **Nothing is owed any more.** Until Phase 42 the sentence was split in
- * two, and an `OWED` list with a ceiling that could only fall carried the seven
- * families no endpoint served (O-05). Phase 42 served them and paid the ceiling
- * down to zero; the list and its ratchet were then removed, because a list that
- * must stay empty is better said as "SERVED alone is the sentence", which is
- * the same gate with no constant left to raise.
+ * 🛑 **Nothing is owed.** There is no list of families still to serve
+ * (O-05): a list that must stay empty is better said as "SERVED alone is the
+ * sentence", which is the same gate with no constant left to raise.
  */
 final class FloorCoverageTest extends TestCase
 {
@@ -70,12 +67,12 @@ final class FloorCoverageTest extends TestCase
         'webhook delivery log' => 'webhook-endpoints/*/deliveries',
         'webhook delivery replay' => 'webhook-endpoints/*/deliveries/*/replay',
         'tokens' => 'tokens',
-        // Phase 42 (RM-26): project-scoped; organisation- and installation-wide
+        // RM-26: project-scoped; organisation- and installation-wide
         // bindings stay on the dashboard and the CLI for now.
         'authentication bindings' => 'projects/*/bindings',
         'reader policies' => 'projects/*/reader-policy',
         'share credentials' => 'projects/*/share-credentials',
-        // Phase 42 (RM-26): reads only. The analytics switches stay on the dashboard.
+        // RM-26: reads only. The analytics switches stay on the dashboard.
         'analytics' => 'projects/*/analytics',
         'branding tokens' => 'branding-tokens',
         'audit export' => 'audit-events',
@@ -92,7 +89,7 @@ final class FloorCoverageTest extends TestCase
     private const BEYOND_THE_FLOOR = [
         'api/v3' => 'the discovery document',
         'projects/*/policy-simulations' => "§8.12.25's simulator, which §8.19.1's parity clause required",
-        // Phase 43 (RM-19 D1-01): what an operator needs to brand without code.
+        // RM-19 (D1-01): what an operator needs to brand without code.
         'projects/*/theme-revisions/*/preview' => "§8.14.6's preview before publish, on one version",
         'projects/*/theme-assets' => "§8.14.11's sanitised upload, which §8.14.7's logo, favicon and social card need",
         'openapi.json' => "§8.19.1's OpenAPI document, which describes the floor rather than serving it",
@@ -101,7 +98,7 @@ final class FloorCoverageTest extends TestCase
         'organisations/*/projects/*/versions' => 'the project versions family reached through that scoping',
         'projects/*/versions/*/uploads' => '§8.4.3 direct artifact upload',
         'projects/*/versions/*/pin' => '§8.6.14 version pinning',
-        'projects/*/versions/*/rollback' => '§8.6.16 rollback',
+        'projects/*/versions/*/rollback' => '§8.8.5 rollback',
         'components/*/min-access' => '§8.7.7 the mount access ceiling',
         'projects/*/visibility' => '§8.12.4 project visibility',
         'projects/*/versions/*/visibility' => '§8.12.4 per-version visibility',

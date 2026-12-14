@@ -30,8 +30,9 @@ use Illuminate\Support\Facades\Cache;
  *
  * This stores one bucket per observation and cumulates at scrape time, where
  * the arithmetic is free and happens once per scrape rather than once per
- * request. {@see Exposition} does the summing, and `MetricStoreTest` asserts
- * the exposed numbers are cumulative — the property that matters — rather than
+ * request. {@see Exposition} does the summing, and
+ * `ExpositionTest::test_histogram_buckets_are_cumulative()` asserts the
+ * exposed numbers are cumulative — the property that matters — rather than
  * asserting the storage shape, which is an implementation detail.
  *
  * ## 🛑 Why there is no series index

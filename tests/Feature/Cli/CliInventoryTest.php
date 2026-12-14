@@ -225,8 +225,9 @@ final class CliInventoryTest extends TestCase
      *
      * An absent entry that has quietly become present is the same failure as a
      * present one that has been renamed: the page says "not built yet" about
-     * something an operator could be running. Phases 34, 35 and 36 each land
-     * some of these, and this is what makes them update the table.
+     * something an operator could be running. The next requirement §8.19.7
+     * gains arrives absent, and when its command lands, this is what makes
+     * the table say so.
      */
     public function test_an_absent_entry_has_not_quietly_landed(): void
     {
@@ -286,12 +287,12 @@ final class CliInventoryTest extends TestCase
             static fn (array $entry): bool => $entry['command'] === null,
         );
 
-        $this->assertLessThanOrEqual(
-            10,
+        $this->assertSame(
+            0,
             CommandInventory::ABSENT_CEILING,
-            'The ceiling may shrink as Phases 34 to 36 land. It must never grow: a '
-                .'twenty-first requirement means amending §8.19.7, which is a conversation '
-                .'rather than an edit.',
+            '§8.19.7\'s minimum set is complete and the ceiling must never grow: a '
+                .'command deleted, or a requirement added unbuilt, means amending §8.19.7, '
+                .'which is a conversation rather than an edit.',
         );
 
         $this->assertCount(

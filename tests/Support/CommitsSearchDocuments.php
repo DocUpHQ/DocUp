@@ -52,7 +52,7 @@ trait CommitsSearchDocuments
     /**
      * 🛑 Organisations created by a test **outside** a fixture.
      *
-     * Phase 30 found the hole by leaving six of them behind:
+     * The hole was found by leaving six of them behind:
      * `SearchApiTest` mints a token in a second organisation to prove §8.2.2's
      * "404, never 403", and that organisation is not a {@see SearchFixture},
      * so nothing swept it. Because these tests commit, the rows survived the
@@ -136,14 +136,14 @@ trait CommitsSearchDocuments
 
         /*
          * 🛑 And the day's analytics salt, which these tests can mint without
-         * touching analytics: since Phase 40 a refusal keys
-         * `access_decisions.ip_hash` with §8.17.3's daily salt (§8.22.1,
-         * D2-08), and a search test's refused scopes are refusals. Committed,
-         * the row would outlive the test, and `RetentionTest` seeds today's
-         * salt with a plain insert that the unique `day` would then refuse —
-         * in another directory, for a reason not in its own file. Nothing else
-         * commits a salt; every other suite rolls back. The memo goes with
-         * the row, for the reason `DailySalt::flushMemo()` gives.
+         * touching analytics: a refusal keys `access_decisions.ip_hash` with
+         * §8.17.3's daily salt (§8.22.1, D2-08), and a search test's refused
+         * scopes are refusals. Committed, the row would outlive the test, and
+         * `RetentionTest` seeds today's salt with a plain insert that the
+         * unique `day` would then refuse — in another directory, for a reason
+         * not in its own file. Nothing else commits a salt; every other suite
+         * rolls back. The memo goes with the row, for the reason
+         * `DailySalt::flushMemo()` gives.
          */
         DB::table('analytics_salts')->delete();
         DailySalt::flushMemo();
@@ -187,10 +187,10 @@ trait CommitsSearchDocuments
          * `DELETE` is not an option: §8.22.1 makes the table append-only
          * with a trigger, and the trigger answers for itself —
          * `SQLSTATE[42000] … 1142 DELETE denied: audit_events is append-only;
-         * purge by DROP PARTITION (SPEC 20.3)` since Phase 38, which made it
-         * raise MySQL's own permission error. The first version of this trait tried
-         * it and every search test failed, **but only once the triggers
-         * existed**, which is CI's state and was not this container's.
+         * purge by DROP PARTITION (SPEC 20.3)`, raised as MySQL's own
+         * permission error. The first version of this trait tried it and every
+         * search test failed, **but only once the triggers existed**, which is
+         * CI's state and was not this container's.
          *
          * `TRUNCATE` is DDL: it does not fire a row trigger, it is what
          * §20.3 means by purging a partitioned table wholesale, and it acts

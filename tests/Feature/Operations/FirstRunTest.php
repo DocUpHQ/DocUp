@@ -17,8 +17,8 @@ use Tests\TestCase;
  * > minutes following the README verbatim."
  *
  * The word that does the work is **verbatim**, and it earned its place. Walking
- * the README on a fresh clone in Phase 36 found that the shipped stack could
- * not be installed at all:
+ * the README on a fresh clone once found that the shipped stack could not be
+ * installed at all:
  *
  *   1. `vendor/` is gitignored, `deploy/Dockerfile` does not run
  *      `composer install`, and `compose.yaml` bind-mounts the source tree over

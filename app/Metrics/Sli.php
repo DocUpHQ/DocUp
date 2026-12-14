@@ -17,7 +17,8 @@ namespace App\Metrics;
  *
  * Nine SLIs, and this enum is the only place they are listed. The exposition
  * iterates it, the operator documentation is generated from it, and
- * `MetricsTest` asserts every case appears in a scrape — so an SLI cannot be
+ * `ExpositionTest::test_every_sli_is_declared_on_an_empty_installation()`
+ * asserts every case appears in a scrape — so an SLI cannot be
  * half-added. A list repeated in three files is a list that disagrees with
  * itself by the third change that touches it; §10.9's partition horizon
  * was written down three times and drifted by a month.

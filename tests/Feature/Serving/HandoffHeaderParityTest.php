@@ -437,10 +437,10 @@ final class HandoffHeaderParityTest extends TestCase
      * 🛑 `config('docup.edge.internal_prefix')` and
      * {@see ArtifactHandoff::INTERNAL_PREFIX} must agree.
      *
-     * Phase 01 put the prefix in configuration; Phase 04 made it a constant on
-     * the interface, because the two edge configurations — deploy/Caddyfile and
-     * deploy/nginx.conf — hardcode it and an operator changing the config value
-     * alone would break every handoff with no error anywhere. Rather than
+     * The prefix is a configuration value and a constant on the interface. The
+     * constant exists because the two edge configurations — deploy/Caddyfile
+     * and deploy/nginx.conf — hardcode it, and an operator changing the config
+     * value alone would break every handoff with no error anywhere. Rather than
      * delete either, they are asserted equal: the constant is what the code
      * uses, and the config value is what an operator reads, so a drift between
      * them is a documentation lie about a security boundary.
@@ -507,16 +507,16 @@ final class HandoffHeaderParityTest extends TestCase
     }
 
     /**
-     * 🛑 PHP must actually accept the upload §8.21.6 documents.
+     * 🛑 PHP must actually accept the upload §8.19.6 documents.
      *
      * The image shipped PHP's defaults — `upload_max_filesize=2M`,
-     * `post_max_size=8M` — while §8.21.6 states the direct upload API's
+     * `post_max_size=8M` — while §8.19.6 states the direct upload API's
      * defaults as "1 GB, 50,000 files, 100:1". So the API rejected anything over
      * 2 MB with a 413 the application never saw and could not explain.
      *
      * No test caught it, and the reason is worth recording: Laravel's
      * `UploadedFile(..., test: true)` bypasses PHP's upload machinery entirely,
-     * so the whole Phase 03 suite exercised the ingestor without ever sending a
+     * so the ingestor's whole suite exercised it without ever sending a
      * real multipart body. Only a curl through the real edge found it.
      *
      * This asserts the ini against the configured cap, which is the part a test
@@ -619,6 +619,9 @@ final class HandoffHeaderParityTest extends TestCase
             'X-Content-Type-Options' => 'nosniff',
             'ETag' => '"'.str_repeat('a', 64).'"',
             'Last-Modified' => 'Wed, 22 Oct 2026 12:00:00 GMT',
+            // §8.10.19's per-domain HSTS (RM-205): lost on the
+            // internal redirect, a domain that opted in is served without it.
+            'Strict-Transport-Security' => 'max-age=31536000',
         ];
     }
 }

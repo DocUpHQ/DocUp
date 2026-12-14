@@ -33,7 +33,7 @@ steps:
   # ignores NODE_PATH, so a pre-baked global install cannot serve a repository
   # whose plugins and theme live in its own node_modules. The install runs in
   # the sandbox, through the CONNECT proxy, with the nftables backstop behind
-  # it - which is exactly the containment Phase 07 built.
+  # it - which is exactly SPEC 8.5.9's containment.
   install:
     # `npm ci` needs a lockfile and is the right command when there is one:
     # it installs exactly what was committed, which is what SPEC 18.13's

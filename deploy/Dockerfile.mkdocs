@@ -11,13 +11,12 @@
 # installs its toolchain at run time needs network access to a package index
 # while running repository code, which is the combination SPEC 8.5.9 spends an
 # allowlisted proxy and an nftables backstop to contain. With the toolchain
-# already in the image, Phase 06's build container runs with `--network none`
-# and the question does not arise.
+# already in the image, a build needs no package index and can run with
+# `--network none`, and the question does not arise.
 #
-# One image is the whole `build.os` enum in Phase 06, because SPEC 17 scopes
-# this phase to "config schema beyond what MkDocs needs" being out of scope.
-# Phase 09's declarative toolchain presets (SPEC 11.4's `DocToolAdapter`) are
-# what make the second one a data file rather than another Dockerfile.
+# Toolchains are declarative presets (SPEC 11.4's `DocToolAdapter`, in
+# resources/toolchains/), so a toolchain that fits an existing image is a data
+# file rather than another Dockerfile.
 
 # The tag names the line and the digest the bytes (CI-10; §9.3.6);
 # deploy/Dockerfile says why. Resolved on 2026-12-10.

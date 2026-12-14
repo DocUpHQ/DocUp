@@ -46,7 +46,9 @@ namespace App\Search;
  *   marked, displayed, and inert, because at no point was it parsed as HTML.
  *
  * {@see SearchResult::$excerpt} stays exactly the concatenation of the
- * segments' text, which `SearchHighlightTest` asserts: an older runtime that
+ * segments' text, which
+ * `SearchHighlighterTest::test_the_segments_spell_the_excerpt()` asserts: an
+ * older runtime that
  * knows nothing of segments still shows the right words, and the two fields can
  * never drift into disagreeing about what the excerpt says.
  */

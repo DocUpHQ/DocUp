@@ -39,7 +39,7 @@
 # The browser is `deploy/verify-oidc.sh`'s, sourced: its per-origin cookie jar,
 # `hop`, and `sign_in`, whose reasons are written down there.
 #
-# Usage, after the Phase 24 job's setup and `deploy/seed-oidc-fixture.php`:
+# Usage, after the OIDC job's setup and `deploy/seed-oidc-fixture.php`:
 #   set -a; . /tmp/oidc-hosts.env; set +a
 #   bash deploy/verify-access-walk.sh
 #

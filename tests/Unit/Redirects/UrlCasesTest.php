@@ -17,9 +17,9 @@ use PHPUnit\Framework\TestCase;
  * cases** each produce the specified status and `Location`."
  *
  * The table is {@see UrlCases}, which is also what the operator guide
- * renders — so this test and the documentation cannot disagree. Phase 17
- * found the cost of the alternative: §8.7.13's mode matrix was prose that
- * had drifted from the code, and the fix was to generate it.
+ * renders — so this test and the documentation cannot disagree. The
+ * alternative has a known cost: §8.7.13's mode matrix was prose that had
+ * drifted from the code, and the fix was to generate it.
  *
  * 🛑 Unit, not feature, and that is a property of the engine rather than a
  * shortcut. §8.11.4 requires "a **fixed deterministic** per-request

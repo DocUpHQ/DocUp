@@ -11,7 +11,7 @@ use Tests\TestCase;
 
 /**
  * 🛑 Every 🛑 requirement of §8 is named by at least one test, with no
- * exceptions (Phase 45, RM-154 L-05; CLAUDE.md rule 4).
+ * exceptions (RM-154 L-05; CLAUDE.md rule 4).
  *
  * The review found requirements marked 🛑 that no test named, which is how a
  * guard can be deleted with CI green. The list is

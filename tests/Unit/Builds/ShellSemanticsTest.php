@@ -12,14 +12,13 @@ use PHPUnit\Framework\TestCase;
 use Symfony\Component\Process\Process;
 
 /**
- * 🛑 §8.4.10: "Build commands MUST run under `set -euo pipefail`" (Phase 45,
- * RM-115).
+ * 🛑 §8.4.10: "Build commands MUST run under `set -euo pipefail`" (RM-115).
  *
- * Until Phase 45 no test mentioned `pipefail`. These tests run the prologue
- * under the interpreter that `ShellSemantics::shell()` names, because a test
- * of the string alone would also pass with a prologue the shell never
- * applied. The case §8.4.10 exists for is a failing command piped into one
- * that succeeds, which `/bin/sh -c` with no flags reports as success.
+ * These tests run the prologue under the interpreter that
+ * `ShellSemantics::shell()` names, because a test of the string alone would
+ * also pass with a prologue the shell never applied. The case §8.4.10 exists
+ * for is a failing command piped into one that succeeds, which `/bin/sh -c`
+ * with no flags reports as success.
  */
 final class ShellSemanticsTest extends TestCase
 {

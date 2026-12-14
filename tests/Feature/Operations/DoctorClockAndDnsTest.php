@@ -17,10 +17,10 @@ use Tests\TestCase;
 /**
  * The last two checks §8.1.9 and §15.4 name, as `docup:doctor` reports them.
  *
- * 🛑 The DNS half is the one §8.1.9 lists **first** and it had been reported as
- * `pending` since Phase 01, through the whole of custom domains and TLS. That
- * is the defect shape this file exists to close: a check listed as pending is
- * visible, and a check listed as pending for eighteen phases is read as a
+ * 🛑 The DNS half is the one §8.1.9 lists **first**, and it was once reported
+ * as `pending` through the whole of custom domains and TLS. That is the
+ * defect shape this file exists to close: a check listed as pending is
+ * visible, and a check listed as pending for long enough is read as a
  * permanent feature of the output.
  *
  * {@see DoctorCommand} resolves a **random label** under each wildcard zone,

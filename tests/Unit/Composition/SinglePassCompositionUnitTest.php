@@ -196,7 +196,7 @@ final class SinglePassCompositionUnitTest extends TestCase
     }
 
     /**
-     * 🛑 §8.7.12's `mkdocs.yml` `!include` variant, by name (Phase 45, RM-200 P15).
+     * 🛑 §8.7.12's `mkdocs.yml` `!include` variant, by name (RM-200 P15).
      *
      * "A contributing repository's own `antora-playbook.yml` or `mkdocs.yml`
      * `!include` cannot add a fourth source or redirect an existing one."

@@ -19,8 +19,8 @@ use App\Artifacts\RejectionCode;
  * *which* rejection fired. "400" does not distinguish a traversal attempt from
  * a trailing-slash mistake.
  *
- * The values carry no `contract.` or `rejected.` prefix from §8.19.15's set,
- * and that is deliberate: §8.19.15 classifies **build** failures. A refused
+ * The values carry no `contract.` or `rejected.` prefix from §8.5.15's set,
+ * and that is deliberate: §8.5.15 classifies **build** failures. A refused
  * request is not a build outcome, and borrowing the vocabulary would put
  * request rejections into the same alert stream as failing builds.
  */
@@ -123,7 +123,7 @@ enum RejectionReason: string
     /** The version resolved but has nothing published (§8.8.3). */
     case NothingPublished = 'version.not_published';
 
-    /** The file is not in the published manifest (§8.4.18). */
+    /** The file is not in the published manifest (§8.7.18). */
     case FileNotFound = 'file.not_found';
 
     /** A reserved first segment used as a mount (§7.3). */

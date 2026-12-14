@@ -29,12 +29,11 @@ use Tests\TestCase;
  *
  * §10.8 requires every epoch to declare five things — what bumps it, which
  * caches key on it, its maximum staleness, its fail-closed behaviour, and this
- * test. Two epochs are implemented in Phases 03 and 04, and both claim a bound
- * of **0**. A bound of zero is the one that can be proved exactly rather than
+ * test. Two epochs claim a bound of **0**. A bound of zero is the one that can be proved exactly rather than
  * measured, and this file proves each of them the way it is achieved:
  *
  * - `routing_epoch` is 0 because **nothing caches a resolution** (§8.9.10 as
- *   amended in Phase 43): the snapshot is loaded per request, so the request
+ *   amended): the snapshot is loaded per request, so the request
  *   after a bump is routed by the bumped state.
  * - `serving_epoch` is 0 because it moves **inside the compare-and-swap**, under
  *   the same row lock as the pointer, so no reader sees one without the other.
@@ -282,9 +281,8 @@ final class InvalidationEpochTest extends TestCase
      * 🛑 §10.8 requires every epoch to declare all five properties. Asserted
      * here so an epoch added later cannot be half-declared.
      *
-     * 🛑 **Eight, named (RM-50).** Phase 30 added
-     * `search_policy_generation` to §10.8's table, and this test went on
-     * counting seven because it counted the enum, not the table. The list is
+     * 🛑 **Eight, named (RM-50).** `search_policy_generation` joined §10.8's
+     * table after this test was written, and it went on counting seven because it counted the enum, not the table. The list is
      * now §10.8's rows in their order, so a row added to one and not the other
      * fails here. `ArchitectureTest` holds the same eight column names for its
      * single-writer rule.
@@ -335,15 +333,15 @@ final class InvalidationEpochTest extends TestCase
      * that moves it has to be admitted, because an unenforced control that
      * looks enforced is worse than an absent one.
      *
-     * 🛑 **Phase 21 changed the shape of this test, not its strictness.** It
-     * used to read "the two with a bound of 0 are the two that are
-     * implemented", which was a true observation about Phases 03 and 04 and
-     * not a property of the registry. What is asserted instead is the list
+     * 🛑 **The shape of this test changed, not its strictness.** It used to
+     * read "the two with a bound of 0 are the two that are implemented",
+     * which was a true observation at the time and not a property of the
+     * registry. What is asserted instead is the list
      * itself, exactly — so an epoch going live, or one quietly claiming to
      * be, fails here.
      *
-     * 🛑 **And it worked twice.** Phase 22 made `identity_epoch` live and this
-     * assertion is what noticed. Phase 40 makes `permission_epoch` live (RM-79):
+     * 🛑 **And it worked twice.** `identity_epoch` going live is what this
+     * assertion noticed first. `permission_epoch` is live too (RM-79):
      * `App\Auth\RoleAssignments` bumps it on every role grant and revoke, the
      * dashboard compares it on every request, and the grant carries it as the
      * third term of its combined epoch, so a role revoked mid-session denies

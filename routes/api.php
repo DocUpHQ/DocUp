@@ -70,18 +70,16 @@ use Illuminate\Support\Facades\Route;
 
 /*
 |------------------------------------------------------------------------------
-| REST API v3 (SPEC 8.21)
+| REST API v3 (SPEC 8.19)
 |------------------------------------------------------------------------------
-| 🛑 v3, not v1. SPEC 8.21.1 names "REST API v3" and the version number is part
+| 🛑 v3, not v1. SPEC 8.19.1 names "REST API v3" and the version number is part
 | of the Read the Docs compatibility story (SPEC 3, SPEC 20.4): an importer and a
 | CI script written against RTD's v3 should find the shape it expects at the
 | path it expects. Starting at v1 would have been a tidier-looking decision that
 | made every migrated pipeline rewrite its URLs.
 |
-| Phase 03 serves only the direct artifact upload of SPEC 8.21.6 and the SPEC
-| 8.8.5 pointer controls. The rest of SPEC 8.21.1's floor arrives with the
-| features it describes - SPEC 4.3 forbids an endpoint for a thing that does not
-| exist yet.
+| Each endpoint arrives with the feature it describes, because SPEC 4.3 forbids
+| an endpoint for a thing that does not exist yet.
 |
 | 🛑 No tenant appears in these paths. The token carries the organisation (see
 | AuthenticateApiToken), which is what SPEC 8.9.4 requires: no request header or
@@ -102,7 +100,7 @@ Route::prefix('api/v3')
      * on any other host is refused before maintenance mode or a token is
      * consulted.
      *
-     * `docup.security_headers` outermost of all (Phase 38, D1-02 and S2-21),
+     * `docup.security_headers` outermost of all (D1-02 and S2-21),
      * so every refusal above carries §8.14.16's headers too.
      *
      * 🛑 `docup.trust_proxies` before everything that reads the client's
@@ -130,7 +128,7 @@ Route::prefix('api/v3')
 
         Route::prefix('projects/{project}/versions/{version}')->group(function (): void {
             /*
-             * SPEC 8.21.6's direct artifact upload. POST rather than PUT: each
+             * SPEC 8.19.6's direct artifact upload. POST rather than PUT: each
              * upload creates a new build, so the call is not idempotent and
              * must not advertise itself as such - a CI system retrying a PUT on
              * a timeout would silently produce two builds either way, but with
@@ -327,8 +325,8 @@ Route::prefix('api/v3')
             ->name('api.v3.projects.share-credentials.destroy');
 
         /*
-         * §8.19.1's analytics, audit export and branding tokens (Phase 42,
-         * RM-26). All three are reads. Analytics needs `project.update`, as
+         * §8.19.1's analytics, audit export and branding tokens
+         * (RM-26). All three are reads. Analytics needs `project.update`, as
          * the dashboard's analytics page does (§6 gives analytics to the
          * project admin, not to an auditor); the audit chain needs
          * `audit.read` and is the token's own organisation's; the token
@@ -367,8 +365,8 @@ Route::prefix('api/v3')
             ->name('api.v3.projects.theme-revisions.publish');
 
         /*
-         * §8.14.6's preview on one version, and §8.14.11's upload (Phase 43,
-         * RM-19 D1-01). A preview needs only `project.view`: it reads a
+         * §8.14.6's preview on one version, and §8.14.11's upload (RM-19
+         * D1-01). A preview needs only `project.view`: it reads a
          * revision somebody with `project.update` drafted and changes nothing
          * a reader receives. An upload needs `project.update`, as a draft does.
          */
@@ -730,7 +728,7 @@ Route::prefix('api/v3')
             ->name('api.v3.versions.manifests.show');
 
         /*
-         * §8.7.25's build environment variables, under the component they are
+         * §8.5.25's build environment variables, under the component they are
          * scoped to.
          *
          * 🛑 Writes take `organisation.component.manage` and reads take
@@ -975,7 +973,7 @@ Route::prefix('api/v3')
 |
 | No `api.token`: the signature IS the credential, and a bearer token the
 | provider does not have would make the endpoint unreachable. The throttle
-| is §9.4.5's "webhook ingestion per integration" limiter.
+| is §9.3.5's "webhook ingestion per integration" limiter.
 */
 Route::post('_/webhook/{integration}', WebhookController::class)
     // The sender's address, not the edge's, for the per-IP limit (RM-69).

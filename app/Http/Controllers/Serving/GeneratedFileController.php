@@ -16,9 +16,11 @@ use App\Seo\RobotsTxt;
 use App\Serving\ArtifactHandoff;
 use App\Serving\CachePolicy;
 use App\Serving\ManifestReader;
+use App\Serving\RoutingSnapshot;
 use App\Serving\RoutingSnapshotLoader;
 use App\Serving\SnapshotMount;
 use App\Serving\SnapshotVersion;
+use App\Serving\TransportSecurity;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -85,13 +87,20 @@ final class GeneratedFileController
      */
     public function __invoke(Request $request): Response
     {
+        $snapshot = $this->snapshots->load((string) $request->getHost());
+
+        // §8.10.19's HSTS on every response from this host (RM-205): {@see TransportSecurity}.
+        return TransportSecurity::apply($request, $snapshot, $this->serve($request, $snapshot));
+    }
+
+    /** One generated-file request, before the host's HSTS. */
+    private function serve(Request $request, RoutingSnapshot $snapshot): Response
+    {
         $file = (string) $request->route('docupGeneratedFile');
 
         if (! in_array($file, GeneratedStore::FILES, true)) {
             return $this->absent('generated.unknown_file');
         }
-
-        $snapshot = $this->snapshots->load((string) $request->getHost());
         $path = RejectNonCanonicalPath::rawPath($request);
 
         /*
@@ -101,7 +110,7 @@ final class GeneratedFileController
          * whatever is at the root. §8.11.6's "per domain mount" is this
          * line.
          */
-        $mount = $this->mountFor($snapshot->mounts, $path, $file);
+        $mount = $this->mountFor($snapshot, $path, $file);
 
         if ($mount === null) {
             /*
@@ -213,12 +222,23 @@ final class GeneratedFileController
             return null;
         }
 
+        /*
+         * 🛑 Under `html/`, which is where a build's file is (RM-204
+         * P38-F1). Every manifest entry sits under one of §8.4.5's format
+         * directories and the ingestor refuses a top-level one, so a bare
+         * `sitemap.xml` can never be found in a build, and DocUp's own copy
+         * would always win, against §8.11.6. The HTML
+         * tree is the one a generator writes these files into: MkDocs puts
+         * `sitemap.xml` beside `index.html`, as Sphinx and the llms plugins do.
+         */
+        $shipped = 'html/'.$file;
+
         foreach ($this->manifests->mounts($version->publishedManifestId) as $componentMount) {
             if ($componentMount['build_id'] === null || ! $componentMount['is_primary']) {
                 continue;
             }
 
-            if (! isset($this->manifests->files($componentMount['build_id'])[$file])) {
+            if (! isset($this->manifests->files($componentMount['build_id'])[$shipped])) {
                 continue;
             }
 
@@ -226,7 +246,7 @@ final class GeneratedFileController
                 return null;
             }
 
-            return $this->manifests->storageKeyFor($componentMount['build_id'], $file);
+            return $this->manifests->storageKeyFor($componentMount['build_id'], $shipped);
         }
 
         return null;
@@ -254,42 +274,33 @@ final class GeneratedFileController
     }
 
     /**
-     * @param  list<SnapshotMount>  $mounts
+     * The mount whose root this file is, or null when the path is not a mount root.
+     *
+     * 🛑 Matched exactly as the resolver's first step matches a domain mount,
+     * by {@see RoutingSnapshot::matchFor()}: the longest stored prefix on a
+     * segment boundary of the path without its leading slash. This used to
+     * compare the raw path's `/docs` with the stored `docs`, which never
+     * matched, so a prefixed mount's four files all went to the document path
+     * and answered 404 (RM-259). Only the root mount, whose prefix is empty,
+     * worked.
+     *
+     * The file has to be the whole remainder. `/en/v1/sitemap.xml` on a root
+     * mount leaves `en/v1/sitemap.xml`, which is a build's file at its own
+     * URL and belongs to the document path.
+     *
+     * A redirect-mode mount has no files of its own (§8.10.2). Its requests
+     * go to the document path too, which answers them with the mount's 301,
+     * as it answers its pages.
      */
-    private function mountFor(array $mounts, string $path, string $file): ?SnapshotMount
+    private function mountFor(RoutingSnapshot $snapshot, string $path, string $file): ?SnapshotMount
     {
-        $prefix = substr($path, 0, strlen($path) - strlen($file) - 1);
-        $prefix = $prefix === '' ? '' : rtrim($prefix, '/');
+        $match = $snapshot->matchFor($path);
 
-        foreach ($mounts as $mount) {
-            if ($mount->mode === 'redirect') {
-                continue;
-            }
-
-            if (rtrim($mount->pathPrefix, '/') === $prefix) {
-                /*
-                 * An exact prefix match is the answer, and there is at most
-                 * one: §10.5 puts `UNIQUE (domain_id, path_prefix)` on the
-                 * table.
-                 */
-                return $mount;
-            }
+        if ($match === null || $match->remainder !== $file || $match->mount->mode === 'redirect') {
+            return null;
         }
 
-        /*
-         * 🛑 There was a root-mount fallback here — `$best = $mount` when both
-         * `$prefix` and `$mount->pathPrefix` were empty — and it was dead code
-         * from the day it was written. `rtrim('', '/')` and `rtrim('/', '/')`
-         * are both `''`, so a root mount against an empty prefix has already
-         * matched exactly and returned above. A 2026-12-05 analyser bump
-         * proved it ("Result of && is always false") rather than anybody
-         * reading it.
-         *
-         * Deleted rather than kept as a belt: a branch that cannot run is not
-         * a safety net, it is a second answer to a question §10.5's
-         * `UNIQUE (domain_id, path_prefix)` already makes single-valued.
-         */
-        return null;
+        return $match->mount;
     }
 
     /** @return array<string, string> */

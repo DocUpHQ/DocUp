@@ -474,9 +474,9 @@ final class ExitCriteriaTest extends TestCase
         /*
          * 🛑 A real policy write, through the one place §10.8 allows an epoch
          * to be bumped. Writing the column by hand would test the comparison
-         * and not the wiring — and the wiring is the part that was missing
-         * before this phase: `SnapshotProject::$policyGeneration` has been
-         * carried since Phase 21 and nothing read it.
+         * and not the wiring — and the wiring is the part that goes missing:
+         * `SnapshotProject::$policyGeneration` was once carried with nothing
+         * reading it.
          */
         Invalidation::bumpAuthz(
             projectId: $this->fixture->project->id,

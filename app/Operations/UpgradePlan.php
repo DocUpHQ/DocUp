@@ -125,11 +125,12 @@ final class UpgradePlan
         $refusals = [];
 
         if ($this->toStamp === null) {
-            $refusals[] = 'this build carries no release stamp, so there is no version to upgrade to. '
-                .'DOCUP_RELEASE is set by the release process; an unstamped image is a development '
-                .'build and is not upgraded, it is rebuilt.';
+            $refusals[] = 'this tree carries no release stamp, so there is no version to upgrade to. '
+                .'A release tag carries its number in the RELEASE file at the root of the tree; '
+                .'between releases the file says "'.ReleaseLine::UNRELEASED.'". Check out the release '
+                .'you are upgrading to: a development tree is not upgraded, it is rebuilt.';
         } elseif ($this->to === null) {
-            $refusals[] = 'DOCUP_RELEASE is "'.$this->toStamp.'", which is not a MAJOR.MINOR.PATCH '
+            $refusals[] = 'the RELEASE file says "'.$this->toStamp.'", which is not a MAJOR.MINOR.PATCH '
                 .'release identifier. The jump rule of §15.3 cannot be applied to it.';
         }
 

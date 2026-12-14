@@ -21,7 +21,8 @@ namespace App\Config;
  * "A monorepo contributing three components holds three configuration files
  * at three paths." One file at the root cannot say three different things.
  *
- * 🛑 **The order is the same list the fetcher walks**, and `ConfigDiscoveryTest`
+ * 🛑 **The order is the same list the fetcher walks**, and
+ * `ConfigContractTest::test_the_fetcher_walks_the_same_discovery_order()`
  * asserts that `deploy/fetch-entrypoint.sh` contains exactly these names in
  * exactly this order. The fetcher is the thing that actually looks in the
  * working tree — it is the only container that has one — so a divergence

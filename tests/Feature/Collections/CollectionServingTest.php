@@ -303,9 +303,9 @@ final class CollectionServingTest extends TestCase
         $link = (string) $this->getExactly("http://{$this->host}/en/v1/only-english.html")
             ->headers->get('Link');
 
-        // No alternates. The canonical link is still there — Phase 18 put
-        // §8.11.9 in the same header — and asserting the header is empty
-        // would now be asserting that the canonical link is missing.
+        // No alternates. The canonical link is still there — §8.11.9 puts it
+        // in the same header — and asserting the header is empty would be
+        // asserting that the canonical link is missing.
         $this->assertStringNotContainsString('hreflang', $link, 'a page with no translation has no alternates');
         $this->assertStringContainsString('rel="canonical"', $link);
     }
@@ -355,9 +355,9 @@ final class CollectionServingTest extends TestCase
         Cache::flush();
 
         /*
-         * 🛑 No `hreflang`, rather than no `Link` at all. Phase 18 added
-         * §8.11.9's `rel=canonical` to the same header, so asserting the
-         * header is absent would now be asserting that the canonical link is
+         * 🛑 No `hreflang`, rather than no `Link` at all. §8.11.9's
+         * `rel=canonical` is in the same header, so asserting the header is
+         * absent would be asserting that the canonical link is
          * missing — which is a different claim, and a wrong one.
          */
         $link = (string) $this->getExactly("http://{$host}/en/v1/")->headers->get('Link');
@@ -615,9 +615,8 @@ final class CollectionServingTest extends TestCase
         $this->assertStringNotContainsString($private, $flat, '🛑 the payload offered a members-only page');
 
         /*
-         * The banner is looked for among the notifications, by kind. Since
-         * Phase 43 (RM-20 D1-06) every payload carries the chrome's sentence
-         * templates, keyed `banner_page_untranslated` among others, so a search
+         * The banner is looked for among the notifications, by kind. Every
+         * payload carries the chrome's sentence templates (RM-20, D1-06), keyed `banner_page_untranslated` among others, so a search
          * of the whole payload for the word finds the dictionary, not a banner.
          */
         $notifications = $payload->json('notifications');
@@ -699,7 +698,7 @@ final class CollectionServingTest extends TestCase
      * collection index, indistinguishably from not existing."
      *
      * 🛑 Reached by making a member private after it joined, which is the
-     * only way left to reach it. Since Phase 40, §8.10.20 refuses to attach a
+     * only way left to reach it. §8.10.20 refuses to attach a
      * private project to a public collection at all, because the member would
      * share the parent's browser origin (L-09). Narrowing a project's
      * visibility is never refused on that account, since refusing it would
@@ -747,8 +746,8 @@ final class CollectionServingTest extends TestCase
      * 🛑 §8.12.8's intersection, on the read side: a public project reached
      * through a narrowing mount is not a public page.
      *
-     * The narrowing mount is written as a row, as one stored before Phase 40
-     * would be. Attaching it is refused now: on the public parent's hostname
+     * The narrowing mount is written as a row, as one stored before that
+     * refusal existed would be. Attaching it is refused now: on the public parent's hostname
      * it would be a second privacy level (§8.10.20, L-09), which is asserted
      * first. The read side has to hold for the rows already stored.
      */
@@ -826,9 +825,9 @@ final class CollectionServingTest extends TestCase
      * 🛑 L-09: a member at another privacy level is refused, and nothing it
      * would have written survives.
      *
-     * A member is a mount on its parent's hostname (§8.10.1). Until Phase 40
-     * attaching one checked nothing about the origin it joined, so a
-     * members-only project could share one with this public portal.
+     * A member is a mount on its parent's hostname (§8.10.1). Attaching one
+     * once checked nothing about the origin it joined, so a members-only
+     * project could share one with this public portal (L-09).
      */
     public function test_a_member_at_another_privacy_level_is_refused_and_leaves_nothing_behind(): void
     {
@@ -849,8 +848,8 @@ final class CollectionServingTest extends TestCase
     /**
      * §8.10.20's flag follows a member on and off the parent's hostname.
      *
-     * Before Phase 40 a member's mount never touched it, so a portal carrying
-     * members reported itself as an origin nobody shared.
+     * If a member's mount did not touch it, a portal carrying members would
+     * report itself as an origin nobody shared.
      */
     public function test_the_shared_origin_flag_follows_a_member_on_and_off_the_parents_hostname(): void
     {
@@ -870,7 +869,7 @@ final class CollectionServingTest extends TestCase
      * 🛑 §8.9.10: attaching, re-hanging and detaching a member each move the
      * routing epoch of every project on the parent's hostname, so nothing
      * keyed on it (canonical locations, redirect sets) keeps the old URL
-     * (RM-235). Until Phase 45 none of the three did.
+     * (RM-235).
      */
     public function test_every_membership_change_moves_the_routing_epoch_of_the_hostname(): void
     {

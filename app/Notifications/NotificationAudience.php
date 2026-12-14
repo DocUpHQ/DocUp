@@ -55,7 +55,7 @@ enum NotificationAudience: string
     case Subject = 'subject';
 
     /**
-     * §12.20's operator alert: whoever holds `installation_owner`.
+     * §8.12.20's operator alert: whoever holds `installation_owner`.
      *
      * 🛑 Not the project's owners, even for an event that names a project.
      * A break-glass grant is access somebody took **over** a project's own

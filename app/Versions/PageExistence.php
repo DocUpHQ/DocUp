@@ -48,7 +48,8 @@ final readonly class PageExistence
      * is where that rule is applied on the serving path and is 🛑 **frozen at
      * Phase 04** (§17.4), so this is a second site for the same two-line rule —
      * taken deliberately rather than by touching the freeze, and
-     * `PageExistenceTest` asserts the two agree for both forms.
+     * `PageExistenceTest::test_the_key_it_looks_up_is_the_key_the_resolver_serves()`
+     * asserts the two agree for both forms.
      *
      * §8.6.11's answer is only as good as the key it looks up: asking the
      * manifest for `html/guide/` finds nothing in a tree that holds

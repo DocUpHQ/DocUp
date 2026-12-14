@@ -11,7 +11,7 @@ namespace App\Serving;
  * What the second half of the grammar decided (§7.3's last two steps).
  *
  * 🛑 Every answer here comes from the published manifest, never from storage.
- * §8.4.18: the manifest "MUST drive the 404 chain, strong ETags, 404
+ * §8.7.18: the manifest "MUST drive the 404 chain, strong ETags, 404
  * suggestions, cross-version page existence and link validation **without a
  * storage existence probe per request**". A `HEAD` to an object store per 404 is
  * the latency and the bill this design exists to avoid, and the 404 path is the

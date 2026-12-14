@@ -111,19 +111,18 @@ final class ComposeFilesTest extends TestCase
         $this->assertStringContainsString('# Eight services and no external account', $production, 'the header states the count this test asserts');
 
         //
-        // 🛑 `worker` and `runner` are both here from Phase 06, and they are
-        // different things: `worker` is the queue worker in SPEC 11.2's app
-        // zone, holding the database credentials; `runner` is the sandbox
-        // broker in the runner zone, holding the container-runtime socket
-        // and no credentials at all. Phase 01 had one service called
-        // `runner` doing the first job, which is why the rename happened.
+        // 🛑 `worker` and `runner` are both here, and they are different
+        // things: `worker` is the queue worker in SPEC 11.2's app zone,
+        // holding the database credentials; `runner` is the sandbox broker in
+        // the runner zone, holding the container-runtime socket and no
+        // credentials at all. One service called `runner` once did the first
+        // job, which is why the rename happened.
         //
-        // 🛑 `scheduler` is here from Phase 11, and it is asserted rather
-        // than merely present because its ABSENCE is what went unnoticed
-        // for four phases. routes/console.php has scheduled SPEC 8.22.1's
-        // daily signed audit anchor and SPEC 8.22.6's mandatory hard purge
-        // since Phase 02, and nothing ran `schedule:work`, so neither had
-        // ever executed in a deployment. A scheduler that is absent looks
+        // 🛑 `scheduler` is asserted rather than merely present because its
+        // ABSENCE once went unnoticed. routes/console.php schedules SPEC
+        // 8.22.1's daily signed audit anchor and SPEC 8.22.6's mandatory hard
+        // purge, and while nothing ran `schedule:work`, neither had ever
+        // executed in a deployment. A scheduler that is absent looks
         // exactly like one with nothing due, which is why the only thing
         // that can catch it is a test naming it.
         foreach (['app:', 'db:', 'cache:', 'worker:', 'runner:', 'scheduler:'] as $service) {
@@ -143,8 +142,7 @@ final class ComposeFilesTest extends TestCase
     /**
      * SPEC 8.5.13: the runner is a separate service from the application
      * because it is the sole holder of the container-runtime socket, and no
-     * request-handling process may hold one. Separate since Phase 01, so the
-     * boundary was never retrofitted — Phase 06 only had to fill it in.
+     * request-handling process may hold one.
      *
      * `RunnerIsolationTest` asserts what each side may hold; this asserts
      * only that the two are distinct.
@@ -152,7 +150,7 @@ final class ComposeFilesTest extends TestCase
     /**
      * 🛑 §8.12.22's "boot-time **and** CI check" has its boot-time half (C-06).
      *
-     * Until Phase 40 only CI ran `deploy/containment-self-test.sh`, while two
+     * `deploy/containment-self-test.sh` once ran only in CI, while two
      * docblocks said it ran at start-up. The service is a one-shot that waits
      * for the app, and the app never waits for it: the edge the probe goes
      * through IS the app container, so the other dependency could never be
@@ -206,7 +204,7 @@ final class ComposeFilesTest extends TestCase
      * The FrankenPHP base image ships a HEALTHCHECK that curls Caddy's admin
      * API on port 2019. The runner is a queue worker and serves no HTTP, so
      * inheriting it leaves the container permanently unhealthy - which is the
-     * state it was actually found in during Phase 01.
+     * state it was once found in.
      *
      * That matters beyond tidiness: anything gated on
      * `condition: service_healthy` for the runner would wait for ever, and

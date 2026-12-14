@@ -219,8 +219,8 @@ final class BuildLogTest extends TestCase
     {
         // §9.4's `buildlog-006`: 🛑 the middle is the right half to lose.
         // The first lines say what the build was asked to do and the last say
-        // what went wrong; a naive stop-at-10-MiB - which Phase 06 shipped -
-        // loses the error on exactly the builds that need reading.
+        // what went wrong; a naive stop-at-10-MiB loses the error on exactly
+        // the builds that need reading.
         $this->assertStringContainsString('head 2 MiB', AbuseCorpus::expect('buildlog-006'));
 
         $log = BuildLog::open($this->buildHex);

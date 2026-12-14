@@ -27,7 +27,7 @@ final class PartitionedTableTest extends TestCase
         /*
          * 🛑 §10.9 names six hot tables and partitions two of them. If a
          * partitioned table were not on the hot list, its DDL would not be
-         * governed by the expand/contract classifier Phase 36 built — so the
+         * governed by the expand/contract classifier — so the
          * two lists are tied together here rather than kept in step by hand.
          */
         foreach (PartitionedTable::all() as $table) {

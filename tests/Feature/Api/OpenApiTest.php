@@ -331,7 +331,7 @@ final class OpenApiTest extends TestCase
      */
     private const array UNWALKED = [
         'api.v3.builds.show' => 'needs a build row whose §8.5 access decision resolves, which is '
-            .'BuildAccessTest\'s subject rather than this contract\'s',
+            .'BuildLogApiTest\'s subject rather than this contract\'s',
         'api.v3.builds.log' => 'needs a log artifact on the object store, which §8.5.14\'s own '
             .'tests fetch; the response is undescribed here in any case',
         'api.v3.search' => 'needs a published index, which §8.14 builds; the response is '
@@ -402,7 +402,7 @@ final class OpenApiTest extends TestCase
         /*
          * Two teams and two components. `shared` is team-owned and carries a
          * grant, the source and the variable; `docs` is organisation-owned,
-         * and since Phase 40 that needs a grant too — §8.7.8's "Mounting is
+         * and that needs a grant too — §8.7.8's "Mounting is
          * not implicitly organisation-wide" (B-03). So the operator joins
          * `consumers` and `docs` is granted to it before the operator's own
          * token mounts it ({@see MountPolicy::permitsActor()} admits a team
@@ -1057,7 +1057,7 @@ final class OpenApiTest extends TestCase
                 Capability::ProjectPolicySimulate,
                 Capability::TokenMint,
                 Capability::TokenRevoke,
-                // Phase 42's audit export (§8.22.1) is walked like every other GET.
+                // The audit export (§8.22.1) is walked like every other GET.
                 Capability::AuditRead,
             ],
         );

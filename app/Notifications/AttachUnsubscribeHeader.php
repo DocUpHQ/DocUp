@@ -29,8 +29,8 @@ use Illuminate\Mail\Events\MessageSending;
  * `App\Notifications`' classes implements `ShouldQueue`, so the send happens
  * inside {@see self::during()}; a queued one would run in another process with
  * the static unset and silently lose its header.
- * `UnsubscribeHeaderTest::test_no_notification_is_queued()` asserts the
- * premise rather than leaving it as a comment.
+ * `UnsubscribeTest::test_no_notification_in_the_subsystem_is_queued()`
+ * asserts the premise rather than leaving it as a comment.
  */
 final class AttachUnsubscribeHeader
 {

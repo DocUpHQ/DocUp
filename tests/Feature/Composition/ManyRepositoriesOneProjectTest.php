@@ -195,9 +195,9 @@ final class ManyRepositoriesOneProjectTest extends TestCase
     /**
      * 🛑 "Pushing to repository 2 rebuilds only source 2."
      *
-     * Three **separate** repositories this time, not one monorepo: Phase
-     * 13's fan-out narrowed within a repository, and this is the claim
-     * across them. Asserted on the enqueued job list, like Phase 13's,
+     * Three **separate** repositories, not one monorepo: the fan-out within
+     * a repository is {@see ComponentLifecycleTest}'s claim, and this is the
+     * claim across them. Asserted on the enqueued job list, as that one is,
      * because a build that runs and discards its output still satisfies
      * "the site did not change".
      */
@@ -382,7 +382,7 @@ final class ManyRepositoriesOneProjectTest extends TestCase
      * 🛑 A declared nav entry naming a page the build did not produce is
      * recorded, not served silently.
      *
-     * **Found by dogfooding in Phase 17**, and it was silent. §8.7.6 offers
+     * **Found by dogfooding**, and it was silent. §8.7.6 offers
      * `.docup.yaml` `nav:` and the generator's own output as two sources of
      * one fragment, and they are not interchangeable: the extractor emits
      * the URLs the build wrote, while a hand-written `nav:` is whatever the

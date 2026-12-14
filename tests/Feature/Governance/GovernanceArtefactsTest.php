@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Governance;
 
+use App\Operations\ReleaseLine;
+use Illuminate\Support\Facades\Process;
 use Symfony\Component\Yaml\Yaml;
 use Tests\Feature\Docs\RunbookTest;
 use Tests\TestCase;
@@ -234,6 +236,58 @@ final class GovernanceArtefactsTest extends TestCase
                 "CONTRIBUTING points at {$present} and it is not there",
             );
         }
+    }
+
+    /**
+     * 🛑 A release tag must name the release its tree's RELEASE file names
+     * (RM-261).
+     *
+     * `docup:upgrade` takes its stamp from that file, so the file is what makes
+     * a checked-out tag upgradeable. The check is run here, not just read:
+     * against a file this test writes, with the one tag that must pass and
+     * three that must not.
+     */
+    public function test_a_release_tag_must_match_the_trees_release_file(): void
+    {
+        $release = (string) file_get_contents(base_path('.github/workflows/release.yml'));
+
+        $this->assertStringContainsString('php .github/scripts/release-stamp.php "$TAG"', $release, 'the release workflow runs the check');
+        // The tag the build job validated (CI-09), through the environment,
+        // never interpolated into the script.
+        $this->assertStringContainsString('TAG: ${{ steps.version.outputs.tag }}', $release, 'the validated tag arrives through the environment');
+
+        $file = sys_get_temp_dir().'/docup-release-'.bin2hex(random_bytes(6));
+
+        try {
+            file_put_contents($file, "1.4.0\n");
+            $this->assertSame(0, $this->releaseStamp('v1.4.0', $file), 'the tag the file names');
+            $this->assertSame(1, $this->releaseStamp('v1.5.0', $file), 'a tag the file does not name');
+            $this->assertSame(1, $this->releaseStamp('nightly', $file), 'a tag that is not a release');
+
+            file_put_contents($file, ReleaseLine::UNRELEASED."\n");
+            $this->assertSame(1, $this->releaseStamp('v1.4.0', $file), 'a tree that is not a release');
+        } finally {
+            unlink($file);
+        }
+
+        /*
+         * And this tree is one or the other. A value that is neither would be
+         * refused by `docup:upgrade` with a reason nobody intended.
+         */
+        $written = trim((string) file_get_contents(base_path('RELEASE')));
+
+        $this->assertTrue(
+            $written === ReleaseLine::UNRELEASED || ReleaseLine::tryParse($written) !== null,
+            'RELEASE must say "'.ReleaseLine::UNRELEASED.'" or name a release, and it says: '.$written,
+        );
+    }
+
+    /** The exit code of `.github/scripts/release-stamp.php` for a tag and a RELEASE file. */
+    private function releaseStamp(string $tag, string $file): int
+    {
+        return (int) Process::path(base_path())
+            ->run([PHP_BINARY, '.github/scripts/release-stamp.php', $tag, $file])
+            ->exitCode();
     }
 
     private function governance(): string

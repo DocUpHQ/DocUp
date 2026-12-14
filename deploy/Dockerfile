@@ -15,7 +15,7 @@
 # nobody. Only the one binary is copied out of it, further down.
 FROM composer:2@sha256:faffbcaa22e8687143d4d26d474105f78a9ab13cd2835e3292b52d2768d75e50 AS composer
 
-# 🛑 PINNED TO THE 8.5 LINE, not `latest`. Phase 30, 2026-12-05.
+# 🛑 PINNED TO THE 8.5 LINE, not `latest` (2026-12-05).
 #
 # `latest` moved to PHP 8.6.0 on 2026-11-24 and took every image build with it:
 # 8.6 dropped the legacy Zend compatibility macros (`XtOffsetOf`, `zval_dtor`,
@@ -65,7 +65,7 @@ FROM dunglas/frankenphp:1-php8.5@sha256:5d79780df5aabf790f6812481b2515a209a5a9a1
 # 🛑 `ldap` is in the IMAGE and a composer `suggest`, which is not a
 # contradiction. SPEC 11.2's original plan was `directorytree/ldaprecord` as a
 # library with the extension suggested; that library declares `ext-ldap` in its
-# own `require`, so the suggestion was unreachable — amended in place, Phase 26b.
+# own `require`, so the suggestion was unreachable, and §11.2 is amended in place.
 # DocUp now calls `ldap_*` directly behind its own final boundary, so an
 # installation that never configures LDAP resolves and runs without the
 # extension, while the shipped container has it and the driver works out of the
@@ -189,8 +189,7 @@ RUN set -eux; \
 # 🛑 pcov is INSTALLED and DISABLED (SPEC 8.9.1, SPEC 9.4).
 #
 # SPEC 8.9.1 requires the resolver to sustain >=95% branch coverage and >=80%
-# mutation score, and neither can be claimed without a coverage driver. Phase 04
-# could not measure its own exit criterion until this line existed.
+# mutation score, and neither can be measured without a coverage driver.
 #
 # Disabled by default because it is instrumentation: it costs nothing when off,
 # and it must not be on for a normal test run or a production boot. Pest enables
@@ -202,7 +201,7 @@ RUN set -eux; \
 # over by reporting line coverage as though it were branch coverage.
 RUN echo "pcov.enabled=0" > /usr/local/etc/php/conf.d/20-pcov.ini
 
-# 🛑 SPEC 8.21.6: the direct artifact upload API accepts a 1 GB archive.
+# 🛑 SPEC 8.19.6: the direct artifact upload API accepts a 1 GB archive.
 #
 # The image shipped PHP's defaults — upload_max_filesize=2M,
 # post_max_size=8M — so the API rejected anything over 2 MB while
@@ -223,10 +222,10 @@ RUN { \
     } > /usr/local/etc/php/conf.d/30-docup-uploads.ini
 # 🛑 ASVS 5.0.0 V13.4.2: `X-Powered-By: PHP/8.5.11` on every response.
 #
-# Found by Phase 37's ASVS matrix, probing a running edge. The Caddyfile
-# already strips `X-Powered-By` on the artifact handoff (§8.9.8's header set),
-# which is the path that serves documentation — so the leak was only ever on
-# the dashboard and API responses, which is exactly where nobody looked.
+# Found by the ASVS matrix, probing a running edge. The Caddyfile strips
+# `X-Powered-By` on the artifact handoff (§8.9.8's header set), which is the
+# path that serves documentation, so without this the leak is on the dashboard
+# and API responses, which is exactly where nobody looks.
 #
 # It is a version banner, not a vulnerability: what it costs is that an
 # attacker reads the patch level off a header instead of fingerprinting for

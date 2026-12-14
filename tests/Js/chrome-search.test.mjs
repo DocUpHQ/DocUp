@@ -10,9 +10,9 @@
  * > parameters MUST be ignored, and the penalty-box limiter MUST return 429
  * > under abuse."
  *
- * Phase 28 built §8.15.8's combobox and `chrome-keyboard.test.mjs` asserts its
- * keyboard behaviour. What this file asserts is the three things Phase 30 added
- * and the one thing it must never do:
+ * `chrome-keyboard.test.mjs` asserts the keyboard behaviour of §8.15.8's
+ * combobox. This file asserts the three things search adds to it, and the one
+ * thing it must never do:
  *
  * 1. **The debounce**, because a request per keystroke multiplies §8.16.6's
  *    per-query budget by the length of a word.

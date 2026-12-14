@@ -5,6 +5,8 @@
 
 declare(strict_types=1);
 
+use App\Operations\ReleaseLine;
+
 return [
 
     /*
@@ -88,8 +90,8 @@ return [
     | 🛑 There is no passkey switch here. §8.13.4 says "with passkeys where the
     | library proves production-ready (§18)" and §18 carries **no passkey row**
     | — not an unverified one, none. `config/fortify.php` records the same gap
-    | beside the commented-out `Features::passkeys()`. Phase 26a proposes the
-    | amendment that adds the assumption rather than inventing a verdict for it.
+    | beside the commented-out `Features::passkeys()`. Adding the assumption is
+    | a §1.1 amendment, not a verdict to invent here.
     */
     'mfa' => [
         'required' => env('DOCUP_MFA_REQUIRED', false),
@@ -120,8 +122,8 @@ return [
          * The baseline gates are configured where their tools read them:
          * `phpstan.neon`, `phpstan-strict.neon` and `tests/Arch/PresetsTest.php`.
          * The `thresholds` job reads them there (`.github/scripts/gate-scope.php`).
-         * Until Phase 45 (Q-03) a second copy lived here. Nothing read it, and
-         * its four strict paths had drifted from the 36 that PHPStan applied.
+         * No copy lives here (Q-03): nothing would read it, and it would drift
+         * from what the tools apply.
          */
         'security_critical' => [
             'mutation_min_score' => 75,
@@ -197,7 +199,7 @@ return [
                 'App\Tls',
             ],
             'mutation_groups' => [
-                // Phases 26b to 29: pure decision logic over untrusted input.
+                // Pure decision logic over untrusted input.
                 'pure deciders' => [
                     'classes' => [
                         'App\Auth\CidrRange',
@@ -306,19 +308,18 @@ return [
         | Which addresses in front of the application are DocUp's own, so that
         | `$request->ip()` is the READER's address rather than the edge's.
         |
-        | 🛑 Phase 26b found this unset, and found what that cost. With no
-        | trusted proxy, `$request->ip()` returns `REMOTE_ADDR` — the edge
-        | container — so SPEC 8.12.17's `ip_allowlist` gate was comparing the
-        | EDGE's address against the operator's allowlist. Either it matched
-        | nothing, or an operator debugging "my allowlist never works" read the
-        | address out of their logs, allowlisted it, and made the gate satisfied
-        | for every reader on the internet. SPEC 8.12.7 keeps a requirement from
-        | resting on a gate alone, so the blast radius was a narrowing that did
-        | not narrow rather than public access — silently, which is worse.
+        | 🛑 What leaving it unset costs. With no trusted proxy, `$request->ip()`
+        | returns `REMOTE_ADDR` — the edge container — so SPEC 8.12.17's
+        | `ip_allowlist` gate compares the EDGE's address against the operator's
+        | allowlist. Either it matches nothing, or an operator debugging "my
+        | allowlist never works" reads the address out of their logs, allowlists
+        | it, and makes the gate satisfied for every reader on the internet.
+        | SPEC 8.12.7 keeps a requirement from resting on a gate alone, so the
+        | blast radius is a narrowing that does not narrow rather than public
+        | access — silently, which is worse.
         |
-        | Empty means trust nothing, which is SAFE and was the state before this
-        | setting existed: `X-Forwarded-For` is ignored entirely and `ip()` is
-        | the direct peer. An installation with no `ip_allowlist` binding needs
+        | Empty means trust nothing, which is SAFE: `X-Forwarded-For` is ignored
+        | entirely and `ip()` is the direct peer. An installation with no `ip_allowlist` binding needs
         | nothing here.
         |
         | 🛑 Explicit addresses and CIDRs only, comma-separated (§8.9.5, RM-107).
@@ -540,8 +541,8 @@ return [
     | exists to kill CSS exfiltration.
     |
     | 🛑 That vector arrives with SPEC 8.14.9's per-project custom CSS, which
-    | SPEC 18.22's pre-decided consequence says not to build and which Phase 27
-    | did not build. So an installation that has not enabled custom CSS — every
+    | SPEC 18.22's pre-decided consequence says not to build, and which is not
+    | built. So an installation that has not enabled custom CSS — every
     | installation today — gains nothing from strict mode and may lose a
     | generator's inlined font. Off is the honest default.
     |
@@ -593,15 +594,17 @@ return [
     ],
 
     /*
-     * The release identifier, stamped by the release process.
+     * The release identifier: what the `RELEASE` file at the root of the tree
+     * says, or null when the tree is not a release.
      *
-     * 🛑 Absent at runtime until §17's Phase 36 builds `docup:upgrade` and the
-     * release process sets this, and `TelemetryPayload` reports `unknown`
-     * rather than a number this code invented. A telemetry payload claiming a
-     * version DocUp cannot actually determine would be worse than one
-     * admitting it does not know.
+     * 🛑 Read from the tree and never from the environment (RM-261). A tagged
+     * release carries its number there and the release workflow refuses a tag
+     * that does not match, so an operator who checks out a release has the
+     * stamp `docup:upgrade` needs without setting anything. Between releases
+     * the file says `unreleased`, and `docup:upgrade` refuses the tree while
+     * telemetry reports `unknown` rather than a number this code invented.
      */
-    'release' => env('DOCUP_RELEASE'),
+    'release' => ReleaseLine::stampIn(base_path('RELEASE')),
 
     /*
     |---------------------------------------------------------------------------
@@ -703,14 +706,10 @@ return [
     | append-only table), so it is deliberately absent here rather than
     | half-implemented.
     |
-    | Corrected in place, Phase 35, 2026-12-07: this comment said "Phase 35
-    | owns it alongside key escrow". It does not. §17's Phase 35 deliverables
-    | are erasure, export, retention and the registries; §17's Phase 36 names
-    | "`APP_KEY` escrow and the IdP-secret re-entry procedure; `keys:rotate`",
-    | and §15.2 asks whether `keys:rotate` re-wraps data keys online. Audit-key
-    | rotation belongs with that work, not here, and the operator docs now say
-    | plainly that it is unimplemented rather than leaving a reader to infer it
-    | from a comment that named the wrong phase.
+    | Audit-key rotation belongs with §17's "`APP_KEY` escrow and the
+    | IdP-secret re-entry procedure; `keys:rotate`", and §15.2 asks whether
+    | `keys:rotate` re-wraps data keys online. The operator docs say plainly
+    | that it is unimplemented.
     */
     'audit' => [
         'key' => env('DOCUP_AUDIT_KEY'),
@@ -719,9 +718,8 @@ return [
         // `config/retention.php` under `audit_events` — §8.22.8's one
         // retention block — because §20.3 gives it a floor (365 days, PCI
         // DSS 4.0.1 §10.5.1) that has to be applied somewhere, and a value
-        // with no reader, which is what this key was until Phase 35, is a
-        // published promise nothing keeps. `audit_events` is also the one
-        // class the application cannot purge: §8.22.1 gives the app user
+        // with no reader is a published promise nothing keeps.
+        // `audit_events` is also the one class the application cannot purge: §8.22.1 gives the app user
         // INSERT and SELECT only, so the block names the maintenance
         // principal below as its owner and `retention:report` says so.
 

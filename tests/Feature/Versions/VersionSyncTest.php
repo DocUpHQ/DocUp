@@ -40,8 +40,8 @@ use Tests\TestCase;
  *
  * The comparator half lives in {@see VersionComparatorTest}, which needs no
  * database; the serving half of the `listed` criterion lives in
- * {@see HiddenVersionServingTest}, which needs the edge. This file is the
- * write side.
+ * {@see VersionRoutingTest::test_an_unlisted_version_still_resolves_by_direct_url()}.
+ * This file is the write side.
  *
  * 🛑 **The refs are supplied rather than advertised.** `RefSync::discover()`
  * is a `git ls-remote` over the §8.3.9 client and is exercised for real by
@@ -137,10 +137,10 @@ final class VersionSyncTest extends TestCase
          *
          * Asserted at **birth**, because that is the only moment a version
          * learns its kind and a column default cannot say two things.
-         * `ProjectVersion::defaultPublishModeFor()` existed from Phase 10 and
-         * nothing called it, so every tag-born version was created `auto` and
-         * §8.8.7's drift gate would never have engaged on a real release.
-         * Found while implementing the gate in Phase 14.
+         * A `ProjectVersion::defaultPublishModeFor()` that nothing calls
+         * leaves every tag-born version created `auto`, and §8.8.7's drift
+         * gate would never engage on a real release. That happened once, and
+         * implementing the gate found it.
          */
         $this->assertSame('manual', $after->created[0]->publish_mode, 'a release does not republish itself');
 
@@ -349,7 +349,7 @@ final class VersionSyncTest extends TestCase
      * the API returns."
      *
      * The direct-URL half of the same criterion is
-     * {@see HiddenVersionServingTest}, which needs the serving edge.
+     * {@see VersionRoutingTest::test_an_unlisted_version_still_resolves_by_direct_url()}.
      */
     public function test_an_unlisted_version_is_absent_from_the_api_list(): void
     {

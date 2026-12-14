@@ -310,14 +310,13 @@ final class ResourceApiTest extends TestCase
     // ------------------------------------------------- §8.20.2's owed refusal
 
     /**
-     * 🛑 Phase 32's amendment, now payable: "The 422 itself is owed to Phase 33,
-     * which must return it from the domain-mount endpoint for a `version_scope`
-     * naming a preview version."
+     * 🛑 A domain mount whose `version_scope` names a preview version is
+     * refused with a 422, as the amendment recorded under §17's Phase 32 owes.
      *
-     * A preview may not be reached through a custom domain (§8.20.2). Phase 32
-     * implemented that as containment by construction — `RoutingSnapshotLoader`
-     * omits preview versions from every non-preview host — and that containment
-     * is what makes the mount *inert* rather than dangerous. The 422 is still
+     * A preview may not be reached through a custom domain (§8.20.2). That
+     * holds by construction — `RoutingSnapshotLoader` omits preview versions
+     * from every non-preview host — and the containment is what makes the
+     * mount *inert* rather than dangerous. The 422 is still
      * owed, because §10.5's `version_scope` is an **allowlist**: accepting a
      * preview slug stores a mount that silently serves nothing, and an operator
      * reading their own configuration back would see the preview named there.
@@ -325,13 +324,12 @@ final class ResourceApiTest extends TestCase
     /**
      * 🛑 §8.6.9's versioning scheme, settable at creation and readable back.
      *
-     * Nothing in `app/` had ever written `projects.versioning_scheme` before
-     * Phase 34: `RoutingSnapshotLoader` selects it and five files branch on
-     * it, and every project ever created took the migration's default. Read
-     * the Docs has the same three schemes, so a migrating single-version
-     * project whose documentation serves at `/install.html` needed the column
-     * set or every one of its URLs would 404 behind a `/en/latest/` prefix it
-     * never had.
+     * `RoutingSnapshotLoader` selects `projects.versioning_scheme` and five
+     * files branch on it, so a project that cannot set it takes the
+     * migration's default. Read the Docs has the same three schemes, so a
+     * migrating single-version project whose documentation serves at
+     * `/install.html` needs the column set, or every one of its URLs would 404
+     * behind a `/en/latest/` prefix it never had.
      *
      * Readable as well as writable, because a field a client can send and not
      * read back gives it no way to check the thing landed.
@@ -459,10 +457,10 @@ final class ResourceApiTest extends TestCase
      *
      * §8.12.8: a per-domain "exposure override MUST be permitted only where it
      * narrows, enforced as an intersection and refused at write time
-     * otherwise". Until Phase 40 this endpoint stored `public` on a `members`
-     * project and answered 201. The read side's intersection kept the project
-     * closed, so the 201 was untrue rather than unsafe, and an operator who
-     * believed it had no way to find out.
+     * otherwise". Accepting it would store `public` on a `members` project and
+     * answer 201. The read side's intersection would keep the project closed,
+     * so the 201 would be untrue rather than unsafe, and an operator who
+     * believed it would have no way to find out.
      */
     public function test_a_mount_exposure_that_would_widen_the_project_is_refused_with_422(): void
     {

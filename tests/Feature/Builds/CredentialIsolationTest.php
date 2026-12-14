@@ -30,11 +30,9 @@ use Tests\TestCase;
  * fetcher. Read the Docs runs `post_checkout` in the credentialed context;
  * doing so voids the entire credential separation."
  *
- * 🛑 **What this test is and is not.** `build.jobs` itself is §8.4.3 and
- * arrives with the configuration contract in Phase 09; Phase 06 ships no
- * parser for it. What Phase 06 does ship — and what the criterion actually
- * turns on — is the **boundary** that makes running a hook in the build
- * sandbox safe. So the fixture here is a command run in the build container
+ * 🛑 **What this test is and is not.** It does not configure a `build.jobs`
+ * hook (§8.4.3) and run it. What the criterion actually turns on is the
+ * **boundary** that makes running a hook in the build sandbox safe. So the fixture here is a command run in the build container
  * exactly as a `post_checkout` hook would be, searching every place a
  * credential could have been left. If it finds nothing, a hook running there
  * finds nothing.
@@ -127,9 +125,9 @@ final class CredentialIsolationTest extends TestCase
          * One line, joined with `;`. `RunSpecification` refuses an argv
          * element containing a newline — correctly: a newline in an argument
          * is how one command becomes two in anything that logs or re-parses
-         * argv. A multi-line `build.jobs` hook will therefore have to reach
-         * the sandbox as a file in the workspace rather than as an argument,
-         * which is Phase 09's problem and is better than the alternative.
+         * argv. A multi-line `build.jobs` hook therefore reaches the sandbox
+         * as §8.4.10's script, a file in the workspace, rather than as an
+         * argument, which is better than the alternative.
          */
         $probe = implode('; ', [
             'echo "ENV>"', 'env | sort',

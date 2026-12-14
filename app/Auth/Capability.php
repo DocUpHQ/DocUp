@@ -152,7 +152,7 @@ enum Capability: string
     // ------------------------------------------------------- versions and builds
 
     /**
-     * Publish an artifact tree to a project version (§8.8.4, §8.21.6).
+     * Publish an artifact tree to a project version (§8.8.4, §8.19.6).
      *
      * Publishing is the writer's job, which is what finally distinguishes
      * `project_writer` from `project_reader`.

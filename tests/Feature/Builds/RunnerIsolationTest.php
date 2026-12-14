@@ -140,7 +140,7 @@ volumes:', $start + 1);
      * The environment block carries no `DB_*` and no `APP_KEY` — and every
      * service in this file bind-mounts the project directory, where Laravel's
      * dotenv loader finds `/app/.env` and reads the database password
-     * straight off the filesystem. Measured during Phase 06: a runner with a
+     * straight off the filesystem. Measured, not supposed: a runner with a
      * spotless compose environment answered `CAN READ DB PASSWORD`.
      *
      * So the environment block is necessary and not sufficient, and a test

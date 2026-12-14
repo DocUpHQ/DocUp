@@ -13,11 +13,10 @@ use Tests\TestCase;
 /**
  * 🛑 §8.10's operator page, and the figures in it.
  *
- * Found missing in Phase 36: TLS automation shipped in Phase 19 and its
- * operator page was never written. The README's "before you let anyone in"
- * list linked "TLS" at `providers.md`, which is about identity providers — a
- * wrong link that reads as a right one, in the one list an operator follows
- * before going live.
+ * TLS automation once shipped with no operator page. The README's "before
+ * you let anyone in" list linked "TLS" at `providers.md`, which is about
+ * identity providers — a wrong link that reads as a right one, in the one
+ * list an operator follows before going live.
  *
  * Prose has no other gate on it, so the figures and the two silent failures
  * get assertions, for the reason {@see RunbookTest} gives. Substance, not

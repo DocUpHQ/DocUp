@@ -108,8 +108,8 @@ final class OriginSeparationTest extends TestCase
     }
 
     /**
-     * 🛑 §8.1.4 at boot, not only in `Origins::assert` (Phase 45, RM-102
-     * L-12). The tests above pin the assertion; this one fails if the service
+     * 🛑 §8.1.4 at boot, not only in `Origins::assert` (RM-102 L-12). The
+     * tests above pin the assertion; this one fails if the service
      * provider stops calling it, which is the regression the P01 exit
      * criterion — "the app aborts boot when origins share a registrable
      * domain" — exists to catch. `SandboxPolicyTest` does the same for

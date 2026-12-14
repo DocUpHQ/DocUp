@@ -7,10 +7,10 @@ import UnsafeBanners from './Layouts/UnsafeBanners.vue'
 
 // SPEC 11.1: Inertia 3, Vue 3.5, Tailwind 4, Vite 8.
 //
-// Note on the baseline: SPEC 11.1 suggested the official Laravel Vue starter kit
-// as the obvious starting point. Phase 01 found it pinned to Laravel ^12 and
+// Note on the baseline: SPEC 11.1 suggests the official Laravel Vue starter kit
+// as the obvious starting point. The kit was pinned to Laravel ^12 and
 // Inertia ^2, so this stack is wired explicitly against Laravel 13 / Inertia 3
-// instead. See the Phase 01 build-log entry.
+// instead.
 createInertiaApp({
   title: (title) => (title ? `${title} · DocUp` : 'DocUp'),
 

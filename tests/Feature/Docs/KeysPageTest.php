@@ -14,10 +14,10 @@ use Tests\TestCase;
 /**
  * 🛑 §9.1.7's key policy and inventory (ASVS 5.0.0 V11.1.1 and V11.1.2).
  *
- * The page is good and was written in Phase 35: the three environment-held
- * keys with what each protects and what losing it costs, escrow, the rotation
- * procedure, and the eight sealed families a rotation pass covers. What it
- * did not have, until Phase 37's matrix asked, is anything keeping it true.
+ * The page covers the three environment-held keys with what each protects
+ * and what losing it costs, escrow, the rotation procedure, and the eight
+ * sealed families a rotation pass covers. What it did not have, until the
+ * ASVS matrix asked, is anything keeping it true.
  *
  * So the tests here are the two bindings that matter rather than a reading of
  * the prose: every key variable the page names is one the application reads,

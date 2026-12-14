@@ -39,7 +39,7 @@ use Tests\TestCase;
  *
  * ## 🛑 The column nothing wrote
  *
- * `reader_identities.deprovisioned_at` has existed since Phase 24. The login
+ * `reader_identities.deprovisioned_at` is an old column. The login
  * path refuses on it and §8.12.25's simulator refuses on it — and nothing in
  * the product ever set it, so both refusals were correct over a column that was
  * always null. The same shape as `reader_groups` and `cidr_allowlist` earlier in

@@ -26,7 +26,7 @@ use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 /**
- * §8.19.1's build-shaped floor: §8.7.25's environment variables, §8.6.8's
+ * §8.19.1's build-shaped floor: §8.5.25's environment variables, §8.6.8's
  * automation rules and §8.5.4's schedules.
  *
  * 🛑 **The variable tests are about a secret that must not come back and a
@@ -83,7 +83,7 @@ final class BuildConfigApiTest extends TestCase
     // ------------------------------------------------------------- variables
 
     /**
-     * 🛑 §8.7.25: "never returned by any API or UI" — including by the request
+     * 🛑 §8.5.25: "never returned by any API or UI" — including by the request
      * that set it, and including its length.
      */
     public function test_a_secret_variable_never_comes_back(): void
@@ -285,7 +285,7 @@ final class BuildConfigApiTest extends TestCase
             ->assertJsonPath('error', 'variable.name_unusable');
     }
 
-    /** §8.7.25's configurable caps, with the limits published beside the list. */
+    /** §8.5.25's configurable caps, with the limits published beside the list. */
     public function test_the_caps_are_enforced_and_published(): void
     {
         [, $token, $component] = $this->componentOf();

@@ -240,7 +240,9 @@ final class GateIntegrityTest extends TestCase
         'restore-drill' => [
             'Seed an installation' => [
                 'set -euo pipefail',
-                'DOCUP_RELEASE=1.0.0 php artisan docup:upgrade --strict',
+                'if [ "$(tr -d \'[:space:]\' < RELEASE)" = unreleased ]; then',
+                'printf \'1.0.0\\n\' > RELEASE',
+                'php artisan docup:upgrade --strict',
                 'php artisan db:seed --force',
             ],
             'Back it up' => [

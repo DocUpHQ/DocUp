@@ -106,9 +106,9 @@ services:
       DOCUP_BUILDS_ENABLED: ${DOCUP_BUILDS_ENABLED:-true}
       DOCUP_SEARCH_DRIVER: ${DOCUP_SEARCH_DRIVER:-mysql_fulltext}
     healthcheck:
-      # §8.1.10's liveness endpoint. It was `/up` until Phase 07, which
-      # 404s: `withRouting(health:)` is ignored when `using:` is given,
-      # so this container had reported unhealthy since Phase 01.
+      # §8.1.10's liveness endpoint. Not `/up`, which 404s:
+      # `withRouting(health:)` is ignored when `using:` is given, so a
+      # healthcheck against it reports the container unhealthy.
       test: ["CMD", "curl", "-fsS", "http://localhost/_/health"]
       interval: 10s
       timeout: 3s
@@ -203,17 +203,13 @@ services:
       timeout: 3s
       retries: 5
 
-  # --- the queue worker; becomes the build runner in Phase 06 ---
-  # 🛑 SPEC 8.5.13: when builds arrive, the runner is the SOLE holder of the
-  # container-runtime socket and no request-handling process may hold one. It is
-  # a separate service from `app` for that reason, from the first phase, so the
-  # boundary is never retrofitted.
   # --- the queue worker (SPEC 11.2 'app' zone) ---
-  # 🛑 Renamed from `runner` in Phase 06. It holds the database credentials
-  # and the APP_KEY, which SPEC 11.2 places in the app zone and which the
-  # runner zone must not have - so calling this service `runner` while the
-  # real runner has neither would have been the one name guaranteed to
-  # mislead whoever next reads the trust-zone table.
+  # 🛑 SPEC 8.5.13: the runner is the SOLE holder of the container-runtime
+  # socket and no request-handling process may hold one, so the runner is a
+  # service of its own, below, and this is not it. This one holds the database
+  # credentials and the APP_KEY, which SPEC 11.2 places in the app zone and
+  # which the runner zone must not have - so calling it `runner` would be the
+  # one name guaranteed to mislead whoever next reads the trust-zone table.
   worker:
     build:
       context: .
@@ -268,16 +264,12 @@ services:
 
   # --- the scheduler (SPEC 11.2 'app' zone) ---
   #
-  # 🛑 Added in Phase 11, and it should have existed since Phase 02. Nothing
-  # in this stack ran `schedule:work`, so every `Schedule::command()` in
-  # routes/console.php was configuration with no process behind it: §8.22.1's
-  # daily signed audit anchor — whose whole value is that a missing day is a
-  # day that can be rewritten undetectably — and §8.22.6's MANDATORY hard
-  # purge, which is the product's stated erasure latency floor. Both were
-  # scheduled, reviewed, and never once executed in a deployment.
-  #
-  # Found while adding §8.5.3's per-version cron, which needs the same
-  # process. Recorded here rather than only in the build log because the
+  # 🛑 Without this service nothing runs `schedule:work`, and every
+  # `Schedule::command()` in routes/console.php is configuration with no
+  # process behind it: §8.22.1's daily signed audit anchor — whose whole value
+  # is that a missing day is a day that can be rewritten undetectably — and
+  # §8.22.6's MANDATORY hard purge, which is the product's stated erasure
+  # latency floor, among them. §8.5.3's per-version cron needs it too. The
   # failure mode is invisible: a scheduler that is absent looks exactly like
   # one with nothing due.
   #
@@ -343,9 +335,8 @@ services:
   #
   # 🛑 "a boot-time **and** CI check that fetches a known-private asset
   # through the real edge with no credentials and **fails on any 200**". CI
-  # runs deploy/containment-self-test.sh against both edge drivers; until
-  # Phase 40 nothing in this file ran it, so the boot-time half was a
-  # sentence in two docblocks (C-06).
+  # runs deploy/containment-self-test.sh against both edge drivers, and this
+  # service is the boot-time half (C-06).
   #
   # 🛑 A one-shot that depends on the app, and not the other way round,
   # because the edge it has to go through IS the app container: the probe
@@ -442,7 +433,7 @@ services:
       # file bind-mounts it, and the runner is no exception. What it does NOT
       # mount is the artifact volume: the runner never touches a published
       # byte, it hands the worker a tarball and the worker ingests it
-      # (SPEC 8.21.6).
+      # (SPEC 8.19.6).
       - .:/app
 
       # 🛑 **`.env` is masked, and this is the difference between a claim and
@@ -465,7 +456,7 @@ services:
       # the layout differs between cgroup v1 and v2 and between the systemd
       # and cgroupfs drivers - `CgroupSampler` probes all four.
       #
-      # Measured in Phase 07: a container's cgroup is REMOVED when it
+      # Measured: a container's cgroup is REMOVED when it
       # exits, so this is sampled while the build runs. Without this mount
       # the runner falls back to the daemon's own OOM flag and says so;
       # what is lost is the kill COUNT and `pids.events:max`, which has no

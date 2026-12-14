@@ -15,10 +15,10 @@ declare(strict_types=1);
 | `inertiajs/inertia-laravel` defaults `pages.paths` to
 | `resource_path('js/pages')` — **lowercase**. This repository uses Laravel's
 | own convention, `resources/js/Pages`, which is what `resources/js/app.js`
-| resolves components against and what every page has been in since Phase 02.
+| resolves components against and where every page lives.
 |
-| 🛑 The consequence was invisible until Phase 26a, and the shape of its
-| invisibility is the reason this comment is long. `assertInertia(...)` resolves
+| 🛑 The consequence is invisible on two platforms of three, and the shape of
+| its invisibility is the reason this comment is long. `assertInertia(...)` resolves
 | the component as a file under `pages.paths` when
 | `inertia.testing.ensure_pages_exist` is true, which it is by default. On a
 | case-insensitive filesystem — Windows, and macOS as shipped — asking for

@@ -29,7 +29,7 @@ use Tests\TestCase;
  * Two defensible positions in direct conflict, which is what a conformance
  * matrix is for. The resolution is not to change the default and not to argue
  * the requirement away: it is that a deliberate default must be a VISIBLE
- * one. Before Phase 37 nothing in the product mentioned HSTS to an operator
+ * one. Once nothing in the product mentioned HSTS to an operator
  * at all - no doctor check, no report, no warning - so every installation
  * served custom domains with no HSTS, forever, and nobody would have found
  * out. That is what made the honest disposition "not met", rather than

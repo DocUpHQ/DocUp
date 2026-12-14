@@ -14,10 +14,10 @@ declare(strict_types=1);
 | > APIs."
 |
 | This file exists to replace Laravel's default, and its whole content is
-| "match no path". Until Phase 38 there was no config/cors.php, so the
-| framework's applied: `Access-Control-Allow-Origin: *` on `api/*`, which is
-| the token API and the documentation search API, and an answer to every
-| preflight that allowed any method and any header.
+| "match no path". Without it the framework's applies:
+| `Access-Control-Allow-Origin: *` on `api/*`, which is the token API and the
+| documentation search API, and an answer to every preflight that allows any
+| method and any header.
 |
 | No DocUp surface needs a cross-origin grant. The documentation chrome
 | fetches its payload and its search results from its own origin on purpose,

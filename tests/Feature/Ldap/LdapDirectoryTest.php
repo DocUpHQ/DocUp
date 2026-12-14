@@ -55,9 +55,7 @@ use Tests\TestCase;
  * 🛑 **A skip is not a pass.** `DOCUP_LDAP_E2E=1` — set by `compose.ldap.yaml`
  * — turns every skip here into a failure, for the reason
  * {@see RequiresBuildImages} gives at length: without it a
- * broken integration and an absent one look identical, which is exactly the
- * state Phase 23 left this driver in when it shipped with no sign-in path at
- * all.
+ * broken integration and an absent one look identical.
  *
  * Standing it up:
  *
@@ -235,10 +233,10 @@ final class LdapDirectoryTest extends TestCase
     /**
      * 🛑 "An LDAP group removal drops access on the next decision."
      *
-     * The whole chain, and every link of it was missing at some point in this
-     * phase: the directory's `memberOf`, §8.13.7's reconciliation **of a
+     * The whole chain, any link of which missing leaves the reader short of
+     * the rung: the directory's `memberOf`, §8.13.7's reconciliation **of a
      * removal** as well as an addition, the `reader_groups` column, and
-     * §12.3's `members` rung reading it — which nothing did until Phase 26b.
+     * §12.3's `members` rung reading it.
      *
      * 🛑 The assertion is about the **level**, not about a 200 or a 404. A
      * level is what §12.3 decides and what `EffectiveAccess` then compares
@@ -257,7 +255,7 @@ final class LdapDirectoryTest extends TestCase
             AccessLevel::Members,
             $before,
             'a reader in a mapped group did not reach the `members` rung; '
-            .'§12.3\'s group half is what Phase 26b added',
+            .'§12.3 grants it through a mapped directory group',
         );
 
         /* 2. The removal, in the directory and not in DocUp. */
@@ -305,7 +303,7 @@ final class LdapDirectoryTest extends TestCase
     }
 
     /**
-     * 🛑 C-15, and the criterion Phase 26b claimed: a group removed in the
+     * 🛑 C-15, and §17's Phase 26b exit criterion: a group removed in the
      * directory leaves a reader who **never signs in again**.
      *
      * The test above signs the reader in again before it looks, and the

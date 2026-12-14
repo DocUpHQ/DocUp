@@ -234,8 +234,8 @@ final class PreviewContainmentTest extends TestCase
      * 🛑 §8.10.3: one canonical mount per project, and the schema itself
      * refuses a second (RM-124).
      *
-     * `setUp()`'s note relies on `domain_mounts_canonical_unique`, and until
-     * Phase 45 no test inserted a second canonical mount to see it refused.
+     * `setUp()`'s note relies on `domain_mounts_canonical_unique`, so a test
+     * inserts a second canonical mount to see it refused.
      * The key is on a virtual column, `IF(mode = 'canonical', project_id,
      * NULL)`. So only a second canonical collides. Serving mounts carry NULL,
      * and any number of them coexist beside the canonical one.
@@ -262,8 +262,8 @@ final class PreviewContainmentTest extends TestCase
 
     /**
      * A domain and a canonical mount by raw insert, the shape
-     * `VersionRoutingTest` uses and for the same reason: §17 puts domain
-     * management in Phase 18 and a factory here would invent a write side.
+     * `VersionRoutingTest` uses and for the same reason: it keeps the test
+     * about previews rather than about domain management's write path.
      */
     private function mountOn(string $host, string $kind, string $mode): void
     {

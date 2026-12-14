@@ -26,9 +26,9 @@ use Tests\TestCase;
 /**
  * §8.19.2's bearer tokens (§8.19.1).
  *
- * 🛑 **The endpoint this phase nearly shipped as an escalation primitive.**
- * {@see ApiTokens::mint()} has refused to mint beyond the minter's capabilities
- * since Phase 02 — resolved against the **user**, through
+ * 🛑 **The endpoint that nearly shipped as an escalation primitive.**
+ * {@see ApiTokens::mint()} refuses to mint beyond the minter's capabilities,
+ * resolved against the **user**, through
  * `RoleResolver::capabilitiesAnywhereIn()`. That is the complete rule in the
  * dashboard, where the actor *is* a person. Over §8.19.1's API the actor is a
  * credential, and the entire reason an operator issues a narrow one is that it

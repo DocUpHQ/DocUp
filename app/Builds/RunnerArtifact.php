@@ -13,7 +13,7 @@ use App\Models\ProjectVersion;
  * The built-in runner's tree, as a {@see PublishSource}.
  *
  * 🛑 It implements the same interface an operator's CI reaches through the
- * §8.21.6 upload API, and it carries no extra capability: the same archive
+ * §8.19.6 upload API, and it carries no extra capability: the same archive
  * path, the same version, the same ingest. What it carries *more* of is
  * provenance — because DocUp built it and therefore knows the image digest
  * and the pinned SHAs — and §8.5.24's document says so with its `origin`

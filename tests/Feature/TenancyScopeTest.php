@@ -21,12 +21,12 @@ use Tests\TestCase;
  * The §8.2.1 global tenancy scope, and the data-layer half of §8.2.2.
  *
  * §8.2.2 requires cross-tenant access to return **404, never 403**, through the
- * UI, the API and direct identifier access alike. The full criterion needs
- * endpoints, which arrive later in Phase 02 — but the mechanism that delivers
- * it is here: if a row in another organisation is simply **not visible**, route
- * binding finds nothing and the framework renders 404 without any code
- * choosing to. A 403 would require code that first found the row, and finding
- * it is already the leak.
+ * UI, the API and direct identifier access alike. The endpoints are
+ * `CrossTenantAccessTest`'s; the mechanism that delivers the rule is here: if
+ * a row in another organisation is simply **not visible**, route binding
+ * finds nothing and the framework renders 404 without any code choosing to.
+ * A 403 would require code that first found the row, and finding it is
+ * already the leak.
  */
 final class TenancyScopeTest extends TestCase
 {
@@ -144,10 +144,10 @@ final class TenancyScopeTest extends TestCase
      * and an installation-scoped one has no organisation -- so
      * `ReaderProvisioning` writes `organisation_id => null` on purpose, with
      * `ReaderIdentity`'s `#[Tenancy]` attribute saying "the identity inherits
-     * that organisation". Until Phase 26b the `creating` hook turned that
-     * declaration into `require()` and threw, so an installation-scoped binding
-     * could not provision a reader at all -- which is the only scope §8.12.4
-     * permits for `ldap`, `mtls` and `header_trust`.
+     * that organisation". A `creating` hook that turned that declaration into
+     * `require()` would throw, and an installation-scoped binding could not
+     * provision a reader at all -- and installation scope is the only one
+     * §8.12.4 permits for `ldap`, `mtls` and `header_trust`.
      *
      * `array_key_exists` is what distinguishes the two cases:
      * `forceFill(['organisation_id' => null])` leaves the key present and
@@ -215,9 +215,9 @@ final class TenancyScopeTest extends TestCase
      * counting the installation. The suite runs under `DatabaseTransactions`
      * against a long-lived database, so an installation-wide count also
      * asserts that nothing was ever left behind in that database -- a
-     * property of the fixture, not of the scope. In Phase 33 it failed on one
-     * project row a manual API walk had committed, which said nothing about
-     * tenancy and cost an afternoon to read.
+     * property of the fixture, not of the scope. It has failed on one project
+     * row a manual API walk had committed, which said nothing about tenancy
+     * and cost an afternoon to read.
      *
      * The claim still needs spanning to hold: under either organisation's
      * context the global scope ANDs `organisation_id`, so a scoped query

@@ -360,7 +360,7 @@ final class Presenter
     }
 
     /**
-     * §8.7.25's build environment variable.
+     * §8.5.25's build environment variable.
      *
      * 🛑 **A secret's value is absent, and so is its length.** The requirement
      * is "never returned by any API or UI" — and a length is a fact about a

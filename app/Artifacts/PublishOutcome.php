@@ -96,7 +96,7 @@ final class PublishOutcome
      *
      * Here rather than in a controller because three endpoints return it, and
      * three copies of a response shape is three places for one of them to drift
-     * — §8.21.1 requires an OpenAPI document to validate against live
+     * — §8.19.1 requires an OpenAPI document to validate against live
      * responses, and it cannot if the same outcome renders differently per
      * route.
      *

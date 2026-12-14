@@ -604,20 +604,19 @@ final class GeneratedArtifactsTest extends TestCase
     /**
      * 🛑 All four generated files, over **HTTP**, on both host shapes.
      *
-     * Added in Phase 21, which is the phase that found what its absence cost:
-     * `GeneratedFileController` declared the filename as a positional
-     * parameter, Laravel passes a route's **domain** parameters before its path
-     * parameters, and both groups registering these routes are domain-scoped —
-     * so every request for `robots.txt`, `sitemap.xml`, `llms.txt` or
-     * `llms-full.txt` received the hostname in `$docupGeneratedFile` and
-     * answered `generated.unknown_file`. On every host there had ever been.
+     * What its absence cost: `GeneratedFileController` declared the filename
+     * as a positional parameter, Laravel passes a route's **domain**
+     * parameters before its path parameters, and both groups registering
+     * these routes are domain-scoped — so every request for `robots.txt`,
+     * `sitemap.xml`, `llms.txt` or `llms-full.txt` received the hostname in
+     * `$docupGeneratedFile` and answered `generated.unknown_file`, on every
+     * host.
      *
-     * 🛑 **Phase 20's tests were all correct and none of them could have
-     * caught it**: they drove `GeneratedArtifacts` and the store directly and
-     * asserted the written bytes, which were right. §8.11.6 is a requirement
+     * 🛑 **Tests that drive `GeneratedArtifacts` and the store directly cannot
+     * catch that**: the written bytes were right. §8.11.6 is a requirement
      * about four *URLs*, and the only test that can check a URL is one that
-     * asks for it. The same gap, in the same shape, as Phase 19's finding that
-     * the ACME challenge path was swallowed by a domain route.
+     * asks for it. The ACME challenge path, swallowed by a domain route, was
+     * the same gap in the same shape.
      */
     public function test_every_generated_file_is_served_over_http(): void
     {
@@ -697,8 +696,12 @@ final class GeneratedArtifactsTest extends TestCase
          * **document** path, not `generated.unknown_file`. The resolver header
          * is what distinguishes "the build does not have it" from "the route
          * never reached the right controller", which is exactly the confusion
-         * that hid the parameter defect.
+         * that hid the parameter defect. The status and the header's presence
+         * are asserted too, because a 500 carries no resolver header at all,
+         * and the comparison below would pass on one.
          */
+        $response->assertNotFound();
+        $this->assertNotNull($response->headers->get(RejectNonCanonicalPath::RESOLVER_HEADER));
         $this->assertNotSame(
             'generated.unknown_file',
             $response->headers->get(RejectNonCanonicalPath::RESOLVER_HEADER),
@@ -710,8 +713,8 @@ final class GeneratedArtifactsTest extends TestCase
      * 🛑 §8.12.21, RM-243: a project made members-only stops advertising its
      * pages on the next request, with no publish in between.
      *
-     * Until Phase 40 only a publish rebuilt these files, so a project withdrawn
-     * on purpose kept listing every page URL and title to anyone for as long as
+     * If only a publish rebuilt these files, a project withdrawn on purpose
+     * would keep listing every page URL and title to anyone for as long as
      * nobody published it again. The change goes through the real service, so
      * the rebuild is the one {@see Invalidation::bumpAuthz()}
      * schedules, not one this test performs.

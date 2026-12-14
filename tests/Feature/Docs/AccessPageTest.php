@@ -19,11 +19,11 @@ use Tests\TestCase;
  * 🛑 §12's authorisation model, as an operator can actually read it (ASVS
  * 5.0.0 V8.1.1).
  *
- * The page was written in Phase 12 and is good: the lattice, the six conjuncts
- * in order, first-match-wins, the two pre-checks, the enforcement topologies.
- * What Phase 37's ASVS matrix found while mapping V8.1.1 is narrower and
- * sharper — the page told operators that `X-DocUp-Decision` carries "a fixed
- * vocabulary" of reason codes and then listed **four of the fifteen**.
+ * The page covers the lattice, the six conjuncts in order, first-match-wins,
+ * the two pre-checks and the enforcement topologies. What mapping ASVS V8.1.1
+ * found is narrower and sharper — the page told operators that
+ * `X-DocUp-Decision` carries "a fixed vocabulary" of reason codes and then
+ * listed **four of the fifteen**.
  *
  * That is the documentation failure mode worth testing for. A page that omits
  * a topic is visibly incomplete; a page that describes a closed vocabulary and
@@ -174,7 +174,7 @@ final class AccessPageTest extends TestCase
      *
      * §8.12.6's default deny belongs to a policy row, so a project without one
      * is decided by the other five checks. That is deliberate: it is how a
-     * public project created before Phase 21 still serves. It was stated
+     * public project that never had a policy still serves. It was stated
      * nowhere an operator reads, and an operator who believed the default deny
      * applied from the start would think a project was protected that only
      * its visibility decides. The sentence is asserted beside the behaviour,

@@ -353,7 +353,7 @@ final class ProjectIndexTest extends TestCase
      * that one file answered every `robots.txt` request on every host of the
      * installation and shadowed §8.11.6's per-mount file completely: the
      * preview hosts and serving aliases that are required to say `Disallow: /`
-     * were saying the opposite, and had been since Phase 01 put the file there.
+     * were saying the opposite, and had been from the start.
      *
      * This test is the tripwire, not the fix. The fix is that the file is
      * gone; the failure mode it guards against is somebody adding it back —

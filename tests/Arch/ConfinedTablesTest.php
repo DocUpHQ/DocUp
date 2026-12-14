@@ -12,7 +12,7 @@ use Tests\TestCase;
 
 /**
  * Two tables whose comments promised an architecture test that did not exist
- * (Phase 45, RM-231, P40-F21).
+ * (RM-231, P40-F21).
  *
  * `RoleResolver` and `MfaEnforcement` said a test made `RoleResolver` the sole
  * reader of `role_assignments`; eight classes read it and no test looked.

@@ -79,9 +79,9 @@ return [
     */
 
     // 🛑 RM-24 (O-03). The landing page lists the organisations a person can
-    // open. This was `/login` until Phase 42, and with `/` sending a signed-in
-    // person to `login` and the guest guard sending them back to `/`, every
-    // successful sign-in ended in a redirect cycle.
+    // open. Not `/login`: with `/` sending a signed-in person to `login` and
+    // the guest guard sending them back to `/`, every successful sign-in
+    // would end in a redirect cycle.
     'home' => '/dashboard',
 
     /*
@@ -186,9 +186,9 @@ return [
 
         Features::resetPasswords(),
 
-        // Phase 02 has no mail templates of its own yet (§8.18). Enabling
-        // verification now would hold every invited member at an unsendable
-        // email.
+        // Off: §8.18.3 sends mail through a `log` driver when no SMTP is
+        // configured, which is the default, so verification would hold every
+        // invited member at an email nobody receives.
         // Features::emailVerification(),
 
         Features::updateProfileInformation(),

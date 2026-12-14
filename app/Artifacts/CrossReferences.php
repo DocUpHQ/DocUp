@@ -23,7 +23,7 @@ namespace App\Artifacts;
  *
  * 🛑 It is also the only place the question *can* be asked cheaply. §8.9.8
  * forbids application code from reading documentation bytes on the serving
- * path, and §8.4.18 forbids a per-request existence probe; a publish-time
+ * path, and §8.7.18 forbids a per-request existence probe; a publish-time
  * scan would be neither of those, but it would be the one place in the
  * product that re-reads an artifact, and that is a cost nobody would find
  * until a monorepo published.

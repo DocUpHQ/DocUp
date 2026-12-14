@@ -40,7 +40,7 @@ steps:
   # 🛑 Antora reads content from a GIT REPOSITORY, not from a directory, and
   # SPEC 8.5.7 removes `.git` before the build stage ever mounts the
   # workspace - "a credential cache waiting to be written to, a remote URL to
-  # exfiltrate to". Measured in Phase 09: without this step Antora fails with
+  # exfiltrate to". Without this step Antora fails with
   # "Local content source must be a git repository".
   #
   # So the preset makes one. It is a FRESH repository with no remote, no

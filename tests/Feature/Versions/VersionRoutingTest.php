@@ -79,10 +79,10 @@ final class VersionRoutingTest extends TestCase
     /**
      * A default subdomain and a canonical mount, by raw insert.
      *
-     * The same shape `DocumentServingTest` uses and for the same reason:
-     * §17 puts domain management in Phase 18, so a factory here would be
-     * inventing the write side early. An installation-owned apex needs no
-     * proof of control (§8.10.4), which is why it serves immediately.
+     * The same shape `DocumentServingTest` uses: a raw insert keeps this test
+     * about version routing rather than about domain management's write
+     * path. An installation-owned apex needs no proof of control (§8.10.4),
+     * which is why it serves immediately.
      */
     private function giveTheProjectADefaultSubdomain(string $slug): void
     {
@@ -293,9 +293,9 @@ final class VersionRoutingTest extends TestCase
     /**
      * A version with something published, so `isServable()` is true.
      *
-     * The manifest is the degenerate single-component one Phase 03 ships;
-     * what matters here is that the pointer is not null, because
-     * `SnapshotVersion::isServable()` reads it.
+     * The manifest is the degenerate single-component one; what matters here
+     * is that the pointer is not null, because `SnapshotVersion::isServable()`
+     * reads it.
      */
     private function publishedVersion(string $slug): ProjectVersion
     {

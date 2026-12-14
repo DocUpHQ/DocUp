@@ -1252,7 +1252,7 @@ requirements:
       stated rather than hidden: every PHP container mounts the project
       directory, `.env` included, so a credential kept in `.env` is readable
       from the application container (S2-04).
-      §13.2.2's least-privilege property is therefore tested, not accepted.
+      ASVS 13.2.2's least-privilege property is therefore tested, not accepted.
 
       What is compensated is the credential *form*. A short-term token or a
       client certificate per component needs an issuer, a rotation path and a

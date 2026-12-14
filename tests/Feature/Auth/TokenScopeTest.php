@@ -39,7 +39,7 @@ use Tests\TestCase;
  * 🛑 **It was not, and the reason it looked like it was is worth keeping.**
  * `api_tokens.scope_type` and `scope_id` were written at mint, recorded in the
  * audit payload, shown to the operator — and read by nothing on any request
- * path. Exactly the state Phase 26b found `cidr_allowlist` in, in the same
+ * path. Exactly the state `cidr_allowlist` was once found in, in the same
  * table, with the same consequence: a deliberately narrowed credential that was
  * not narrow.
  *

@@ -16,7 +16,7 @@ use PHPUnit\Framework\TestCase;
  * §8.5.6: "Stages MUST be: `admit`, `plan`, `fetch`, `validate_config`,
  * `environment`, `build`, `collect`, `compose`, `store`, `publish`, `index`,
  * `finalise`, each with its own timeout, retry policy and failure class."
- * (Phase 45, RM-196.)
+ * (RM-196.)
  *
  * The review found the twelve rows asserted only in the runner-gated
  * end-to-end test, and each stage's timeout and retry policy asserted

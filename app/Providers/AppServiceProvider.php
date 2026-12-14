@@ -239,7 +239,7 @@ final class AppServiceProvider extends ServiceProvider
     }
 
     /**
-     * §8.21.2: "documented rate limits per token and per IP, and `Retry-After`
+     * §8.19.2: "documented rate limits per token and per IP, and `Retry-After`
      * on 429."
      *
      * 🛑 **Per token AND per IP**, as two limits rather than one. They defend
@@ -281,7 +281,7 @@ final class AppServiceProvider extends ServiceProvider
              * Keyed on the token's id, never on the bearer credential. A limiter
              * key reaches the cache, and a cache key containing a live secret is
              * a secret written somewhere nobody is auditing — the same reason
-             * §8.21.2's bearer must not travel in a query string.
+             * §8.19.2's bearer must not travel in a query string.
              */
             $perToken = $token instanceof ApiToken
                 ? Limit::perMinute(RateLimits::PER_TOKEN_PER_MINUTE)->by('token:'.bin2hex($token->id))
@@ -294,7 +294,7 @@ final class AppServiceProvider extends ServiceProvider
         });
 
         /*
-         * §9.4.5's "webhook ingestion per integration", and §8.5.4's
+         * §9.3.5's "webhook ingestion per integration", and §8.5.4's
          * "build triggers per repository per minute" — one limiter,
          * because on the incoming path they are the same thing: an
          * integration belongs to exactly one repository (§8.3.6).

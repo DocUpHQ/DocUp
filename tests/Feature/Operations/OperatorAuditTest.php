@@ -24,7 +24,7 @@ use Tests\TestCase;
 /**
  * §8.22.4 for what an operator does at the console.
  *
- * Before Phase 45 none of these commands wrote an audit event:
+ * None of these commands used to write an audit event:
  * - re-wrapping every sealed key, and escrowing the keys themselves;
  * - exporting the audit log, a data subject's records, or a backup set;
  * - taking the dashboard down.

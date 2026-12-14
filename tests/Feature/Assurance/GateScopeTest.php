@@ -14,7 +14,7 @@ use Tests\TestCase;
 
 /**
  * 🛑 The decrease check sees scope as well as numbers, and the mutation gate
- * is computed from the diff (Phase 45, Q-02 and Q-03).
+ * is computed from the diff (Q-02 and Q-03).
  *
  * SPEC 17 Phase 45's exit criteria: "Narrowing the mutation scope or the
  * coverage, not only lowering a threshold, fails the decrease check", and "A

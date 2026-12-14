@@ -271,11 +271,10 @@ final class SandboxRefusalsTest extends TestCase
     public function test_every_exit_criterion_has_a_distinct_identifier_and_its_own_message(): void
     {
         /*
-         * 🛑 Read from the corpus, not written out here. Phase 37 found that
-         * the ten `sandbox` cases were the exit criteria this file already
-         * drives, and that nothing connected the two: a case added to the
-         * corpus would have joined no assertion, and this literal list was
-         * the place that would have had to be remembered. Now a new
+         * 🛑 Read from the corpus, not written out here. The ten `sandbox`
+         * cases are the exit criteria this file drives, and a literal list
+         * here would connect nothing: a case added to the corpus would join
+         * no assertion until somebody remembered this list. A new
          * identifier-shaped `sandbox` expectation is in this set the moment
          * it is committed, and the count below is what refuses a case that
          * quietly dropped out of it.
@@ -455,11 +454,10 @@ final class SandboxRefusalsTest extends TestCase
      * fork bomb SUCCEEDED, which sends the next reader after the sandbox
      * instead of after the instrument.
      *
-     * Phase 26b spent a long time there. The cause was a `sudo` in the
-     * workflow stripping `DOCUP_CGROUP_ROOT`, leaving
-     * {@see CgroupSampler} pointed at its default of
-     * `/hostcg` -- the path the runner CONTAINER mounts, which does not
-     * exist when PHP is the host process.
+     * The way it happens: a `sudo` in the workflow strips
+     * `DOCUP_CGROUP_ROOT`, leaving {@see CgroupSampler} pointed at its
+     * default of `/hostcg` -- the path the runner CONTAINER mounts, which
+     * does not exist when PHP is the host process.
      *
      * So the prerequisite is asserted BEFORE the behaviour and the message
      * names the configured path. An unreadable instrument and a passing

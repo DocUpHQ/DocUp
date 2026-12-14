@@ -217,7 +217,7 @@ final class AuditChainTest extends TestCase
      * payload, then "erasure removes all personal data" and "the chain still
      * verifies" would be mutually exclusive — you could honour either, never
      * both. The specification calls it a Phase-00 immutable precisely so it is
-     * not discovered in Phase 35 with the whole log already written.
+     * not discovered late, with the whole log already written.
      *
      * So the test erases for real: it overwrites the label with a tombstone,
      * exactly as `docup:erase` will, and then requires the chain to verify.

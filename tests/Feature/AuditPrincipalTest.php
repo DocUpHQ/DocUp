@@ -32,8 +32,8 @@ use Tests\TestCase;
  * privilege system directly. `UPDATE` and `DELETE` meet triggers that raise
  * the same error, because no grant can subtract them from the schema-wide
  * grant the application needs for its other tables. The first half is what
- * makes the second hold: before Phase 38 the same account could drop those
- * triggers.
+ * makes the second hold: an account that can drop those triggers is not held
+ * by them.
  *
  * No `DatabaseTransactions`: everything here runs on the hardened account's
  * own connection, and what it inserts it rolls back itself.

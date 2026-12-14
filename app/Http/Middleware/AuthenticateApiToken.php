@@ -15,7 +15,7 @@ use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Authenticates a request with a scoped bearer token and declares its tenant
- * (§8.21.2, §8.2.1).
+ * (§8.19.2, §8.2.1).
  *
  * 🛑 **The token carries the tenant; the URL does not.** A token is minted for
  * one organisation and that is where its request operates. The alternative —
@@ -117,7 +117,7 @@ final class AuthenticateApiToken
     /**
      * The bearer credential, or null.
      *
-     * Only `Authorization: Bearer`, which is what §8.21.2 specifies. A query
+     * Only `Authorization: Bearer`, which is what §8.19.2 specifies. A query
      * parameter fallback is not offered on purpose: query strings reach access
      * logs, proxy logs, `Referer` headers and browser history, so a token in
      * one is a token that has been written down in four places nobody audits.

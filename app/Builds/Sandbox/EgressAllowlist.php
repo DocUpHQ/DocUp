@@ -25,10 +25,11 @@ use App\Builds\BuildConfig;
  * until somebody was told a host was allowed by a proxy refusing it
  * (ADR 0011).
  *
- * The parsing rules are duplicated from `deploy/proxy-entrypoint.sh` on
- * purpose, and `EgressAllowlistTest` asserts that the two agree on a
- * wildcard: a validator that is more permissive than the enforcer is how a
- * rejected entry comes to look accepted.
+ * The parsing rules are restated from `deploy/proxy-entrypoint.sh` on
+ * purpose, and `EgressAllowlistTest` runs both over the same lines and
+ * asserts that this one never reads a host the proxy refuses: a validator
+ * that is more permissive than the enforcer is how a rejected entry comes to
+ * look accepted.
  */
 final readonly class EgressAllowlist
 {

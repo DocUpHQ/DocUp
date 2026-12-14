@@ -31,13 +31,11 @@ use Tests\TestCase;
 /**
  * 🛑 §8.14.15's documentation CSP and §8.14.16's `frame-ancestors`.
  *
- * Phase 27 built the token, validated it, emitted nothing, and recorded the
- * omission in the token's own `purpose` text: "Stored and validated; not yet
- * enforced … Until then this value protects nothing." The reason given was that
- * emitting it needs the resolved value in the routing snapshot, because a theme
+ * A token that is stored and validated and never emitted protects nothing.
+ * Emitting it needs the resolved value in the routing snapshot, because a theme
  * resolution per document request is unavailable under §9.2.
  *
- * This file is the other half. It asserts the chain end to end: a project
+ * So this file asserts the chain end to end: a project
  * publishes a theme that sets the token, the resolved value lands on the
  * project row, the routing snapshot carries it, and a documentation response
  * carries a CSP built from it.
@@ -270,15 +268,13 @@ final class DocumentationPolicyTest extends TestCase
     }
 
     /**
-     * 🛑 The edge must re-emit it, and Phase 04 already arranged that.
+     * 🛑 The edge must re-emit it.
      *
-     * `Content-Security-Policy` has been in {@see ArtifactHandoff}'s preserved
-     * and nginx-re-emitted lists since Phase 04 — carried for a header nothing
-     * yet sent. Asserted here because that is the only reason this phase
-     * changes no edge configuration, and §18.18's finding is that nginx
-     * "replaces the entire response header set" on an internal redirect: a CSP
-     * that was not re-emitted would be absent in exactly the deployment this
-     * header matters for.
+     * `Content-Security-Policy` is in {@see ArtifactHandoff}'s preserved and
+     * nginx-re-emitted lists, and this holds it there. §18.18's finding is
+     * that nginx "replaces the entire response header set" on an internal
+     * redirect: a CSP that was not re-emitted would be absent in exactly the
+     * deployment this header matters for.
      */
     public function test_the_edge_contract_already_carries_the_header(): void
     {

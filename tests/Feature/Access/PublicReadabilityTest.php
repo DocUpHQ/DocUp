@@ -22,8 +22,8 @@ use Tests\TestCase;
  *
  * `authz_epoch` moves on every change to who may read and
  * `policy_generation` only on a policy or rule write (§10.8), so after a
- * visibility change they differ. `PublicReadability` passed the epoch until
- * Phase 40. Nothing it decides today reads the value, which is why the test
+ * visibility change they differ. `PublicReadability` once passed the epoch.
+ * Nothing it decides today reads the value, which is why the test
  * reads the request rather than a decision: a decision would pass either way.
  */
 final class PublicReadabilityTest extends TestCase

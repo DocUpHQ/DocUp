@@ -12,7 +12,7 @@ use Tests\TestCase;
 /**
  * 🛑 §9.1's cryptographic invariants as tripwires (ASVS 5.0.0 V11).
  *
- * Phase 37's ASVS matrix mapped V11 and found that every one of these
+ * The ASVS matrix mapped V11 and found that every one of these
  * properties was **true and unasserted**. That is a specific kind of hole and
  * worth naming: a true-but-unasserted property cannot be relied on in an
  * evidence claim, because the project has no way to tell you it is still true
@@ -104,7 +104,7 @@ final class CryptographyArchitectureTest extends TestCase
     /**
      * The configured cipher is an approved AEAD.
      *
-     * 🛑 Phase 37 changed this from Laravel's AES-256-CBC default; the reason,
+     * 🛑 This is not Laravel's AES-256-CBC default; the reason,
      * and the one-off cost of the change, are in `config/app.php` beside the
      * value. Asserted here rather than only there because a configuration
      * comment is not a gate.

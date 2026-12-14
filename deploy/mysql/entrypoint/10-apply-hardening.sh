@@ -21,8 +21,7 @@
 # entrypoint now **fails the container** when an init script exits non-zero, so
 # a long-latent defect — SPEC 8.22.1's triggers silently never installed on a
 # fresh volume — became `container docup-db-1 is unhealthy` and took the CI
-# edge-driver job with it. Found by Phase 16's pull request, present since
-# Phase 02.
+# edge-driver job with it.
 #
 # So: `--force`, which reports every error and keeps going. The grant and the
 # triggers that need migrated tables still cannot be applied here, and nothing

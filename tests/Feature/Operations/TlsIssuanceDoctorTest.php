@@ -22,7 +22,7 @@ use Tests\TestCase;
  * everything already issued keeps working. Both failures below are invisible
  * from inside the application, which is what puts them in a report.
  *
- * Found in Phase 36 while writing the operator guide's TLS page: the page
+ * Found while writing the operator guide's TLS page: the page
  * said "`docup:doctor` reports the configuration", and it did not. A sentence
  * in a manual that describes a check nobody wrote is worse than no sentence,
  * because the operator stops looking.

@@ -63,14 +63,14 @@ return [
      * The only thing that sets this false is an integration test that needs a
      * loopback HTTP server to prove the redirect and byte-cap controls against
      * a running origin rather than against their own configuration — the
-     * §18.18 lesson from Phase 04. It is not reachable from the environment,
+     * §18.18 lesson. It is not reachable from the environment,
      * and `ArchitectureTest` fails if anything under `app/` passes false.
      */
     'enforce_address_policy' => true,
 
     /*
      *--------------------------------------------------------------------------
-     * Operator-declared internal destinations (SPEC 8.10.14; Phase 19)
+     * Operator-declared internal destinations (SPEC 8.10.14)
      *--------------------------------------------------------------------------
      * 🛑 **Empty by default, and this is NOT `enforce_address_policy` under
      * another name.** That flag stands the whole policy down for every host
@@ -81,9 +81,8 @@ return [
      * directory (step-ca, Vault, ADCS) for air-gapped and corporate-PKI
      * installations", and such a directory is by definition on a private
      * address — which SPEC 8.3.9 refuses, with no exemption. The two
-     * requirements cannot both hold as written, so Phase 19 records the
-     * conflict as a proposed amendment to SPEC 8.3.9 and resolves it the
-     * narrowest way available:
+     * requirements cannot both hold as written. The conflict is a proposed
+     * amendment to SPEC 8.3.9, resolved here the narrowest way available:
      *
      *   - It is a list of **exact hostnames**, never a CIDR and never a
      *     wildcard, so it cannot be widened by accident.

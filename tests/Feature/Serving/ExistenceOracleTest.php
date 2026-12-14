@@ -132,11 +132,11 @@ final class ExistenceOracleTest extends TestCase
      * 🛑 An unknown host and a private project's host answer alike, on every
      * path shape the resolver treats differently.
      *
-     * Before Phase 40 the unknown host said `host.no_mounts:host.not_found`
-     * with `public, max-age=15`, and the private host said
-     * `access.project_visibility`, `deny:project_visibility` and
-     * `private, no-store` — and a reserved path said `path.reserved` on a host
-     * that exists. Customer names and codenames are hostnames.
+     * Answered by their reasons, the unknown host would say
+     * `host.no_mounts:host.not_found` with `public, max-age=15`, the private
+     * host `access.project_visibility`, `deny:project_visibility` and
+     * `private, no-store`, and a reserved path `path.reserved` on a host that
+     * exists. Customer names and codenames are hostnames.
      */
     public function test_an_unknown_host_and_a_private_projects_host_answer_alike(): void
     {
@@ -260,8 +260,8 @@ final class ExistenceOracleTest extends TestCase
     {
         /*
          * 🛑 The control is `fr-ca`, a language the project does not publish
-         * that names the same page catalogue as `fr`. Since Phase 43 the
-         * concealed 404 is in the language the PATH names (§9.5.3,
+         * that names the same page catalogue as `fr`. The concealed 404 is
+         * in the language the PATH names (§9.5.3,
          * ReaderPages::languageOfPath): a pure function of the request, so
          * it can say nothing about what exists. `/de/` against `/fr/` would
          * therefore differ by design — English against French — and prove
@@ -284,7 +284,7 @@ final class ExistenceOracleTest extends TestCase
     /**
      * 🛑 An unpublished private version answers as an unknown one.
      *
-     * Both were 404 before Phase 40, and the resolver header told them apart:
+     * Both are 404, and a resolver header would tell them apart:
      * `version.not_servable:version.not_published` against
      * `version.no_match:version.not_found`.
      */
@@ -326,8 +326,8 @@ final class ExistenceOracleTest extends TestCase
      *
      * The brief for S2-08 was "keep the reasons in the server log … instead of
      * response headers", and this is the assertion that they are kept. The
-     * access reason is matched by prefix only, because the conjunct that
-     * refuses a project with no policy is Phase 40's C-18 to settle.
+     * access reason is matched by prefix only: which conjunct refuses a
+     * project with no policy is §8.12.6's decision (C-18), not this test's.
      */
     public function test_the_concealed_reason_reaches_the_server_log(): void
     {

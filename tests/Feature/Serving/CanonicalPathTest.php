@@ -15,7 +15,7 @@ use Tests\TestCase;
 /**
  * §8.9.6 — byte-canonical path rejection.
  *
- * 🛑 The hostile cases come from `corpus.json`, which Phase 00 wrote before any
+ * 🛑 The hostile cases come from `corpus.json`, which was written before any
  * resolver existed. Its `path` and `cache_deception` categories are the two that
  * land here, and both commit to **400** — not 404, and not "normalise and
  * serve".

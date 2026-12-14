@@ -37,7 +37,8 @@ use App\Serving\VersionUrl;
  *
  * `App\Http\Controllers\Serving\CrossReferenceController` builds §8.7.16's `Location` from §7.3's parts
  * inline. This builds the same prefix through {@see VersionUrl}, which is where
- * §4.3 puts the one statement of the grammar — and `CrossReferenceMapTest`
+ * §4.3 puts the one statement of the grammar — and
+ * `PayloadContractTest::test_the_cross_reference_base_agrees_with_the_servers_302()`
  * asserts that base + path is byte-identical to the controller's `Location` for
  * the same reference. The equivalence is asserted rather than assumed because
  * the two are reached by different routes: the client uses this and a crawler

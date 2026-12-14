@@ -6,8 +6,8 @@ import { router, usePage } from '@inertiajs/vue3'
 import CodedText from '../../Components/CodedText.vue'
 import { fill } from '../../messages.js'
 
-// 🛑 SPEC 8.14.6's draft, preview and publish, and SPEC 8.14.11's upload (Phase 43,
-// RM-19 D1-01). Every rule is the server's: a draft is validated when it is
+// 🛑 SPEC 8.14.6's draft, preview and publish, and SPEC 8.14.11's upload (RM-19,
+// D1-01). Every rule is the server's: a draft is validated when it is
 // saved, publication is refused below 3:1 unless overridden with a reason, and
 // an upload is sniffed and re-encoded. This page only collects input and shows
 // what the server answered, so it cannot disagree with API v3.

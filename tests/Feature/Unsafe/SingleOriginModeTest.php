@@ -50,12 +50,12 @@ use Tests\TestCase;
  * > domain mounts, display a persistent dashboard banner, and write an audited
  * > acknowledgement."
  *
- * Until Phase 38 only the banner, the acknowledgement and the doctor read
- * `DOCUP_UNSAFE_SINGLE_ORIGIN`, while the banner told the operator every
- * project was public. One test per mechanical effect, each with the flag off as
- * its control. The banner and the acknowledgement are
- * {@see UnsafeModesTest}'s. Tenant JavaScript needs no test here: §8.14.8
- * refuses it below installation scope in every mode.
+ * A flag read only by the banner, the acknowledgement and the doctor is a
+ * banner telling the operator every project is public while nothing makes it
+ * so. One test per mechanical effect, each with the flag off as its control.
+ * The banner and the acknowledgement are {@see UnsafeModesTest}'s. Tenant
+ * JavaScript needs no test here: §8.14.8 refuses it below installation scope
+ * in every mode.
  */
 final class SingleOriginModeTest extends TestCase
 {
@@ -228,10 +228,10 @@ final class SingleOriginModeTest extends TestCase
      * 🛑 And a collection member, which is a second mount on its parent's
      * hostname (§8.10.1).
      *
-     * Phase 38 put the refusal in `Domains::mount()`, which attaching a member
-     * never calls, so a collection was a way round it. Found while fixing
-     * L-09, which moved the refusal to `SharedOrigin::admit()`, the check
-     * every path that adds a mount now meets.
+     * A refusal in `Domains::mount()` alone misses this: attaching a member
+     * never calls it, so a collection was a way round it. L-09 moved the
+     * refusal to `SharedOrigin::admit()`, the check every path that adds a
+     * mount meets.
      */
     public function test_a_collection_member_is_refused_a_shared_hostname(): void
     {

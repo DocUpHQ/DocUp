@@ -17,11 +17,8 @@ declare(strict_types=1);
 | whoever edits this file: "Scattered, mutually inconsistent retention numbers
 | are how a compliance claim quietly becomes false."
 |
-| Before Phase 35 these numbers lived in seven places — `config/analytics.php`,
-| `config/docup.php`, `config/webhooks.php`, and constants on
-| `AnalyticsRetention`, `Deletions`, `DomainVerificationEvent` and
-| `PreviewVersions` — and four of the seven enforced no bounds at all. The
-| failure that invites is not a wrong number. It is a right number here and a
+| Nothing else holds these numbers: no other configuration file, and no class
+| constant. The failure a second copy invites is not a wrong number. It is a right number here and a
 | stale one there, with the privacy notice quoting whichever an operator read.
 |
 | Every row below is SPEC 20.3 verbatim: the same default, the same minimum, the
@@ -236,7 +233,6 @@ return [
             'max' => 400,
             'variable' => 'DOCUP_BUILD_LOG_RETENTION_DAYS',
             'tables' => ['build_steps'],
-            // nothing swept it before Phase 35
             'owner' => 'docup:purge',
             'note' => 'redacted by the §8.5.21 Monolog processor before it is stored',
         ],
@@ -287,7 +283,7 @@ return [
             'max' => 90,
             'variable' => 'DOCUP_QUARANTINE_GRACE_DAYS',
             'tables' => ['gc_candidates'],
-            // swept by SPEC 8.8.9's collector inside `docup:purge`, as Phase 02 said it would be. 🛑 `grace_until` is STORED on the row, not recomputed from this figure: the grace is a promise made at the moment of the sweep, and lowering this would otherwise destroy objects an operator was still inside the window for
+            // swept by SPEC 8.8.9's collector inside `docup:purge`. 🛑 `grace_until` is STORED on the row, not recomputed from this figure: the grace is a promise made at the moment of the sweep, and lowering this would otherwise destroy objects an operator was still inside the window for
             'owner' => 'docup:purge',
             'note' => 'grace before hard delete; the quarantine is object storage, and `gc_candidates` is only the register that names it',
         ],
@@ -329,7 +325,6 @@ return [
             'max' => 365,
             'variable' => 'DOCUP_DOMAIN_TOMBSTONE_DAYS',
             'tables' => ['domain_tombstones'],
-            // an expires_at was written from Phase 18 and nothing deleted the expired rows until Phase 35
             'owner' => 'docup:purge',
             'note' => 'the reclaim window for a hostname\'s prior owner (§8.10.9)',
         ],
@@ -384,7 +379,6 @@ return [
             'max' => 400,
             'variable' => 'DOCUP_NOTIFICATION_RETENTION_DAYS',
             'tables' => ['notification_digest_items', 'notification_suppressions'],
-            // nothing swept it before Phase 35, while §8.18.4 calls recipient lists personal data
             'owner' => 'docup:purge',
             'note' => '🛑 recipient lists are personal data with their own retention (§8.18.4)',
         ],

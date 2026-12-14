@@ -158,13 +158,13 @@ final class WebhookRouteTest extends TestCase
         }
     }
 
-    /** §9.4.5's "webhook ingestion per integration" limiter is attached. */
+    /** §9.3.5's "webhook ingestion per integration" limiter is attached. */
     public function test_the_route_is_rate_limited(): void
     {
         $this->assertContains(
             'throttle:webhooks',
             $this->webhookRoutes()[0]->gatherMiddleware(),
-            '§9.4.5 names webhook ingestion in the limiter registry; the one unauthenticated endpoint needs it most',
+            '§9.3.5 names webhook ingestion in the limiter registry; the one unauthenticated endpoint needs it most',
         );
     }
 

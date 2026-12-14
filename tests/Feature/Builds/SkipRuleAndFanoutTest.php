@@ -72,8 +72,7 @@ final class SkipRuleAndFanoutTest extends TestCase
 
         Queue::fake();
 
-        // 🛑 Phase 10's lesson: any test that can reach the artifact store
-        // needs this, because the app container has /var/lib/docup/artifacts
+        // 🛑 Any test that can reach the artifact store needs this, because the app container has /var/lib/docup/artifacts
         // and a bare CI runner does not.
         Storage::fake('artifacts');
 
@@ -389,13 +388,12 @@ final class SkipRuleAndFanoutTest extends TestCase
         $project->forceFill(['default_version_id' => $version->id])->save();
 
         /*
-         * 🛑 ONE shared component for both projects, and this changed in
-         * Phase 13.
+         * 🛑 ONE shared component for both projects, where there were once
+         * two.
          *
-         * Phase 13 added path-filter gating on `component_sources` (§17:
-         * "path-filter rebuild gating"), which asks "did this push touch
-         * my subtree?" BEFORE Phase 11's skip rules ask "does this
-         * project want to build?". With a component each at `docs/alpha`
+         * Path-filter gating on `component_sources` (§17: "path-filter
+         * rebuild gating") asks "did this push touch my subtree?" BEFORE
+         * the skip rules ask "does this project want to build?". With a component each at `docs/alpha`
          * and `docs/beta`, a push to `docs/alpha/**` stopped reaching
          * project B at all — so this file stopped testing the skip rule
          * it exists for, and the assertion on B's `skipped` row failed
@@ -406,8 +404,8 @@ final class SkipRuleAndFanoutTest extends TestCase
          * source per path per repository. Which leaves the setup that is
          * both legal and more realistic — **two projects mounting one
          * shared component**. Both see identical dirtiness, so their own
-         * rules are what distinguish them, which is exactly Phase 11's
-         * criterion: "a changed-paths rule fires project A and provably
+         * rules are what distinguish them, which is exactly the criterion
+         * this file tests: "a changed-paths rule fires project A and provably
          * does not enqueue project B".
          *
          * The gate itself is `ComponentLifecycleTest`'s, where three
@@ -440,7 +438,7 @@ final class SkipRuleAndFanoutTest extends TestCase
      * Memoised rather than created per project, because §10.2 gives a
      * repository one source per path and because the scenario under test
      * is two projects sharing one component — which is also §8.7.9's
-     * "build once" case, and is why Phase 13 made it expressible.
+     * "build once" case, and is why it had to be expressible.
      */
     private function sharedComponent(): Component
     {

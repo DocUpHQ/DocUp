@@ -2,7 +2,7 @@
   SPDX-FileCopyrightText: 2026 The DocUp contributors
   SPDX-License-Identifier: Apache-2.0
 
-  Accepting an invitation (§8.2.4; Phase 42, O-01). The link
+  Accepting an invitation (§8.2.4; O-01). The link
   `docup:users:invite` prints lands here.
 
   Signed in: one button, accepted as the signed-in person — and refused by the

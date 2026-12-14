@@ -24,8 +24,7 @@ use Tests\Support\AbuseCorpus;
 use Tests\TestCase;
 
 /**
- * Phase 42's account-security tickets, each with the test that fails if its
- * fix is undone.
+ * The account-security fixes, each with the test that fails if it is undone.
  *
  * - RM-105 (S1-06): a changed password ends the account's other sessions.
  * - RM-67 (S1-05): a reset-link request answers the same for any address.

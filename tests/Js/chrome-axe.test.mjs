@@ -10,10 +10,9 @@
  * `npm run axe` checks §8.14.14's rendered reference theme — a whole document,
  * generated from the real registry and the real chrome stylesheet. It cannot
  * check **injected chrome**, because injected chrome does not exist until the
- * runtime builds it in a shadow root at runtime, and Phase 27's build log
- * recorded exactly that gap: "Focus order, keyboard traps, `prefers-reduced-
- * motion` honouring and §8.15.8's combobox behaviour are runtime properties
- * Phase 28 ships and none is asserted."
+ * runtime builds it in a shadow root: focus order, keyboard traps,
+ * `prefers-reduced-motion` honouring and §8.15.8's combobox behaviour are
+ * runtime properties.
  *
  * So this runs the real runtime, takes the shadow root it built, and audits the
  * markup inside it.
@@ -69,7 +68,7 @@ async function audit(context) {
 
     /*
      * 🛑 EVERY root, not just the first. §9.5.1's scope is "all injected
-     * chrome", and since Phase 31 that is two hosts — the bar at the start of
+     * chrome", and that is two hosts — the bar at the start of
      * the body and §8.17.7's feedback widget at the end, each with a closed
      * root of its own. Auditing `context.shadow` alone would have reported zero
      * violations for a widget it never looked at.
@@ -234,10 +233,9 @@ test('the search modal, open, has no WCAG 2.2 AA violations', async () => {
 test('the checker still finds a planted violation', async () => {
     /*
      * 🛑 A green accessibility run proves nothing unless the checker is known to
-     * be looking. Phase 27 verified `npm run axe` the same way — against an
-     * `<img>` with no alt and a `<button>` with no name — and the same argument
-     * applies here with more force, because this audit walks into a shadow root
-     * and could silently be auditing an empty fragment.
+     * be looking, and this audit walks into a shadow root, so it could silently
+     * be auditing an empty fragment. An `<img>` with no alt and a `<button>`
+     * with no name are planted inside it, and both must be found.
      */
     const context = await run()
 

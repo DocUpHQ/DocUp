@@ -31,7 +31,7 @@ use Tests\TestCase;
  * 🛑 §12.3's version-level access level has **one** writer, and §10.8 says what
  * that writer owes.
  *
- * Phase 33 found two things wrong at once. `project_versions.visibility` had no
+ * Two things were found wrong together. `project_versions.visibility` had no
  * API surface at all — a version created and published through §8.19.1's floor
  * was a 404 for every reader with no way to open it — and the one place that
  * *did* write the column, `AutomationEngine`, was not bumping `authz_epoch`.

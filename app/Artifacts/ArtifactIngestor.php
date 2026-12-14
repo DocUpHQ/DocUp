@@ -702,7 +702,7 @@ final class ArtifactIngestor
      *
      * 🛑 The digest is of the bytes that get **stored**, never of the bytes the
      * archive supplied. §8.9.12 derives the strong ETag from this digest, and
-     * §8.4.18's manifest is what the serving path trusts — so a digest of the
+     * §8.7.18's manifest is what the serving path trusts — so a digest of the
      * pre-injection bytes would make every injected document's ETag wrong, and
      * wrong in the direction that serves stale content from a shared cache.
      *
@@ -895,7 +895,7 @@ final class ArtifactIngestor
      *
      * It builds no manifest and keeps no digests. The manifest is built during
      * the storing pass, from the bytes that actually land, because injection
-     * changes them and §8.4.18's manifest must describe what is stored.
+     * changes them and §8.7.18's manifest must describe what is stored.
      *
      * No running total is kept. {@see self::drain()} refuses an entry whose
      * stream yields anything but its declared size, so once every entry has

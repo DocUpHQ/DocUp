@@ -90,9 +90,9 @@ return [
     | fallback may be made.
     |
     | 🛑 The figure itself lives in `config/retention.php` under
-    | `webhook_deliveries` — §8.22.8's one retention block. It was here too
-    | until Phase 35, with its own default and its own clamp inside
-    | `PruneWebhookDeliveriesCommand`, which is three places for one number.
+    | `webhook_deliveries` — §8.22.8's one retention block. A copy here, with
+    | its own default and its own clamp inside `PruneWebhookDeliveriesCommand`,
+    | would be three places for one number.
     */
 
     /*

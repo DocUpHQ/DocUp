@@ -282,7 +282,7 @@ final class BuildGovernorTest extends TestCase
      * against a governor that did nothing at all.
      */
     /**
-     * §8.18.1's "first successful build", which had no producer before Phase 33.
+     * §8.18.1's "first successful build", which the governor announces.
      *
      * 🛑 Once and not on every green build. A notification on every success is
      * a notification people filter, and a filtered channel no longer carries

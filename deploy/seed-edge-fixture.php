@@ -15,10 +15,9 @@ declare(strict_types=1);
 |
 | 🛑 It publishes over HTTP rather than by calling the Publisher, deliberately.
 | Laravel's `UploadedFile(..., test: true)` bypasses PHP's upload machinery, so
-| the entire Phase 03 suite exercised the ingestor without ever sending a real
-| multipart body — which is how `upload_max_filesize=2M` survived in the image
-| while SPEC 8.21.6 documented a 1 GB ceiling. Going through curl is what found
-| it, and is what keeps it found.
+| a suite can exercise the ingestor without ever sending a real multipart body,
+| and an `upload_max_filesize=2M` in the image would survive it while SPEC
+| 8.19.6 documents a 1 GB ceiling. Going through curl is what catches that.
 |
 | Lives in deploy/ rather than _scratch/ because it is part of the CI matrix leg
 | and must be committed. It writes rows and publishes artifacts, so it is for a
@@ -217,7 +216,7 @@ $archive = docup_tar(sys_get_temp_dir().'/docup-edge-'.$suffix.'.tar', [
         ."</body></html>\n",
     'html/assets/site.css' => "body{color:#222}\n",
     /*
-     * SPEC 8.11.5's build-supplied page (Phase 43, ADR 0014). Inline styles and
+     * SPEC 8.11.5's build-supplied page (ADR 0014). Inline styles and
      * no root-absolute reference, so the ingestor records `false` and the
      * chain may serve it at any depth; verify-edge.sh asks for a missing page
      * and expects this marker with a 404.
@@ -231,9 +230,8 @@ $archive = docup_tar(sys_get_temp_dir().'/docup-edge-'.$suffix.'.tar', [
  * Create a project with a canonical default-subdomain mount, and publish to it.
  *
  * SPEC 8.10.2: "The **first** domain mount created for a project … MUST be
- * created with `mode='canonical'`." Written directly because Phase 04 has no
- * domain-management surface — SPEC 17 puts claims and verification in Phase 18
- * and gives this phase the tables "rows only".
+ * created with `mode='canonical'`." Written directly, as a fixture's rows,
+ * rather than through the domain flow.
  */
 function docup_seed_project(
     Organisation $organisation,
@@ -298,7 +296,7 @@ $public = docup_seed_project($organisation, 'edgepub-'.$suffix, 'public', $apex)
 $private = docup_seed_project($organisation, 'edgepriv-'.$suffix, 'members', $apex);
 
 /*
-| 🛑 SPEC 8.12.22's NEGATIVE CONTROL, which Phase 22 owes Phase 21.
+| 🛑 SPEC 8.12.22's NEGATIVE CONTROL.
 |
 | The positive half — a known-private asset refused with no credentials —
 | already runs on both edge drivers. On its own it cannot tell containment from

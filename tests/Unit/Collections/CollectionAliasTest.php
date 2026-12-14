@@ -21,7 +21,7 @@ use PHPUnit\Framework\TestCase;
  *
  * The language code and `/_/` are decidable from the alias alone and are
  * asserted here; the version-slug collision needs a parent project and lives
- * in `CollectionsTest`.
+ * in `CollectionServingTest::test_an_alias_colliding_with_a_version_slug_is_refused()`.
  */
 final class CollectionAliasTest extends TestCase
 {

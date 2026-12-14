@@ -29,8 +29,9 @@ declare(strict_types=1);
 | use `RefreshDatabase` would have dropped every table in that database, and
 | the commit adding the trait would have looked entirely innocent.
 |
-| So the values that decide WHICH database and WHICH environment are pinned
-| here (and, since Phase 38, debug mode), before the autoloader, before Laravel, before anything can read them.
+| So the values that decide WHICH database and WHICH environment, and debug
+| mode, are pinned here, before the autoloader, before Laravel, before anything
+| can read them.
 | `tests/Feature/DatabaseIsolationTest.php` then asserts the result, because a
 | comment cannot fail a build.
 |
@@ -88,12 +89,11 @@ $pinned = [
     'DB_CONNECTION' => 'mysql',
     'DB_DATABASE' => 'docup_test',
     /*
-     * Phase 38 (S2-03). `.env.example` now ships `APP_DEBUG=false`, and CI
-     * copies it, while the development container exports `true`. Left
-     * inherited, the same suite would run with debug off in CI and on locally,
-     * and a test that reads an error body would pass on one and fail on the
-     * other. Pinned to what both used to agree on. A test that needs debug off
-     * sets it explicitly.
+     * S2-03: `.env.example` ships `APP_DEBUG=false`, and CI copies it, while
+     * the development container exports `true`. Left inherited, the same suite
+     * would run with debug off in CI and on locally, and a test that reads an
+     * error body would pass on one and fail on the other. Pinned to what both
+     * used to agree on. A test that needs debug off sets it explicitly.
      */
     'APP_DEBUG' => 'true',
 ];

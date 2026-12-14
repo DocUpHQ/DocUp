@@ -39,9 +39,9 @@ use Tests\TestCase;
  *
  * The payload is authorised for the page being read, and it names other pages:
  * the version's whole navigation tree, and "this page, in that version" for
- * every version in the flyout. Until Phase 40 neither was decided page by page,
- * so a reader allowed one page was handed the title and URL of each page a path
- * rule refused them.
+ * every version in the flyout. Each is decided page by page: decided once for
+ * the payload, a reader allowed one page was handed the title and URL of each
+ * page a path rule refused them.
  *
  * The fixture is one public project with two versions holding the same four
  * pages, and one policy: `/internal` needs an identity **in `v2` only**, and

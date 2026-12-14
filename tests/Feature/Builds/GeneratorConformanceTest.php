@@ -32,7 +32,7 @@ use Tests\TestCase;
  *
  * Everything below the configuration file is real: the shipped preset, the
  * shipped image, the §8.4.10 script the runner writes into the workspace,
- * the §8.5.8 hardening, and the tar the §8.21.6 publish path would ingest.
+ * the §8.5.8 hardening, and the tar the §8.19.6 publish path would ingest.
  *
  * 🛑 **The clone is the one thing left out, and deliberately.** The fetcher
  * refuses `file://`, `http://` and `git://` (§8.3.4), which is correct and
@@ -200,7 +200,7 @@ final class GeneratorConformanceTest extends TestCase
      *
      * 🛑 These are the first builds in DocUp's history to install
      * dependencies while running repository code, which is the combination
-     * Phase 07's CONNECT proxy and nftables backstop exist to contain. A
+     * §8.5.9's CONNECT proxy and the nftables backstop exist to contain. A
      * failure here is as likely to be the egress policy as the generator,
      * which is why the failure message carries the log.
      *
@@ -784,7 +784,7 @@ final class GeneratorConformanceTest extends TestCase
             );
 
             /*
-             * The §8.21.6 hand-off, which `RunnerCommand` does after a
+             * The §8.19.6 hand-off, which `RunnerCommand` does after a
              * successful stage with an `exportPath`. Done here rather than
              * inside `run()` because the driver's job ends at the container:
              * what it exports and where is the runner loop's decision, and
@@ -823,7 +823,7 @@ final class GeneratorConformanceTest extends TestCase
          * 🛑 Owned by the container's user. Every build container runs as
          * uid 10001 with every capability dropped (§8.5.8), so it does not
          * have `CAP_DAC_OVERRIDE` and root-owned files are simply
-         * unreadable — the failure Phase 07 spent an afternoon on.
+         * unreadable.
          */
         $this->chownTree($root);
     }

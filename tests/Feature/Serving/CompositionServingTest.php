@@ -704,16 +704,16 @@ final class CompositionServingTest extends TestCase
     }
 
     /**
-     * 🛑 A manifest written before Phase 14 still serves.
+     * 🛑 A `docup.version-manifest/1` manifest still serves.
      *
      * §8.1.11's stability promise applies to the stored document as much
-     * as to the API: `docup.version-manifest/1` has no `component_key`, no
-     * `shadow_redirects` and no `resolution`, and an installation upgrading
-     * into this phase is serving thousands of them. The readers have to
-     * treat every new key as absent-means-nothing rather than
-     * absent-means-broken, and this is the test that says so.
+     * as to the API: `/1` has no `component_key`, no `shadow_redirects` and
+     * no `resolution`, and an installation that upgrades is serving
+     * thousands of them. The readers have to treat every new key as
+     * absent-means-nothing rather than absent-means-broken, and this is the
+     * test that says so.
      */
-    public function test_a_manifest_written_before_this_phase_still_serves(): void
+    public function test_a_version_1_manifest_still_serves(): void
     {
         $this->composeTwoComponents();
 
@@ -725,10 +725,10 @@ final class CompositionServingTest extends TestCase
         /** @var array{mounts: list<array<string, mixed>>} $decoded */
         $decoded = json_decode($row->mounts_json, true, 16, JSON_THROW_ON_ERROR);
 
-        // Rebuilt as exactly the Phase 03 shape: the five keys that existed,
-        // and the schema identifier that went with them. Rebuilt rather than
-        // pruned, so a key added later cannot survive by being forgotten here
-        // and make this test quietly stop testing the old document.
+        // Rebuilt as exactly the `/1` shape: its five keys, and the schema
+        // identifier that went with them. Rebuilt rather than pruned, so a
+        // key added later cannot survive by being forgotten here and make
+        // this test quietly stop testing the old document.
         $mounts = [];
 
         foreach ($decoded['mounts'] as $mount) {

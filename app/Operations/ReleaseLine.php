@@ -37,6 +37,16 @@ final readonly class ReleaseLine implements \Stringable
     public const int MAXIMUM_MINOR_SKIP = 2;
 
     /**
+     * What the `RELEASE` file says between releases.
+     *
+     * Read as no stamp at all, so a development tree is refused by
+     * `docup:upgrade` exactly as a tree with no file is. Not a `-dev` suffix:
+     * {@see self::tryParse()} accepts any suffix by design, so `1.5.0-dev`
+     * would upgrade as `1.5.0`.
+     */
+    public const string UNRELEASED = 'unreleased';
+
+    /**
      * @param  int  $major  the major version
      * @param  int  $minor  the minor version
      * @param  int  $patch  the patch version
@@ -80,16 +90,43 @@ final readonly class ReleaseLine implements \Stringable
     /**
      * The release this code was built as, or null when nothing stamped it.
      *
-     * 🛑 Null is a real answer and callers must handle it. An unstamped build
-     * is a development checkout or an image built outside the release process,
-     * and inventing a version for it would make the jump rule below compare a
-     * recorded release against a number this code made up.
+     * 🛑 Null is a real answer and callers must handle it. An unstamped tree
+     * is a development checkout, and inventing a version for it would make the
+     * jump rule below compare a recorded release against a number this code
+     * made up.
      */
     public static function current(): ?self
     {
         $stamped = config('docup.release');
 
         return is_string($stamped) && $stamped !== '' ? self::tryParse($stamped) : null;
+    }
+
+    /**
+     * The release identifier a tree carries, read from its `RELEASE` file.
+     *
+     * 🛑 The tree, not the environment (RM-261). DocUp publishes no image:
+     * `docker compose` builds the operator's own checkout (§11), so the only
+     * thing that arrives with a release's migrations is the tree itself. A
+     * value in `.env` is a second copy that outlives the code it describes:
+     * left there across an upgrade, it would stamp a new release's migrations
+     * with the old release's number, and {@see ContractLedger} decides what a
+     * release may remove from that number.
+     *
+     * The release workflow refuses a tag the file does not match, so a
+     * checked-out tag carries its own number and nobody types it.
+     *
+     * @param  string  $path  the `RELEASE` file at the root of the tree
+     * @return string|null the identifier as written, or null for a tree that
+     *                     is not a release: the file is missing, empty, or
+     *                     says {@see self::UNRELEASED}
+     */
+    public static function stampIn(string $path): ?string
+    {
+        $written = is_file($path) ? file_get_contents($path) : false;
+        $stamp = $written === false ? '' : trim($written);
+
+        return $stamp === '' || $stamp === self::UNRELEASED ? null : $stamp;
     }
 
     /** `major.minor.patch`. */

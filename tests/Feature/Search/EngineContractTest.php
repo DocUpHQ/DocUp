@@ -81,10 +81,9 @@ final class EngineContractTest extends TestCase
 
         /*
          * 🛑 An unreachable optional engine is a **skip** locally and a
-         * **failure** in CI, which is the `DOCUP_LDAP_E2E` idiom Phase 26b
-         * established and for the same reason: a developer without a
-         * Meilisearch container should not be blocked, and CI must not report
-         * green for a suite that never ran.
+         * **failure** in CI, the same idiom as `DOCUP_LDAP_E2E` and for the
+         * same reason: a developer without a Meilisearch container should not
+         * be blocked, and CI must not report green for a suite that never ran.
          */
         if ($this->engine->driver() === SearchDriver::Meilisearch) {
             /*

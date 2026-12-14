@@ -322,7 +322,7 @@ return new class extends Migration
             ['finished_at', 'operational', 'not_applicable', null, null],
             ['exit_code', 'operational', 'not_applicable', null, '§8.5.15: 183 is a voluntary cancel'],
             ['failure_class', 'operational', 'not_applicable', null, '§8.5.15 typed failure classes'],
-            ['failure_identifier', 'operational', 'not_applicable', null, 'stable identifier (§8.19.15)'],
+            ['failure_identifier', 'operational', 'not_applicable', null, 'stable identifier (§8.5.15)'],
             ['created_at', 'operational', 'not_applicable', null, null],
             ['updated_at', 'operational', 'not_applicable', null, null],
         ]);

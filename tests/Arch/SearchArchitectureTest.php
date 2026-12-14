@@ -535,7 +535,7 @@ final class SearchArchitectureTest extends TestCase
      * trail without tripping the control is the one nothing in the
      * application may contain.
      *
-     * Here because Phase 29's test harness needed exactly that statement to
+     * Here because the search tests' harness needs exactly that statement to
      * clean up after tests that commit ({@see CommitsSearchDocuments}),
      * and a capability a test needs is a capability worth fencing off from
      * everything else.

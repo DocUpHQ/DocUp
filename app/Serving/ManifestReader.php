@@ -20,14 +20,14 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Reads the two manifests the serving path needs (§8.8.3, §8.4.18).
+ * Reads the two manifests the serving path needs (§8.8.3, §8.7.18).
  *
  * There are two, and they are easy to confuse:
  *
  * - The **version manifest** (§8.8.3) is a database row naming the component
  *   mounts a version serves and the build behind each. It is what
  *   `project_versions.published_manifest_id` points at.
- * - The **file manifest** (§8.4.18) is `manifest.json` in the artifact store,
+ * - The **file manifest** (§8.7.18) is `manifest.json` in the artifact store,
  *   mapping each path to its sha256, size and content type. There is one per
  *   build.
  *

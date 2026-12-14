@@ -18,8 +18,9 @@ use App\Builds\FailureCatalogue;
  * string literals scattered through the parser, for two reasons that are not
  * style:
  *
- *  - 🛑 **the set is enumerable**, so `CatalogueCompletenessTest` can assert
- *    that every one of them has a sentence in {@see FailureCatalogue};
+ *  - 🛑 **the set is enumerable**, so
+ *    `ConfigContractTest::test_every_rejection_has_a_message()` asserts that
+ *    every one of them has a sentence in {@see FailureCatalogue};
  *    a refusal with no message is an author looking at a hex string;
  *  - 🛑 **the order of the first four cases is the order they are checked
  *    in**, and that ordering is the defence rather than a detail. A 200 MB

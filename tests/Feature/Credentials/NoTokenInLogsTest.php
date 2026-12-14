@@ -163,10 +163,10 @@ final class NoTokenInLogsTest extends TestCase
      * 🛑 An exception keeps its trace, and the trace keeps no arguments.
      *
      * Two requirements in one test because they pull against each other, and
-     * the resolution is the point. Phase 05 collapsed every logged exception
-     * to its message — safe, and it discarded every stack trace DocUp wrote
-     * for thirty-one phases without anything failing. §15.1's structured logs
-     * made that visible and {@see SecretRedactor::scrubThrowable()} is the
+     * the resolution is the point. Collapsing every logged exception to its
+     * message is safe, and it once discarded every stack trace DocUp wrote,
+     * for a long time, without anything failing. §15.1's structured logs made
+     * that visible and {@see SecretRedactor::scrubThrowable()} is the
      * amendment.
      *
      * 🛑 The argument half is why the trace is rebuilt frame by frame rather

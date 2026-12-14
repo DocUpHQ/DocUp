@@ -19,15 +19,15 @@ use Tests\TestCase;
  * 🛑 §8.9.4 and §17's Phase 26b criterion: "A spoofed `X-Forwarded-For` beyond
  * the trusted hop count is ignored."
  *
- * ## 🛑 Why this criterion was vacuous before Phase 26b
+ * ## 🛑 How this criterion can hold vacuously
  *
- * Nothing configured trusted proxies, so `X-Forwarded-For` was ignored
- * **always** — the criterion held, and held for the wrong reason. The cost was
- * on the other side: `$request->ip()` returned the edge container's address,
- * so §8.12.17's `ip_allowlist` gate compared the **edge's** address against
- * the operator's allowlist. Either it matched nothing, or an operator debugging
- * that read the address out of their logs, allowlisted it, and made the gate
- * satisfied for every reader on the internet.
+ * With no trusted proxy configured, `X-Forwarded-For` is ignored **always** —
+ * the criterion holds, for the wrong reason. The cost is on the other side:
+ * `$request->ip()` returns the edge container's address, so §8.12.17's
+ * `ip_allowlist` gate compares the **edge's** address against the operator's
+ * allowlist. Either it matches nothing, or an operator debugging that reads
+ * the address out of their logs, allowlists it, and makes the gate satisfied
+ * for every reader on the internet.
  *
  * So this file asserts both halves, and the second is what makes the first mean
  * anything: a spoofed header from an **untrusted** hop is ignored, **and** a
@@ -88,8 +88,8 @@ final class TrustedProxyTest extends TestCase
      * test above mean something.
      *
      * Without this, "ignored" would be satisfied by ignoring the header
-     * unconditionally — which is exactly the state Phase 26b found, and which
-     * left the `ip_allowlist` gate reading the wrong address.
+     * unconditionally — the vacuous state the class note describes, which
+     * leaves the `ip_allowlist` gate reading the wrong address.
      */
     public function test_a_header_from_a_trusted_hop_is_honoured(): void
     {

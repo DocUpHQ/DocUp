@@ -35,8 +35,8 @@
 	#
 	# Today it infers none, because no site block names a hostname — this
 	# line is what keeps that true if a later Caddy changes the inference. The
-	# redirect itself is Phase 20's (SPEC 8.11.1), where it is one step of a
-	# documented order rather than an implicit one.
+	# redirect itself is SPEC 8.11.1's, one step of a documented order rather
+	# than an implicit one.
 	auto_https disable_redirects
 
 	# -----------------------------------------------------------------------
@@ -236,9 +236,8 @@
 	# what buys ETag, If-None-Match and Range from the file server for free, and
 	# what keeps SPEC 9.2's "PHP memory flat" budget achievable.
 	#
-	# Phase 01 has no artifacts yet. The block is here from the first phase so
-	# the boundary is never retrofitted, and so the two traps below are recorded
-	# where whoever next edits this file will see them.
+	# The two traps below are recorded where whoever next edits this file will
+	# see them.
 	#
 	# 🛑 TRAP 1: the placeholder is {resp.header.*}. {rp.header.*} is
 	#    reverse-proxy-only; under `intercept` it does not resolve, expands to a
@@ -248,11 +247,11 @@
 	#    inside handle_response by its own global ordering, so `rewrite` and
 	#    `uri strip_prefix` never run before `file_server` resolves the path.
 	#
-	# Both cost real time in Phase 00. Do not "simplify" either away.
+	# Both cost real time to find. Do not "simplify" either away.
 	# -----------------------------------------------------------------------
 	intercept {
 		# -------------------------------------------------------------------
-		# SPEC 8.11.5's build-supplied 404.html (Phase 43, ADR 0014).
+		# SPEC 8.11.5's build-supplied 404.html (ADR 0014).
 		#
 		# The application answers a miss it may serve the project's own page
 		# for with status 404 AND the handoff header. Matched first, because
@@ -329,11 +328,10 @@
 	# The HTTPS redirect (SPEC 8.10.18, ASVS 5.0.0 V12.2.1).
 	#
 	# 🛑 SPEC 8.10.18 names "the HTTPS redirect" as one of the three things the
-	# ACME challenge must be matched before. It was never built: from Phase 01
-	# to Phase 36 this listener served the whole product in plaintext, so an
-	# installation on a real domain answered `http://docs.example.com/` with
-	# documentation and no upgrade. Phase 37's ASVS matrix found it while
-	# mapping V12.2.1 — an L1 requirement, the lowest bar in the standard.
+	# ACME challenge must be matched before. Without it this listener serves
+	# the whole product in plaintext, and an installation on a real domain
+	# answers `http://docs.example.com/` with documentation and no upgrade:
+	# ASVS V12.2.1, an L1 requirement, the lowest bar in the standard.
 	#
 	# 🛑 The condition is the REQUEST HOST, not a configuration flag, and that
 	# is the whole design. A flag defaults to one of its two values and the
@@ -365,10 +363,9 @@
 	# 🛑 The exemption is a SUFFIX test, not a wildcard. `host *.localhost`
 	# matches exactly ONE label, so it covers `docup.localhost` and misses
 	# `edgepub-a36fb917.docup-docs.localhost` - which is precisely the shape
-	# the handoff tests and the preview hosts generate. Phase 37 shipped the
-	# wildcard form, CI went red on the edge-driver job within the hour, and
-	# the redirect was doing exactly what it was told. A `*.*.localhost`
-	# second line would have moved the cliff rather than removed it.
+	# the handoff tests and the preview hosts generate. The wildcard form turns
+	# the edge-driver job red with the redirect doing exactly what it is told,
+	# and a `*.*.localhost` second line moves the cliff rather than removing it.
 	@insecure {
 		not expression {http.request.host}.endsWith(".localhost")
 		not host localhost 127.0.0.1 ::1 [::1]
@@ -381,9 +378,7 @@
 	# the documentation catch-all, the canonical redirect and the HTTPS
 	# redirect."
 	#
-	# Phase 01 put a `respond 404` here to hold the ordering before there was
-	# anything to serve. Phase 19 removes it, because there now is: two
-	# different things answer this path and both must be able to.
+	# Two different things answer this path, and both must be able to.
 	#
 	#   1. Caddy's own HTTP-01 challenges, for the certificates IT obtains
 	#      under on_demand_tls. Those are handled by a route Caddy installs

@@ -30,7 +30,7 @@ use Tests\Support\ArchiveWriter;
 use Tests\TestCase;
 
 /**
- * §20.2's reserved endpoints that Phase 22 adds: the Tier B subrequest, the
+ * §20.2's reserved endpoints for readers: the Tier B subrequest, the
  * JWKS document and the Tier C epoch feed — plus §8.12.22's verdict reporting.
  */
 final class ReaderEndpointTest extends TestCase
@@ -316,7 +316,7 @@ final class ReaderEndpointTest extends TestCase
 
     /**
      * 🛑 **The epoch feed is NOT public**, and this is the assertion behind
-     * Phase 22's proposed clarification to §20.2.
+     * §20.2's "loopback-only and `no-store`".
      *
      * The feed is a list of every project identifier on the installation plus a
      * counter that moves when a private project's access policy changes.
@@ -475,9 +475,8 @@ final class ReaderEndpointTest extends TestCase
      * 🛑 The negative control: a refusal proves nothing unless the same asset
      * is reachable with credentials.
      *
-     * This is the half Phase 22 adds. An installation whose documentation host
-     * is misconfigured refuses *everything*, and the positive half passes on it
-     * forever.
+     * An installation whose documentation host is misconfigured refuses
+     * *everything*, and the positive half alone passes on it forever.
      */
     public function test_the_containment_command_requires_the_negative_control_to_pass(): void
     {
@@ -492,9 +491,8 @@ final class ReaderEndpointTest extends TestCase
      * The start-up service can probe before the edge answers. curl reports no
      * response as `000`, and an edge with nothing behind it answers 502 or 504.
      * None of them reached the application's decision, so none of them is a
-     * refusal. Until Phase 40 all three were recorded as a pass, and with no
-     * derived surface in the plan a stack whose edge was down showed a green
-     * containment verdict.
+     * refusal. Recorded as a pass, any of the three would let a stack whose
+     * edge was down show a green containment verdict.
      */
     public function test_a_probe_the_application_never_answered_proves_nothing(): void
     {

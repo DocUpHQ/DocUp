@@ -233,8 +233,7 @@ final class RunSpecificationTest extends TestCase
 
     /**
      * 🛑 §8.5.20: no dependency or package cache is shared *writably* between
-     * builds (Phase 45, RM-154 L-05 — the one 🛑 requirement in §8 that no
-     * test named).
+     * builds (RM-154 L-05 — the one 🛑 requirement in §8 that no test named).
      *
      * A writable mount shared by two builds is a cross-tenant write channel
      * whatever it is called, so this asserts the property rather than the
@@ -278,8 +277,6 @@ final class RunSpecificationTest extends TestCase
      * The one that matters is the middle row: `container:<warden>` puts the
      * build inside a namespace whose nftables ruleset was installed before
      * it started and which it has no capability to change (ADR 0011).
-     * Phase 06 could only render `none` or `bridge`, because there was no
-     * proxy to point at.
      */
     public function test_each_placement_renders_its_own_network_namespace(): void
     {

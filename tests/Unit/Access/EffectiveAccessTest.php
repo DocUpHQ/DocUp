@@ -277,11 +277,11 @@ final class EffectiveAccessTest extends TestCase
     /**
      * 🛑 S1-01 (§9.4's `authz-007`): the scope conjunct with **no** reader policy.
      *
-     * Without a policy, no rule names a satisfying leaf, and until Phase 38
-     * the conjunct was skipped. A share link is identity-bearing, so it
-     * raises its holder to `authenticated`, and the lattice then admitted
-     * them to every `authenticated` version, path and mount of the project.
-     * The link was issued for one page, for a contractor.
+     * Without a policy, no rule names a satisfying leaf, and the conjunct was
+     * once skipped. A share link is identity-bearing, so it raises its holder
+     * to `authenticated`, and the lattice then admitted them to every
+     * `authenticated` version, path and mount of the project. The link was
+     * issued for one page, for a contractor.
      */
     public function test_a_share_scope_must_cover_the_request_without_a_reader_policy(): void
     {
@@ -320,7 +320,7 @@ final class EffectiveAccessTest extends TestCase
      *
      * "Allow `{public}`" for every version is how an operator says "let the
      * lattice decide". The rule credits `public`, which carries no scope, so
-     * the scope conjunct never ran; and Phase 38's repair ran only without a
+     * the scope conjunct never ran; and S1-01's repair ran only without a
      * policy. A link issued for one page, or a token scoped to one version,
      * still raised its holder to `authenticated` and read every
      * `authenticated` version of the project.

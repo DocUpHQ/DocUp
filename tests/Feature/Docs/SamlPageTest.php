@@ -16,7 +16,7 @@ use Tests\TestCase;
  * `saml.md` says "Each failure has **its own** audit action, so a
  * misconfiguration and an attack do not look alike", then listed sixteen of the
  * twenty-three. The seven missing included `saml.subject_confirmation_invalid`,
- * the action Phase 40's Recipient check (L-03) refuses with, and
+ * the action the Recipient check (L-03) refuses with, and
  * `saml.config_invalid`, the one an operator can fix alone. A table that
  * describes a closed vocabulary and shows part of it reads as complete, so the
  * test is an enumeration over {@see SamlRejection}, as `AccessPageTest` is

@@ -66,12 +66,12 @@ use Illuminate\Support\Facades\Route;
 | cache only when APP_MAINTENANCE_DRIVER is `cache`, and then one fixed key that
 | no path can choose. Then the group's own list, with this middleware at its head.
 |
-| 🛑 Until Phase 40 (S2-17) it was fourth in the two document groups, behind
-| PenaltyBoxLimiter, which reads the cache before its handler on a search, and
-| absent from the bare apexes on the argument that their paths are exact. The
-| router's match is not exact: it compares the path DECODED and with a trailing
-| slash trimmed, so `/robots%2Etxt` was served as `/robots.txt` (corpus
-| `path-009`). tests/Arch/ContainmentArchitectureTest.php pins every group's list
+| 🛑 First in the two document groups, ahead of PenaltyBoxLimiter, which reads
+| the cache before its handler on a search, and on the bare apexes too (S2-17).
+| Their paths look exact, and the router's match is not: it compares the path
+| DECODED and with a trailing slash trimmed, so without this `/robots%2Etxt` is
+| served as `/robots.txt` (corpus `path-009`).
+| tests/Arch/ContainmentArchitectureTest.php pins every group's list
 | in order, and tests/Feature/Serving/CanonicalPathOrderingTest.php counts the
 | cache reads and queries a hostile path causes, which must be none.
 |
@@ -81,11 +81,7 @@ use Illuminate\Support\Facades\Route;
 | stay apart; a fallback would let a custom domain reach the dashboard's own `/`
 | route before anything checked whether it serves documentation at all.
 |
-| Custom domains are 🛑 **explicitly out of scope for Phase 04** (SPEC 17), which
-| is why only these two shapes are registered. Phase 18 brings domain claims and
-| verification, and the host matcher already offers the custom-domain candidate
-| first (SPEC 8.9.3) — the route table is what has not caught up, deliberately,
-| rather than the resolver.
+| Custom domains have a group of their own, at the end of this file (SPEC 8.10).
 */
 
 $apexes = array_values(array_filter([
@@ -113,16 +109,16 @@ $apexes = array_values(array_filter([
 | refuses a framework-encrypted grant: these endpoints read and write raw
 | `__Host-` cookies that the edge must be able to read too.
 |
-| 🛑 **And that is why TrustEdgeProxies is named in each group below, found by
-| Phase 30.** "No middleware group" means nothing from `web` applies here —
-| including `TrustEdgeProxies`, which `bootstrap/app.php` prepends to `web` and
-| only to `web`. Phase 26b wrote that middleware specifically because
-| `$request->ip()` was returning the edge container's address while §8.12.17's
-| `ip_allowlist` gate read it as the reader's, and its own docblock sets out the
-| dangerous outcome: an operator allowlists the address from their logs and the
-| gate is then satisfied for every reader on the internet. It was registered on
-| the dashboard group — where no reader request ever goes — so the gate on THIS
-| origin went on reading the edge. The fix is one line per group and it belongs
+| 🛑 **And that is why TrustEdgeProxies is named in each group below.** "No
+| middleware group" means nothing from `web` applies here — including
+| `TrustEdgeProxies`, which `bootstrap/app.php` prepends to `web` and only to
+| `web`. Without it, `$request->ip()` returns the edge container's address
+| while §8.12.17's `ip_allowlist` gate reads it as the reader's, and the
+| middleware's own docblock sets out the dangerous outcome: an operator
+| allowlists the address from their logs and the gate is then satisfied for
+| every reader on the internet. Registered on the dashboard group alone —
+| where no reader request ever goes — it would leave the gate on THIS origin
+| reading the edge. It is one line per group, and it belongs
 | here rather than in a global list, because §8.9.4 forbids trusting
 | `X-Forwarded-Host` and a global registration would hand the dashboard's host
 | resolution the same header this origin must refuse.
@@ -166,8 +162,8 @@ $readerRoutes = static function (string $suffix, bool $labelled): void {
      * 🛑 §8.15.1's chrome loader and §8.15.2's addons payload.
      *
      * Registered in this closure — and therefore on all three host shapes —
-     * for the reason the reader endpoints are: every HTML document ingested
-     * since Phase 04 carries
+     * for the reason the reader endpoints are: every ingested HTML document
+     * carries
      * `<script defer src="/_/addons/docup.js">` (SPEC 8.15.1's stable,
      * non-content-hashed path), and that tag is project- and
      * version-agnostic by requirement. So it resolves against whatever origin
@@ -486,13 +482,10 @@ if (is_string($previewApex) && $previewApex !== '' && $previewApex !== $docsApex
 
 /*
 |------------------------------------------------------------------------------
-| Custom domains (SPEC 8.10, Phase 18)
+| Custom domains (SPEC 8.10)
 |------------------------------------------------------------------------------
-| 🛑 The route table catching up, which Phase 04 said in as many words it had
-| not: "Custom domains are explicitly out of scope for Phase 04, which is why
-| only these two shapes are registered. Phase 18 brings domain claims and
-| verification, and the host matcher already offers the custom-domain candidate
-| first — the route table is what has not caught up, deliberately."
+| The host matcher offers the custom-domain candidate first (SPEC 8.9.3), and
+| this group is what lets a verified custom domain reach it.
 |
 | 🛑 **Not a fallback, and not unconstrained.** A `Route::fallback()` would let
 | the dashboard's own unconstrained `/` and Fortify's `/login` match FIRST on a

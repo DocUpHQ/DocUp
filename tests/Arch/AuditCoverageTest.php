@@ -74,11 +74,10 @@ use Tests\TestCase;
 /**
  * §8.22.4: each state-changing action emits at least one audit event.
  *
- * Until Phase 45 this was tested feature by feature, and gaps turned up one
- * at a time. Phase 34 found `VersionController` and `AutomationEngine`
- * moving version pointers with no audit row; ArchitectureTest's one-writer
- * test records the case. The independent review (RM-194) asked for the
- * question to be put to every entry point at once. Each of these must reach
+ * Tested feature by feature, gaps turn up one at a time: `VersionController`
+ * and `AutomationEngine` once moved version pointers with no audit row, and
+ * ArchitectureTest's one-writer test records that case. So the question is
+ * put to every entry point at once (RM-194). Each of these must reach
  * `Audit::record()` or be named in {@see self::NO_AUDITED_CHANGE} with the
  * reason it needs no event:
  * - every route that accepts POST, PUT, PATCH or DELETE;
@@ -93,8 +92,8 @@ use Tests\TestCase;
  *
  * {@see AuditReach} says what "reaches" means. It is a path through the
  * code, not a run of it. That catches an action with no route to the audit
- * log at all, the kind Phase 34 found. It cannot tell whether every branch
- * records, and that stays with each feature's own tests.
+ * log at all, like the version pointers above. It cannot tell whether every
+ * branch records, and that stays with each feature's own tests.
  */
 final class AuditCoverageTest extends TestCase
 {

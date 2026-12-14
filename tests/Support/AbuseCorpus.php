@@ -52,7 +52,7 @@ final class AbuseCorpus
      *
      * The value rather than a literal, so that a case and the test defending it
      * cannot drift apart — which is exactly what had happened to the six
-     * `config` cases Phase 37 found expecting identifiers the application
+     * `config` cases once found expecting identifiers the application
      * cannot produce.
      */
     public static function expect(string $id): string

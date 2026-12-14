@@ -42,10 +42,10 @@ final class InvitationAndTokenTest extends TestCase
     /**
      * An address every unbound token is presented from.
      *
-     * 🛑 §8.13.6's CIDR binding made `find()`'s address parameter
-     * mandatory in Phase 26b, so these tests have to name one — which is
-     * the point. An optional parameter would have let a caller recreate the
-     * state that phase found: the column written at mint and read by nothing.
+     * 🛑 §8.13.6's CIDR binding makes `find()`'s address parameter
+     * mandatory, so these tests have to name one — which is the point. An
+     * optional parameter would let a caller leave the binding written at mint
+     * and read by nothing.
      */
     private const string OFFICE = '203.0.113.20';
 
@@ -899,12 +899,11 @@ final class InvitationAndTokenTest extends TestCase
     }
 
     /**
-     * 🛑 §8.13.6's "optional CIDR binding", **which nothing enforced until
-     * Phase 26b**.
+     * 🛑 §8.13.6's "optional CIDR binding", **enforced where the token is
+     * read**.
      *
-     * The column was written at mint and read by nothing, so a token bound to
-     * an office range was usable from anywhere — the same shape of defect as
-     * `reader_groups` earlier in this phase, and the reason both halves are
+     * A column written at mint and read by nothing would leave a token bound
+     * to an office range usable from anywhere, which is why both halves are
      * asserted here.
      */
     public function test_a_bound_token_is_refused_from_another_address(): void
@@ -1007,7 +1006,7 @@ final class InvitationAndTokenTest extends TestCase
      * `::ffff:203.0.113.20` should be admitted by `203.0.113.0/24`, since RFC
      * 4291 §2.5.5.2 makes them the same address. It failed, and the failure
      * led to `provider-013` in the permanent abuse corpus (§9.4), which
-     * decided this in Phase 23 with the reason recorded:
+     * records the decision and its reason:
      *
      * > "an allowlist that normalised the mapped form would admit from a family
      * > the operator never entered".

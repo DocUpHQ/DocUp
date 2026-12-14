@@ -13,7 +13,7 @@ use Tests\TestCase;
 /**
  * 🛑 What the document root exposes (ASVS 5.0.0 V13.4.1 and V13.4.3).
  *
- * Both properties were already true when Phase 37's matrix asked — the
+ * Both properties were already true when the ASVS matrix asked — the
  * Caddyfile's root is `public/` and nothing else is reachable — and neither
  * was asserted. They are worth asserting because the cost of losing either is
  * total and the way to lose them is ordinary: a `root` line edited while

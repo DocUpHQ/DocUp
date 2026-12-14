@@ -36,10 +36,12 @@ use App\Search\SectionBatch;
  * {@see self::FILTERABLE_ATTRIBUTES} is that list and it is a constant for a
  * reason: adding to it later is a **reindex of every installation**, so the
  * decision belongs in a diff with the requirement's citation beside it rather
- * than in a settings call somebody edits. {@see self::declaredFilterSet()} is
- * asserted against the live index by `MeilisearchContractTest`, and a mismatch
- * is {@see SearchRejection::FilterSetChanged} — surfaced as an upgrade step an
- * operator must run, not a reindex the application starts by itself.
+ * than in a settings call somebody edits. {@see self::declareSettings()}
+ * compares {@see self::declaredFilterSet()} with it before writing, and a
+ * mismatch on an index that holds documents is
+ * {@see SearchRejection::FilterSetChanged} (`MeilisearchSettingsTest`) —
+ * surfaced as an upgrade step an operator must run, not a reindex the
+ * application starts by itself.
  *
  * ## 🛑 Why the project filter is not how authorisation happens
  *

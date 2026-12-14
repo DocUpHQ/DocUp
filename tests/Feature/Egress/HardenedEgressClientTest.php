@@ -21,7 +21,7 @@ use Tests\TestCase;
 /**
  * §8.3.9's clauses, against a **running** origin.
  *
- * 🛑 Phase 04's §18.18 finding, applied: "a config asserted only against a
+ * 🛑 §18.18's finding, applied: "a config asserted only against a
  * constant is a config nobody has run". Three of the clauses below are
  * claims about libcurl rather than about DocUp, and the only way to check a
  * claim about libcurl is to make a request:

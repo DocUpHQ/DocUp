@@ -38,17 +38,17 @@ use Tests\TestCase;
  *
  * Everything here is real: a real public repository at `github.com`, a real
  * credential-free fetch container, a real MkDocs build container with no
- * network, a real tar handed to the §8.21.6 publish path, and the resulting
- * document resolved through Phase 04's serving edge.
+ * network, a real tar handed to the §8.19.6 publish path, and the resulting
+ * document resolved through the serving edge.
  *
  * 🛑 **The repository is `mkdocs/mkdocs` at a sub-path**, and the choice is
  * deliberate twice over. It is a genuinely public MkDocs project, and
  * `mkdocs/tests/integration/subpages` is a site whose configuration needs
  * nothing beyond the shipped image — so what is being measured is DocUp's
  * pipeline rather than whether our image happens to carry somebody's plugin.
- * §18.12's "can the sandbox run the real generator ecosystem" is a separate,
- * still-unverified question with a ten-repository conformance suite of its
- * own in Phase 07, and this test must not be mistaken for it. The sub-path
+ * §18.12's "can the sandbox run the real generator ecosystem" is a separate
+ * question with a ten-repository conformance suite of its own
+ * (`GeneratorConformanceTest`), and this test must not be mistaken for it. The sub-path
  * also exercises §8.4.1's rule that discovery runs relative to
  * `component_sources.source_path` rather than to the repository root.
  *
@@ -88,8 +88,8 @@ final class EndToEndBuildTest extends TestCase
          * is the point of it: §17's Phase 08 exit criterion is a public
          * repository becoming served HTML, and a stubbed fetch would assert
          * the pipeline against a fixture rather than against a repository.
-         * The base `TestCase` refuses outbound requests by default since
-         * Phase 32, so the exemption has to be stated here.
+         * The base `TestCase` refuses outbound requests by default, so the
+         * exemption has to be stated here.
          */
         $this->permitRealEgress();
 
@@ -146,7 +146,7 @@ final class EndToEndBuildTest extends TestCase
     /**
      * §8.10.4: an installation-owned apex needs no proof of control, which is
      * why a default subdomain serves immediately. Without these rows the
-     * resolver has no host to match and Phase 04's edge answers 404 — which
+     * resolver has no host to match and the edge answers 404 — which
      * is correct, and is what the first run of this test found.
      */
     private function giveTheProjectADefaultSubdomain(string $slug): void
@@ -262,8 +262,8 @@ final class EndToEndBuildTest extends TestCase
 
         // The three skips, each with a reason rather than a silent pass.
         //
-        // 🛑 `nothing_to_install` replaced Phase 06's `toolchain_prebaked`
-        // in Phase 09, and the change of wording is a change of claim. The
+        // 🛑 `nothing_to_install` replaced an earlier `toolchain_prebaked`,
+        // and the change of wording is a change of claim. The
         // old reason said "images are pre-baked, so there is never anything
         // to do"; the new one says "this configuration asked for nothing",
         // which is a fact about this build. §8.4.2's `python.install` and

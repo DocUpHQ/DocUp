@@ -8,7 +8,7 @@ declare(strict_types=1);
 namespace Tests\Support;
 
 /**
- * The §9.4 abuse-corpus fixtures for Phase 27's `branding` category.
+ * The §9.4 abuse-corpus fixtures for the `branding` category.
  *
  * 🛑 **PHP, not Python**, and the corpus README records why about the archive
  * builders: "neither the application container nor CI has a Python

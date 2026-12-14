@@ -66,8 +66,9 @@ final class ContrastGate
                  * 🛑 A missing or non-colour token is skipped rather than
                  * assumed. The resolver always supplies every registry token,
                  * so this can only happen if the matrix names a token the
-                 * registry dropped — and `ContrastMatrixTest` asserts that it
-                 * does not. Silently defaulting to black-on-white here would
+                 * registry dropped — and
+                 * `ContrastGateTest::test_the_matrix_names_only_colour_tokens_the_registry_defines()`
+                 * asserts that it does not. Silently defaulting to black-on-white here would
                  * make that test unnecessary and the gate wrong.
                  */
                 if (! $foreground instanceof ColourValue || ! $background instanceof ColourValue) {

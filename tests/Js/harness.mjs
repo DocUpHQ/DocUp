@@ -45,8 +45,9 @@ export const runtimeSource = () => readFileSync(RUNTIME, 'utf8')
  * A payload shaped like the real one, with everything overridable.
  *
  * Mirrors `App\Addons\AddonsPayload` — `addons-payload-shape.test.mjs` is not a
- * thing, because the PHP side owns the shape; `AddonsPayloadTest` asserts the
- * key set there. This is the client's view of it.
+ * thing, because the PHP side owns the shape;
+ * `PayloadContractTest::test_the_payload_carries_every_field_the_requirement_names`
+ * asserts the key set there. This is the client's view of it.
  */
 export function payload(overrides = {}) {
     return {
@@ -297,9 +298,9 @@ export const SEARCH_DEBOUNCE_MS = (() => {
  * Type into the search combobox and wait for the query to have run.
  *
  * 🛑 The wait is the debounce **plus** a drain for the promise chain inside
- * `query()`. One `setTimeout(0)` was enough before Phase 30 because the fetch
- * went out on the keystroke; it is not enough now, and a test that kept the old
- * wait would assert an empty list and call it a regression.
+ * `query()`. One `setTimeout(0)` was enough while the fetch went out on the
+ * keystroke; it is not enough now, and a test that kept the old wait would
+ * assert an empty list and call it a regression.
  */
 export async function typeSearch(context, input, value) {
     input.value = value

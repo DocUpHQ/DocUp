@@ -160,8 +160,8 @@ final class PolicySimulatorTest extends TestCase
          * §8.9.3's `default_subdomain` candidate is built from
          * `docup.origins.docs` — a host outside it resolves to nothing, and
          * every assertion here would pass against a simulator that always
-         * answered "unresolved". Phase 25 hit the same trap from the other
-         * side, with an underscore in a hostname.
+         * answered "unresolved". The same trap exists from the other side,
+         * with an underscore in a hostname.
          */
         $this->host = 'handbook-'.bin2hex(random_bytes(3)).'.'.$this->docsApex();
         $this->mount();
@@ -266,8 +266,8 @@ final class PolicySimulatorTest extends TestCase
      * denial carries a reason code naming which of §12.3's conjuncts refused,
      * and two implementations agreeing on *that* is not a coincidence.
      *
-     * 🛑 The live reason is read from the server log, not the response, since
-     * Phase 40 (S2-08). An anonymous 404 refusal of a private version is the
+     * 🛑 The live reason is read from the server log, not the response
+     * (S2-08). An anonymous 404 refusal of a private version is the
      * concealed response an unknown slug gets and carries no decision header
      * — that header was how the slug was enumerated — so the reason the live
      * request refused with is the one the serving path logged.
@@ -762,12 +762,12 @@ final class PolicySimulatorTest extends TestCase
 
     /**
      * 🛑 **§12.3's `members` rung by GROUP — the half of its own definition
-     * that nothing implemented until Phase 26b.**
+     * that once had no implementation.**
      *
      * §12.3: "`members` — a reader whose identity maps to a role assignment
-     * **or group** on this organisation." Phase 24 built the write side
-     * (§8.13.7 reconciles `reader_groups` on every login, added and removed)
-     * and Phase 26a found that **no decision path ever read the column**. So an
+     * **or group** on this organisation." The write side existed (§8.13.7
+     * reconciles `reader_groups` on every login, added and removed) while
+     * **no decision path read the column**. So an
      * operator could map an IdP group to a reader group, watch it land on the
      * identity, and find their `members` rule still refusing every reader it
      * was written for — with nothing anywhere saying why.
@@ -1053,7 +1053,7 @@ final class PolicySimulatorTest extends TestCase
      * constraint rather than a preference: a reader identity's session carries
      * the binding that vouched for it, and
      * {@see PortalSessionDriver::attempt()}
-     * refuses precisely that — Phase 24's narrowing, so that a project writing
+     * refuses precisely that — a deliberate narrowing, so that a project writing
      * `{"driver": "portal_session"}` means "our own people" and not "anybody
      * with a session". `saml` is chosen over `oidc` because §8.12.18's driver
      * probe makes **no outbound request**: it parses the certificate. So this
@@ -1084,8 +1084,8 @@ final class PolicySimulatorTest extends TestCase
         /*
          * 🛑 Both steps. `recordTestLogin` records §8.12.19's proof and does
          * **not** promote; `transition(Active)` additionally re-runs `probe()`.
-         * Phase 25 learned this the slow way: without them every request 404s,
-         * and the symptom reads as a bad certificate.
+         * Without them every request 404s, and the symptom reads as a bad
+         * certificate.
          */
         $bindings->transition($binding, BindingState::Verifying, $this->operator->id);
         $bindings->recordTestLogin($binding, $this->operator->id);

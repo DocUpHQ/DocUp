@@ -38,9 +38,9 @@ use Tests\TestCase;
  * validation) or a refusal reached before any socket is opened (the extension
  * check, the empty-password check). The parts that need a real server —
  * StartTLS negotiation, certificate verification, the search — are
- * `LdapDirectoryTest`'s, behind a compose profile, for the reason Phase 24
- * stood up a real Keycloak rather than mocking one: a TLS posture asserted
- * against a fake is a posture nobody has tested.
+ * `LdapDirectoryTest`'s, behind a compose profile, for the reason the OIDC
+ * tests stand up a real Keycloak rather than mocking one: a TLS posture
+ * asserted against a fake is a posture nobody has tested.
  */
 final class LdapBoundaryTest extends TestCase
 {
@@ -212,11 +212,11 @@ final class LdapBoundaryTest extends TestCase
      * 🛑 §8.12.18's "framework-enforced, not driver-optional", asserted **by
      * name** over the namespace.
      *
-     * Phase 25 established why a behavioural test is not enough: an unused
-     * `$verifyCertificate` sitting in a signature passes every test and is the
-     * first thing the next caller reaches for when a self-signed certificate
-     * meets a deadline. So the names are asserted absent, and the architecture
-     * test asserts the same thing over the whole namespace.
+     * A behavioural test is not enough: an unused `$verifyCertificate`
+     * sitting in a signature passes every test and is the first thing the
+     * next caller reaches for when a self-signed certificate meets a
+     * deadline. So the names are asserted absent, and the architecture test
+     * asserts the same thing over the whole namespace.
      */
     public function test_the_ldap_boundary_offers_nothing_to_opt_out_of(): void
     {

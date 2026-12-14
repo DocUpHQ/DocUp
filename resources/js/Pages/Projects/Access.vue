@@ -2,7 +2,7 @@
   SPDX-FileCopyrightText: 2026 The DocUp contributors
   SPDX-License-Identifier: Apache-2.0
 
-  The project's Access screen (§8.12; Phase 42, RM-2 C-01, RM-22 O-01):
+  The project's Access screen (§8.12; RM-2 C-01, RM-22 O-01):
   bindings with their probe and human test login, the reader policy and its
   rules, and share links and reader tokens.
 

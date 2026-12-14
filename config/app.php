@@ -119,9 +119,8 @@ return [
      * `mac` and a GCM payload carries a `tag`, so the encrypter cannot read
      * the other's. Signed-in sessions are dropped once, at the upgrade that
      * takes this change, and readers re-authenticate. That is the entire cost,
-     * it is paid once, and it is cheapest before 1.0 — which is why Phase 37
-     * is where it happens rather than a later phase with installations in the
-     * field.
+     * it is paid once, and it is cheapest before 1.0, which is why it is paid
+     * then rather than later, with installations in the field.
      *
      * The key length is unchanged: both ciphers want 32 bytes, so no
      * APP_KEY rotation is involved.

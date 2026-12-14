@@ -134,12 +134,12 @@ final class CrossTenantAccessTest extends TestCase
         ]);
     }
 
-    // ------------------------------------------------- the Phase 26a amendment
+    // ------------------------------- project-scoped roles reach their organisation
 
     /**
      * 🛑 **A project-scoped role reaches their own organisation's pages.**
      *
-     * Regression test for a defect Phase 26a found: `ResolveOrganisation`'s
+     * Regression test for a real defect: `ResolveOrganisation`'s
      * membership test asked {@see RoleResolver::rolesFor()} with no
      * project, and that call includes project-scope assignments only when it is
      * handed one. So **every** project-scoped role — `project_admin`,

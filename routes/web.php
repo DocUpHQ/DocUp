@@ -47,8 +47,8 @@ use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
 /*
-| Phase 01 served one page: the login form. Phase 02 adds the organisation and
-| project surfaces behind authentication.
+| The dashboard: its sign-in pages, and the organisation and project surfaces
+| behind authentication.
 */
 
 /*
@@ -145,11 +145,10 @@ Route::get('user/email/confirm/{code}', ConfirmEmailChangeController::class)
 | Laravel ships `public/robots.txt` containing `User-agent: *` and a bare
 | `Disallow:` — which means "crawl everything" — and FrankenPHP's `php_server`
 | serves an existing file from the document root BEFORE PHP is reached. That
-| one file was therefore answering every `robots.txt` request on every host of
-| the installation, shadowing §8.11.6's per-mount file completely: the preview
-| hosts and serving aliases that are supposed to say `Disallow: /` were saying
-| the opposite, and had been since Phase 01 put the file there. It is deleted,
-| which is why this route and the apex ones now exist.
+| one file would answer every `robots.txt` request on every host of the
+| installation, shadowing §8.11.6's per-mount file completely: the preview
+| hosts and serving aliases that must say `Disallow: /` would say the
+| opposite. It is deleted, which is why this route and the apex ones exist.
 |
 | Nothing on the dashboard should be indexed. It is an application: every path
 | is either a credential page or behind one.
@@ -160,11 +159,11 @@ Route::get('/robots.txt', DisallowCrawlingController::class)
 /*
 | 🛑 `/login` and `/user/confirm-password` are registered by FORTIFY, not here.
 |
-| Phase 01 had its own `/login`; Fortify registers one too, and both were live
-| and both named `login`, so `route('login')` resolved to whichever registered
-| last. The §8.13.3 and §8.13.5 middleware both redirect by name, so the
-| destination of a session expiry was a matter of registration order. The same
-| collision existed on `password.confirm`.
+| A `/login` here would be live beside Fortify's, both named `login`, and
+| `route('login')` would resolve to whichever registered last. The §8.13.3 and
+| §8.13.5 middleware both redirect by name, so the destination of a session
+| expiry would be a matter of registration order. The same holds for
+| `password.confirm`.
 |
 | Fortify owns the routes and the POST handlers; the Inertia views are supplied
 | in FortifyServiceProvider.
@@ -266,11 +265,10 @@ Route::get('_/auth/oidc/callback', OidcCallbackController::class)->name('reader.
 | HTTP kernel registered, the ACS route still gathered
 | `PreventRequestForgery`.
 |
-| 🛑 **The suite could not see it.** `PreventRequestForgery::handle()`
+| 🛑 **The suite cannot see it.** `PreventRequestForgery::handle()`
 | skips validation outright when `runningUnitTests()` is true, which it is
-| for the whole suite — so Phase 25's ACS tests passed against a route that
-| would have refused every genuine identity-provider POST in production with
-| a 419. A status-code test can never catch this; the assertion that does is
+| for the whole suite — so an ACS test passes against a route that would
+| refuse every genuine identity-provider POST in production with a 419. A status-code test can never catch this; the assertion that does is
 | structural, over the gathered middleware, in
 | `tests/Feature/Ldap/LdapSignInTest.php` — which asserts BOTH halves, this
 | route exempt and the credential POST not, because the contrast is the
@@ -307,7 +305,7 @@ Route::get('_/auth/ldap', [LdapSignInController::class, 'create'])->name('reader
 Route::post('_/auth/ldap', [LdapSignInController::class, 'store'])->name('reader.ldap.store');
 
 /*
-| 🛑 §8.12.16's credential page for the `password` driver (Phase 43, RM-51
+| 🛑 §8.12.16's credential page for the `password` driver (RM-51
 | C-05): the LDAP page's shape, for its reasons — on the dashboard host
 | (§8.14.12), unauthenticated, CSRF kept, no `{binding}` or `{project}`
 | segment. The documentation origin's 401 reaches it through `/_/auth/start`.
@@ -402,8 +400,8 @@ Route::middleware(['auth', 'tenant'])
          * other; `ThemeController` gates every verb on `project.update`.
          */
         /*
-         * §8.15's reader-chrome settings and §8.6.5's version order (Phase 43,
-         * RM-55 D1-03, RM-111 A-12), through Projects::update() as API v3's
+         * §8.15's reader-chrome settings and §8.6.5's version order (RM-55
+         * D1-03, RM-111 A-12), through Projects::update() as API v3's
          * project update is.
          */
         Route::get('projects/{project}/reader-chrome', [ReaderChromeController::class, 'show'])
@@ -492,17 +490,15 @@ Route::middleware(['auth', 'tenant'])
 /*
 | The dashboard's own API reads.
 |
-| 🛑 `api/v3`, not `api/v1`. Phase 02 created these under v1 before anything had
-| read §8.21.1, which names "REST API v3" — and the number is not cosmetic:
-| §3 and §20.4 make RTD compatibility a goal, so an imported CI script or
-| importer looking for a v3 path should find the shape it expects where it
-| expects it. Shipping v1 and v3 side by side would have been two public
-| contracts on day one, which §8.1.11 is precisely about not doing. Corrected
-| in Phase 03, while the only callers are this repository's own tests.
+| 🛑 `api/v3`, not `api/v1`. §8.19.1 names "REST API v3", and the number is
+| not cosmetic: §3 and §20.4 make RTD compatibility a goal, so an imported CI
+| script or importer looking for a v3 path should find the shape it expects
+| where it expects it. Shipping v1 and v3 side by side would be two public
+| contracts on day one, which §8.1.11 is precisely about not doing.
 |
-| These carry session authentication and a tenant in the path; the Phase 03
+| These carry session authentication and a tenant in the path; the
 | publish endpoints under the same prefix carry a bearer token and take their
-| tenant from it (§8.21.2, §8.9.4). One API surface, two credential types — the
+| tenant from it (§8.19.2, §8.9.4). One API surface, two credential types — the
 | dashboard is a first-party client, not a third-party one.
 */
 /*

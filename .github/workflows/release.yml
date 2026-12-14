@@ -296,6 +296,20 @@ jobs:
       - name: Install dependencies, including the SBOM generator
         run: composer install --no-interaction --prefer-dist --no-progress --no-scripts
 
+      # 🛑 The tree names the release it is (RM-261). `docup:upgrade` reads its
+      # stamp from the RELEASE file, and DocUp publishes no image, so the file
+      # in the tagged tree is the only stamp an operator's checkout receives.
+      # A tag whose tree says anything else is refused before anything is
+      # attached to it. A dry run names a tag too (CI-09), so it is held to
+      # the same check.
+      #
+      # The tag arrives through the environment, not interpolated into the
+      # script, so a tag name cannot become shell.
+      - name: The tag and the tree's RELEASE file name the same release
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: php .github/scripts/release-stamp.php "$TAG"
+
       - name: Generate the CycloneDX SBOM
         env:
           # Otherwise the root component's version is derived from git metadata

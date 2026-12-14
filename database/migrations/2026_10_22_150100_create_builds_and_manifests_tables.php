@@ -71,7 +71,7 @@ return new class extends Migration
             ])->default('queued');
 
             /*
-             * §8.19.15: every failure carries a typed class from a fixed set
+             * §8.5.15: every failure carries a typed class from a fixed set
              * plus a stable identifier such as `rejected.symlink` or
              * `contract.quota_exceeded`. Stable because operators build alerts
              * and runbooks on these strings; a reworded message is a broken
@@ -236,8 +236,8 @@ return new class extends Migration
             ['plan_digest', 'operational', 'not_applicable', null, null],
             ['commit_sha', 'content', 'content', null, 'git provenance; §8.22.9 operator responsibility'],
             ['state', 'operational', 'not_applicable', null, '🛑 success_unpublished is §8.8.4, not a failure'],
-            ['failure_class', 'operational', 'not_applicable', null, '§8.19.15 fixed set'],
-            ['failure_identifier', 'operational', 'not_applicable', null, '§8.19.15 stable identifier'],
+            ['failure_class', 'operational', 'not_applicable', null, '§8.5.15 fixed set'],
+            ['failure_identifier', 'operational', 'not_applicable', null, '§8.5.15 stable identifier'],
             ['exit_code', 'operational', 'not_applicable', null, null],
             ['file_count', 'operational', 'not_applicable', null, '§8.8.10 quota input, from the manifest'],
             ['total_bytes', 'operational', 'not_applicable', null, '§8.8.10 quota input, from the manifest'],

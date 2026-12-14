@@ -25,8 +25,8 @@ use Tests\TestCase;
  * §8.10.22's per-domain response headers (§8.19.1).
  *
  * 🛑 **This endpoint is the first thing in the application that can store a
- * header**, which is what makes these the first real tests of §8.10.22's
- * rules. Phase 18 wrote the allowlist and its byte-identical proxy twin;
+ * header**, which is what makes these the real tests of §8.10.22's rules.
+ * The allowlist and its byte-identical proxy twin existed before it, but
  * `HeaderAllowlist::assertUsable()` had no caller, so the refusal it
  * implements had never been exercised against a request.
  *
@@ -130,9 +130,9 @@ final class HeaderPolicyApiTest extends TestCase
         $this->assertSame(0, HttpHeaderPolicy::query()->count(), 'nothing was stored');
 
         /*
-         * 🛑 And the structural reason, asserted rather than assumed. Phase 18
-         * wrote this predicate and nothing could exercise it; the endpoint is
-         * what makes the two lists' separation observable. §8.9.8's preserved
+         * 🛑 And the structural reason, asserted rather than assumed. Nothing
+         * but the endpoint can exercise this predicate; it is what makes the
+         * two lists' separation observable. §8.9.8's preserved
          * set is deliberately *not* the comparison — `Content-Security-Policy`
          * is in both, and {@see HeaderAllowlist::SERVING_DECISIONS} records
          * why: a per-domain CSP replacing DocUp's default is the feature.

@@ -17,10 +17,10 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 /**
- * §8.7.25's build environment variables (§8.19.1).
+ * §8.5.25's build environment variables (§8.19.1).
  *
  * 🛑 **A secret's value is never in a response, including the response to the
- * request that set it.** §8.7.25 says "never returned by any API or UI", and
+ * request that set it.** §8.5.25 says "never returned by any API or UI", and
  * {@see Presenter::componentVariable()} is where that is implemented — there is
  * no `?reveal=1`, no write-echo and no "confirm what you typed". The caller
  * already has the value; everybody else asking for it is the case the
@@ -37,10 +37,10 @@ final class ComponentVariableController
     use ResolvesApiSubjects;
     use ResolvesTokenActor;
 
-    /** @param  ComponentVariables  $variables  the write path for component variables (§8.7.25) */
+    /** @param  ComponentVariables  $variables  the write path for component variables (§8.5.25) */
     public function __construct(private readonly ComponentVariables $variables) {}
 
-    /** A component's build variables. A secret's value is never shown (§8.7.25). */
+    /** A component's build variables. A secret's value is never shown (§8.5.25). */
     public function index(Request $request, string $component): JsonResponse
     {
         $resolved = $this->locate(Component::class, $component);
@@ -65,12 +65,12 @@ final class ComponentVariableController
         ]);
     }
 
-    /** Set a component's build variable, creating it when it is new (§8.7.25). */
+    /** Set a component's build variable, creating it when it is new (§8.5.25). */
     public function update(Request $request, string $component, string $name): JsonResponse
     {
         $validated = $request->validate([
             /*
-             * Nullable rather than required: §8.7.25's `public` flag can be
+             * Nullable rather than required: §8.5.25's `public` flag can be
              * re-asserted without re-sending the value, and
              * {@see ComponentVariables::set()} refuses the one case where that
              * would declassify a secret.
@@ -92,7 +92,7 @@ final class ComponentVariableController
         return new JsonResponse(['data' => Presenter::componentVariable($variable)]);
     }
 
-    /** Delete one of a component's build variables (§8.7.25). */
+    /** Delete one of a component's build variables (§8.5.25). */
     public function destroy(Request $request, string $component, string $name): JsonResponse
     {
         $resolved = $this->locate(Component::class, $component);

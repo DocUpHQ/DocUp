@@ -36,8 +36,8 @@ use Tests\TestCase;
  * 🛑 **AMENDED (2026-10-25): two versions of one component now
  * share one build, so exercising the fragment cache needs two COMPONENTS.**
  *
- * Phase 13 implemented §8.7.9's content key, which is a stronger and
- * earlier short-circuit than the fragment cache and layers above it:
+ * §8.7.9's content key is a stronger and earlier short-circuit than the
+ * fragment cache, and layers above it:
  *
  *   - §8.7.9's key covers `organisation`, `component`, `commit`, config,
  *     environment and pipeline version. When it matches, the whole build
@@ -58,7 +58,7 @@ use Tests\TestCase;
  * "a shared API repository feeding 40 projects" is 40 teams registering it,
  * and one team mounting it 40 times needs no build at all.
  *
- * **CORRECTED (2026-12-12, RM-199).** Until Phase 45 this note
+ * **CORRECTED (2026-12-12, RM-199).** Until then this note
  * said the builds "now use two COMPONENTS". The first test below kept two
  * versions of one component and asserts the content-key result, and no
  * test drove a run through a fragment hit. The second test is the
@@ -90,8 +90,8 @@ final class FragmentReuseTest extends TestCase
          * is the point of it: §17's Phase 08 exit criterion is a public
          * repository becoming served HTML, and a stubbed fetch would assert
          * the pipeline against a fixture rather than against a repository.
-         * The base `TestCase` refuses outbound requests by default since
-         * Phase 32, so the exemption has to be stated here.
+         * The base `TestCase` refuses outbound requests by default, so the
+         * exemption has to be stated here.
          */
         $this->permitRealEgress();
 
@@ -154,7 +154,7 @@ final class FragmentReuseTest extends TestCase
         /*
          * 🛑 A second version of the same component at the same commit.
          *
-         * Before Phase 13 this produced a second build row whose
+         * This once produced a second build row whose
          * `environment` and `build` stages were skipped by §8.5.19's
          * fragment cache. It now produces **no build row at all**: §8.7.9's
          * content key covers organisation, component, commit, config,

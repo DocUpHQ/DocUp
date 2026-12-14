@@ -11,7 +11,7 @@
 # Their dependencies therefore install in the SPEC 8.5.6 `environment` stage,
 # from the repository's own lockfile, through the SPEC 8.5.9 CONNECT proxy
 # with the nftables backstop behind it. That is precisely the arrangement
-# Phase 07 built and precisely why `registry.npmjs.org` is on the allowlist.
+# SPEC 8.5.9 requires, and precisely why `registry.npmjs.org` is on the allowlist.
 #
 # Antora is different and so is pre-baked: it is a CommonJS program invoked as
 # a binary, it resolves nothing out of the site's tree, and its playbook names

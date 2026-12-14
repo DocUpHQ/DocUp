@@ -148,8 +148,8 @@ return [
      *
      * 🛑 The figure itself lives in `config/retention.php` under
      * `page_views`, which is §8.22.8's one retention block: one table, one
-     * configuration, one purge job, one report. It was here as well until
-     * Phase 35, and two places for one number is how a published retention
+     * configuration, one purge job, one report. It is not repeated here:
+     * two places for one number is how a published retention
      * period and the period actually applied come apart. The reasoning
      * above is why the bound exists; `App\Retention\Retention` applies it.
      */

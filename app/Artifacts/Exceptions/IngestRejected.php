@@ -19,7 +19,7 @@ use App\Artifacts\RejectionCode;
  * use.
  *
  * 🛑 Carries the {@see RejectionCode} rather than only a message, because
- * §8.19.15 requires a **stable identifier** that reaches `builds.failure_identifier`,
+ * §8.5.15 requires a **stable identifier** that reaches `builds.failure_identifier`,
  * the API response and the build log. A message is for a human; the code is what
  * an operator's alert matches on and what a CI script branches on.
  *

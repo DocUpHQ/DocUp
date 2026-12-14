@@ -220,22 +220,6 @@ final readonly class ReaderSessions
     }
 
     /**
-     * 🛑 §12.3's "reader's established context", re-derived on every mint.
-     *
-     * A dashboard user holding any role that bears on this project is a
-     * `members` reader; one holding none is `authenticated`. That is §12.3's
-     * own definition — "an identity mapping to a role assignment or group on
-     * this organisation" — and it is why a project's own members can read its
-     * private documentation with no provider configured at all, which is §17's
-     * Phase 21 note that "readers are members or anonymous only".
-     *
-     * 🛑 A reader identity never reaches {@see RoleResolver}. §8.12.1: "a reader
-     * identity MUST NEVER hold a role assignment", and the way that is kept
-     * true is that this method does not ask. The resolver would raise if it
-     * were asked ({@see RoleResolver::rolesFor()} is typed on `User`), which is
-     * the backstop; not asking is the design.
-     */
-    /**
      * 🛑 Which binding vouched for this session's reader, or null.
      *
      * Null for a dashboard member's session, because no binding vouched for
@@ -387,10 +371,20 @@ final readonly class ReaderSessions
     }
 
     /**
-     * The rung of §12.3 a session stands on: `member` for a dashboard user with
-     * a role on the project, or a provider's reader whose directory groups are
-     * still confirmed; `authenticated` otherwise; and `anonymous` when the
-     * session's user no longer exists.
+     * 🛑 §12.3's "reader's established context", re-derived on every mint.
+     *
+     * A dashboard user holding any role that bears on this project is a
+     * `members` reader; one holding none is `authenticated`. That is §12.3's
+     * own definition — "an identity mapping to a role assignment or group on
+     * this organisation" — and it is why a project's own members can read its
+     * private documentation with no provider configured at all, which is §17's
+     * Phase 21 note that "readers are members or anonymous only".
+     *
+     * 🛑 A reader identity never reaches {@see RoleResolver}. §8.12.1: "a reader
+     * identity MUST NEVER hold a role assignment", and the way that is kept
+     * true is that this method does not ask. The resolver would raise if it
+     * were asked ({@see RoleResolver::rolesFor()} is typed on `User`), which is
+     * the backstop; not asking is the design.
      *
      * @param  Project|null  $project  null for the session's own project
      * @param  int|null  $now  unix seconds; null for now. §8.12.25's

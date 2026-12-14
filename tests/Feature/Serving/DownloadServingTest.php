@@ -40,7 +40,7 @@ use Tests\TestCase;
  * {@see OfflineFormatIngestTest}. This is the
  * serve-time half: the URL, the filename, the headers and the refusals.
  *
- * The three archives here are published through the real Phase 03 path, so
+ * The three archives here are published through the real ingest path, so
  * what is under test is the whole chain from an uploaded tree to a response.
  * Whether Sphinx *produces* those three files is
  * {@see GeneratorConformanceTest}'s, inside the sandbox.
@@ -416,7 +416,7 @@ final class DownloadServingTest extends TestCase
      * With `is_primary` cleared on the only mount, the version has no primary
      * mount and therefore no downloads. Asserted because the alternative
      * implementation — take the first mount, or the one at the root — is
-     * right today and silently wrong the moment Phase 13 adds a second.
+     * right for one mount and silently wrong for a version with two.
      */
     public function test_a_version_with_no_primary_mount_has_no_downloads(): void
     {

@@ -18,14 +18,14 @@ use App\Config\ConfigRejection;
  * the same reason: a corpus case with no fixture stops running and the suite
  * still reports green.
  *
- * Phase 00 wrote `configs/build_configs.py` for these same six fixtures and
+ * `configs/build_configs.py` was written for these same six fixtures and
  * nothing ever ran it, because neither the application container nor CI has a
- * Python interpreter. Phase 37 found the consequence: with no driver, the six
- * `config` cases were the only family in the corpus whose expected identifiers
- * had drifted to names the application cannot produce (`config.too_deep` was
- * authored as `config.max_depth_exceeded`). The family with no test was the
- * family with the wrong expectations, which is not a coincidence — it is the
- * argument for the coverage gate.
+ * Python interpreter. The consequence: with no driver, the six `config` cases
+ * were the only family in the corpus whose expected identifiers had drifted
+ * to names the application cannot produce (`config.too_deep` was authored as
+ * `config.max_depth_exceeded`). The family with no test was the family with
+ * the wrong expectations, which is not a coincidence — it is the argument for
+ * the coverage gate.
  *
  * 🛑 Never hand `yaml_billion_laughs` to a YAML loader with aliases enabled,
  * including in a test harness. It expands to roughly 10^9 nodes. It exists to

@@ -14,7 +14,7 @@ use App\Builds\PublishSource;
  * rather than read one.
  *
  * §8.5.19's fragment cache hits with output that is already in the artifact
- * store, and §8.21.6 insists there is exactly one way into that store: "the
+ * store, and §8.19.6 insists there is exactly one way into that store: "the
  * built-in runner MUST be implemented as the **first consumer** of this path,
  * not a privileged special case". So a cache hit re-enters through the same
  * {@see PublishSource} every upload uses, which means it needs an

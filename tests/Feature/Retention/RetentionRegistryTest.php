@@ -62,8 +62,8 @@ final class RetentionRegistryTest extends TestCase
     /**
      * 🛑 The constants that used to hold these figures now only label them.
      *
-     * Each pair is one number that lived in two places before Phase 35. The
-     * assertion is the only thing keeping them one number.
+     * Each pair is one number held in two places, and this assertion is the
+     * only thing keeping them one number.
      */
     public function test_the_constants_left_behind_still_agree_with_the_block(): void
     {
@@ -133,11 +133,11 @@ final class RetentionRegistryTest extends TestCase
     /**
      * 🛑 Every soft-deletable model is hard-purged.
      *
-     * This is the architecture test for the defect Phase 35 found: Phase 02's
-     * purge named `Project` and `Organisation` and nothing else, so for every
-     * model added afterwards `deleted_at` was a permanent state rather than a
-     * recovery window. A deleted team's membership rows — personal data under
-     * §8.22.7 — simply stayed, while `docup:purge` reported success.
+     * A purge that names its models one at a time goes stale. One that named
+     * `Project` and `Organisation` and nothing else would make `deleted_at` a
+     * permanent state, not a recovery window, for every model added later: a
+     * deleted team's membership rows — personal data under §8.22.7 — would
+     * simply stay, while `docup:purge` reported success.
      *
      * Adding a `SoftDeletes` model and forgetting the purge now fails here.
      */
@@ -226,9 +226,9 @@ final class RetentionRegistryTest extends TestCase
 
         /*
          * Named, so the one remaining gap is a decision and not an oversight.
-         * §8.8.9's collector closed `quarantined_objects` in Phase 36 and
-         * `Retention::UNSWEPT_CEILING` came down from 2 to 1 with it — the
-         * ceiling may shrink and must never grow.
+         * §8.8.9's collector sweeps `quarantined_objects`, which leaves
+         * `Retention::UNSWEPT_CEILING` at 1 — the ceiling may shrink and must
+         * never grow.
          */
         $this->assertSame(
             ['manifest_revisions'],

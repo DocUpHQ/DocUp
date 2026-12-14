@@ -140,7 +140,7 @@ final class SinglePassCompositionTest extends TestCase
 
     /**
      * 🛑 The other half of §8.7.12's sentence, by name: a contributing
-     * repository "cannot ... redirect an existing one" (Phase 45, RM-200 P15).
+     * repository "cannot ... redirect an existing one" (RM-200 P15).
      *
      * The fourth-source test above checks that the glossary page exists,
      * which a redirect would not change. Here the glossary's playbook

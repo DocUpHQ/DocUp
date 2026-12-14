@@ -2,7 +2,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 --
 -- Take every privilege that changes a table's definition away from the
--- application's database user (SPEC 8.22.1, Phase 38, D2-03).
+-- application's database user (SPEC 8.22.1, D2-03).
 --
 -- 🛑 Why. The MySQL image gives the application's user ALL on its schema,
 -- and with ALL the append-only triggers in 10-audit-append-only.sql were a

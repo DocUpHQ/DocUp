@@ -193,10 +193,11 @@ DocUp will **not** fall back to another provider or to public —
 
 ## What is not here
 
-[SAML](saml.md) is the other protocol, and it is here now — the groups and
+[SAML](saml.md) is the other protocol, on its own page. The groups and
 provisioning half of this page applies to it unchanged, because it is the same
-code.
+code. LDAP is a separate driver, on [Enterprise directories](directories.md).
 
-LDAP is a later phase. So is SCIM: group membership today is whatever your
-provider asserts at login, reconciled then, which means a change at the provider
-reaches DocUp when the reader next signs in rather than when you make it.
+SCIM is not in this release: it is P2 (§8.12.26). Group membership is whatever
+your provider asserts at login, reconciled then, which means a change at the
+provider reaches DocUp when the reader next signs in rather than when you make
+it.

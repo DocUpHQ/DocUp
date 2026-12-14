@@ -71,9 +71,8 @@ use Tests\TestCase;
  *
  * ## 🛑 What this file exists for, said plainly
  *
- * The clause had three parts and only two of them were built. Phase 13
- * validated the mount and Phase 03 denormalised the ceiling into
- * `mounts_json`; `App\Serving\ManifestReader::loadMounts()` then rebuilt each
+ * The clause had three parts and only two of them were built. The mount was
+ * validated and the ceiling denormalised into `mounts_json`; `App\Serving\ManifestReader::loadMounts()` then rebuilt each
  * mount from three keys and **dropped `min_access`**, so
  * `DocumentController`'s `AccessLevel::tryFrom($row['min_access'] ?? '')` was
  * always `null` and the `if ($ceiling !== null)` block guarding the second
@@ -84,7 +83,7 @@ use Tests\TestCase;
  *
  * ## 🛑 Why the fixture declassifies after publishing
  *
- * Phase 13 refuses to *mount* a stricter component than its target can hold,
+ * Mounting refuses a stricter component than its target can hold,
  * and `App\Composition\Mounts::assertPublishable()` re-checks that at publish.
  * So the only way a published manifest can carry a ceiling above its version's
  * visibility is for the visibility to move **after** publication — which
@@ -291,7 +290,7 @@ final class ComponentCeilingServingTest extends TestCase
         $refused->assertHeader('WWW-Authenticate', 'Bearer realm="docup", scope="docs:read"');
 
         /*
-         * 🛑 §8.12.24 as amended in Phase 43: a permitted challenge to a
+         * 🛑 §8.12.24, as amended: a permitted challenge to a
          * client that is not a browser navigation carries a problem document
          * — never the component's bytes, and never HTML. It used to be an
          * empty body, which told a script nothing about where to sign in.
@@ -529,8 +528,8 @@ final class ComponentCeilingServingTest extends TestCase
     /**
      * 🛑 S1-11's ceiling half: `/_/x/{component}` applies §8.7.7 too.
      *
-     * The cross-reference namespace made no decision at all before Phase 38,
-     * so it told anyone where a `restricted` component was mounted inside a
+     * The cross-reference namespace once made no decision at all, so it
+     * told anyone where a `restricted` component was mounted inside a
      * declassified public version, and handed over its inventory if it had
      * one. The member case is the discriminating one, for the reason the Tier
      * B test gives: `deny:component_min_access` to a reader holding a
@@ -761,7 +760,7 @@ final class ComponentCeilingServingTest extends TestCase
      * 🛑 B-02: the policy simulator asks with the ceiling serving
      * applies.
      *
-     * It passed none until Phase 40, so for a page in a `restricted` component
+     * It once passed none, so for a page in a `restricted` component
      * it told an operator "allowed" while every real request was refused. The
      * member case discriminates, for the reason the Tier B test gives:
      * `deny:component_min_access` can only have come from the ceiling.

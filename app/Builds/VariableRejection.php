@@ -8,7 +8,7 @@ declare(strict_types=1);
 namespace App\Builds;
 
 /**
- * Why a component variable write was declined (§8.7.25).
+ * Why a component variable write was declined (§8.5.25).
  *
  * The identifiers are part of the public contract once shipped (§8.1.11):
  * §8.19.1's OpenAPI document names them.

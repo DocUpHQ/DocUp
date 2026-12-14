@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\DB;
 /**
  * A throwaway database account hardened exactly as an installation's
  * application account is, to prove what that account cannot do (§8.22.1,
- * Phase 38, D2-03).
+ * D2-03).
  *
  * 🛑 Why a second account. The suite connects as `docup`, which keeps ALL on
  * the test schema because the suite migrates, re-lays out partitions and

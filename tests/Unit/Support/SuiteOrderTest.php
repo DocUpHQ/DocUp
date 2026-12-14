@@ -13,7 +13,7 @@ use PHPUnit\Framework\TestCase;
 /**
  * The two things that keep the full suite inside phpunit.xml's memory_limit.
  *
- * 🛑 Measured at the Phase 40 gate: the four architecture presets hold about
+ * 🛑 Measured, not supposed: the four architecture presets hold about
  * 520 MB of syntax trees in a process-wide singleton. tests/Arch/PresetsTest.php
  * releases them when it finishes, and phpunit.xml runs the Arch suite first,
  * so the presets parse before Unit and Feature have accumulated anything.
