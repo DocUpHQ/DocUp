@@ -25,6 +25,8 @@ use App\Webhooks\IntegrationSecrets;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Support\AbuseCorpus;
 use Tests\TestCase;
 
 /**
@@ -301,6 +303,74 @@ final class WebhookDeliveryTest extends TestCase
     }
 
     /**
+     * 🛑 RM-176: a Standard Webhooks delivery replayed INSIDE its window is
+     * refused. The timestamp alone would accept it again for five minutes,
+     * re-triggering whatever it triggered.
+     */
+    public function test_a_replayed_standard_webhooks_delivery_inside_the_window_is_refused(): void
+    {
+        [$body, $headers] = $this->gitlabStandardWebhooksDelivery('msg_fresh');
+
+        $this->call('POST', $this->url(), [], [], [], $this->serverHeaders($headers), $body)->assertStatus(202);
+
+        $this->call('POST', $this->url(), [], [], [], $this->serverHeaders($headers), $body)
+            ->assertStatus(401)
+            ->assertJson(['error' => AbuseCorpus::expect('webhook-001')]);
+
+        $this->assertAudited('webhook.delivery_replayed');
+        $this->assertSame(1, IncomingWebhookDelivery::query()->where('delivery_id', 'msg_fresh')->count());
+    }
+
+    /**
+     * 🛑 RM-176: the ledger keys a Standard Webhooks delivery on the SIGNED
+     * `webhook-id`. GitLab's own `X-Gitlab-Event-UUID` is not signed, so a
+     * replay that changes it is still the same delivery.
+     */
+    public function test_a_standard_webhooks_replay_with_a_new_unsigned_id_is_still_refused(): void
+    {
+        [$body, $headers] = $this->gitlabStandardWebhooksDelivery('msg_signed');
+
+        $this->call('POST', $this->url(), [], [], [], $this->serverHeaders($headers + ['X-Gitlab-Event-UUID' => 'first']), $body)
+            ->assertStatus(202);
+
+        $this->call('POST', $this->url(), [], [], [], $this->serverHeaders($headers + ['X-Gitlab-Event-UUID' => 'second']), $body)
+            ->assertStatus(401)
+            ->assertJson(['error' => 'webhook.delivery_replayed']);
+    }
+
+    /**
+     * A long delivery id is accepted once and caught as a replay, rather
+     * than failing an insert with a 500 (RM-176).
+     *
+     * 180 characters fits the ledger but not the fan-out's per-version key,
+     * which adds 33; that overflowed before. 300 fits neither and is stored
+     * by its digest.
+     */
+    #[DataProvider('longDeliveryIds')]
+    public function test_a_long_delivery_id_is_still_a_replay_key(int $length, string $stored): void
+    {
+        $body = $this->pushBody('refs/heads/main', 'cafe0123'.str_repeat('0', 32));
+        $headers = $this->githubHeaders($body, str_repeat('d', $length));
+        $payload = $this->decode($body);
+
+        $this->postJson($this->url(), $payload, $headers)->assertStatus(202);
+        $this->postJson($this->url(), $payload, $headers)
+            ->assertStatus(401)
+            ->assertJson(['error' => 'webhook.delivery_replayed']);
+
+        $this->assertSame(1, IncomingWebhookDelivery::query()->where('delivery_id', $stored)->count());
+    }
+
+    /** @return array<string, array{int, string}> */
+    public static function longDeliveryIds(): array
+    {
+        return [
+            'too long for the fan-out key' => [180, str_repeat('d', 180)],
+            'too long for the column' => [300, 'sha256:'.hash('sha256', str_repeat('d', 300))],
+        ];
+    }
+
+    /**
      * 🛑 An unknown integration answers exactly as a bad signature does.
      *
      * A 404 here beside a 401 for a wrong secret would turn the URL into an
@@ -452,6 +522,40 @@ final class WebhookDeliveryTest extends TestCase
         $decoded = json_decode($body, true, 512, JSON_THROW_ON_ERROR);
 
         return $decoded;
+    }
+
+    /**
+     * A GitLab push signed with Standard Webhooks, timestamped now.
+     *
+     * @return array{0: string, 1: array<string, string>}
+     */
+    private function gitlabStandardWebhooksDelivery(string $id): array
+    {
+        $this->repository->forceFill(['provider' => 'gitlab'])->save();
+        $this->integration->forceFill(['provider' => 'gitlab', 'scheme' => 'standard_webhooks'])->save();
+
+        $body = (string) json_encode([
+            'object_kind' => 'push',
+            'ref' => 'refs/heads/main',
+            'before' => str_repeat('0', 40),
+            'after' => 'beef0123'.str_repeat('0', 32),
+            'checkout_sha' => 'beef0123'.str_repeat('0', 32),
+            'project_id' => 4242,
+            'total_commits_count' => 1,
+            'commits' => [['id' => 'beef0123', 'message' => 'docs: update', 'modified' => ['docs/index.md']]],
+        ]);
+
+        $signedAt = time();
+
+        return [$body, [
+            'webhook-id' => $id,
+            'webhook-timestamp' => (string) $signedAt,
+            'webhook-signature' => 'v1,'.base64_encode(
+                hash_hmac('sha256', $id.'.'.$signedAt.'.'.$body, $this->secret, true)
+            ),
+            'X-Gitlab-Event' => 'Push Hook',
+            'Content-Type' => 'application/json',
+        ]];
     }
 
     /** @return array<string, string> */

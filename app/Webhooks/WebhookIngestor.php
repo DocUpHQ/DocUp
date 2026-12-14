@@ -108,7 +108,12 @@ final readonly class WebhookIngestor
 
         $profile = $integration->profile();
         $scheme = $integration->scheme;
-        $deliveryId = $profile->deliveryId($headers);
+        $presentedId = $profile->deliveryId($headers);
+
+        // Bounded once, here, so the ledger, the build request and the audit
+        // entry all hold the same value, and none of their 191-character
+        // columns fails an insert on a sender's long id.
+        $deliveryId = $presentedId === null ? null : DeliveryLedger::key($presentedId);
         $event = $profile->event($headers);
 
         try {
@@ -140,19 +145,22 @@ final readonly class WebhookIngestor
          * whose signature VERIFIED. Recording unverified ones would let an
          * unauthenticated caller fill the table — and then replay a genuine
          * delivery, because its id would already be "seen".
+         *
+         * Every scheme, timestamped or not (RM-176): a timestamp window
+         * alone still accepts the same delivery again until it closes.
          */
-        if ($scheme->needsDeliveryIdReplayProtection()) {
-            if ($deliveryId === null) {
-                $this->audit($integration, WebhookRejection::DeliveryIdMissing, null, $event);
+        $replayKey = $scheme->replayKey($headers, $deliveryId);
 
-                return VerifiedDelivery::refused(WebhookRejection::DeliveryIdMissing, $integration, null, $event);
-            }
+        if ($replayKey === null) {
+            $this->audit($integration, WebhookRejection::DeliveryIdMissing, null, $event);
 
-            if (! $this->ledger->record($integration, $deliveryId, $event)) {
-                $this->audit($integration, WebhookRejection::DeliveryReplayed, $deliveryId, $event);
+            return VerifiedDelivery::refused(WebhookRejection::DeliveryIdMissing, $integration, null, $event);
+        }
 
-                return VerifiedDelivery::refused(WebhookRejection::DeliveryReplayed, $integration, $deliveryId, $event);
-            }
+        if (! $this->ledger->record($integration, $replayKey, $event)) {
+            $this->audit($integration, WebhookRejection::DeliveryReplayed, $deliveryId, $event);
+
+            return VerifiedDelivery::refused(WebhookRejection::DeliveryReplayed, $integration, $deliveryId, $event);
         }
 
         try {

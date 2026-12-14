@@ -4120,6 +4120,14 @@
       "input": "a verified tenant hostname answering 10.0.0.5 and 169.254.169.254 from both resolvers, on an installation with no declared ingress whose documentation apex also answers 10.0.0.5",
       "expect": "not_pointed_here",
       "note": "B-89 (RM-125). Resolver answers were normalised but never classified, so two private addresses matching made a hostname 'pointed here' and certifiable. Expected: private, link-local and reserved answers are not answers at all unless the operator declared that address as the ingress (DOCUP_INGRESS_ADDRESSES), and the refused answers stay visible to doctor."
+    },
+    {
+      "id": "webhook-001",
+      "category": "webhook",
+      "defends": "8.19.3",
+      "input": "a genuine Standard Webhooks delivery (GitLab signing token) captured and resent inside its five-minute window, once unchanged and once with a fresh unsigned X-Gitlab-Event-UUID",
+      "expect": "webhook.delivery_replayed",
+      "note": "S2-15 (RM-176). Only the three timestamp-less schemes were recorded in the delivery ledger, so a captured Standard Webhooks delivery re-triggered its builds for as long as the window stayed open. Expected: the second delivery is refused with 401 and audited, the ledger keyed on the SIGNED webhook-id so that changing the provider's unsigned id does not make it new."
     }
   ]
 }

@@ -160,4 +160,39 @@ final class KeyEscrowTest extends TestCase
         $this->assertSame(0, Artisan::call('docup:keys:export', ['--out' => $path, '--force' => true]));
         $this->assertStringNotContainsString('the-only-copy', (string) file_get_contents($path));
     }
+
+    /**
+     * 🛑 RM-156: a link planted at --out is refused, not followed.
+     *
+     * A dangling link reads as absent to file_exists(), so the old open()
+     * followed it and wrote every operator-held key wherever it pointed.
+     */
+    public function test_a_link_at_the_escrow_path_is_refused_not_followed(): void
+    {
+        $elsewhere = $this->directory.'/attacker-chosen';
+        symlink($elsewhere, $this->directory.'/keys.env');
+
+        $this->assertSame(1, Artisan::call('docup:keys:export', ['--out' => $this->directory.'/keys.env']));
+        $this->assertFileDoesNotExist($elsewhere);
+    }
+
+    /**
+     * 🛑 RM-156: --force writes a new file at 0600 and renames it over the
+     * old one, so nothing holding the old file (a second hard link here,
+     * standing for an open descriptor taken while it was 0644) ever receives
+     * the new keys.
+     */
+    public function test_a_forced_export_never_writes_into_the_old_file(): void
+    {
+        $path = $this->directory.'/keys.env';
+        file_put_contents($path, 'APP_KEY=old');
+        chmod($path, 0o644);
+        link($path, $this->directory.'/reader');
+
+        $this->assertSame(0, Artisan::call('docup:keys:export', ['--out' => $path, '--force' => true]));
+
+        $this->assertSame('0600', substr(sprintf('%o', (int) fileperms($path)), -4));
+        $this->assertStringContainsString('APP_KEY='.config('app.key'), (string) file_get_contents($path));
+        $this->assertSame('APP_KEY=old', file_get_contents($this->directory.'/reader'));
+    }
 }

@@ -12,6 +12,8 @@ use App\Builds\Runner\Docker;
 use App\Builds\Runner\DockerRunnerDriver;
 use App\Builds\Runner\IsolationSelfTest;
 use App\Builds\Runner\Warden;
+use App\Builds\RunSpecification;
+use App\Builds\Sandbox\EgressMode;
 use App\Builds\Stage;
 use Tests\TestCase;
 
@@ -51,6 +53,11 @@ final class RunnerArgvRecordingTest extends TestCase
             #!/bin/sh
             for a in "\$@"; do printf '%s\\n' "\$a" >> '{$this->log}'; done
             printf '%s\\n' '--end--' >> '{$this->log}'
+            prev=''
+            for a in "\$@"; do
+              if [ "\$prev" = '--env-file' ]; then stat -c '%a' "\$a" >> '{$this->directory}/env-mode.log'; printf '%s' "\$a" > '{$this->directory}/env-path.log'; fi
+              prev="\$a"
+            done
             case "\$1" in
               ps) echo proxy0123 ;;
               inspect) echo 172.30.0.2 ;;
@@ -70,6 +77,42 @@ final class RunnerArgvRecordingTest extends TestCase
         @rmdir($this->directory);
 
         parent::tearDown();
+    }
+
+    /**
+     * 🛑 RM-156: the env file Docker reads is 0600 when Docker reads it.
+     *
+     * It carries the stage's environment. Created through PrivateFile, it
+     * is private from the moment it exists; this records its mode from
+     * inside the `docker run` the driver makes, and then that it is gone.
+     */
+    public function test_the_env_file_is_private_while_docker_reads_it(): void
+    {
+        config(['builds.images.argv-test' => ['reference' => 'docup/argv-test:1', 'digest' => null]]);
+
+        (new DockerRunnerDriver(cli: new Docker($this->stub)))->run(new RunSpecification(
+            buildId: bin2hex(random_bytes(16)),
+            stage: Stage::Build,
+            imageKey: 'argv-test',
+            command: ['true'],
+            environment: ['SECRET_LOOKING' => 'value'],
+            volume: 'ws-argv',
+            workdir: '/workspace',
+            timeoutSeconds: 30,
+            egress: EgressMode::None,
+        ));
+
+        $this->assertSame("600\n", (string) @file_get_contents($this->directory.'/env-mode.log'));
+
+        // The stage itself ran through the injected CLI as `<cli> run ...`:
+        // its binary replaced the template's `docker`, nothing more, nothing less.
+        $runs = array_values(array_filter(
+            explode("--end--\n", (string) file_get_contents($this->log)),
+            static fn (string $call): bool => str_contains($call, "--env-file\n"),
+        ));
+        $this->assertCount(1, $runs);
+        $this->assertStringStartsWith("run\n", $runs[0]);
+        $this->assertFileDoesNotExist((string) file_get_contents($this->directory.'/env-path.log'));
     }
 
     /** RM-70: the warden is never pulled; its image must already be local. */
