@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Versions;
 
+use App\Artifacts\Quotas;
 use App\Audit\ActorType;
 use App\Audit\Audit;
 use App\Auth\AccessLevel;
@@ -63,6 +64,8 @@ final readonly class RefSync
         $created = [];
         $updated = [];
         $seen = [];
+        $refused = [];
+        $quotas = app(Quotas::class);
 
         foreach ($discovered as $ref) {
             $key = $ref->kind->value.':'.$ref->name;
@@ -75,12 +78,34 @@ final readonly class RefSync
                 continue;
             }
 
+            /*
+             * 🛑 §8.8.10's versions-per-project quota (RM-272). A full
+             * project gains no version from a new branch or tag. The ref is
+             * reported and audited rather than skipped silently, because the
+             * author's next push would otherwise build nothing for a branch
+             * they can see in their repository, and nobody would know why.
+             */
+            if (! $quotas->versionSlotAvailable($project->id)) {
+                $refused[] = $ref->name;
+
+                Audit::record(
+                    action: 'version.quota_exceeded',
+                    actorType: ActorType::System,
+                    subjectType: 'project',
+                    subjectId: $project->id,
+                    organisationId: $project->organisation_id,
+                    payload: ['ref' => $ref->name, 'kind' => $ref->kind->value, 'limit' => $quotas->versionLimit()],
+                );
+
+                continue;
+            }
+
             $created[] = $this->create($project, $ref, $defaultBranch);
         }
 
         $disappeared = $this->deactivateDisappeared($project, $existing, $seen);
 
-        return new SyncOutcome($created, $updated, $disappeared);
+        return new SyncOutcome($created, $updated, $disappeared, $refused);
     }
 
     /**

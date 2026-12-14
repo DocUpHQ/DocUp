@@ -256,10 +256,16 @@ refusal carries its own identifier, so a provisioning script can branch on it.
 | Variable | Bounds | Default | Refusal |
 |---|---|---|---|
 | `DOCUP_QUOTA_ORG_ARTIFACT_BYTES` | artifact bytes per organisation, at ingest | unlimited | `contract.quota_exceeded` |
-| `DOCUP_QUOTA_VERSIONS_PER_PROJECT` | versions per project, at ingest | unlimited | `contract.quota_exceeded` |
+| `DOCUP_QUOTA_VERSIONS_PER_PROJECT` | versions per project, when one is created | unlimited | `version.quota_exceeded` |
 | `DOCUP_QUOTA_REDIRECTS_PER_PROJECT` | redirect rules per project; at most 500 | 200 | `redirect.too_many_rules` |
 | `DOCUP_QUOTA_DOMAINS_PER_PROJECT` | hostnames a project is mounted on | unlimited | `domain.quota_exceeded` |
 | `DOCUP_QUOTA_PROJECTS_PER_ORGANISATION` | live projects per organisation | unlimited | `project.quota_exceeded` |
+
+A full project gains no version from a new branch or tag either: discovery
+skips the ref and records a `version.quota_exceeded` audit event naming it, so
+a push that builds nothing has a reason on record. Pull-request previews count
+towards the figure but are not refused, because each one is closed within
+seven days.
 
 A hostname a project is already mounted on, at a second path prefix, is not a
 second domain. A deleted project gives its slot back. The redirect API's
