@@ -2,7 +2,8 @@
 // SPDX-FileCopyrightText: 2026 The DocUp contributors
 // SPDX-License-Identifier: Apache-2.0
 import { computed } from 'vue'
-
+import CodedText from '../../Components/CodedText.vue'
+import { fill } from '../../messages.js'
 const props = defineProps({
   project: { type: Object, required: true },
 
@@ -24,6 +25,9 @@ const props = defineProps({
 
   versions: { type: Array, default: () => [] },
   ranking: { type: Object, required: true },
+
+  // §9.5.2: every string on the page, from lang/<locale>/dashboard.php (RM-71).
+  t: { type: Object, required: true },
 })
 
 // 🛑 Nothing on this page computes a limit, a capability or a verdict. Every
@@ -44,27 +48,27 @@ const supported = computed(() => props.capabilities.filter((row) => row.supporte
 
 <template>
   <main class="mx-auto max-w-3xl p-8">
-    <h1 class="text-2xl font-semibold">Search</h1>
+    <h1 class="text-2xl font-semibold">{{ t.title }}</h1>
     <p class="mt-2 text-sm text-gray-600">
-      How search behaves for <strong>{{ project.name }}</strong>, and what this engine can and
-      cannot find. Indexing runs hourly; it is not a setting on this page.
+      {{ t.intro_before }} <strong>{{ project.name }}</strong>{{ t.intro_after }}
     </p>
 
     <!-- ──────────────────────────────────────────── SPEC 8.12.21's state -->
     <section class="mt-8" data-testid="search-state">
-      <h2 class="text-lg font-medium">State</h2>
+      <h2 class="text-lg font-medium">{{ t.state }}</h2>
 
       <p
         v-if="indexState === 'disabled'"
         class="mt-2 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
         data-testid="search-disabled"
       >
-        <strong>Search is disabled for this project.</strong>
-        Its index was built under policy generation
-        {{ generations.built_under_policy_generation }} and the policy is now at
-        {{ generations.policy_generation }} — so the index no longer reflects who may read what. It
-        is disabled rather than served stale, because stale results would be documents the new
-        policy refuses. The next indexing pass re-enables it; nothing has been discarded.
+        <strong>{{ t.disabled_title }}</strong>
+        {{
+          fill(t.disabled_detail, {
+            built: generations.built_under_policy_generation,
+            current: generations.policy_generation,
+          })
+        }}
       </p>
 
       <p
@@ -72,47 +76,54 @@ const supported = computed(() => props.capabilities.filter((row) => row.supporte
         class="mt-2 rounded border border-gray-300 bg-gray-50 p-3 text-sm text-gray-700"
         data-testid="search-never-indexed"
       >
-        This project has not been indexed yet. Search returns nothing until the next pass.
+        {{ t.never_indexed }}
       </p>
 
       <p v-else class="mt-2 text-sm text-gray-700" data-testid="search-live">
-        Indexed
+        {{ t.indexed }}
         <time v-if="generations.indexed_at" :datetime="generations.indexed_at">
           {{ generations.indexed_at }}
         </time>
-        <span v-else>at an unrecorded time</span>
-        — {{ generations.section_count.toLocaleString() }} sections, generation
-        {{ generations.search_generation }}.
+        <span v-else>{{ t.unrecorded_time }}</span>
+        {{
+          fill(t.indexed_detail, {
+            sections: generations.section_count.toLocaleString(),
+            generation: generations.search_generation,
+          })
+        }}
       </p>
     </section>
 
     <!-- ───────────────────────────────── SPEC 8.16.2, the whole point -->
     <section class="mt-8" data-testid="search-limits">
-      <h2 class="text-lg font-medium">What this engine cannot find</h2>
+      <h2 class="text-lg font-medium">{{ t.limits_title }}</h2>
       <p class="mt-2 text-sm text-gray-600">
-        <strong>{{ limits.driver_label }}</strong>. These are real limits, not advice — a term below
-        the minimum length is not in the index at all, so no amount of rephrasing finds it.
+        <strong>{{ limits.driver_label }}</strong>{{ t.limits_intro }}
       </p>
 
       <dl class="mt-4 grid grid-cols-2 gap-x-6 gap-y-2 text-sm">
-        <dt class="text-gray-500">Shortest indexed word</dt>
+        <dt class="text-gray-500">{{ t.shortest_word }}</dt>
         <dd data-testid="min-token-size">
-          {{ limits.min_token_size }} character{{ limits.min_token_size === 1 ? '' : 's' }}
+          {{
+            fill(limits.min_token_size === 1 ? t.characters_one : t.characters_many, {
+              count: limits.min_token_size,
+            })
+          }}
         </dd>
 
-        <dt class="text-gray-500">Stopwords</dt>
+        <dt class="text-gray-500">{{ t.stopwords }}</dt>
         <dd data-testid="stopword-count">
           {{ limits.stopword_count }}
           <span v-if="limits.stopword_table" class="text-gray-500">
-            (from {{ limits.stopword_table }})
+            {{ fill(t.stopwords_from, { table: limits.stopword_table }) }}
           </span>
         </dd>
 
-        <dt class="text-gray-500">Stemming</dt>
-        <dd>{{ limits.stemming ? 'yes' : 'no' }}</dd>
+        <dt class="text-gray-500">{{ t.stemming }}</dt>
+        <dd>{{ limits.stemming ? t.yes : t.no }}</dd>
 
-        <dt class="text-gray-500">Typo tolerance</dt>
-        <dd>{{ limits.typo_tolerance ? 'yes' : 'no' }}</dd>
+        <dt class="text-gray-500">{{ t.typo }}</dt>
+        <dd>{{ limits.typo_tolerance ? t.yes : t.no }}</dd>
       </dl>
 
       <!-- 🛑 SPEC 8.16.2: "The illustration must use a TWO-character term."
@@ -122,13 +133,15 @@ const supported = computed(() => props.capabilities.filter((row) => row.supporte
            calls "Why can't I find go?" the real first support question. -->
       <table class="mt-6 w-full text-left text-sm" data-testid="search-illustrations">
         <caption class="sr-only">
-          Example searches and what they return on this engine
+          {{
+            t.examples_caption
+          }}
         </caption>
         <thead>
           <tr class="border-b text-gray-500">
-            <th scope="col" class="py-1 pr-4 font-medium">Searching for</th>
-            <th scope="col" class="py-1 pr-4 font-medium">Returns</th>
-            <th scope="col" class="py-1 font-medium">Why</th>
+            <th scope="col" class="py-1 pr-4 font-medium">{{ t.col_searching }}</th>
+            <th scope="col" class="py-1 pr-4 font-medium">{{ t.col_returns }}</th>
+            <th scope="col" class="py-1 font-medium">{{ t.col_why }}</th>
           </tr>
         </thead>
         <tbody>
@@ -145,9 +158,7 @@ const supported = computed(() => props.capabilities.filter((row) => row.supporte
                    measured at 200,000 sections and no page render can repeat
                    it; presenting it as a live reading would over-claim a
                    precision this page does not have. -->
-              <span v-if="!row.live" class="text-gray-400"
-                >(measured, not read from this server)</span
-              >
+              <span v-if="!row.live" class="text-gray-400">{{ t.measured }}</span>
             </td>
           </tr>
         </tbody>
@@ -156,17 +167,15 @@ const supported = computed(() => props.capabilities.filter((row) => row.supporte
 
     <!-- ──────────────────────────── SPEC 8.16.12's capability matrix -->
     <section class="mt-8" data-testid="search-capabilities">
-      <h2 class="text-lg font-medium">Query syntax</h2>
+      <h2 class="text-lg font-medium">{{ t.syntax_title }}</h2>
       <p class="mt-2 text-sm text-gray-600">
-        Terms are combined with AND. A phrase in double quotes is matched exactly. Everything else —
-        <code>OR</code>, <code>~</code>, <code>*</code>, a leading <code>-</code> — is searched for
-        as ordinary text rather than treated as an operator, so a query never fails with an error.
+        <CodedText :text="t.syntax_intro" />
       </p>
 
       <ul class="mt-4 space-y-1 text-sm">
         <li v-for="row in supported" :key="row.capability" class="text-gray-700">
           <span aria-hidden="true">✓</span>
-          <span class="sr-only">Supported:</span>
+          <span class="sr-only">{{ t.supported }}</span>
           {{ row.label }}
         </li>
       </ul>
@@ -174,7 +183,7 @@ const supported = computed(() => props.capabilities.filter((row) => row.supporte
       <ul class="mt-4 space-y-2 text-sm" data-testid="search-unsupported">
         <li v-for="row in unsupported" :key="row.capability" class="text-gray-600">
           <span aria-hidden="true">✗</span>
-          <span class="sr-only">Not supported:</span>
+          <span class="sr-only">{{ t.not_supported }}</span>
           <strong class="font-medium">{{ row.label }}</strong>
           <span v-if="row.note"> — {{ row.note }}</span>
         </li>
@@ -183,21 +192,19 @@ const supported = computed(() => props.capabilities.filter((row) => row.supporte
 
     <!-- ─────────────────────────────────── SPEC 8.16.9's three channels -->
     <section class="mt-8" data-testid="search-versions">
-      <h2 class="text-lg font-medium">What is indexed</h2>
+      <h2 class="text-lg font-medium">{{ t.indexed_title }}</h2>
       <p class="mt-2 text-sm text-gray-600">
-        The <code>default</code>, <code>stable</code> and <code>latest</code> versions only. Hidden
-        and inactive versions are excluded, so a version a maintainer unlisted does not appear in
-        its own search results.
+        <CodedText :text="t.indexed_intro" />
       </p>
 
       <table class="mt-4 w-full text-left text-sm">
         <thead>
           <tr class="border-b text-gray-500">
-            <th scope="col" class="py-1 pr-4 font-medium">Channel</th>
-            <th scope="col" class="py-1 pr-4 font-medium">Version</th>
-            <th scope="col" class="py-1 pr-4 font-medium">Extracted from</th>
-            <th scope="col" class="py-1 pr-4 font-medium">Sections</th>
-            <th scope="col" class="py-1 font-medium">Pages skipped</th>
+            <th scope="col" class="py-1 pr-4 font-medium">{{ t.col_channel }}</th>
+            <th scope="col" class="py-1 pr-4 font-medium">{{ t.col_version }}</th>
+            <th scope="col" class="py-1 pr-4 font-medium">{{ t.col_extracted }}</th>
+            <th scope="col" class="py-1 pr-4 font-medium">{{ t.col_sections }}</th>
+            <th scope="col" class="py-1 font-medium">{{ t.col_skipped }}</th>
           </tr>
         </thead>
         <tbody>
@@ -206,7 +213,7 @@ const supported = computed(() => props.capabilities.filter((row) => row.supporte
             <td class="py-2 pr-4">
               {{ row.slug ?? '—' }}
               <span v-if="row.slug && !row.indexed" class="text-amber-700">
-                (not indexed: hidden, inactive or unpublished)
+                {{ t.not_indexed }}
               </span>
             </td>
             <td class="py-2 pr-4">{{ row.report?.extracted_from ?? '—' }}</td>
@@ -221,13 +228,11 @@ const supported = computed(() => props.capabilities.filter((row) => row.supporte
 
     <!-- ────────────────────────────────────── SPEC 8.16.3's ranking -->
     <section class="mt-8" data-testid="search-ranking">
-      <h2 class="text-lg font-medium">Ranking and exclusions</h2>
+      <h2 class="text-lg font-medium">{{ t.ranking_title }}</h2>
       <p class="mt-2 text-sm text-gray-600">
-        From <code>search.ranking</code> and <code>search.ignore</code> in this project's
-        configuration file.
+        <CodedText :text="t.ranking_intro" />
         <span v-if="!ranking.declared">
-          This project declares none, so these are the defaults a
-          <code>.readthedocs.yaml</code> would have.
+          <CodedText :text="t.ranking_defaults" />
         </span>
       </p>
 
@@ -236,9 +241,9 @@ const supported = computed(() => props.capabilities.filter((row) => row.supporte
           {{ row.pattern }} → {{ row.rank > 0 ? '+' : '' }}{{ row.rank }}
         </li>
       </ul>
-      <p v-else class="mt-3 text-sm text-gray-500">No page ranking is declared.</p>
+      <p v-else class="mt-3 text-sm text-gray-500">{{ t.no_ranking }}</p>
 
-      <p class="mt-4 text-sm text-gray-500">Never indexed:</p>
+      <p class="mt-4 text-sm text-gray-500">{{ t.never_indexed_patterns }}</p>
       <ul class="mt-1 space-y-1 font-mono text-sm">
         <li v-for="pattern in ranking.ignore" :key="pattern">{{ pattern }}</li>
       </ul>
@@ -246,14 +251,14 @@ const supported = computed(() => props.capabilities.filter((row) => row.supporte
 
     <!-- ───────────────────────────────── SPEC 8.16.1's threshold -->
     <section class="mt-8" data-testid="search-engine">
-      <h2 class="text-lg font-medium">Engine</h2>
+      <h2 class="text-lg font-medium">{{ t.engine_title }}</h2>
 
       <p class="mt-2 text-sm text-gray-700">
         {{ engine.label }} —
-        <span v-if="engine.needs_a_service">an additional service</span>
-        <span v-else>no additional service required</span>.
+        <span v-if="engine.needs_a_service">{{ t.needs_service }}</span>
+        <span v-else>{{ t.no_service }}</span>.
         <span v-if="!engine.reachable" class="text-red-700" data-testid="engine-unreachable">
-          It is not answering, so search returns nothing until it does.
+          {{ t.unreachable }}
         </span>
       </p>
 
@@ -262,11 +267,12 @@ const supported = computed(() => props.capabilities.filter((row) => row.supporte
         class="mt-3 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
         data-testid="engine-threshold"
       >
-        This installation holds about {{ engine.sections.toLocaleString() }} sections, above the
-        {{ engine.threshold.toLocaleString() }} at which Meilisearch is recommended. The default
-        engine's filtered query was measured at 80 ms against 10 ms unfiltered at that size, and the
-        cost grows with how many sections match rather than with how many results are asked for — so
-        a smaller result limit does not make a broad query cheap.
+        {{
+          fill(t.threshold, {
+            sections: engine.sections.toLocaleString(),
+            threshold: engine.threshold.toLocaleString(),
+          })
+        }}
       </p>
     </section>
   </main>

@@ -149,6 +149,8 @@ final class SearchSettingsController
              * 404 page is not in the results" are both questions this answers.
              */
             'ranking' => $this->ranking($project),
+            // §9.5.2: the page's copy comes from the message file (RM-71).
+            't' => __('dashboard.search_settings'),
         ]);
     }
 

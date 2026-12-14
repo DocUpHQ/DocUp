@@ -304,6 +304,7 @@ const PAGES = {
     version_slugs: ['latest', 'stable'],
   },
   'Projects/SearchSettings': {
+    t,
     project,
     limits: {
       driver_label: 'MySQL full-text',
