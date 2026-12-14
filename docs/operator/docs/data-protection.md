@@ -172,10 +172,50 @@ worth knowing about the output:
 - A value that cannot be read as a number falls to the **documented default**,
   never to the minimum. `DOCUP_ANALYTICS_RETENTION_DAYS=ninety` gives you 90
   days and a finding — not one day.
-- Two classes are listed as swept by **nothing**: quarantined objects and
-  manifest revisions. That is stated rather than hidden, because a published
-  retention period that no job enforces is exactly the kind of quietly-false
-  claim one retention table exists to prevent.
+- A class no job sweeps is listed as swept by **nothing**. Today that is
+  manifest revisions alone: the last 20 per version are kept, plus any a live
+  preview or an unpromoted candidate still needs, and nothing prunes them until
+  §18.26 measures whether 20 is affordable. That is stated rather than hidden,
+  because a published retention period that no job enforces is exactly the kind
+  of quietly-false claim one retention table exists to prevent. The command
+  exits non-zero if a second class joins it.
+
+Each class has exactly one owner, and seven share the twenty classes:
+`docup:purge` takes most; four other commands sweep beside the data they
+produce; the maintenance principal retires the audit log; and the log channel
+rotates itself. The scheduler runs all of them. Defaults are shown; the report prints what your configuration
+puts in force.
+
+<!-- BEGIN GENERATED: retention-owners -->
+
+| Class | Default | Bounds | Swept by | Tables |
+|---|---|---|---|---|
+| `audit_events` | 400 days | at least 365 days | `maintenance-principal` | `audit_events` |
+| `audit_anchors` | unbounded | fixed | `maintenance-principal` | `audit_anchors` |
+| `access_decision_denials` | 90 days | 30 – 400 days | `docup:purge` | `access_decisions` |
+| `access_decision_allows` | 90 days | 30 – 400 days | `docup:purge` | `access_decisions` |
+| `security_events` | 7 days | 1 – 30 days | `docup:purge` | `security_events`, `sessions` |
+| `page_views` | 90 days | 1 – 760 days | `docup:analytics-retention` | `page_views`, `page_feedback`, `broken_links` |
+| `analytics_salt` | 24 hours | at most 24 hours | `docup:analytics-retention` | `analytics_salts` |
+| `search_queries` | 90 days | 1 – 760 days | `docup:analytics-retention` | `search_queries` |
+| `build_logs` | 90 days | 7 – 400 days | `docup:purge` | `build_steps` |
+| `build_artifacts_retained` | 3 retained per version | at least 1 copies | `docup:purge` | — |
+| `build_artifacts_failed` | immediately, at the terminal state | fixed | `docup:purge` | — |
+| `preview_artifacts` | 7 days | 1 – 90 days | `docup:previews:purge` | `version_previews` |
+| `quarantined_objects` | 14 days | 7 – 90 days | `docup:purge` | `gc_candidates` |
+| `manifest_revisions` | last 20 revisions | at least 2 revisions | **nothing** (see below) | `project_version_manifests` |
+| `domain_verification_events` | 400 days | at least 90 days | `docup:domains:verify --purge` | `domain_verification_events` |
+| `domain_tombstones` | 90 days | 30 – 365 days | `docup:purge` | `domain_tombstones` |
+| `soft_deleted_rows` | 30 days | 1 – 90 days | `docup:purge` | — |
+| `application_logs` | 90 days | 7 – 400 days | `logging.channels.daily` | — |
+| `notification_deliveries` | 90 days | 7 – 400 days | `docup:purge` | `notification_digest_items`, `notification_suppressions` |
+| `webhook_deliveries` | 30 days | 7 – 90 days | `docup:webhooks:prune` | `webhook_deliveries`, `incoming_webhook_deliveries` |
+
+<!-- END GENERATED: retention-owners -->
+
+The `daily` log channel's owner is its own rotation: it keeps one file per day
+and deletes the oldest past the application-log period. The copy on standard
+error is kept by your container log driver, which DocUp does not configure.
 
 The audit log is the one class the application cannot purge. Its database
 account can INSERT and SELECT the audit tables, and nothing more: UPDATE and

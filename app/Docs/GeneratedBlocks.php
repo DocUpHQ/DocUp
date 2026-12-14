@@ -78,6 +78,15 @@ final class GeneratedBlocks
              * index. Rendered from that file and `config/`, so a variable added
              * to either appears here without anyone remembering to add it.
              */
+            /*
+             * Every retention class and the job that sweeps it (RM-149).
+             * Seven jobs share twenty classes, so "which one deletes this?"
+             * needs a map, and a hand-kept one named an unswept class that
+             * had gained an owner.
+             */
+            'docs/operator/docs/data-protection.md' => [
+                'retention-owners' => RetentionOwners::toMarkdown(...),
+            ],
             'docs/operator/docs/installing.md' => [
                 'configuration-reference' => ConfigurationReference::toMarkdown(...),
             ],
