@@ -123,9 +123,9 @@ final readonly class ReadTheDocsMapping
                 'Notifications',
                 'banner.tone',
                 '🛑 **Not a colour in DocUp.** §8.14.1 makes the banner\'s emphasis a '
-                .'**tone** — `notice`, `warning`, `danger`, `success` — which selects '
-                .'`color.state.*`. A tenant choosing an arbitrary colour could paint a '
-                .'pull-request build in the success tone, which §8.15.6\'s `BannerKind` '
+                .'**tone** — `notice`, `warning` or `danger` — which selects '
+                .'`color.state.*`. A tenant choosing an arbitrary colour could make a '
+                .'pull-request build look like a release, which §8.15.6\'s `BannerKind` '
                 .'refuses by fixing the tone per kind.',
             ),
             self::mapped('--readthedocs-notification-title-color', 'Notifications', 'color.text.primary', 'See the row above: the tone decides the accent, not the text.'),
