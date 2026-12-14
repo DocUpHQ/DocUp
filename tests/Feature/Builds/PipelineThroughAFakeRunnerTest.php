@@ -335,6 +335,50 @@ final class PipelineThroughAFakeRunnerTest extends TestCase
     }
 
     /**
+     * 🛑 RM-228: a reuse that the pin refuses says so. publishReused()
+     * ignored the publish outcome and recorded `reused_existing_build`, so
+     * a pinned version read as if it had just started serving the build.
+     */
+    public function test_a_pinned_version_reusing_a_build_records_the_pin(): void
+    {
+        [, $first] = $this->build();
+
+        $project = Project::query()->create(['slug' => 'pinned-'.bin2hex(random_bytes(3)), 'name' => 'Pinned', 'visibility' => 'public']);
+        $pinned = new ProjectVersion;
+        $pinned->forceFill([
+            'organisation_id' => $this->version->organisation_id,
+            'project_id' => $project->id,
+            'slug' => 'latest',
+            'kind' => 'channel',
+            'language' => 'en',
+            'visibility' => 'public',
+            'pinned' => true,
+        ])->save();
+
+        $mount = new ComponentMount;
+        $mount->forceFill([
+            'organisation_id' => $this->version->organisation_id,
+            'project_version_id' => $pinned->id,
+            'component_id' => $this->component->id,
+            'mount_path' => '',
+            'is_primary' => true,
+            'min_access_snapshot' => 'public',
+        ])->save();
+
+        [$request, $reused] = $this->build($pinned);
+
+        $this->assertSame($first->id, $reused->id, 'the second version built again instead of reusing');
+        $this->assertSame('completed.reused_existing_build.pinned', $request->refresh()->outcome_identifier);
+        $this->assertNull($pinned->refresh()->published_manifest_id, 'the pin did not hold');
+
+        $audit = DB::table('audit_events')->where('action', 'build.reused')->where('subject_id', $first->id)->sole();
+        $payload = json_decode((string) $audit->payload, true);
+        $this->assertIsArray($payload);
+        $this->assertFalse($payload['published']);
+        $this->assertSame('pinned', $payload['refusal']);
+    }
+
+    /**
      * Trigger and run one build, as the queue job would.
      *
      * @return array{BuildRequest, Build}

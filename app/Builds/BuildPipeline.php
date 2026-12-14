@@ -549,9 +549,7 @@ final class BuildPipeline
             ])->save();
         });
 
-        $this->narrate($outcome->published
-            ? 'published — the version now serves this build'
-            : 'succeeded, but another build won the pointer (§8.8.4)');
+        $this->narrate(self::publishNarration($outcome));
 
         $request->forceFill(['state' => 'completed', 'build_id' => $build->id])->save();
     }
@@ -1106,13 +1104,24 @@ final class BuildPipeline
      */
     private function publishReused(BuildRequest $request, ProjectVersion $version, Build $reused): Build
     {
-        $this->publisher->publishExistingBuild($version, $reused);
+        $outcome = $this->publisher->publishExistingBuild($version, $reused);
+        $refusal = $outcome->refusal();
 
+        /*
+         * RM-228: the identifier says whether the reuse was published, and
+         * if not, why. It used to say `reused_existing_build` whether or not
+         * the pin or the approval gate had refused it, so a pinned version
+         * looked as if it had just started serving a new build.
+         */
         $request->forceFill([
             'state' => 'completed',
-            'outcome_identifier' => 'completed.reused_existing_build',
+            'outcome_identifier' => $refusal === null
+                ? 'completed.reused_existing_build'
+                : 'completed.reused_existing_build.'.$refusal,
             'build_id' => $reused->id,
         ])->save();
+
+        $this->narrate('reused build '.Uuid::toText($reused->id).': '.self::publishNarration($outcome));
 
         Audit::record(
             action: 'build.reused',
@@ -1123,10 +1132,26 @@ final class BuildPipeline
             payload: [
                 'project_version' => Uuid::toText($version->id),
                 'content_key' => $reused->content_key,
+                'published' => $outcome->published,
+                'refusal' => $refusal,
             ],
         );
 
         return $reused;
+    }
+
+    /**
+     * What a publish did, in the words an operator reading the build log
+     * needs: each refusal by its own reason and remedy (RM-228).
+     */
+    private static function publishNarration(PublishOutcome $outcome): string
+    {
+        return match ($outcome->refusal()) {
+            null => 'published — the version now serves this build',
+            'awaiting_approval' => 'succeeded, but not published: the composition changed and needs approval (§8.8.7)',
+            'pinned' => 'succeeded, but not published: the version is pinned (§8.8.5)',
+            'lost_race' => 'succeeded, but another build won the pointer (§8.8.4)',
+        };
     }
 
     /** Create the build row, or null when §10.3's `inflight` index refuses. */
