@@ -192,7 +192,8 @@ final readonly class RepositoryFanout implements BuildRequestSink
      * 🛑 §18.15 is the assumption this rests on, and its pre-decided
      * consequence if it fails is "default to rebuilding every component in
      * a repository on push". {@see SourceDirtiness} is written so that is
-     * the behaviour whenever the evidence is incomplete.
+     * the behaviour whenever the evidence is incomplete, and whenever a
+     * source declares no `path_filters` (RM-73).
      *
      * @param  PushEvent|null  $event  null means every source is in scope
      * @return list<Project>

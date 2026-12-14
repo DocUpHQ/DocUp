@@ -182,8 +182,8 @@ final class ComponentLifecycleTest extends TestCase
         $this->assertTrue((new SourceDirtiness)->isDirty($source, null));
     }
 
-    /** An explicit `path_filters` list overrides the derived one. */
-    public function test_explicit_path_filters_win_over_the_derived_one(): void
+    /** An explicit `path_filters` list is what narrows, and it may reach outside `source_path`. */
+    public function test_explicit_path_filters_decide_dirtiness(): void
     {
         $dirtiness = new SourceDirtiness;
 
@@ -197,6 +197,44 @@ final class ComponentLifecycleTest extends TestCase
 
         $this->assertTrue($dirtiness->isDirty($source, $this->push(['shared/schema.json'])));
         $this->assertFalse($dirtiness->isDirty($source, $this->push(['docs/guides/x.md'])));
+    }
+
+    /**
+     * 🛑 §18.15's pre-decided default (RM-73): a component rooted below the
+     * repository root, with no filters, is rebuilt by a push outside its
+     * subtree.
+     *
+     * The Sphinx `autodoc` case: docs under `docs/`, the code they document
+     * under `src/`. A code-only push used to schedule nothing, and the
+     * published API reference went stale without a sign.
+     */
+    public function test_a_nested_component_with_no_filters_is_rebuilt_by_a_push_outside_its_subtree(): void
+    {
+        $source = new ComponentSource;
+        $source->forceFill(['source_path' => 'docs', 'path_filters' => null]);
+
+        $this->assertSame([], (new SourceDirtiness)->globsFor($source));
+        $this->assertTrue((new SourceDirtiness)->isDirty($source, $this->push(['src/package/module.py'])));
+    }
+
+    /** And through the fan-out: three unfiltered components, one code-only push, three builds. */
+    public function test_a_code_only_push_rebuilds_every_unfiltered_component(): void
+    {
+        foreach (['api' => 'docs/api', 'guides' => 'docs/guides', 'shared' => 'docs/shared'] as $key => $path) {
+            $component = $this->components->register(
+                organisationId: $this->organisation->id,
+                key: $key.'-'.bin2hex(random_bytes(3)),
+                name: ucfirst($key),
+                minAccess: AccessLevel::Public,
+            );
+
+            $this->components->attachSource($component, $this->monorepo, $path);
+            $this->versionMounting($component, $key);
+        }
+
+        $outcome = $this->fanout()->dispatch($this->monorepo, $this->push(['src/main.go']));
+
+        $this->assertCount(3, $outcome->enqueued, '§18.15: rebuild every component in the repository on push');
     }
 
     /**
@@ -332,7 +370,8 @@ final class ComponentLifecycleTest extends TestCase
                 minAccess: AccessLevel::Public,
             );
 
-            $this->components->attachSource($component, $this->monorepo, $path);
+            // Opted in: §18.15 makes subtree gating explicit (RM-73).
+            $this->components->attachSource($component, $this->monorepo, $path, pathFilters: [$path.'/**']);
 
             $versions[$key] = $this->versionMounting($component, $key);
         }
