@@ -104,7 +104,12 @@ final class HostileSamlResponses
 
     private string $certificate;
 
-    public function __construct()
+    /**
+     * @param  string  $algorithm  the SignatureMethod every fixture is signed
+     *                             with; an `ecdsa-*` one gets an EC key on
+     *                             the matching NIST curve, anything else RSA
+     */
+    public function __construct(private readonly string $algorithm = XMLSecurityKey::RSA_SHA256)
     {
         /*
          * A self-signed certificate, because a SAML signature is verified
@@ -112,10 +117,16 @@ final class HostileSamlResponses
          * there is no chain to validate and no CA involved. §8.12.18 says
          * nothing about chains for the same reason.
          */
-        $key = openssl_pkey_new([
-            'private_key_type' => OPENSSL_KEYTYPE_RSA,
-            'private_key_bits' => 2048,
-        ]);
+        $curve = match ($algorithm) {
+            XMLSecurityKey::ECDSA_SHA256 => 'prime256v1',
+            XMLSecurityKey::ECDSA_SHA384 => 'secp384r1',
+            XMLSecurityKey::ECDSA_SHA512 => 'secp521r1',
+            default => null,
+        };
+
+        $key = openssl_pkey_new($curve === null
+            ? ['private_key_type' => OPENSSL_KEYTYPE_RSA, 'private_key_bits' => 2048]
+            : ['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => $curve]);
 
         if ($key === false) {
             throw new \RuntimeException('openssl could not generate a test key');
@@ -902,7 +913,7 @@ final class HostileSamlResponses
             ['id_name' => 'ID', 'overwrite' => false, 'force_uri' => true],
         );
 
-        $key = new XMLSecurityKey(XMLSecurityKey::RSA_SHA256, ['type' => 'private']);
+        $key = new XMLSecurityKey($this->algorithm, ['type' => 'private']);
         $key->loadKey($this->privateKeyPem);
 
         $dsig->sign($key);
