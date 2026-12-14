@@ -9,6 +9,23 @@ vi.mock('@inertiajs/vue3', () => ({ router: { visit: vi.fn() } }))
 const { default: TwoFactorEnrol } = await import('../../resources/js/Pages/Auth/TwoFactorEnrol.vue')
 
 /*
+ * The page's copy arrives as `t`, from lang/<locale>/auth.php (§9.5.2, RM-71).
+ * Each key answers with its own name in brackets, so a test can see which
+ * message the page chose without restating the English. Vue's internal probes
+ * answer undefined, so the object is not mistaken for a ref.
+ */
+const t = new Proxy(
+  {},
+  {
+    get: (_, key) =>
+      typeof key === 'string' && !key.startsWith('__v') && key !== 'then' && key !== 'toJSON'
+        ? `[${key}]`
+        : undefined,
+    has: () => true,
+  },
+)
+
+/*
  * SPEC 8.13.4's enrolment page (RM-163 Q-16). The page posts to Fortify and
  * computes no secret itself; these tests hold it to the three things it does
  * decide: saying why enrolment is required, not offering enrolment twice, and
@@ -23,14 +40,24 @@ describe('TwoFactorEnrol', () => {
   })
 
   it('names the roles that oblige enrolment', async () => {
-    page = await mount(TwoFactorEnrol, { required: true, because: ['org_admin'] })
+    page = await mount(TwoFactorEnrol, { required: true, because: ['org_admin'], t })
 
     expect(page.el.textContent).toContain('org_admin')
-    expect(page.el.textContent).toContain('You will not be able to use the dashboard')
+    expect(page.el.textContent).toContain('[blocked_until_done]')
+    expect(page.el.textContent).toContain('[required_organisation]')
+    expect(page.el.textContent).not.toContain('[required_installation]')
+  })
+
+  it('says when the whole installation requires it', async () => {
+    page = await mount(TwoFactorEnrol, { required: true, installationWide: true, t })
+
+    expect(page.el.textContent).toContain('[an_administrative_role]')
+    expect(page.el.textContent).toContain('[required_installation]')
+    expect(page.el.textContent).not.toContain('[required_organisation]')
   })
 
   it('does not offer to enrol an account that already has', async () => {
-    page = await mount(TwoFactorEnrol, { enrolled: true })
+    page = await mount(TwoFactorEnrol, { enrolled: true, t })
 
     expect(page.el.querySelector('[data-testid="already-enrolled"]')).not.toBeNull()
     expect(page.el.querySelector('[data-testid="begin"]')).toBeNull()
@@ -46,7 +73,7 @@ describe('TwoFactorEnrol', () => {
       }),
     )
 
-    page = await mount(TwoFactorEnrol, {})
+    page = await mount(TwoFactorEnrol, { t })
     page.el.querySelector('[data-testid="begin"]').click()
     await settle()
 
@@ -60,7 +87,7 @@ describe('TwoFactorEnrol', () => {
       vi.fn(async () => json({ message: 'Too many attempts.' }, 429)),
     )
 
-    page = await mount(TwoFactorEnrol, {})
+    page = await mount(TwoFactorEnrol, { t })
     page.el.querySelector('[data-testid="begin"]').click()
     await settle()
 

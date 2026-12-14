@@ -20,6 +20,13 @@ return [
     ],
 
     /*
+    | An organisation's project list (RM-71, §9.5.2).
+    */
+    'projects' => [
+        'empty' => 'No projects yet.',
+    ],
+
+    /*
     | The theme screen's flash messages and errors (RM-19 D1-01).
     */
     'theme' => [

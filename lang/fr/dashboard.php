@@ -19,6 +19,13 @@ return [
     ],
 
     /*
+    | La liste des projets d'une organisation (RM-71, §9.5.2).
+    */
+    'projects' => [
+        'empty' => 'Aucun projet pour le moment.',
+    ],
+
+    /*
     | Messages et erreurs de l'écran du thème (RM-19 D1-01).
     */
     'theme' => [

@@ -62,6 +62,25 @@ return [
         'submit' => 'Continue',
     ],
 
+    'two_factor_enrol' => [
+        'title' => 'Set up two-factor authentication',
+        'required_because' => 'Your account holds a role that requires it:',
+        'an_administrative_role' => 'an administrative role',
+        'required_installation' => 'Two-factor authentication is required across this installation.',
+        'required_organisation' => 'It is required by an organisation you are a member of.',
+        'blocked_until_done' => 'You will not be able to use the dashboard until this is finished.',
+        'optional' => 'Two-factor authentication is not required for your account. Setting it up anyway is a good idea.',
+        'already_enrolled' => 'Two-factor authentication is already set up on this account.',
+        'start' => 'Start',
+        'scan' => 'Scan this with an authenticator app, then enter the six-digit code it shows.',
+        'manual_key' => 'Cannot scan it? Enter this key by hand:',
+        'code' => 'Code from your app',
+        'confirm' => 'Confirm',
+        'enabled' => 'Two-factor authentication is on.',
+        'save_codes' => 'Save these recovery codes somewhere safe. Each one works once, and this is the only time they are shown.',
+        'continue' => 'Continue to the dashboard',
+    ],
+
     'forgot' => [
         'title' => 'Reset your password',
         'intro' => 'We will email you a link to choose a new password.',
