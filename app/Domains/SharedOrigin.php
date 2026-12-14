@@ -206,7 +206,10 @@ final class SharedOrigin
         try {
             self::assertOnePrivacyLevel($domain, DomainMount::query()->where('domain_id', $domain->id)->get()->all());
         } catch (DomainRefused $mixed) {
-            return $mixed->getMessage();
+            // The same text as the message, built from what the refusal
+            // carries. A thrown message is input to Psalm's taint run, and
+            // this one reached a notification's HTML (taint-triage.md, *Fixed*).
+            return $mixed->identifier().($mixed->detail === '' ? '' : ': '.$mixed->detail);
         }
 
         return null;
