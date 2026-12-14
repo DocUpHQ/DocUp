@@ -24,6 +24,7 @@ use App\Versions\RefKind;
 use App\Versions\RefSync;
 use App\Versions\SyncOutcome;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 /**
@@ -413,6 +414,45 @@ final class VersionSyncTest extends TestCase
         $this->assertSame(['v2.0.0', 'v1.0.0', 'main'], $this->versionSlugsFromApi());
     }
 
+    /**
+     * 🛑 §8.8.10: a full project gains no version from a new ref, and the
+     * skipped ref is reported and audited (RM-272).
+     */
+    public function test_a_new_ref_on_a_full_project_is_skipped_and_audited(): void
+    {
+        config(['artifacts.quotas.versions_per_project' => 2]);
+
+        $first = $this->syncRefs([['main', RefKind::Branch], ['v1.0.0', RefKind::Tag]]);
+        $this->assertCount(2, $first->created);
+        $this->assertSame([], $first->refusedForQuota);
+
+        $audited = DB::table('audit_events')->where('action', 'version.quota_exceeded')->count();
+
+        $second = $this->syncRefs([
+            ['main', RefKind::Branch],
+            ['v1.0.0', RefKind::Tag],
+            ['v2.0.0', RefKind::Tag],
+        ]);
+
+        $this->assertSame([], $second->created, 'the full project gained a version');
+        $this->assertSame(['v2.0.0'], $second->refusedForQuota);
+        $this->assertCount(2, $second->updated, 'the refs already known are still refreshed');
+        $this->assertSame(['main', 'v1.0.0'], $this->slugs());
+        $this->assertSame($audited + 1, DB::table('audit_events')->where('action', 'version.quota_exceeded')->count());
+
+        // Room again, and the same ref becomes a version on the next sync.
+        config(['artifacts.quotas.versions_per_project' => 3]);
+
+        $third = $this->syncRefs([
+            ['main', RefKind::Branch],
+            ['v1.0.0', RefKind::Tag],
+            ['v2.0.0', RefKind::Tag],
+        ]);
+
+        $this->assertSame(['v2.0.0'], array_map(static fn (ProjectVersion $v): string => $v->slug, $third->created));
+        $this->assertSame([], $third->refusedForQuota);
+    }
+
     // ----------------------------------------------------------- helpers
 
     /**
@@ -427,6 +467,15 @@ final class VersionSyncTest extends TestCase
         }
 
         return $this->sync->sync($this->project, $this->repository, $discovered);
+    }
+
+    /** @return list<string> */
+    private function slugs(): array
+    {
+        $slugs = array_map(static fn (ProjectVersion $v): string => $v->slug, $this->versions());
+        sort($slugs);
+
+        return $slugs;
     }
 
     /** @return list<ProjectVersion> */

@@ -182,6 +182,48 @@ day a guard was removed.
 the real edge with no credentials and fails on any 200. `HandoffHeaderParityTest`
 still holds the two edges to the same handoff.
 
+### Sixteen flows through two bridges — removed at the bridge (2026-12-14)
+
+**The flows.** On 2026-12-14 the run reported sixteen flows the baseline did
+not hold: `TaintedFile` and `TaintedSSRF` into the archive readers and writer,
+`TaintedFile` into `GeneratedStore` (×3) and `ChromeReingest`, `TaintedHeader`
+into `PinnedCurlTransport`, and `TaintedHtml` (×2) into
+`PolicyReachabilityChanged`'s mail. None of the sinks had changed. Two edits
+merged that day, to `MysqlFulltextEngine` (RM-238) and `SharedOrigin` (RM-229),
+gave Psalm new edges into graphs that were already joined in two places.
+
+**The bridges.**
+
+- Fifteen started at `RequireTokenCapability::throughBuild()`'s
+  `$request->route('build')`, went into `Uuid::tryToBytes()` and came out of
+  `Uuid::v7()`. That is a fresh key, which `v7()` made by handing the
+  generator's text to `toBytes()`. Psalm joins a function's return across its
+  callers, so every key DocUp mints inherited whatever route parameter
+  `toBytes()` was last given, and travelled from there through the database
+  into the sinks.
+- One started at `DomainRefused::getMessage()`. Psalm treats a thrown message
+  as input. `SharedOrigin::mismatch()` returned it to `docup:doctor`, and it
+  reached the policy-change mail through `acrossAllOrganisations()`'s joined
+  return.
+
+🛑 **Not a finding.** A route parameter that `toBytes()` accepts is a UUID
+whose structure has been checked, and no key that `v7()` returns was ever
+derived from one. A refusal message is built from a fixed identifier and
+DocUp's own detail.
+
+**Changed:** the bridges, not the sinks, and with no annotation, so the
+`psalm_suppressions` and `psalm_taint_baseline` ceilings stay where they were.
+
+- `Uuid::v7()` returns `Str::uuid7()->getBytes()`. Asserted by
+  `UuidTest::test_a_generated_key_is_the_bytes_of_a_canonical_version_7_uuid`.
+- `SharedOrigin::mismatch()` builds its text from the refusal's identifier and
+  detail, which is the same string the message holds. Asserted by
+  `SharedOriginTest::test_doctor_fails_on_a_shared_hostname_that_mixes_levels`.
+
+The run then reports no flow beyond the baseline. The scanner stack runs only
+on a pull request that changes it, so a flow that application code opens
+waits for the next such pull request or the weekly run.
+
 ## Compensated
 
 ### `TaintedUrlComponent` ×1, `TaintedUrlScheme` ×2 — the reader return path

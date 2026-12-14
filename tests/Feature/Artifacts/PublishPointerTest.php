@@ -457,6 +457,38 @@ final class PublishPointerTest extends TestCase
         }
     }
 
+    /**
+     * The quota admits up to its figure and no further, and no figure admits
+     * every version (RM-272). Both methods are asked, because each path that
+     * makes a version asks one of them.
+     */
+    public function test_the_version_quota_admits_up_to_its_figure_and_unlimited_admits_all(): void
+    {
+        $this->context->for($this->organisation->id);
+
+        /** @var Quotas $quotas */
+        $quotas = app(Quotas::class);
+        $held = ProjectVersion::query()->where('project_id', $this->project->id)->count();
+
+        config(['artifacts.quotas.versions_per_project' => null]);
+        $this->assertTrue($quotas->versionSlotAvailable($this->project->id), 'unlimited refused a version');
+        $quotas->assertVersionSlotAvailable($this->project->id);
+
+        config(['artifacts.quotas.versions_per_project' => $held + 1]);
+        $this->assertTrue($quotas->versionSlotAvailable($this->project->id), 'a free slot was refused');
+        $quotas->assertVersionSlotAvailable($this->project->id);
+
+        config(['artifacts.quotas.versions_per_project' => $held]);
+        $this->assertFalse($quotas->versionSlotAvailable($this->project->id), 'a full project was given a slot');
+
+        try {
+            $quotas->assertVersionSlotAvailable($this->project->id);
+            $this->fail('a full project was given a slot');
+        } catch (IngestRejected $rejection) {
+            $this->assertSame(sprintf('versions per project: %d of %d used', $held, $held), $rejection->detail);
+        }
+    }
+
     // ------------------------------------------------------------ the API edge
 
     public function test_an_unauthenticated_request_is_401(): void
