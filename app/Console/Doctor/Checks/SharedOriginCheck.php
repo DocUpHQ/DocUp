@@ -7,12 +7,22 @@ declare(strict_types=1);
 
 namespace App\Console\Doctor\Checks;
 
+use App\Auth\OrganisationContext;
 use App\Console\Doctor\DoctorCheck;
 use App\Console\Doctor\DoctorReport;
+use App\Domains\SharedOrigin;
 use App\Models\Domain;
 
 /**
- * §8.10.20: every shared-origin hostname carries its acknowledgement.
+ * §8.10.20: every shared-origin hostname serves one privacy level and carries
+ * its acknowledgement.
+ *
+ * 🛑 The privacy level first, and as a failure (RM-229). A shared hostname
+ * that serves a public project beside a restricted one lets the public
+ * project's script read the restricted one's pages in a signed-in reader's
+ * browser (§14). The writes that could cause it are refused since RM-229, but
+ * rows stored before then, and a version created by discovery, can be in that
+ * state, and nothing else would say so.
  *
  * The acknowledgement is written when a mount makes a hostname shared
  * (`SharedOrigin::record()`). A shared hostname without one was shared before
@@ -36,6 +46,21 @@ final class SharedOriginCheck implements DoctorCheck
 
             if ($shared->isEmpty()) {
                 $report->pass('Shared origins', 'no hostname is shared by more than one mount', $ref);
+
+                return;
+            }
+
+            $mixed = $this->mixed($shared->map(static fn (Domain $d): string => $d->host)->values()->all());
+
+            if ($mixed !== []) {
+                $report->fail(
+                    'Shared origins',
+                    count($mixed).' shared-origin hostnames serve more than one privacy level: '
+                    .implode('; ', array_slice($mixed, 0, 5)).(count($mixed) > 5 ? ' and '.(count($mixed) - 5).' more' : '')
+                    .'. Every project on one of them shares one browser origin. Make their visibility and reader '
+                    .'policies agree, or move one project to a hostname of its own.',
+                    $ref,
+                );
 
                 return;
             }
@@ -65,5 +90,31 @@ final class SharedOriginCheck implements DoctorCheck
         } catch (\Throwable $e) {
             $report->warn('Shared origins', $e->getMessage(), $ref);
         }
+    }
+
+    /**
+     * Each mixed hostname's reason, asked across every organisation: this is
+     * an installation-wide check with no tenant of its own, and §8.2.1's scope
+     * would otherwise refuse the mount reads.
+     *
+     * @param  array<int, string>  $hosts
+     * @return list<string>
+     */
+    private function mixed(array $hosts): array
+    {
+        /** @var list<string> */
+        return app(OrganisationContext::class)->acrossAllOrganisations(static function () use ($hosts): array {
+            $mixed = [];
+
+            foreach (Domain::query()->whereIn('host', $hosts)->orderBy('host')->get() as $domain) {
+                $reason = SharedOrigin::mismatch($domain);
+
+                if ($reason !== null) {
+                    $mixed[] = $reason;
+                }
+            }
+
+            return $mixed;
+        });
     }
 }

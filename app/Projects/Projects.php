@@ -13,6 +13,7 @@ use App\Auth\AccessLevel;
 use App\Collections\CollectionAlias;
 use App\Domains\DefaultSubdomain;
 use App\Domains\DomainRefused;
+use App\Domains\SharedOrigin;
 use App\Models\DomainMount;
 use App\Models\Project;
 use App\Models\ProjectVersion;
@@ -420,6 +421,7 @@ RE;
      *
      * @throws ProjectRefused under `DOCUP_UNSAFE_SINGLE_ORIGIN`, for any level
      *                        but public (§8.1.5)
+     * @throws DomainRefused §8.10.20, when the change would split a shared hostname (RM-229)
      */
     public function setVisibility(Project $project, AccessLevel $level, ?string $actorId = null): Project
     {
@@ -469,6 +471,9 @@ RE;
                 organisationId: (string) $project->organisation_id,
                 actorId: $actorId,
             );
+
+            // 🛑 §8.10.20: last, so a refusal rolls back everything above.
+            SharedOrigin::recheck((string) $project->id);
 
             return $project;
         });

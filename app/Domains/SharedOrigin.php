@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Domains;
 
 use App\Access\ReaderGate;
+use App\Access\ReaderPolicies;
 use App\Auth\AccessLevel;
 use App\Collections\MountExposure;
 use App\Models\Domain;
@@ -127,6 +128,88 @@ final class SharedOrigin
         $count = DomainMount::query()->where('domain_id', $domain->id)->sharedLock()->count();
 
         self::record($domain, $count > 1);
+    }
+
+    /**
+     * 🛑 Re-ask §8.10.20's one-privacy-level rule of every shared hostname this
+     * project is mounted on, after a write that changed what the project
+     * serves and inside that write's transaction (RM-229).
+     *
+     * {@see self::admit()} asks when a mount is added. But a hostname's
+     * privacy level also moves when nothing about its mounts does: a project
+     * or a version changes visibility, or a reader policy is created or edited
+     * (§8.12.19's zero-rule policy turns every anonymous reader away). Asked
+     * only at mount time, two projects mounted together while both public
+     * could be split by either one going restricted, and the restricted one's
+     * pages would then be readable by the public one's script (§14).
+     *
+     * Called after the write and after its epoch bump, so the kernel sees the
+     * new state, and a refusal rolls the write back with it. The policy is read
+     * uncached for that reason ({@see ReaderPolicies::forProject()}).
+     *
+     * The hostname's row lock is taken first, as {@see self::lock()} requires,
+     * so a mount being added concurrently is either seen here or waits and
+     * sees this write. Mounts are read with a shared lock for the same reason.
+     *
+     * A version created by discovery is not refused here: refusing it would
+     * fail a build for a state an operator did not ask for. `docup:doctor`
+     * reports such a hostname instead, through {@see self::mismatch()}.
+     *
+     * @param  string  $projectId  raw 16 bytes
+     *
+     * @throws DomainRefused
+     */
+    public static function recheck(string $projectId): void
+    {
+        /*
+         * Without §8.2.1's scope, deliberately: the policy writes this guards
+         * run on `DB::table` with no organisation declared (the serving path
+         * has none to declare), and the scope would throw there. The project
+         * id bounds the search to this project's hostnames, and admit() has
+         * already confined each of those to one organisation.
+         */
+        $shared = Domain::query()
+            ->withoutGlobalScopes()
+            ->whereIn('id', DB::table('domain_mounts')->where('project_id', $projectId)->select('domain_id'))
+            ->where('shared_origin', true)
+            ->get();
+
+        /*
+         * No "more than one mount" short-cut: every hostname found carries this
+         * project's mount, and a single mount is one privacy level, which the
+         * check answers for itself in one query.
+         */
+        foreach ($shared as $domain) {
+            self::lock($domain);
+
+            self::assertOnePrivacyLevel(
+                $domain,
+                DomainMount::query()->withoutGlobalScopes()->where('domain_id', $domain->id)->sharedLock()->get()->all(),
+            );
+        }
+    }
+
+    /**
+     * Why a shared hostname serves more than one privacy level, or null when
+     * it serves one: the question {@see self::admit()} refuses on, asked of
+     * what is stored now, for `docup:doctor` (RM-229).
+     *
+     * Rows stored before the rule was enforced, and versions that discovery
+     * created on a shared hostname, are the states this exists to find.
+     *
+     * Ask it only of a hostname flagged `shared_origin`, as doctor does. One
+     * project whose versions differ is not a shared-origin question, and on
+     * an unshared hostname this would report it as one.
+     */
+    public static function mismatch(Domain $domain): ?string
+    {
+        try {
+            self::assertOnePrivacyLevel($domain, DomainMount::query()->where('domain_id', $domain->id)->get()->all());
+        } catch (DomainRefused $mixed) {
+            return $mixed->getMessage();
+        }
+
+        return null;
     }
 
     /**
@@ -260,7 +343,7 @@ final class SharedOrigin
      * are compared first because they cost one query, and the kernel is asked
      * only about a hostname whose columns already agree.
      *
-     * @param  list<DomainMount>  $mounts
+     * @param  array<int, DomainMount>  $mounts
      *
      * @throws DomainRefused
      */
@@ -336,6 +419,14 @@ final class SharedOrigin
                         '',
                     ),
                     language: $version->language,
+                    /*
+                     * 🛑 Uncached, always. admit() and recheck() both ask from
+                     * inside a write that may still roll back, and a rolled-back
+                     * epoch is reused by the next real bump, so an answer cached
+                     * here would be served under that future epoch (RM-229).
+                     * doctor's read is rare enough not to need the cache.
+                     */
+                    uncommitted: true,
                 );
 
                 $answers[$admitted ? 'admitted' : 'refused'] = true;
@@ -456,7 +547,7 @@ final class SharedOrigin
      * organisation. The epoch is what keys the reader-policy cache the kernel
      * consults.
      *
-     * @param  list<DomainMount>  $mounts
+     * @param  array<int, DomainMount>  $mounts
      * @return array<string, array{visibility: string, authz_epoch: int}>
      */
     private static function projectsOf(array $mounts): array
@@ -545,7 +636,7 @@ final class SharedOrigin
     }
 
     /**
-     * @param  list<DomainMount>  $mounts
+     * @param  array<int, DomainMount>  $mounts
      * @return list<string>
      */
     private static function projectIdsOf(array $mounts): array

@@ -4130,6 +4130,14 @@
       "note": "S2-15 (RM-176). Only the three timestamp-less schemes were recorded in the delivery ledger, so a captured Standard Webhooks delivery re-triggered its builds for as long as the window stayed open. Expected: the second delivery is refused with 401 and audited, the ledger keyed on the SIGNED webhook-id so that changing the provider's unsigned id does not make it new."
     },
     {
+      "id": "domain-008",
+      "category": "domain",
+      "defends": "8.10.20",
+      "input": "two public projects mounted on one hostname; one is then made restricted, one of its versions is made restricted, it is given a zero-rule reader policy, or the rule that kept it open is removed",
+      "expect": "domain.shared_origin_exposure_mismatch",
+      "note": "P40-F19 (RM-229). The one-privacy-level rule ran only when a mount was written, so any later visibility or policy write split a shared origin without a check, and docup:doctor did not report it. Expected: each of those writes is refused inside its own transaction, leaving no row, epoch bump or audit entry, and the policy it read is never cached under the epoch the rolled-back transaction bumped; docup:doctor fails on a shared hostname that already mixes levels."
+    },
+    {
       "id": "host-008",
       "category": "host",
       "defends": "8.10.7",

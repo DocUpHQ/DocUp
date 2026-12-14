@@ -13,6 +13,8 @@ use App\Audit\Audit;
 use App\Auth\AccessLevel;
 use App\Automation\AutomationAction;
 use App\Automation\AutomationEngine;
+use App\Domains\DomainRefused;
+use App\Domains\SharedOrigin;
 use App\Models\Build;
 use App\Models\Project;
 use App\Models\ProjectVersion;
@@ -421,6 +423,8 @@ final readonly class VersionOperations
      *
      * @param  string|null  $actorId  raw 16 bytes, or null when the system did it
      * @return bool whether anything changed
+     *
+     * @throws DomainRefused §8.10.20, when the change would split a shared hostname (RM-229)
      */
     public function setVisibility(ProjectVersion $version, AccessLevel $level, ?string $actorId = null): bool
     {
@@ -468,6 +472,9 @@ final readonly class VersionOperations
                 organisationId: $version->organisation_id,
                 actorId: $actorId,
             );
+
+            // 🛑 §8.10.20: last, so a refusal rolls back everything above.
+            SharedOrigin::recheck($version->project_id);
         });
 
         return true;

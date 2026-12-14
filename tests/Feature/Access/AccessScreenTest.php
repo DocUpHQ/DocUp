@@ -7,11 +7,14 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Access;
 
+use App\Access\ReaderPolicies;
 use App\Auth\OrganisationContext;
 use App\Auth\Role;
 use App\Auth\SessionStamps;
+use App\Domains\Domains;
 use App\Models\Organisation;
 use App\Models\Project;
+use App\Models\ProjectVersion;
 use App\Models\User;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -191,6 +194,48 @@ final class AccessScreenTest extends TestCase
             ->assertRedirect();
 
         $this->assertSame(0, DB::table('reader_policies')->where('project_id', $this->project->id)->count());
+    }
+
+    /**
+     * 🛑 §8.10.20 (RM-229): a policy that would close one project on a shared
+     * hostname is refused with its reason, not a 500, and nothing is stored.
+     */
+    public function test_a_policy_that_would_split_a_shared_hostname_is_refused_with_its_reason(): void
+    {
+        $admin = $this->userWithRole(Role::OrgAdmin);
+        $this->project->forceFill(['visibility' => 'public'])->save();
+        $neighbour = Project::query()->create([
+            'slug' => 'neighbour-'.bin2hex(random_bytes(3)),
+            'name' => 'Neighbour',
+            'visibility' => 'public',
+        ]);
+        foreach ([$this->project, $neighbour] as $project) {
+            // The kernel is asked per version; a project with none has no level to compare.
+            (new ProjectVersion)->forceFill([
+                'id' => Uuid::v7(),
+                'organisation_id' => $this->organisation->id,
+                'project_id' => $project->id,
+                'slug' => 'v1',
+                'kind' => 'channel',
+                'language' => 'en',
+                'active' => true,
+                'listed' => true,
+                'published' => false,
+                'visibility' => 'public',
+            ])->save();
+        }
+        $domains = app(Domains::class);
+        $domain = $domains->add($this->organisation->id, 'shared-'.bin2hex(random_bytes(4)).'.example');
+        $domains->mount($domain, $neighbour);
+        $domains->mount($domain, $this->project, 'screen');
+
+        $this->as($admin)->post($this->url('/policy'))->assertRedirect()->assertSessionHasErrors('policy');
+
+        $error = (string) session('errors')?->first('policy');
+        $this->assertStringStartsWith('domain.shared_origin_exposure_mismatch: ', $error);
+        $this->assertStringContainsString($domain->host, $error);
+
+        $this->assertNull(app(ReaderPolicies::class)->policyRow($this->project));
     }
 
     private function bindingFor(User $admin, string $type, string $name): string
