@@ -91,15 +91,15 @@ final readonly class EngineLimits
         // §9.5.2: the words are in lang/<locale>/search.php (RM-71). The
         // English there is the wording the API has always returned.
         $t = static fn (string $key, array $values = []): string => (string) __('search.illustration.'.$key, $values);
-        $count = (string) $this->stopwordCount;
+        $count = $this->stopwordCount;
 
         return [
             [
                 'term' => 'go',
                 'outcome' => $min > 2 ? $t('no_results') : $t('results'),
                 'why' => $min > 2
-                    ? $t('short_refused', ['min' => (string) $min])
-                    : $t('short_allowed', ['min' => (string) $min]),
+                    ? $t('short_refused', ['min' => $min])
+                    : $t('short_allowed', ['min' => $min]),
                 'live' => true,
             ],
             [
