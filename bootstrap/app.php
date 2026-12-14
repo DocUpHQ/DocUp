@@ -12,6 +12,7 @@ use App\Http\Middleware\DashboardMaintenance;
 use App\Http\Middleware\DashboardSecurityHeaders;
 use App\Http\Middleware\EnforceSessionLifetime;
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Http\Middleware\RefuseOversizedWebhook;
 use App\Http\Middleware\RegenerateSessionOnPrivilegeChange;
 use App\Http\Middleware\RequireDashboardHost;
 use App\Http\Middleware\RequireMfaEnrolment;
@@ -151,6 +152,30 @@ return Application::configure(basePath: dirname(__DIR__))
          */
         $middleware->prepend([
             AssignRequestId::class,
+
+            /*
+             * 🛑 S2-22 (RM-191): ahead of ValidatePostSize, TrimStrings and
+             * ConvertEmptyStringsToNull, because the last two decode a JSON
+             * body to walk its strings, which reads all of it. After the
+             * request id, so its refusal is logged under one.
+             */
+            RefuseOversizedWebhook::class,
+        ]);
+
+        /*
+         * S2-22 (RM-191), continued.
+         *
+         * The two string middlewares then skip the webhook path altogether.
+         * The HMAC is over the raw body, the ingestor parses that body
+         * itself, and nothing on the path reads `input()`, so trimming it
+         * would do nothing except read a chunked body that declared no
+         * length, unbounded, before the controller's bounded read.
+         */
+        $middleware->trimStrings(except: [
+            static fn (Request $request): bool => $request->is(RefuseOversizedWebhook::PATH),
+        ]);
+        $middleware->convertEmptyStringsToNull(except: [
+            static fn (Request $request): bool => $request->is(RefuseOversizedWebhook::PATH),
         ]);
 
         // 🛑 One call. Two separate web(append:) calls did not accumulate — the
