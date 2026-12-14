@@ -598,10 +598,13 @@ final readonly class RtdImporter
             $email = $options->emailFor($username);
 
             if ($email === null || $options->invitedBy === null) {
+                // The remedy is the option's own syntax, `username:address`
+                // (ImportRtdCommand::pairs()). An `=` here sent operators to a
+                // value the command ignores with a warning (RM-273).
                 $report->finding(
                     $rtd->slug,
                     'maintainer "'.$username.'" was not invited: Read the Docs publishes no email '
-                        .'address, so pass --maintainer='.$username.'=someone@example.com',
+                        .'address, so pass --maintainer='.$username.':someone@example.com',
                 );
 
                 continue;
