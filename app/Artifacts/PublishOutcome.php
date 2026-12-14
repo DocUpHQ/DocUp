@@ -68,12 +68,21 @@ final class PublishOutcome
      */
     public function refusal(): ?string
     {
-        return match (true) {
-            $this->published => null,
-            $this->awaitingApproval => 'awaiting_approval',
-            ! $this->manifest instanceof ProjectVersionManifest => 'pinned',
-            default => 'lost_race',
-        };
+        // Early returns rather than `match (true)`: the diff-scoped mutation
+        // gate cannot attribute coverage to a multi-line match's first line.
+        if ($this->published) {
+            return null;
+        }
+
+        if ($this->awaitingApproval) {
+            return 'awaiting_approval';
+        }
+
+        if (! $this->manifest instanceof ProjectVersionManifest) {
+            return 'pinned';
+        }
+
+        return 'lost_race';
     }
 
     /** §10.3's state for this outcome, which the build row already carries. */
