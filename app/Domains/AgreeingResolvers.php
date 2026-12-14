@@ -132,10 +132,19 @@ final readonly class AgreeingResolvers
         $addresses = [];
 
         foreach (is_array($configured) ? $configured : [] as $address) {
-            $packed = is_string($address) ? @inet_pton(trim($address)) : false;
-            $printable = $packed === false ? false : @inet_ntop($packed);
+            if (! is_string($address)) {
+                continue;
+            }
 
-            if (is_string($printable)) {
+            $packed = @inet_pton(trim($address));
+
+            if ($packed === false) {
+                continue;
+            }
+
+            $printable = inet_ntop($packed);
+
+            if ($printable !== false) {
                 $addresses[] = $printable;
             }
         }
@@ -161,7 +170,8 @@ final readonly class AgreeingResolvers
                 continue;
             }
 
-            $sorted = $accept === null ? $answer : array_values(array_filter($answer, $accept));
+            // sort() reindexes, so the filter's gaps in the keys do not survive it.
+            $sorted = $accept === null ? $answer : array_filter($answer, $accept);
             sort($sorted, SORT_STRING);
             $answers[] = $sorted;
         }
