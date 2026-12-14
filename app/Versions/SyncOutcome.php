@@ -29,11 +29,13 @@ final readonly class SyncOutcome
      * @param  list<ProjectVersion>  $created
      * @param  list<ProjectVersion>  $updated  refs that were already known
      * @param  list<ProjectVersion>  $disappeared  hidden, never deleted
+     * @param  list<string>  $refusedForQuota  new refs that got no version, because §8.8.10's quota is full
      */
     public function __construct(
         public array $created = [],
         public array $updated = [],
         public array $disappeared = [],
+        public array $refusedForQuota = [],
     ) {}
 
     /** Whether the sync created a version or found one gone. */

@@ -167,16 +167,23 @@ requirements:
 
   - req: V5.2.6
     level: 3
-    disposition: not_applicable
-    claim: DocUp never decodes an image.
-    reason: >-
-      🛑 §4.3/2 and §8.9.8: documentation bytes never traverse PHP, and nothing
-      rewrites documentation on the serving path. An image inside a
-      documentation tree is stored and handed to the edge as bytes; no pixel
-      buffer is ever allocated for it, so there is no pixel flood to bound. The
-      total-size and per-file caps still apply to it as bytes. The one place
-      DocUp does decode an image is an organisation logo, which is not part of
-      a documentation tree and is covered by V5.2.1's caps.
+    disposition: test
+    claim: >-
+      The one image DocUp decodes, an uploaded branding asset, is refused
+      from its header when it declares more pixels than the cap (4,000,000 by
+      default), before any pixel buffer is allocated; a documentation image is
+      never decoded at all.
+    note: >-
+      Re-dispositioned under RM-72. This row was "not applicable" on
+      the ground that DocUp never decodes an image. That holds for
+      documentation trees (§4.3/2, §8.9.8: their bytes never traverse PHP), but
+      RasterReencoder decodes every raster logo, favicon and social image to
+      strip metadata, which is exactly the pixel-flood surface this requirement
+      names. The cap is checked by getimagesizefromstring, which reads the
+      header and allocates nothing.
+    tests:
+      - tests/Feature/Branding/AssetPipelineTest.php::test_a_decompression_bomb_is_refused_from_its_header
+      - tests/Feature/Branding/AssetPipelineTest.php::test_a_large_logo_is_downscaled_and_a_small_one_is_left_alone
 
   - req: V5.3.1
     level: 1

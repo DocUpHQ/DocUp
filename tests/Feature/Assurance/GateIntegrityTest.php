@@ -63,6 +63,7 @@ final class GateIntegrityTest extends TestCase
         'thresholds' => ['gate thresholds did not decrease'],
         'data-classification' => ['every column is classified'],
         'asvs' => ['the ASVS matrix is complete and every citation resolves'],
+        'asvs-evidence' => ['every ASVS citation ran and passed'],
         'corpus' => ['the abuse corpus still defends what it claims'],
         'dco' => ['every commit is signed off'],
         'edge' => ['edge driver (caddy-intercept)', 'edge driver (nginx-accel)'],
@@ -93,13 +94,17 @@ final class GateIntegrityTest extends TestCase
     ];
 
     /**
-     * The one job that waits on another: the mutation groups are the scope
-     * job's output (Q-02). If the scope job fails, it is a red
+     * The jobs that wait on others. The mutation groups are the scope job's
+     * output (Q-02). The ASVS evidence job reads the test reports of every
+     * job that runs PHP tests (RM-72). If a job waited on fails, it is a red
      * check of its own, so nothing is skipped silently.
      *
-     * @var array<string, string>
+     * @var array<string, string|list<string>>
      */
-    private const array NEEDS = ['mutation' => 'mutation-scope'];
+    private const array NEEDS = [
+        'mutation' => 'mutation-scope',
+        'asvs-evidence' => ['baseline', 'sandbox', 'ldap', 'meilisearch', 'tls'],
+    ];
 
     /**
      * The steps that decide each job, and the lines each must still run, in
@@ -123,7 +128,7 @@ final class GateIntegrityTest extends TestCase
             'Architecture invariants' => ['./vendor/bin/pest --testsuite=Arch'],
             'Tests' => [
                 'set -o pipefail',
-                'if php artisan test --colors=never 2>&1 | tee /tmp/tests.log; then',
+                'if php artisan test --colors=never --log-junit /tmp/junit-baseline.xml 2>&1 | tee /tmp/tests.log; then',
                 'exit 0',
                 'fi',
                 'exit 1',
@@ -143,6 +148,11 @@ final class GateIntegrityTest extends TestCase
                 'php artisan docup:asvs --json > /tmp/asvs.json',
                 'test -s /tmp/asvs.json',
                 './vendor/bin/pest tests/Feature/Docs/AssurancePageTest.php',
+            ],
+        ],
+        'asvs-evidence' => [
+            'Every cited test passed somewhere and failed nowhere' => [
+                'php artisan docup:asvs --check --evidence=/tmp/junit',
             ],
         ],
         'corpus' => [
@@ -189,7 +199,7 @@ final class GateIntegrityTest extends TestCase
             ],
             'The sandbox and build exit criteria, and the end-to-end build' => [
                 'set -o pipefail',
-                'sudo env "PATH=$PATH" "DB_HOST=${DB_HOST}" "DB_DATABASE=${DB_DATABASE}" "DOCUP_WORKSPACE_ROOT=${DOCUP_WORKSPACE_ROOT}" "DOCUP_RUNNER_SPOOL=${DOCUP_RUNNER_SPOOL}" "DOCUP_SANDBOX_NETWORK=${DOCUP_SANDBOX_NETWORK}" "DOCUP_BUILD_ISOLATION=${DOCUP_BUILD_ISOLATION}" "DOCUP_SANDBOX_EGRESS=${DOCUP_SANDBOX_EGRESS}" "DOCUP_CGROUP_ROOT=${DOCUP_CGROUP_ROOT}" "DOCUP_E2E=${DOCUP_E2E}" "NO_COLOR=${NO_COLOR}" ./vendor/bin/pest tests/Feature/Builds --colors=never 2>&1 | tee /tmp/sandbox.log',
+                'sudo env "PATH=$PATH" "DB_HOST=${DB_HOST}" "DB_DATABASE=${DB_DATABASE}" "DOCUP_WORKSPACE_ROOT=${DOCUP_WORKSPACE_ROOT}" "DOCUP_RUNNER_SPOOL=${DOCUP_RUNNER_SPOOL}" "DOCUP_SANDBOX_NETWORK=${DOCUP_SANDBOX_NETWORK}" "DOCUP_BUILD_ISOLATION=${DOCUP_BUILD_ISOLATION}" "DOCUP_SANDBOX_EGRESS=${DOCUP_SANDBOX_EGRESS}" "DOCUP_CGROUP_ROOT=${DOCUP_CGROUP_ROOT}" "DOCUP_E2E=${DOCUP_E2E}" "NO_COLOR=${NO_COLOR}" ./vendor/bin/pest tests/Feature/Builds --colors=never --log-junit /tmp/junit-sandbox.xml 2>&1 | tee /tmp/sandbox.log',
             ],
         ],
         'mutation' => [
@@ -204,7 +214,7 @@ final class GateIntegrityTest extends TestCase
         'ldap' => [
             'An LDAP group removal drops access, end to end' => [
                 'set -o pipefail',
-                'docker compose -f compose.yaml -f compose.ldap.yaml exec -T -e DB_DATABASE=docup_test -e DOCUP_LDAP_E2E=1 -e NO_COLOR=1 app ./vendor/bin/pest tests/Feature/Ldap --colors=never',
+                'docker compose -f compose.yaml -f compose.ldap.yaml exec -T -e DB_DATABASE=docup_test -e DOCUP_LDAP_E2E=1 -e NO_COLOR=1 app ./vendor/bin/pest tests/Feature/Ldap --colors=never --log-junit storage/logs/junit-ldap.xml',
             ],
         ],
         'oidc' => [
@@ -213,13 +223,13 @@ final class GateIntegrityTest extends TestCase
         'meilisearch' => [
             'The engine contract, on the real engine' => [
                 'set -o pipefail',
-                'docker compose -f compose.yaml -f compose.meilisearch.yaml exec -T -e DB_DATABASE=docup_test -e DOCUP_SEARCH_E2E=1 -e NO_COLOR=1 app ./vendor/bin/pest tests/Feature/Search/EngineContractTest.php --colors=never',
+                'docker compose -f compose.yaml -f compose.meilisearch.yaml exec -T -e DB_DATABASE=docup_test -e DOCUP_SEARCH_E2E=1 -e NO_COLOR=1 app ./vendor/bin/pest tests/Feature/Search/EngineContractTest.php --colors=never --log-junit storage/logs/junit-meilisearch.xml',
             ],
         ],
         'tls' => [
             'TLS automation and certificate sources, end to end' => [
                 'set -o pipefail',
-                'docker compose -f compose.yaml -f compose.tls.yaml exec -T -e DOCUP_E2E=1 -e NO_COLOR=1 app ./vendor/bin/pest tests/Feature/Tls tests/Unit/Tls --colors=never 2>&1 | tee /tmp/tls.log',
+                'docker compose -f compose.yaml -f compose.tls.yaml exec -T -e DOCUP_E2E=1 -e NO_COLOR=1 app ./vendor/bin/pest tests/Feature/Tls tests/Unit/Tls --colors=never --log-junit storage/logs/junit-tls.xml 2>&1 | tee /tmp/tls.log',
             ],
             'The edge upgrades plaintext to HTTPS' => [
                 'set -euo pipefail',
