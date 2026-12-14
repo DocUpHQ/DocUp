@@ -125,6 +125,14 @@ documentation apex instead — which is what every `CNAME` points at anyway.
 Set it and your authors also get **A-record** instructions, which lets them put
 documentation on an apex domain their DNS provider will not `CNAME`.
 
+**If your ingress is on a private network, you must set it.** DocUp counts a
+DNS answer only if it is a public address or one you declared here. Private,
+link-local and reserved answers are refused (§8.10.6). Left unset on an
+internal installation, the documentation apex resolves to a private address
+that is not counted. No hostname then reads as pointed at DocUp, so none is
+certified, and `docup:doctor` warns that the wildcard "answers only with
+private, link-local or reserved addresses".
+
 ## Checking it
 
 ```bash
