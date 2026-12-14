@@ -94,6 +94,14 @@ final class GeneratedBlocks
             'NOTICE' => [
                 'licence-boundaries' => NoticeBoundaries::toText(...),
             ],
+            /*
+             * §8.4.13's fourteen-variable table, owed to the migration guide
+             * and absent from it until RM-109. Rendered from the map that
+             * injects the variables, so it cannot list one that is not set.
+             */
+            'docs/operator/docs/migrating.md' => [
+                'readthedocs-variables' => ReadTheDocsVariables::toMarkdown(...),
+            ],
             'docs/operator/docs/installing.md' => [
                 'configuration-reference' => ConfigurationReference::toMarkdown(...),
             ],
