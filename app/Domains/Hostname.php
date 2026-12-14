@@ -48,9 +48,6 @@ final class Hostname
     /** What an A-label can spell, and so what a look-alike is trying to be. */
     private const ASCII_ALNUM = 'abcdefghijklmnopqrstuvwxyz0123456789';
 
-    /** Built once: ICU loads its confusables data on construction. */
-    private static ?\Spoofchecker $spoofchecker = null;
-
     /**
      * Normalise a hostname to its lowercase punycode A-label form.
      *
@@ -171,7 +168,6 @@ final class Hostname
 
         if (preg_match('/^[\x20-\x7e]*$/', $label) !== 1) {
             self::assertSingleScript($label, $host);
-            self::assertNotWhollyConfusable($label, $host);
 
             $converted = idn_to_ascii($label, IDNA_NONTRANSITIONAL_TO_ASCII, INTL_IDNA_VARIANT_UTS46);
 
@@ -196,6 +192,11 @@ final class Hostname
 
             if (is_string($decoded) && $decoded !== '' && $decoded !== $label) {
                 self::assertSingleScript($decoded, $host);
+                /*
+                 * 🛑 Here only, and so for both spellings: a typed Unicode
+                 * label has become an `xn--` label by this point, and asking
+                 * the decoded form is what catches the pre-encoded attack.
+                 */
                 self::assertNotWhollyConfusable($decoded, $host);
             }
         }
@@ -288,14 +289,9 @@ final class Hostname
      */
     private static function assertNotWhollyConfusable(string $label, string $host): void
     {
-        $checker = self::$spoofchecker ??= new \Spoofchecker;
-        $characters = preg_split('//u', $label, -1, PREG_SPLIT_NO_EMPTY);
+        $checker = new \Spoofchecker;
 
-        if ($characters === false) {
-            throw DomainRefused::of(DomainRejection::HostMalformed, 'not UTF-8: '.$host);
-        }
-
-        foreach ($characters as $character) {
+        foreach (mb_str_split($label, 1, 'UTF-8') as $character) {
             if (strlen($character) === 1) {
                 continue;
             }

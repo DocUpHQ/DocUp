@@ -85,12 +85,30 @@ final class HostnameTest extends TestCase
         $this->assertRefused($host, DomainRejection::HostConfusable);
     }
 
+    /** The operator is told which hostname, and why. */
+    public function test_a_whole_script_confusable_is_named_in_the_refusal(): void
+    {
+        $host = "\u{0430}\u{0440}\u{0440}\u{04CF}\u{0435}.com";
+
+        try {
+            Hostname::normalise($host);
+        } catch (DomainRefused $refused) {
+            $this->assertSame('domain.host_confusable: '.$host.' reads as an ASCII name', $refused->getMessage());
+
+            return;
+        }
+
+        $this->fail('a whole-script confusable was accepted');
+    }
+
     /** @return array<string, array{string}> */
     public static function wholeScriptConfusables(): array
     {
         return [
             'Cyrillic apple' => ["\u{0430}\u{0440}\u{0440}\u{04CF}\u{0435}.com"],
             'Cyrillic coco' => ["\u{0441}\u{043E}\u{0441}\u{043E}.example"],
+            // ASCII is skipped, not asked: `-` has no double, and asking would let the label stand.
+            'Cyrillic with a hyphen' => ["\u{0441}\u{043E}-\u{0441}\u{043E}.example"],
             'Cyrillic apple, pre-encoded' => [(string) idn_to_ascii("\u{0430}\u{0440}\u{0440}\u{04CF}\u{0435}", IDNA_NONTRANSITIONAL_TO_ASCII, INTL_IDNA_VARIANT_UTS46).'.com'],
             'Latin dotless i' => ["\u{0131}bm.com"],
             'Latin script g' => ["\u{0261}it.example"],
