@@ -3,6 +3,7 @@ docs_dir: docs
 nav:
   - Operating DocUp: index.md
   - Installing: installing.md
+  - Your first project: first-project.md
   - TLS and certificates: tls.md
   - Composition modes: composition.md
   - Redirects and crawlers: redirects.md

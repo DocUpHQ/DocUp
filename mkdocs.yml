@@ -29,6 +29,7 @@ nav:
   - Operating DocUp:
       - Overview: operator/docs/index.md
       - Installing: operator/docs/installing.md
+      - Your first project: operator/docs/first-project.md
       - TLS and certificates: operator/docs/tls.md
       - Composition modes: operator/docs/composition.md
       - Redirects and crawlers: operator/docs/redirects.md
