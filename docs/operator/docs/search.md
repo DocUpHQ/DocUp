@@ -99,7 +99,9 @@ cannot be revoked before it expires.
     pass. Changing that set forces Meilisearch to reindex everything, so a later
     addition would be an upgrade step rather than a deployment. If DocUp ever
     needs a new filter, the release notes will say so and `docup:search-index`
-    will refuse until you reindex deliberately.
+    will refuse until you reindex deliberately, with
+    `php artisan docup:search-index --accept-filter-change`. That declares the
+    new set and re-extracts every build.
 
 ## What gets indexed
 
