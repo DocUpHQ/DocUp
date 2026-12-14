@@ -240,7 +240,9 @@ final class DockerRunnerDriver implements RunnerDriver
         // Removing it would be racing the other runner; refusing is correct.
         $this->cli->capture(['rm', '--force', $name]);
 
-        $argv = $this->template->render($spec, $image, $envFile, $placement, $scriptDirectory);
+        // The template names `docker`; the stage runs through the same CLI
+        // as every other call this driver makes, which is the one injected.
+        $argv = [$this->cli->binary(), ...array_slice($this->template->render($spec, $image, $envFile, $placement, $scriptDirectory), 1)];
 
         try {
             $result = $this->execute($argv, $spec, $credential, $name);
