@@ -138,9 +138,12 @@ all of it locally:
 | Data classification | `php artisan docup:classify --check` |
 | Dependency advisories | `composer audit` |
 
-Level 9 applies in `app/Serving`, `app/Auth`, `app/Artifacts` and `app/Config`.
-Each of those directories has a `README.md` saying why. Code that decides
-whether a byte is public does not get to be vague about a type.
+Level 9 applies to every directory `phpstan-strict.neon` lists. §9.4 names
+four, `app/Serving`, `app/Auth`, `app/Artifacts` and `app/Config`, and each of
+those has a `README.md` saying why. The others were added phase by phase,
+under the same argument, and the file gives each one's reason beside it. The
+list only grows: code that decides whether a byte is public does not get to be
+vague about a type.
 
 🛑 **Never lower a gate to make a change pass.** Thresholds are committed
 configuration, and CI fails when one decreases. That check is the only control

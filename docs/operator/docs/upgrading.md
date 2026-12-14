@@ -67,13 +67,14 @@ A release may not remove a column in the same release whose code stopped using
 it. Removal happens at least **two minor versions later**.
 
 The reason is rollback. Migrations are forward-only, so when you undo an upgrade
-you re-pull the previous image — and **that image's code runs against the new
-schema**. If the release that stopped reading a column also dropped it, the
-previous image crashes on boot, and your only way back is a restore from backup,
+you check out the previous release and rebuild its image — and **that code
+runs against the new schema**. If the release that stopped reading a column
+also dropped it, the previous release crashes on boot, and your only way back is a restore from backup,
 which costs every write since the backup was taken.
 
-With the rule in force, the previous image keeps working, so a rollback is a
-`docker compose up` and not an incident.
+With the rule in force, the previous release keeps working, so a rollback is
+a checkout, a `docker compose build` and a `docker compose up -d`, and not an
+incident.
 
 This is enforced, not merely documented. Every removal is declared in
 `App\Operations\ContractLedger` with the release that stopped using it and the
@@ -201,15 +202,32 @@ php artisan docup:generated-files
 
 ## What is not here
 
-`docup:upgrade` does not pull images, does not edit your compose file and does
-not restart containers. It migrates the database and manages the window around
-doing so. The order for a container deployment is:
+`docup:upgrade` does not fetch code, does not build images, does not edit your
+compose file and does not restart containers. It migrates the database and
+manages the window around doing so.
+
+DocUp publishes no container image. Every release is a signed source archive
+and a tag, and `docker compose` builds the images from the source tree you
+cloned at install. So the new code arrives by checking out the release, not by
+pulling. The order for a container deployment is:
 
 1. `docup:backup`
-2. pull the new image
-3. start it
-4. `docup:upgrade --confirm` **from the new image**, because the migrations ship
-   with the code, and [as the database's owner](#run-it-as-the-databases-owner)
+2. fetch and check out the release, from the directory you cloned into:
 
-Running the migrations from the old image would run the old migration set, which
-is not an upgrade.
+    ```bash
+    git fetch --tags
+    git checkout v1.4.0
+    ```
+
+3. build its images and start them. `--build` matters: a plain `up -d` keeps
+   running the images it already has.
+
+    ```bash
+    docker compose up -d --build
+    ```
+
+4. `docup:upgrade --confirm` **from the new images**, because the migrations
+   ship with the code, and [as the database's owner](#run-it-as-the-databases-owner)
+
+Running the migrations from the old images would run the old migration set,
+which is not an upgrade.
