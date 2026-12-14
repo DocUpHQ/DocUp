@@ -93,6 +93,11 @@ trait ReportsImports
             $this->line('  /projects/'.$member['alias'].'/ → '.$member['project']);
         }
 
+        foreach ($report->invitations() as $invited) {
+            $this->line('  invited '.$invited['username'].' <'.$invited['email'].'> to '.$invited['project']
+                .($invited['url'] === null ? ' (dry run: no link)' : '; send them this link (shown once): '.$invited['url']));
+        }
+
         foreach ($report->findings() as $finding) {
             $this->line('  <fg=yellow>needs you</> '.$finding['subject'].': '.$finding['detail']);
         }
