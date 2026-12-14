@@ -8,6 +8,9 @@ declare(strict_types=1);
 namespace Tests\Feature\Retention;
 
 use App\Auth\OrganisationContext;
+use App\Auth\Role;
+use App\Auth\RoleAssignments;
+use App\Auth\Scope;
 use App\Models\Component;
 use App\Models\ComponentSource;
 use App\Models\DomainTombstone;
@@ -17,6 +20,9 @@ use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Models\Repository;
 use App\Models\Team;
+use App\Models\TeamMember;
+use App\Models\User;
+use App\Organisations\Teams;
 use App\Retention\Purgeable;
 use App\Retention\Retention;
 use App\Retention\RetentionClass;
@@ -101,6 +107,47 @@ final class HardPurgeTest extends TestCase
 
             Carbon::setTestNow();
         }
+    }
+
+    /**
+     * 🛑 RM-227 (§10.8): purging an organisation regenerates its members'
+     * dashboard sessions. The cascade that removes their role assignments and
+     * team memberships calls no code, so before the fix no permission epoch
+     * moved and a member kept a session the organisation had granted. An
+     * outsider's epoch does not move.
+     */
+    public function test_purging_an_organisation_bumps_its_members_permission_epochs(): void
+    {
+        $organisation = $this->organisation();
+        $byRole = User::factory()->create();
+        $byTeam = User::factory()->create();
+        $outsider = User::factory()->create();
+
+        app(RoleAssignments::class)->grant($byRole, Role::OrgAdmin, Scope::Organisation, $organisation->id, $organisation->id, 'manual');
+        // Written directly: Teams::addMember() wants the user in the
+        // organisation first, and this user is a member by team alone.
+        $member = new TeamMember;
+        $member->forceFill([
+            'id' => Uuid::v7(),
+            'organisation_id' => $organisation->id,
+            'team_id' => app(Teams::class)->create($organisation->id, 'Writers', 'writers-'.bin2hex(random_bytes(3)))->id,
+            'user_id' => $byTeam->id,
+        ])->save();
+
+        $before = DB::table('users')->whereIn('id', [$byRole->id, $byTeam->id, $outsider->id])->pluck('permission_epoch', 'id');
+
+        $organisation->delete();
+        Carbon::setTestNow(now()->addDays(app(Retention::class)->days(RetentionClass::SoftDeletedRows) + 1));
+        $this->assertSame(0, Artisan::call('docup:purge', [], new BufferedOutput));
+        Carbon::setTestNow();
+
+        $this->assertSame(0, DB::table('organisations')->where('id', $organisation->id)->count(), 'the organisation was not purged, so this case proves nothing');
+
+        $after = DB::table('users')->whereIn('id', [$byRole->id, $byTeam->id, $outsider->id])->pluck('permission_epoch', 'id');
+
+        $this->assertSame((int) $before[$byRole->id] + 1, (int) $after[$byRole->id], '🛑 the org admin keeps a session the purged organisation granted');
+        $this->assertSame((int) $before[$byTeam->id] + 1, (int) $after[$byTeam->id], '🛑 the team member keeps a session the purged organisation granted');
+        $this->assertSame((int) $before[$outsider->id], (int) $after[$outsider->id], 'a user outside the organisation was bumped');
     }
 
     /** And nothing inside the window is touched, for any of them. */

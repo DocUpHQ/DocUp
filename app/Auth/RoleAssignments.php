@@ -192,6 +192,48 @@ final class RoleAssignments
         );
     }
 
+    /**
+     * 🛑 RM-227 (§10.8): an organisation's members lose what it granted
+     * them, so their dashboard sessions are regenerated.
+     *
+     * An organisation's hard delete cascades `role_assignments` and
+     * `team_members` through foreign keys, and a cascade calls no code, so
+     * nothing bumped a permission epoch: a member's session kept the
+     * privileges an organisation that no longer exists had given it. The
+     * caller runs this before the delete, while the rows naming the members
+     * still exist, and inside its own transaction, so a purge that fails
+     * bumps nothing.
+     *
+     * Only `user` subjects: a group or a token holds no dashboard session.
+     *
+     * @param  string  $organisationId  raw 16 bytes
+     */
+    public function organisationPurged(string $organisationId): void
+    {
+        $people = [];
+
+        $assigned = DB::table('role_assignments')
+            ->where('organisation_id', $organisationId)
+            ->where('subject_type', 'user')
+            ->pluck('subject_id');
+
+        $members = DB::table('team_members')
+            ->where('organisation_id', $organisationId)
+            ->pluck('user_id');
+
+        foreach ([...$assigned, ...$members] as $id) {
+            if (is_string($id)) {
+                $people[] = $id;
+            }
+        }
+
+        Invalidation::bumpPermission(
+            cause: self::CAUSE,
+            userIds: $people,
+            organisationId: $organisationId,
+        );
+    }
+
     /** The bump every write here makes, reached from the assignment's own scope. */
     private function bump(RoleAssignment $assignment, ?string $actorId): void
     {
