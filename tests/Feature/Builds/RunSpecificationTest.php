@@ -219,6 +219,8 @@ final class RunSpecificationTest extends TestCase
 
         $this->assertStringContainsString('--cap-drop ALL', $rendered);
         $this->assertStringContainsString('--security-opt no-new-privileges', $rendered);
+        // RM-70 (S2-09, §8.5.14): a build never pulls its image.
+        $this->assertStringContainsString('--pull never', $rendered);
         $this->assertStringContainsString('--read-only', $rendered);
         $this->assertStringContainsString('--pids-limit', $rendered);
         $this->assertStringContainsString('noexec,nosuid,nodev', $rendered);

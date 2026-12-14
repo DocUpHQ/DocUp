@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Assurance;
 
+use App\Builds\Runner\ArgvTemplate;
 use Illuminate\Process\Factory;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Yaml\Yaml;
@@ -226,6 +227,30 @@ final class ImageSupplyChainTest extends TestCase
     }
 
     /**
+     * 🛑 RM-106 (S2-12; CI-10): the image the runner starts itself is pinned
+     * by digest, and no code names it any other way.
+     */
+    public function test_the_runner_utility_image_is_pinned_by_digest(): void
+    {
+        $this->assertMatchesRegularExpression(
+            '/^busybox:[a-z0-9.-]+@sha256:[0-9a-f]{64}$/',
+            ArgvTemplate::UTILITY_IMAGE,
+        );
+
+        $iterator = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator(self::ROOT.'/app'));
+        $found = [];
+
+        foreach ($iterator as $file) {
+            if ($file instanceof \SplFileInfo && $file->getExtension() === 'php'
+                && preg_match("/'busybox:[^'@]*'/", (string) file_get_contents($file->getPathname())) === 1) {
+                $found[] = $file->getFilename();
+            }
+        }
+
+        $this->assertSame([], $found, 'an unpinned busybox reference in app/');
+    }
+
+    /**
      * 🛑 RM-210 (CI-10; §9.3.6): every Alpine base is a line Alpine still
      * supports.
      *
@@ -245,6 +270,7 @@ final class ImageSupplyChainTest extends TestCase
             '3.22' => '2027-05-01',
             '3.23' => '2027-11-01',
             '3.24' => '2028-05-01',
+            '3.25' => '2028-11-01',
         ];
 
         $found = 0;

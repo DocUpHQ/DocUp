@@ -2017,13 +2017,17 @@ requirements:
     level: 3
     disposition: test
     claim: >-
-      Every build image is pinned by digest and drawn from the allowlist, and
-      🛑 the acknowledgement flag for an unpinned one does not turn the
-      finding into a pass - it stays a finding, which is the difference
-      between an operator accepting a risk and an operator hiding it.
+      Every build image is drawn from the allowlist and run with `--pull
+      never`, so an image missing from the host fails the stage rather than
+      being fetched from a registry. A digest pin is the operator's to set:
+      `doctor` reports an unpinned image, and 🛑 the acknowledgement flag for
+      an unpinned one does not turn the finding into a pass - it stays a
+      finding, which is the difference between an operator accepting a risk
+      and an operator hiding it.
     tests:
       - tests/Feature/Unsafe/BuildImagePinningTest.php::test_a_fully_pinned_set_passes
       - tests/Feature/Unsafe/BuildImagePinningTest.php::test_an_unpinned_image_is_reported
+      - tests/Feature/Builds/RunSpecificationTest.php::test_the_rendered_argv_carries_the_hardening_flags
       - tests/Feature/Unsafe/BuildImagePinningTest.php::test_the_acknowledgement_does_not_turn_the_finding_into_a_pass
 
   - req: V15.2.5
