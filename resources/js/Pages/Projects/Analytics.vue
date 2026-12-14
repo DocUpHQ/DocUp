@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import { computed, reactive } from 'vue'
 import { router } from '@inertiajs/vue3'
+import CodedText from '../../Components/CodedText.vue'
+import { fill } from '../../messages.js'
 
 const props = defineProps({
   project: { type: Object, required: true },
@@ -31,6 +33,9 @@ const props = defineProps({
   queries: { type: Array, default: () => [] },
   feedback: { type: Array, default: () => [] },
   broken_links: { type: Array, default: () => [] },
+
+  // §9.5.2: every string on the page, from lang/<locale>/dashboard.php (RM-71).
+  t: { type: Object, required: true },
 })
 
 const form = reactive({
@@ -68,39 +73,36 @@ function save() {
 
 <template>
   <main class="mx-auto max-w-4xl p-8">
-    <h1 class="text-2xl font-semibold">Analytics</h1>
+    <h1 class="text-2xl font-semibold">{{ t.title }}</h1>
     <p class="mt-2 text-sm text-gray-600">
-      Traffic, search and documentation-quality signals for
-      <strong>{{ project.name }}</strong>. Daily rollups keyed by a visitor hash that is re-salted
-      every day and never stored with an address — there is no IP, user-agent or cookie column
-      anywhere in this schema.
+      {{ t.intro_before }} <strong>{{ project.name }}</strong>{{ t.intro_after }}
     </p>
 
     <!-- ──────────────────────────────────────── SPEC 8.17.1's two switches -->
     <section class="mt-8" data-testid="analytics-settings">
-      <h2 class="text-lg font-medium">Measurement</h2>
+      <h2 class="text-lg font-medium">{{ t.measurement }}</h2>
 
       <p
         v-if="!settings.installation_enabled"
         class="mt-2 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
         data-testid="installation-disabled"
       >
-        This installation has analytics switched off, so nothing is recorded for any project
-        whatever these switches say. An operator turns it on with
-        <code>DOCUP_ANALYTICS_ENABLED</code>.
+        <CodedText :text="t.installation_off" />
       </p>
 
       <form class="mt-4 space-y-3" @submit.prevent="save">
         <label class="flex items-start gap-3 text-sm">
           <input v-model="form.analytics_enabled" type="checkbox" class="mt-1" />
           <span>
-            <strong>Record page views, searches and page feedback.</strong>
+            <strong>{{ t.record_views }}</strong>
             <span class="block text-gray-600">
-              Each of these is keyed by a daily visitor hash. Readers who send
-              <code>Sec-GPC: 1</code> or <code>DNT: 1</code> are never recorded, and nothing is sent
-              at all until your consent platform sets
-              <code v-if="settings.consent_mode === 'required'">window.docupAnalyticsConsent</code>
-              <span v-else>— this installation runs in <code>assumed</code> consent mode</span>.
+              <CodedText
+                :text="
+                  settings.consent_mode === 'required'
+                    ? t.record_views_required
+                    : t.record_views_assumed
+                "
+              />
             </span>
           </span>
         </label>
@@ -108,10 +110,9 @@ function save() {
         <label class="flex items-start gap-3 text-sm">
           <input v-model="form.broken_link_reports_enabled" type="checkbox" class="mt-1" />
           <span>
-            <strong>Record broken links.</strong>
+            <strong>{{ t.record_broken }}</strong>
             <span class="block text-gray-600">
-              404s and the page that linked to them. A separate switch because this table holds no
-              visitor identifier at all — not a hash, not an address, nothing.
+              {{ t.record_broken_help }}
             </span>
           </span>
         </label>
@@ -121,7 +122,7 @@ function save() {
           class="rounded bg-gray-900 px-3 py-1.5 text-sm font-medium text-white"
           data-testid="save-analytics"
         >
-          Save
+          {{ t.save }}
         </button>
       </form>
     </section>
@@ -130,7 +131,7 @@ function save() {
       <!-- ─────────────────────────────────────────────────────── the window -->
       <section class="mt-10" data-testid="analytics-window">
         <div class="flex items-baseline justify-between">
-          <h2 class="text-lg font-medium">Traffic</h2>
+          <h2 class="text-lg font-medium">{{ t.traffic }}</h2>
 
           <nav class="flex gap-2 text-sm">
             <a
@@ -139,27 +140,32 @@ function save() {
               :href="`?days=${option}`"
               class="rounded px-2 py-1"
               :class="option === window.days ? 'bg-gray-900 text-white' : 'text-gray-600'"
-              >{{ option }} days</a
+              >{{ fill(t.days, { days: option }) }}</a
             >
           </nav>
         </div>
 
         <p class="mt-1 text-xs text-gray-500">
-          {{ window.from }} to {{ window.to }}, UTC days. Rows are kept for
-          {{ window.retention_days }} days and then purged.
+          {{
+            fill(t.window, {
+              from: window.from,
+              to: window.to,
+              retention: window.retention_days,
+            })
+          }}
         </p>
 
         <dl class="mt-4 grid grid-cols-2 gap-4 text-sm">
           <div class="rounded border p-3">
-            <dt class="text-gray-600">Views</dt>
+            <dt class="text-gray-600">{{ t.views }}</dt>
             <dd class="text-2xl font-semibold" data-testid="total-views">{{ totals.views }}</dd>
           </div>
           <div class="rounded border p-3">
-            <dt class="text-gray-600">Busiest day, unique visitors</dt>
+            <dt class="text-gray-600">{{ t.busiest_day }}</dt>
             <dd class="text-2xl font-semibold" data-testid="busiest-day">
               {{ totals.busiestDay ? totals.busiestDay.visitors : 0 }}
               <span v-if="totals.busiestDay" class="text-sm font-normal text-gray-500">
-                on {{ totals.busiestDay.day }}
+                {{ fill(t.on_day, { day: totals.busiestDay.day }) }}
               </span>
             </dd>
           </div>
@@ -175,31 +181,27 @@ function save() {
             :key="row.day"
             class="flex-1 bg-gray-300"
             :style="{ height: `${Math.max(2, (row.views / peak) * 100)}%` }"
-            :title="`${row.day}: ${row.views} views, ${row.visitors} visitors`"
+            :title="fill(t.bar_title, { day: row.day, views: row.views, visitors: row.visitors })"
           />
         </ol>
 
-        <p v-else class="mt-4 text-sm text-gray-500">Nothing recorded in this window yet.</p>
+        <p v-else class="mt-4 text-sm text-gray-500">{{ t.nothing_yet }}</p>
       </section>
 
       <!-- ───────────────────────────────── SPEC 8.17.8's per-domain figures -->
       <section v-if="domains.length" class="mt-10" data-testid="analytics-domains">
-        <h2 class="text-lg font-medium">By domain</h2>
+        <h2 class="text-lg font-medium">{{ t.by_domain }}</h2>
         <p class="mt-1 text-sm text-gray-600">
-          The same documentation served on several hosts, so the figures add up to the project
-          rather than hiding inside it.
+          {{ t.by_domain_intro }}
         </p>
 
         <table class="mt-3 w-full text-sm">
           <thead class="text-left text-gray-600">
             <tr>
-              <th class="py-1">Host</th>
-              <th class="py-1 text-right">Views</th>
-              <th
-                class="py-1 text-right"
-                title="Each reader counted once per day they came: visitor identifiers rotate daily, so distinct readers over a window are not knowable."
-              >
-                Visitor-days
+              <th class="py-1">{{ t.col_host }}</th>
+              <th class="py-1 text-right">{{ t.col_views }}</th>
+              <th class="py-1 text-right" :title="t.visitor_days_note">
+                {{ t.col_visitor_days }}
               </th>
             </tr>
           </thead>
@@ -215,18 +217,15 @@ function save() {
 
       <!-- ───────────────────────────────────────────────────── top pages -->
       <section v-if="pages.length" class="mt-10" data-testid="analytics-pages">
-        <h2 class="text-lg font-medium">Pages</h2>
+        <h2 class="text-lg font-medium">{{ t.pages }}</h2>
 
         <table class="mt-3 w-full text-sm">
           <thead class="text-left text-gray-600">
             <tr>
-              <th class="py-1">Path</th>
-              <th class="py-1 text-right">Views</th>
-              <th
-                class="py-1 text-right"
-                title="Each reader counted once per day they came: visitor identifiers rotate daily, so distinct readers over a window are not knowable."
-              >
-                Visitor-days
+              <th class="py-1">{{ t.col_path }}</th>
+              <th class="py-1 text-right">{{ t.col_views }}</th>
+              <th class="py-1 text-right" :title="t.visitor_days_note">
+                {{ t.col_visitor_days }}
               </th>
             </tr>
           </thead>
@@ -242,29 +241,21 @@ function save() {
 
       <!-- ─────────────────────────────── SPEC 8.17.5's k-anonymous queries -->
       <section class="mt-10" data-testid="analytics-queries">
-        <h2 class="text-lg font-medium">Searches</h2>
-
+        <h2 class="text-lg font-medium">{{ t.searches }}</h2>
         <p class="mt-1 text-sm text-gray-600">
-          Queries are redacted before they are stored — email addresses, tokens, URLs, addresses and
-          long digit runs are replaced with a marker — and a query is never shown unless some single
-          day saw it from <strong>{{ k_anonymity }}</strong> or more distinct visitors. The day is
-          the boundary because visitor identifiers rotate daily, so the same reader is a different
-          identifier tomorrow and a week-long visitor count is not a figure this installation can
-          produce.
+          {{ t.searches_intro_before }} <strong>{{ k_anonymity }}</strong>
+          {{ t.searches_intro_after }}
         </p>
 
         <table v-if="queries.length" class="mt-3 w-full text-sm">
           <thead class="text-left text-gray-600">
             <tr>
-              <th class="py-1">Query</th>
-              <th class="py-1 text-right">Searches</th>
-              <th
-                class="py-1 text-right"
-                title="The most distinct visitors this query was seen from on any one day. Visitor identifiers rotate daily, so a total across the window is not knowable."
-              >
-                Peak visitors/day
+              <th class="py-1">{{ t.col_query }}</th>
+              <th class="py-1 text-right">{{ t.col_searches }}</th>
+              <th class="py-1 text-right" :title="t.peak_note">
+                {{ t.col_peak }}
               </th>
-              <th class="py-1 text-right">No results</th>
+              <th class="py-1 text-right">{{ t.col_no_results }}</th>
             </tr>
           </thead>
           <tbody>
@@ -283,8 +274,7 @@ function save() {
         </table>
 
         <p v-else class="mt-3 text-sm text-gray-500">
-          No query has been seen by {{ k_anonymity }} or more distinct visitors on any one day in
-          this window.
+          {{ fill(t.no_queries, { k: k_anonymity }) }}
         </p>
 
         <p
@@ -292,27 +282,28 @@ function save() {
           class="mt-2 text-xs text-gray-500"
           data-testid="suppressed-queries"
         >
-          {{ suppressed_queries }} further
-          {{ suppressed_queries === 1 ? 'query was' : 'queries were' }} never seen by
-          {{ k_anonymity }} or more distinct visitors on any one day, and
-          {{ suppressed_queries === 1 ? 'is' : 'are' }} withheld.
+          {{
+            fill(suppressed_queries === 1 ? t.suppressed_one : t.suppressed_many, {
+              count: suppressed_queries,
+              k: k_anonymity,
+            })
+          }}
         </p>
       </section>
 
       <!-- ───────────────────────── SPEC 8.17.7's "was this page helpful" -->
       <section v-if="feedback.length" class="mt-10" data-testid="analytics-feedback">
-        <h2 class="text-lg font-medium">Page feedback</h2>
+        <h2 class="text-lg font-medium">{{ t.feedback }}</h2>
         <p class="mt-1 text-sm text-gray-600">
-          Worst first. One answer per reader per page per day; a reader who changes their mind
-          replaces their answer rather than voting twice.
+          {{ t.feedback_intro }}
         </p>
 
         <table class="mt-3 w-full text-sm">
           <thead class="text-left text-gray-600">
             <tr>
-              <th class="py-1">Path</th>
-              <th class="py-1 text-right">Helpful</th>
-              <th class="py-1 text-right">Not helpful</th>
+              <th class="py-1">{{ t.col_path }}</th>
+              <th class="py-1 text-right">{{ t.col_helpful }}</th>
+              <th class="py-1 text-right">{{ t.col_unhelpful }}</th>
             </tr>
           </thead>
           <tbody>
@@ -332,18 +323,17 @@ function save() {
       class="mt-10"
       data-testid="analytics-broken-links"
     >
-      <h2 class="text-lg font-medium">Broken links</h2>
+      <h2 class="text-lg font-medium">{{ t.broken_links }}</h2>
       <p class="mt-1 text-sm text-gray-600">
-        A 404, and the page that still points at it. Query strings and fragments are stripped from
-        the referrer before it is stored.
+        {{ t.broken_intro }}
       </p>
 
       <table class="mt-3 w-full text-sm">
         <thead class="text-left text-gray-600">
           <tr>
-            <th class="py-1">Missing path</th>
-            <th class="py-1">Linked from</th>
-            <th class="py-1 text-right">Hits</th>
+            <th class="py-1">{{ t.col_missing }}</th>
+            <th class="py-1">{{ t.col_linked_from }}</th>
+            <th class="py-1 text-right">{{ t.col_hits }}</th>
           </tr>
         </thead>
         <tbody>

@@ -72,6 +72,8 @@ final class MfaEnrolmentController
                 ),
             )),
             'installationWide' => MfaEnforcement::installationRequires(),
+            // §9.5.2: the page's copy comes from the message file (RM-71).
+            't' => __('auth.two_factor_enrol'),
         ]);
     }
 }

@@ -84,6 +84,8 @@ final class AccessController
             // Shown once, straight after issue, then gone from the session.
             'issuedSecret' => $request->session()->get('access.issued_secret'),
             'status' => $request->session()->get('status'),
+            // §9.5.2: the page's copy comes from the message file (RM-71).
+            't' => __('dashboard.access'),
         ]);
     }
 

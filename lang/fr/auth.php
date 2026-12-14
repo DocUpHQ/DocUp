@@ -7,6 +7,19 @@ declare(strict_types=1);
 
 return [
 
+    'invitation' => [
+        'title' => 'Accepter votre invitation',
+        'summary' => 'Vous avez été invité à rejoindre :organisation en tant que :role, à l’adresse :email.',
+        'signed_in_as' => 'Vous êtes connecté en tant que :email.',
+        'accept' => 'Accepter l’invitation',
+        'sign_in_first' => 'Cette adresse a déjà un compte. Connectez-vous, et vous reviendrez ici pour accepter.',
+        'sign_in' => 'Se connecter pour accepter',
+        'name' => 'Votre nom',
+        'password' => 'Choisissez un mot de passe',
+        'password_confirmation' => 'Saisissez-le à nouveau',
+        'create_and_accept' => 'Créer mon compte et accepter',
+    ],
+
     'login' => [
         'title' => 'Connexion',
         'subtitle' => 'Connectez-vous au portail de documentation',
@@ -37,6 +50,25 @@ return [
         'recovery_prompt' => 'Utiliser un code de récupération',
         'recovery_code' => 'Code de récupération',
         'submit' => 'Continuer',
+    ],
+
+    'two_factor_enrol' => [
+        'title' => "Configurer l'authentification à deux facteurs",
+        'required_because' => 'Votre compte détient un rôle qui l’exige :',
+        'an_administrative_role' => 'un rôle d’administration',
+        'required_installation' => "L'authentification à deux facteurs est obligatoire sur toute cette installation.",
+        'required_organisation' => 'Elle est exigée par une organisation dont vous êtes membre.',
+        'blocked_until_done' => 'Vous ne pourrez pas utiliser le tableau de bord tant que ce n’est pas terminé.',
+        'optional' => "L'authentification à deux facteurs n'est pas obligatoire pour votre compte. La configurer quand même est une bonne idée.",
+        'already_enrolled' => "L'authentification à deux facteurs est déjà configurée sur ce compte.",
+        'start' => 'Commencer',
+        'scan' => "Scannez ce code avec une application d'authentification, puis saisissez le code à six chiffres qu'elle affiche.",
+        'manual_key' => 'Impossible de le scanner ? Saisissez cette clé à la main :',
+        'code' => 'Code de votre application',
+        'confirm' => 'Confirmer',
+        'enabled' => "L'authentification à deux facteurs est activée.",
+        'save_codes' => "Conservez ces codes de récupération en lieu sûr. Chacun ne fonctionne qu'une fois, et ils ne sont affichés qu'ici.",
+        'continue' => 'Continuer vers le tableau de bord',
     ],
 
     'forgot' => [
@@ -101,5 +133,10 @@ return [
         'password' => 'Mot de passe',
         'submit' => 'Se connecter',
         'failed' => "Cet identifiant et ce mot de passe n'ont pas fonctionné. Veuillez réessayer.",
+    ],
+
+    'password' => [
+        'context' => 'Ce mot de passe contient un mot lié à cette installation ou à votre compte. Veuillez choisir quelque chose qui n’a aucun rapport.',
+        'common' => 'Ce mot de passe est trop courant, ou n’atteint sa longueur que par répétition. Veuillez choisir une phrase de passe plus longue, faite de mots sans rapport entre eux.',
     ],
 ];
