@@ -188,7 +188,9 @@ With it, the first project takes six calls: `POST /api/v3/repositories`,
 `POST /api/v3/components`, `POST /api/v3/components/{component}/sources`,
 `POST /api/v3/projects`, `POST /api/v3/projects/{project}/versions`, and
 `POST /api/v3/projects/{project}/versions/{version}/mounts`.
-`/api/v3/openapi.json` on the dashboard host describes each request body.
+`/api/v3/openapi.json` on the dashboard host describes each request body, and
+[Your first project](docs/operator/docs/first-project.md) walks the shortest
+path to a published page. A test runs every command on that page.
 
 There is no "build now" button or endpoint. A build starts when the
 repository's push webhook arrives at `/_/webhook/{integration}`, or on a
