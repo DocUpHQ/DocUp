@@ -35,14 +35,14 @@ final class MessageFilesTest extends TestCase
      * 🛑 A ratchet: pages not yet moved to message files, with the number of
      * literals each still holds.
      *
-     * A count may only go down, and when it does this figure must follow it,
-     * so the list stays exact. A page not listed here must hold none. Raising a
-     * figure to fit new copy lowers the gate, which §9.4 forbids: put the copy
-     * in `lang/` instead.
+     * Empty since RM-71 moved the last of the seven Projects pages. Every
+     * template must now hold none. The ratchet stays so the mechanism is
+     * there if it is ever needed, but adding an entry to fit new copy lowers
+     * the gate, which §9.4 forbids: put the copy in `lang/` instead.
+     *
+     * @var array<string, int>
      */
-    private const array CEILINGS = [
-        'resources/js/Pages/Projects/Access.vue' => 64,
-    ];
+    private const array CEILINGS = [];
 
     /** Every key in one locale's message files exists in every other's. */
     public function test_every_locale_has_every_key(): void
@@ -76,6 +76,10 @@ final class MessageFilesTest extends TestCase
     {
         $counts = [];
 
+        // Typed here because an empty constant is `array{}` to Larastan.
+        /** @var array<string, int> $ceilings */
+        $ceilings = self::CEILINGS;
+
         foreach ($this->templates() as $path) {
             $literals = $this->literals((string) file_get_contents(base_path($path)));
 
@@ -84,7 +88,7 @@ final class MessageFilesTest extends TestCase
             }
 
             $this->assertLessThanOrEqual(
-                self::CEILINGS[$path] ?? 0,
+                $ceilings[$path] ?? 0,
                 count($literals),
                 $path." writes copy into its template; move it to lang/:\n  ".implode("\n  ", array_slice($literals, 0, 10)),
             );

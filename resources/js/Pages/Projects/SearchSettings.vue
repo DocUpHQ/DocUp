@@ -4,6 +4,7 @@
 import { computed } from 'vue'
 import CodedText from '../../Components/CodedText.vue'
 import { fill } from '../../messages.js'
+
 const props = defineProps({
   project: { type: Object, required: true },
 

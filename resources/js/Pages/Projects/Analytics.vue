@@ -5,6 +5,7 @@ import { computed, reactive } from 'vue'
 import { router } from '@inertiajs/vue3'
 import CodedText from '../../Components/CodedText.vue'
 import { fill } from '../../messages.js'
+
 const props = defineProps({
   project: { type: Object, required: true },
 

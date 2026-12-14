@@ -176,6 +176,7 @@ const PAGES = {
     },
   },
   'Projects/Access': {
+    t,
     organisation,
     project,
     bindings: [
