@@ -456,7 +456,7 @@ final class DockerRunnerDriver implements RunnerDriver
             '--security-opt', 'no-new-privileges', '--read-only',
             '--mount', 'type=bind,source='.Workspace::pathFor($volume).',target=/workspace,readonly',
             '--label', ArgvTemplate::OWNER_LABEL,
-            'busybox:stable',
+            ArgvTemplate::UTILITY_IMAGE,
             'tar', '-cf', '-', '-C', $containerPath, '.',
         ];
 
