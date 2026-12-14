@@ -47,6 +47,35 @@ final class PublishOutcome
         public readonly bool $awaitingApproval = false,
     ) {}
 
+    /**
+     * Why the pointer did not move, or null when it did.
+     *
+     * RM-228: three different things report `published: false`, with three
+     * different remedies, and a caller that reads only the flag tells an
+     * operator the wrong one.
+     *
+     * - `awaiting_approval`: §8.8.7's gate. A human has to approve the
+     *   changed composition.
+     * - `pinned`: §8.8.5's pin refused an automatic publish. Someone has to
+     *   unpin the version, or publish deliberately.
+     * - `lost_race`: §8.8.4's compare-and-swap. Another build won, and
+     *   nothing needs doing.
+     *
+     * Told apart by what was minted: the gate and the pin mint no manifest,
+     * and a lost race minted one that the swap then did not install.
+     *
+     * @return 'awaiting_approval'|'pinned'|'lost_race'|null
+     */
+    public function refusal(): ?string
+    {
+        return match (true) {
+            $this->published => null,
+            $this->awaitingApproval => 'awaiting_approval',
+            ! $this->manifest instanceof ProjectVersionManifest => 'pinned',
+            default => 'lost_race',
+        };
+    }
+
     /** §10.3's state for this outcome, which the build row already carries. */
     public function buildState(): string
     {
