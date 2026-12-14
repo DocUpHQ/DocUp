@@ -102,8 +102,9 @@ value. New configuration should read the twin.
 🛑 **`build_context_mode: project_bound` is not available.** The specification
 describes it as an opt-in that would set the four project variables, at the
 cost of the build no longer being shared between projects. It is not
-implemented: neither the API nor the dashboard offers it, and every build runs
-in the default mode. If your theme wants the canonical URL, it does not need
+implemented: neither the API nor the dashboard offers it, and a component set
+to it is refused at the Plan step with `config.project_bound_unavailable`
+rather than built without the variables it asked for. If your theme wants the canonical URL, it does not need
 it: DocUp sends `rel="canonical"` as an HTTP `Link` header when each page is
 served, for the domain the reader is actually on. That is the case Read the
 Docs' build-time value gets wrong for a project served on more than one

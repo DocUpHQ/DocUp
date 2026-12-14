@@ -73,6 +73,10 @@ final class ReadTheDocsVariablesTest extends TestCase
 
         $this->assertSame($page, GeneratedBlocks::replace($page, 'readthedocs-variables', ReadTheDocsVariables::toMarkdown()), 'run `php artisan docup:docs:render`');
         $this->assertStringContainsString('**`build_context_mode: project_bound` is not available.**', $page);
+
+        // RM-270: the page names the refusal the pipeline actually raises.
+        $this->assertStringContainsString('`config.project_bound_unavailable`', $page);
+        $this->assertStringContainsString("'project_bound_unavailable'", (string) file_get_contents(base_path('app/Builds/BuildPipeline.php')));
     }
 
     private function page(): string
