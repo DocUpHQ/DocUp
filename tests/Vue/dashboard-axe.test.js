@@ -252,6 +252,7 @@ const PAGES = {
     broken_links: [{ path: '/en/latest/old', referer: '/en/latest/', hits: 3 }],
   },
   'Projects/PolicySimulator': {
+    t,
     organisation,
     project,
     hosts: [{ host: 'docs.example.test', state: 'active' }],

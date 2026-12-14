@@ -21,7 +21,31 @@ describe('PolicySimulator', () => {
   beforeEach(() => get.mockClear())
   afterEach(() => page?.unmount())
 
+  /*
+   * The page's copy arrives as `t` (§9.5.2, RM-71). The verdicts these tests
+   * read are given in full, so the status is seen being filled. Every other
+   * key answers with its own name in brackets.
+   */
+  const t = new Proxy(
+    {
+      unresolved: 'This URL resolves to nothing to authorise',
+      allowed: 'Allowed',
+      challenged: 'Challenged — :status',
+      denied: 'Denied — :status',
+      groups: '— groups: :groups',
+      groups_lapsed: '(lapsed: no directory has confirmed them recently)',
+    },
+    {
+      get: (messages, key) =>
+        typeof key !== 'string' || key.startsWith('__v') || key === 'then' || key === 'toJSON'
+          ? undefined
+          : (messages[key] ?? `[${key}]`),
+      has: () => true,
+    },
+  )
+
   const base = {
+    t,
     organisation: { slug: 'acme' },
     project: { slug: 'guide' },
     hosts: [{ host: 'docs.acme.test', state: 'verified' }],

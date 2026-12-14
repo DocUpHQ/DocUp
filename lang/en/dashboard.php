@@ -20,6 +20,57 @@ return [
     ],
 
     /*
+    | The policy simulator (RM-71, §9.5.2).
+    */
+    'policy_simulator' => [
+        'title' => 'Policy simulator',
+        'intro' => 'As one identity, on one URL: what the reader would get, which rule decided it, and which binding satisfied it. Nothing is served and nothing is recorded against the reader — this asks the same decision a real request asks.',
+        'host' => 'Host',
+        'path' => 'Path',
+        'identity' => 'Identity',
+        'anonymous' => 'Anonymous (nobody)',
+        'reader' => 'A documentation reader',
+        'member' => 'A dashboard member',
+        'who' => 'Who',
+        'choose' => 'Choose…',
+        'address' => 'From address (optional)',
+        'surface' => 'Surface',
+        'simulate' => 'Simulate',
+        'refused_deprovisioned' => 'That identity has been deprovisioned, so there is no reader to simulate.',
+        'refused_unknown' => 'No such identity on this organisation.',
+        'unresolved' => 'This URL resolves to nothing to authorise',
+        'allowed' => 'Allowed',
+        'challenged' => 'Challenged — :status',
+        'denied' => 'Denied — :status',
+        'rule' => 'Rule',
+        'rule_matched' => 'rule :position — :label (:effect)',
+        'allow' => 'allow',
+        'deny' => 'deny',
+        'no_rule' => 'no rule matched; decided by the visibility lattice',
+        'satisfied_by' => 'Satisfied by',
+        'binding' => '— binding “:binding”',
+        'nothing' => 'nothing',
+        'reason' => 'Reason',
+        'level' => 'Level',
+        'level_detail' => 'required :required, established :established',
+        'resolved_to' => 'Resolved to',
+        'policy_path' => 'Policy saw path',
+        'mount_root' => '(mount root)',
+        'routed_by' => 'Routed by',
+        'identity_label' => 'Identity',
+        'groups' => '— groups: :groups',
+        'groups_lapsed' => '(lapsed: no directory has confirmed them recently, so they do not count)',
+        'publicly_cacheable' => 'Publicly cacheable',
+        'yes' => 'yes',
+        'no' => 'no',
+        'redirects_to' => 'Redirects to',
+        'because' => 'Because',
+        'unsimulatable_before' => 'A rule matching this URL depends on',
+        'unsimulatable_after' => ', which no simulation can establish: those credentials are stored hashed, so there is nothing to present. A reader holding one may get a different answer.',
+        'shadow_rule' => 'Shadow rule :position — :label would have matched (:effect). It is recorded and not enforced.',
+    ],
+
+    /*
     | One project's page (RM-71, §9.5.2).
     */
     'project' => [

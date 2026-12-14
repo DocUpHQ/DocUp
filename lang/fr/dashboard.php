@@ -19,6 +19,57 @@ return [
     ],
 
     /*
+    | Le simulateur de politique (RM-71, §9.5.2).
+    */
+    'policy_simulator' => [
+        'title' => 'Simulateur de politique',
+        'intro' => 'Pour une identité, sur une URL : ce que le lecteur obtiendrait, quelle règle l’a décidé, et quelle liaison l’a satisfait. Rien n’est servi et rien n’est enregistré au nom du lecteur ; la question posée est celle d’une vraie requête.',
+        'host' => 'Hôte',
+        'path' => 'Chemin',
+        'identity' => 'Identité',
+        'anonymous' => 'Anonyme (personne)',
+        'reader' => 'Un lecteur de la documentation',
+        'member' => 'Un membre du tableau de bord',
+        'who' => 'Qui',
+        'choose' => 'Choisir…',
+        'address' => 'Depuis l’adresse (facultatif)',
+        'surface' => 'Surface',
+        'simulate' => 'Simuler',
+        'refused_deprovisioned' => 'Cette identité a été déprovisionnée, il n’y a donc aucun lecteur à simuler.',
+        'refused_unknown' => 'Aucune identité de ce type dans cette organisation.',
+        'unresolved' => 'Cette URL ne correspond à rien à autoriser',
+        'allowed' => 'Autorisé',
+        'challenged' => 'Authentification demandée — :status',
+        'denied' => 'Refusé — :status',
+        'rule' => 'Règle',
+        'rule_matched' => 'règle :position — :label (:effect)',
+        'allow' => 'autoriser',
+        'deny' => 'refuser',
+        'no_rule' => 'aucune règle ne correspond ; décidé par le treillis de visibilité',
+        'satisfied_by' => 'Satisfait par',
+        'binding' => '— liaison « :binding »',
+        'nothing' => 'rien',
+        'reason' => 'Motif',
+        'level' => 'Niveau',
+        'level_detail' => 'requis :required, établi :established',
+        'resolved_to' => 'Résolu vers',
+        'policy_path' => 'Chemin vu par la politique',
+        'mount_root' => '(racine du montage)',
+        'routed_by' => 'Routé par',
+        'identity_label' => 'Identité',
+        'groups' => '— groupes : :groups',
+        'groups_lapsed' => '(expirés : aucun annuaire ne les a confirmés récemment, ils ne comptent donc pas)',
+        'publicly_cacheable' => 'Mise en cache publique',
+        'yes' => 'oui',
+        'no' => 'non',
+        'redirects_to' => 'Redirige vers',
+        'because' => 'Parce que',
+        'unsimulatable_before' => 'Une règle correspondant à cette URL dépend de',
+        'unsimulatable_after' => ', qu’aucune simulation ne peut établir : ces identifiants sont stockés sous forme d’empreinte, il n’y a donc rien à présenter. Un lecteur qui en détient un peut obtenir une autre réponse.',
+        'shadow_rule' => 'La règle fantôme :position — :label aurait correspondu (:effect). Elle est enregistrée mais pas appliquée.',
+    ],
+
+    /*
     | La page d'un projet (RM-71, §9.5.2).
     */
     'project' => [
