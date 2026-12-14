@@ -1,0 +1,423 @@
+// SPDX-FileCopyrightText: 2026 The DocUp contributors
+// SPDX-License-Identifier: Apache-2.0
+
+/*
+ * 🛑 §9.5.1's axe run, over the dashboard (RM-74).
+ *
+ * > §9.5.1: "WCAG 2.2 AA for the **dashboard**, the default documentation
+ * > theme and all injected chrome, with axe reporting zero violations in CI."
+ *
+ * The two axe runs that existed audited the reference theme and the injected
+ * chrome. No dashboard page was audited, so the dashboard could regress and
+ * nothing would notice. This mounts every Inertia page under
+ * `resources/js/Pages`, inside the default layout `resources/js/app.js` gives
+ * it and with an unsafe-mode banner showing, with representative props whose
+ * lists are populated so tables and forms render, and audits the result.
+ * A page added to that directory without an entry below fails the first test,
+ * so coverage cannot quietly shrink.
+ *
+ * ## 🛑 What is NOT checked, said rather than implied
+ *
+ * Colour contrast, and anything needing layout, for the reasons
+ * `tests/Js/chrome-axe.test.mjs` gives: jsdom resolves neither custom
+ * properties nor layout, so axe would report `incomplete`, and counting that
+ * as a pass would be a green run that checked nothing. Keyboard order and
+ * focus are browser properties; `tests/Browser` drives the sign-in pages in a
+ * real browser.
+ *
+ * Translations: `t` answers every key with a visible placeholder. Pages that
+ * take their strings from `t` are audited with text present. What a real
+ * locale says is the message files' concern, not this audit's.
+ */
+
+import { readdirSync } from 'node:fs'
+import axe from 'axe-core'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent, h, reactive } from 'vue'
+import { mount, settle } from './mount.js'
+
+vi.mock('@inertiajs/vue3', () => ({
+  Head: defineComponent({ render: () => null }),
+  Link: defineComponent({
+    props: { href: { type: String, default: '#' } },
+    setup:
+      (props, { slots }) =>
+      () =>
+        h('a', { href: props.href }, slots.default?.()),
+  }),
+  router: {
+    get: vi.fn(),
+    post: vi.fn(),
+    put: vi.fn(),
+    patch: vi.fn(),
+    delete: vi.fn(),
+    visit: vi.fn(),
+    reload: vi.fn(),
+  },
+  // One banner showing, so the default layout's alert is audited too.
+  usePage: () => ({
+    props: {
+      errors: {},
+      unsafeBanners: ['DOCUP_ACKNOWLEDGE_UNSANDBOXED is on: builds run unsandboxed.'],
+    },
+  }),
+  useForm: (fields) =>
+    reactive({
+      ...(typeof fields === 'function' ? fields() : fields),
+      errors: {},
+      processing: false,
+      recentlySuccessful: false,
+      hasErrors: false,
+      post: vi.fn(),
+      put: vi.fn(),
+      patch: vi.fn(),
+      delete: vi.fn(),
+      submit: vi.fn(),
+      reset: vi.fn(),
+      clearErrors: vi.fn(),
+      transform() {
+        return this
+      },
+    }),
+}))
+
+/*
+ * Every key answers with its own name in brackets, so a page that takes its
+ * strings from `t` renders visible text. Vue's internal probes (`__v_*`) and
+ * symbols answer undefined, so the object is not mistaken for a ref.
+ */
+const t = new Proxy(
+  {},
+  {
+    get: (_, key) =>
+      typeof key === 'string' && !key.startsWith('__v') && key !== 'then' && key !== 'toJSON'
+        ? `[${key}]`
+        : undefined,
+    has: () => true,
+  },
+)
+
+const organisation = { id: 'org-1', slug: 'acme', name: 'Acme' }
+const project = { id: 'p-1', slug: 'guide', name: 'Guide', visibility: 'public' }
+const branding = { name: 'DocUp', logo: null, colour: null }
+
+/** One representative render per page, by its path under resources/js/Pages. */
+const PAGES = {
+  'Auth/AcceptInvitation': {
+    branding,
+    t,
+    code: 'abc',
+    organisation: 'Acme',
+    role: 'project_reader',
+    email: 'reader@example.test',
+    hasAccount: false,
+  },
+  'Auth/ConfirmPassword': { installationName: 'DocUp', t },
+  'Auth/ForgotPassword': { installationName: 'DocUp', t },
+  'Auth/Login': { branding, t },
+  'Auth/ReaderSignIn': { installationName: 'DocUp', label: 'Directory', csrfToken: 'token', t },
+  'Auth/ResetPassword': { installationName: 'DocUp', t },
+  'Auth/TwoFactorChallenge': { installationName: 'DocUp', t },
+  'Auth/TwoFactorEnrol': { required: true },
+  'Dashboard/Home': { organisations: [organisation], t },
+  'Projects/Index': { organisation, projects: [project] },
+  'Projects/Show': {
+    organisation,
+    project,
+    builds: [
+      {
+        id: 'b-1',
+        version: 'latest',
+        state: 'queued',
+        running: false,
+        queue_position: 2,
+        estimated_wait_seconds: 90,
+        started_at: null,
+      },
+      {
+        id: 'b-2',
+        version: 'stable',
+        state: 'running',
+        running: true,
+        queue_position: null,
+        estimated_wait_seconds: null,
+        started_at: '2026-12-14T10:00:00Z',
+      },
+    ],
+    composition: [
+      {
+        mount_path: 'api',
+        component: 'api-ref',
+        component_name: 'API reference',
+        version: 'v2',
+        language: 'en',
+        source_path: 'docs',
+        base_url_mode: 'relative',
+        min_access: 'public',
+        reuse_warning: null,
+      },
+    ],
+    breakGlass: {
+      window_minutes: 15,
+      min_reason: 40,
+      max_reason: 500,
+      max_per_hour: 3,
+      opened_this_hour: 1,
+      open: [
+        {
+          uuid: 'w-1',
+          opened_by: 'Owner',
+          reason: 'Incident 42',
+          expires_at: '2026-12-14T10:15:00Z',
+          mine: true,
+        },
+      ],
+    },
+  },
+  'Projects/Access': {
+    organisation,
+    project,
+    bindings: [
+      {
+        id: 'bd-1',
+        name: 'Staff SSO',
+        type: 'oidc',
+        state: 'active',
+        verified_at: '2026-12-01T00:00:00Z',
+        probe: null,
+        transition_not_permitted: null,
+      },
+      {
+        id: 'bd-2',
+        name: 'Partner links',
+        type: 'shared_link',
+        state: 'draft',
+        verified_at: null,
+        probe: null,
+        transition_not_permitted: null,
+      },
+    ],
+    policy: {
+      rules: [
+        { id: 'r-1', label: 'staff read v1', effect: 'allow', requirement: { leaf: 'public' } },
+      ],
+    },
+    requirementChoices: [{ label: 'Anyone' }, { label: 'Staff SSO' }],
+    shareLinks: [
+      {
+        id: 'l-1',
+        label: 'Review link',
+        kind: 'shared_link',
+        uses: 2,
+        max_uses: 10,
+        expires_at: '2026-12-21T00:00:00Z',
+        revoked_at: null,
+      },
+    ],
+    issuedSecret: { secret: 'shown-once', url: 'https://docs.example.test/?share=shown-once' },
+    status: 'Saved.',
+  },
+  'Projects/Analytics': {
+    project,
+    settings: {
+      installation_enabled: true,
+      analytics_enabled: true,
+      broken_link_reports_enabled: true,
+      consent_mode: 'opt_in',
+    },
+    window: {
+      days: 30,
+      from: '2026-11-14',
+      to: '2026-12-14',
+      retention_days: 90,
+      options: [7, 30, 90],
+    },
+    k_anonymity: 5,
+    suppressed_queries: 2,
+    traffic: [
+      {
+        day: '2026-12-13',
+        views: 120,
+        visitors: 40,
+        visitor_days: 40,
+        searches: 8,
+        zero_result_searches: 1,
+      },
+    ],
+    pages: [{ path: '/en/latest/', views: 80, visitors: 30 }],
+    domains: [{ host: 'docs.example.test', views: 120, peak_daily_visitors: 40 }],
+    queries: [{ query: 'install', searches: 6, zero_result_searches: 0 }],
+    feedback: [{ path: '/en/latest/', helpful: 5, unhelpful: 1 }],
+    broken_links: [{ path: '/en/latest/old', referer: '/en/latest/', hits: 3 }],
+  },
+  'Projects/PolicySimulator': {
+    organisation,
+    project,
+    hosts: [{ host: 'docs.example.test', state: 'active' }],
+    identities: [{ uuid: 'i-1', label: 'reader@example.test' }],
+    members: [{ uuid: 'm-1', label: 'Owner' }],
+    asked: {
+      host: 'docs.example.test',
+      path: '/en/latest/',
+      identity: 'reader',
+      subject: 'i-1',
+      address: '',
+      surface: 'document',
+    },
+    answer: {
+      resolved: true,
+      rejection: null,
+      summary: 'Allowed by the rule "staff read v1".',
+      project_slug: 'guide',
+      version_slug: 'latest',
+      language: 'en',
+      mount_relative_path: '',
+      redirect_to: null,
+      route_rule: null,
+      identity_label: 'reader@example.test',
+      identity_groups: ['staff'],
+      identity_groups_lapsed: false,
+      unsimulatable: [],
+      decision: {
+        allowed: true,
+        status: 200,
+        reason: 'rule',
+        challenge: null,
+        established: true,
+        publicly_cacheable: false,
+        required: 'Staff SSO',
+        satisfied_by: 'oidc',
+        satisfied_by_binding: 'Staff SSO',
+        rule: { position: 1, label: 'staff read v1', allow: true },
+        shadow_rule: null,
+      },
+    },
+  },
+  'Projects/ReaderChrome': {
+    project,
+    settings: { version_order: ['latest', 'stable'] },
+    chrome_modes: ['flyout', 'none'],
+    comparators: ['semver', 'manual'],
+    version_slugs: ['latest', 'stable'],
+  },
+  'Projects/SearchSettings': {
+    project,
+    limits: {
+      driver_label: 'MySQL full-text',
+      min_token_size: 3,
+      stopword_count: 36,
+      stopword_table: null,
+      stemming: false,
+      typo_tolerance: false,
+      illustrations: [],
+    },
+    engine: {
+      label: 'MySQL',
+      needs_a_service: false,
+      reachable: true,
+      above_threshold: false,
+      sections: 1200,
+      threshold: 100000,
+    },
+    generations: {
+      indexed: true,
+      disabled_because_stale: false,
+      indexed_at: '2026-12-14T10:00:00Z',
+      section_count: 1200,
+      search_generation: 3,
+      policy_generation: 2,
+      built_under_policy_generation: 2,
+    },
+    ranking: { declared: true, ranking: [{ pattern: 'guide/*', weight: 2 }], ignore: ['drafts/*'] },
+  },
+  'Projects/Theme': {
+    project,
+    revisions: [
+      {
+        id: 'tr-1',
+        revision_number: 2,
+        state: 'published',
+        contrast_verdict: 'pass',
+        contrast_override: false,
+      },
+    ],
+    live_tokens: { 'colour-accent': { light: '#0b5cad', dark: '#7ab8ff' } },
+    token_names: ['colour-accent', 'colour-text'],
+    versions: [{ slug: 'latest', language: 'en' }],
+    asset_kinds: ['logo', 'favicon'],
+    assets: [
+      { id: 'as-1', kind: 'logo', label: 'Logo', media_type: 'image/png', content_hash: 'abc123' },
+    ],
+    preview: {
+      revision: 2,
+      version: 'latest',
+      state: 'ready',
+      branding: { theme: { tokens: { 'colour-accent': { light: '#0b5cad', dark: '#7ab8ff' } } } },
+    },
+    status: 'Published.',
+  },
+}
+
+const modules = import.meta.glob('../../resources/js/Pages/**/*.vue')
+const { default: UnsafeBanners } = await import('../../resources/js/Layouts/UnsafeBanners.vue')
+
+const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
+const RULES = { 'color-contrast': { enabled: false } }
+
+describe('§9.5.1: every dashboard page has no WCAG 2.2 AA violations', () => {
+  let page
+
+  afterEach(() => page?.unmount())
+
+  it('audits every page there is', () => {
+    const onDisk = readdirSync('resources/js/Pages', { recursive: true })
+      .filter((file) => file.endsWith('.vue'))
+      .map((file) => file.replaceAll('\\', '/').replace(/\.vue$/, ''))
+      .sort()
+
+    expect(Object.keys(PAGES).sort()).toEqual(onDisk)
+  })
+
+  it('finds a violation when there is one', async () => {
+    // A control, so a green run means axe looked: an unlabelled text field.
+    page = await mount(
+      defineComponent({ render: () => h('form', [h('p', 'Name'), h('input', { type: 'text' })]) }),
+    )
+
+    const results = await axe.run(page.el, { runOnly: { type: 'tag', values: TAGS }, rules: RULES })
+
+    expect(results.violations.map((v) => v.id)).toContain('label')
+  })
+
+  for (const [name, props] of Object.entries(PAGES)) {
+    it(name, async () => {
+      const load = modules[`../../resources/js/Pages/${name}.vue`]
+      expect(load, `${name}.vue is not under resources/js/Pages`).toBeTypeOf('function')
+
+      const { default: component } = await load()
+
+      // Inside the default layout, as resources/js/app.js renders every page.
+      page = await mount(
+        defineComponent({
+          render: () => h(UnsafeBanners, null, { default: () => h(component, props) }),
+        }),
+      )
+      await settle()
+
+      expect(
+        page.el.textContent.trim(),
+        `${name} rendered nothing, so axe would audit nothing`,
+      ).not.toBe('')
+
+      const results = await axe.run(page.el, {
+        runOnly: { type: 'tag', values: TAGS },
+        rules: RULES,
+      })
+      const found = results.violations.map(
+        (v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`,
+      )
+
+      expect(found).toEqual([])
+    })
+  }
+})

@@ -179,6 +179,11 @@ final class GateIntegrityTest extends TestCase
             ],
         ],
         'sandbox' => [
+            'The documentation sites build with plain MkDocs, strictly' => [
+                'set -euo pipefail',
+                'for site in operator author reference; do',
+                'docker run --rm --network none -v "$PWD/docs/$site:/docs:ro" -w /docs --entrypoint mkdocs docup/build-mkdocs:1 build --strict -d /tmp/site',
+            ],
             'The Sphinx image is within its stated size ceiling' => [
                 'set -euo pipefail',
                 'ceiling=$((400 * 1024 * 1024))',
