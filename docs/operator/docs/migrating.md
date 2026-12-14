@@ -60,6 +60,60 @@ Read the Docs publishes, and the import report names each one it hits.
 - **Redirect types with no equivalent.** Read the Docs has four documented
   types and all four cross. Anything else is reported rather than guessed at.
 
+### The `READTHEDOCS_*` variables your build sees
+
+Many `conf.py` files branch on `READTHEDOCS` and read the variables beside it,
+and `sphinx-rtd-theme` consumes several. DocUp sets the same fourteen names, so
+those files keep working, with one difference you must know before you
+migrate: **four of them are never set.**
+
+A DocUp build belongs to a **component**, not to a project, and one build is
+reused by every project that mounts it. A value that differs per consuming
+project — its name, its version slug, its language, its canonical URL —
+cannot be baked into a build shared by several. So those four are not set at
+all. They are not set to an empty string: a `conf.py` that tests
+`"READTHEDOCS_CANONICAL_URL" in os.environ` takes the branch for "not on Read
+the Docs".
+
+<!-- BEGIN GENERATED: readthedocs-variables -->
+
+| Variable | Scope | DocUp name | Value |
+|---|---|---|---|
+| `READTHEDOCS` | installation | `DOCUP` | always the literal `True`, the exact string `conf.py` files compare against |
+| `READTHEDOCS_CANONICAL_URL` | project | — | **never set**: the canonical URL is emitted when the page is served (§8.11.9), because it changes per domain |
+| `READTHEDOCS_GIT_CLONE_URL` | component | `DOCUP_GIT_CLONE_URL` | the component's repository URL, with any credentials removed |
+| `READTHEDOCS_GIT_COMMIT_HASH` | component | `DOCUP_GIT_COMMIT_HASH` | the full commit SHA being built |
+| `READTHEDOCS_GIT_IDENTIFIER` | component | `DOCUP_GIT_IDENTIFIER` | the ref being built: a branch or tag name |
+| `READTHEDOCS_LANGUAGE` | project | — | **never set**: the consuming project's language |
+| `READTHEDOCS_OUTPUT` | installation | `DOCUP_OUTPUT` | `/workspace/output`, the directory a build writes its site into |
+| `READTHEDOCS_PRODUCTION_DOMAIN` | installation | `DOCUP_PRODUCTION_DOMAIN` | the installation's documentation origin (`DOCUP_DOCS_APEX`), not a project's domain |
+| `READTHEDOCS_PROJECT` | project | — | **never set**: a build is shared by every project that mounts it |
+| `READTHEDOCS_REPOSITORY_PATH` | installation | `DOCUP_REPOSITORY_PATH` | `/workspace/source`, the checked-out source |
+| `READTHEDOCS_VERSION` | project | — | **never set**: the consuming project's version slug, which differs per project |
+| `READTHEDOCS_VERSION_NAME` | component | `DOCUP_VERSION_NAME` | the **ref's** label (`main`, `v2.1`), which the component owns |
+| `READTHEDOCS_VERSION_TYPE` | component | `DOCUP_VERSION_TYPE` | `branch`, `tag` or `external` |
+| `READTHEDOCS_VIRTUALENV_PATH` | installation | `DOCUP_VIRTUALENV_PATH` | `/workspace/venv` |
+
+<!-- END GENERATED: readthedocs-variables -->
+
+Every `READTHEDOCS_*` name that is set also has a `DOCUP_*` twin with the same
+value. New configuration should read the twin.
+
+🛑 **`build_context_mode: project_bound` is not available.** The specification
+describes it as an opt-in that would set the four project variables, at the
+cost of the build no longer being shared between projects. It is not
+implemented: neither the API nor the dashboard offers it, and every build runs
+in the default mode. If your theme wants the canonical URL, it does not need
+it: DocUp sends `rel="canonical"` as an HTTP `Link` header when each page is
+served, for the domain the reader is actually on. That is the case Read the
+Docs' build-time value gets wrong for a project served on more than one
+domain.
+
+The aliases are a compatibility shim, not a convenience. Removing one would
+change what an existing build does, so it follows the same two-minor
+deprecation window as DocUp's public contracts ([Upgrading](upgrading.md)):
+announced in one minor release and removed no earlier than two minors later.
+
 ### Build history and analytics do not cross
 
 By design, not omission. They are records of what happened on another

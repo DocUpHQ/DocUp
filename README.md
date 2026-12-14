@@ -237,8 +237,8 @@ Stated up front, because finding out after a migration is worse:
   is `docker compose` on one host. It will probably work on more; nobody has
   proven it, and we would rather say so.
 
-[The full list of exclusions, each with its reason, is in the operator
-guide](docs/operator/docs/index.md#what-docup-does-not-do).
+[The operator guide states each of these with its
+reason](docs/operator/docs/index.md#what-docup-does-not-do).
 
 ---
 

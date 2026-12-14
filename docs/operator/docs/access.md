@@ -260,9 +260,11 @@ is not a session on another**, and never can be.
 
 So each origin establishes its own, by a code exchange against the dashboard:
 
-1. A reader asks for a page they may not read and is sent to
-   `/_/auth/start` on that origin, which stores a one-use secret in a cookie
-   **on that origin** and redirects to the dashboard.
+1. A reader asks for a page they may not read and gets a **401 page with a
+   link to sign in** (§8.12.23), not a redirect: a script or a crawler asking
+   the same URL gets the same status, and only the representation differs.
+   The link goes to `/_/auth/start` on that origin, which stores a one-use
+   secret in a cookie **on that origin** and redirects to the dashboard.
 2. The dashboard — where they are signed in, or where they sign in now — mints a
    handoff code that lives for **30 seconds**, and sends them back.
 3. The origin exchanges the code for a session, using the secret only it holds.

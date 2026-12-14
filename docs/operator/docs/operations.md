@@ -106,7 +106,8 @@ string `"no"`, and the obvious way to read it treats that as true. Write
 Per-project and per-component weakening options are a different thing and are
 listed under [Branding and themes](branding.md#weakening-options-in-one-place).
 They are not environment flags: they are settings a project administrator can
-change, each audited and each shown in the settings UI as a weakening.
+change where the project, component or theme is edited. No screen lists them
+together; that page's table does.
 
 ## Feature flags
 

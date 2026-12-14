@@ -294,7 +294,7 @@ does not have has no counterpart.
 | `--readthedocs-notification-font-family` | Notifications | `font.body` | One body family. |
 | `--readthedocs-notification-font-size` | Notifications | `font.size.root` | Derived. |
 | `--readthedocs-notification-link-color` | Notifications | `color.text.link` | The banner's one action link. |
-| `--readthedocs-notification-title-background-color` | Notifications | `banner.tone` | 🛑 **Not a colour in DocUp.** §8.14.1 makes the banner's emphasis a **tone** — `notice`, `warning`, `danger`, `success` — which selects `color.state.*`. A tenant choosing an arbitrary colour could paint a pull-request build in the success tone, which §8.15.6's `BannerKind` refuses by fixing the tone per kind. |
+| `--readthedocs-notification-title-background-color` | Notifications | `banner.tone` | 🛑 **Not a colour in DocUp.** §8.14.1 makes the banner's emphasis a **tone** — `notice`, `warning` or `danger` — which selects `color.state.*`. A tenant choosing an arbitrary colour could make a pull-request build look like a release, which §8.15.6's `BannerKind` refuses by fixing the tone per kind. |
 | `--readthedocs-notification-title-color` | Notifications | `color.text.primary` | See the row above: the tone decides the accent, not the text. |
 | `--readthedocs-notification-toast-font-size` | Notifications | *no equivalent* | DocUp renders no toast. §8.15.6's banners are in the document flow at the top of the page, because a floating toast over third-party documentation covers content the reader came for. |
 | `--readthedocs-search-font-family` | Search | `font.body` | One body family. |
@@ -325,5 +325,5 @@ it is the kind of thing to raise before you migrate rather than after.
 And one row maps a colour onto something that is not a colour:
 `--readthedocs-notification-title-background-color` becomes `banner.tone`, which
 selects from a fixed set of state colours. A tenant who could choose an
-arbitrary banner colour could paint a pull-request build in the success tone,
+arbitrary banner colour could paint a pull-request build in a release's colours,
 and a reader would believe a preview was a release.

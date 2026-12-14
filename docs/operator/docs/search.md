@@ -55,13 +55,20 @@ will then say 2, because it reads the server.
 | Result highlighting | yes | yes |
 | Recommended | below 200,000 sections | above |
 
-The threshold is measured rather than guessed. At 200,000 sections the default
-engine answers an unfiltered query in about 10 ms and a **filtered** one — which
-every real search is, because DocUp applies visibility filtering server-side —
-at about 80 ms at the 95th percentile. MySQL cannot combine a FULLTEXT index
-with a secondary index, so the filter is applied after the match and the cost
-grows with **how many sections match**, not with how many results you asked
-for. A smaller result limit does not make a broad query cheap.
+The threshold is measured rather than guessed, and the cost grows faster than
+the corpus. At 200,000 sections the default engine answered an unfiltered query
+in about 10 ms and a **filtered** one — which every real search is, because
+DocUp applies visibility filtering server-side — in about 80 ms at the 95th
+percentile. At 500,004 sections, the scale §9.2's budget is set at, the
+full-text index lookup **alone** costs about 199 ms: the whole 200 ms search
+budget, before ranking, before the reader's scope, before PHP. The ranked query
+DocUp actually runs measured 774 ms.
+
+Narrowing what a reader may search does not help. One project of 10,000
+sections inside that corpus measured the same as the whole of it, because MySQL
+cannot combine a FULLTEXT index with a secondary index: the filter is applied
+after the match, and the cost tracks the index, not the scope or the number of
+results you asked for. A smaller result limit does not make a broad query cheap.
 
 `php artisan docup:doctor` warns when an installation crosses the threshold.
 
