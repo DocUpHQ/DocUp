@@ -118,10 +118,11 @@ const PAGES = {
   'Auth/ReaderSignIn': { installationName: 'DocUp', label: 'Directory', csrfToken: 'token', t },
   'Auth/ResetPassword': { installationName: 'DocUp', t },
   'Auth/TwoFactorChallenge': { installationName: 'DocUp', t },
-  'Auth/TwoFactorEnrol': { required: true },
+  'Auth/TwoFactorEnrol': { required: true, t },
   'Dashboard/Home': { organisations: [organisation], t },
-  'Projects/Index': { organisation, projects: [project] },
+  'Projects/Index': { organisation, projects: [project], t },
   'Projects/Show': {
+    t,
     organisation,
     project,
     builds: [
@@ -294,6 +295,7 @@ const PAGES = {
     },
   },
   'Projects/ReaderChrome': {
+    t,
     project,
     settings: { version_order: ['latest', 'stable'] },
     chrome_modes: ['flyout', 'none'],
