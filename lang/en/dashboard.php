@@ -85,6 +85,28 @@ return [
     | The reader-chrome settings screen (RM-55 D1-03, RM-111 A-12).
     */
     'reader_chrome' => [
+        'title' => 'Reader chrome',
+        'intro_before' => 'What readers of',
+        'intro_after' => 'see around the documentation: the chrome, its banners, search, and the order of the version list.',
+        'chrome' => 'Chrome',
+        'mode_injected' => 'DocUp\'s version switcher, search and banners on every page.',
+        'mode_api_only' => 'Nothing drawn; your theme reads the same data from `/_/addons`.',
+        'mode_off' => 'No chrome and no data. The generator\'s own search keeps working.',
+        'banners' => 'Banners',
+        'notify_old' => 'A reader on an older version than the default is told so',
+        'notify_development' => 'A reader on a development version is told so',
+        'notify_pull_request' => 'A reader on a pull-request preview is told so',
+        'search' => 'Search',
+        'search_takeover' => 'Replace the generator\'s own search box with DocUp\'s search',
+        'search_selector' => 'Search box selector',
+        'search_selector_help' => 'Type, `#id`, `.class` and `[attribute]` parts only. Empty uses the default, `input[type=\'search\'], [role=\'search\'] input`.',
+        'version_order' => 'Version order',
+        'version_order_intro' => 'The same order decides the version list and which version is `stable`.',
+        'order_by' => 'Order by',
+        'pin_channels' => 'Pin `latest` and `stable` to the top of the list',
+        'move_up' => 'Move :slug up',
+        'move_down' => 'Move :slug down',
+        'save' => 'Save',
         'saved' => 'Saved. Readers see the change on their next page load.',
     ],
 

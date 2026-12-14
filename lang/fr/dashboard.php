@@ -84,6 +84,28 @@ return [
     | L'écran des réglages de l'habillage lecteur (RM-55 D1-03, RM-111 A-12).
     */
     'reader_chrome' => [
+        'title' => 'Habillage lecteur',
+        'intro_before' => 'Ce que les lecteurs de',
+        'intro_after' => 'voient autour de la documentation : l’habillage, ses bandeaux, la recherche et l’ordre de la liste des versions.',
+        'chrome' => 'Habillage',
+        'mode_injected' => 'Le sélecteur de version, la recherche et les bandeaux de DocUp sur chaque page.',
+        'mode_api_only' => 'Rien n’est affiché ; votre thème lit les mêmes données depuis `/_/addons`.',
+        'mode_off' => 'Ni habillage ni données. La recherche propre au générateur continue de fonctionner.',
+        'banners' => 'Bandeaux',
+        'notify_old' => 'Un lecteur sur une version plus ancienne que celle par défaut en est averti',
+        'notify_development' => 'Un lecteur sur une version de développement en est averti',
+        'notify_pull_request' => 'Un lecteur sur un aperçu de pull request en est averti',
+        'search' => 'Recherche',
+        'search_takeover' => 'Remplacer le champ de recherche du générateur par la recherche de DocUp',
+        'search_selector' => 'Sélecteur du champ de recherche',
+        'search_selector_help' => 'Uniquement des parties type, `#id`, `.classe` et `[attribut]`. Vide, il utilise la valeur par défaut, `input[type=\'search\'], [role=\'search\'] input`.',
+        'version_order' => 'Ordre des versions',
+        'version_order_intro' => 'Le même ordre détermine la liste des versions et quelle version est `stable`.',
+        'order_by' => 'Trier par',
+        'pin_channels' => 'Épingler `latest` et `stable` en haut de la liste',
+        'move_up' => 'Monter :slug',
+        'move_down' => 'Descendre :slug',
+        'save' => 'Enregistrer',
         'saved' => 'Enregistré. Les lecteurs voient le changement au prochain chargement de page.',
     ],
 

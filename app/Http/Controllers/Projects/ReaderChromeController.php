@@ -71,6 +71,8 @@ final class ReaderChromeController
             'comparators' => array_map(static fn (VersionComparator $comparator): string => $comparator->value, VersionComparator::cases()),
             'version_slugs' => array_keys($slugs),
             'status' => $request->session()->get('status'),
+            // §9.5.2: the page's copy comes from the message file (RM-71).
+            't' => __('dashboard.reader_chrome'),
         ]);
     }
 
