@@ -4114,6 +4114,14 @@
       "note": "S2-14 (RM-175). Only the exact apexes were refused, so a tenant could file a claim on another tenant's default subdomain, which the host matcher tries a custom domain before. One DNS mistake would then let it shadow that subdomain. Expected: any name equal to or beneath an installation origin is refused, except the installation's own default subdomain, and a sibling that only shares the suffix's letters stays claimable."
     },
     {
+      "id": "domain-007",
+      "category": "domain",
+      "defends": "8.10.6",
+      "input": "a verified tenant hostname answering 10.0.0.5 and 169.254.169.254 from both resolvers, on an installation with no declared ingress whose documentation apex also answers 10.0.0.5",
+      "expect": "not_pointed_here",
+      "note": "B-89 (RM-125). Resolver answers were normalised but never classified, so two private addresses matching made a hostname 'pointed here' and certifiable. Expected: private, link-local and reserved answers are not answers at all unless the operator declared that address as the ingress (DOCUP_INGRESS_ADDRESSES), and the refused answers stay visible to doctor."
+    },
+    {
       "id": "webhook-001",
       "category": "webhook",
       "defends": "8.19.3",
@@ -4128,6 +4136,14 @@
       "input": "two public projects mounted on one hostname; one is then made restricted, one of its versions is made restricted, it is given a zero-rule reader policy, or the rule that kept it open is removed",
       "expect": "domain.shared_origin_exposure_mismatch",
       "note": "P40-F19 (RM-229). The one-privacy-level rule ran only when a mount was written, so any later visibility or policy write split a shared origin without a check, and docup:doctor did not report it. Expected: each of those writes is refused inside its own transaction, leaving no row, epoch bump or audit entry, and the policy it read is never cached under the epoch the rolled-back transaction bumped; docup:doctor fails on a shared hostname that already mixes levels."
+    },
+    {
+      "id": "host-008",
+      "category": "host",
+      "defends": "8.10.7",
+      "input": "a hostname whose label is wholly Cyrillic and reads as ASCII (аррӏе.com, 'apple'), typed or pre-encoded as punycode",
+      "expect": "reject-at-save",
+      "note": "B-41 (review of 2026-12-10), RM-117. Hostname checked mixed scripts only, so a single-script look-alike passed normalisation; ICU's whole-script check has been a no-op since ICU 58. Expected: a label whose every non-ASCII character is UTS 39-confusable with an ASCII letter or digit is refused as domain.host_confusable, in either spelling; a label with one character that has no ASCII double stands."
     }
   ]
 }

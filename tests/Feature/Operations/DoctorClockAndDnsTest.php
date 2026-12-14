@@ -82,12 +82,15 @@ final class DoctorClockAndDnsTest extends TestCase
     {
         config()->set('docup.origins.docs', 'docs.example.test');
 
-        $this->resolversSeeing(['docs.example.test' => ['198.51.100.7']]);
+        // A public address: §8.10.6 refuses private, link-local and
+        // documentation-range answers (RM-125), so a TEST-NET address here
+        // would read as "answers only privately" rather than as a wildcard.
+        $this->resolversSeeing(['docs.example.test' => ['93.184.215.14']]);
 
         $report = $this->check('Docs DNS wildcard');
 
         $this->assertSame('pass', $report['status'], $report['detail']);
-        $this->assertStringContainsString('198.51.100.7', $report['detail']);
+        $this->assertStringContainsString('93.184.215.14', $report['detail']);
         $this->assertStringContainsString('a name nobody created', $report['detail']);
     }
 
@@ -103,7 +106,7 @@ final class DoctorClockAndDnsTest extends TestCase
         // The apex itself resolves; only the wildcard is absent. That is the
         // realistic misconfiguration, and the one a check that asked for the
         // apex would report as healthy.
-        $this->resolversSeeing([], exact: ['docs.example.test' => ['198.51.100.7']]);
+        $this->resolversSeeing([], exact: ['docs.example.test' => ['93.184.215.14']]);
 
         $report = $this->check('Docs DNS wildcard');
 
@@ -152,7 +155,7 @@ final class DoctorClockAndDnsTest extends TestCase
         config()->set('docup.origins.docs', 'docs.example.test');
         config()->set('domains.resolvers', []);
 
-        $this->resolversSeeing(['docs.example.test' => ['198.51.100.7']]);
+        $this->resolversSeeing(['docs.example.test' => ['93.184.215.14']]);
 
         $report = $this->check('Docs DNS wildcard');
 
@@ -174,8 +177,8 @@ final class DoctorClockAndDnsTest extends TestCase
         config()->set('docup.origins.docs', 'docs.example.test');
 
         $this->app->instance(AgreeingResolvers::class, new AgreeingResolvers([
-            (new FakeDnsRecords('alpha'))->withWildcard('docs.example.test', ['198.51.100.7']),
-            (new FakeDnsRecords('beta'))->withWildcard('docs.example.test', ['203.0.113.9']),
+            (new FakeDnsRecords('alpha'))->withWildcard('docs.example.test', ['93.184.215.14']),
+            (new FakeDnsRecords('beta'))->withWildcard('docs.example.test', ['151.101.1.69']),
         ]));
 
         $report = $this->check('Docs DNS wildcard');
@@ -183,6 +186,35 @@ final class DoctorClockAndDnsTest extends TestCase
         $this->assertSame('warn', $report['status'], $report['detail']);
         $this->assertStringContainsString('disagree', $report['detail']);
         $this->assertStringContainsString('half-propagated', $report['detail']);
+    }
+
+    /**
+     * RM-125: a wildcard that answers only with private addresses is not a
+     * missing wildcard. §8.10.6 refuses those answers, so the doctor says
+     * that, and names the declaration that makes an internal ingress count.
+     */
+    public function test_a_wildcard_answering_only_privately_says_why_it_does_not_count(): void
+    {
+        config()->set('docup.origins.docs', 'docs.example.test');
+        config()->set('domains.ingress_addresses', []);
+
+        $this->resolversSeeing(['docs.example.test' => ['10.0.0.5']]);
+
+        $report = $this->check('Docs DNS wildcard');
+
+        $this->assertSame('warn', $report['status'], $report['detail']);
+        $this->assertStringContainsString('DOCUP_INGRESS_ADDRESSES', $report['detail']);
+    }
+
+    /** Declared, the same private wildcard is a pass. */
+    public function test_a_wildcard_answering_with_the_declared_ingress_is_a_pass(): void
+    {
+        config()->set('docup.origins.docs', 'docs.example.test');
+        config()->set('domains.ingress_addresses', ['10.0.0.5']);
+
+        $this->resolversSeeing(['docs.example.test' => ['10.0.0.5']]);
+
+        $this->assertSame('pass', $this->check('Docs DNS wildcard')['status']);
     }
 
     /** A resolver outage is a warning too, and says so rather than blaming the zone. */

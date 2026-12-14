@@ -278,17 +278,7 @@ final readonly class IssuancePermission
      */
     private function ingressAddresses(): array
     {
-        $configured = config('domains.ingress_addresses');
-        $addresses = [];
-
-        foreach (is_array($configured) ? $configured : [] as $address) {
-            $packed = is_string($address) ? @inet_pton(trim($address)) : false;
-            $printable = $packed === false ? false : @inet_ntop($packed);
-
-            if (is_string($printable)) {
-                $addresses[] = $printable;
-            }
-        }
+        $addresses = AgreeingResolvers::declaredIngress();
 
         if ($addresses !== []) {
             return $addresses;

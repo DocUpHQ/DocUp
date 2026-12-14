@@ -10,6 +10,7 @@ namespace Tests\Unit\Domains;
 use App\Domains\DomainRefused;
 use App\Domains\DomainRejection;
 use App\Domains\Hostname;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\AbuseCorpus;
 
@@ -64,6 +65,86 @@ final class HostnameTest extends TestCase
         $this->assertSame('reject-at-save', AbuseCorpus::expect('host-005'));
 
         $this->assertRefused('xn--pple-43d.com', DomainRejection::HostConfusable);
+    }
+
+    /**
+     * 🛑 A label in one script that reads as ASCII is refused (RM-117).
+     *
+     * `аррӏе` is wholly Cyrillic, so the mixed-script check passes it; in an
+     * address bar it is `apple`. §8.10.7 refuses confusables, not only
+     * mixtures. The punycode spelling is the same attack and gets the same
+     * answer.
+     *
+     * @param  string  $host  a hostname whose first label is a whole-script look-alike
+     */
+    #[DataProvider('wholeScriptConfusables')]
+    public function test_a_whole_script_confusable_is_refused(string $host): void
+    {
+        $this->assertSame('reject-at-save', AbuseCorpus::expect('host-008'));
+
+        $this->assertRefused($host, DomainRejection::HostConfusable);
+    }
+
+    /** The operator is told which hostname, and why. */
+    public function test_a_whole_script_confusable_is_named_in_the_refusal(): void
+    {
+        $host = "\u{0430}\u{0440}\u{0440}\u{04CF}\u{0435}.com";
+
+        try {
+            Hostname::normalise($host);
+        } catch (DomainRefused $refused) {
+            $this->assertSame('domain.host_confusable: '.$host.' reads as an ASCII name', $refused->getMessage());
+
+            return;
+        }
+
+        $this->fail('a whole-script confusable was accepted');
+    }
+
+    /** @return array<string, array{string}> */
+    public static function wholeScriptConfusables(): array
+    {
+        return [
+            'Cyrillic apple' => ["\u{0430}\u{0440}\u{0440}\u{04CF}\u{0435}.com"],
+            'Cyrillic coco' => ["\u{0441}\u{043E}\u{0441}\u{043E}.example"],
+            // ASCII is skipped, not asked: `-` has no double, and asking would let the label stand.
+            'Cyrillic with a hyphen' => ["\u{0441}\u{043E}-\u{0441}\u{043E}.example"],
+            'Cyrillic apple, pre-encoded' => [(string) idn_to_ascii("\u{0430}\u{0440}\u{0440}\u{04CF}\u{0435}", IDNA_NONTRANSITIONAL_TO_ASCII, INTL_IDNA_VARIANT_UTS46).'.com'],
+            'Latin dotless i' => ["\u{0131}bm.com"],
+            'Latin script g' => ["\u{0261}it.example"],
+            'Greek omicron' => ["\u{03BF}.example"],
+        ];
+    }
+
+    /**
+     * And real words stand: one character with no ASCII double is enough to
+     * tell a label apart, which is what keeps this from refusing a language.
+     *
+     * @param  string  $host  a legitimate internationalised hostname
+     * @param  string  $ascii  its expected A-label form
+     */
+    #[DataProvider('distinguishableLabels')]
+    public function test_a_label_with_any_distinct_character_is_accepted(string $host, string $ascii): void
+    {
+        $this->assertSame($ascii, Hostname::normalise($host));
+    }
+
+    /** @return array<string, array{string, string}> */
+    public static function distinguishableLabels(): array
+    {
+        $cases = [];
+
+        foreach ([
+            'Russian' => "\u{043F}\u{0440}\u{0438}\u{043C}\u{0435}\u{0440}.example",
+            'Greek' => "\u{03C0}\u{03B1}\u{03C1}\u{03AC}\u{03B4}\u{03B5}\u{03B9}\u{03B3}\u{03BC}\u{03B1}.example",
+            'German' => "b\u{00FC}cher.example",
+            'Korean' => "\u{D55C}\u{AD6D}.example",
+            'Hebrew' => "\u{05DE}\u{05D1}\u{05D7}\u{05DF}.example",
+        ] as $name => $host) {
+            $cases[$name] = [$host, (string) idn_to_ascii($host, IDNA_NONTRANSITIONAL_TO_ASCII, INTL_IDNA_VARIANT_UTS46)];
+        }
+
+        return $cases;
     }
 
     /**

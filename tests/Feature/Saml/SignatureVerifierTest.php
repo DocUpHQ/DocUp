@@ -11,7 +11,9 @@ use App\Auth\Providers\Saml\SafeXml;
 use App\Auth\Providers\Saml\SamlRefused;
 use App\Auth\Providers\Saml\SamlRejection;
 use App\Auth\Providers\Saml\SignatureVerifier;
+use PHPUnit\Framework\Attributes\DataProvider;
 use RobRichards\XMLSecLibs\XMLSecurityDSig;
+use RobRichards\XMLSecLibs\XMLSecurityKey;
 use Tests\Support\HostileSamlResponses;
 use Tests\TestCase;
 
@@ -62,6 +64,55 @@ final class SignatureVerifierTest extends TestCase
         $this->assertNotNull($assertion);
 
         $this->verifier->assertCovers($assertion, $this->idp->certificate());
+    }
+
+    /**
+     * 🛑 RM-108: every allow-listed SignatureMethod verifies, on both elements.
+     *
+     * The verifier's key was fixed at RSA-SHA256 and xmlseclibs refuses a
+     * method the key does not match, so five of the six advertised
+     * algorithms failed every sign-in.
+     */
+    #[DataProvider('allowedAlgorithms')]
+    public function test_every_allowed_signature_algorithm_verifies(string $algorithm): void
+    {
+        $idp = new HostileSamlResponses($algorithm);
+        $response = SafeXml::parse($idp->valid())->documentElement;
+
+        $this->assertNotNull($response);
+        $this->verifier->assertCovers($response, $idp->certificate());
+
+        $assertion = SafeXml::child($response, HostileSamlResponses::ASSERTION, 'Assertion');
+
+        $this->assertNotNull($assertion);
+        $this->verifier->assertCovers($assertion, $idp->certificate());
+    }
+
+    /** @return array<string, array{string}> */
+    public static function allowedAlgorithms(): array
+    {
+        $cases = [];
+
+        foreach (SignatureVerifier::SIGNATURE_ALGORITHMS as $algorithm) {
+            $cases[substr($algorithm, (int) strrpos($algorithm, '#') + 1)] = [$algorithm];
+        }
+
+        return $cases;
+    }
+
+    /**
+     * An ECDSA signature checked against the binding's RSA certificate is a
+     * signature that does not verify, not an error: the method picks the
+     * key's algorithm, the certificate still decides whose key it is.
+     */
+    public function test_an_ecdsa_signature_against_an_rsa_certificate_is_refused(): void
+    {
+        $this->assertRefusal(
+            SamlRejection::SignatureInvalid,
+            (new HostileSamlResponses(XMLSecurityKey::ECDSA_SHA256))->valid(),
+            fn ($response) => $response,
+            'a method naming a key type the certificate is not must not verify',
+        );
     }
 
     // --------------------------------------------- §17's signature cases
