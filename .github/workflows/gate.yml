@@ -1051,6 +1051,17 @@ jobs:
           docker pull -q "$busybox"
           docker tag "$busybox" busybox:stable
 
+      # §15.7's dogfood, built the way a project's MkDocs site is (RM-84):
+      # the operator, author and reference sites, with plain MkDocs, in the
+      # pinned build image builds use, offline, and with --strict so a broken
+      # link or a page missing from nav fails here rather than on the site.
+      - name: The documentation sites build with plain MkDocs, strictly
+        run: |
+          set -euo pipefail
+          for site in operator author reference; do
+            docker run --rm --network none -v "$PWD/docs/$site:/docs:ro" -w /docs --entrypoint mkdocs docup/build-mkdocs:1 build --strict -d /tmp/site
+          done
+
       # 🛑 §8.5.14: "the default image — which carries a LaTeX distribution
       # for PDF output — MUST stay under a stated compressed-size ceiling,
       # declared in the image's own documentation and asserted in CI."
