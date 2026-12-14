@@ -20,6 +20,7 @@ use App\Console\Doctor\Checks\BuildSandboxCheck;
 use App\Console\Doctor\Checks\ClockSkewCheck;
 use App\Console\Doctor\Checks\CompiledAssetsCheck;
 use App\Console\Doctor\Checks\ContainmentCheck;
+use App\Console\Doctor\Checks\DashboardDnsCheck;
 use App\Console\Doctor\Checks\DatabaseCheck;
 use App\Console\Doctor\Checks\DatabaseCredentialsCheck;
 use App\Console\Doctor\Checks\DatabaseTransportCheck;
@@ -84,6 +85,7 @@ final class DoctorCommand extends Command
     private const array CHECKS = [
         ApplicationKeyCheck::class,
         OriginsCheck::class,
+        DashboardDnsCheck::class,
         DnsWildcardCheck::class,
         ClockSkewCheck::class,
         UnsafeModesCheck::class,

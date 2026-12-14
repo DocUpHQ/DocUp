@@ -13,6 +13,10 @@ use App\Auth\PasswordPolicy;
 use App\Auth\Role;
 use App\Auth\Scope;
 use App\Auth\SeparationOfDuty;
+use App\Console\Doctor\Checks\DashboardDnsCheck;
+use App\Console\Doctor\Checks\DnsWildcardCheck;
+use App\Console\Doctor\Checks\TlsIssuanceCheck;
+use App\Console\Doctor\DoctorReport;
 use App\Models\User;
 use App\Support\Origins;
 use App\Unsafe\UnsafeMode;
@@ -72,6 +76,7 @@ final class InstallCommand extends Command
             return self::FAILURE;
         }
 
+        $this->preflight();
         $this->createFirstAdministrator();
         $this->reportNextSteps();
 
@@ -193,6 +198,70 @@ DOCUP_AUDIT_KEY='.$key.'
 
         if (! Origins::previewsEnabled()) {
             $this->line('  <fg=yellow>warn</>  previews disabled: DOCUP_PREVIEW_APEX unset (a supported configuration)');
+        }
+
+        return true;
+    }
+
+    /**
+     * 🛑 §8.1.8's DNS, wildcard-record and certificate pre-flight.
+     *
+     * Asked with `doctor`'s own checks rather than a copy of them, so the
+     * installer and `doctor` cannot give one installation two answers. After
+     * the migrations, because the certificate check reads the ACME account
+     * table.
+     *
+     * Never stops the install. DNS is routinely created after the software,
+     * and an installer that refused to finish until it was would be run with
+     * this step removed. A failure is printed as a failure, with the record
+     * that is missing, and `doctor` asks again.
+     */
+    private function preflight(): void
+    {
+        $report = new DoctorReport;
+
+        foreach ([DashboardDnsCheck::class, DnsWildcardCheck::class] as $check) {
+            $this->laravel->make($check)->run($report);
+        }
+
+        if ($this->developmentOrigins()) {
+            /*
+             * §8.1.8 asks for a development certificate, and there is none to
+             * issue: the edge serves `.localhost` names over HTTP on the
+             * loopback (the Caddyfile's HTTPS redirect exempts them by suffix),
+             * and a browser treats loopback HTTP as a secure context. Issuing
+             * one would mean a CA the application holds. The amendment is
+             * recorded against the requirement (RM-37).
+             */
+            $report->pass('Certificates', 'development origins are served over HTTP on the loopback, so no certificate is needed', 'SPEC 8.1.8');
+        } else {
+            $this->laravel->make(TlsIssuanceCheck::class)->run($report);
+        }
+
+        foreach ($report->results() as $row) {
+            $status = match ($row['status']) {
+                'pass' => '<fg=green>ok</>  ',
+                'fail' => '<fg=red>FAIL</>',
+                default => '<fg=yellow>warn</>',
+            };
+
+            $this->line('  '.$status.'  '.$row['check'].': '.wordwrap($row['detail'], 80, "\n        "));
+        }
+
+        if ($report->hasFailures()) {
+            $this->line('        <fg=gray>Installation continues: DNS is often created afterwards. `docup:doctor` asks again.</>');
+        }
+    }
+
+    /** Whether every configured origin is a `.localhost` name: the development stack. */
+    private function developmentOrigins(): bool
+    {
+        foreach (['app', 'docs', 'preview'] as $key) {
+            $origin = $this->stringConfig('docup.origins.'.$key);
+
+            if ($origin !== null && $origin !== 'localhost' && ! str_ends_with($origin, '.localhost')) {
+                return false;
+            }
         }
 
         return true;
