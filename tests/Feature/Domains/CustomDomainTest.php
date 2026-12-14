@@ -43,6 +43,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Symfony\Component\HttpFoundation\Response;
+use Tests\Support\AbuseCorpus;
 use Tests\Support\ArchiveWriter;
 use Tests\Support\FakeDnsRecords;
 use Tests\TestCase;
@@ -496,6 +497,35 @@ final class CustomDomainTest extends TestCase
         ])->save();
 
         $this->assertSame('max-age=31536000; includeSubDomains', HstsPolicy::header($domain));
+    }
+
+    /**
+     * 🛑 RM-175 (S2-14): nor is any name beneath them. `victim.<docs apex>` is
+     * another tenant's default subdomain, and a claim on it would be tried
+     * first by the host matcher. A sibling that merely ends in the same
+     * letters (`evildocs.hosting.example`) is not beneath the apex, and
+     * stays claimable.
+     */
+    public function test_names_beneath_the_installations_apexes_are_not_claimable(): void
+    {
+        config()->set('docup.origins.docs', 'https://docs.hosting.example');
+        config()->set('docup.origins.preview', 'preview.hosting.example');
+        config()->set('docup.origins.app', 'https://app.hosting.example');
+        config()->set('docup.origins.assets', null);
+
+        foreach (['victim.docs.hosting.example', 'a.b.preview.hosting.example', 'x.app.hosting.example', 'VICTIM.DOCS.hosting.example'] as $host) {
+            try {
+                $this->domains->add($this->organisation->id, $host);
+                $this->fail('🛑 '.$host.' is beneath the installation\'s own apex');
+            } catch (DomainRefused $refused) {
+                $this->assertSame(AbuseCorpus::expect('domain-006'), $refused->identifier(), $host);
+            }
+        }
+
+        $this->assertSame(0, Domain::query()->where('host', 'like', '%hosting.example')->count());
+
+        $this->domains->add($this->organisation->id, 'evildocs.hosting.example');
+        $this->assertSame(1, Domain::query()->where('host', 'evildocs.hosting.example')->count());
     }
 
     /**

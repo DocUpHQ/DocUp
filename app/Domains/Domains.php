@@ -21,6 +21,7 @@ use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Retention\Retention;
 use App\Retention\RetentionClass;
+use App\Serving\HostMatcher;
 use App\Support\Invalidation;
 use App\Support\Uuid;
 use App\Tls\PermittedHosts;
@@ -74,7 +75,13 @@ final readonly class Domains
     {
         $normalised = Hostname::normalise($host);
 
-        $this->assertNotReserved($normalised);
+        /*
+         * A default subdomain is the one name beneath the docs apex that is
+         * the installation's to give, so only it skips the beneath-apex
+         * rule. Its kind cannot come from a request: the API and the bundle
+         * importer both narrow `kind` to `custom` or `apex`.
+         */
+        $this->assertNotReserved($normalised, beneath: $kind !== 'default_subdomain');
         $this->assertClaimable($organisationId, $normalised);
 
         $domain = new Domain;
@@ -846,11 +853,22 @@ final readonly class Domains
     }
 
     /**
-     * The installation's own apexes are not claimable by a tenant.
+     * The installation's own apexes, and every name beneath them, are not
+     * claimable by a tenant.
+     *
+     * 🛑 RM-175 (S2-14): equal **or under**. A claim for `victim.<docs apex>`
+     * is another tenant's default subdomain, and {@see HostMatcher}
+     * tries a custom domain before the default subdomain, so one DNS mistake
+     * (a wildcard TXT, a delegated sub-zone) would let the claim shadow it.
+     * Beneath the app or asset host it would plant documentation under the
+     * dashboard's own registrable name (§8.1.4). Verification alone is not
+     * the defence here, because the operator's DNS is what it trusts.
+     *
+     * @param  bool  $beneath  false only for the installation's own default subdomain
      *
      * @throws DomainRefused
      */
-    private function assertNotReserved(string $host): void
+    private function assertNotReserved(string $host, bool $beneath = true): void
     {
         foreach (['docs', 'preview', 'app', 'assets'] as $key) {
             $origin = config('docup.origins.'.$key);
@@ -862,7 +880,9 @@ final readonly class Domains
             $apex = parse_url($origin, PHP_URL_HOST);
             $apex = is_string($apex) ? $apex : $origin;
 
-            if ($host === $apex) {
+            $apex = strtolower(rtrim($apex, '.'));
+
+            if ($host === $apex || ($beneath && str_ends_with($host, '.'.$apex))) {
                 throw DomainRefused::of(DomainRejection::HostReserved, $host);
             }
         }

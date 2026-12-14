@@ -4104,6 +4104,14 @@
       "input": "a build stage whose configured image is not on the host, under a docup/ name anyone could publish on Docker Hub",
       "expect": "not pulled",
       "note": "RM-70 (S2-09, CWE-494). Docker pulled a missing image by default, into the container that is handed a repository credential. The argv carries --pull never, so the stage fails instead."
+    },
+    {
+      "id": "domain-006",
+      "category": "domain",
+      "defends": "8.1.4",
+      "input": "Domains::add() of victim.<docs apex>, x.<preview apex> or x.<app host> as a tenant's custom domain",
+      "expect": "domain.host_reserved",
+      "note": "S2-14 (RM-175). Only the exact apexes were refused, so a tenant could file a claim on another tenant's default subdomain, which the host matcher tries a custom domain before. One DNS mistake would then let it shadow that subdomain. Expected: any name equal to or beneath an installation origin is refused, except the installation's own default subdomain, and a sibling that only shares the suffix's letters stays claimable."
     }
   ]
 }
