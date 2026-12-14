@@ -111,6 +111,26 @@ consulted — but [the trusted-proxy settings](incidents.md#a-flood-docup-cannot
 become load-bearing, because every reader IP and every `X-Forwarded-Proto` now
 arrives from your terminator.
 
+## The nginx edge terminates no TLS
+
+The nginx edge (`compose.nginx.yaml`, `deploy/nginx.conf`) is an equal
+alternative for **serving**: the same handoff, the same re-emitted headers, and
+its own leg of the CI matrix. It is not one for **certificates**. It listens on
+port 80 only, and none of the three answers above reaches it as written:
+
+- Answers 1 and 2, and the import in 3, are delivered at the handshake by
+  Caddy. Before issuing it asks `/_/edge/tls-permission` whether the hostname
+  is one of yours, and for each handshake it fetches the certificate from
+  `/_/edge/certificate`, which reads it from the database. nginx has no hook
+  that calls out during a handshake, so neither endpoint is ever consulted.
+- So the nginx edge needs a TLS terminator in front of it, and that is the
+  "terminate in front" case above. Its certificates are yours to obtain and
+  renew. DocUp's issuance path, its rate budget and the `docup:tls:*` commands
+  play no part, and the trusted-proxy settings become load-bearing.
+
+Choosing the edge is therefore also choosing who manages certificates: Caddy
+if you want DocUp to, nginx if you already run a terminator you trust.
+
 ## Telling your readers where to point DNS
 
 ```dotenv
