@@ -11,6 +11,7 @@ use App\Artifacts\Publisher;
 use App\Audit\Exceptions\AuditKeyMissing;
 use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
+use App\Auth\Role;
 use App\Composition\Components;
 use App\Composition\Mounts;
 use App\Domains\AgreeingResolvers;
@@ -31,6 +32,8 @@ use App\Models\DomainTombstone;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
+use App\Models\User;
+use App\Notifications\CatalogueNotification;
 use App\Retention\Retention;
 use App\Retention\RetentionClass;
 use App\Support\Uuid;
@@ -40,6 +43,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Symfony\Component\HttpFoundation\Response;
@@ -698,6 +702,80 @@ final class CustomDomainTest extends TestCase
         foreach (['failing', 'suspended'] as $event) {
             $this->assertSame([['domain.'.$event, 'system']], $this->auditTwins($event, 'docs.acme.example'));
         }
+    }
+
+    /**
+     * §8.18.1's domain.verification_expiring, once, on the last failed check
+     * before suspension (RM-192).
+     *
+     * On §8.10.6's schedule the checks fall at 0, 24 and 72 hours. The third
+     * schedules the next at the grace deadline, so it is the last chance to
+     * act: it warns, and the two before it do not. Neither a check at the
+     * deadline nor the suspension warns again, and a sweep that runs late
+     * suspends without warning of an expiry that has already happened.
+     */
+    public function test_the_last_check_before_suspension_warns_that_the_claim_is_expiring(): void
+    {
+        Notification::fake();
+
+        $owner = User::query()->create([
+            'name' => 'Owner',
+            'email' => 'owner-'.bin2hex(random_bytes(4)).'@example.test',
+            'password' => 'x',
+        ]);
+
+        DB::table('role_assignments')->insert([
+            'id' => Uuid::v7(),
+            'organisation_id' => $this->organisation->id,
+            'subject_type' => 'user',
+            'subject_id' => $owner->id,
+            'scope_type' => 'organisation',
+            'scope_id' => $this->organisation->id,
+            'role' => Role::OrgAdmin->value,
+            'source' => 'manual',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $this->travelTo(Carbon::parse('2026-12-01 12:00:00'));
+        $domain = $this->verifiedDomain('expiring.acme.example');
+        $blind = new Reverification($this->verifierSeeing([]));
+
+        $expiring = fn (): int => Notification::sent($owner, CatalogueNotification::class)
+            ->filter(fn (CatalogueNotification $sent): bool => $sent->toArray($owner)['event'] === 'domain.verification_expiring')
+            ->count();
+
+        foreach (['2026-12-01 12:00:00' => 0, '2026-12-02 12:00:00' => 0, '2026-12-04 12:00:00' => 1] as $at => $warned) {
+            $this->travelTo(Carbon::parse($at));
+            $this->assertSame('failing', $blind->check($domain->refresh()), $at);
+            $this->assertSame($warned, $expiring(), 'expiring warnings after the check at '.$at);
+        }
+
+        $this->assertSame('2026-12-08 12:00:00', $this->refreshed($domain)->next_check_at?->toDateTimeString());
+
+        $mail = Notification::sent($owner, CatalogueNotification::class)
+            ->first(fn (CatalogueNotification $sent): bool => $sent->toArray($owner)['event'] === 'domain.verification_expiring');
+        $this->assertInstanceOf(CatalogueNotification::class, $mail);
+        $this->assertContains('host: expiring.acme.example', array_map(strval(...), $mail->toMail($owner)->introLines));
+
+        // At the deadline itself the grace has not passed, and the check it
+        // schedules was already past the deadline: no second warning.
+        $this->travelTo(Carbon::parse('2026-12-08 12:00:00'));
+        $this->assertSame('failing', $blind->check($domain->refresh()));
+        $this->assertSame(1, $expiring(), 'the check at the deadline warned again');
+
+        $this->travelTo(Carbon::parse('2026-12-08 12:00:01'));
+        $this->assertSame('suspended', $blind->check($domain->refresh()));
+        $this->assertSame(1, $expiring(), 'the suspension warned of expiry again');
+
+        // A sweep that runs late, after the grace, suspends without warning
+        // of an expiry that has already happened.
+        $late = $this->verifiedDomain('late.acme.example');
+        $this->assertSame('failing', $blind->check($late->refresh()));
+        $late->forceFill(['failing_since' => now()->subDays(8), 'next_check_at' => now()->subDays(2)])->save();
+
+        $this->assertSame('suspended', $blind->check($late->refresh()));
+        $this->assertSame(1, $expiring(), 'a late suspension warned of expiry');
     }
 
     /**

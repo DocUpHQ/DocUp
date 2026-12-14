@@ -35,6 +35,8 @@ use App\Models\ProjectVersion;
 use App\Models\ProjectVersionManifest;
 use App\Models\TeamMember;
 use App\Models\VersionPointerEvent;
+use App\Notifications\NotificationEvent;
+use App\Notifications\Notifications;
 use App\Seo\GeneratedArtifacts;
 use App\Support\Invalidation;
 use App\Support\Uuid;
@@ -192,6 +194,25 @@ final class Publisher
             $this->quotas->assertArtifactBytesAvailable($version->organisation_id, $result->totalBytes);
         } catch (IngestRejected $rejection) {
             $this->store->deletePrefix($this->store->prefixFor($buildId));
+
+            /*
+             * §8.18.1's "quota exceeded", told to the project's owners
+             * (RM-192). A pipeline build that hits it also fails and says so,
+             * but a direct upload has no build to fail, and the author who
+             * can make room is not always the one who uploaded. After the
+             * delete, so nobody is told about bytes still on the disk.
+             */
+            app(Notifications::class)->dispatch(
+                event: NotificationEvent::QuotaExceeded,
+                organisationId: $version->organisation_id,
+                projectId: $version->project_id,
+                data: [
+                    'version' => $version->slug,
+                    'quota' => 'organisation_artifact_bytes',
+                    'limit' => $this->quotas->artifactByteLimit(),
+                    'identifier' => $rejection->rejection->value,
+                ],
+            );
 
             throw $rejection;
         }

@@ -4652,18 +4652,16 @@ final class ArchitectureTest extends TestCase
          * direction that hides work.
          */
         $unproduced = [
-            'QuotaExceeded' => 'quotas are §8.17 and no limit is enforced yet, so nothing can exceed one',
-            'DomainVerificationExpiring' => '§8.10.7 expiry; `Reverification` produces the failing half and the clock half has no sweep',
-            'CertificateIssuanceFailing' => '§8.11 issuance; `TlsCertificateCommand` records the failure in the ledger and has no hook here yet',
             'MemberInvited' => '§8.3.6 invitations send their own transactional mail with a join token; folding it in needs the Subject audience wired through the invite flow',
             'PasswordReset' => "Fortify's own notification, which carries a reset token; §8.18.3 makes it mail-only and it has no catalogue producer",
             'MfaEnrolled' => '§8.13.9 enrolment; the audit row exists and the notification does not',
-            'IdpBindingCreated' => '§8.13.2 bindings; the audit row exists and the notification does not',
             'AuditExportReady' => '§8.22.9 export is synchronous today, so "ready" is the command returning',
             'ErasureCompleted' => '§8.22.9 erasure is synchronous today, for the same reason',
         ];
 
-        $ceiling = 9;
+        // 9 until RM-192 gave quota.exceeded, the binding event, the
+        // certificate failure and the domain expiry producers.
+        $ceiling = 5;
 
         $this->assertLessThanOrEqual(
             $ceiling,

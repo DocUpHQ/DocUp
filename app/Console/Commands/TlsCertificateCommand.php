@@ -12,6 +12,8 @@ use App\Egress\HardenedEgressClient;
 use App\Models\AcmeAccount;
 use App\Models\CertificateIssuanceAttempt;
 use App\Models\Domain;
+use App\Notifications\NotificationEvent;
+use App\Notifications\Notifications;
 use App\Tls\Acme\AcmeAccountKey;
 use App\Tls\Acme\AcmeChallenges;
 use App\Tls\AcmeCertificateSource;
@@ -124,6 +126,22 @@ final class TlsCertificateCommand extends Command
             $until = $breaker->fail($domain);
 
             $this->record($host, $registered, $source->kind(), 'failed', $refused->identifier(), $refused->getMessage());
+
+            /*
+             * §8.18.1's certificate.issuance_failing, to the organisation's
+             * owners (RM-192). The breaker has just pushed the next attempt
+             * out; an operator who is not running this command by hand learns
+             * of it here or when the old certificate expires on the live site.
+             */
+            app(Notifications::class)->dispatch(
+                event: NotificationEvent::CertificateIssuanceFailing,
+                organisationId: $domain->organisation_id,
+                data: [
+                    'host' => $host,
+                    'failure_identifier' => $refused->identifier(),
+                    'count' => $domain->issuance_failures,
+                ],
+            );
 
             $this->components->error($refused->getMessage());
             $this->components->warn('Next attempt permitted at '.$until->toDateTimeString().' UTC.');

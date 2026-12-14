@@ -15,6 +15,8 @@ use App\Credentials\SealedSecret;
 use App\Metrics\SwallowedErrors;
 use App\Metrics\SwallowSite;
 use App\Models\Project;
+use App\Notifications\NotificationEvent;
+use App\Notifications\Notifications;
 use App\Readers\PasswordReaders;
 use App\Support\Uuid;
 use App\Tls\CertificateStore;
@@ -318,6 +320,21 @@ final readonly class Bindings
              */
             payload: ['type' => $type, 'scope' => $scopeType, 'state' => BindingState::Draft->value],
         );
+
+        /*
+         * §8.18.1's "new IdP binding created", for the organisation's owners
+         * (RM-192). A new way to sign in to their organisation is the event
+         * an owner who did not make it most needs to hear about. An
+         * installation binding has no organisation, so no organisation's
+         * owners to tell, and is not dispatched here.
+         */
+        if ($organisationId !== null) {
+            app(Notifications::class)->dispatch(
+                event: NotificationEvent::IdpBindingCreated,
+                organisationId: $organisationId,
+                data: ['identifier' => $type],
+            );
+        }
 
         return $id;
     }
