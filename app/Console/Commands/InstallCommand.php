@@ -43,7 +43,10 @@ final class InstallCommand extends Command
 {
     protected $signature = 'docup:install
         {--no-interaction-defaults : Accept every default without prompting}
-        {--skip-migrations : Do not run migrations}';
+        {--skip-migrations : Do not run migrations}
+        {--admin-name= : Without a terminal: the first administrator\'s name}
+        {--admin-email= : Without a terminal: the first administrator\'s e-mail}
+        {--admin-password-file= : Without a terminal: a file holding the password (/dev/stdin for a pipe)}';
 
     protected $description = 'Prepare this installation for first use (SPEC 8.1.8)';
 
@@ -240,8 +243,23 @@ DOCUP_AUDIT_KEY='.$key.'
             return;
         }
 
+        /*
+         * RM-202 (P33's owed obligation): without a terminal, the account
+         * comes from flags, and the password from a file or a pipe, never
+         * from an argument, for the reason above. Named, or skipped as
+         * before: a provisioning script that names no administrator gets
+         * none, rather than a prompt it cannot answer.
+         */
+        $email = $this->option('admin-email');
+
+        if (is_string($email) && $email !== '') {
+            $this->createAdministratorFromOptions($email);
+
+            return;
+        }
+
         if ($this->option('no-interaction-defaults') || ! $this->input->isInteractive()) {
-            $this->line('  <fg=gray>skip</>  first administrator (non-interactive; run docup:install again to create one)');
+            $this->line('  <fg=gray>skip</>  first administrator (non-interactive; name one with --admin-email, --admin-name and --admin-password-file)');
 
             return;
         }
@@ -260,6 +278,50 @@ DOCUP_AUDIT_KEY='.$key.'
             PasswordPolicy::MINIMUM_LENGTH,
         ));
 
+        $this->createAdministrator((string) $name, (string) $email, is_string($password) ? $password : '');
+    }
+
+    /**
+     * The non-interactive path: name and e-mail from flags, the password
+     * read from a file (RM-202).
+     *
+     * The password's trailing newline is dropped, because `echo` and a
+     * here-string add one and nobody means it as part of a password.
+     */
+    private function createAdministratorFromOptions(string $email): void
+    {
+        $name = $this->option('admin-name');
+        $file = $this->option('admin-password-file');
+
+        if (! is_string($name) || trim($name) === '') {
+            $this->line('  <fg=red>FAIL</>  --admin-email needs --admin-name; no account created');
+
+            return;
+        }
+
+        if (filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
+            $this->line('  <fg=red>FAIL</>  --admin-email is not an email address; no account created');
+
+            return;
+        }
+
+        $password = is_string($file) && $file !== '' && is_readable($file) ? file_get_contents($file) : false;
+
+        if (! is_string($password)) {
+            $this->line('  <fg=red>FAIL</>  --admin-email needs a readable --admin-password-file; no account created');
+
+            return;
+        }
+
+        $this->createAdministrator(trim($name), $email, rtrim($password, "\r\n"));
+    }
+
+    /**
+     * The account and its two roles, under the password policy, in one
+     * transaction. Both paths come here, so neither can be the weaker one.
+     */
+    private function createAdministrator(string $name, string $email, string $password): void
+    {
         /*
          * 🛑 The SAME policy every later password change uses, not a weaker
          * one of this command's own.
