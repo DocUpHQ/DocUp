@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Operations\AsvsEvidence;
 use Illuminate\Console\Command;
 use Symfony\Component\Yaml\Yaml;
 
@@ -43,6 +44,10 @@ use Symfony\Component\Yaml\Yaml;
  *   L3 requirement DocUp does not target is extra credit, and conflating it
  *   with the target set would overstate coverage.
  *
+ * - **With `--evidence`, a cited test that did not pass** (RM-72). The gate's
+ *   jobs write JUnit reports and a job of its own judges every citation
+ *   against them: passed somewhere and failed nowhere. See AsvsEvidence.
+ *
  * It deliberately does NOT run the tests. The release gate does that (§9.4),
  * and a checker that ran the suite could not be the fast, always-on check that
  * catches a renamed method in a pull request.
@@ -53,7 +58,8 @@ final class AsvsCommand extends Command
         {--check : Exit non-zero if the matrix is incomplete or cites anything that does not exist}
         {--json : Machine-readable output}
         {--chapter= : Report one chapter only, e.g. V6}
-        {--publish : Regenerate the published page from the matrix}';
+        {--publish : Regenerate the published page from the matrix}
+        {--evidence= : A directory of JUnit reports; every cited test must have passed in one and failed in none}';
 
     protected $description = 'Check the ASVS 5.0.0 conformance matrix against the standard and the test suite (SPEC 9.3.1)';
 
@@ -115,6 +121,20 @@ final class AsvsCommand extends Command
             'stale' => $this->staleIdentifiers($index),
             'malformed' => $this->malformedRows($rows),
         ];
+
+        // RM-72: existing is not passing. With the gate's JUnit reports, a
+        // citation that never ran, or only ever skipped, is a problem too.
+        $evidence = $this->option('evidence');
+
+        if (is_string($evidence) && $evidence !== '') {
+            try {
+                $problems['unproven'] = AsvsEvidence::fromDirectory($evidence)->unproven($rows);
+            } catch (\RuntimeException $e) {
+                $this->error('  '.$e->getMessage());
+
+                return self::FAILURE;
+            }
+        }
 
         $extra = array_values(array_diff(array_keys($rows), $target));
 
@@ -476,6 +496,7 @@ final class AsvsCommand extends Command
             'missing' => 'Targeted requirements with no row',
             'duplicate' => 'Requirements with more than one row',
             'unresolved' => 'Cited tests that do not exist',
+            'unproven' => 'Cited tests that never passed in the gate',
             'unaccepted' => 'Compensating controls with no acceptance',
             'unreasoned' => 'Not-applicable rows with no reason',
             'stale' => 'ASVS identifiers not in the 5.0.0 index (SPEC 9.3.1)',
