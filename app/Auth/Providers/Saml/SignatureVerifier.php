@@ -125,7 +125,7 @@ final readonly class SignatureVerifier
             );
         }
 
-        $this->assertAlgorithms($signature);
+        $algorithm = $this->assertAlgorithms($signature);
 
         $dsig = new XMLSecurityDSig;
 
@@ -171,7 +171,16 @@ final readonly class SignatureVerifier
          */
         $this->assertReferenceNames($signature, $element);
 
-        $key = new XMLSecurityKey(XMLSecurityKey::RSA_SHA256, ['type' => 'public']);
+        /*
+         * The key is typed by the signature's own, allow-listed method
+         * (RM-108). xmlseclibs refuses a SignatureMethod that does not match
+         * the key's algorithm, so a key fixed at RSA-SHA256 failed every other
+         * algorithm on the list: IdPs signing with RSA-SHA384/512 or ECDSA
+         * could not sign anyone in. The method was checked against the
+         * allowlist above; a method naming a key type the certificate is not
+         * fails the cryptographic check, never the allowlist.
+         */
+        $key = new XMLSecurityKey($algorithm, ['type' => 'public']);
 
         try {
             $key->loadKey($certificate, false, true);
@@ -321,9 +330,11 @@ final readonly class SignatureVerifier
     /**
      * The algorithm allowlist, over both the signature and the digest.
      *
+     * @return string the signature algorithm, one of {@see self::SIGNATURE_ALGORITHMS}
+     *
      * @throws SamlRefused
      */
-    private function assertAlgorithms(\DOMElement $signature): void
+    private function assertAlgorithms(\DOMElement $signature): string
     {
         $signedInfo = SafeXml::child($signature, self::DSIG, 'SignedInfo');
 
@@ -376,6 +387,8 @@ final readonly class SignatureVerifier
                 );
             }
         }
+
+        return $algorithm;
     }
 
     /**

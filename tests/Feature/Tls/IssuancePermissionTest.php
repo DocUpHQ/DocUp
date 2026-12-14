@@ -23,11 +23,13 @@ use App\Tls\IssuancePermission;
 use App\Tls\PermissionVerdict;
 use App\Tls\PermittedHosts;
 use App\Tls\RegisteredDomain;
+use App\Tls\WildcardZones;
 use Illuminate\Cache\RateLimiter;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Tests\Support\AbuseCorpus;
 use Tests\Support\FakeDnsRecords;
 use Tests\TestCase;
 
@@ -194,6 +196,44 @@ final class IssuancePermissionTest extends TestCase
 
         $this->assertSame(PermissionVerdict::NotPointedHere, $permission->decide($host));
         $this->assertSame(0, CertificateIssuanceAttempt::query()->count());
+    }
+
+    /**
+     * 🛑 RM-125 (§8.10.6): a private answer is not "pointed here".
+     *
+     * With no ingress declared, the apex lookup stands in for one. If the
+     * apex and a tenant's hostname both answer 10.0.0.5, the old check
+     * called the hostname pointed here because two private addresses
+     * matched. Neither answer counts, so nothing is certified on its say-so.
+     */
+    public function test_a_private_answer_never_points_a_host_here(): void
+    {
+        config(['domains.ingress_addresses' => []]);
+        $host = 'internal.'.$this->uniqueApex();
+        $this->verifiedDomain($host);
+
+        $permission = $this->permission($this->resolversSeeing([
+            WildcardZones::all()[0] => ['10.0.0.5'],
+            $host => ['10.0.0.5', '169.254.169.254'],
+        ]));
+
+        $this->assertSame(AbuseCorpus::expect('domain-007'), $permission->decide($host)->value);
+        $this->assertSame(0, CertificateIssuanceAttempt::query()->count());
+    }
+
+    /**
+     * An internal installation that DECLARES its private ingress is the
+     * operator saying so, and a hostname answering with it is pointed here.
+     */
+    public function test_a_declared_private_ingress_is_honoured(): void
+    {
+        config(['domains.ingress_addresses' => ['10.0.0.5']]);
+        $host = 'intranet.'.$this->uniqueApex();
+        $this->verifiedDomain($host);
+
+        $permission = $this->permission($this->resolversSeeing([$host => ['10.0.0.5']]));
+
+        $this->assertSame(PermissionVerdict::Permitted, $permission->decide($host));
     }
 
     /**

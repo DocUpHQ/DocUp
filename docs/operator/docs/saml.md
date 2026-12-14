@@ -56,7 +56,7 @@ implement them take no options at all — a test fails the build if one grows a
 |---|---|
 | **Signature on the Response *and* the Assertion** | A signed envelope carrying an assertion somebody else wrote |
 | **The signed element is the element DocUp reads** | Signature wrapping: a valid signature pointed at a decoy |
-| **An algorithm allowlist** | SHA-1 digests, and HMAC "signatures" whose key is shared |
+| **An algorithm allowlist** — RSA-SHA256, RSA-SHA384, RSA-SHA512 and ECDSA-SHA256/384/512 (P-256, P-384, P-521), all accepted | SHA-1 digests, and HMAC "signatures" whose key is shared |
 | **`<Issuer>` on both elements** | A multi-tenant provider's other tenant |
 | **Exact `Destination`** | A response captured at another service provider and replayed here |
 | **Exact `Audience`** | An assertion minted for another service provider at your provider |
