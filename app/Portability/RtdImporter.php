@@ -607,13 +607,23 @@ final readonly class RtdImporter
                 continue;
             }
 
-            $this->invitations->issue(
+            [$invitation, $code] = $this->invitations->issue(
                 organisation: $organisation,
                 email: $email,
                 role: Role::ProjectMaintainer,
                 invitedBy: $options->invitedBy,
                 scope: Scope::Project,
                 scopeId: $project->id,
+            );
+
+            // RM-61: the plaintext code is returned once and never stored, so
+            // the report is the only place the link can go.
+            $report->invitation(
+                $rtd->slug,
+                $username,
+                $email,
+                route('invitations.show', ['code' => $code]),
+                $invitation->expires_at?->toJSON(),
             );
         }
     }

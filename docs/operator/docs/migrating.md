@@ -48,9 +48,15 @@ Read the Docs publishes, and the import report names each one it hits.
 
 - **Email addresses.** Read the Docs' API carries a username and no address,
   anywhere, for anybody. So an invitation needs an address from you:
-  `--maintainer=rbrennan:rowan@example.com`, repeatable. Without one, the
-  username is reported and nothing is sent — an invitation to a guessed address
-  is an access grant sent to a stranger.
+  `--maintainer=rbrennan:rowan@example.com`, repeatable, with
+  `--invited-by=you@example.com` naming the administrator the invitation comes
+  from. Without an address, the username is reported and nothing is sent — an
+  invitation to a guessed address is an access grant sent to a stranger.
+  DocUp does not send the invitation for you: the committed run prints each
+  maintainer's acceptance link **once**, and `--json` carries it under
+  `invitations`, because only a hash of the code is kept. Send it to them. A
+  dry run names who would be invited and prints no link, because its
+  invitation is rolled back with everything else.
 - **Custom domains.** There is no API endpoint that lists them. The importer
   finds the one in the project's documentation URL; add any others with
   `--domain=docs.example.com`, repeatable.
