@@ -1,0 +1,213 @@
+<?php
+
+// SPDX-FileCopyrightText: 2026 The DocUp contributors
+// SPDX-License-Identifier: Apache-2.0
+
+declare(strict_types=1);
+
+namespace Tests\Feature\Assurance;
+
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+use Symfony\Component\Yaml\Yaml;
+
+/**
+ * 🛑 §9.2's budgets are measured in CI, and a figure nobody measured is not a
+ * pass (RM-148, RM-203).
+ *
+ * `perf.yml` seeds §9.2's scale and runs `docup:perf:measure`.
+ * `.github/scripts/perf-judge.php` decides the verdict. These tests hold the
+ * judge to failing on a breach, a missing row and an empty row. They hold
+ * the one known breach (search, RM-30) to a warning that becomes a failure
+ * once the breach goes away. They also hold the workflow to measuring at
+ * the seeder's full scale and to raising an issue on a scheduled failure.
+ */
+final class PerformanceJobTest extends TestCase
+{
+    private const string ROOT = __DIR__.'/../../..';
+
+    private const array KNOWN = ['search: ' => 'RM-30'];
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        require_once self::ROOT.'/.github/scripts/perf-judge.php';
+    }
+
+    #[Test]
+    public function the_figures_are_read_after_the_detail_lines(): void
+    {
+        $rows = \PerfJudge::parse("  search scope ........ 20 builds\n".self::json(self::rows()));
+
+        $this->assertSame(['resolution', 'authorisation', 'search: rare term'], array_keys($rows));
+        $this->assertSame(200, $rows['resolution']['samples']);
+        $this->assertSame(0.0015, $rows['resolution']['p95']);
+    }
+
+    #[Test]
+    public function output_with_no_figures_is_an_error(): void
+    {
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('no JSON object');
+
+        \PerfJudge::parse('§9.2 budget breached: resolution.');
+    }
+
+    #[Test]
+    public function a_row_without_a_figure_is_an_error(): void
+    {
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('row `resolution` has no p95');
+
+        \PerfJudge::parse(self::json(['resolution' => ['samples' => 1, 'p50' => 0, 'p99' => 0, 'max' => 0, 'budget' => 0.015]]));
+    }
+
+    #[Test]
+    public function every_budget_within_its_limit_passes(): void
+    {
+        $rows = self::rows();
+        $rows['search: rare term']['p95'] = 0.150;
+
+        $this->assertSame(['failures' => [], 'warnings' => []], \PerfJudge::judge(self::typed($rows), []));
+    }
+
+    #[Test]
+    public function a_resolution_breach_fails(): void
+    {
+        $rows = self::rows();
+        $rows['resolution']['p95'] = 0.0151;
+
+        $verdict = \PerfJudge::judge(self::typed($rows), self::KNOWN);
+
+        $this->assertSame(['resolution p95 15.100 ms, budget 15.000 ms'], $verdict['failures']);
+    }
+
+    /** At exactly the budget, the figure is within it: §9.2 says "under", and a tie is not a breach worth a page. */
+    #[Test]
+    public function a_figure_at_exactly_the_budget_passes(): void
+    {
+        $rows = self::rows();
+        $rows['authorisation']['p95'] = 0.010;
+
+        $this->assertSame([], \PerfJudge::judge(self::typed($rows), self::KNOWN)['failures']);
+    }
+
+    #[Test]
+    public function the_known_search_breach_warns_and_names_its_ticket(): void
+    {
+        $verdict = \PerfJudge::judge(self::typed(self::rows()), self::KNOWN);
+
+        $this->assertSame([], $verdict['failures']);
+        $this->assertSame(['search: rare term p95 774.450 ms, budget 200.000 ms: known breach, RM-30'], $verdict['warnings']);
+    }
+
+    /** The ratchet: the exception goes when the problem does. */
+    #[Test]
+    public function a_known_breach_that_no_longer_breaches_fails_until_it_is_deleted(): void
+    {
+        $rows = self::rows();
+        $rows['search: rare term']['p95'] = 0.150;
+
+        $verdict = \PerfJudge::judge(self::typed($rows), self::KNOWN);
+
+        $this->assertSame(['every `search: ` row now meets its budget: delete its KNOWN_BREACHES entry (RM-30)'], $verdict['failures']);
+    }
+
+    #[Test]
+    public function a_row_with_no_samples_fails(): void
+    {
+        $rows = self::rows();
+        $rows['authorisation']['samples'] = 0;
+        $rows['authorisation']['p95'] = 0.0;
+
+        $this->assertSame(
+            ['authorisation has no samples, so its figure was never measured'],
+            \PerfJudge::judge(self::typed($rows), self::KNOWN)['failures'],
+        );
+    }
+
+    #[Test]
+    public function a_missing_measurement_fails(): void
+    {
+        $rows = self::rows();
+        unset($rows['authorisation'], $rows['search: rare term']);
+
+        $this->assertSame(
+            ['authorisation was not measured', 'no search band was measured'],
+            \PerfJudge::judge(self::typed($rows), self::KNOWN)['failures'],
+        );
+    }
+
+    #[Test]
+    public function the_summary_shows_every_figure_and_its_verdict(): void
+    {
+        $summary = \PerfJudge::summary(self::typed(self::rows()));
+
+        $this->assertStringContainsString('| resolution | 200 | 1.000 ms | 1.500 ms | 2.000 ms | 3.000 ms | 15.000 ms | within |', $summary);
+        $this->assertStringContainsString('| search: rare term | 200 | 700.000 ms | 774.450 ms | 800.000 ms | 900.000 ms | 200.000 ms | OVER |', $summary);
+    }
+
+    /** The shipped list holds exactly the one recorded breach. */
+    #[Test]
+    public function the_only_known_breach_is_search_under_rm_30(): void
+    {
+        $this->assertSame(['search: '], array_keys(\PerfJudge::KNOWN_BREACHES));
+        $this->assertStringStartsWith('RM-30:', \PerfJudge::KNOWN_BREACHES['search: ']);
+    }
+
+    /**
+     * 🛑 The workflow measures at the seeder's full scale, judges with the
+     * script, keeps the figures, and raises an issue on an unwatched failure.
+     */
+    #[Test]
+    public function the_workflow_seeds_full_scale_measures_and_judges(): void
+    {
+        $workflow = Yaml::parse((string) file_get_contents(self::ROOT.'/.github/workflows/perf.yml'));
+        $this->assertIsArray($workflow);
+
+        $triggers = $workflow['on'] ?? $workflow[true] ?? [];
+        $this->assertArrayHasKey('schedule', $triggers);
+        $this->assertArrayHasKey('workflow_dispatch', $triggers);
+
+        $runs = array_column($workflow['jobs']['measure']['steps'], 'run');
+        $script = implode("\n", array_map(strval(...), $runs));
+
+        $this->assertMatchesRegularExpression('/artisan docup:perf:seed\s*$/m', $script, 'the seed must run at its defaults, §9.2\'s scale');
+        $this->assertStringContainsString('artisan docup:perf:measure --json', $script);
+        $this->assertStringContainsString('php .github/scripts/perf-judge.php storage/logs/perf.txt', $script);
+        $this->assertStringNotContainsString('continue-on-error', (string) file_get_contents(self::ROOT.'/.github/workflows/perf.yml'));
+
+        $uses = array_column($workflow['jobs']['measure']['steps'], 'uses');
+        $this->assertNotEmpty(array_filter($uses, static fn (string $use): bool => str_starts_with($use, 'actions/upload-artifact@')));
+
+        $this->assertSame(['measure'], $workflow['jobs']['notify']['needs']);
+        $this->assertSame(['issues' => 'write'], $workflow['jobs']['notify']['permissions']);
+        $this->assertSame(['contents' => 'read'], $workflow['permissions']);
+    }
+
+    /** @return array<string, array<string, int|float>> */
+    private static function rows(): array
+    {
+        return [
+            'resolution' => ['samples' => 200, 'p50' => 0.001, 'p95' => 0.0015, 'p99' => 0.002, 'max' => 0.003, 'budget' => 0.015],
+            'authorisation' => ['samples' => 200, 'p50' => 0.0002, 'p95' => 0.00026, 'p99' => 0.0003, 'max' => 0.0005, 'budget' => 0.010],
+            'search: rare term' => ['samples' => 200, 'p50' => 0.700, 'p95' => 0.77445, 'p99' => 0.800, 'max' => 0.900, 'budget' => 0.200],
+        ];
+    }
+
+    /**
+     * @param  array<string, array<string, int|float>>  $rows
+     * @return array<string, array{samples: int, p50: float, p95: float, p99: float, max: float, budget: float}>
+     */
+    private static function typed(array $rows): array
+    {
+        return \PerfJudge::parse(self::json($rows));
+    }
+
+    /** @param  array<string, mixed>  $rows */
+    private static function json(array $rows): string
+    {
+        return json_encode($rows, JSON_PRETTY_PRINT | JSON_PRESERVE_ZERO_FRACTION | JSON_THROW_ON_ERROR)."\n";
+    }
+}

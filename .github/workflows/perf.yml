@@ -1,0 +1,181 @@
+# §9.2's latency budgets, measured at §9.2's scale on a clean runner
+# (RM-148, RM-203).
+#
+# Until this workflow, the resolution and authorisation figures in P19 and
+# P37's exit criteria were hand-run once and lived only in the build log,
+# which is not in the repository. Now `docup:perf:seed` builds §9.2's scale
+# here: 500 projects, 10,000 versions, 2,000 domains and 500,000 search
+# sections. `docup:perf:measure` times every budget against it, and
+# `.github/scripts/perf-judge.php` decides the verdict and writes the
+# figures to the run's summary.
+#
+# 🛑 What this measures, plainly. It is the application work behind each
+# budget, on one GitHub-hosted runner, with one caller and a warm cache,
+# which is the claim §9.2 makes and PerfMeasureCommand's docblock
+# qualifies. It is not reference hardware and not a load test. A shared
+# runner is slower and noisier than a dedicated machine, so a pass here is
+# conservative, while a breach is a signal to re-measure on reference
+# hardware before believing it.
+#
+# 🛑 One budget is known to be breached: search on the default driver
+# (RM-30, §18.4). perf-judge.php names it in a warning, and fails the run
+# when the breach goes away, so the exception has to be deleted.
+#
+# Not on every push. Seeding half a million sections and timing them takes
+# tens of minutes, and SPEC 9.4 keeps that class of check off the
+# per-change path. It runs weekly, on demand, and on a pull request that
+# changes code on the measured paths.
+name: perf
+
+on:
+  schedule:
+    # Wednesdays at 04:41 UTC: an odd minute, away from the :00 queue, and
+    # a different day from scanners.yml so the two do not share a runner pool.
+    - cron: '41 4 * * 3'
+  workflow_dispatch:
+
+  # 🛑 Path-filtered, so this can never be a required status check (the same
+  # reason scanners.yml gives).
+  pull_request:
+    paths:
+      - app/Serving/**
+      - app/Access/**
+      - app/Search/**
+      - app/Console/Commands/PerfMeasureCommand.php
+      - app/Console/Commands/PerfSeedCommand.php
+      - database/migrations/**
+      - .github/scripts/perf-judge.php
+      - .github/workflows/perf.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perf-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  measure:
+    name: §9.2 budgets at §9.2's scale
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Compose an environment
+        run: |
+          set -euo pipefail
+          cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env
+          {
+            printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)"
+            printf 'APP_ENV=local\n'
+            printf 'DOCUP_AUDIT_KEY=%s\n' "$(openssl rand -hex 32)"
+            printf 'DOCUP_APP_HOST=docup.localhost\n'
+            printf 'DOCUP_DOCS_APEX=docup-docs.localhost\n'
+            printf 'DOCUP_PREVIEW_APEX=docup-previews.localhost\n'
+            printf 'DOCUP_ASSET_HOST=assets.docup-docs.localhost\n'
+          } >> .env
+
+      - name: Build the image
+        run: docker compose build app
+
+      - name: Install dependencies
+        env:
+          COMPOSER_AUTH: '{"github-oauth":{"github.com":"${{ secrets.GITHUB_TOKEN }}"}}'
+        run: |
+          docker compose run --rm --no-deps -e COMPOSER_AUTH app \
+            composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Start the stack
+        run: docker compose up -d db cache app
+
+      - name: Migrate
+        run: |
+          set -euo pipefail
+          for _ in $(seq 1 30); do
+            if docker compose exec -T app php artisan migrate --force --no-interaction; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::migrations never succeeded"
+          exit 1
+
+      # §9.2's scale, at the seeder's defaults. 🛑 No option here may lower
+      # them: a figure from a smaller corpus is fast and says nothing, and
+      # docup:perf:measure refuses to time anything below §9.2's scale.
+      - name: Seed §9.2's scale
+        run: docker compose exec -T app php artisan docup:perf:seed
+
+      # 200 samples per measurement rather than the command's 2,000.
+      # Each search sample costs about 0.8 s at this scale on the default
+      # driver (RM-30), so 2,000 per band would not fit the job's timeout.
+      # A p95 from 200 sorted samples is the 190th: coarse, but exact.
+      - name: Measure
+        run: |
+          set -uo pipefail
+          status=0
+          docker compose exec -T -e NO_COLOR=1 app \
+            php artisan docup:perf:measure --json --iterations=200 --warmup=20 \
+            > storage/logs/perf.txt || status=$?
+          cat storage/logs/perf.txt
+          echo "docup:perf:measure exited ${status}; perf-judge.php decides the verdict"
+
+      # In the application's container, so the script runs on the PHP the
+      # project ships rather than whatever the runner image carries.
+      - name: Judge against §9.2
+        run: |
+          set -uo pipefail
+          status=0
+          docker compose exec -T app \
+            php .github/scripts/perf-judge.php storage/logs/perf.txt storage/logs/perf-summary.md || status=$?
+          cat storage/logs/perf-summary.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+          exit "$status"
+
+      - name: Keep the figures
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: perf-${{ github.sha }}
+          path: storage/logs/perf.txt
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Logs, on failure
+        if: failure()
+        run: docker compose logs --tail 200
+
+  # A scheduled run nobody watches would fail in silence, so a failure
+  # opens an issue, or adds to the one already open (as scanners.yml does).
+  notify:
+    name: Open or update the performance issue
+    needs: [measure]
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    permissions:
+      issues: write
+
+    steps:
+      - name: Open or update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          gh label create performance --repo "$GITHUB_REPOSITORY" \
+            --color FBCA04 --description 'Raised by perf.yml' --force >/dev/null
+          number="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
+            --label performance --json number --jq '.[0].number // empty')"
+          body="A §9.2 budget was breached, or the measurement did not finish: ${RUN_URL}. Re-measure on reference hardware before believing a breach (perf.yml says why)."
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --repo "$GITHUB_REPOSITORY" --body "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" \
+              --title 'A §9.2 performance budget is failing' \
+              --label performance --body "$body"
+          fi

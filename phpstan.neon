@@ -28,6 +28,7 @@ parameters:
         - .github/scripts/mutation-score.php
         - .github/scripts/mutation-scope.php
         - .github/scripts/mutation-uncovered.php
+        - .github/scripts/perf-judge.php
     excludePaths:
         analyseAndScan:
             - bootstrap/cache
