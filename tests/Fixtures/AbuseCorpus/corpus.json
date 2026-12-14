@@ -4112,6 +4112,14 @@
       "input": "Domains::add() of victim.<docs apex>, x.<preview apex> or x.<app host> as a tenant's custom domain",
       "expect": "domain.host_reserved",
       "note": "S2-14 (RM-175). Only the exact apexes were refused, so a tenant could file a claim on another tenant's default subdomain, which the host matcher tries a custom domain before. One DNS mistake would then let it shadow that subdomain. Expected: any name equal to or beneath an installation origin is refused, except the installation's own default subdomain, and a sibling that only shares the suffix's letters stays claimable."
+    },
+    {
+      "id": "webhook-001",
+      "category": "webhook",
+      "defends": "8.19.3",
+      "input": "a genuine Standard Webhooks delivery (GitLab signing token) captured and resent inside its five-minute window, once unchanged and once with a fresh unsigned X-Gitlab-Event-UUID",
+      "expect": "webhook.delivery_replayed",
+      "note": "S2-15 (RM-176). Only the three timestamp-less schemes were recorded in the delivery ledger, so a captured Standard Webhooks delivery re-triggered its builds for as long as the window stayed open. Expected: the second delivery is refused with 401 and audited, the ledger keyed on the SIGNED webhook-id so that changing the provider's unsigned id does not make it new."
     }
   ]
 }

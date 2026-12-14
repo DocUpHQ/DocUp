@@ -173,7 +173,12 @@ swept by `docup:webhooks:prune`, and the window covers replay payloads too.
 
 Incoming deliveries are verified against the provider's own signature scheme
 over the raw body, with a five-minute timestamp window where the provider
-supplies one.
+supplies one. Every verified delivery is also recorded by its identifier, so
+the same delivery sent twice is refused the second time, even inside the
+window. Where the scheme signs the identifier (Standard Webhooks'
+`webhook-id`, which GitLab's signing token uses), that signed identifier is
+the one recorded: changing an unsigned header does not make an old delivery
+new.
 
 🛑 **Bitbucket supplies no timestamp**, so for Bitbucket — and for any
 provider that omits one — replay protection falls back to **delivery-id

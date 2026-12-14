@@ -155,6 +155,49 @@ final class SkipRuleAndFanoutTest extends TestCase
     }
 
     /**
+     * §8.5.4's first dedup layer: each version's request is keyed on the
+     * delivery AND the version, so one delivery fanning out is one row per
+     * version and a redelivery collides with its first attempt.
+     */
+    public function test_each_request_is_keyed_on_the_delivery_and_its_version(): void
+    {
+        $outcome = $this->fanout->dispatch($this->repository, $this->push(['docs/alpha/index.md'], deliveryId: 'delivery-keyed'));
+
+        $this->assertCount(2, $outcome->enqueued);
+
+        foreach ($outcome->enqueued as $request) {
+            $this->assertSame('delivery-keyed:'.bin2hex($request->project_version_id), $request->delivery_id);
+        }
+    }
+
+    /** A push with no delivery id (a poll, say) leaves its requests unkeyed. */
+    public function test_a_push_without_a_delivery_id_is_not_keyed(): void
+    {
+        $outcome = $this->fanout->dispatch($this->repository, $this->push(['docs/alpha/index.md'], deliveryId: null));
+
+        $this->assertCount(2, $outcome->enqueued);
+        $this->assertNull($outcome->enqueued[0]->delivery_id);
+    }
+
+    /**
+     * RM-176: the 33-character version suffix used to push a provider id
+     * over 158 characters past the column's 191, failing the delivery with
+     * a database error. The combined key is now bounded.
+     */
+    public function test_a_long_delivery_id_still_keys_each_request(): void
+    {
+        $id = str_repeat('d', 180);
+
+        $outcome = $this->fanout->dispatch($this->repository, $this->push(['docs/alpha/index.md'], deliveryId: $id));
+
+        $this->assertCount(2, $outcome->enqueued);
+        $this->assertSame(
+            'sha256:'.hash('sha256', $id.':'.bin2hex($outcome->enqueued[0]->project_version_id)),
+            $outcome->enqueued[0]->delivery_id,
+        );
+    }
+
+    /**
      * 🛑 "An over-cap changed-files payload rebuilds everything."
      *
      * §8.5.4: "Where a provider may truncate its changed-file arrays, the
@@ -470,10 +513,10 @@ final class SkipRuleAndFanoutTest extends TestCase
     }
 
     /** @param list<string> $paths */
-    private function push(array $paths, string $ref = 'main', bool $truncated = false): PushEvent
+    private function push(array $paths, string $ref = 'main', bool $truncated = false, ?string $deliveryId = 'random'): PushEvent
     {
         return new PushEvent(
-            deliveryId: 'delivery-'.bin2hex(random_bytes(4)),
+            deliveryId: $deliveryId === 'random' ? 'delivery-'.bin2hex(random_bytes(4)) : $deliveryId,
             event: 'push',
             repositoryIdentifier: '7777',
             refName: $ref,

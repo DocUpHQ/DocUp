@@ -19,6 +19,7 @@ use App\Models\Repository;
 use App\Versions\DiscoveredRef;
 use App\Versions\RefKind;
 use App\Versions\RefSync;
+use App\Webhooks\DeliveryLedger;
 use App\Webhooks\PushEvent;
 
 /**
@@ -507,11 +508,17 @@ final readonly class RepositoryFanout implements BuildRequestSink
      * them into the first project's row. The version id makes the key
      * unique per request while keeping a REDELIVERY of the same push
      * colliding with its first attempt, which is what the layer is for.
+     *
+     * Bounded after the suffix is added (RM-176): the suffix is 33
+     * characters, so any provider id over 158 used to overflow
+     * `build_requests.delivery_id` and fail the whole delivery with a 500.
      */
     private function deliveryKeyFor(PushEvent $event, ProjectVersion $version): ?string
     {
-        return $event->deliveryId === null
-            ? null
-            : $event->deliveryId.':'.bin2hex($version->id);
+        if ($event->deliveryId === null) {
+            return null;
+        }
+
+        return DeliveryLedger::key($event->deliveryId.':'.bin2hex($version->id));
     }
 }
