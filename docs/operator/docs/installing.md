@@ -3,13 +3,31 @@
 The shipped stack is `docker compose`. It brings up the application, a MySQL
 8.4 database, Valkey, a queue worker, a scheduler and the build runner.
 
-```
+The install is the same sequence as the README's, command for command
+(`InstallSequenceTest` holds the two to each other):
+
+```bash
 cp .env.example .env
-# set DB_PASSWORD and DB_ROOT_PASSWORD (`openssl rand -hex 24` each; compose
-# refuses to start without them), APP_KEY, DOCUP_AUDIT_KEY, and the two origins
+sed -i "s/^DB_PASSWORD=$/DB_PASSWORD=$(openssl rand -hex 24)/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=$(openssl rand -hex 24)/" .env
+# for a real installation, set DOCUP_APP_HOST, DOCUP_DOCS_APEX and DOCUP_PREVIEW_APEX in .env
 docker compose up -d
-docker compose exec app php artisan migrate --force
+docker compose exec app composer install --no-dev --optimize-autoloader
+docker run --rm -v "$PWD":/app -w /app node:24-alpine sh -c 'npm ci && npm run build'
+docker compose exec app php artisan docup:install
+docker compose up -d
+docker compose exec -T db sh -c 'mysql -u root -p"$MYSQL_ROOT_PASSWORD" docup' < deploy/mysql/init/10-audit-append-only.sql
+docker compose exec -T db sh -c 'mysql -u root -p"$MYSQL_ROOT_PASSWORD" --init-command="SET @docup_app_user = \"$MYSQL_USER\"" docup' < deploy/mysql/init/30-application-principal.sql
+docker compose exec app php artisan docup:doctor
 ```
+
+- `docup:install` makes `APP_KEY` and `DOCUP_AUDIT_KEY` if they are missing,
+  runs the migrations and creates the first administrator. Back up both keys,
+  separately ([keys](keys.md)).
+- The second `up` is needed: Compose reads `APP_KEY` from `.env` when a
+  container is created, and `restart` does not re-read it.
+- The two `mysql` lines are [the one manual step](#the-one-manual-step).
+- Skipping the `npm` build leaves every dashboard page blank. `docup:doctor`
+  fails on it by name.
 
 `.env.example` ships `APP_ENV=production` and `APP_DEBUG=false`. Keep both
 on any installation other machines can reach. With `APP_DEBUG=true`, the
