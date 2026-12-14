@@ -333,6 +333,7 @@ const PAGES = {
     ranking: { declared: true, ranking: [{ pattern: 'guide/*', weight: 2 }], ignore: ['drafts/*'] },
   },
   'Projects/Theme': {
+    t,
     project,
     revisions: [
       {

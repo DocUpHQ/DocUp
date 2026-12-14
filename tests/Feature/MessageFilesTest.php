@@ -45,7 +45,6 @@ final class MessageFilesTest extends TestCase
         'resources/js/Pages/Projects/Analytics.vue' => 57,
         'resources/js/Pages/Projects/PolicySimulator.vue' => 44,
         'resources/js/Pages/Projects/SearchSettings.vue' => 59,
-        'resources/js/Pages/Projects/Theme.vue' => 38,
     ];
 
     /** Every key in one locale's message files exists in every other's. */
