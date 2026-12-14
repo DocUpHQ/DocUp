@@ -40,7 +40,7 @@ one-line claim in DocUp's words instead, which is what makes it reviewable.
 | V2 Validation and Business Logic | 11 | 11 | 0 | 0 |
 | V3 Web Frontend Security | 19 | 17 | 1 | 1 |
 | V4 API and Web Service | 10 | 7 | 1 | 2 |
-| V5 File Handling | 13 | 11 | 1 | 1 |
+| V5 File Handling | 13 | 12 | 1 | 0 |
 | V6 Authentication | 35 | 30 | 3 | 2 |
 | V7 Session Management | 18 | 16 | 2 | 0 |
 | V8 Authorization | 13 | 10 | 1 | 2 |
@@ -53,7 +53,7 @@ one-line claim in DocUp's words instead, which is what makes it reviewable.
 | V15 Secure Coding and Architecture | 17 | 17 | 0 | 0 |
 | V16 Security Logging and Error Handling | 17 | 15 | 2 | 0 |
 | V17 WebRTC | 7 | 0 | 0 | 7 |
-| **Total** | **269** | **214** | **15** | **40** |
+| **Total** | **269** | **215** | **15** | **39** |
 
 ## V1 Encoding and Sanitization
 
@@ -1050,11 +1050,18 @@ A symlink in an archive is refused outright. There is no allowlist, because a do
 
 ### V5.2.6
 
-**Not applicable** · Level 3
+**Tested** · Level 3
 
-DocUp never decodes an image.
+The one image DocUp decodes, an uploaded branding asset, is refused from its header when it declares more pixels than the cap (4,000,000 by default), before any pixel buffer is allocated; a documentation image is never decoded at all.
 
-**Why it does not apply.** 🛑 §4.3/2 and §8.9.8: documentation bytes never traverse PHP, and nothing rewrites documentation on the serving path. An image inside a documentation tree is stored and handed to the edge as bytes; no pixel buffer is ever allocated for it, so there is no pixel flood to bound. The total-size and per-file caps still apply to it as bytes. The one place DocUp does decode an image is an organisation logo, which is not part of a documentation tree and is covered by V5.2.1's caps.
+**Note.** Re-dispositioned under RM-72. This row was "not applicable" on the ground that DocUp never decodes an image. That holds for documentation trees (§4.3/2, §8.9.8: their bytes never traverse PHP), but RasterReencoder decodes every raster logo, favicon and social image to strip metadata, which is exactly the pixel-flood surface this requirement names. The cap is checked by getimagesizefromstring, which reads the header and allocates nothing.
+
+<details><summary>Evidence (2)</summary>
+
+- `tests/Feature/Branding/AssetPipelineTest.php::test_a_decompression_bomb_is_refused_from_its_header`
+- `tests/Feature/Branding/AssetPipelineTest.php::test_a_large_logo_is_downscaled_and_a_small_one_is_left_alone`
+
+</details>
 
 ### V5.3.1
 
