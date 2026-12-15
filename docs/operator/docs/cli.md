@@ -84,7 +84,7 @@ machine asking the question wants the status, not a document.
 | `docup:organisations:create` | Create an organisation and its first administrator (§8.2.1) | yes |
 | `docup:organisations:inheritance-approval` | Require a second approver for role-inheritance changes (§8.2.9) | no — writes |
 | `docup:partitions:maintain` | Keep the partition horizon ahead of now, retire the audit log past retention, and alert when either cannot (SPEC 10.9, 8.22.1, 20.3) | yes |
-| `docup:perf:measure` | Measure §9.2's resolution and authorisation budgets at seeded scale | yes |
+| `docup:perf:measure` | Measure §9.2's resolution, authorisation, search, manifest and permission budgets at seeded scale | yes |
 | `docup:perf:seed` | Seed §9.2's measurement scale: 500 projects, 10,000 versions, 2,000 domains | no — writes |
 | `docup:policy:create` | Give a project a reader policy (§8.12.9) | no — writes |
 | `docup:policy:lint` | Re-validate every reader access rule and alert on reachability changes (SPEC 8.12.22) | yes |
