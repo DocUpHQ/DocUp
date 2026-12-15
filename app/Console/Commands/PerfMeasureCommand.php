@@ -422,8 +422,13 @@ final class PerfMeasureCommand extends Command
      * The php-fpm shape, as P04 measured it: the decode is paid on every
      * sample, because a request in that shape holds nothing between
      * requests. Mount paths are nested several segments deep, so the scan
-     * compares real prefixes rather than one level of names. The path asked
-     * for varies with the sample, so each scan does its own work.
+     * compares real prefixes rather than one level of names. Each sample asks
+     * for a path inside a different mount, so each scan does its own work.
+     *
+     * 🛑 Every sample's match is checked against the mount its path was made
+     * for, outside the timed span. A scan that matched the wrong mount, or
+     * nothing, would be fast and meaningless, so a single wrong answer voids
+     * the row.
      *
      * @return array{samples: int, p50: float, p95: float, p99: float, max: float, budget: float, cold_p95: float, wide_p95?: float, matched_median?: int, corpus?: int, gated?: string}
      */
@@ -442,13 +447,22 @@ final class PerfMeasureCommand extends Command
         }
 
         $payload = json_encode(['schema' => 'docup.version-manifest/2', 'mounts' => $mounts], JSON_THROW_ON_ERROR);
-        $sample = static function (int $i) use ($resolver, $payload): float {
+        $wrong = 0;
+        $sample = static function (int $i) use ($resolver, $payload, $mounts, &$wrong): float {
+            $expected = $mounts[$i % self::MANIFEST_MOUNTS]['mount_path'];
+            $path = ltrim($expected.'/guide/page-'.$i.'.html', '/');
+
             $began = hrtime(true);
             /** @var array{mounts: list<array{mount_path: string, build_id: string}>} $decoded */
             $decoded = json_decode($payload, true, 64, JSON_THROW_ON_ERROR);
-            $resolver->resolveMount($decoded['mounts'], sprintf('area%d/part%d/section%d/guide/page-%d.html', $i % 7, $i % 13, $i % self::MANIFEST_MOUNTS, $i));
+            $match = $resolver->resolveMount($decoded['mounts'], $path);
+            $elapsed = (hrtime(true) - $began) / 1e9;
 
-            return (hrtime(true) - $began) / 1e9;
+            if ($match?->mountPath !== $expected) {
+                $wrong++;
+            }
+
+            return $elapsed;
         };
 
         for ($i = 0; $i < $warmup; $i++) {
@@ -459,6 +473,12 @@ final class PerfMeasureCommand extends Command
 
         for ($i = 0; $i < $iterations; $i++) {
             $samples[] = $sample($i);
+        }
+
+        if ($wrong > 0) {
+            $this->components->error(sprintf('The longest-prefix match chose the wrong mount %d times.', $wrong));
+
+            return [...$this->summarise([], self::BUDGETS['manifest'], []), 'gated' => self::GATED['manifest']];
         }
 
         return [...$this->summarise($samples, self::BUDGETS['manifest'], []), 'gated' => self::GATED['manifest']];
