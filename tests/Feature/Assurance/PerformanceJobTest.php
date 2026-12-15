@@ -45,6 +45,15 @@ final class PerformanceJobTest extends TestCase
         $this->assertSame(0.0015, $rows['resolution']['p95']);
     }
 
+    /** The command prints its breach verdict after the JSON, as CI's first full run showed. */
+    #[Test]
+    public function the_figures_are_read_before_the_verdict_lines(): void
+    {
+        $rows = \PerfJudge::parse(self::json(self::rows())."\n   ERROR  §9.2 budget breached: search: rare term.\n");
+
+        $this->assertCount(3, $rows);
+    }
+
     #[Test]
     public function output_with_no_figures_is_an_error(): void
     {

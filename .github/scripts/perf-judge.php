@@ -55,8 +55,10 @@ final class PerfJudge
     /**
      * The JSON object `docup:perf:measure --json` prints last.
      *
-     * The command prints detail lines (the search scope) before the JSON,
-     * so the object is read from the first line that is exactly `{`.
+     * The command prints detail lines (the search scope) before the JSON
+     * and, on a breach, its verdict after it. So the object is read from the
+     * first line that is exactly `{` to the next line that is exactly `}`:
+     * pretty-printed, those are its own braces and nothing nested's.
      *
      * @param  string  $output  the command's standard output
      * @return array<string, array{samples: int, p50: float, p95: float, p99: float, max: float, budget: float}>
@@ -65,14 +67,15 @@ final class PerfJudge
      */
     public static function parse(string $output): array
     {
-        $lines = preg_split('/\R/u', $output) ?: [];
-        $start = array_search('{', array_map('rtrim', $lines), true);
+        $lines = array_map('rtrim', preg_split('/\R/u', $output) ?: []);
+        $start = array_search('{', $lines, true);
+        $end = $start === false ? false : array_search('}', array_slice($lines, (int) $start, null, true), true);
 
-        if ($start === false) {
+        if ($start === false || $end === false) {
             throw new RuntimeException('the measurement printed no JSON object');
         }
 
-        $decoded = json_decode(implode("\n", array_slice($lines, (int) $start)), true, 16, JSON_THROW_ON_ERROR);
+        $decoded = json_decode(implode("\n", array_slice($lines, (int) $start, (int) $end - (int) $start + 1)), true, 16, JSON_THROW_ON_ERROR);
 
         if (! is_array($decoded) || $decoded === []) {
             throw new RuntimeException('the measurement printed an empty result');
