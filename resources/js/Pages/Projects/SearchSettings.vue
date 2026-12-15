@@ -159,7 +159,7 @@ const supported = computed(() => props.capabilities.filter((row) => row.supporte
                    measured at 200,000 sections and no page render can repeat
                    it; presenting it as a live reading would over-claim a
                    precision this page does not have. -->
-              <span v-if="!row.live" class="text-gray-400">{{ t.measured }}</span>
+              <span v-if="!row.live" class="text-gray-500">{{ t.measured }}</span>
             </td>
           </tr>
         </tbody>

@@ -6,6 +6,12 @@
   dashboards they can open. `DashboardHomeController` decides the list with the
   same rule `ResolveOrganisation` applies to each `/o/{organisation}` request,
   so every link here opens.
+
+  🛑 No `dark:` classes, like every other page in the default layout. That
+  layout has no dark surface, so this page's `dark:` text was light text on
+  white under a dark system preference, at 1.04:1 for the heading. The real-
+  browser contrast sweep found it (RM-74, tests/Browser/dashboard-contrast).
+  A dark dashboard is a layout's change, not one page's.
 -->
 <script setup>
 import { Head, Link, useForm } from '@inertiajs/vue3'
@@ -23,44 +29,40 @@ const signOut = useForm({})
 
   <main class="mx-auto max-w-2xl p-8">
     <div class="flex items-baseline justify-between gap-4">
-      <h1 class="text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-50">
+      <h1 class="text-2xl font-semibold tracking-tight text-slate-900">
         {{ t.title }}
       </h1>
       <form @submit.prevent="signOut.post('/logout')">
         <button
           type="submit"
           :disabled="signOut.processing"
-          class="text-sm text-slate-600 underline dark:text-slate-400"
+          class="text-sm text-slate-600 underline"
         >
           {{ t.sign_out }}
         </button>
       </form>
     </div>
 
-    <p v-if="organisations.length === 0" class="mt-6 text-slate-600 dark:text-slate-400">
+    <p v-if="organisations.length === 0" class="mt-6 text-slate-600">
       {{ t.empty }}
     </p>
 
     <template v-else>
-      <p class="mt-2 text-sm text-slate-600 dark:text-slate-400">{{ t.intro }}</p>
+      <p class="mt-2 text-sm text-slate-600">{{ t.intro }}</p>
 
-      <ul
-        class="mt-6 divide-y divide-slate-200 rounded-lg border border-slate-200 dark:divide-slate-800 dark:border-slate-800"
-      >
+      <ul class="mt-6 divide-y divide-slate-200 rounded-lg border border-slate-200">
         <li
           v-for="organisation in organisations"
           :key="organisation.slug"
           class="flex items-center justify-between gap-4 px-4 py-3"
         >
           <span>
-            <span class="font-medium text-slate-900 dark:text-slate-100">{{
-              organisation.name
-            }}</span>
+            <span class="font-medium text-slate-900">{{ organisation.name }}</span>
             <code class="ml-2 text-xs text-slate-500">{{ organisation.slug }}</code>
           </span>
           <Link
             :href="`/o/${organisation.slug}/projects`"
-            class="text-sm font-medium text-blue-700 underline dark:text-blue-400"
+            class="text-sm font-medium text-blue-700 underline"
           >
             {{ t.open }}
           </Link>
