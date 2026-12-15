@@ -154,9 +154,12 @@ final class PerformanceHarnessTest extends TestCase
                 'resolution' => 0.015,
                 'authorisation' => 0.010,
                 'search' => 0.200,
+                'manifest' => 0.001,
+                'permission' => 0.005,
             ],
             $budgets,
-            '§9.2: resolution p95 < 15 ms, authorisation p95 < 10 ms, search p95 < 200 ms. '
+            '§9.2: resolution p95 < 15 ms, authorisation p95 < 10 ms, search p95 < 200 ms, '
+            .'manifest decode + longest-prefix match p99 < 1 ms, TLS permission endpoint < 5 ms from cache. '
             .'Lowering one of these to make a run pass is the thing §9.4 exists to prevent.',
         );
     }
@@ -198,17 +201,17 @@ final class PerformanceHarnessTest extends TestCase
     public function test_an_unmeasured_budget_is_named(): void
     {
         $row = ['samples' => 200];
-        $measured = ['resolution' => $row, 'authorisation' => $row, 'search: rare term (<1% of corpus)' => $row];
+        $measured = ['resolution' => $row, 'authorisation' => $row, 'search: rare term (<1% of corpus)' => $row, 'manifest' => $row, 'permission' => $row];
 
         $this->assertSame([], PerfMeasureCommand::unmeasured($measured));
-        $this->assertSame(['search'], PerfMeasureCommand::unmeasured(['resolution' => $row, 'authorisation' => $row]));
+        $this->assertSame(['search', 'manifest', 'permission'], PerfMeasureCommand::unmeasured(['resolution' => $row, 'authorisation' => $row]));
         $this->assertSame(['resolution'], PerfMeasureCommand::unmeasured(array_diff_key($measured, ['resolution' => true])));
         $this->assertSame(
             ['authorisation', 'search'],
             PerfMeasureCommand::unmeasured([...$measured, 'authorisation' => ['samples' => 0], 'search: mid term' => ['samples' => 0]]),
         );
         // A label that only begins with a budget's name is not that budget.
-        $this->assertSame(['search'], PerfMeasureCommand::unmeasured(['resolution' => $row, 'authorisation' => $row, 'searchable' => $row]));
+        $this->assertSame(['search'], PerfMeasureCommand::unmeasured([...array_diff_key($measured, ['search: rare term (<1% of corpus)' => true]), 'searchable' => $row]));
     }
 
     /**
@@ -283,5 +286,17 @@ final class PerformanceHarnessTest extends TestCase
         }
 
         $this->assertContains('public', array_column($rows->all(), 'scope'), 'an anonymous reader has something to search');
+    }
+
+    /** The manifest budget is judged at p99, as §9.2 states it; others at p95. */
+    #[Test]
+    public function test_the_gated_figure_is_the_stated_percentile(): void
+    {
+        $this->assertSame(0.002, PerfMeasureCommand::gatedFigure(['p95' => 0.001, 'p99' => 0.002, 'gated' => 'p99']));
+        $this->assertSame(0.001, PerfMeasureCommand::gatedFigure(['p95' => 0.001, 'p99' => 0.002]));
+        $this->assertSame(
+            ['manifest' => 'p99', 'permission' => 'p99'],
+            (new \ReflectionClass(PerfMeasureCommand::class))->getConstant('GATED'),
+        );
     }
 }

@@ -40,7 +40,9 @@ final class PerformanceJobTest extends TestCase
     {
         $rows = \PerfJudge::parse("  search scope ........ 20 builds\n".self::json(self::rows()));
 
-        $this->assertSame(['resolution', 'authorisation', 'search: rare term'], array_keys($rows));
+        $this->assertSame(['resolution', 'authorisation', 'search: rare term', 'manifest', 'permission'], array_keys($rows));
+        $this->assertSame('p95', $rows['resolution']['gated'], 'a row that states no percentile is judged at p95');
+        $this->assertSame('p99', $rows['manifest']['gated']);
         $this->assertSame(200, $rows['resolution']['samples']);
         $this->assertSame(0.0015, $rows['resolution']['p95']);
     }
@@ -51,7 +53,7 @@ final class PerformanceJobTest extends TestCase
     {
         $rows = \PerfJudge::parse(self::json(self::rows())."\n   ERROR  §9.2 budget breached: search: rare term.\n");
 
-        $this->assertCount(3, $rows);
+        $this->assertCount(5, $rows);
     }
 
     #[Test]
@@ -102,6 +104,28 @@ final class PerformanceJobTest extends TestCase
         $this->assertSame([], \PerfJudge::judge(self::typed($rows), self::KNOWN)['failures']);
     }
 
+    /** §9.2 states the manifest budget at p99: a p95 inside it does not pass a p99 over it. */
+    #[Test]
+    public function a_row_gated_at_p99_is_judged_at_p99(): void
+    {
+        $rows = self::rows();
+        $rows['manifest']['p99'] = 0.0012;
+
+        $this->assertSame(['manifest p99 1.200 ms, budget 1.000 ms'], \PerfJudge::judge(self::typed($rows), self::KNOWN)['failures']);
+    }
+
+    #[Test]
+    public function an_unknown_percentile_is_an_error(): void
+    {
+        $rows = self::rows();
+        $rows['manifest']['gated'] = 'p90';
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('row `manifest` is gated at an unknown percentile');
+
+        self::typed($rows);
+    }
+
     #[Test]
     public function the_known_search_breach_warns_and_names_its_ticket(): void
     {
@@ -140,10 +164,10 @@ final class PerformanceJobTest extends TestCase
     public function a_missing_measurement_fails(): void
     {
         $rows = self::rows();
-        unset($rows['authorisation'], $rows['search: rare term']);
+        unset($rows['authorisation'], $rows['search: rare term'], $rows['permission']);
 
         $this->assertSame(
-            ['authorisation was not measured', 'no search band was measured'],
+            ['authorisation was not measured', 'permission was not measured', 'no search band was measured'],
             \PerfJudge::judge(self::typed($rows), self::KNOWN)['failures'],
         );
     }
@@ -153,8 +177,9 @@ final class PerformanceJobTest extends TestCase
     {
         $summary = \PerfJudge::summary(self::typed(self::rows()));
 
-        $this->assertStringContainsString('| resolution | 200 | 1.000 ms | 1.500 ms | 2.000 ms | 3.000 ms | 15.000 ms | within |', $summary);
-        $this->assertStringContainsString('| search: rare term | 200 | 700.000 ms | 774.450 ms | 800.000 ms | 900.000 ms | 200.000 ms | OVER |', $summary);
+        $this->assertStringContainsString('| resolution | 200 | 1.000 ms | 1.500 ms | 2.000 ms | 3.000 ms | p95 < 15.000 ms | within |', $summary);
+        $this->assertStringContainsString('| search: rare term | 200 | 700.000 ms | 774.450 ms | 800.000 ms | 900.000 ms | p95 < 200.000 ms | OVER |', $summary);
+        $this->assertStringContainsString('| manifest | 200 | 0.050 ms | 0.060 ms | 0.080 ms | 0.100 ms | p99 < 1.000 ms | within |', $summary);
     }
 
     /** The shipped list holds exactly the one recorded breach. */
@@ -195,19 +220,50 @@ final class PerformanceJobTest extends TestCase
         $this->assertSame(['contents' => 'read'], $workflow['permissions']);
     }
 
-    /** @return array<string, array<string, int|float>> */
+    /**
+     * §9.2's byte-handoff budget, "PHP memory flat" at 500 MB with `Range`,
+     * is proven by the edge job on both drivers, not by this command: no byte
+     * of it traverses PHP, so only a running edge can show it.
+     *
+     * 🛑 Each assertion pins a part of the proof. Without the size default the
+     * leg can shrink to nothing. Without the memory guard a limit of -1 makes
+     * it prove nothing. Without the byte comparisons a truncated or wrong body
+     * passes on its status alone.
+     */
+    #[Test]
+    public function the_edge_job_proves_the_byte_handoff_at_500_mb(): void
+    {
+        $script = (string) file_get_contents(self::ROOT.'/deploy/verify-edge.sh');
+
+        $this->assertStringContainsString('LARGE_MB="${EDGE_LARGE_MB:-500}"', $script);
+        $this->assertStringContainsString('ini_get("memory_limit")', $script);
+        $this->assertStringContainsString('if [ "$LIMIT_BYTES" -le 0 ] || [ $((LIMIT_BYTES * 2)) -gt "$LARGE_BYTES" ]; then', $script);
+        $this->assertStringContainsString('cmp -s "$LARGE_DIR/got.bin" "$LARGE_DIR/tree/html/large.bin"', $script);
+        $this->assertStringContainsString("-H 'Range: bytes=1048576-1048585'", $script);
+        $this->assertStringContainsString('^Content-Range: bytes 1048576-1048585/${LARGE_BYTES}', $script);
+        $this->assertStringContainsString('head -c "$LARGE_BYTES" /dev/urandom', $script);
+
+        $gate = (string) file_get_contents(self::ROOT.'/.github/workflows/gate.yml');
+
+        $this->assertStringContainsString('bash deploy/verify-edge.sh', $gate);
+        $this->assertStringNotContainsString('EDGE_LARGE_MB', $gate, 'CI runs the 500 MB default; a smaller size is for local runs only');
+    }
+
+    /** @return array<string, array<string, int|float|string>> */
     private static function rows(): array
     {
         return [
             'resolution' => ['samples' => 200, 'p50' => 0.001, 'p95' => 0.0015, 'p99' => 0.002, 'max' => 0.003, 'budget' => 0.015],
             'authorisation' => ['samples' => 200, 'p50' => 0.0002, 'p95' => 0.00026, 'p99' => 0.0003, 'max' => 0.0005, 'budget' => 0.010],
             'search: rare term' => ['samples' => 200, 'p50' => 0.700, 'p95' => 0.77445, 'p99' => 0.800, 'max' => 0.900, 'budget' => 0.200],
+            'manifest' => ['samples' => 200, 'p50' => 0.00005, 'p95' => 0.00006, 'p99' => 0.00008, 'max' => 0.0001, 'budget' => 0.001, 'gated' => 'p99'],
+            'permission' => ['samples' => 200, 'p50' => 0.0002, 'p95' => 0.0003, 'p99' => 0.0004, 'max' => 0.0006, 'budget' => 0.005, 'gated' => 'p99'],
         ];
     }
 
     /**
-     * @param  array<string, array<string, int|float>>  $rows
-     * @return array<string, array{samples: int, p50: float, p95: float, p99: float, max: float, budget: float}>
+     * @param  array<string, array<string, int|float|string>>  $rows
+     * @return array<string, array{samples: int, p50: float, p95: float, p99: float, max: float, budget: float, gated: 'p95'|'p99'}>
      */
     private static function typed(array $rows): array
     {

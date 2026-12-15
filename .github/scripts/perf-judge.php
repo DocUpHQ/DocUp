@@ -49,8 +49,8 @@ final class PerfJudge
         'search: ' => 'RM-30: §9.2 search budget unmet on the default driver; §18.4 consequence applied',
     ];
 
-    /** The rows every run must carry, by name or by prefix. */
-    private const array REQUIRED = ['resolution', 'authorisation'];
+    /** The rows every run must carry by name; search is checked by its band prefix. */
+    private const array REQUIRED = ['resolution', 'authorisation', 'manifest', 'permission'];
 
     /**
      * The JSON object `docup:perf:measure --json` prints last.
@@ -61,7 +61,7 @@ final class PerfJudge
      * pretty-printed, those are its own braces and nothing nested's.
      *
      * @param  string  $output  the command's standard output
-     * @return array<string, array{samples: int, p50: float, p95: float, p99: float, max: float, budget: float}>
+     * @return array<string, array{samples: int, p50: float, p95: float, p99: float, max: float, budget: float, gated: 'p95'|'p99'}>
      *
      * @throws RuntimeException when the output holds no JSON object, or a row lacks a figure
      */
@@ -90,7 +90,16 @@ final class PerfJudge
                 }
             }
 
+            // A row is judged at its stated percentile (§9.2 gives the
+            // manifest budget as p99), and p95 where it states none.
+            $gated = $row['gated'] ?? 'p95';
+
+            if ($gated !== 'p95' && $gated !== 'p99') {
+                throw new RuntimeException("row `{$name}` is gated at an unknown percentile");
+            }
+
             $rows[(string) $name] = [
+                'gated' => $gated,
                 'samples' => (int) $row['samples'],
                 'p50' => (float) $row['p50'],
                 'p95' => (float) $row['p95'],
@@ -106,7 +115,7 @@ final class PerfJudge
     /**
      * Judge the rows against their budgets and the known breaches.
      *
-     * @param  array<string, array{samples: int, p50: float, p95: float, p99: float, max: float, budget: float}>  $rows
+     * @param  array<string, array{samples: int, p50: float, p95: float, p99: float, max: float, budget: float, gated: 'p95'|'p99'}>  $rows
      * @param  array<string, string>  $known  KNOWN_BREACHES, or a test's own
      * @return array{failures: list<string>, warnings: list<string>}
      */
@@ -127,7 +136,7 @@ final class PerfJudge
 
         foreach ($known as $prefix => $reason) {
             $matching = array_filter($rows, static fn (string $name): bool => str_starts_with($name, $prefix), ARRAY_FILTER_USE_KEY);
-            $breaching = array_filter($matching, static fn (array $row): bool => $row['p95'] > $row['budget']);
+            $breaching = array_filter($matching, static fn (array $row): bool => $row[$row['gated']] > $row['budget']);
 
             if ($matching !== [] && $breaching === []) {
                 $failures[] = "every `{$prefix}` row now meets its budget: delete its KNOWN_BREACHES entry ({$reason})";
@@ -141,11 +150,11 @@ final class PerfJudge
                 continue;
             }
 
-            if ($row['p95'] <= $row['budget']) {
+            if ($row[$row['gated']] <= $row['budget']) {
                 continue;
             }
 
-            $breach = sprintf('%s p95 %s, budget %s', $name, self::ms($row['p95']), self::ms($row['budget']));
+            $breach = sprintf('%s %s %s, budget %s', $name, $row['gated'], self::ms($row[$row['gated']]), self::ms($row['budget']));
             $reason = self::knownReason($name, $known);
 
             if ($reason === null) {
@@ -161,11 +170,11 @@ final class PerfJudge
     /**
      * The figures as a Markdown table, for the job summary.
      *
-     * @param  array<string, array{samples: int, p50: float, p95: float, p99: float, max: float, budget: float}>  $rows
+     * @param  array<string, array{samples: int, p50: float, p95: float, p99: float, max: float, budget: float, gated: 'p95'|'p99'}>  $rows
      */
     public static function summary(array $rows): string
     {
-        $out = "| Measurement | Samples | p50 | p95 | p99 | max | Budget (p95) | |\n|---|--:|--:|--:|--:|--:|--:|---|\n";
+        $out = "| Measurement | Samples | p50 | p95 | p99 | max | Budget | |\n|---|--:|--:|--:|--:|--:|--:|---|\n";
 
         foreach ($rows as $name => $row) {
             $out .= sprintf(
@@ -176,8 +185,8 @@ final class PerfJudge
                 self::ms($row['p95']),
                 self::ms($row['p99']),
                 self::ms($row['max']),
-                self::ms($row['budget']),
-                $row['p95'] <= $row['budget'] ? 'within' : 'OVER',
+                $row['gated'].' < '.self::ms($row['budget']),
+                $row[$row['gated']] <= $row['budget'] ? 'within' : 'OVER',
             );
         }
 
