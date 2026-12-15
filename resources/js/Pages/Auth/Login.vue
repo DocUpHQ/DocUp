@@ -22,6 +22,7 @@
 <script setup>
 import { Head, useForm } from '@inertiajs/vue3'
 import { computed } from 'vue'
+import { themeVariables as installationThemeVariables } from '../../branding.js'
 
 const props = defineProps({
   installationName: { type: String, default: 'DocUp' },
@@ -33,18 +34,9 @@ const props = defineProps({
 
 const form = useForm({ email: '', password: '' })
 
-// The installation theme's tokens as custom properties, named after the
-// registry key (`color.brand.primary` → `--docup-color-brand-primary`). Vue
-// sets them through the CSSOM, which the dashboard's CSP permits; a style
-// attribute in markup would need 'unsafe-inline'.
-const themeVariables = computed(() =>
-  Object.fromEntries(
-    Object.entries(props.branding.tokens ?? {}).map(([name, value]) => [
-      `--docup-${name.replaceAll('.', '-')}`,
-      String(value),
-    ]),
-  ),
-)
+// The installation theme's tokens as custom properties; branding.js says
+// why each is a light-dark() pair.
+const themeVariables = computed(() => installationThemeVariables(props.branding.tokens))
 
 function submit() {
   form.post('/login', {
@@ -168,7 +160,7 @@ function submit() {
         </p>
       </div>
 
-      <p class="mt-6 text-center text-xs text-slate-400 dark:text-slate-500">
+      <p class="mt-6 text-center text-xs text-slate-500 dark:text-slate-400">
         {{ t.locale_label }}: <code>{{ locale }}</code>
       </p>
     </main>

@@ -962,11 +962,14 @@ jobs:
           node-version: '24'
           cache: npm
 
-      - name: Sign in through the rendered login page, and as a passworded reader, in a real browser (RM-21, RM-24, RM-25)
+      - name: Sign in through the rendered login page, and as a passworded reader, and sweep colour contrast, in a real browser (RM-21, RM-24, RM-25, RM-74)
         env:
           DOCUP_E2E: '1'
           DOCUP_BROWSER_BASE: ${{ matrix.dashboard }}
           DOCUP_BROWSER_SEED: docker compose -f ${{ matrix.compose }} exec -T app php tests/Browser/seed-sign-in.php
+          # RM-74: the real-browser colour-contrast sweep, in both schemes,
+          # signed in as an organisation admin so the project pages render.
+          DOCUP_CONTRAST_SEED: docker compose -f ${{ matrix.compose }} exec -T app php tests/Browser/seed-contrast.php
           # RM-25: a passworded reader in a real browser, end to end through
           # this edge. The seed stores a development certificate for the two
           # hosts in DocUp's certificate store, which Caddy serves at handshake

@@ -124,6 +124,11 @@ test('a person signs in through the rendered login page and lands on a page that
             }
         })
         assert.notEqual(branding.declared, '', 'the installation theme reached the page')
+        // 🛑 RM-74: the tokens once arrived as `[object Object]`. The button
+        // and the token then both resolved to transparent, and the equality
+        // below held with no colour on either side.
+        assert.doesNotMatch(branding.declared, /object/, 'the brand token is a colour, not a serialised object')
+        assert.notEqual(branding.token, 'rgba(0, 0, 0, 0)', 'the brand token resolves to a colour')
         assert.equal(branding.button, branding.token, 'the submit button wears the installation brand colour')
 
         await page.fill('#email', person.email)

@@ -369,6 +369,9 @@ const modules = import.meta.glob('../../resources/js/Pages/**/*.vue')
 const { default: UnsafeBanners } = await import('../../resources/js/Layouts/UnsafeBanners.vue')
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
+// Off here because jsdom computes no styles, so axe can only answer
+// `incomplete`. Colour contrast is checked in a real browser, in both colour
+// schemes, by tests/Browser/dashboard-contrast.test.mjs (RM-74).
 const RULES = { 'color-contrast': { enabled: false } }
 
 describe('§9.5.1: every dashboard page has no WCAG 2.2 AA violations', () => {

@@ -1,0 +1,110 @@
+<?php
+
+// SPDX-FileCopyrightText: 2026 The DocUp contributors
+// SPDX-License-Identifier: Apache-2.0
+
+declare(strict_types=1);
+
+/*
+|------------------------------------------------------------------------------
+| The fixture for tests/Browser/dashboard-contrast.test.mjs (RM-74)
+|------------------------------------------------------------------------------
+|
+| One organisation, one organisation admin with a password made for this run,
+| and one project with a version, so that every project page has something to
+| render. It prints one line of JSON, which the browser test reads from its own
+| pipe, so the password never reaches a CI log.
+|
+| It also issues one open invitation, whose code reaches only the test's pipe.
+|
+| An admin rather than a member: the project's settings pages (access, theme,
+| reader chrome, search, analytics) answer 404 to anyone who cannot manage the
+| project, and a contrast sweep that skipped them would check the pages with
+| the least on them.
+|
+| 🛑 The password is random per run and never committed (CLAUDE.md rule 6).
+| The script writes rows, so it is for a disposable stack: CI's edge job, or a
+| development stack. Never run it against an installation people use.
+|
+| 🛑 Every `use` comes before the bootstrap, as in deploy/seed-edge-fixture.php,
+| which records what moving the `require` above them broke.
+*/
+
+use App\Auth\Invitations;
+use App\Auth\OrganisationContext;
+use App\Auth\Role;
+use App\Models\Organisation;
+use App\Models\Project;
+use App\Models\ProjectVersion;
+use App\Models\User;
+use App\Support\Uuid;
+use Illuminate\Contracts\Console\Kernel;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+
+require __DIR__.'/../../vendor/autoload.php';
+
+$app = require __DIR__.'/../../bootstrap/app.php';
+$app->make(Kernel::class)->bootstrap();
+
+app(OrganisationContext::class)->spanAllOrganisations();
+
+$suffix = bin2hex(random_bytes(4));
+$password = bin2hex(random_bytes(16));
+
+$organisation = Organisation::query()->create([
+    'name' => 'Contrast Sweep '.$suffix,
+    'slug' => 'contrast-'.$suffix,
+]);
+
+$person = User::query()->create([
+    'name' => 'Contrast Sweep',
+    'email' => 'contrast-'.$suffix.'@example.com',
+    'password' => Hash::make($password),
+]);
+
+DB::table('role_assignments')->insert([
+    'id' => Uuid::toBytes(Uuid::v7()),
+    'organisation_id' => $organisation->id,
+    'subject_type' => 'user',
+    'subject_id' => $person->id,
+    'scope_type' => 'organisation',
+    'scope_id' => $organisation->id,
+    'role' => Role::OrgAdmin->value,
+    'source' => 'manual',
+    'created_at' => now(),
+    'updated_at' => now(),
+]);
+
+$project = new Project;
+$project->forceFill([
+    'organisation_id' => $organisation->id,
+    'slug' => 'handbook-'.$suffix,
+    'name' => 'Contrast Handbook',
+    'visibility' => 'public',
+])->save();
+
+$version = new ProjectVersion;
+$version->forceFill([
+    'organisation_id' => $organisation->id,
+    'project_id' => $project->id,
+    'slug' => 'latest',
+    'kind' => 'channel',
+    'language' => 'en',
+    'visibility' => 'public',
+])->save();
+
+// SPEC 8.6.14: an explicit stored pointer, never derived.
+$project->forceFill(['default_version_id' => $version->id])->save();
+
+// An open invitation, so the acceptance page renders for a guest: an unknown
+// code is a 404, and the page has its own dark scheme to check.
+[, $invitation] = app(Invitations::class)->issue($organisation, 'invited-'.$suffix.'@example.com', Role::OrgMember, $person);
+
+echo json_encode([
+    'email' => $person->email,
+    'password' => $password,
+    'organisation' => ['slug' => $organisation->slug],
+    'project' => ['slug' => $project->slug],
+    'invitation' => $invitation,
+], JSON_THROW_ON_ERROR), "\n";
