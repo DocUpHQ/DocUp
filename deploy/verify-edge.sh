@@ -549,6 +549,93 @@ else
     pass 'SPEC 8.9.8: the not-found handoff location is not externally reachable'
 fi
 
+# ------------------------------- SPEC 9.2: the 500 MB byte handoff ---------
+#
+# §9.2's last budget: "PHP memory flat" for a 500 MB artifact, with `Range`.
+# Measured once by hand in P04 and never again. Here it is part of every run,
+# on both drivers.
+#
+# 🛑 A proof by contradiction, as ADR 0001 made it on 200 MB at 16M. The
+# image's memory_limit is read first and must sit well below the artifact:
+# then a 200 carrying every byte, and a 206 carrying the exact slice, cannot
+# have been held in PHP's memory. A limit of -1 or one above the artifact
+# would let the same responses arrive through PHP, so either voids this leg
+# rather than passing it.
+#
+# Incompressible bytes, because the ingestor sidecars compressible types
+# (§8.9.13), and a sidecar would serve something other than the file.
+# Last in the script, because it republishes the public project.
+#
+# EDGE_LARGE_MB overrides the size for a quick local run; CI uses the default.
+LARGE_MB="${EDGE_LARGE_MB:-500}"
+LARGE_BYTES=$((LARGE_MB * 1024 * 1024))
+LARGE_DIR="$(mktemp -d /tmp/docup-edge-large-XXXXXX)"
+
+if [ -n "${SEED_CMD:-}" ]; then
+    LIMIT="$(${SEED_CMD% php*} php -r 'echo ini_get("memory_limit");' | tr -d '\r')"
+else
+    LIMIT="$(php -r 'echo ini_get("memory_limit");')"
+fi
+
+case "$LIMIT" in
+    *G|*g) LIMIT_BYTES=$(( ${LIMIT%?} * 1024 * 1024 * 1024 )) ;;
+    *M|*m) LIMIT_BYTES=$(( ${LIMIT%?} * 1024 * 1024 )) ;;
+    *K|*k) LIMIT_BYTES=$(( ${LIMIT%?} * 1024 )) ;;
+    -1|'') LIMIT_BYTES=-1 ;;
+    *) LIMIT_BYTES="$LIMIT" ;;
+esac
+
+if [ "$LIMIT_BYTES" -le 0 ] || [ $((LIMIT_BYTES * 2)) -gt "$LARGE_BYTES" ]; then
+    fail "🛑 SPEC 9.2: PHP memory_limit is ${LIMIT:-unset}; it must be under half of ${LARGE_MB} MB for the handoff to prove anything"
+else
+    pass "SPEC 9.2: PHP memory_limit ${LIMIT}, under half the ${LARGE_MB} MB artifact"
+
+    mkdir -p "$LARGE_DIR/tree"
+    tar -xf "$ARCHIVE" -C "$LARGE_DIR/tree"
+    head -c "$LARGE_BYTES" /dev/urandom > "$LARGE_DIR/tree/html/large.bin"
+    tar --format=ustar --owner=0 --group=0 -cf "$LARGE_DIR/large.tar" -C "$LARGE_DIR/tree" html
+
+    started="$(date +%s)"
+    code="$(curl -sS -o /tmp/edge-large-publish.json -w '%{http_code}' \
+        -H "Host: ${HOST}" \
+        -H "Authorization: Bearer ${TOKEN}" \
+        -F "archive=@${LARGE_DIR}/large.tar" \
+        "${BASE}${UPLOAD_PUBLIC}")"
+
+    if [ "$code" = "201" ]; then
+        pass "SPEC 9.2: a ${LARGE_MB} MB artifact published over HTTP (201, $(( $(date +%s) - started )) s)"
+
+        LARGE_PATH="${PUBLIC_PATH%/}/large.bin"
+        started="$(date +%s)"
+        code="$(curl -sS -o "$LARGE_DIR/got.bin" -w '%{http_code}' -H "Host: ${HOST}" "${BASE}${LARGE_PATH}")"
+        got="$(wc -c < "$LARGE_DIR/got.bin" | tr -d ' ')"
+
+        if [ "$code" = "200" ] && [ "$got" = "$LARGE_BYTES" ] \
+            && cmp -s "$LARGE_DIR/got.bin" "$LARGE_DIR/tree/html/large.bin"; then
+            pass "SPEC 9.2: the ${LARGE_MB} MB artifact downloaded whole and byte-identical (200, $(( $(date +%s) - started )) s)"
+        else
+            fail "🛑 SPEC 9.2: the ${LARGE_MB} MB download returned ${code} with ${got} of ${LARGE_BYTES} bytes, or different bytes"
+        fi
+
+        # One MiB in, ten bytes: P04's own request. curl, not req(): req()
+        # discards the body, and the body is what is compared.
+        curl -sS -D /tmp/edge-large-range.h -o "$LARGE_DIR/range.bin" \
+            -H "Host: ${HOST}" -H 'Range: bytes=1048576-1048585' "${BASE}${LARGE_PATH}"
+
+        if grep -qiE '^HTTP/[0-9.]+ 206' /tmp/edge-large-range.h \
+            && grep -qiE "^Content-Range: bytes 1048576-1048585/${LARGE_BYTES}"$'\r'"?$" /tmp/edge-large-range.h \
+            && cmp -s "$LARGE_DIR/range.bin" <(tail -c +1048577 "$LARGE_DIR/tree/html/large.bin" | head -c 10); then
+            pass "SPEC 9.2: a Range request answers 206 with the exact slice of the ${LARGE_MB} MB artifact"
+        else
+            fail "🛑 SPEC 9.2: the Range request did not answer 206 with bytes 1048576-1048585/${LARGE_BYTES} (got: $(head -1 /tmp/edge-large-range.h | tr -d '\r'))"
+        fi
+    else
+        fail "SPEC 9.2: publishing the ${LARGE_MB} MB artifact returned ${code}: $(tr -d '\n' < /tmp/edge-large-publish.json | head -c 300)"
+    fi
+fi
+
+rm -rf "$LARGE_DIR"
+
 # ----------------------------------------------------------------- the result
 printf '\n'
 

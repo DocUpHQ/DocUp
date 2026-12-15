@@ -220,6 +220,35 @@ final class PerformanceJobTest extends TestCase
         $this->assertSame(['contents' => 'read'], $workflow['permissions']);
     }
 
+    /**
+     * §9.2's byte-handoff budget, "PHP memory flat" at 500 MB with `Range`,
+     * is proven by the edge job on both drivers, not by this command: no byte
+     * of it traverses PHP, so only a running edge can show it.
+     *
+     * 🛑 Each assertion pins a part of the proof. Without the size default the
+     * leg can shrink to nothing. Without the memory guard a limit of -1 makes
+     * it prove nothing. Without the byte comparisons a truncated or wrong body
+     * passes on its status alone.
+     */
+    #[Test]
+    public function the_edge_job_proves_the_byte_handoff_at_500_mb(): void
+    {
+        $script = (string) file_get_contents(self::ROOT.'/deploy/verify-edge.sh');
+
+        $this->assertStringContainsString('LARGE_MB="${EDGE_LARGE_MB:-500}"', $script);
+        $this->assertStringContainsString('ini_get("memory_limit")', $script);
+        $this->assertStringContainsString('if [ "$LIMIT_BYTES" -le 0 ] || [ $((LIMIT_BYTES * 2)) -gt "$LARGE_BYTES" ]; then', $script);
+        $this->assertStringContainsString('cmp -s "$LARGE_DIR/got.bin" "$LARGE_DIR/tree/html/large.bin"', $script);
+        $this->assertStringContainsString("-H 'Range: bytes=1048576-1048585'", $script);
+        $this->assertStringContainsString('^Content-Range: bytes 1048576-1048585/${LARGE_BYTES}', $script);
+        $this->assertStringContainsString('head -c "$LARGE_BYTES" /dev/urandom', $script);
+
+        $gate = (string) file_get_contents(self::ROOT.'/.github/workflows/gate.yml');
+
+        $this->assertStringContainsString('bash deploy/verify-edge.sh', $gate);
+        $this->assertStringNotContainsString('EDGE_LARGE_MB', $gate, 'CI runs the 500 MB default; a smaller size is for local runs only');
+    }
+
     /** @return array<string, array<string, int|float|string>> */
     private static function rows(): array
     {
