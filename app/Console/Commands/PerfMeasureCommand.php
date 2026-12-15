@@ -12,13 +12,16 @@ use App\Access\ComponentCeiling;
 use App\Access\ReaderGate;
 use App\Access\ReaderPolicies;
 use App\Auth\AccessLevel;
+use App\Domains\Hostname;
 use App\Metrics\Sli;
 use App\Metrics\Stopwatch;
 use App\Search\SearchQuery;
+use App\Serving\Resolver;
 use App\Serving\RoutingSnapshotLoader;
 use App\Serving\SnapshotMount;
 use App\Serving\SnapshotVersion;
 use App\Support\Uuid;
+use App\Tls\IssuancePermission;
 use Illuminate\Console\Command;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
@@ -83,7 +86,29 @@ final class PerfMeasureCommand extends Command
         'resolution' => 0.015,
         'authorisation' => 0.010,
         'search' => 0.200,
+        'manifest' => 0.001,
+        'permission' => 0.005,
     ];
+
+    /**
+     * The percentile each budget is stated at, where it is not p95.
+     *
+     * §9.2 states the manifest budget as p99 ("Manifest decode +
+     * longest-prefix match p99 < 1 ms"). The permission endpoint's "< 5 ms
+     * from cache" names no percentile, so it is held at p99, the stricter
+     * reading. Each row carries its `gated` percentile, and perf-judge.php
+     * reads it rather than assuming p95.
+     */
+    private const array GATED = [
+        'manifest' => 'p99',
+        'permission' => 'p99',
+    ];
+
+    /** Mounts in the measured manifest: §18.8's figure, and P04's. */
+    private const int MANIFEST_MOUNTS = 100;
+
+    /** Seeded hosts whose cached permission is timed; each is evaluated once, uncached, first. */
+    private const int PERMISSION_HOSTS = 20;
 
     /** The scale §9.2 names, which must be present before anything is timed. */
     private const array REQUIRED_SCALE = [
@@ -123,6 +148,8 @@ final class PerfMeasureCommand extends Command
         ];
 
         $results = [...$results, ...$this->measureSearch($loader, $iterations, $warmup)];
+        $results['manifest'] = $this->measureManifest($iterations, $warmup);
+        $results['permission'] = $this->measurePermission($hosts, $iterations, $warmup);
         $unmeasured = self::unmeasured($results);
 
         if ($this->option('json')) {
@@ -140,7 +167,7 @@ final class PerfMeasureCommand extends Command
          */
         $breached = array_filter(
             $results,
-            static fn (array $r): bool => $r['samples'] > 0 && $r['p95'] > $r['budget'],
+            static fn (array $r): bool => $r['samples'] > 0 && self::gatedFigure($r) > $r['budget'],
         );
 
         /*
@@ -376,6 +403,143 @@ final class PerfMeasureCommand extends Command
         $spans = $stopwatch->flush();
 
         return (float) ($spans[Sli::Authorisation->value] ?? 0.0);
+    }
+
+    /**
+     * The figure a row is judged on: its `gated` percentile, p95 by default.
+     *
+     * @param  array{p95: float, p99: float, gated?: string}  $row  a summarised row
+     */
+    public static function gatedFigure(array $row): float
+    {
+        return ($row['gated'] ?? 'p95') === 'p99' ? $row['p99'] : $row['p95'];
+    }
+
+    /**
+     * §9.2's manifest budget: decode a 100-mount manifest and find the
+     * longest mount prefix for a path, p99 under 1 ms.
+     *
+     * The php-fpm shape, as P04 measured it: the decode is paid on every
+     * sample, because a request in that shape holds nothing between
+     * requests. Mount paths are nested several segments deep, so the scan
+     * compares real prefixes rather than one level of names. The path asked
+     * for varies with the sample, so each scan does its own work.
+     *
+     * @return array{samples: int, p50: float, p95: float, p99: float, max: float, budget: float, cold_p95: float, wide_p95?: float, matched_median?: int, corpus?: int, gated?: string}
+     */
+    private function measureManifest(int $iterations, int $warmup): array
+    {
+        $resolver = app(Resolver::class);
+        $mounts = [];
+
+        for ($m = 0; $m < self::MANIFEST_MOUNTS; $m++) {
+            $mounts[] = [
+                'mount_path' => $m === 0 ? '' : sprintf('area%d/part%d/section%d', $m % 7, $m % 13, $m),
+                'build_id' => Uuid::toText(Uuid::v7()),
+                'is_primary' => $m === 0,
+                'min_access' => AccessLevel::Public->value,
+            ];
+        }
+
+        $payload = json_encode(['schema' => 'docup.version-manifest/2', 'mounts' => $mounts], JSON_THROW_ON_ERROR);
+        $sample = static function (int $i) use ($resolver, $payload): float {
+            $began = hrtime(true);
+            /** @var array{mounts: list<array{mount_path: string, build_id: string}>} $decoded */
+            $decoded = json_decode($payload, true, 64, JSON_THROW_ON_ERROR);
+            $resolver->resolveMount($decoded['mounts'], sprintf('area%d/part%d/section%d/guide/page-%d.html', $i % 7, $i % 13, $i % self::MANIFEST_MOUNTS, $i));
+
+            return (hrtime(true) - $began) / 1e9;
+        };
+
+        for ($i = 0; $i < $warmup; $i++) {
+            $sample($i);
+        }
+
+        $samples = [];
+
+        for ($i = 0; $i < $iterations; $i++) {
+            $samples[] = $sample($i);
+        }
+
+        return [...$this->summarise($samples, self::BUDGETS['manifest'], []), 'gated' => self::GATED['manifest']];
+    }
+
+    /**
+     * §9.2's permission budget: a cached answer from the TLS permission
+     * endpoint in under 5 ms, never touching the database on a hit.
+     *
+     * Each sampled host is decided once first, uncached, which caches its
+     * verdict. Every timed call after that is a hit. 🛑 A hit that queries
+     * the database fails the row, whatever its time: §8.10.11's "never the
+     * database on a hit" is half the budget, and a fast figure from a
+     * querying path would hide the half that matters under load.
+     *
+     * @param  list<string>  $hosts  seeded hosts, read back from the database
+     * @return array{samples: int, p50: float, p95: float, p99: float, max: float, budget: float, cold_p95: float, wide_p95?: float, matched_median?: int, corpus?: int, gated?: string}
+     */
+    private function measurePermission(array $hosts, int $iterations, int $warmup): array
+    {
+        $permission = app(IssuancePermission::class);
+        $sampled = array_values(array_filter(
+            array_slice($hosts, 0, self::PERMISSION_HOSTS * 2),
+            static fn (string $host): bool => self::normalises($host),
+        ));
+        $sampled = array_slice($sampled, 0, self::PERMISSION_HOSTS);
+
+        if ($sampled === []) {
+            $this->components->error('No seeded host is a valid hostname, so the permission endpoint cannot be asked.');
+
+            return [...$this->summarise([], self::BUDGETS['permission'], []), 'gated' => self::GATED['permission']];
+        }
+
+        $cold = [];
+
+        foreach ($sampled as $host) {
+            $began = hrtime(true);
+            $permission->decide($host);
+            $cold[] = (hrtime(true) - $began) / 1e9;
+        }
+
+        for ($i = 0; $i < $warmup; $i++) {
+            $permission->decide($sampled[$i % count($sampled)]);
+        }
+
+        $queries = 0;
+        DB::listen(static function () use (&$queries): void {
+            $queries++;
+        });
+
+        $samples = [];
+
+        for ($i = 0; $i < $iterations; $i++) {
+            $host = $sampled[$i % count($sampled)];
+
+            $began = hrtime(true);
+            $permission->decide($host);
+            $samples[] = (hrtime(true) - $began) / 1e9;
+        }
+
+        if ($queries > 0) {
+            $this->components->error(sprintf(
+                'The permission endpoint queried the database %d times on cache hits; §8.10.11 allows none.',
+                $queries,
+            ));
+
+            return [...$this->summarise([], self::BUDGETS['permission'], $cold), 'gated' => self::GATED['permission']];
+        }
+
+        return [...$this->summarise($samples, self::BUDGETS['permission'], $cold), 'gated' => self::GATED['permission']];
+    }
+
+    private static function normalises(string $host): bool
+    {
+        try {
+            Hostname::normalise($host);
+
+            return true;
+        } catch (\Throwable) {
+            return false;
+        }
     }
 
     /**
@@ -746,7 +910,7 @@ final class PerfMeasureCommand extends Command
     }
 
     /**
-     * @param  array<string, array{samples: int, p50: float, p95: float, p99: float, max: float, budget: float, cold_p95: float, wide_p95?: float, matched_median?: int, corpus?: int}>  $results
+     * @param  array<string, array{samples: int, p50: float, p95: float, p99: float, max: float, budget: float, cold_p95: float, wide_p95?: float, matched_median?: int, corpus?: int, gated?: string}>  $results
      */
     private function report(array $results): void
     {
@@ -755,14 +919,17 @@ final class PerfMeasureCommand extends Command
 
         foreach ($results as $label => $r) {
             $this->newLine();
-            $this->line('  <options=bold>'.$label.'</> — budget p95 < '.self::ms($r['budget']));
+            $gated = $r['gated'] ?? 'p95';
+            $this->line('  <options=bold>'.$label.'</> — budget '.$gated.' < '.self::ms($r['budget']));
             $this->components->twoColumnDetail('samples', (string) $r['samples']);
             $this->components->twoColumnDetail('p50', self::ms($r['p50']));
-            $this->components->twoColumnDetail(
-                'p95',
-                self::ms($r['p95']).($r['p95'] <= $r['budget'] ? ' <fg=green>within budget</>' : ' <fg=red>OVER</>'),
-            );
-            $this->components->twoColumnDetail('p99', self::ms($r['p99']));
+            foreach (['p95', 'p99'] as $percentile) {
+                $this->components->twoColumnDetail(
+                    $percentile,
+                    self::ms($r[$percentile]).($percentile !== $gated ? '' : ($r[$percentile] <= $r['budget'] ? ' <fg=green>within budget</>' : ' <fg=red>OVER</>')),
+                );
+            }
+
             $this->components->twoColumnDetail('max', self::ms($r['max']));
             $this->components->twoColumnDetail('p95 cold (first touch)', self::ms($r['cold_p95']));
 
@@ -786,8 +953,8 @@ final class PerfMeasureCommand extends Command
                 );
             }
             $this->components->twoColumnDetail(
-                'headroom at p95',
-                $r['p95'] > 0.0 ? sprintf('%.1fx', $r['budget'] / $r['p95']) : 'n/a',
+                'headroom at '.$gated,
+                self::gatedFigure($r) > 0.0 ? sprintf('%.1fx', $r['budget'] / self::gatedFigure($r)) : 'n/a',
             );
         }
 
