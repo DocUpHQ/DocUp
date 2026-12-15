@@ -185,4 +185,103 @@ final class PerformanceHarnessTest extends TestCase
             '§9.2 and §17 Phase 37: 500 projects, 10,000 versions, 2,000 domains, 500,000 sections.',
         );
     }
+
+    /**
+     * 🛑 A budget that was not measured is named, so the command fails
+     * rather than exiting 0 without it (RM-148).
+     *
+     * Search printed its refusal and returned no rows, and the command still
+     * exited 0. A caller reading the exit status saw a pass for a budget
+     * nobody timed.
+     */
+    #[Test]
+    public function test_an_unmeasured_budget_is_named(): void
+    {
+        $row = ['samples' => 200];
+        $measured = ['resolution' => $row, 'authorisation' => $row, 'search: rare term (<1% of corpus)' => $row];
+
+        $this->assertSame([], PerfMeasureCommand::unmeasured($measured));
+        $this->assertSame(['search'], PerfMeasureCommand::unmeasured(['resolution' => $row, 'authorisation' => $row]));
+        $this->assertSame(['resolution'], PerfMeasureCommand::unmeasured(array_diff_key($measured, ['resolution' => true])));
+        $this->assertSame(
+            ['authorisation', 'search'],
+            PerfMeasureCommand::unmeasured([...$measured, 'authorisation' => ['samples' => 0], 'search: mid term' => ['samples' => 0]]),
+        );
+        // A label that only begins with a budget's name is not that budget.
+        $this->assertSame(['search'], PerfMeasureCommand::unmeasured(['resolution' => $row, 'authorisation' => $row, 'searchable' => $row]));
+    }
+
+    /**
+     * 🛑 Every seeded version is published, as a completed build leaves it,
+     * and `--fresh` removes the manifests with the versions (RM-148).
+     *
+     * An unpublished version is not servable. The resolver returns early for
+     * it and search leaves it out of every scope, so a seed of unpublished
+     * versions timed an early exit as resolution and left search with
+     * nothing to find.
+     */
+    #[Test]
+    public function test_every_seeded_version_is_published_and_a_fresh_seed_removes_it(): void
+    {
+        /** @var PendingCommand $seed */
+        $seed = $this->artisan('docup:perf:seed --projects=2 --versions-per-project=3 --domains=2 --sections=2000');
+        $seed->assertExitCode(0)->run();
+
+        $versions = DB::table('project_versions')->get(['id', 'published', 'published_manifest_id']);
+
+        $this->assertCount(6, $versions);
+
+        foreach ($versions as $version) {
+            $this->assertSame(1, (int) $version->published);
+            $this->assertSame(
+                $version->id,
+                DB::table('project_version_manifests')->where('id', $version->published_manifest_id)->value('project_version_id'),
+                'each version is published through its own manifest',
+            );
+        }
+
+        /** @var PendingCommand $seed */
+        $seed = $this->artisan('docup:perf:seed --fresh --projects=1 --versions-per-project=2 --domains=1 --sections=2000');
+
+        $seed->assertExitCode(0)->run();
+
+        $this->assertSame(2, DB::table('project_versions')->count());
+        $this->assertSame(2, DB::table('project_version_manifests')->count(), 'the first seed\'s manifests went with its versions');
+    }
+
+    /**
+     * 🛑 The seeded search scope carries the levels the indexer writes
+     * (RM-148).
+     *
+     * A NULL ceiling reads as `restricted`, failing closed since B-02, so a
+     * seed that wrote one made every anonymous search a refusal, and the
+     * search budget was never measured.
+     */
+    #[Test]
+    public function test_seeded_search_scopes_carry_the_indexers_levels(): void
+    {
+        /** @var PendingCommand $seed */
+        $seed = $this->artisan('docup:perf:seed --projects=4 --versions-per-project=4 --domains=4 --sections=8000');
+        $seed->assertExitCode(0)->run();
+
+        $rows = DB::table('search_mount_scopes as s')
+            ->join('projects as p', 'p.id', '=', 's.project_id')
+            ->join('project_versions as v', 'v.id', '=', 's.project_version_id')
+            ->get(['s.scope', 's.min_access', 'p.visibility as project', 'v.visibility as version']);
+
+        $this->assertCount(4, $rows);
+
+        $order = ['public', 'authenticated', 'members', 'restricted'];
+
+        foreach ($rows as $row) {
+            $this->assertSame($row->project, $row->min_access, "the default component's ceiling is the project's visibility");
+            $this->assertSame(
+                $order[max(array_search($row->project, $order, true), array_search($row->version, $order, true))],
+                $row->scope,
+                'the scope is the strongest of project and version',
+            );
+        }
+
+        $this->assertContains('public', array_column($rows->all(), 'scope'), 'an anonymous reader has something to search');
+    }
 }

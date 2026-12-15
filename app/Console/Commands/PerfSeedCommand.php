@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Auth\AccessLevel;
+use App\Search\ScopeLevel;
 use App\Serving\RoutingSnapshotLoader;
 use App\Support\Invalidation;
 use App\Support\Uuid;
@@ -105,6 +107,7 @@ final class PerfSeedCommand extends Command
         $versions = $this->seedVersions($projects, $perProject);
         $this->seedDomains($projects, $domainCount);
         $sections = $this->seedSections($versions, (int) $this->option('sections'));
+        $this->publishVersions($versions);
 
         $this->newLine();
         $this->components->info(sprintf(
@@ -193,6 +196,84 @@ final class PerfSeedCommand extends Command
         $this->components->twoColumnDetail('projects', (string) count($projects));
 
         return $projects;
+    }
+
+    /**
+     * 🛑 Give every seeded version a published manifest, as a completed build
+     * leaves it.
+     *
+     * A version with no published manifest is not servable. The resolver
+     * returns early for it (`Resolver::resolve()`), and since RM-234 search
+     * leaves it out of every scope. The seed used to write versions with no
+     * manifest. Every resolution sample then timed the not-servable early
+     * exit instead of the work §9.2 budgets, and every search came back empty
+     * (RM-148).
+     *
+     * A version with seeded sections gets one primary mount at the root for
+     * its build, with the project's visibility as its ceiling, as `Publisher`
+     * writes the default component. Search maps each hit to a page through
+     * that mount (`SearchUrls::mountPathFor()`), so without it every hit is
+     * dropped. A version with no build gets a manifest with no mounts.
+     * Runs after the sections, because the builds exist only then.
+     *
+     * @param  list<array{project: array{id: string, organisation_id: string, slug: string}, version_id: string}>  $versions
+     */
+    private function publishVersions(array $versions): void
+    {
+        $rows = [];
+        $organisations = array_values(array_unique(array_map(
+            static fn (array $pair): string => $pair['project']['organisation_id'],
+            $versions,
+        )));
+
+        /** @var array<string, list<array<string, mixed>>> $mounts */
+        $mounts = [];
+
+        foreach (DB::table('search_mount_scopes')->whereIn('organisation_id', $organisations)->get(['project_version_id', 'build_id', 'min_access']) as $scope) {
+            $mounts[(string) $scope->project_version_id][] = [
+                'mount_path' => '',
+                'build_id' => Uuid::toText((string) $scope->build_id),
+                'is_primary' => true,
+                'min_access' => (string) $scope->min_access,
+            ];
+        }
+
+        foreach ($versions as $pair) {
+            $rows[] = [
+                'id' => Uuid::v7(),
+                'organisation_id' => $pair['project']['organisation_id'],
+                'project_version_id' => $pair['version_id'],
+                'revision' => 1,
+                'mounts_json' => json_encode(
+                    [
+                        'schema' => 'docup.version-manifest/2',
+                        'mounts' => $mounts[$pair['version_id']] ?? [],
+                        'shadow_redirects' => [],
+                        'shadow_overflow' => 0,
+                    ],
+                    JSON_THROW_ON_ERROR,
+                ),
+                'created_at' => now(),
+            ];
+
+            if (count($rows) >= self::CHUNK) {
+                DB::table('project_version_manifests')->insert($rows);
+                $rows = [];
+            }
+        }
+
+        if ($rows !== []) {
+            DB::table('project_version_manifests')->insert($rows);
+        }
+
+        // Scoped to this seed's organisations, so a development database's
+        // own versions are never marked published by a measurement.
+        $published = DB::table('project_versions as v')
+            ->join('project_version_manifests as m', 'm.project_version_id', '=', 'v.id')
+            ->whereIn('v.organisation_id', $organisations)
+            ->update(['v.published' => true, 'v.published_manifest_id' => DB::raw('m.id')]);
+
+        $this->components->twoColumnDetail('published manifests', (string) $published);
     }
 
     /**
@@ -518,9 +599,42 @@ final class PerfSeedCommand extends Command
         $rows = [];
         $projectIds = [];
 
+        /*
+         * 🛑 `scope` and `min_access` as the indexer writes them
+         * (`Indexer::writeScope()`). `min_access` is the default component's
+         * ceiling, which `Publisher` sets to the project's visibility.
+         * `scope` is the strongest of project, version and component.
+         *
+         * The seed used to write `public` and NULL for every row. Since B-02
+         * a NULL ceiling reads as `restricted`, failing closed, so every
+         * anonymous search was refused and the search budget went unmeasured
+         * (RM-148). The stale `public` scope was wrong too, for three
+         * versions in four.
+         */
+        $levels = [];
+
+        foreach (array_chunk(array_values(array_unique(array_map(
+            static fn (array $build): string => $build['pair']['version_id'],
+            $builds,
+        ))), self::CHUNK) as $versionIds) {
+            $found = DB::table('project_versions as v')
+                ->join('projects as p', 'p.id', '=', 'v.project_id')
+                ->whereIn('v.id', $versionIds)
+                ->get(['v.id', 'v.visibility as version_visibility', 'p.visibility as project_visibility']);
+
+            foreach ($found as $row) {
+                $project = AccessLevel::from((string) $row->project_visibility);
+                $levels[(string) $row->id] = [
+                    'scope' => ScopeLevel::strongestOf($project, AccessLevel::from((string) $row->version_visibility), $project)->value,
+                    'min_access' => $project->value,
+                ];
+            }
+        }
+
         foreach ($builds as $build) {
             $project = $build['pair']['project'];
             $projectIds[$project['id']] = true;
+            $level = $levels[$build['pair']['version_id']];
 
             $rows[] = [
                 'id' => Uuid::v7(),
@@ -530,8 +644,8 @@ final class PerfSeedCommand extends Command
                 'build_id' => $build['id'],
                 'build_generation' => 1,
                 'generation' => 1,
-                'scope' => 'public',
-                'min_access' => null,
+                'scope' => $level['scope'],
+                'min_access' => $level['min_access'],
                 'language' => 'en',
                 'channel' => 'stable',
                 'created_at' => now(),
@@ -675,10 +789,15 @@ final class PerfSeedCommand extends Command
          * Children before parents: these tables carry real foreign keys and the
          * database is right to refuse the other order.
          */
+        // A version and its manifest reference each other, so the version
+        // lets go of its manifest before either row is deleted.
+        DB::table('project_versions')->whereIn('organisation_id', $organisations)->update(['published_manifest_id' => null]);
+
         foreach ([
             'search_mount_scopes',
             'domain_mounts',
             'domains',
+            'project_version_manifests',
             'project_versions',
             'projects',
         ] as $table) {

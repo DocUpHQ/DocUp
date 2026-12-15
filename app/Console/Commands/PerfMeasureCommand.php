@@ -20,6 +20,7 @@ use App\Serving\SnapshotMount;
 use App\Serving\SnapshotVersion;
 use App\Support\Uuid;
 use Illuminate\Console\Command;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -122,6 +123,7 @@ final class PerfMeasureCommand extends Command
         ];
 
         $results = [...$results, ...$this->measureSearch($loader, $iterations, $warmup)];
+        $unmeasured = self::unmeasured($results);
 
         if ($this->option('json')) {
             $this->line((string) json_encode($results, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR));
@@ -140,6 +142,19 @@ final class PerfMeasureCommand extends Command
             $results,
             static fn (array $r): bool => $r['samples'] > 0 && $r['p95'] > $r['budget'],
         );
+
+        /*
+         * 🛑 A budget that was not measured is a failure, not a quiet
+         * omission. Search used to print its refusal and exit 0 with no
+         * search rows, so a caller reading the exit status saw a pass for a
+         * budget nobody timed (RM-148).
+         */
+        if ($unmeasured !== []) {
+            $this->newLine();
+            $this->components->error('§9.2 budget not measured: '.implode(', ', $unmeasured).'.');
+
+            return self::FAILURE;
+        }
 
         if ($breached !== []) {
             $this->newLine();
@@ -364,6 +379,57 @@ final class PerfMeasureCommand extends Command
     }
 
     /**
+     * The §9.2 budgets the results hold no measured row for.
+     *
+     * Search is reported in bands (`search: rare term …`), so it is present
+     * when any row's name starts `search: `, and measured when every such
+     * row has samples.
+     *
+     * @param  array<string, array{samples: int}>  $results  rows keyed by label, as `handle()` builds them
+     * @return list<string> the budget keys of {@see self::BUDGETS} with no measured row
+     */
+    public static function unmeasured(array $results): array
+    {
+        $missing = [];
+
+        foreach (array_keys(self::BUDGETS) as $budget) {
+            $rows = array_filter(
+                $results,
+                static fn (string $label): bool => $label === $budget || str_starts_with($label, $budget.': '),
+                ARRAY_FILTER_USE_KEY,
+            );
+
+            if ($rows === [] || array_filter($rows, static fn (array $row): bool => $row['samples'] <= 0) !== []) {
+                $missing[] = $budget;
+            }
+        }
+
+        return $missing;
+    }
+
+    /**
+     * Scope rows an anonymous reader can reach: a public version of a
+     * public project.
+     *
+     * 🛑 The measurement searches as an anonymous reader, and the seeder
+     * writes scope rows for every visibility, which §8.16.6's query path
+     * then refuses for that reader. Picking the target by document count
+     * alone chose a non-public project whenever the counts tied, and on a
+     * fresh database they all tie: every search came back `not_authorised`
+     * and the search budget went unmeasured (RM-148). This is a selection
+     * filter only; the query still goes through `SearchQuery`, which
+     * decides access itself.
+     */
+    private static function anonymousScopeRows(): Builder
+    {
+        return DB::table('search_mount_scopes as s')
+            ->join('projects as p', 'p.id', '=', 's.project_id')
+            ->join('project_versions as v', 'v.id', '=', 's.project_version_id')
+            ->where('p.visibility', AccessLevel::Public->value)
+            ->where('v.visibility', AccessLevel::Public->value);
+    }
+
+    /**
      * §9.2's search budget: p95 under 200 ms over 500,000 indexed sections.
      *
      * 🛑 **Through `SearchQuery::forMount()`, the path a reader's search
@@ -418,8 +484,8 @@ final class PerfMeasureCommand extends Command
             $snapshot = $loader->load($host);
 
             foreach ($snapshot->mounts as $mount) {
-                $hasScopes = DB::table('search_mount_scopes')
-                    ->where('project_id', Uuid::toBytes($mount->project->id))
+                $hasScopes = self::anonymousScopeRows()
+                    ->where('s.project_id', Uuid::toBytes($mount->project->id))
                     ->exists();
 
                 if ($hasScopes) {
@@ -430,7 +496,7 @@ final class PerfMeasureCommand extends Command
                      * `SearchScopes` caps the scope, so they crowded out the
                      * real corpus. Pick on documents in scope instead.
                      */
-                    $documents = DB::table('search_mount_scopes as s')
+                    $documents = self::anonymousScopeRows()
                         ->join('search_documents as d', 'd.build_id', '=', 's.build_id')
                         ->where('s.project_id', Uuid::toBytes($mount->project->id))
                         ->count();
@@ -473,10 +539,10 @@ final class PerfMeasureCommand extends Command
          * scope the whole visibility filter: it is the dominant term in the
          * query's cost, not a detail of its correctness.
          */
-        $scopeBuilds = DB::table('search_mount_scopes')
-            ->where('project_id', Uuid::toBytes($mount->project->id))
-            ->where('generation', 1)
-            ->pluck('build_id')
+        $scopeBuilds = self::anonymousScopeRows()
+            ->where('s.project_id', Uuid::toBytes($mount->project->id))
+            ->where('s.generation', 1)
+            ->pluck('s.build_id')
             ->all();
 
         $scopeBuilds = array_values(array_filter(
@@ -525,8 +591,9 @@ final class PerfMeasureCommand extends Command
 
         if ($probe->results === []) {
             $this->components->error(sprintf(
-                'The search returned no results, so every figure below would time an empty query. '
+                'The search returned no results (%s), so every figure below would time an empty query. '
                 .'Scope: %d builds, %s sections. Re-run `docup:perf:seed --fresh`.',
+                $probe->state->value,
                 count($scopeBuilds),
                 number_format($inScope),
             ));
