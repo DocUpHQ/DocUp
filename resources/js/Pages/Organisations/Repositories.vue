@@ -16,6 +16,7 @@
 import { Head, router, useForm, usePage } from '@inertiajs/vue3'
 import { computed } from 'vue'
 import CodedText from '../../Components/CodedText.vue'
+import ConfirmButton from '../../Components/ConfirmButton.vue'
 import FormField from '../../Components/FormField.vue'
 import ScrollTable from '../../Components/ScrollTable.vue'
 import { fill } from '../../messages.js'
@@ -349,14 +350,14 @@ function setUpWebhook(repository, newSecret) {
             class="underline"
             >{{ t.browse }}</a
           >
-          <button
-            type="button"
+          <ConfirmButton
             class="text-red-700 underline"
+            :label="t.remove"
+            :question="fill(t.remove_question, { name: account.name })"
+            :cancel="t.cancel"
             :aria-label="fill(t.remove_named, { name: account.name })"
-            @click="removeAccount(account)"
-          >
-            {{ t.remove }}
-          </button>
+            @confirm="removeAccount(account)"
+          />
         </li>
       </ul>
       <p v-else class="mt-2 text-sm text-gray-600">{{ t.no_connections }}</p>

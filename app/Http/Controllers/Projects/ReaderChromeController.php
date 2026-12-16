@@ -11,6 +11,7 @@ use App\Auth\Capability;
 use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Models\User;
+use App\Projects\ProjectNavigation;
 use App\Projects\ProjectRefused;
 use App\Projects\Projects;
 use App\Versions\ExplicitVersionOrder;
@@ -55,6 +56,7 @@ final class ReaderChromeController
         }
 
         return Inertia::render('Projects/ReaderChrome', [
+            'nav' => ProjectNavigation::for($request->user(), $organisationSlug, $project, 'reader-chrome'),
             'project' => ['slug' => $project->slug, 'name' => $project->name],
             'settings' => [
                 'chrome_mode' => (string) $project->getAttribute('chrome_mode'),

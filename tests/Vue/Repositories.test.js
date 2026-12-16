@@ -3,7 +3,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
-import { mount, settle } from './mount.js'
+import { modalDialogs, mount, settle } from './mount.js'
 
 const post = vi.fn()
 const formPost = vi.fn()
@@ -52,6 +52,7 @@ describe('Repositories page', () => {
   let page
 
   beforeEach(() => {
+    modalDialogs()
     forms = []
     post.mockClear()
     formPost.mockClear()
@@ -68,6 +69,7 @@ describe('Repositories page', () => {
       set_up_named: 'Set up the webhook of :name',
       new_secret_named: 'New secret for :name',
       remove_named: 'Remove :name',
+      remove_question: 'Remove “:name”?',
       left_out: ':count left out.',
     },
     {
@@ -248,10 +250,16 @@ describe('Repositories page', () => {
     )
   })
 
-  it('removes an account, and browses only the ones that can list', async () => {
+  it('removes an account once it is confirmed, and browses only the ones that can list', async () => {
     page = await render()
 
+    // 🛑 One press deletes nothing: the token cannot be brought back (RM-281).
     labelled('Remove Lab').click()
+    const dialog = page.el.querySelector('dialog[open]')
+    expect(dialog.textContent).toContain('Remove “Lab”?')
+    expect(destroy).not.toHaveBeenCalled()
+
+    dialog.querySelector('[data-testid="confirm"]').click()
 
     expect(destroy).toHaveBeenCalledWith('/o/acme/source-accounts/a-2', expect.anything())
     expect(page.el.querySelectorAll('a[href*="?account="]')).toHaveLength(1)

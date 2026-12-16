@@ -6,10 +6,12 @@ import { Head } from '@inertiajs/vue3'
 import { computed } from 'vue'
 import CodedText from '../../Components/CodedText.vue'
 import { fill } from '../../messages.js'
+import ProjectNav from '../../Components/ProjectNav.vue'
 import ScrollTable from '../../Components/ScrollTable.vue'
 
 const props = defineProps({
   project: { type: Object, required: true },
+  nav: { type: Object, required: true },
 
   // 🛑 SPEC 8.16.2's limits, READ FROM THE RUNNING SERVER by
   // App\Search\EngineLimits — not restated here. `innodb_ft_min_token_size` is
@@ -52,6 +54,8 @@ const supported = computed(() => props.capabilities.filter((row) => row.supporte
 
 <template>
   <Head :title="`${t.title} — ${project.name}`" />
+
+  <ProjectNav :nav="nav" />
 
   <main class="mx-auto max-w-3xl p-8">
     <h1 class="text-2xl font-semibold">{{ t.title }}</h1>

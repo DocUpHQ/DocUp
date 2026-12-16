@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { nextTick } from 'vue'
-import { mount } from './mount.js'
+import { nextTick, reactive } from 'vue'
+import { modalDialogs, mount } from './mount.js'
 
 const reload = vi.fn()
 let restart
-let session
+const page_ = reactive({ props: { session: null } })
 
 vi.mock('@inertiajs/vue3', () => ({
   router: {
@@ -19,7 +19,7 @@ vi.mock('@inertiajs/vue3', () => ({
       return () => {}
     },
   },
-  usePage: () => ({ props: { session } }),
+  usePage: () => page_,
 }))
 
 const { default: SessionWarning } = await import('../../resources/js/Layouts/SessionWarning.vue')
@@ -35,16 +35,8 @@ describe('SessionWarning', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     reload.mockClear()
-    session = {
-      idle_seconds: 900,
-      t: { title: 'Still there?', stay: 'Stay', ended_title: 'Signed out', ended: ':minutes min' },
-    }
-    HTMLDialogElement.prototype.showModal = function () {
-      this.open = true
-    }
-    HTMLDialogElement.prototype.close = function () {
-      this.open = false
-    }
+    signedIn(null)
+    modalDialogs()
   })
 
   afterEach(() => {
@@ -52,6 +44,24 @@ describe('SessionWarning', () => {
     vi.useRealTimers()
   })
 
+  const signedIn = (left) => {
+    page_.props = {
+      session: {
+        idle_seconds: 900,
+        ends_in_seconds: left,
+        t: {
+          title: 'Still there?',
+          stay: 'Stay',
+          close: 'Close',
+          ended_title: 'Signed out',
+          ended: ':minutes min',
+          ending_title: 'Ending soon',
+          ending: ':minutes min left',
+          expired: 'Twelve hours are over',
+        },
+      },
+    }
+  }
   const pass = async (seconds) => {
     vi.advanceTimersByTime(seconds * 1000)
     await nextTick()
@@ -91,8 +101,61 @@ describe('SessionWarning', () => {
     expect(dialog().textContent).toContain('15 min')
   })
 
+  // §9.5.1 (WCAG 2.2.1, RM-281): the 12-hour limit, which no key press moves.
+  it('says once, ten minutes before, that the session itself is ending', async () => {
+    signedIn(700)
+    page = await mount(SessionWarning)
+    await pass(99)
+    expect(dialog().open).toBeFalsy()
+    await pass(1)
+    expect(dialog().open).toBe(true)
+    expect(dialog().textContent).toContain('Ending soon')
+    expect(dialog().textContent).toContain('10 min left')
+
+    restart()
+    expect(dialog().open, 'a request does not make it untrue').toBe(true)
+
+    dialog().querySelector('button').click()
+    expect(reload).not.toHaveBeenCalled()
+    expect(dialog().open).toBe(false)
+    restart()
+    await pass(599)
+    expect(dialog().open, 'said once').toBe(false)
+    await pass(1)
+    expect(dialog().open).toBe(true)
+    expect(dialog().textContent).toContain('Twelve hours are over')
+  })
+
+  it('counts from the server’s figure, and keeps counting when a request brings no new one', async () => {
+    signedIn(1200)
+    page = await mount(SessionWarning)
+    await pass(500)
+    restart()
+    await pass(99)
+    expect(dialog().open).toBeFalsy()
+    await pass(1)
+    expect(dialog().textContent).toContain('Ending soon')
+  })
+
+  it('warns again in a new session', async () => {
+    signedIn(600)
+    page = await mount(SessionWarning)
+    await pass(1)
+    dialog().querySelector('button').click()
+    signedIn(43200)
+    restart()
+    await nextTick()
+    await pass(1)
+    expect(dialog().open).toBe(false)
+    signedIn(590)
+    restart()
+    await nextTick()
+    await pass(1)
+    expect(dialog().textContent).toContain('Ending soon')
+  })
+
   it('is not on a page nobody is signed in to', async () => {
-    session = null
+    page_.props = { session: null }
     page = await mount(SessionWarning)
     await pass(1000)
     expect(dialog()).toBe(null)

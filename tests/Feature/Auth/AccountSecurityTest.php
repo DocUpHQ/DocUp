@@ -183,18 +183,21 @@ final class AccountSecurityTest extends TestCase
             ->assertHeader('X-Inertia-Location', url('/_test/step-up'));
     }
 
-    public function test_a_signed_in_person_is_told_the_idle_limit_and_nobody_else_is(): void
+    public function test_a_signed_in_person_is_told_both_limits_and_nobody_else_is(): void
     {
         $this->get('/login')->assertInertia(static fn ($page) => $page->where('session', null));
 
+        $this->freezeSecond();
         $this->actingAs(User::factory()->create())
             ->withSession([
-                SessionStamps::AUTHENTICATED_AT => now()->getTimestamp(),
+                SessionStamps::AUTHENTICATED_AT => now()->subHours(11)->getTimestamp(),
                 SessionStamps::LAST_ACTIVITY_AT => now()->getTimestamp(),
             ])
             ->get('/dashboard')
             ->assertInertia(static fn ($page) => $page
                 ->where('session.idle_seconds', EnforceSessionLifetime::IDLE_MINUTES * 60)
+                ->where('session.ends_in_seconds', 3600)
+                ->where('session.t.expired', static fn (string $text): bool => str_contains($text, '12 hours'))
                 ->where('session.t.stay', __('dashboard.session.stay')));
     }
 

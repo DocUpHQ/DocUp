@@ -9,7 +9,8 @@
   (resources/js/app.js), so a new page cannot forget it.
 
   The text is the server's, unchanged: `UnsafeMode::banner()` names the
-  variable that turned the mode on and how to turn it off.
+  variable that turned the mode on and how to turn it off. They are in English
+  on every page, so they are marked as English (WCAG 3.1.2).
 -->
 <script setup>
 import { usePage } from '@inertiajs/vue3'
@@ -22,7 +23,13 @@ const banners = computed(() => page.props.unsafeBanners ?? [])
 
 <template>
   <div>
-    <div v-if="banners.length > 0" role="alert" data-unsafe-banners class="bg-red-700 text-white">
+    <div
+      v-if="banners.length > 0"
+      role="alert"
+      lang="en"
+      data-unsafe-banners
+      class="bg-red-700 text-white"
+    >
       <p
         v-for="banner in banners"
         :key="banner"

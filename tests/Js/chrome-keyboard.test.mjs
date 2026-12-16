@@ -76,6 +76,29 @@ test('Escape closes the search modal and returns focus (§17 exit criterion)', a
     context.close()
 })
 
+test('the first stop in the bar leads past it (§9.5.1, WCAG 2.4.1)', async () => {
+    const context = await run()
+    const { shadow } = context
+    const before = context.window.document.body.lastElementChild?.outerHTML
+    const focusable = Array.from(shadow.querySelectorAll('a[href], button, input, [tabindex]'))
+        .filter((node) => !node.closest('[hidden]'))
+    const [skip] = focusable
+
+    assert.equal(skip.textContent, 'Skip to the page')
+    skip.click()
+
+    const landed = shadow.activeElement
+
+    assert.equal(landed, focusable.at(-1), 'nothing of the bar comes after it, so the next Tab is the page')
+    assert.equal(landed.getAttribute('tabindex'), '-1', 'and Tab does not stop on it by itself')
+    assert.equal(landed.textContent, 'Start of the page', 'a screen reader says where that is')
+
+    // 🛑 §4.3/6: nothing of the documentation was touched to get there.
+    assert.equal(context.window.document.body.lastElementChild?.outerHTML, before)
+
+    context.close()
+})
+
 test('the search control is an ARIA combobox (§8.15.8)', async () => {
     const context = await run()
     const input = context.shadow.querySelector('[data-docup-search]')

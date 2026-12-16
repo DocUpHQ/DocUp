@@ -16,6 +16,7 @@ use App\Auth\Capability;
 use App\Http\Middleware\ResolveOrganisation;
 use App\Models\Project;
 use App\Models\User;
+use App\Projects\ProjectNavigation;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -95,6 +96,7 @@ final class AnalyticsController
         $projectId = AnalyticsTarget::fromModel($project)->projectId;
 
         return Inertia::render('Projects/Analytics', [
+            'nav' => ProjectNavigation::for($request->user(), $organisationSlug, $project, 'analytics'),
             'project' => [
                 'uuid' => $project->uuid,
                 'slug' => $project->slug,

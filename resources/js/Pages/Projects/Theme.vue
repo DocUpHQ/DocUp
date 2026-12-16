@@ -4,7 +4,8 @@
 import { computed, reactive, ref } from 'vue'
 import { Head, router, usePage } from '@inertiajs/vue3'
 import CodedText from '../../Components/CodedText.vue'
-import { fill } from '../../messages.js'
+import { fill, refusalLang } from '../../messages.js'
+import ProjectNav from '../../Components/ProjectNav.vue'
 import ScrollTable from '../../Components/ScrollTable.vue'
 
 // 🛑 SPEC 8.14.6's draft, preview and publish, and SPEC 8.14.11's upload (RM-19,
@@ -14,6 +15,7 @@ import ScrollTable from '../../Components/ScrollTable.vue'
 // what the server answered, so it cannot disagree with API v3.
 const props = defineProps({
   project: { type: Object, required: true },
+  nav: { type: Object, required: true },
   revisions: { type: Array, default: () => [] },
   live_tokens: { type: Object, default: () => ({}) },
   token_names: { type: Array, default: () => [] },
@@ -91,6 +93,8 @@ const previewColour = (name) => props.preview?.branding?.theme?.tokens?.[name]?.
 <template>
   <Head :title="`${t.title} — ${project.name}`" />
 
+  <ProjectNav :nav="nav" />
+
   <main class="mx-auto max-w-5xl p-8">
     <h1 class="text-2xl font-semibold">{{ t.title }}</h1>
     <p class="mt-2 text-sm text-gray-600">
@@ -127,6 +131,7 @@ const previewColour = (name) => props.preview?.branding?.theme?.tokens?.[name]?.
         ></textarea>
         <p
           v-if="errors.tokens"
+          :lang="refusalLang(errors.tokens)"
           id="theme-tokens-error"
           role="alert"
           class="text-sm text-red-700"
@@ -252,6 +257,7 @@ const previewColour = (name) => props.preview?.branding?.theme?.tokens?.[name]?.
         />
         <p
           v-if="errors.publish"
+          :lang="refusalLang(errors.publish)"
           role="alert"
           class="text-sm text-red-700"
           data-testid="theme-publish-error"
@@ -355,6 +361,7 @@ const previewColour = (name) => props.preview?.branding?.theme?.tokens?.[name]?.
       </form>
       <p
         v-if="errors.file"
+        :lang="refusalLang(errors.file)"
         role="alert"
         class="mt-2 text-sm text-red-700"
         data-testid="theme-file-error"

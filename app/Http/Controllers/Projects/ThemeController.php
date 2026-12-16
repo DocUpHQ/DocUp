@@ -20,6 +20,7 @@ use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Models\ThemeAsset;
 use App\Models\ThemeRevision;
+use App\Projects\ProjectNavigation;
 use App\Support\Uuid;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -77,6 +78,7 @@ final class ThemeController
             ->get(['id', 'slug', 'language']);
 
         return Inertia::render('Projects/Theme', [
+            'nav' => ProjectNavigation::for($request->user(), $organisationSlug, $project, 'theme'),
             'project' => [
                 'uuid' => $project->uuid,
                 'slug' => $project->slug,

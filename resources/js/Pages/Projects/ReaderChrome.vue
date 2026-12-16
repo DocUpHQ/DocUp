@@ -5,6 +5,7 @@ import { computed, reactive } from 'vue'
 import { Head, router, usePage } from '@inertiajs/vue3'
 import CodedText from '../../Components/CodedText.vue'
 import { fill } from '../../messages.js'
+import ProjectNav from '../../Components/ProjectNav.vue'
 
 // 🛑 SPEC 8.15's per-project reader-chrome settings and SPEC 8.6.5's version order
 // (RM-55 D1-03, RM-111 A-12). Every rule is the server's: the
@@ -12,6 +13,7 @@ import { fill } from '../../messages.js'
 // same writer API v3's project update calls, so this page only collects input.
 const props = defineProps({
   project: { type: Object, required: true },
+  nav: { type: Object, required: true },
   settings: { type: Object, required: true },
   chrome_modes: { type: Array, required: true },
   comparators: { type: Array, required: true },
@@ -63,6 +65,8 @@ function save() {
 <template>
   <Head :title="`${t.title} — ${project.name}`" />
 
+  <ProjectNav :nav="nav" />
+
   <main class="mx-auto max-w-4xl p-8">
     <h1 class="text-2xl font-semibold">{{ t.title }}</h1>
     <p class="mt-2 text-sm text-gray-600">
@@ -79,6 +83,7 @@ function save() {
     </p>
     <p
       v-if="errors.settings"
+      lang="en"
       class="mt-4 rounded border border-red-300 bg-red-50 p-3 text-sm text-red-900"
       role="alert"
       data-testid="reader-chrome-error"

@@ -34,7 +34,7 @@ import { readdirSync } from 'node:fs'
 import axe from 'axe-core'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, reactive } from 'vue'
-import { mount, settle } from './mount.js'
+import { mount, projectNav, settle } from './mount.js'
 
 vi.mock('@inertiajs/vue3', () => ({
   Head: defineComponent({ render: () => null }),
@@ -195,6 +195,7 @@ const PAGES = {
     t,
     organisation,
     project,
+    nav: projectNav,
     locked: [
       {
         component: 'c-1',
@@ -262,6 +263,7 @@ const PAGES = {
     t,
     organisation,
     project,
+    nav: projectNav,
     bindings: [
       {
         id: 'bd-1',
@@ -305,6 +307,7 @@ const PAGES = {
   'Projects/Analytics': {
     t,
     project,
+    nav: projectNav,
     settings: {
       installation_enabled: true,
       analytics_enabled: true,
@@ -340,6 +343,7 @@ const PAGES = {
     t,
     organisation,
     project,
+    nav: projectNav,
     hosts: [{ host: 'docs.example.test', state: 'active' }],
     identities: [{ uuid: 'i-1', label: 'reader@example.test' }],
     members: [{ uuid: 'm-1', label: 'Owner' }],
@@ -383,6 +387,7 @@ const PAGES = {
   'Projects/ReaderChrome': {
     t,
     project,
+    nav: projectNav,
     settings: { version_order: ['latest', 'stable'] },
     chrome_modes: ['flyout', 'none'],
     comparators: ['semver', 'manual'],
@@ -391,6 +396,7 @@ const PAGES = {
   'Projects/SearchSettings': {
     t,
     project,
+    nav: projectNav,
     limits: {
       driver_label: 'MySQL full-text',
       min_token_size: 3,
@@ -422,6 +428,7 @@ const PAGES = {
   'Projects/Theme': {
     t,
     project,
+    nav: projectNav,
     revisions: [
       {
         id: 'tr-1',
