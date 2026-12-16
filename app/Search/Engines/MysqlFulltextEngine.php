@@ -461,14 +461,14 @@ final readonly class MysqlFulltextEngine implements SearchEngine
      */
     private function startsFromScope(string $pairs, array $inScope): bool
     {
-        $row = DB::selectOne(
+        $sections = DB::scalar(
             'SELECT COUNT(*) AS sections FROM ('
                 .'SELECT 1 FROM search_documents WHERE (build_id, build_generation) IN ('.$pairs.') LIMIT ?'
                 .') AS counted',
             [...$inScope, $this->scopeFirstSections + 1],
         );
 
-        return (int) ($row->sections ?? 0) <= $this->scopeFirstSections;
+        return is_numeric($sections) && (int) $sections <= $this->scopeFirstSections;
     }
 
     public function sectionCount(): int
