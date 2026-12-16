@@ -134,7 +134,7 @@ final class Warden
             '--memory-swap', '64m',
             '--pids-limit', '16',
             '--env', 'DOCUP_PROXY_PORT='.$port,
-            '--env', 'DOCUP_WARDEN_TTL='.(string) BuildConfig::positiveInt('limits.wall_clock_seconds', 1800),
+            '--env', 'DOCUP_WARDEN_TTL='.(string) max(Stage::Environment->timeoutSeconds(), Stage::Build->timeoutSeconds()),
         ];
 
         if ($proxyAddress !== null) {

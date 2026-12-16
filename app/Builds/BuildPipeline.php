@@ -2204,7 +2204,7 @@ final class BuildPipeline
 
         try {
             $jobId = $this->spool->submit($spec);
-            $deadline = microtime(true) + ($waitSeconds ?? ($spec->timeoutSeconds + 120));
+            $deadline = microtime(true) + ($waitSeconds ?? ($spec->timeoutSeconds + Stage::ANSWER_GRACE_SECONDS));
             $ingested = 0;
 
             while (microtime(true) < $deadline) {

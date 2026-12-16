@@ -9,6 +9,7 @@ namespace App\Builds\Jobs;
 
 use App\Auth\OrganisationContext;
 use App\Builds\BuildPipeline;
+use App\Builds\Stage;
 use App\Models\BuildRequest;
 use App\Previews\PreviewProgress;
 use App\Support\Uuid;
@@ -46,6 +47,16 @@ final class RunBuild implements ShouldQueue
     public int $tries = 1;
 
     /**
+     * 🛑 §8.5.6: the stages own their limits, and this one only stops a job
+     * that outlived all of them. Without it the worker applies Laravel's 60
+     * seconds and kills itself in the middle of any longer build.
+     *
+     * Set when the job is queued, because the worker reads it from the
+     * payload before it builds the job.
+     */
+    public int $timeout;
+
+    /**
      * 🛑 **The canonical UUID text, not the raw 16 bytes** — and this is a
      * fix, not a preference.
      *
@@ -67,6 +78,7 @@ final class RunBuild implements ShouldQueue
     public function __construct(string $requestId)
     {
         $this->requestId = Uuid::toText($requestId);
+        $this->timeout = Stage::longestBuildSeconds();
     }
 
     /**

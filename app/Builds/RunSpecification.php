@@ -154,6 +154,9 @@ final readonly class RunSpecification
     /** 🛑 A script is a program, not a payload. 1 MiB is already absurd for one. */
     public const MAX_SCRIPT_BYTES = 1048576;
 
+    /** The longest a runner stage may be asked to run: two hours. */
+    public const int MAX_TIMEOUT_SECONDS = 7200;
+
     /**
      * @throws \InvalidArgumentException when any field could reach argv as a flag
      */
@@ -215,7 +218,7 @@ final readonly class RunSpecification
             throw new \InvalidArgumentException('workdir must be an absolute path with no traversal');
         }
 
-        if ($this->timeoutSeconds < 1 || $this->timeoutSeconds > 7200) {
+        if ($this->timeoutSeconds < 1 || $this->timeoutSeconds > self::MAX_TIMEOUT_SECONDS) {
             throw new \InvalidArgumentException('timeout must be between 1 second and 2 hours');
         }
 
