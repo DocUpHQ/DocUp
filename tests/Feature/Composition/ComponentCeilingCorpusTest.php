@@ -71,7 +71,7 @@ final class ComponentCeilingCorpusTest extends TestCase
         ],
         'composition-007' => [
             ComponentCeilingServingTest::class,
-            'test_the_tier_b_subrequest_endpoint_applies_the_component_ceiling',
+            'test_the_withdrawn_subrequest_endpoint_answers_nobody',
         ],
         'composition-008' => [
             ComponentCeilingServingTest::class,

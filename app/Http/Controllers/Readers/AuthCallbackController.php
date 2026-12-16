@@ -221,7 +221,6 @@ final readonly class AuthCallbackController
         );
 
         $response->headers->setCookie(ReaderCookies::session($established['handle']));
-        $response->headers->setCookie(ReaderCookies::cacheKey($established['cacheKey']));
 
         /*
          * 🛑 The state cookie is cleared here, which is what makes the attempt

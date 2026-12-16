@@ -368,7 +368,7 @@ final class ProvisioningSeamTest extends TestCase
      * unstated** rather than unbounded.
      *
      * §8.12.13 refuses Tier C without the feed, so there is no bound to report;
-     * returning Tier B's number would claim a guarantee that tier does not
+     * returning Tier A's number would claim a guarantee that tier does not
      * have.
      */
     public function test_tier_c_has_no_bound_without_an_epoch_feed(): void

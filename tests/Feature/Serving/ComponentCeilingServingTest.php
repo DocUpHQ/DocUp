@@ -577,14 +577,36 @@ final class ComponentCeilingServingTest extends TestCase
     }
 
     /**
+     * 🛑 A page named twice is decided and described as one page (ASVS 15.3.7).
+     *
+     * The danger is the two halves reading different values: a decision made
+     * about the public page and an answer about the restricted one. So both
+     * orders are asked, and neither says anything about the restricted page.
+     */
+    public function test_a_path_given_twice_is_authorised_and_answered_as_one(): void
+    {
+        $this->composeThenDeclassify();
+
+        $member = $this->asMember();
+        $public = 'path='.urlencode('/en/v1/');
+        $restricted = 'path='.urlencode('/en/v1/internal/');
+
+        $this->read(AddonsContract::PATH."?{$public}&{$restricted}", $member)->assertNotFound();
+
+        $twice = $this->read(AddonsContract::PATH."?{$restricted}&{$public}", $member);
+        $twice->assertOk();
+        $this->assertStringNotContainsString('internal', (string) $twice->getContent());
+    }
+
+    /**
      * 🛑 S1-11's ceiling half: `/_/x/{component}` applies §8.7.7 too.
      *
      * The cross-reference namespace once made no decision at all, so it
      * told anyone where a `restricted` component was mounted inside a
      * declassified public version, and handed over its inventory if it had
-     * one. The member case is the discriminating one, for the reason the Tier
-     * B test gives: `deny:component_min_access` to a reader holding a
-     * credential can only have come from the ceiling.
+     * one. The member case is the discriminating one, because
+     * `deny:component_min_access` to a reader holding a credential can only
+     * have come from the ceiling.
      */
     public function test_the_cross_reference_namespace_applies_the_component_ceiling(): void
     {
@@ -639,55 +661,28 @@ final class ComponentCeilingServingTest extends TestCase
     }
 
     /**
-     * 🛑 §8.12.13's **Tier B** subrequest endpoint, which is the surface
-     * where omitting the ceiling cost the most.
+     * 🛑 §9.4's `composition-007`: the edge's subrequest endpoint answers nobody.
      *
-     * `/_/authz` is what nginx's `auth_request` asks, and under Tier B it is
-     * *this* answer that gates the **files** — "one PHP call authorises a
-     * 60-asset page". Its own class note claims it "makes the same decision
-     * §12.3 would make for the document"; it passed four of the five inputs,
-     * so for a `restricted` component inside a declassified public version it
-     * answered **204** and nginx served the bytes. The document proxy's check
-     * was never reached, because nginx asks this endpoint instead of the proxy.
-     *
-     * 🛑 The member case is the discriminating one. Anonymous is refused here
-     * either way once the ceiling is consulted, but a 401 to an anonymous
-     * reader is also what §8.12.23(b) produces for a dozen other reasons —
-     * whereas `deny:component_min_access` to a reader holding a credential can
-     * only have come from §8.7.7.
-     *
-     * 🛑 Both answers are asserted to be the subrequest vocabulary (204/401)
-     * and nothing else, per §8.12.24: a 404 leaking out of here would be
-     * nginx's `error_page` never firing.
+     * It once answered 204 for a restricted component inside a public version,
+     * and nginx would have served the files on that answer alone. Tier B is
+     * withdrawn (§8.12.13, RM-279). If `/_/authz` ever returns, it returns
+     * through this test, with the ceiling to apply. The member is the control:
+     * the same reader is let in to the public page by the document path.
      */
-    public function test_the_tier_b_subrequest_endpoint_applies_the_component_ceiling(): void
+    public function test_the_withdrawn_subrequest_endpoint_answers_nobody(): void
     {
         $this->composeThenDeclassify();
 
         $member = $this->asMember();
+        $this->assertSame(200, $this->read('/en/v1/', $member)->getStatusCode());
 
-        $refused = $this->read('/_/authz?uri='.urlencode('/en/v1/internal/'), $member);
+        foreach (['/en/v1/internal/', '/en/v1/'] as $document) {
+            foreach ([$member, []] as $reader) {
+                $answer = $this->read('/_/authz?uri='.urlencode($document), $reader);
 
-        $this->assertSame(
-            401,
-            $refused->getStatusCode(),
-            '🛑 §8.12.13 Tier B: a 204 here is nginx serving the files of a restricted component',
-        );
-        $refused->assertHeader(ReaderGate::DECISION_HEADER, 'deny:component_min_access');
-
-        // Anonymous is refused too, and the status stays inside the 2xx/401
-        // vocabulary — §8.12.24 forbids this endpoint speaking any other.
-        $this->assertSame(401, $this->read('/_/authz?uri='.urlencode('/en/v1/internal/'))->getStatusCode());
-
-        /*
-         * The control, and it is load-bearing twice over: it proves the
-         * endpoint still authorises the public component, and it proves the
-         * 401s above are about the ceiling rather than about this test's
-         * fixture failing to resolve a path at all — which would also produce
-         * a 401, from the `RouteKind::Resolved` guard.
-         */
-        $this->assertSame(204, $this->read('/_/authz?uri='.urlencode('/en/v1/'), $member)->getStatusCode());
-        $this->assertSame(204, $this->read('/_/authz?uri='.urlencode('/en/v1/'))->getStatusCode());
+                $this->assertSame(AbuseCorpus::expect('composition-007'), (string) $answer->getStatusCode(), $document);
+            }
+        }
     }
 
     // --------------------------------------------------------- failing closed
@@ -813,8 +808,8 @@ final class ComponentCeilingServingTest extends TestCase
      *
      * It once passed none, so for a page in a `restricted` component
      * it told an operator "allowed" while every real request was refused. The
-     * member case discriminates, for the reason the Tier B test gives:
-     * `deny:component_min_access` can only have come from the ceiling.
+     * member case discriminates: `deny:component_min_access` to a reader who
+     * holds a credential can only have come from the ceiling.
      */
     public function test_the_policy_simulator_applies_the_component_ceiling(): void
     {

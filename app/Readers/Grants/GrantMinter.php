@@ -167,7 +167,7 @@ final readonly class GrantMinter
      *
      * 🛑 Short claim names, and that is not golf. The grant rides in a cookie
      * on **every** request to a documentation origin, including every one of
-     * the sixty assets §8.12.13's Tier B measurement counts; §9.2's request
+     * the sixty assets ADR 0005 counted on one page; §9.2's request
      * budget is spent on bytes as much as on time, and a `project_version_id`
      * claim name costs more than the identifier it labels.
      *

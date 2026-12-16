@@ -15,8 +15,6 @@ use App\Addons\AddonsContext;
 use App\Addons\AddonsPayload;
 use App\Artifacts\ArtifactIngestor;
 use App\Auth\OrganisationContext;
-use App\Http\Controllers\Controller;
-use App\Http\Controllers\Readers\AuthzController;
 use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Readers\ReaderResolver;
@@ -63,12 +61,9 @@ use Symfony\Component\HttpFoundation\Response;
  * §8.9.4's rule holds throughout: the project comes from the host and the path
  * and from nothing else, and no request header selects anything.
  *
- * 🛑 This is the same shape as {@see AuthzController},
- * and that controller records the subtlety worth repeating — a parameter that
- * decides an authorisation subject must be unambiguous. Here the value arrives
- * in an ordinary browser query string rather than inside nginx's
- * `$request_uri`, so there is no second `uri=` for a client to smuggle in; the
- * path is still re-canonicalised rather than trusted, because a reader who
+ * 🛑 A parameter that decides an authorisation subject must be unambiguous.
+ * The value arrives in an ordinary browser query string, and the
+ * path is re-canonicalised rather than trusted, because a reader who
  * could get `..` past this would be naming a version the resolver never agreed
  * to.
  *
@@ -190,7 +185,7 @@ final readonly class AddonsController
          * 🛑 Null until a decision is actually made, and the header is omitted
          * rather than filled with a placeholder. `X-DocUp-Decision` carries an
          * `AccessDecision`'s own vocabulary everywhere else it appears
-         * ({@see ReaderGate::headers()}, {@see \App\Http\Controllers\Readers\AuthzController}),
+         * ({@see ReaderGate::headers()}),
          * and a made-up value on a path that reached no decision would be a
          * string an operator's alerting could match and nothing could explain.
          */

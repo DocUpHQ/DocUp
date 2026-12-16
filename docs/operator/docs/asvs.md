@@ -1703,7 +1703,7 @@ The documented figures are the enforced figures: 15-minute idle and 12-hour abso
 - `tests/Feature/Readers/GrantTest.php::test_a_tampered_grant_is_refused`
 - `tests/Feature/Readers/GrantTest.php::test_a_grant_signed_by_a_retired_key_is_refused`
 - `tests/Feature/Readers/GrantTest.php::test_a_grant_below_the_current_epoch_is_refused`
-- `tests/Feature/Readers/ReaderEndpointTest.php::test_the_tier_b_endpoint_refuses_a_private_document_with_401`
+- `tests/Feature/Readers/ReaderSessionTest.php::test_a_revoked_session_handle_alone_is_challenged`
 
 </details>
 
@@ -3409,13 +3409,13 @@ The client IP comes from a trusted hop or not at all, the derivation rule is in 
 
 **Tested** · Level 2
 
-🛑 A duplicated header is refused outright rather than resolved to the first or the last value - which is the only safe answer, because every other answer is a guess about which hop the attacker controls. A second URI parameter cannot redirect an authorisation decision, and an ordinary query string still authorises.
+🛑 A duplicated header is refused outright rather than resolved to the first or the last value - which is the only safe answer, because every other answer is a guess about which hop the attacker controls. A page address given twice in a query is decided and described as one page: the one authorised is always the one answered for.
 
 <details><summary>Evidence (3)</summary>
 
 - `tests/Feature/Mtls/MtlsBoundaryTest.php::test_a_duplicated_certificate_header_is_refused_outright`
-- `tests/Feature/Readers/ReaderEndpointTest.php::test_a_second_uri_parameter_cannot_redirect_the_tier_b_decision`
-- `tests/Feature/Readers/ReaderEndpointTest.php::test_an_ordinary_query_string_still_authorises`
+- `tests/Feature/HeaderTrust/HeaderTrustTest.php::test_a_duplicated_header_is_refused_outright`
+- `tests/Feature/Serving/ComponentCeilingServingTest.php::test_a_path_given_twice_is_authorised_and_answered_as_one`
 
 </details>
 

@@ -60,6 +60,8 @@ enforced. One case per reader-facing surface that resolves a path and authorises
 a reader - the document proxy, the offline download, the analytics beacon, the
 addons payload and §8.12.13's Tier B subrequest endpoint - because the ceiling
 was omitted on all five and each omission is observable on its own.
+Tier B was withdrawn on 2026-12-16 (RM-279). `composition-007` and `header-009`
+stay, because the corpus only grows, and now expect its endpoint to answer 404.
 
 The phase column says `13, 14, 21, 31` and names no phase of its own. The
 ceiling is Phase 13's requirement; Phase 14 gave a version more than one mount,

@@ -255,7 +255,6 @@ final class ReaderSessionTest extends TestCase
         }
 
         $this->assertContains(ReaderCookies::SESSION, $names);
-        $this->assertContains(ReaderCookies::CACHE_KEY, $names);
     }
 
     /**
