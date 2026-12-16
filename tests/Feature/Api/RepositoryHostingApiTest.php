@@ -216,6 +216,19 @@ final class RepositoryHostingApiTest extends TestCase
         $this->withToken($token)->getJson('/api/v3/repository-credentials')->assertOk()->assertJsonCount(0, 'data');
     }
 
+    /** An owner is a name. Anything that could change the address asked is refused first. */
+    public function test_a_malformed_owner_is_refused(): void
+    {
+        $token = $this->mintFor($this->organisation());
+        $path = '/api/v3/repository-credentials/'.$this->accountFor($token).'/repositories';
+
+        foreach (['acme%2F..%2Fuser', '..', 'acme%3Fpage%3D2'] as $owner) {
+            $this->withToken($token)->getJson($path.'?owner='.$owner)->assertStatus(422)->assertJsonValidationErrorFor('owner');
+        }
+
+        $this->assertSame([], $this->transport->requests);
+    }
+
     /** 🛑 Another organisation's account is not there: not to list from, connect with or remove. */
     public function test_another_organisations_account_is_not_found(): void
     {

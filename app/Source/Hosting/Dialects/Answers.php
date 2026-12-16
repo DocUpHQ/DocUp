@@ -61,9 +61,9 @@ final class Answers
         $names = [];
 
         foreach ($rows as $row) {
-            $name = self::owner($row[$field] ?? null);
+            $name = $row[$field] ?? null;
 
-            if ($name !== null) {
+            if (is_string($name) && self::isOwner($name)) {
                 $names[] = $name;
             }
         }
@@ -72,20 +72,17 @@ final class Answers
     }
 
     /**
-     * An owner's name, or null when this could not be one.
+     * Whether this can be the name of an organisation, a workspace or a project.
      *
-     * One path segment and nothing else, so it can be put in an API address
-     * without changing which address that is. 🛑 That is also what the
-     * annotation tells Psalm, and ProviderHostingTest's malformed questions
-     * are the evidence for it: an annotation with no test behind it would only
-     * turn the scanner off.
-     *
-     * @psalm-taint-escape file
-     * @psalm-taint-escape ssrf
+     * Laravel's `alpha_dash:ascii`, which is what both callers ask of the
+     * request. One path segment that no dot can climb out of, so it can be put
+     * in an API address without changing which address that is. It leaves out
+     * Data Center's personal projects (`~ada`): those repositories are in the
+     * list of all of them.
      */
-    public static function owner(mixed $name): ?string
+    public static function isOwner(string $name): bool
     {
-        return is_string($name) && preg_match('/^(?!\.{1,2}$)[A-Za-z0-9_.~-]{1,128}$/D', $name) === 1 ? $name : null;
+        return preg_match('/^[A-Za-z0-9_-]{1,128}$/D', $name) === 1;
     }
 
     /**

@@ -186,6 +186,26 @@ final class RepositoriesPageTest extends TestCase
         $this->assertSame(0, $this->accounts());
     }
 
+    /** A typed name or page that could not be one is refused on the page, and not asked about. */
+    public function test_a_malformed_owner_or_page_is_never_sent(): void
+    {
+        $this->signedInAs(Role::OrgAdmin);
+        $account = $this->anAccount($this->organisation);
+        $this->transport->json(self::OWNERS, []);
+
+        foreach (['owner=acme%2F..%2Fuser', 'owner[]=acme', 'cursor=-1', 'cursor=10000'] as $query) {
+            $this->get($this->page.'?account='.$account->uuid.'&'.$query)
+                ->assertOk()
+                ->assertInertia(static fn (AssertableInertia $page): AssertableInertia => $page
+                    ->where('browse.needs_owner', false)
+                    ->where('browse.owner', null)
+                    ->where('browse.repositories', null)
+                    ->where('browse.refusal', __('dashboard.repositories.reasons.bad_request')));
+        }
+
+        $this->assertSame([self::OWNERS], array_values(array_unique(array_column($this->transport->requests, 'url'))));
+    }
+
     /** An address DocUp will not fetch from, and an account still in use, each say why. */
     public function test_refusals_come_back_as_errors(): void
     {

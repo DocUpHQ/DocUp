@@ -33,7 +33,7 @@ final class HostedRepositoryController
     public function index(Request $request, string $credential): JsonResponse
     {
         $validated = $request->validate([
-            'owner' => ['sometimes', 'string', 'max:128'],
+            'owner' => ['sometimes', 'alpha_dash:ascii', 'max:128'],
             'cursor' => ['sometimes', 'string', 'max:16'],
         ]);
 

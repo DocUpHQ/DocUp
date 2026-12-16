@@ -208,7 +208,8 @@ final class ProviderHostingTest extends TestCase
 
         $credential = $this->credential(Provider::BitbucketServer, 'git.example.org');
 
-        $this->assertSame(['DOCS', '~ada'], $this->hosting()->owners($credential));
+        // A personal project's repositories are in the list of all of them.
+        $this->assertSame(['DOCS'], $this->hosting()->owners($credential));
 
         $page = $this->hosting()->repositories($credential, 'DOCS', '2');
 
@@ -267,6 +268,7 @@ final class ProviderHostingTest extends TestCase
     {
         yield 'an owner with a path in it' => ['acme/../../user', null];
         yield 'an owner that is a parent directory' => ['..', null];
+        yield 'an owner with a dot in it' => ['acme.docs', null];
         yield 'an owner with a query in it' => ['acme?page=2', null];
         yield 'an owner that is this directory' => ['.', null];
         yield 'an owner with a line after it' => ["acme\n", null];

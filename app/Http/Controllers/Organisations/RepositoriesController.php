@@ -21,6 +21,7 @@ use App\Source\SourceRefused;
 use App\Webhooks\WebhookProvisioner;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -121,11 +122,7 @@ final class RepositoriesController
      */
     private function browse(RepositoryCredential $account, Request $request): array
     {
-        $owner = $request->query('owner');
-        $cursor = $request->query('cursor');
-        $owner = is_string($owner) && $owner !== '' ? $owner : null;
-
-        $shown = ['account' => $account->uuid, 'owner' => $owner, 'next' => null, 'left_out' => 0, 'repositories' => null, 'refusal' => null];
+        $shown = ['account' => $account->uuid, 'owner' => null, 'next' => null, 'left_out' => 0, 'repositories' => null, 'refusal' => null];
 
         try {
             // Null offers a field to type in: a token made for one workspace
@@ -136,7 +133,27 @@ final class RepositoriesController
         }
 
         try {
-            $page = $this->hosting->repositories($account, $owner, is_string($cursor) && $cursor !== '' ? $cursor : null);
+            $asked = $request->validate([
+                'owner' => ['nullable', 'alpha_dash:ascii', 'max:128'],
+                'cursor' => ['nullable', 'digits_between:1,4'],
+            ]);
+        } catch (ValidationException) {
+            // Shown on the page rather than redirected: this is a page
+            // somebody opened, and there is no form to send them back to.
+            $shown['needs_owner'] = false;
+            $shown['refusal'] = (new HostingRefused(HostingRejection::BadRequest))->userMessage();
+
+            return $shown;
+        }
+
+        $shown['owner'] = isset($asked['owner']) ? (string) $asked['owner'] : null;
+
+        try {
+            $page = $this->hosting->repositories(
+                $account,
+                $shown['owner'],
+                isset($asked['cursor']) ? (string) $asked['cursor'] : null,
+            );
         } catch (HostingRefused $refused) {
             $shown['needs_owner'] = $refused->rejection === HostingRejection::OwnerRequired;
             $shown['refusal'] = $refused->userMessage();

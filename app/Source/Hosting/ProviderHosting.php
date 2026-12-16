@@ -77,15 +77,13 @@ final readonly class ProviderHosting
     {
         // Refused before the credential is opened, so a malformed question
         // costs neither a request nor a line in the audit log.
-        $named = Answers::owner($owner);
-
-        if (($cursor !== null && preg_match('/^[1-9][0-9]{0,3}$/D', $cursor) !== 1) || $named !== $owner) {
+        if (($cursor !== null && preg_match('/^[1-9][0-9]{0,3}$/D', $cursor) !== 1) || ($owner !== null && ! Answers::isOwner($owner))) {
             throw new HostingRefused(HostingRejection::BadRequest);
         }
 
         $page = (int) ($cursor ?? 1);
         [$dialect, $api, $headers] = $this->open($credential);
-        $response = $this->send($credential, $dialect->repositories($api, $named, $page), $headers);
+        $response = $this->send($credential, $dialect->repositories($api, $owner, $page), $headers);
 
         return $dialect->readRepositories($response, $credential->provider_host, $page)
             ?? throw new HostingRefused(HostingRejection::UnexpectedAnswer, $credential->provider_host);
