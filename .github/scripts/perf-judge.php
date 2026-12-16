@@ -126,8 +126,11 @@ final class PerfJudge
             }
         }
 
-        if (array_filter(array_keys($rows), static fn (string $name): bool => str_starts_with($name, 'search: ')) === []) {
-            $failures[] = 'no search band was measured';
+        // §9.2 gives search two budgets, each measured by its own bands.
+        foreach (['search', 'search_common'] as $budget) {
+            if (array_filter(array_keys($rows), static fn (string $name): bool => str_starts_with($name, $budget.': ')) === []) {
+                $failures[] = "no {$budget} band was measured";
+            }
         }
 
         foreach ($known as $prefix => $reason) {

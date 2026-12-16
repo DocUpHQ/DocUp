@@ -566,9 +566,9 @@ final class PerfMeasureCommand extends Command
     /**
      * The §9.2 budgets the results hold no measured row for.
      *
-     * Search is reported in bands (`search: rare term …`), so it is present
-     * when any row's name starts `search: `, and measured when every such
-     * row has samples.
+     * Search is reported in bands (`search: rare term …`), so each search
+     * budget is present when any row's name starts with it and a colon, and
+     * measured when every such row has samples.
      *
      * @param  array<string, array{samples: int}>  $results  rows keyed by label, as `handle()` builds them
      * @return list<string> the budget keys of {@see self::BUDGETS} with no measured row
@@ -817,17 +817,28 @@ final class PerfMeasureCommand extends Command
                 $samples[] = (hrtime(true) - $began) / 1e9;
             }
 
-            // §9.2 gives a term in nearly every section its own, higher figure:
-            // FULLTEXT ranks every match before it can return the first twenty.
-            $budget = self::BUDGETS[$label === self::COMMON_BAND ? 'search_common' : 'search'];
-            $summary = $this->summarise($samples, $budget, $cold);
+            $budget = self::searchBudget($label);
+            $summary = $this->summarise($samples, self::BUDGETS[$budget], $cold);
             $summary['matched_median'] = $this->medianMatchCount($terms, $scopeBuilds);
             $summary['corpus'] = $inScope;
 
-            $results['search: '.$label] = $summary;
+            $results[$budget.': '.$label] = $summary;
         }
 
         return $results;
+    }
+
+    /**
+     * The budget one search band is judged by, which also names its row.
+     *
+     * §9.2 gives a term in nearly every section its own, higher figure:
+     * FULLTEXT ranks every match before it can return the first twenty.
+     *
+     * @return 'search'|'search_common' a key of {@see self::BUDGETS}
+     */
+    public static function searchBudget(string $band): string
+    {
+        return $band === self::COMMON_BAND ? 'search_common' : 'search';
     }
 
     /** The band §9.2 gives its own budget: a term in nearly every section. */

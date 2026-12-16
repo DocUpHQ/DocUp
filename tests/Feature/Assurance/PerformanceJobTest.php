@@ -41,7 +41,7 @@ final class PerformanceJobTest extends TestCase
     {
         $rows = \PerfJudge::parse("  search scope ........ 20 builds\n".self::json(self::rows()));
 
-        $this->assertSame(['resolution', 'authorisation', 'search: rare term', 'manifest', 'permission'], array_keys($rows));
+        $this->assertSame(['resolution', 'authorisation', 'search: rare term', 'search_common: corpus-wide term', 'manifest', 'permission'], array_keys($rows));
         $this->assertSame('p95', $rows['resolution']['gated'], 'a row that states no percentile is judged at p95');
         $this->assertSame('p99', $rows['manifest']['gated']);
         $this->assertSame(200, $rows['resolution']['samples']);
@@ -54,7 +54,7 @@ final class PerformanceJobTest extends TestCase
     {
         $rows = \PerfJudge::parse(self::json(self::rows())."\n   ERROR  §9.2 budget breached: search: rare term.\n");
 
-        $this->assertCount(5, $rows);
+        $this->assertCount(6, $rows);
     }
 
     #[Test]
@@ -165,10 +165,10 @@ final class PerformanceJobTest extends TestCase
     public function a_missing_measurement_fails(): void
     {
         $rows = self::rows();
-        unset($rows['authorisation'], $rows['search: rare term'], $rows['permission']);
+        unset($rows['authorisation'], $rows['search: rare term'], $rows['search_common: corpus-wide term'], $rows['permission']);
 
         $this->assertSame(
-            ['authorisation was not measured', 'permission was not measured', 'no search band was measured'],
+            ['authorisation was not measured', 'permission was not measured', 'no search band was measured', 'no search_common band was measured'],
             \PerfJudge::judge(self::typed($rows), self::KNOWN)['failures'],
         );
     }
@@ -213,11 +213,11 @@ final class PerformanceJobTest extends TestCase
         $this->assertSame(0.2, $budgets['search']);
         $this->assertSame(5.0, $budgets['search_common']);
 
-        $source = (string) file_get_contents((string) $command->getFileName());
-        $this->assertStringContainsString("self::BUDGETS[\$label === self::COMMON_BAND ? 'search_common' : 'search']", $source);
-        $this->assertSame('corpus-wide term (>95%)', $command->getConstant('COMMON_BAND'));
+        $this->assertSame(
+            ['search', 'search', 'search_common'],
+            array_map(PerfMeasureCommand::searchBudget(...), array_keys($bands)),
+        );
         $this->assertSame('corpus-wide term (>95%)', array_key_last($bands));
-        $this->assertCount(3, $bands);
     }
 
     /**
@@ -286,6 +286,7 @@ final class PerformanceJobTest extends TestCase
             'resolution' => ['samples' => 200, 'p50' => 0.001, 'p95' => 0.0015, 'p99' => 0.002, 'max' => 0.003, 'budget' => 0.015],
             'authorisation' => ['samples' => 200, 'p50' => 0.0002, 'p95' => 0.00026, 'p99' => 0.0003, 'max' => 0.0005, 'budget' => 0.010],
             'search: rare term' => ['samples' => 200, 'p50' => 0.700, 'p95' => 0.77445, 'p99' => 0.800, 'max' => 0.900, 'budget' => 0.200],
+            'search_common: corpus-wide term' => ['samples' => 200, 'p50' => 2.100, 'p95' => 2.310, 'p99' => 2.400, 'max' => 2.500, 'budget' => 5.0],
             'manifest' => ['samples' => 200, 'p50' => 0.00005, 'p95' => 0.00006, 'p99' => 0.00008, 'max' => 0.0001, 'budget' => 0.001, 'gated' => 'p99'],
             'permission' => ['samples' => 200, 'p50' => 0.0002, 'p95' => 0.0003, 'p99' => 0.0004, 'max' => 0.0006, 'budget' => 0.005, 'gated' => 'p99'],
         ];

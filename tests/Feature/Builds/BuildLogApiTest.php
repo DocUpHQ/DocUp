@@ -11,9 +11,11 @@ use App\Auth\ApiTokens;
 use App\Auth\Capability;
 use App\Auth\OrganisationContext;
 use App\Auth\Role;
+use App\Builds\BuildAccess;
 use App\Builds\Log\BuildLog;
 use App\Credentials\SecretRedactor;
 use App\Credentials\SecretRegistry;
+use App\Models\ApiToken;
 use App\Models\Build;
 use App\Models\Component;
 use App\Models\Organisation;
@@ -23,6 +25,7 @@ use App\Models\User;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
 use Tests\Support\AbuseCorpus;
@@ -359,6 +362,23 @@ final class BuildLogApiTest extends TestCase
 
         $this->withToken($token)->getJson("/api/v3/builds/{$id}/log")->assertNotFound();
         $this->withToken($this->token)->getJson("/api/v3/builds/{$id}/log")->assertOk();
+    }
+
+    /** A token with no holder to judge reads nothing. The schema forbids one; the check does not rely on it. */
+    public function test_a_token_with_no_holder_finds_no_build(): void
+    {
+        $this->project->forceFill(['anonymous_build_logs' => true])->save();
+
+        $token = ApiToken::query()->where('user_id', $this->holder->id)->firstOrFail();
+        $request = Request::create('/');
+        $request->attributes->set(ApiTokens::REQUEST_ATTRIBUTE, $token);
+        $id = bin2hex($this->build->id);
+
+        $this->assertNotNull(BuildAccess::resolve($request, $id), 'the token reads nothing anyway, so this proves nothing');
+
+        $token->setRelation('user', null);
+
+        $this->assertNull(BuildAccess::resolve($request, $id));
     }
 
     /** §8.2.2's "404, never 403" for a build in another tenant. */

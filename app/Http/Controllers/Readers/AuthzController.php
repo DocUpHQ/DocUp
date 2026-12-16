@@ -230,7 +230,7 @@ final readonly class AuthzController
     {
         return new Response('', 204, [
             'Cache-Control' => 'private, max-age='.self::ALLOW_CACHE_SECONDS,
-            self::EDGE_TTL_HEADER => (string) ($storable ? self::ALLOW_CACHE_SECONDS : 0),
+            self::EDGE_TTL_HEADER => $storable ? self::ALLOW_CACHE_SECONDS : 0,
             /*
              * 🛑 `Vary: Cookie` even though nginx's cache key already includes
              * the cookie. The directive is what any *other* cache in the path
@@ -249,7 +249,7 @@ final readonly class AuthzController
     {
         return new Response('', 401, [
             'Cache-Control' => 'private, max-age='.self::DENY_CACHE_SECONDS,
-            self::EDGE_TTL_HEADER => (string) self::DENY_CACHE_SECONDS,
+            self::EDGE_TTL_HEADER => self::DENY_CACHE_SECONDS,
             'Vary' => 'Cookie',
             DocumentController::NOTICE_HEADER => 'authz.tier_b',
             ReaderGate::DECISION_HEADER => $decision,
