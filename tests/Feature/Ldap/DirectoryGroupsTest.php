@@ -18,6 +18,8 @@ use App\Auth\Providers\Ldap\DirectoryGroups;
 use App\Auth\Providers\Ldap\LdapAuthenticator;
 use App\Auth\Providers\Ldap\LdapRefused;
 use App\Auth\Providers\Ldap\LdapRejection;
+use App\Credentials\EnvelopeCipher;
+use App\Credentials\EnvelopeEncrypter;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ReaderIdentity;
@@ -478,6 +480,34 @@ final class DirectoryGroupsTest extends TestCase
         $this->assertSame(AccessLevel::Authenticated, $this->levelOf($session));
     }
 
+    /**
+     * 🛑 §9.1.7, RM-291: an entry sealed before the upgrade still opens, and
+     * one copied from another reader's row does not.
+     *
+     * The refusals tell the two apart. With an entry to look for, the re-read
+     * goes on to the service account's password, which the fixture has none of.
+     */
+    public function test_an_entry_opens_whenever_it_was_sealed_and_only_for_its_own_reader(): void
+    {
+        $identity = $this->directoryReader(confirmedSecondsAgo: 0);
+        $anothers = (new EnvelopeEncrypter(EnvelopeCipher::directoryEntryAad(Uuid::v7())))->encrypt(self::DANA_DN);
+
+        foreach ([
+            [Crypt::encryptString(self::DANA_DN), LdapRejection::BindCredentialsMissing],
+            [$anothers, LdapRejection::SubjectNotFound],
+        ] as [$sealed, $expected]) {
+            $this->update($identity, ['sealed_directory_dn' => $sealed]);
+
+            try {
+                app(LdapAuthenticator::class)->reconfirm($this->binding($this->bindingId), $this->fresh($identity));
+
+                $this->fail('a re-read with no service account password was not refused');
+            } catch (LdapRefused $refused) {
+                $this->assertSame($expected, $refused->rejection);
+            }
+        }
+    }
+
     /** 🛑 One binding's directory never decides another binding's reader. */
     public function test_a_reader_is_not_reconfirmed_through_another_binding(): void
     {
@@ -512,7 +542,7 @@ final class DirectoryGroupsTest extends TestCase
     {
         $identity = $this->reader();
 
-        $this->update($identity, ['sealed_directory_dn' => Crypt::encryptString(self::DANA_DN)]);
+        $this->update($identity, ['sealed_directory_dn' => (new EnvelopeEncrypter(EnvelopeCipher::directoryEntryAad($identity->id)))->encrypt(self::DANA_DN)]);
         $this->confirm($identity, secondsAgo: $confirmedSecondsAgo);
 
         return $identity;

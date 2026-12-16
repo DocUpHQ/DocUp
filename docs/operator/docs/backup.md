@@ -39,8 +39,9 @@ costs underneath it.
 
 ### 🛑 The archive does not contain your keys
 
-Three sealed things in the dump are unreadable without `APP_KEY`: every provider
-secret, every certificate private key, every ACME account key. An archive
+Everything sealed in the dump is unreadable without `APP_KEY`: provider secrets,
+certificate and ACME account keys, webhook secrets, private build variables and
+two-step sign-in secrets ([the full list](keys.md#what-gets-rotated)). An archive
 carrying both the ciphertext and the key that unwraps it is a single object whose
 theft is total compromise — and a backup is the copy that leaves the building.
 
@@ -49,9 +50,10 @@ fingerprint that proves a restore has the right key without the archive ever
 holding it. Keep the keys themselves wherever you keep your other secrets — a
 password manager, a sealed envelope, your KMS. Not in the backup directory.
 
-⚠️ **If you lose `APP_KEY`, those three are gone.** No procedure recovers them.
-What you do instead is re-enter every IdP secret and re-upload or re-issue every
-certificate; the restore tells you which rows are affected.
+⚠️ **If you lose `APP_KEY`, all of them are gone.** No procedure recovers them.
+What you do instead is replace each one, family by family
+([when `APP_KEY` is genuinely gone](keys.md#when-app_key-is-genuinely-gone)); the
+restore tells you which rows are affected.
 
 ### Artifacts before the database, always
 

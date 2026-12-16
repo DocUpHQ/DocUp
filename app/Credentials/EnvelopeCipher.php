@@ -306,6 +306,32 @@ final readonly class EnvelopeCipher
         ]);
     }
 
+    /**
+     * The AAD for Fortify's two-step sign-in secret and recovery codes
+     * (§8.13.4), which are sealed through {@see EnvelopeEncrypter}.
+     *
+     * 🛑 No account is bound in, because Fortify asks for a value to be sealed
+     * without saying whose it is. The domain string still keeps the ciphertext
+     * from opening in any other table.
+     */
+    public static function twoFactorAad(): string
+    {
+        return 'docup.two_factor.v'.self::VERSION;
+    }
+
+    /**
+     * The AAD for where a reader is in the operator's directory (§8.12.4).
+     *
+     * @param  string  $readerIdentityId  raw 16 bytes
+     */
+    public static function directoryEntryAad(string $readerIdentityId): string
+    {
+        return implode('|', [
+            'docup.directory_entry.v'.self::VERSION,
+            bin2hex($readerIdentityId),
+        ]);
+    }
+
     /** @return list<string> the current KEK first, then each previous one */
     private function candidateKeks(): array
     {

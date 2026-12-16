@@ -25,7 +25,7 @@ use Tests\TestCase;
  * Exercised against `grant_signing_keys`, which is a real sealed family
  * (§8.12.11) and the only one with no foreign keys — so a test can hold one
  * without constructing an organisation, a project and a repository first. The
- * rotation code is shared across all eight families and the per-family mapping
+ * rotation code is shared across every family and the per-family mapping
  * is asserted structurally by {@see SealedRecordTest}.
  */
 final class KeyRotationTest extends TestCase

@@ -18,6 +18,8 @@ use App\Auth\Providers\Ldap\LdapAuthenticator;
 use App\Auth\Providers\Ldap\LdapConnection;
 use App\Auth\Providers\Ldap\LdapRefused;
 use App\Auth\Providers\Ldap\LdapRejection;
+use App\Credentials\EnvelopeCipher;
+use App\Credentials\EnvelopeEncrypter;
 use App\Credentials\SecretString;
 use App\Models\Organisation;
 use App\Models\Project;
@@ -25,7 +27,6 @@ use App\Models\ReaderIdentity;
 use App\Readers\ReaderSessions;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
-use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use LDAP\Connection;
 use Tests\Support\AbuseCorpus;
@@ -299,7 +300,7 @@ final class LdapDirectoryTest extends TestCase
         $sealed = (string) $identity->sealed_directory_dn;
 
         $this->assertStringNotContainsString(self::DANA_DN, $sealed, '🛑 the DN was stored readable');
-        $this->assertSame(self::DANA_DN, Crypt::decryptString($sealed));
+        $this->assertSame(self::DANA_DN, (new EnvelopeEncrypter(EnvelopeCipher::directoryEntryAad($identity->id)))->decrypt($sealed));
     }
 
     /**
@@ -359,7 +360,7 @@ final class LdapDirectoryTest extends TestCase
         $session = app(ReaderSessions::class)->establish($this->project, $this->domainId, $identity, combinedEpoch: 0)['session'];
 
         $gone = 'uid=no-longer-here,ou=people,'.$this->env('DOCUP_LDAP_BASE_DN', 'dc=docup,dc=test');
-        DB::table('reader_identities')->where('id', $identity->id)->update(['sealed_directory_dn' => Crypt::encryptString($gone)]);
+        DB::table('reader_identities')->where('id', $identity->id)->update(['sealed_directory_dn' => (new EnvelopeEncrypter(EnvelopeCipher::directoryEntryAad($identity->id)))->encrypt($gone)]);
 
         app(LdapAuthenticator::class)->reconfirm($this->binding(), $this->fresh($identity));
 

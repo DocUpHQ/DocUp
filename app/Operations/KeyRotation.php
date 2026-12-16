@@ -11,6 +11,7 @@ use App\Auth\Providers\Bindings;
 use App\Credentials\CredentialKind;
 use App\Credentials\EnvelopeCipher;
 use App\Credentials\SealedSecret;
+use App\Credentials\SealedText;
 use App\Readers\Grants\GrantKeys;
 use App\Tls\Acme\AcmeAccountKey;
 use App\Tls\CertificateStore;
@@ -131,30 +132,25 @@ final readonly class KeyRotation
             $row = (array) $record;
             $aad = $this->aad($family, $row);
 
-            foreach ($family->envelopes() as $envelope) {
-                $wrapped = $row[$envelope['wrapped']] ?? null;
-                $ciphertext = $row[$envelope['ciphertext']] ?? null;
+            foreach ($this->held($family, $row) as $column => $sealed) {
+                $counts['rows']++;
 
-                if (! is_string($wrapped) || $wrapped === '' || ! is_string($ciphertext)) {
+                /*
+                 * A value sealed by the framework's own encrypter, which the
+                 * upgrade could not convert because no key opened it. The key
+                 * that does is still needed, so it counts as stranded.
+                 */
+                if ($sealed === null) {
+                    $counts['stranded']++;
+
                     continue;
                 }
 
-                $counts['rows']++;
-
-                $fingerprint = $row[$envelope['fingerprint']] ?? null;
-
-                if (is_string($fingerprint) && hash_equals($current, $fingerprint)) {
+                if (hash_equals($current, $sealed->kekFingerprint)) {
                     $counts['current']++;
 
                     continue;
                 }
-
-                $sealed = new SealedSecret(
-                    version: (int) ($row[$envelope['version']] ?? EnvelopeCipher::VERSION),
-                    kekFingerprint: is_string($fingerprint) ? $fingerprint : '',
-                    wrappedKey: $wrapped,
-                    ciphertext: $ciphertext,
-                );
 
                 try {
                     $rewrapped = $this->cipher->rewrap($sealed, $aad);
@@ -190,12 +186,8 @@ final readonly class KeyRotation
                  */
                 $affected = DB::table($family->table())
                     ->where('id', $row['id'] ?? null)
-                    ->where($envelope['wrapped'], $wrapped)
-                    ->update([
-                        $envelope['version'] => $rewrapped->version,
-                        $envelope['fingerprint'] => $rewrapped->kekFingerprint,
-                        $envelope['wrapped'] => $rewrapped->wrappedKey,
-                    ]);
+                    ->where($column, $row[$column] ?? null)
+                    ->update($this->columns($family, $column, $rewrapped));
 
                 if ($affected === 1) {
                     $counts['rewrapped']++;
@@ -216,13 +208,72 @@ final readonly class KeyRotation
     }
 
     /**
+     * The envelopes one row holds, each under the column a write is guarded by.
+     *
+     * @param  array<string, mixed>  $row
+     * @return array<string, SealedSecret|null> null for a value that is not an envelope
+     */
+    private function held(SealedRecord $family, array $row): array
+    {
+        $held = [];
+
+        foreach ($family->packedColumns() as $column) {
+            $text = $this->text($row[$column] ?? null);
+
+            if ($text !== '') {
+                $held[$column] = SealedText::unpack($text);
+            }
+        }
+
+        foreach ($family->envelopes() as $envelope) {
+            $wrapped = $this->text($row[$envelope['wrapped']] ?? null);
+            $ciphertext = $row[$envelope['ciphertext']] ?? null;
+
+            if ($wrapped === '' || ! is_string($ciphertext)) {
+                continue;
+            }
+
+            $held[$envelope['wrapped']] = new SealedSecret(
+                version: (int) $this->text($row[$envelope['version']] ?? EnvelopeCipher::VERSION),
+                kekFingerprint: $this->text($row[$envelope['fingerprint']] ?? null),
+                wrappedKey: $wrapped,
+                ciphertext: $ciphertext,
+            );
+        }
+
+        return $held;
+    }
+
+    /**
+     * What a re-wrapped envelope writes back. Never a ciphertext that differs
+     * from the one read: {@see EnvelopeCipher::rewrap()} returns it unchanged.
+     *
+     * @param  string  $guard  the column {@see held()} gave the envelope under
+     * @return array<string, int|string>
+     */
+    private function columns(SealedRecord $family, string $guard, SealedSecret $rewrapped): array
+    {
+        foreach ($family->envelopes() as $envelope) {
+            if ($envelope['wrapped'] === $guard) {
+                return [
+                    $envelope['version'] => $rewrapped->version,
+                    $envelope['fingerprint'] => $rewrapped->kekFingerprint,
+                    $envelope['wrapped'] => $rewrapped->wrappedKey,
+                ];
+            }
+        }
+
+        return [$guard => SealedText::pack($rewrapped)];
+    }
+
+    /**
      * Every envelope column this family reads.
      *
      * @return list<string>
      */
     private function envelopeColumns(SealedRecord $family): array
     {
-        $columns = [];
+        $columns = $family->packedColumns();
 
         foreach ($family->envelopes() as $envelope) {
             $columns[] = $envelope['version'];
@@ -276,6 +327,8 @@ final readonly class KeyRotation
             SealedRecord::AcmeAccounts => AcmeAccountKey::aad($this->text($row['id'] ?? null)),
             SealedRecord::GrantSigningKeys => GrantKeys::aad($this->text($row['kid'] ?? null)),
             SealedRecord::AuthProviderBindings => Bindings::aad($this->text($row['id'] ?? null)),
+            SealedRecord::TwoStepSignIn => EnvelopeCipher::twoFactorAad(),
+            SealedRecord::DirectoryEntries => EnvelopeCipher::directoryEntryAad($this->text($row['id'] ?? null)),
         };
     }
 

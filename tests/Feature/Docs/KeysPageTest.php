@@ -15,7 +15,7 @@ use Tests\TestCase;
  * 🛑 §9.1.7's key policy and inventory (ASVS 5.0.0 V11.1.1 and V11.1.2).
  *
  * The page covers the three environment-held keys with what each protects
- * and what losing it costs, escrow, the rotation procedure, and the eight
+ * and what losing it costs, escrow, the rotation procedure, and the ten
  * sealed families a rotation pass covers. What it did not have, until the
  * ASVS matrix asked, is anything keeping it true.
  *
@@ -77,7 +77,7 @@ final class KeysPageTest extends TestCase
     /**
      * 🛑 Every sealed family is in the rotation inventory.
      *
-     * Asserted against the application's own credential kinds, so a ninth
+     * Asserted against the application's own credential kinds, so an eleventh
      * family fails this test as well as the CI tripwire the page describes.
      * Two mechanisms for one invariant is deliberate here: the cost of
      * missing it is unrecoverable data.
@@ -86,17 +86,17 @@ final class KeysPageTest extends TestCase
     {
         $page = $this->page();
 
-        $this->assertStringContainsString('All eight sealed families', $page);
+        $this->assertStringContainsString('All ten sealed families', $page);
 
         $this->assertCount(
-            8,
+            10,
             SealedRecord::cases(),
-            'the number of sealed families has changed; the page says eight and a rotation that '
+            'the number of sealed families has changed; the page says ten and a rotation that '
             .'misses one reports success',
         );
 
         /*
-         * Read from the register rather than listed here, so a ninth family
+         * Read from the register rather than listed here, so an eleventh family
          * fails this test as well as the CI tripwire the page describes. Two
          * mechanisms for one invariant is deliberate: what it costs to miss
          * is unrecoverable data.
