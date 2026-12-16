@@ -214,6 +214,25 @@ final class AuditExportsTest extends TestCase
         }
     }
 
+    /**
+     * 🛑 The folder ships with the product, because whoever creates it owns it.
+     *
+     * Behind nginx, PHP serves as `www-data`. Left to the first use, the folder
+     * was made by whichever process came first, and an operator's `docup:purge`
+     * runs as root: the page then answered 500. A folder in the tree is handed
+     * to `www-data` at start, by deploy/fpm-entrypoint.sh, with the rest of
+     * `storage`.
+     */
+    public function test_the_export_folder_ships_with_the_product(): void
+    {
+        $folder = 'storage/app/private/audit-exports';
+
+        $this->assertSame(base_path($folder), config('filesystems.disks.'.AuditExports::DISK.'.root'));
+        $this->assertFileExists(base_path($folder.'/.gitignore'));
+        $this->assertStringContainsString("!audit-exports/\n", (string) file_get_contents(base_path('storage/app/private/.gitignore')));
+        $this->assertStringContainsString('for dir in storage ', (string) file_get_contents(base_path('deploy/fpm-entrypoint.sh')));
+    }
+
     /** The only export held, in the state named; the page shows the same. */
     private function onlyExport(string $state): string
     {

@@ -144,9 +144,16 @@ final class AuditExports
             return null;
         }
 
-        $file = Uuid::toText($bytes).'.'.self::READY;
+        $wanted = Uuid::toText($bytes).'.'.self::READY;
 
-        return $this->disk()->exists($file) && $this->expiry($file)->isFuture() ? $file : null;
+        // The name returned is the one on the disk, never the one asked for.
+        foreach ($this->files() as $file) {
+            if ($file === $wanted && $this->expiry($file)->isFuture()) {
+                return $file;
+            }
+        }
+
+        return null;
     }
 
     /**

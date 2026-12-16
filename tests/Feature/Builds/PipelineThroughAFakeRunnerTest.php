@@ -207,7 +207,7 @@ final class PipelineThroughAFakeRunnerTest extends TestCase
 
     /**
      * 🛑 "A real push builds within 5 seconds": the build STARTS within five
-     * seconds of the push (§17 Phase 11, RM-114).
+     * seconds of the push (§17, RM-114).
      *
      * A signed push to the real route, through the real queue, taken by the
      * worker's own loop and built to the end. The worker sleeps between
@@ -257,7 +257,7 @@ final class PipelineThroughAFakeRunnerTest extends TestCase
         $this->assertStringContainsString('"queue:work", "--tries=1", "--max-time=3600"]', $compose, 'the worker command changed: check its --sleep here');
         $idle = (float) Artisan::all()['queue:work']->getDefinition()->getOption('sleep')->getDefault();
 
-        $this->assertLessThan(5.0, (float) $started->format('U.u') - $pushed + $idle, '§17 Phase 11: a push starts a build within five seconds');
+        $this->assertLessThan(5.0, (float) $started->format('U.u') - $pushed + $idle, '§17: a push starts a build within five seconds');
     }
 
     /**
