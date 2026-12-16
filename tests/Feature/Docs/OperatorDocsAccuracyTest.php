@@ -121,7 +121,7 @@ final class OperatorDocsAccuracyTest extends TestCase
         $check = (string) file_get_contents(app_path('Console/Doctor/Checks/SearchCheck.php'));
         $page = (string) preg_replace('/\s+/', ' ', (string) file_get_contents(base_path('docs/operator/docs/search.md')));
 
-        foreach (['500,000 sections', '135 ms', '2.3 s', '10,000 sections'] as $figure) {
+        foreach (['500,000 sections', '118 ms', '1.2 s', '10,000 sections'] as $figure) {
             $this->assertStringContainsString($figure, $check, 'the doctor no longer quotes '.$figure.': update search.md to match');
             $this->assertStringContainsString($figure, $page, 'search.md does not quote '.$figure);
         }

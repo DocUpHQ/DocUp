@@ -797,17 +797,17 @@ clearing by itself later — which is the hardest kind of fault to diagnose.
 
 | Budget | Limit | Measured by | Last recorded |
 |---|---|---|--:|
-| `resolution` | p95 < 15 ms | `docup:perf:measure` | p95 0.91 ms |
-| `authorisation` | p95 < 10 ms | `docup:perf:measure` | p95 0.30 ms |
-| `search` | p95 < 200 ms | `docup:perf:measure` | p95 134.7 ms |
-| `search_common` | p95 < 5000 ms | `docup:perf:measure` | p95 2310 ms |
-| `manifest` | p99 < 1 ms | `docup:perf:measure` | p99 0.060 ms |
-| `permission` | p99 < 5 ms | `docup:perf:measure` | p99 0.038 ms |
+| `resolution` | p95 < 15 ms | `docup:perf:measure` | p95 1.75 ms |
+| `authorisation` | p95 < 10 ms | `docup:perf:measure` | p95 0.43 ms |
+| `search` | p95 < 200 ms | `docup:perf:measure` | p95 117.6 ms |
+| `search_common` | p95 < 5000 ms | `docup:perf:measure` | p95 1192 ms |
+| `manifest` | p99 < 1 ms | `docup:perf:measure` | p99 0.080 ms |
+| `permission` | p99 < 5 ms | `docup:perf:measure` | p99 0.067 ms |
 | byte handoff | PHP memory flat | `deploy/verify-edge.sh` | 500 MB under a 128M limit, `Range` exact |
 
-The command's figures were recorded on 2026-12-15, at the commit that added the last two rows (`33c268b`). They come from a GitHub-hosted runner seeded to §9.2's scale: 500 projects, 10,000 versions, 2,000 domains and 500,000 search sections. The runner is not reference hardware, so treat each figure as one run's.
+The command's figures were recorded on 2026-12-16, at the commit that made a search of one project start from that project (`7b3da53`). They come from a GitHub-hosted runner seeded to §9.2's scale: 500 projects, 10,000 versions, 2,000 domains and 500,000 search sections. The runner is not reference hardware, so treat each figure as one run's.
 
-- **Search.** `search` is a term in up to about 5% of sections: a rare one measured 24.7 ms and a mid-frequency one 134.7 ms. `search_common` is a term in nearly every section, which took 2.3 s on the default MySQL driver. MySQL ranks every match before it can return the first twenty, so this figure grows with the size of the site. It has its own, higher budget so that a regression in either still fails the job. Meilisearch has not been measured at this scale.
+- **Search.** `search` is a term in up to about 5% of sections: a rare one measured 79.5 ms and a mid-frequency one 117.6 ms. `search_common` is a term in nearly every section, which took 1.2 s on the default MySQL driver. The search is of one project of 10,000 sections, and MySQL ranks every match in it before it can return the first twenty. A wider search ranks every match it can reach, so it takes longer. It has its own, higher budget so that a regression in either still fails the job. Meilisearch has not been measured at this scale.
 - **Permission.** Each sampled domain is decided once, uncached, then timed on cache hits. Any database query during the hits voids the figure, because §8.10.11's "never the database on a hit" is half the budget.
 - **Byte handoff.** The edge job publishes a 500 MB artifact of random bytes over HTTP on both drivers, then downloads it. The download must be whole and byte-identical, and a `Range` request must return exactly the requested slice. All of this happens while PHP's `memory_limit` is under half the artifact, so no byte of it can have passed through PHP's memory.
 

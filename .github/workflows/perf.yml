@@ -114,10 +114,10 @@ jobs:
       - name: Seed §9.2's scale
         run: docker compose exec -T app php artisan docup:perf:seed
 
-      # 200 samples per measurement rather than the command's 2,000.
-      # A search for a very common term costs over 2 s at this scale on the
-      # default driver, so 2,000 per band would not fit the job's timeout.
-      # A p95 from 200 sorted samples is the 190th: coarse, but exact.
+      # 200 samples per measurement rather than the command's 2,000, which
+      # would not fit the job's timeout. A p95 from 200 sorted samples is the
+      # 190th: coarse, but exact. A search for a term in nearly every section
+      # costs over 2 s at this scale, so the command times that one 40 times.
       - name: Measure
         run: |
           set -uo pipefail

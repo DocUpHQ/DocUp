@@ -19,7 +19,9 @@ use App\Search\Section;
 use App\Search\SectionBatch;
 use App\Support\Uuid;
 use Illuminate\Database\Connection;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\CommitsSearchDocuments;
 use Tests\TestCase;
 
@@ -106,6 +108,69 @@ final class MysqlFulltextEngineTest extends TestCase
         );
 
         $this->assertSame([$build], array_map(static fn (DocumentHit $hit): string => $hit->buildId, $hits));
+    }
+
+    /**
+     * 🛑 RM-284: where a search starts from decides how long it takes and
+     * nothing else. Both ways find the same sections, in the same order, with
+     * the same scores, and neither sees past the scope.
+     *
+     * @param  list<string>  $terms
+     * @param  list<string>  $phrases
+     * @param  list<string>  $expected
+     */
+    #[DataProvider('searchesAskedBothWays')]
+    public function test_both_ways_of_searching_find_the_same(array $terms, array $phrases, array $expected): void
+    {
+        $build = $this->write([
+            new Section(path: 'title.html', anchor: null, title: 'Needle', headingPath: '', pageTitle: 'T', content: 'The thread and nothing else here.'),
+            new Section(path: 'heading.html', anchor: 'a', title: 'Guide', headingPath: 'Needle', pageTitle: 'T', content: 'The thread is blue.'),
+            new Section(path: 'body.html', anchor: null, title: 'Guide', headingPath: '', pageTitle: 'T', content: 'A blue needle with a thread.'),
+            new Section(path: 'buried.html', anchor: null, title: 'Guide', headingPath: '', pageTitle: 'T', content: 'A needle nobody should see first.', rank: -10),
+            new Section(path: 'other.html', anchor: null, title: 'Guide', headingPath: '', pageTitle: 'T', content: 'Only a button.'),
+        ]);
+        $this->write([$this->section('elsewhere.html', 'A blue needle with a thread, in a build that is not in scope.')]);
+        $this->engine->writeSections($this->batch($build, [$this->section('old.html', 'A blue needle with a thread, in another generation.')], generation: 2));
+
+        $query = new ParsedQuery(terms: $terms, phrases: $phrases, scopes: [], raw: 'raw');
+        $fromScope = (new MysqlFulltextEngine(PHP_INT_MAX - 1))->search($query, $this->scopeOf($build), 10);
+        $fromTerm = (new MysqlFulltextEngine(0))->search($query, $this->scopeOf($build), 10);
+
+        $this->assertEquals($fromTerm, $fromScope);
+        $this->assertSame($expected, array_map(static fn (DocumentHit $hit): string => $hit->path, $fromScope));
+    }
+
+    /** @return iterable<string, array{list<string>, list<string>, list<string>}> */
+    public static function searchesAskedBothWays(): iterable
+    {
+        yield 'a term, with a page ranked last still found' => [['needle'], [], ['title.html', 'heading.html', 'body.html', 'buried.html']];
+        yield 'two terms, both needed' => [['needle', 'blue'], [], ['heading.html', 'body.html']];
+        yield 'a phrase' => [[], ['blue needle'], ['body.html']];
+        yield 'a term that is not there' => [['haystack'], [], []];
+    }
+
+    /** RM-284: a scope of exactly the limit starts from the scope, and one section more does not. */
+    public function test_a_search_starts_from_a_small_scope_and_not_from_a_large_one(): void
+    {
+        $build = $this->write([
+            $this->section('one.html', 'A needle.'),
+            $this->section('two.html', 'Another needle.'),
+            $this->section('three.html', 'A third needle.'),
+        ]);
+
+        foreach ([3 => true, 2 => false] as $limit => $fromScope) {
+            $asked = [];
+            DB::listen(static function (QueryExecuted $query) use (&$asked): void {
+                $asked[] = $query->sql;
+            });
+
+            $hits = (new MysqlFulltextEngine($limit))->search($this->parsed('needle'), $this->scopeOf($build), 10);
+
+            $this->assertCount(3, $hits);
+            $search = implode("\n", array_filter($asked, static fn (string $sql): bool => str_contains($sql, 'relevance')));
+            $this->assertSame($fromScope, str_contains($search, 'HAVING matched > 0'), 'a limit of '.$limit);
+            $this->assertSame(! $fromScope, str_contains($search, 'WHERE MATCH'), 'a limit of '.$limit);
+        }
     }
 
     /**

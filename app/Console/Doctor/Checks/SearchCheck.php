@@ -7,7 +7,6 @@ declare(strict_types=1);
 
 namespace App\Console\Doctor\Checks;
 
-use App\Auth\Scope;
 use App\Console\Doctor\DoctorCheck;
 use App\Console\Doctor\DoctorReport;
 use App\Search\SearchDriver;
@@ -70,22 +69,19 @@ final class SearchCheck implements DoctorCheck
          * this row to decide whether to run another service. The guide's
          * search page quotes the same ones, and a test holds the two together.
          *
-         * 🛑 Narrowing the scope does not recover the time: the same term over
-         * one project's 10,000 sections measured as slow as over the corpus.
-         * The cost tracks the corpus, not the reader's reach, which is why
-         * this row is about the driver and not about how much a reader may see.
+         * They are for a search of one project of 10,000 sections, the usual
+         * search. A wider one reads every match in the corpus (RM-284), which
+         * is why the threshold is still the corpus and not the project.
          */
         if ($engine->driver() === SearchDriver::MysqlFulltext && $sections > $threshold) {
             $report->warn(
                 'Search index size',
                 sprintf(
                     'about %s sections, above the %s at which Meilisearch is recommended. '
-                    .'Measured at 500,000 sections, 95%% of searches for a word in about 5%% of them '
-                    .'finished within 135 ms, and for a word in nearly all of them within 2.3 s: the '
-                    .'default engine ranks every match before it can return the first page. '
-                    .'Reducing what a reader may search does not help: one project of '
-                    .'10,000 sections measured the same as the whole corpus, because the cost '
-                    .'tracks the index rather than the scope. Above this threshold Meilisearch is '
+                    .'Measured at 500,000 sections, 95%% of searches of one project of '
+                    .'10,000 sections finished within 118 ms for a word in about 5%% of them, and '
+                    .'within 1.2 s for a word in nearly all of them. A search across more than '
+                    .'that ranks every match it can reach, and takes longer. Above this threshold Meilisearch is '
                     .'the recommended driver, not an alternative one: set '
                     .'DOCUP_SEARCH_DRIVER=meilisearch.',
                     number_format($sections),

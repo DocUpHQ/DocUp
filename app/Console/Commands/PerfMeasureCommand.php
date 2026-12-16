@@ -799,16 +799,7 @@ final class PerfMeasureCommand extends Command
                 $search->forMount($terms[$i % count($terms)], $mount, null, 20, $snapshot);
             }
 
-            /*
-             * Nested outer-min rather than outer-max on purpose. The retention
-             * architecture test finds clamps written with a literal lower bound
-             * first, and it scans source text - comments included - so a file
-             * mentioning retention anywhere trips it. This one does, in the
-             * note about the decision-log write. The arithmetic is identical
-             * either way; an allowlist entry would have blunted the invariant
-             * for the whole file.
-             */
-            $runs = min(max($iterations, 20), 40);
+            $runs = self::searchSamples($label, $iterations);
             $samples = [];
 
             for ($i = 0; $i < $runs; $i++) {
@@ -826,6 +817,28 @@ final class PerfMeasureCommand extends Command
         }
 
         return $results;
+    }
+
+    /**
+     * How many times one band is timed.
+     *
+     * 🛑 Forty for the corpus-wide term only, which takes seconds a query. All
+     * three bands once stopped at forty, where the p95 is the 38th sample and
+     * two slow queries decide it: the same code measured anywhere from 135 to
+     * 212 ms against a budget of 200 (RM-284).
+     *
+     * Nested outer-min rather than outer-max on purpose. The retention
+     * architecture test finds clamps written with a literal lower bound
+     * first, and it scans source text - comments included - so a file
+     * mentioning retention anywhere trips it. This one does, in the note
+     * about the decision-log write. The arithmetic is identical either way;
+     * an allowlist entry would have blunted the invariant for the whole file.
+     *
+     * @param  int  $iterations  what the operator asked for
+     */
+    public static function searchSamples(string $band, int $iterations): int
+    {
+        return min(max($iterations, 20), $band === self::COMMON_BAND ? 40 : 400);
     }
 
     /**
