@@ -988,6 +988,9 @@ jobs:
         run: |
           set -euo pipefail
           printf 'DOCUP_ALLOW_RAW_HTML_BRANDING=true\n' >> .env
+          # A container is given its settings when it is made (RM-29), so it is
+          # made again, as an operator who changes `.env` is told to.
+          docker compose up -d --no-deps --wait app
           npm ci
           npm run build
           npm run test:browser
