@@ -10,6 +10,8 @@ namespace App\DataProtection;
 use App\Audit\ActorType;
 use App\Audit\Audit;
 use App\Auth\OrganisationContext;
+use App\Notifications\NotificationEvent;
+use App\Notifications\Notifications;
 use App\Support\Uuid;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
@@ -48,8 +50,17 @@ final class Erasures
      */
     private array $columns = [];
 
-    /** @param  OrganisationContext  $context  reads across organisations */
-    public function __construct(private readonly OrganisationContext $context) {}
+    /** The address an erased account is left with; nothing is delivered to it. */
+    private const string ERASED_DOMAIN = '@erased.invalid';
+
+    /**
+     * @param  OrganisationContext  $context  reads across organisations
+     * @param  Notifications  $notifications  sends the receipt (§8.18.1's `erasure.completed`)
+     */
+    public function __construct(
+        private readonly OrganisationContext $context,
+        private readonly Notifications $notifications,
+    ) {}
 
     /**
      * Erase one subject's platform personal data.
@@ -80,6 +91,15 @@ final class Erasures
                 fn (): array => $this->run($subject, $subjectId, $email, $actorId, $actorRole),
             ),
         );
+
+        /*
+         * The receipt, once the erasure has committed, to the address held
+         * before it: the row no longer has one. A second erasure of the same
+         * account finds only the placeholder address, and sends nothing.
+         */
+        if ($email !== null && ! str_ends_with($email, self::ERASED_DOMAIN)) {
+            $this->notifications->tellSubject(NotificationEvent::ErasureCompleted, $email);
+        }
 
         return $result;
     }

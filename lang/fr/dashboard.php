@@ -16,6 +16,28 @@ return [
         'empty' => 'Vous n\'avez encore aucun rôle dans une organisation. Un administrateur de l\'une d\'elles peut vous inviter.',
         'open' => 'Ouvrir les projets',
         'sign_out' => 'Se déconnecter',
+        'audit_export' => 'Export du journal d’audit',
+    ],
+
+    /*
+    | L'export du journal d'audit, pour l'administrateur de la sécurité (RM-192, §8.22.1).
+    */
+    'audit_export' => [
+        'title' => 'Export du journal d’audit',
+        'intro' => 'Une copie du journal d’audit, pour un auditeur ou une archive. Elle est écrite en arrière-plan, et vous recevez un e-mail quand elle est prête.',
+        'back' => 'Retour à vos organisations',
+        'from' => 'Du',
+        'to' => 'Jusqu’au, non inclus',
+        'range_help' => 'Les jours sont en UTC. Laissez les deux champs vides pour tout le journal.',
+        'submit' => 'Demander l’export',
+        'held' => 'Exports',
+        'none' => 'Aucun export n’est conservé. Un export terminé est supprimé après quelques jours.',
+        'state_pending' => 'En cours d’écriture depuis le :at',
+        'state_ready' => 'Prêt depuis le :at',
+        'state_failed' => 'Échec le :at. Demandez-le à nouveau ; le journal applicatif en donne la raison.',
+        'details' => ':bytes octets. Supprimé après le :expires.',
+        'download' => 'Télécharger',
+        'download_label' => 'Télécharger l’export prêt depuis le :at',
     ],
 
     /*

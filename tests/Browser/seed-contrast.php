@@ -30,6 +30,7 @@ declare(strict_types=1);
 | which records what moving the `require` above them broke.
 */
 
+use App\Audit\AuditExports;
 use App\Auth\Invitations;
 use App\Auth\OrganisationContext;
 use App\Auth\Role;
@@ -41,6 +42,7 @@ use App\Support\Uuid;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 
 require __DIR__.'/../../vendor/autoload.php';
 
@@ -75,6 +77,25 @@ DB::table('role_assignments')->insert([
     'created_at' => now(),
     'updated_at' => now(),
 ]);
+
+// And the security administrator's role, for the audit export page: 404 to
+// everyone else (§8.13.2). One of each state, so every line it can show is swept.
+DB::table('role_assignments')->insert([
+    'id' => Uuid::v7(),
+    'organisation_id' => null,
+    'subject_type' => 'user',
+    'subject_id' => $person->id,
+    'scope_type' => 'installation',
+    'scope_id' => null,
+    'role' => Role::InstallationSecurityAdmin->value,
+    'source' => 'manual',
+    'created_at' => now(),
+    'updated_at' => now(),
+]);
+
+foreach (['pending', 'ndjson', 'failed'] as $state) {
+    Storage::disk(AuditExports::DISK)->put(Uuid::toText(Uuid::v7()).'.'.$state, '');
+}
 
 $project = new Project;
 $project->forceFill([

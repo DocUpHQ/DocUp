@@ -10,7 +10,9 @@ namespace App\Console\Commands;
 use App\DataProtection\DataSubject;
 use App\DataProtection\ErasureBoundary;
 use App\DataProtection\Erasures;
+use App\DataProtection\Jobs\EraseSubject;
 use App\DataProtection\SubjectLookup;
+use App\Support\Uuid;
 use Illuminate\Console\Command;
 
 /**
@@ -41,7 +43,8 @@ final class EraseCommand extends Command
     protected $signature = 'docup:erase
         {subject : An email address, or a UUID}
         {--reader : Treat the subject as a reader identity rather than a dashboard account}
-        {--confirm : Actually erase. Without this the command reports and stops}
+        {--confirm : Actually erase, in a worker. Without this the command reports and stops}
+        {--now : With --confirm, erase here instead and print the full report}
         {--json : Machine-readable output}';
 
     protected $description = 'Erase one subject\'s platform personal data, leaving the audit chain verifiable (SPEC 8.22.9)';
@@ -73,6 +76,10 @@ final class EraseCommand extends Command
             return $this->rehearse($subject, $needle);
         }
 
+        if ($this->option('now') !== true) {
+            return $this->queue($subject, $found['id']);
+        }
+
         $result = $erasures->erase(
             $subject,
             $found['id'],
@@ -96,6 +103,37 @@ final class EraseCommand extends Command
         }
 
         return $this->report($result);
+    }
+
+    /**
+     * Hand the erasure to a worker, and say how to learn that it happened.
+     *
+     * @param  string  $subjectId  raw 16 bytes
+     */
+    private function queue(DataSubject $subject, string $subjectId): int
+    {
+        EraseSubject::dispatch($subject, $subjectId);
+
+        $id = Uuid::toText($subjectId);
+
+        if ($this->option('json') === true) {
+            $this->line((string) json_encode(
+                ['queued' => true, 'subject' => ['type' => $subject->value, 'id' => $id]],
+                JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR,
+            ));
+
+            return self::SUCCESS;
+        }
+
+        $this->newLine();
+        $this->line(sprintf('  <fg=green>Queued</> the erasure of %s <options=bold>%s</>.', $subject->value, $id));
+        $this->newLine();
+        $this->line('  A worker erases it. The tombstone and the `user.erased` audit event record that it');
+        $this->line('  happened, and a dashboard account holder gets a receipt by mail. A failure is logged');
+        $this->line('  as `erasure.failed`. Use --now to erase here and read the full report.');
+        $this->newLine();
+
+        return self::SUCCESS;
     }
 
     /**

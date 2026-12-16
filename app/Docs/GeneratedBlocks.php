@@ -80,7 +80,7 @@ final class GeneratedBlocks
              */
             /*
              * Every retention class and the job that sweeps it (RM-149).
-             * Seven jobs share twenty classes, so "which one deletes this?"
+             * Seven jobs share twenty-one classes, so "which one deletes this?"
              * needs a map, and a hand-kept one named an unswept class that
              * had gained an owner.
              */

@@ -25,6 +25,12 @@ security admin holds them instead, so that one account cannot both repoint the
 identity provider and export the record of having done so (§8.13.2). On a
 one-person installation the same person holds both roles, which is allowed.
 
+The security admin exports the log from **Audit export**, linked from the
+dashboard's first page. A worker writes the file, and a mail says when it is
+ready to download. The file is deleted after two days
+(`DOCUP_AUDIT_EXPORT_RETENTION_DAYS`). Asking for an export and downloading it
+are both recorded in the log itself.
+
 ## The matrix
 
 This table is generated from the code that enforces it, by

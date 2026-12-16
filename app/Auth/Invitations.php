@@ -14,6 +14,8 @@ use App\Models\Invitation;
 use App\Models\Organisation;
 use App\Models\RoleAssignment;
 use App\Models\User;
+use App\Notifications\NotificationEvent;
+use App\Notifications\Notifications;
 use App\Support\SecretToken;
 use App\Support\Uuid;
 use Illuminate\Support\Facades\DB;
@@ -88,7 +90,7 @@ final class Invitations
 
         $code = SecretToken::generate('docup_inv');
 
-        return DB::transaction(function () use ($organisation, $email, $role, $invitedBy, $scope, $scopeId, $code): array {
+        $issued = DB::transaction(function () use ($organisation, $email, $role, $invitedBy, $scope, $scopeId, $code): array {
             $invitation = new Invitation;
 
             $invitation->forceFill([
@@ -120,6 +122,20 @@ final class Invitations
 
             return [$invitation, $code];
         });
+
+        /*
+         * §8.18.1 (RM-192): an invitation is access about to be granted, so
+         * the organisation's owners hear of it. 🛑 The role and nothing else:
+         * the address is personal data (§8.22.5), and the code is a
+         * credential.
+         */
+        app(Notifications::class)->dispatch(
+            event: NotificationEvent::MemberInvited,
+            organisationId: $organisation->id,
+            data: ['role' => $role->value],
+        );
+
+        return $issued;
     }
 
     /**

@@ -21,6 +21,7 @@ use App\Models\Project;
 use App\Models\User;
 use App\Models\WebhookDelivery;
 use App\Models\WebhookEndpoint;
+use App\Notifications\NotificationAudience;
 use App\Notifications\NotificationEvent;
 use App\Support\Uuid;
 use App\Webhooks\Outgoing\EndpointRefused;
@@ -357,7 +358,13 @@ final class OutgoingWebhookTest extends TestCase
     {
         [$organisation] = $this->tenant();
 
-        $this->assertFalse(NotificationEvent::PasswordReset->deliverableToWebhook());
+        foreach (NotificationEvent::cases() as $event) {
+            $this->assertSame(
+                $event->defaultAudience() !== NotificationAudience::Subject,
+                $event->deliverableToWebhook(),
+                "{$event->value}: an event about one person goes to them, and no URL",
+            );
+        }
 
         try {
             app(Endpoints::class)->create(
@@ -414,7 +421,7 @@ final class OutgoingWebhookTest extends TestCase
         [$scoped] = app(Endpoints::class)->create(
             organisationId: $organisation->id,
             url: self::URL,
-            events: [NotificationEvent::BuildFailed->value, NotificationEvent::ErasureCompleted->value],
+            events: [NotificationEvent::BuildFailed->value, NotificationEvent::DomainVerificationFailing->value],
             projectId: $project->id,
         );
 
@@ -435,10 +442,10 @@ final class OutgoingWebhookTest extends TestCase
         /*
          * 🛑 And an event that is not about a project at all does not reach a
          * project-scoped endpoint, even though it subscribed to it: there is
-         * no project to attribute an erasure to.
+         * no project to attribute a domain to.
          */
         $this->assertSame([], $webhooks->queue(
-            NotificationEvent::ErasureCompleted,
+            NotificationEvent::DomainVerificationFailing,
             $organisation->id,
         ));
 

@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Auth\Capability;
 use App\Auth\RoleResolver;
 use App\Http\Middleware\ResolveOrganisation;
 use App\Models\Organisation;
@@ -64,6 +65,8 @@ final class DashboardHomeController
                     'name' => $organisation->name,
                 ])
                 ->all(),
+            // §8.13.2: shown only to whoever the page would open for.
+            'can_export_audit' => $user->can(Capability::InstallationAuditExport->value),
             // §9.5.2: every user-visible string comes from a message file.
             't' => __('dashboard.home'),
         ]);

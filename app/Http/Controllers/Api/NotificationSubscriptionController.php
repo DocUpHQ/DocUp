@@ -71,7 +71,7 @@ final class NotificationSubscriptionController
                     'project_scoped' => $event->isProjectScoped(),
                     'default_audience' => $event->defaultAudience()->value,
                 ],
-                NotificationEvent::cases(),
+                NotificationEvent::subscribable(),
             ),
             'channels' => NotificationChannel::identifiers(),
             'cadences' => DigestCadence::identifiers(),
@@ -88,7 +88,7 @@ final class NotificationSubscriptionController
              * client that forgot the field. A subscription to everything is a
              * deliberate thing to ask for, so it is spelled.
              */
-            'event' => ['present', 'nullable', 'string', Rule::in(NotificationEvent::identifiers())],
+            'event' => ['present', 'nullable', 'string', Rule::in(array_column(NotificationEvent::subscribable(), 'value'))],
             'channel' => ['required', 'string', Rule::in(NotificationChannel::identifiers())],
             'digest' => ['sometimes', 'string', Rule::in(DigestCadence::identifiers())],
             'project_id' => ['sometimes', 'nullable', 'string', 'max:36'],

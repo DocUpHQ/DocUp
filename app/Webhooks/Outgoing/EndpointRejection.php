@@ -55,7 +55,7 @@ enum EndpointRejection: string
      * {@see NotificationEvent::deliverableToWebhook()} holds the rule and the
      * reason. Refusing at the write is the whole point: a mail-only event
      * accepted here and then filtered at delivery would be an operator
-     * waiting for a `member.invited` webhook that was never going to come,
+     * waiting for a `user.password_reset` webhook that was never going to come,
      * with nothing anywhere saying why.
      */
     case EventNotDeliverable = 'webhook.endpoint_event_not_deliverable';

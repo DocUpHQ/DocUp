@@ -46,11 +46,11 @@ enum NotificationAudience: string
     /**
      * Only the person the event is about.
      *
-     * 🛑 An invitation, a password reset, a second factor and an erasure
-     * receipt are addressed to one mailbox and fanning them out to owners
+     * 🛑 A password reset, a second factor, an audit export and an erasure
+     * receipt are addressed to one mailbox, and fanning them out to owners
      * would disclose the subject's own security events to their colleagues.
-     * {@see Notifications::dispatch()} refuses this audience without a
-     * subject rather than falling back to owners.
+     * {@see Notifications::tellSubject()} sends them;
+     * {@see Notifications::dispatch()} refuses them.
      */
     case Subject = 'subject';
 

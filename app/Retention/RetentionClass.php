@@ -35,6 +35,7 @@ enum RetentionClass: string
 {
     case AuditEvents = 'audit_events';
     case AuditAnchors = 'audit_anchors';
+    case AuditExports = 'audit_exports';
     case AccessDecisionDenials = 'access_decision_denials';
     case AccessDecisionAllows = 'access_decision_allows';
     case SecurityEvents = 'security_events';

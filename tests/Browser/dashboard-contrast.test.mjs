@@ -63,6 +63,7 @@ const signedIn = (person) => {
     return [
         '/dashboard',
         '/account/two-factor',
+        '/installation/audit-export',
         `${org}/projects`,
         project,
         `${project}/access`,

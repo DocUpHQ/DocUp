@@ -10,7 +10,7 @@ namespace App\Retention;
 /**
  * What a §20.3 retention figure counts.
  *
- * Exists so `retention:report` can render twenty classes in one table without
+ * Exists so `retention:report` can render twenty-one classes in one table without
  * flattening four of them into a lie. See {@see RetentionClass::unit()} for
  * which class is which and why the distinction is load-bearing.
  */

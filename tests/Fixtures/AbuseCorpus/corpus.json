@@ -3028,9 +3028,9 @@
       "id": "api-012",
       "category": "api",
       "defends": "8.18.3",
-      "input": "POST /api/v3/webhook-endpoints subscribing to `member.invited` or `user.password_reset`, or a row edited by hand to claim one",
+      "input": "POST /api/v3/webhook-endpoints subscribing to `user.password_reset` or `user.mfa_enrolled`, or a row edited by hand to claim one",
       "expect": "422",
-      "note": "🛑 §8.18.1's catalogue is one list of events reaching four channels, and two of its entries carry a bearer credential: an invitation holds a join token and a password reset holds a reset token. A webhook destination is a URL an operator typed, which is not the trust boundary a mailbox the subject owns is — so a webhook of either would post a credential to third-party plumbing by design. The rule is asked of the **event** (`NotificationEvent::deliverableToWebhook()`) rather than checked against a list at the fan-out, so a case added in a later phase is covered the moment it exists; a list at the call site is a list someone forgets to extend, which is the failure shape this phase found five times. Refused at the write so an operator reads the refusal, and refused again at the fan-out because a row can also arrive by import, by fixture or by hand during an upgrade."
+      "note": "🛑 §8.18.1's catalogue is one list of events reaching four channels, and four of its entries are about one person: a password reset, a second factor, an audit export and an erasure. A webhook destination is a URL an operator typed, which is not the trust boundary a mailbox the subject owns is — so a webhook of any of them would announce one person's security events to third-party plumbing by design. The rule is asked of the **event** (`NotificationEvent::deliverableToWebhook()`) rather than checked against a list at the fan-out, so a case added in a later phase is covered the moment it exists; a list at the call site is a list someone forgets to extend, which is the failure shape this phase found five times. Refused at the write so an operator reads the refusal, and refused again at the fan-out because a row can also arrive by import, by fixture or by hand during an upgrade."
     },
     {
       "id": "api-013",
@@ -3156,9 +3156,9 @@
       "id": "api-028",
       "category": "api",
       "defends": "8.18.2",
-      "input": "An event addressed to one person - MFA enrolled, erasure completed, audit export ready - dispatched by a producer that forgot to pass the subject",
-      "expect": "the dispatch reaches nobody; it must not fall back to organisation owners",
-      "note": "🛑 A disclosure rather than a missing email, and it cannot be withdrawn once it has happened. §8.18.1's catalogue mixes operational facts with facts about one person, and the obvious default for \"who gets this\" is the project's or organisation's administrators - which for `user.mfa_enrolled` means telling a colleague's managers that they enrolled a second factor, and for `erasure.completed` means announcing a data-subject request to the organisation it was made against. The audience is therefore asked of the event through an exhaustive match, so a case added later is a compile error rather than a silent widening, and a Subject event with no subject resolves to the empty list. Failing closed here costs one email; failing open costs somebody's privacy."
+      "input": "An event addressed to one person - MFA enrolled, erasure completed, audit export ready - dispatched to an organisation in which somebody subscribed to every event",
+      "expect": "the dispatch is refused and reaches nobody; the event goes to one address or nowhere",
+      "note": "🛑 A disclosure rather than a missing email, and it cannot be withdrawn once it has happened. §8.18.1's catalogue mixes operational facts with facts about one person, and the obvious default for \"who gets this\" is the project's or organisation's administrators - which for `user.mfa_enrolled` means telling a colleague's managers that they enrolled a second factor, and for `erasure.completed` means announcing a data-subject request to the organisation it was made against. The audience is therefore asked of the event through an exhaustive match, so a case added later is a compile error rather than a silent widening, and a Subject event is refused by the dispatcher and sent only to an address, by a method that refuses every other event. Failing closed here costs one email; failing open costs somebody's privacy."
     },
     {
       "id": "api-029",

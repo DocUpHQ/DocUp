@@ -12,7 +12,7 @@ use App\Http\Controllers\Api\Dashboard\ProjectVersionController as ApiProjectVer
 use App\Http\Controllers\BreakGlassController;
 use App\Http\Controllers\ConfirmEmailChangeController;
 use App\Http\Controllers\DashboardHomeController;
-use App\Http\Controllers\Installation\AuditExportDownloadController;
+use App\Http\Controllers\Installation\AuditExportController;
 use App\Http\Controllers\Installation\DisallowCrawlingController;
 use App\Http\Controllers\Installation\IndexController as InstallationIndexController;
 use App\Http\Controllers\InvitationAcceptanceController;
@@ -112,9 +112,13 @@ Route::get('dashboard', DashboardHomeController::class)->middleware('auth')->nam
 | five-minute step-up; the controller answers 404 to anyone without
 | `installation.audit.export`.
 */
-Route::get('installation/audit-export', AuditExportDownloadController::class)
-    ->middleware(['auth', 'stepup:'.Capability::InstallationAuditExport->value])
-    ->name('dashboard.audit-export');
+Route::middleware(['auth', 'stepup:'.Capability::InstallationAuditExport->value])
+    ->prefix('installation/audit-export')
+    ->group(function (): void {
+        Route::get('/', [AuditExportController::class, 'index'])->name('dashboard.audit-export');
+        Route::post('/', [AuditExportController::class, 'store'])->name('dashboard.audit-export.store');
+        Route::get('{export}', [AuditExportController::class, 'show'])->name('dashboard.audit-export.download');
+    });
 
 /*
 | §8.2.4 invitation acceptance (O-01, RM-22). Reachable signed out,

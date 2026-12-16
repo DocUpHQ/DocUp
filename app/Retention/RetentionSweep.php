@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Retention;
 
+use App\Audit\AuditExports;
 use App\Operations\PartitionedTable;
 use App\Operations\Partitions;
 use Illuminate\Database\Query\Builder;
@@ -48,6 +49,7 @@ final class RetentionSweep
     public function __construct(
         private readonly Retention $retention,
         private readonly Partitions $partitions,
+        private readonly AuditExports $exports,
     ) {}
 
     /**
@@ -67,6 +69,7 @@ final class RetentionSweep
             'notification_digest_items' => $this->digestItems($dryRun, $at),
             'notification_suppressions' => $this->lapsedSuppressions($dryRun, $at),
             'access_decisions' => $this->accessDecisions($dryRun, $at),
+            'audit exports (files)' => $this->auditExports($dryRun),
         ];
     }
 
@@ -234,6 +237,22 @@ final class RetentionSweep
                 ->whereNotNull('expires_at')
                 ->where('expires_at', '<', $cutoff),
         );
+    }
+
+    /**
+     * Dashboard audit exports past their period. Files, so there is no table
+     * to delete from.
+     *
+     * @return array{class: string, deleted: int, incomplete: bool, detail: string}
+     */
+    private function auditExports(bool $dryRun): array
+    {
+        return [
+            'class' => RetentionClass::AuditExports->value,
+            'deleted' => $this->exports->prune($dryRun),
+            'incomplete' => false,
+            'detail' => 'export files older than '.$this->retention->days(RetentionClass::AuditExports).' days',
+        ];
     }
 
     /**

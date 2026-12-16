@@ -62,12 +62,19 @@ shows.
 
 ```
 docup:erase <email-or-uuid>              # reports, erases nothing
-docup:erase <email-or-uuid> --confirm    # erases
+docup:erase <email-or-uuid> --confirm    # erases, in a worker
+docup:erase <email-or-uuid> --confirm --now    # erases here, and reports
 ```
 
 Without `--confirm` the command prints what erasure reaches and what it does
 not, and stops. Read that output before you use `--confirm`: **there is no
 recovery window and no undo.**
+
+`--confirm` queues the erasure and returns. The queued job names the person by
+identifier, never by address. When it has finished, the holder of a dashboard
+account gets one receipt by mail, at the address held before the erasure. A
+failure is logged as `erasure.failed`. Add `--now` to erase in the command
+itself and read what was reached and what is left for you.
 
 What happens:
 
@@ -162,7 +169,7 @@ docup:retention:report
 docup:retention:report --json
 ```
 
-It prints, for all twenty classes: the period **in force**, the bounds, the
+It prints, for all twenty-one classes: the period **in force**, the bounds, the
 environment variable that governs it, and which job sweeps it. Three things are
 worth knowing about the output:
 
@@ -180,7 +187,7 @@ worth knowing about the output:
   of quietly-false claim one retention table exists to prevent. The command
   exits non-zero if a second class joins it.
 
-Each class has exactly one owner, and seven share the twenty classes:
+Each class has exactly one owner, and seven share the twenty-one classes:
 `docup:purge` takes most; four other commands sweep beside the data they
 produce; the maintenance principal retires the audit log; and the log channel
 rotates itself. The scheduler runs all of them. Defaults are shown; the report prints what your configuration
@@ -192,6 +199,7 @@ puts in force.
 |---|---|---|---|---|
 | `audit_events` | 400 days | at least 365 days | `maintenance-principal` | `audit_events` |
 | `audit_anchors` | unbounded | fixed | `maintenance-principal` | `audit_anchors` |
+| `audit_exports` | 2 days | 1 – 30 days | `docup:purge` | — |
 | `access_decision_denials` | 90 days | 30 – 400 days | `docup:purge` | `access_decisions` |
 | `access_decision_allows` | 90 days | 30 – 400 days | `docup:purge` | `access_decisions` |
 | `security_events` | 7 days | 1 – 30 days | `docup:purge` | `security_events`, `sessions` |
