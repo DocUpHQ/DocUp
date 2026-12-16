@@ -506,18 +506,18 @@ jobs:
         # ImageSupplyChainTest holds this list to the Dockerfiles in deploy/,
         # and to the release's own list.
         include:
+          # One Dockerfile and two images: `target` is the stage.
           - dockerfile: deploy/Dockerfile
+            target: app
             tag: docup:scan-frankenphp
             name: frankenphp
+          - dockerfile: deploy/Dockerfile
+            target: runner
+            tag: docup:scan-runner
+            name: runner
           - dockerfile: deploy/Dockerfile.fpm
             tag: docup:scan-fpm
             name: fpm
-          # Built FROM the application image, by the name compose gives it,
-          # so the Build step builds that image first (`base`).
-          - dockerfile: deploy/Dockerfile.runner
-            base: deploy/Dockerfile
-            tag: docup:scan-runner
-            name: runner
           - dockerfile: deploy/Dockerfile.proxy
             tag: docup:scan-proxy
             name: proxy
@@ -549,19 +549,18 @@ jobs:
       # `release.yml` does since CI-09: an expanded value is shell code and an
       # environment variable is data. The values are this file's own today;
       # the rule is what keeps that from mattering if one stops being.
-      #
-      # A `base` is built first, as `docup-app:latest`: the name compose gives
-      # the application image, and the one Dockerfile.runner builds FROM.
       - name: Build
         env:
           DOCKERFILE: ${{ matrix.dockerfile }}
           IMAGE: ${{ matrix.tag }}
-          BASE: ${{ matrix.base }}
+          TARGET: ${{ matrix.target }}
         run: |
-          if [ -n "$BASE" ]; then
-            docker build -f "$BASE" -t docup-app:latest .
+          set -euo pipefail
+          target=()
+          if [ -n "$TARGET" ]; then
+            target=(--target "$TARGET")
           fi
-          docker build -f "$DOCKERFILE" -t "$IMAGE" .
+          docker build -f "$DOCKERFILE" "${target[@]}" -t "$IMAGE" .
 
       - name: Scan
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0

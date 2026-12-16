@@ -60,6 +60,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 75
 
+    # The checkout over the images: `.github/scripts` is in no image.
+    env:
+      COMPOSE_FILE: compose.yaml:compose.source.yaml
+
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -78,9 +78,6 @@ updates:
   # digest and a newer tag as a new tag, both in a diff somebody reads.
   # Dependabot reads `FROM` lines and nothing else, which is why Composer is a
   # stage of its own rather than a `COPY --from=composer:2`.
-  # `Dockerfile.runner` builds FROM the local `docup-app` image, which no
-  # registry holds, so it is ignored by name rather than left to fail a lookup
-  # on every run.
   - package-ecosystem: docker
     directory: /deploy
     schedule:
@@ -88,10 +85,8 @@ updates:
     # A week: see the head of this file.
     cooldown:
       default-days: 7
-    ignore:
-      - dependency-name: docup-app
 
-  # All eight compose files. The fetcher takes every root file matching
+  # All ten compose files. The fetcher takes every root file matching
   # `(docker-)?compose(-\w+)?(\.[\w-]+)?\.ya?ml` (dependabot-core,
   # docker/lib/dependabot/docker_compose/file_fetcher.rb, read 2026-12-10).
   # The exit criterion of SPEC 17's CI work, a Dependabot pull request per ecosystem, is what
@@ -110,6 +105,20 @@ updates:
       # holds it. A proposal for this name could only be for a stranger's
       # image published under it.
       - dependency-name: docup/openldap-fixture
+      # DocUp's own. compose.source.yaml's two are local names on no registry.
+      # The rest are this project's releases, whose version is a release's own
+      # commit (RELEASE) and not an update to propose to itself.
+      - dependency-name: docup-app
+      - dependency-name: docup-runner
+      - dependency-name: docuphq/docup
+      - dependency-name: docuphq/docup-runner
+      - dependency-name: docuphq/docup-proxy
+      - dependency-name: docuphq/docup-fetch
+      - dependency-name: docuphq/docup-warden
+      - dependency-name: docuphq/docup-build-mkdocs
+      - dependency-name: docuphq/docup-build-sphinx
+      - dependency-name: docuphq/docup-build-node
+      - dependency-name: docuphq/docup-build-mdbook
       # Test fixtures held at the version their evidence was measured against.
       # Each compose file says which version and why. Moving one means
       # measuring again, not updating a dependency, and a digest-only pin would

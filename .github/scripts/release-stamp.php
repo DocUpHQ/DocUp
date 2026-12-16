@@ -10,9 +10,8 @@ declare(strict_types=1);
 | A release tag and the tree's RELEASE file name the same release (RM-261)
 |------------------------------------------------------------------------------
 | `docup:upgrade` takes its stamp from the RELEASE file at the root of the
-| tree, because DocUp publishes no image (SPEC 11): the checked-out tree is
-| the only thing that arrives with a release's migrations. The file is what
-| makes a checked-out tag upgradeable. A tag whose tree says something else
+| tree, which the release's image carries beside its migrations and a
+| checked-out tag has too. The file is what makes a release upgradeable. A tag whose tree says something else
 | would upgrade as another release, or not at all.
 |
 | Usage: php .github/scripts/release-stamp.php <tag> [<RELEASE file>]

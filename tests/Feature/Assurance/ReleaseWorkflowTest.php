@@ -76,7 +76,7 @@ final class ReleaseWorkflowTest extends TestCase
 
             if ($name === 'publish') {
                 sort($writes);
-                $this->assertSame(['contents', 'id-token'], $writes, 'the publishing job holds more than it needs');
+                $this->assertSame(['contents', 'id-token', 'packages'], $writes, 'the publishing job holds more than it needs');
 
                 continue;
             }
@@ -280,6 +280,73 @@ final class ReleaseWorkflowTest extends TestCase
         $checkedAt = strpos($publish, '"$ARCHIVE_SHA256"');
         $this->assertNotFalse($checkedAt, 'the publishing job signs an archive it never compared');
         $this->assertLessThan((int) strpos($publish, 'cosign sign-blob'), $checkedAt, 'the archive is compared after it is signed');
+    }
+
+    /**
+     * 🛑 RM-38: what is published is what was scanned. The scan job saves the
+     * image and gives its digest as an output; the publishing job compares it
+     * before it pushes, and builds nothing.
+     */
+    public function test_the_images_published_are_the_ones_scanned(): void
+    {
+        $jobs = self::jobs();
+
+        /** @var array{include: list<array{publish?: string}>} $matrix */
+        $matrix = $jobs['images']['strategy']['matrix'];
+        $published = array_values(array_filter(array_column($matrix['include'], 'publish')));
+        $this->assertGreaterThanOrEqual(9, count($published));
+
+        $outputs = array_map(static fn (string $name): string => '${{ steps.keep.outputs.'.$name.' }}', $published);
+        $this->assertEqualsCanonicalizing(array_combine($published, $outputs), $jobs['images']['outputs'] ?? null, 'an image is scanned and its digest never reaches the publishing job');
+
+        /** @var list<array{id?: string, name?: string, uses?: string, with?: array<string, string>}> $steps */
+        $steps = $jobs['images']['steps'];
+        $scan = $keep = -1;
+
+        foreach ($steps as $i => $step) {
+            $scan = ($step['with']['exit-code'] ?? '') === '1' ? $i : $scan;
+            $keep = ($step['id'] ?? '') === 'keep' ? $i : $keep;
+        }
+
+        $this->assertGreaterThan(-1, $scan);
+        $this->assertGreaterThan($scan, $keep, 'an image is handed on before it is scanned');
+
+        $publish = self::script('publish');
+        $this->assertStringNotContainsString('docker build', $publish, 'the publishing job builds an image nothing scanned');
+
+        $compared = strpos($publish, '"$actual" != "$expected"');
+        $this->assertNotFalse($compared);
+        $this->assertLessThan((int) strpos($publish, 'docker push'), $compared, 'an image is pushed before it is compared');
+    }
+
+    /**
+     * 🛑 RM-38: an image is signed, attested and verified by its digest, and
+     * verified by somebody with no account, before the release is public.
+     */
+    public function test_every_image_is_signed_and_verified_by_digest(): void
+    {
+        $publish = self::script('publish');
+
+        foreach (['cosign sign --yes', 'cosign attest --yes'] as $signing) {
+            $this->assertStringContainsString('"${REGISTRY}/${name}@${digest}"', self::command(explode($signing, $publish, 2)[1] ?? ''), "{$signing} names something other than a digest");
+        }
+
+        $loggedOut = strpos($publish, 'docker logout ghcr.io');
+        $this->assertNotFalse($loggedOut, 'the images are only ever read by the account that pushed them');
+
+        foreach (['cosign verify \\', 'cosign verify-attestation \\'] as $verifying) {
+            $at = strpos($publish, $verifying);
+            $this->assertNotFalse($at);
+            $this->assertGreaterThan($loggedOut, $at);
+
+            $command = self::command(substr($publish, $at));
+            $this->assertStringContainsString('--certificate-identity "$identity"', $command);
+            $this->assertStringContainsString('--certificate-github-workflow-trigger push', $command);
+            $this->assertStringContainsString('"$image"', $command);
+            $this->assertLessThan((int) strpos($publish, 'gh release create'), $at, 'the release is public before its images are verified');
+        }
+
+        $this->assertStringNotContainsString(':latest', $publish, 'a name that moves upgrades a host nobody was looking at');
     }
 
     /**

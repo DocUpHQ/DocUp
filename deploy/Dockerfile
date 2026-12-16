@@ -36,7 +36,7 @@ FROM composer:2@sha256:faffbcaa22e8687143d4d26d474105f78a9ab13cd2835e3292b52d276
 # Resolved on 2026-12-10 with `docker buildx imagetools inspect`. That prints
 # the digest of the multi-platform index the tag names, not of one platform's
 # image.
-FROM dunglas/frankenphp:1-php8.5@sha256:5d79780df5aabf790f6812481b2515a209a5a9a16d6a9515b7e727f3a1dc30f7
+FROM dunglas/frankenphp:1-php8.5@sha256:5d79780df5aabf790f6812481b2515a209a5a9a16d6a9515b7e727f3a1dc30f7 AS base
 
 # PHP 8.4.1 is the floor (SPEC 11.1, ADR 0007): Dom\HTMLDocument is a
 # language-level requirement of the SPEC 8.16.3 section extractor and is absent
@@ -137,7 +137,7 @@ RUN apt-mark showauto > /tmp/base-auto \
 #
 # `pipefail` from here on, so a failure anywhere in a pipe fails the build and
 # not only one in its last command. An image built FROM this one inherits the
-# shell, Dockerfile.runner included.
+# shell, and so do the stages below that start from it.
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 RUN find "$(php-config --extension-dir)" -name '*.so' -exec ldd '{}' + \
@@ -245,18 +245,221 @@ RUN echo "expose_php=Off" > /usr/local/etc/php/conf.d/31-docup-no-banner.ini
 RUN php -r 'exit(defined("PASSWORD_ARGON2ID") ? 0 : 1);' \
     || (echo "argon2id unavailable in this PHP build" && exit 1)
 
+# 🛑 The file capability goes (RM-29, §11.2). The base sets
+# `cap_net_bind_service` on the binary so that a non-root user may bind port
+# 80. compose.yaml drops every capability, and the kernel refuses to execute a
+# file that asks for one its container may not have. Nothing is lost: Docker
+# lets any user inside a container bind any port
+# (`net.ipv4.ip_unprivileged_port_start=0`).
+RUN setcap -r /usr/local/bin/frankenphp
+
+# The volumes' mount points, owned by the user that writes them. Docker copies
+# the image's ownership into a NEW named volume, so this is what makes a first
+# `docker compose up` work without a chown. The spool's directories are made
+# here for the same reason: whichever of the worker and the runner started
+# first used to create them, and one made by the runner, as root with mode
+# 0750, is one the worker cannot open.
+RUN mkdir -p \
+        /var/lib/docup/artifacts \
+        /var/lib/docup/backups \
+        /var/lib/docup/spool/tmp \
+        /var/lib/docup/spool/inbox \
+        /var/lib/docup/spool/claimed \
+        /var/lib/docup/spool/outbox \
+        /var/lib/docup/spool/cred \
+        /var/lib/docup/spool/live \
+        /var/lib/docup/spool/cancel \
+        /data/caddy \
+        /config/caddy \
+    && chmod 0750 /var/lib/docup/spool/* \
+    && chmod 0700 /var/lib/docup/spool/cred \
+    && chown -R www-data:www-data /var/lib/docup /data /config
+
 WORKDIR /app
 
-# Composer IS in the runtime image (RM-106, S2-12: this comment used to say the
-# opposite). The code is bind-mounted rather than baked in, so installing runs
-# `composer install` inside this container, as the README's install step
-# does. It can leave the image when the image carries the code (RM-29).
+ENV SERVER_NAME=":80"
+
+# ---------------------------------------------------------------------------
+# `source`: for a checkout, never for an installation.
+#
+# compose.source.yaml mounts the working tree over /app in this one, for
+# development and for CI, whose suites need the tests and the development
+# dependencies. It has Composer because the tree's `vendor/` is installed from
+# inside it, and it runs as root because the mounted files belong to whoever
+# cloned them. It is never published.
+# ---------------------------------------------------------------------------
+FROM base AS source
+
 COPY --from=composer /usr/bin/composer /usr/local/bin/composer
 
-# The storage and cache directories must be writable; everything else is
-# read-only in production, which keeps a compromised request handler from
-# rewriting application code.
-RUN mkdir -p /var/lib/docup/artifacts \
-    && chown -R www-data:www-data /var/lib/docup
+# The Docker client, from Docker's own repository, in a stage of its own so
+# that neither apt's lists nor the key tooling reach an image. Only the runner
+# copies it out.
+#
+# 🛑 The signing key is checked before apt is told to trust it
+# (CI-10). apt trusts every key in a `signed-by` file, so until this check,
+# whatever download.docker.com served, or whatever answered in its place,
+# chose the key for this client and for every later update of it. The
+# fingerprint is the one Docker's own Debian install page published for this
+# key (docker/docs, install/linux/docker-ce/debian.md, 2019), before that page
+# stopped asking readers to check it. The file must hold exactly one primary
+# key, and it must be that one, because a second key would be trusted as fully
+# as the first. If Docker rotates the key, this build fails, and that is
+# intended: trusting a new key is a decision for a person to make.
+#
+# The fingerprint is written into the RUN, not taken from an ARG: a build
+# argument can be overridden on the command line (`--build-arg`), and the
+# key apt trusts must not be one flag away from a stranger's. Trivy's DS-0031
+# also read the ARG's name as a secret; the value is public, Docker's own.
+#
+# The release name comes from /etc/os-release, read here rather than sourced
+# so the line says where the value comes from.
+FROM base AS docker-client
 
-ENV SERVER_NAME=":80"
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl gnupg \
+ && install -m 0755 -d /etc/apt/keyrings \
+ && curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc \
+ && GNUPGHOME="$(mktemp -d)" \
+ && export GNUPGHOME \
+ && fingerprint=9DC858229FC7DD38854AE2D88D81803C0EBFCD88 \
+ && gpg --batch --with-colons --with-fingerprint --show-keys /etc/apt/keyrings/docker.asc > "$GNUPGHOME/served" \
+ && primary="$(awk -F: '$1 == "pub" { want = 1; next } $1 == "fpr" && want { print $10; want = 0 }' "$GNUPGHOME/served")" \
+ && rm -rf "$GNUPGHOME" \
+ && if [ "$primary" != "$fingerprint" ]; then \
+      echo "download.docker.com served a key other than ${fingerprint}: ${primary:-no key at all}" >&2; \
+      exit 1; \
+    fi \
+ && chmod a+r /etc/apt/keyrings/docker.asc \
+ && codename="$(awk -F= '$1 == "VERSION_CODENAME" { gsub(/"/, "", $2); print $2 }' /etc/os-release)" \
+ && test -n "$codename" \
+ && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian ${codename} stable" > /etc/apt/sources.list.d/docker.list \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends docker-ce-cli \
+ && apt-get purge -y --auto-remove gnupg \
+ && rm -rf /var/lib/apt/lists/*
+
+# ---------------------------------------------------------------------------
+# `runner-source`: the runner for a checkout, as `source` is the application.
+# ---------------------------------------------------------------------------
+FROM source AS runner-source
+
+COPY --from=docker-client /usr/bin/docker /usr/local/bin/docker
+
+RUN docker --version && test ! -S /var/run/docker.sock
+
+# ---------------------------------------------------------------------------
+# `assets`: the dashboard's and the reader chrome's compiled CSS and JavaScript.
+# ---------------------------------------------------------------------------
+FROM node:24-alpine@sha256:44fce696f38ba8c987c4db89954051000bbd05ffd8d8659ba15ed4a8602e937f AS assets
+
+WORKDIR /app
+
+COPY .npmrc package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
+
+# Tailwind reads class names out of the templates, so it needs `resources`
+# whole, and nothing else of the tree.
+COPY vite.config.js ./
+COPY resources ./resources
+RUN npm run build
+
+# ---------------------------------------------------------------------------
+# `code`: the tree an installation runs, with its production dependencies.
+# ---------------------------------------------------------------------------
+FROM source AS code
+
+# The dependencies first, so that a change to DocUp's own code does not
+# install them again. No script and no plugin runs here: the code they would
+# run against is not in the stage yet.
+COPY composer.json composer.lock ./
+RUN composer install --no-dev --no-interaction --prefer-dist --no-progress --no-scripts --no-autoloader
+
+# What may enter is `.dockerignore`'s list, which refuses everything it does
+# not name, so a `.env` or a key beside the Dockerfile cannot be copied in.
+COPY . .
+COPY --from=assets /app/public/build ./public/build
+
+# 🛑 The package manifests are written here because the root filesystem is
+# read-only where this runs. Discovery boots the application, which refuses to
+# boot without the origins (§8.1.4) and, in production, without saying what
+# isolates a build (§8.5.11). So this one command gets the example's loopback
+# names and builds switched off. Nothing of them is kept: no configuration is
+# cached, because configuration is the environment's.
+#
+# The last line is for a tree whose files anybody may write, which is what a
+# checkout on Windows or under a loose umask copies in as.
+RUN composer dump-autoload --no-dev --optimize --no-scripts \
+    && DOCUP_APP_HOST=docup.localhost \
+       DOCUP_DOCS_APEX=docup-docs.localhost \
+       DOCUP_PREVIEW_APEX=docup-previews.localhost \
+       DOCUP_ASSET_HOST=assets.docup-docs.localhost \
+       DOCUP_BUILDS_ENABLED=false \
+       php artisan package:discover --ansi \
+    && test -s bootstrap/cache/packages.php \
+    && test -s bootstrap/cache/services.php \
+    && test -s public/build/manifest.json \
+    && test ! -e .env \
+    && chmod -R go-w /app
+
+# ---------------------------------------------------------------------------
+# `runner`: the build runner (SPEC 8.5.13, SPEC 11.2's "runner" trust zone).
+#
+# 🛑 DocUp's own code plus a Docker client. The runner renders the fixed argv
+# template and parses the typed run specification, so it has the application's
+# implementation of both rather than a similar one. What makes it a different
+# trust zone is that nothing of it is shared: its code is its own image's,
+# read-only, so a process that can write in the application's containers
+# cannot change what runs beside the socket (RM-29). compose.yaml gives it no
+# DB_* variable and no APP_KEY.
+#
+# 🛑 The client is here and NOT in the application image, deliberately.
+# SPEC 8.5.13: "No request-handling or queue-worker process MUST hold a
+# container-runtime socket." Keeping the client out of the app image means a
+# request-handling process could not use the socket even if one were mounted
+# into it by mistake - defence that survives a compose edit.
+#
+# 🛑 Root, and it stays root (SPEC §19, decision 48). The socket belongs to
+# root and reaching it is root on the host whatever this container's user, so
+# another user would change the label and not the power. It also gives each
+# build its workspace by `chown` to the sandbox's user, which needs a
+# capability Docker grants only to root. compose.yaml takes away the rest: a
+# read-only root filesystem and three capabilities.
+# ---------------------------------------------------------------------------
+FROM base AS runner
+
+COPY --from=docker-client /usr/bin/docker /usr/local/bin/docker
+COPY --from=code /app /app
+
+# 🛑 Asserted rather than assumed: an image that cannot reach the client it
+# exists to run is a container that starts cleanly and fails on its first job.
+# Neither half depends on where the image is built: the client prints its
+# version without a daemon, and no socket exists while an image builds.
+RUN docker --version && test ! -S /var/run/docker.sock
+
+# As 0:0, because hadolint's DL3066 asks for a number an orchestrator can read
+# without the image's /etc/passwd.
+USER 0:0
+
+CMD ["php", "artisan", "docup:runner"]
+
+# ---------------------------------------------------------------------------
+# `app`: the application, the worker and the scheduler. The LAST stage, so a
+# build that names no target makes the hardened image.
+#
+# 🛑 The code belongs to root and the process is www-data, so nothing that
+# serves a request can rewrite what it runs (RM-29, CWE-732). compose.yaml
+# mounts the root filesystem read-only as well. What is written goes to the
+# volumes: `storage`, the artifacts, the spool, and Caddy's two directories.
+# ---------------------------------------------------------------------------
+FROM base AS app
+
+COPY --from=code /app /app
+COPY deploy/Caddyfile /etc/frankenphp/Caddyfile
+
+RUN chown -R www-data:www-data storage \
+    && test ! -e /usr/local/bin/docker \
+    && test ! -e /usr/local/bin/composer
+
+# www-data, as numbers for the reason the runner gives.
+USER 33:33

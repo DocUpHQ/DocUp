@@ -75,8 +75,9 @@ final class ApplicationKeyCheck implements DoctorCheck
 
         $report->fail(
             'Application key',
-            'no APP_KEY anywhere: run `php artisan docup:install`, then `docker compose up -d` so the '
-            .'containers pick it up. 🛑 Back it up before you serve anything — SPEC 15.2: losing it makes '
+            'no APP_KEY anywhere this process can see. Set it in `.env` beside compose.yaml, where the install guide makes it '
+            .'(`openssl rand -base64 32`, after `base64:`), then run `docker compose up -d`, because Compose '
+            .'reads it when a container is created. 🛑 Back it up before you serve anything — SPEC 15.2: losing it makes '
             .'every stored provider secret unrecoverable.',
             'SPEC 15.2',
         );

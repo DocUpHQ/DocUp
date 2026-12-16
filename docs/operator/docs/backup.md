@@ -206,10 +206,10 @@ matters because cron turns every unescaped `%` in a crontab line into a
 newline, so `date -u +%Y%m%d` in a cron entry runs a different command from
 the one you tested in a shell.
 
-🛑 `DOCUP_BACKUP_ROOT` (`/var/lib/docup/backups`) is inside the container and
-is not a volume in `compose.yaml`, so backups written there are lost the next
-time the container is recreated. Mount a host directory over it, on another
-disk if you have one, with a `compose.override.yaml` beside `compose.yaml`:
+🛑 `DOCUP_BACKUP_ROOT` (`/var/lib/docup/backups`) is the `backups` volume in
+`compose.yaml`. It outlives the containers, and it is on the same disk as the
+database it is a backup of. Mount a host directory over it, on another disk if
+you have one, with a `compose.override.yaml` beside `compose.yaml`:
 
 ```yaml
 services:
@@ -218,8 +218,12 @@ services:
       - /srv/docup-backups:/var/lib/docup/backups
 ```
 
+The application runs as uid 33, so that directory has to be its own:
+`sudo chown 33:33 /srv/docup-backups`.
+
 Paths such as `/mnt/backups` in the examples above work the same way: they are
-paths inside the container, and need a mount to outlive it.
+paths inside the container, and need a mount. Without one the command fails,
+because the container's own filesystem is read-only.
 
 Keep enough generations to outlive the time it takes somebody to notice a
 problem. That is longer than you think.

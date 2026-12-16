@@ -7,7 +7,7 @@ rare.
 
 ## The short version
 
-Take a backup, check out the release you are upgrading to, rebuild, then:
+Take a backup, check out the release you are upgrading to, start its images, then:
 
 ```
 php artisan docup:backup --destination=/srv/docup/backups/$(date +%F)
@@ -31,7 +31,7 @@ It **refuses**, and runs nothing, when:
 
 | Refusal | Why it is fatal |
 |---|---|
-| This tree carries no release stamp | There is no version to upgrade to. A release tag carries its number in the `RELEASE` file at the root of the tree, and the release process refuses a tag the file does not match. Anywhere else the file says `unreleased`: a development tree is rebuilt, not upgraded. Check out a release tag. |
+| This tree carries no release stamp | There is no version to upgrade to. A release tag carries its number in the `RELEASE` file at the root of the tree, and the release process refuses a tag the file does not match. Anywhere else the file says `unreleased`: a development tree is reinstalled, not upgraded. Check out a release tag. |
 | The jump is wider than two minor versions | See [Supported jumps](#supported-jumps). |
 | The jump is a major one, or backwards | Majors have their own upgrade notes. Backwards is a restore, not an upgrade. |
 | An earlier upgrade never recorded an outcome | Something killed it part way, so the schema is in a state nothing has verified. Resolve that first. |
@@ -71,14 +71,13 @@ A release may not remove a column in the same release whose code stopped using
 it. Removal happens at least **two minor versions later**.
 
 The reason is rollback. Migrations are forward-only, so when you undo an upgrade
-you check out the previous release and rebuild its image — and **that code
+you check out the previous release and run its images — and **that code
 runs against the new schema**. If the release that stopped reading a column
 also dropped it, the previous release crashes on boot, and your only way back is a restore from backup,
 which costs every write since the backup was taken.
 
 With the rule in force, the previous release keeps working, so a rollback is
-a checkout, a `docker compose build` and a `docker compose up -d`, and not an
-incident.
+a checkout and a `docker compose up -d`, and not an incident.
 
 This is enforced, not merely documented. Every removal is declared in
 `App\Operations\ContractLedger` with the release that stopped using it and the
@@ -206,14 +205,12 @@ php artisan docup:generated-files
 
 ## What is not here
 
-`docup:upgrade` does not fetch code, does not build images, does not edit your
+`docup:upgrade` does not fetch code, does not pull images, does not edit your
 compose file and does not restart containers. It migrates the database and
 manages the window around doing so.
 
-DocUp publishes no container image. Every release is a signed source archive
-and a tag, and `docker compose` builds the images from the source tree you
-cloned at install. So the new code arrives by checking out the release, not by
-pulling. The order for a container deployment is:
+Every release publishes its images, and `compose.yaml` in the release's tree
+names them by its version. So the checkout decides what runs, and the order is:
 
 1. `docup:backup`
 2. fetch and check out the release, from the directory you cloned into:
@@ -223,16 +220,39 @@ pulling. The order for a container deployment is:
     git checkout v1.4.0
     ```
 
-3. build its images and start them. `--build` matters: a plain `up -d` keeps
-   running the images it already has.
+3. start its images. Compose pulls the ones it does not have:
 
     ```bash
-    docker compose up -d --build
+    docker compose -f compose.images.yaml create
+    docker compose up -d
     ```
+
+    Add `--build` to both only where you build the images yourself
+    ([the images](installing.md#the-images)).
 
 4. `docup:upgrade --confirm` **from the new images**, because the migrations
    ship with the code, and [as the database's owner](#run-it-as-the-databases-owner)
 
+If `.env` names the build images by digest, replace those `DOCUP_IMAGE_*` lines
+with the new release's `build-images.env` before step 3
+([the images a build runs in](installing.md#the-images-a-build-runs-in)).
+
 Running the migrations from the old images would run the old migration set,
-which is not an upgrade. The tag also carries the release's number, in the `RELEASE`
-file, and `docup:upgrade` reads it from there: you do not set it.
+which is not an upgrade. The images also carry the release's number, in the
+`RELEASE` file, and `docup:upgrade` reads it from there: you do not set it.
+
+## From an installation that ran its own checkout
+
+Before DocUp published images, the containers ran the code in the directory you
+cloned, as root. The volumes they filled belong to root, and the application
+now runs as `www-data`. Give them over once, after the checkout and before
+`up`:
+
+```bash
+docker compose down
+docker compose run --rm --no-deps --user root --cap-add CHOWN --cap-add DAC_OVERRIDE app chown -R www-data:www-data /var/lib/docup /data
+```
+
+Then copy any log you want to keep out of `storage/logs`: from here on it is in
+the `storage` volume, and not in your checkout. `docup:audit:export` files and
+backups written to a path you mounted yourself are where they were.

@@ -177,34 +177,14 @@ vulnerabilities:
     expired_at: 2027-01-31
 
 misconfigurations:
-  # Found by the stack's first run (run 48678841255). Each lapses
-  # with hadolint's exception for the runner (workflow-lint.yml, SPEC §19
-  # decision 48), so the two are decided again together.
   - id: DS-0002
     paths:
-      - deploy/Dockerfile
       - deploy/Dockerfile.fpm
     statement: >-
-      The application images run PHP as root: FrankenPHP serves as root,
-      and so does php-fpm's master. RM-29 (S2-04) moves every
-      PHP process to an unprivileged user; until then this is a known,
-      tracked finding, not an accepted design.
-    expired_at: 2027-03-10
-  - id: DS-0002
-    paths:
-      - deploy/Dockerfile.runner
-    statement: >-
-      The runner drives the host's Docker socket, which is root on the host
-      whatever the container's user. RM-29 (S2-04) gives it an
-      image of its own with a non-root user.
-    expired_at: 2027-03-10
-  - id: DS-0001
-    paths:
-      - deploy/Dockerfile.runner
-    statement: >-
-      `docup-app:latest` is compose's local name for the application image,
-      on no registry, built from a base pinned by digest. RM-29
-      (S2-04) replaces it with an image of the runner's own.
+      php-fpm's master runs as root and its workers do not: it opens its
+      socket and its log, then starts each worker as www-data. The image is the
+      PHP half of compose.nginx.yaml, which runs a checkout and is not
+      published, so no installation made from a release has it.
     expired_at: 2027-03-10
   - id: DS-0002
     paths:

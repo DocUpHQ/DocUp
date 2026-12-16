@@ -10,6 +10,7 @@ namespace App\Console\Doctor\Checks;
 use App\Audit\Audit;
 use App\Console\Doctor\DoctorCheck;
 use App\Console\Doctor\DoctorReport;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -29,23 +30,11 @@ final class AuditAppendOnlyCheck implements DoctorCheck
 {
     public function run(DoctorReport $report): void
     {
-        /** @var list<object{EVENT_OBJECT_TABLE: string, EVENT_MANIPULATION: string}> $triggers */
-        $triggers = DB::select(
-            'SELECT EVENT_OBJECT_TABLE, EVENT_MANIPULATION
-               FROM information_schema.TRIGGERS
-              WHERE TRIGGER_SCHEMA = ? AND EVENT_OBJECT_TABLE IN (?, ?)',
-            [DB::connection()->getDatabaseName(), 'audit_events', 'audit_anchors'],
-        );
-
-        $present = [];
-
-        foreach ($triggers as $trigger) {
-            $present[$trigger->EVENT_OBJECT_TABLE.':'.$trigger->EVENT_MANIPULATION] = true;
-        }
+        $present = $this->guards();
 
         $missing = array_values(array_filter(
             ['audit_events:UPDATE', 'audit_events:DELETE', 'audit_anchors:UPDATE', 'audit_anchors:DELETE'],
-            static fn (string $guard): bool => ! isset($present[$guard]),
+            static fn (string $guard): bool => ! in_array($guard, $present, true),
         ));
 
         if ($missing !== []) {
@@ -60,5 +49,42 @@ final class AuditAppendOnlyCheck implements DoctorCheck
         }
 
         $report->pass('Audit log is append-only', 'UPDATE and DELETE refused on both tables', 'SPEC 8.22.1');
+    }
+
+    /**
+     * The guards on both tables, as `table:EVENT`.
+     *
+     * 🛑 Asked through the function the hardening script creates (RM-282).
+     * MySQL shows a trigger only to an account holding the TRIGGER privilege,
+     * and the hardened account must not hold it, so reading the catalogue
+     * directly reports a missing guard exactly where everything is right.
+     *
+     * The direct read stays for an installation hardened by an earlier
+     * release's script. If that cannot see them either, the failure names the
+     * script, and running it again creates the function.
+     *
+     * @return list<string>
+     */
+    private function guards(): array
+    {
+        try {
+            /** @var object{guards: string|null} $row */
+            $row = DB::selectOne('SELECT `docup_audit_guards`() AS `guards`');
+
+            return $row->guards === null ? [] : explode(',', $row->guards);
+        } catch (QueryException) {
+            /** @var list<object{EVENT_OBJECT_TABLE: string, EVENT_MANIPULATION: string}> $triggers */
+            $triggers = DB::select(
+                'SELECT EVENT_OBJECT_TABLE, EVENT_MANIPULATION
+                   FROM information_schema.TRIGGERS
+                  WHERE TRIGGER_SCHEMA = ? AND EVENT_OBJECT_TABLE IN (?, ?)',
+                [DB::connection()->getDatabaseName(), 'audit_events', 'audit_anchors'],
+            );
+
+            return array_map(
+                static fn (object $trigger): string => $trigger->EVENT_OBJECT_TABLE.':'.$trigger->EVENT_MANIPULATION,
+                $triggers,
+            );
+        }
     }
 }

@@ -1249,10 +1249,9 @@ requirements:
       principal that can purge a partition runs in the scheduler, the only
       service compose gives its password to; the runner has no database
       reachability whatsoever, enforced by nftables and self-tested at boot;
-      and the search engine holds a key scoped to its own indexes. One limit,
-      stated rather than hidden: every PHP container mounts the project
-      directory, `.env` included, so a credential kept in `.env` is readable
-      from the application container (S2-04).
+      and the search engine holds a key scoped to its own indexes. No
+      container mounts the project directory, so none can read another's
+      credential out of `.env` (RM-29).
       ASVS 13.2.2's least-privilege property is therefore tested, not accepted.
 
       What is compensated is the credential *form*. A short-term token or a
@@ -2834,7 +2833,7 @@ requirements:
       release gate.
     tests:
       - tests/Feature/Governance/GovernanceArtefactsTest.php::test_the_release_workflow_attests_and_verifies_its_own_provenance
-      - tests/Feature/Operations/FirstRunTest.php::test_neither_build_step_needs_a_host_toolchain
+      - tests/Feature/Assurance/ClientSideTechnologyTest.php::test_no_page_or_script_uses_plugin_technology
       - tests/Feature/Operations/FirstRunTest.php::test_doctor_reports_on_the_compiled_dashboard_assets
 
   - req: V3.7.2

@@ -124,6 +124,25 @@ BEGIN
     END IF;
 END$$
 
+-- 🛑 How the application learns that the triggers above exist (RM-282).
+-- MySQL shows a trigger only to an account holding the TRIGGER privilege, and
+-- 30-application-principal.sql takes that away. So on a correctly hardened
+-- installation `docup:doctor` looked, saw nothing, and said the log was
+-- unprotected. This function runs as its definer, who can see them, and
+-- answers with their names alone. It changes nothing and takes no argument.
+DROP FUNCTION IF EXISTS `docup_audit_guards`$$
+CREATE FUNCTION `docup_audit_guards`() RETURNS TEXT
+READS SQL DATA
+SQL SECURITY DEFINER
+BEGIN
+    RETURN (
+        SELECT GROUP_CONCAT(EVENT_OBJECT_TABLE, ':', EVENT_MANIPULATION)
+          FROM information_schema.TRIGGERS
+         WHERE TRIGGER_SCHEMA = DATABASE()
+           AND EVENT_OBJECT_TABLE IN ('audit_events', 'audit_anchors')
+    );
+END$$
+
 DELIMITER ;
 
 FLUSH PRIVILEGES;

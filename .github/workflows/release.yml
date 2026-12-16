@@ -8,6 +8,11 @@
 # SPDX. It signs all three, attests each SBOM against the archive, verifies
 # every bundle in the same run, and only then publishes.
 #
+# 🛑 And the container images an installation runs (§8.1.12, RM-38), in GitHub's
+# registry under `ghcr.io/docuphq`. Until then every operator built them, so
+# nothing signed, scanned or attested was ever the thing that ran: the code was
+# mounted into the containers from the checkout (RM-29).
+#
 # 🛑 THE SHAPE OF THIS FILE IS A SECURITY BOUNDARY (CI-03, CI-07,
 # CI-08, CI-09). Until then a `v*` tag started `gate`, `scanners` and this
 # workflow as three independent runs, and this one published a signed,
@@ -20,15 +25,17 @@
 #   gate     the whole gate, the restore drill among its jobs, on the tagged
 #            commit. `gate.yml` no longer triggers on tags by itself, so a tag
 #            runs it exactly once, as a dependency of publishing.
-#   images   both shipped images built and scanned; a fixable CRITICAL
+#   images   every shipped image built and scanned; a fixable CRITICAL
 #            vulnerability fails the release. Read-only: `scanners.yml` keeps
-#            the SARIF uploads, which need `security-events: write`.
+#            the SARIF uploads, which need `security-events: write`. It hands
+#            the scanned bytes on, so what is published was never rebuilt.
 #   build    the archive and the two SBOMs, with no write permission and no
 #            signing identity. Composer's plugins run here, not where the
 #            token can sign.
-#   publish  needs all three. Signs, attests and verifies, then creates the
-#            release as a draft and promotes it only once every asset is on
-#            it, so no reader ever sees a release without its provenance.
+#   publish  needs all three. Pushes the images, signs, attests and verifies,
+#            then creates the release as a draft and promotes it only once
+#            every asset is on it, so no reader ever sees a release without
+#            its provenance.
 #
 # A dispatch is a dry run of `build` alone: it signs nothing, because every
 # signature is an entry in the public Rekor log, and a rehearsal is not a
@@ -53,14 +60,11 @@
 # tag (CI-08). Until then it was the SBOM itself, so the claim was about
 # the document making it and bound nothing an operator builds.
 #
-# 🛑 `attest-blob` / `verify-blob-attestation`, NOT `attest` /
-# `verify-attestation`. The OCI-flavoured pair attaches an attestation to an
-# image in a registry by digest, and DocUp publishes no image: §11's deployment
-# profile is `docker compose` building from this source tree on the operator's
-# own host, so there is no digest in any registry to attach anything to. The
-# blob pair is the same in-toto envelope, the same Sigstore bundle and the same
-# keyless certificate, carried in a file instead of a registry. §17's exit
-# criterion named the OCI command and was amended in place (§1.1).
+# 🛑 Two subjects, so two pairs of commands. The source archive is a file, and
+# `attest-blob` / `verify-blob-attestation` carry its envelope in a file beside
+# it. An image lives in a registry, and `attest` / `verify-attestation` attach
+# its envelope there, to its digest. A digest and never a tag: a tag is a name
+# somebody can move, and a signature over a name says nothing about the bytes.
 #
 # 🛑 The verify steps are not ceremony. A signing step that silently produced
 # an unverifiable signature would leave the release looking signed, which is
@@ -108,6 +112,18 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: read
+    # One per published image. A matrix job's outputs are merged, and each leg
+    # sets only its own.
+    outputs:
+      docup: ${{ steps.keep.outputs.docup }}
+      docup-runner: ${{ steps.keep.outputs.docup-runner }}
+      docup-proxy: ${{ steps.keep.outputs.docup-proxy }}
+      docup-warden: ${{ steps.keep.outputs.docup-warden }}
+      docup-fetch: ${{ steps.keep.outputs.docup-fetch }}
+      docup-build-mkdocs: ${{ steps.keep.outputs.docup-build-mkdocs }}
+      docup-build-sphinx: ${{ steps.keep.outputs.docup-build-sphinx }}
+      docup-build-node: ${{ steps.keep.outputs.docup-build-node }}
+      docup-build-mdbook: ${{ steps.keep.outputs.docup-build-mdbook }}
     strategy:
       fail-fast: false
       matrix:
@@ -116,55 +132,72 @@ jobs:
         # profile runs the FPM image, and every installation runs the runner,
         # the proxy, the warden, the fetcher and the build images.
         # ImageSupplyChainTest holds the two lists to each other.
+        #
+        # `publish` is the name in the registry. PublishedImageTest holds those
+        # names to compose.yaml and to this job's outputs.
         include:
           - dockerfile: deploy/Dockerfile
-            tag: docup:release-frankenphp
-            name: frankenphp
-          - dockerfile: deploy/Dockerfile.fpm
-            tag: docup:release-fpm
-            name: fpm
-          - dockerfile: deploy/Dockerfile.runner
-            base: deploy/Dockerfile
+            target: app
+            tag: docup:release-app
+            name: app
+            publish: docup
+          - dockerfile: deploy/Dockerfile
+            target: runner
             tag: docup:release-runner
             name: runner
+            publish: docup-runner
           - dockerfile: deploy/Dockerfile.proxy
             tag: docup:release-proxy
             name: proxy
+            publish: docup-proxy
           - dockerfile: deploy/Dockerfile.warden
             tag: docup:release-warden
             name: warden
+            publish: docup-warden
           - dockerfile: deploy/Dockerfile.fetch
             tag: docup:release-fetch
             name: fetch
+            publish: docup-fetch
           - dockerfile: deploy/Dockerfile.mkdocs
             tag: docup:release-mkdocs
             name: mkdocs
+            publish: docup-build-mkdocs
           - dockerfile: deploy/Dockerfile.sphinx
             tag: docup:release-sphinx
             name: sphinx
+            publish: docup-build-sphinx
           - dockerfile: deploy/Dockerfile.node
             tag: docup:release-node
             name: node
+            publish: docup-build-node
           - dockerfile: deploy/Dockerfile.mdbook
             tag: docup:release-mdbook
             name: mdbook
+            publish: docup-build-mdbook
+          # Scanned and not published. It is the PHP half of the nginx
+          # alternative, which runs from a checkout (compose.nginx.yaml).
+          - dockerfile: deploy/Dockerfile.fpm
+            tag: docup:release-fpm
+            name: fpm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      # A `base` first, as `docup-app:latest`: the name compose gives the
-      # application image, and the one Dockerfile.runner builds FROM.
+      # `target` names a stage of deploy/Dockerfile, which makes two images.
+      # Every other Dockerfile makes one, its last stage.
       - name: Build
         env:
           DOCKERFILE: ${{ matrix.dockerfile }}
           IMAGE: ${{ matrix.tag }}
-          BASE: ${{ matrix.base }}
+          TARGET: ${{ matrix.target }}
         run: |
-          if [ -n "$BASE" ]; then
-            docker build -f "$BASE" -t docup-app:latest .
+          set -euo pipefail
+          target=()
+          if [ -n "$TARGET" ]; then
+            target=(--target "$TARGET")
           fi
-          docker build -f "$DOCKERFILE" -t "$IMAGE" .
+          docker build -f "$DOCKERFILE" "${target[@]}" -t "$IMAGE" .
 
       # §9.4 (as amended): a CRITICAL in shipped bytes blocks a tag.
       # Until CI-10 this ran only in `scanners.yml`, beside a release that
@@ -189,6 +222,46 @@ jobs:
           exit-code: '1'
           severity: CRITICAL
           ignore-unfixed: true
+
+      # What is in the image, from the image: the SBOMs of the source archive
+      # cannot say which Debian packages an operator will run.
+      - name: List what the image holds
+        if: matrix.publish != ''
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: ${{ matrix.tag }}
+          format: spdx-json
+          output-file: image.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      # 🛑 The scanned bytes are the published ones: saved here and pushed by
+      # the job that may push. Building a second time there would publish an
+      # image no scanner had seen, because apt and npm answer differently from
+      # one minute to the next. The digest travels as a job output, which no
+      # other job can write, as the archive's does (CI-08).
+      - name: Keep the bytes that were scanned
+        id: keep
+        if: matrix.publish != ''
+        env:
+          IMAGE: ${{ matrix.tag }}
+          PUBLISH: ${{ matrix.publish }}
+        run: |
+          set -euo pipefail
+          mkdir image
+          mv image.spdx.json image/
+          docker save "$IMAGE" | gzip -1 > image/image.tar.gz
+          echo "${PUBLISH}=$(cat image/image.tar.gz image/image.spdx.json | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Hand them to the publishing job
+        if: matrix.publish != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-${{ matrix.publish }}
+          path: image/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
 
   build:
     name: source archive and SBOMs, unprivileged
@@ -297,8 +370,8 @@ jobs:
         run: composer install --no-interaction --prefer-dist --no-progress --no-scripts
 
       # 🛑 The tree names the release it is (RM-261). `docup:upgrade` reads its
-      # stamp from the RELEASE file, and DocUp publishes no image, so the file
-      # in the tagged tree is the only stamp an operator's checkout receives.
+      # stamp from the RELEASE file, which the published image carries and an
+      # operator's checkout receives, so it is the one place both learn it.
       # A tag whose tree says anything else is refused before anything is
       # attached to it. A dry run names a tag too (CI-09), so it is held to
       # the same check.
@@ -399,15 +472,18 @@ jobs:
     if: github.event_name == 'push'
     needs: [gate, images, build]
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 60
     permissions:
       contents: write   # create the release and attach its assets
+      packages: write   # push the images to GitHub's registry
       id-token: write   # 🛑 keyless signing; without it cosign cannot mint a certificate
     env:
       TAG: ${{ needs.build.outputs.tag }}
       VERSION: ${{ needs.build.outputs.version }}
       ARCHIVE_SHA256: ${{ needs.build.outputs.archive-sha256 }}
       ISSUER: https://token.actions.githubusercontent.com
+      IMAGES: ${{ toJSON(needs.images.outputs) }}
+      REGISTRY: ghcr.io/docuphq
     # No checkout, and no third-party action but cosign's installer: this job
     # holds the signing identity, so it runs as little code as it can.
     steps:
@@ -429,12 +505,118 @@ jobs:
           fi
 
       - name: Install cosign
-        uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3.9.1
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
-      - name: Sign the archive and both SBOMs
+      - name: Fetch the scanned images
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: image-*
+          path: build/images
+
+      # 🛑 Only under its version, never `latest`. An installation says which
+      # release it runs (compose.yaml), and a name that moves is one that
+      # upgrades a host nobody was looking at, past `docup:upgrade`'s checks.
+      #
+      # `digests` is what the registry says it stored, and everything after
+      # this step uses that and never the tag.
+      - name: Push the images that were scanned
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          for f in build/release/*.tar.gz build/release/*.json; do
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+          : > build/digests
+          while read -r name expected; do
+            dir="build/images/image-${name}"
+            actual="$(cat "$dir/image.tar.gz" "$dir/image.spdx.json" | sha256sum | cut -d' ' -f1)"
+            if [ "$actual" != "$expected" ]; then
+              echo "::error::${name} is not the image that was scanned; refusing to publish it"
+              exit 1
+            fi
+
+            loaded="$(docker load --quiet --input "$dir/image.tar.gz" | sed -n 's/^Loaded image: //p')"
+            docker tag "$loaded" "${REGISTRY}/${name}:${VERSION}"
+            docker push --quiet "${REGISTRY}/${name}:${VERSION}"
+            digest="$(docker inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "${REGISTRY}/${name}:${VERSION}" \
+              | sed -n "s|^${REGISTRY}/${name}@||p")"
+            if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "::error::the registry gave no single digest for ${name}"
+              exit 1
+            fi
+            echo "${name} ${digest}" >> build/digests
+            docker rmi --force "$loaded" "${REGISTRY}/${name}:${VERSION}" > /dev/null
+          done < <(jq -r 'to_entries[] | "\(.key) \(.value)"' <<< "$IMAGES")
+
+          # As many as the scan handed over, and never none.
+          test -s build/digests
+          test "$(wc -l < build/digests)" -eq "$(find build/images -mindepth 1 -maxdepth 1 -type d | wc -l)"
+
+      - name: Sign each image, and attest what it holds
+        run: |
+          set -euo pipefail
+          while read -r name digest; do
+            cosign sign --yes "${REGISTRY}/${name}@${digest}"
+            cosign attest --yes --type spdxjson \
+              --predicate "build/images/image-${name}/image.spdx.json" \
+              "${REGISTRY}/${name}@${digest}"
+          done < build/digests
+
+      # 🛑 Signed out first, so this is what a stranger can do. GitHub makes a
+      # new package private whatever its repository is, and a release whose
+      # images only its publisher can pull is one nobody can install. Making it
+      # public is a setting on the package, once, and only an owner of the
+      # organisation can change it: do that, then run this job again.
+      - name: Verify every image, as somebody with no account
+        run: |
+          set -euo pipefail
+          docker logout ghcr.io
+          identity="https://github.com/${GITHUB_WORKFLOW_REF}"
+          while read -r name digest; do
+            image="${REGISTRY}/${name}@${digest}"
+            if ! docker manifest inspect "$image" > /dev/null; then
+              echo "::error::${name} cannot be pulled without an account. Make the package public at https://github.com/orgs/DocUpHQ/packages, then re-run this job."
+              exit 1
+            fi
+
+            cosign verify \
+              --certificate-identity "$identity" \
+              --certificate-oidc-issuer "$ISSUER" \
+              --certificate-github-workflow-trigger push \
+              --certificate-github-workflow-sha "$GITHUB_SHA" \
+              "$image" > /dev/null
+            cosign verify-attestation \
+              --type spdxjson \
+              --certificate-identity "$identity" \
+              --certificate-oidc-issuer "$ISSUER" \
+              --certificate-github-workflow-trigger push \
+              --certificate-github-workflow-sha "$GITHUB_SHA" \
+              "$image" > /dev/null
+            echo "verified ${image}"
+          done < build/digests
+
+      # The images a build runs in, named by digest, as settings (§8.5.14). An
+      # operator adds this file to `.env`; the digest exists only once the
+      # image has been pushed, so it cannot be a default in the tagged tree.
+      - name: Write the build images' settings
+        run: |
+          set -euo pipefail
+          while read -r name digest; do
+            case "$name" in
+              docup-build-*) key="${name#docup-build-}" ;;
+              docup-fetch)   key=fetch ;;
+              docup-warden)  echo "DOCUP_IMAGE_WARDEN=${REGISTRY}/${name}@${digest}"; continue ;;
+              *) continue ;;
+            esac
+            echo "DOCUP_IMAGE_${key^^}=${REGISTRY}/${name}:${VERSION}"
+            echo "DOCUP_IMAGE_${key^^}_DIGEST=${digest}"
+          done < build/digests > build/release/build-images.env
+          grep -q '^DOCUP_IMAGE_FETCH_DIGEST=sha256:' build/release/build-images.env
+
+      - name: Sign the archive, both SBOMs and the build images' settings
+        run: |
+          set -euo pipefail
+          for f in build/release/*.tar.gz build/release/*.json build/release/*.env; do
             cosign sign-blob --yes --bundle "${f}.cosign.bundle" "$f"
             echo "signed $f"
           done
@@ -485,7 +667,7 @@ jobs:
         run: |
           set -euo pipefail
           identity="https://github.com/${GITHUB_WORKFLOW_REF}"
-          for f in build/release/*.tar.gz build/release/*.json; do
+          for f in build/release/*.tar.gz build/release/*.json build/release/*.env; do
             cosign verify-blob \
               --bundle "${f}.cosign.bundle" \
               --certificate-identity "$identity" \
@@ -570,16 +752,35 @@ jobs:
           That the contents are free of vulnerabilities. Both prove origin and
           integrity; feed the SBOM to a scanner for the rest. See SECURITY.md.
 
-          ## Why not `cosign verify-attestation`
+          ## The container images
 
-          That command verifies an attestation attached to a container image in
-          a registry, by digest. DocUp publishes no image - it is built from
-          this source tree by `docker compose` on your own host - so there is no
-          digest to attach one to. `verify-blob-attestation` is the same in-toto
-          envelope and the same keyless certificate, carried in a file.
+          Each image is signed by its digest, and carries an SBOM of what is
+          inside it as an attestation. Read them back from the registry:
+
+              cosign verify \
+                --certificate-identity "$IDENTITY" \
+                --certificate-oidc-issuer "$ISSUER" \
+                --certificate-github-workflow-trigger push \
+                IMAGE
+
+              cosign verify-attestation \
+                --type spdxjson \
+                --certificate-identity "$IDENTITY" \
+                --certificate-oidc-issuer "$ISSUER" \
+                --certificate-github-workflow-trigger push \
+                IMAGE
+
+          where `IMAGE` is one of these:
+
+          @IMAGES@
+
+          Use cosign 3 or newer. Verify by the digest, as above: a tag is a
+          name, and this is how you know which bytes it names today.
           DOC
           sed -i -e "s|@REPO@|${GITHUB_REPOSITORY}|g" -e "s|@TAG@|${TAG}|g" -e "s|@VERSION@|${VERSION}|g" \
             build/release/VERIFYING.md
+          sed "s|^\([^ ]*\) \(.*\)$|    ${REGISTRY}/\1@\2|" build/digests > build/images.md
+          sed -i -e '/^@IMAGES@$/{r build/images.md' -e 'd}' build/release/VERIFYING.md
 
       # 🛑 CI-03: a draft first, promoted only once every asset is attached, so
       # a release is never visible without its provenance. `gh` rather than a

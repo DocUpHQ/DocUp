@@ -235,7 +235,6 @@
         "tests/Feature/Operations/FirstRunCorpusTest.php": 1,
         "tests/Feature/Operations/FirstRunTest.php": 2,
         "tests/Feature/Operations/InstallSeedTest.php": 1,
-        "tests/Feature/Operations/MaintenanceCredentialTest.php": 1,
         "tests/Feature/Operations/MaintenanceModeTest.php": 1,
         "tests/Feature/Operations/PerformanceHarnessTest.php": 1,
         "tests/Feature/Phase02ExitCriteriaTest.php": 2,

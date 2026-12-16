@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Console\Doctor\Checks\AuditAppendOnlyCheck;
+use App\Console\Doctor\DoctorReport;
 use App\Operations\SchemaPrivileges;
 use App\Support\Uuid;
 use Illuminate\Database\ConnectionInterface;
@@ -215,6 +217,47 @@ final class AuditPrincipalTest extends TestCase
     }
 
     /**
+     * 🛑 RM-282: on a hardened installation doctor sees the guards.
+     *
+     * The account must not hold TRIGGER, and MySQL hides a trigger from an
+     * account that does not. Doctor read the catalogue itself, so it failed
+     * for ever on exactly the installations that had done as they were told.
+     */
+    public function test_doctor_sees_the_guards_as_the_hardened_account(): void
+    {
+        $this->hardenedPrincipal();
+        $hardened = DB::connection($this->hardenedConnection);
+
+        $this->assertSame(
+            [],
+            $hardened->select("SELECT 1 FROM information_schema.TRIGGERS WHERE EVENT_OBJECT_TABLE = 'audit_events'"),
+            'the premise: the hardened account cannot see a trigger',
+        );
+
+        DB::setDefaultConnection($this->hardenedConnection);
+
+        try {
+            $finding = $this->doctorFinding('Audit log is append-only');
+        } finally {
+            DB::setDefaultConnection('mysql');
+        }
+
+        $this->assertSame('pass', $finding['status'], $finding['detail']);
+    }
+
+    /** And a guard that is not there is still a failure, named. */
+    public function test_doctor_names_a_guard_that_is_missing(): void
+    {
+        DB::partialMock()->shouldReceive('selectOne')->once()->andReturn((object) ['guards' => 'audit_events:UPDATE,audit_anchors:UPDATE,audit_anchors:DELETE']);
+
+        $report = new DoctorReport;
+        (new AuditAppendOnlyCheck)->run($report);
+
+        $this->assertSame('fail', $report->results()[0]['status']);
+        $this->assertStringContainsString('missing guards (audit_events:DELETE)', $report->results()[0]['detail']);
+    }
+
+    /**
      * @param  literal-string  $statement
      * @param  list<mixed>  $bindings
      */
@@ -276,7 +319,7 @@ final class AuditPrincipalTest extends TestCase
     }
 
     /** @return array{status: string, check: string, detail: string, ref: string} */
-    private function doctorFinding(): array
+    private function doctorFinding(string $check = 'Application cannot alter the audit log'): array
     {
         Artisan::call('docup:doctor', ['--json' => true]);
 
@@ -284,11 +327,11 @@ final class AuditPrincipalTest extends TestCase
         $results = json_decode(Artisan::output(), true, 512, JSON_THROW_ON_ERROR);
 
         foreach ($results as $result) {
-            if ($result['check'] === 'Application cannot alter the audit log') {
+            if ($result['check'] === $check) {
                 return $result;
             }
         }
 
-        $this->fail('docup:doctor reported no application-principal finding');
+        $this->fail('docup:doctor reported no finding called '.$check);
     }
 }

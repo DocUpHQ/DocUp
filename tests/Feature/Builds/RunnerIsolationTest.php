@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Builds;
 
+use Symfony\Component\Yaml\Yaml;
 use Tests\TestCase;
 
 /**
@@ -30,11 +31,8 @@ final class RunnerIsolationTest extends TestCase
     /**
      * One service's block, as text.
      *
-     * Text rather than a parsed document because `symfony/yaml` is not a
-     * dependency and adding one to read a file in a test would be the wrong
-     * trade — `ComposeFilesTest` already reads this file the same way, and
-     * what is being asserted is the presence or absence of lines an operator
-     * would recognise.
+     * Text rather than a parsed document, because what is asserted with it is
+     * the presence or absence of lines an operator would recognise.
      */
     private function service(string $name): string
     {
@@ -74,34 +72,21 @@ volumes:', $start + 1);
     }
 
     /**
-     * The environment variable names a service block declares.
+     * The environment variable names a service is given.
+     *
+     * Parsed, and not read off the block's own lines: the application's
+     * settings arrive in one line, through a YAML anchor, so the same line
+     * added to the runner would hand it every credential there is while its
+     * block still named none.
      *
      * @return list<string>
      */
-    private function environmentNames(string $block): array
+    private function environmentNames(string $service): array
     {
-        $environment = strpos($block, '
-    environment:
-');
+        /** @var array{services: array<string, array{environment?: array<string, mixed>}>} $compose */
+        $compose = Yaml::parseFile(base_path('compose.yaml'));
 
-        if ($environment === false) {
-            return [];
-        }
-
-        $names = [];
-
-        foreach (explode('
-', substr($block, $environment + 1)) as $line) {
-            // A six-space indent is a key inside `environment:`; anything
-            // shallower has left the block.
-            if (preg_match('/^      ([A-Za-z_][A-Za-z0-9_]*):/', $line, $matches) === 1) {
-                $names[] = $matches[1];
-            } elseif (trim($line) !== '' && ! str_starts_with($line, '      ') && ! str_starts_with($line, '    environment:')) {
-                break;
-            }
-        }
-
-        return $names;
+        return array_keys($compose['services'][$service]['environment'] ?? []);
     }
 
     /**
@@ -117,7 +102,7 @@ volumes:', $start + 1);
     {
         $forbidden = [];
 
-        foreach ($this->environmentNames($this->service('runner')) as $name) {
+        foreach ($this->environmentNames('runner') as $name) {
             if (str_starts_with($name, 'DB_')
                 || str_starts_with($name, 'DATABASE_')
                 || str_starts_with($name, 'REDIS_')
@@ -134,26 +119,24 @@ volumes:', $start + 1);
     }
 
     /**
-     * 🛑 The runner's `.env` is masked, and this is the assertion that makes
+     * 🛑 The runner cannot read `.env`, and this is the assertion that makes
      * the one above mean anything.
      *
-     * The environment block carries no `DB_*` and no `APP_KEY` — and every
-     * service in this file bind-mounts the project directory, where Laravel's
-     * dotenv loader finds `/app/.env` and reads the database password
-     * straight off the filesystem. Measured, not supposed: a runner with a
-     * spotless compose environment answered `CAN READ DB PASSWORD`.
-     *
-     * So the environment block is necessary and not sufficient, and a test
-     * that checked only the block would have certified exactly the hole it
-     * was written to prevent.
+     * Laravel's dotenv loader reads `/app/.env` whatever the environment block
+     * says, so a runner that mounts the project directory has the database
+     * password with a spotless block. Measured, not supposed: one answered
+     * `CAN READ DB PASSWORD`. compose.yaml mounts nothing over the image's
+     * code (RM-29). compose.source.yaml does, for a checkout, so there the
+     * file is masked.
      */
     public function test_the_runner_cannot_read_the_dotenv_file(): void
     {
-        $this->assertStringContainsString(
-            '/dev/null:/app/.env',
-            $this->service('runner'),
-            'the runner reads the project .env unless it is masked, whatever its environment block says',
-        );
+        $this->assertDoesNotMatchRegularExpression('#^\s*- \./?[^:]*:/app(/|:|$)#m', $this->service('runner'), 'the runner mounts the project directory, and `.env` with it');
+
+        /** @var array{services: array<string, array{volumes?: list<string>}>} $source */
+        $source = Yaml::parseFile(base_path('compose.source.yaml'), Yaml::PARSE_CUSTOM_TAGS);
+
+        $this->assertContains('/dev/null:/app/.env:ro', $source['services']['runner']['volumes'] ?? [], 'in a checkout the runner reads the project .env unless it is masked');
     }
 
     /**
@@ -187,7 +170,7 @@ volumes:', $start + 1);
      */
     public function test_the_worker_does_hold_database_credentials(): void
     {
-        $names = $this->environmentNames($this->service('worker'));
+        $names = $this->environmentNames('worker');
 
         $this->assertContains('DB_PASSWORD', $names);
         $this->assertContains('APP_KEY', $names);
@@ -227,13 +210,39 @@ volumes:', $start + 1);
      */
     public function test_the_docker_client_is_only_in_the_runner_image(): void
     {
-        $application = (string) file_get_contents(base_path('deploy/Dockerfile'));
+        $stages = [];
 
-        $this->assertStringNotContainsString('docker-ce-cli', $application);
-        $this->assertStringNotContainsString('docker-cli', $application);
+        // Each stage's own instructions, without its comments and the build's
+        // own checks, which name the client to say it is not there.
+        foreach (preg_split('/^(?=FROM )/m', (string) file_get_contents(base_path('deploy/Dockerfile'))) ?: [] as $stage) {
+            if (preg_match('/^FROM (\S+) AS (\S+)$/m', $stage, $from) === 1) {
+                $stages[$from[2]] = [$from[1], (string) preg_replace('/^\s*#.*$|^.*\btest ! -e\b.*$/m', '', $stage)];
+            }
+        }
 
-        $runner = (string) file_get_contents(base_path('deploy/Dockerfile.runner'));
+        $this->assertSame('app', array_key_last($stages), 'a build that names no stage must make the application and not the runner');
 
-        $this->assertStringContainsString('docker-ce-cli', $runner);
+        // The application's whole ancestry, and whatever it copies from.
+        $seen = [];
+        $next = ['app'];
+
+        while ($next !== []) {
+            $name = array_shift($next);
+
+            if (isset($seen[$name]) || ! isset($stages[$name])) {
+                continue;
+            }
+
+            [$from, $body] = $stages[$name];
+            $seen[$name] = true;
+            preg_match_all('/--from=(\S+)/', $body, $copied);
+            $next = [...$next, $from, ...$copied[1]];
+
+            $this->assertDoesNotMatchRegularExpression('/docker-ce-cli|docker-cli|bin\/docker\b/', $body, "the application image gets a Docker client from `{$name}`");
+        }
+
+        $this->assertArrayHasKey('base', $seen, 'the walk found no ancestry, so it proved nothing');
+        $this->assertStringContainsString('--from=docker-client', $stages['runner'][1]);
+        $this->assertStringContainsString('docker-ce-cli', $stages['docker-client'][1]);
     }
 }

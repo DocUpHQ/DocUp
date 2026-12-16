@@ -8,8 +8,13 @@
 # hurry; a missing service cannot. They live in compose.dev.yaml, and a test
 # asserts this file contains neither image name.
 #
-#   development:  docker compose -f compose.yaml -f compose.dev.yaml up
 #   production:   docker compose up
+#   a checkout:   docker compose -f compose.yaml -f compose.source.yaml up
+#   development:  the same, and -f compose.dev.yaml
+#
+# 🛑 Nothing here mounts the project directory (RM-29). Each service runs the
+# code its image carries; `compose.source.yaml` is the one file that mounts a
+# working tree over it, and it is for development and CI.
 #
 # Eight services and no external account, per SPEC 8.1.1. The specification
 # names five components; three of them run as more than one service:
@@ -27,6 +32,250 @@
 
 name: docup
 
+# --- what every container that runs DocUp's own code is given (RM-29) --------
+#
+# 🛑 Written out, and never `env_file: .env`. The containers hold no copy of
+# the project directory, so `.env` reaches them only through these lines, and
+# a line is what decides which service gets which secret: the database's root
+# password goes to `db` alone, and the maintenance account's to the scheduler
+# alone.
+#
+# A name with no value is passed through from `.env` when it is set there, and
+# is absent from the container when it is not, so the default in `config/`
+# applies. `PublishedImageTest` fails when `.env.example` offers a setting the
+# application reads and this list does not carry.
+x-app-environment: &app-environment
+  APP_ENV: ${APP_ENV:-production}
+  APP_KEY: ${APP_KEY}
+  APP_DEBUG: ${APP_DEBUG:-false}
+  DB_CONNECTION: mysql
+  DB_HOST: db
+  DB_PORT: "3306"
+  DB_DATABASE: ${DB_DATABASE:-docup}
+  DB_USERNAME: ${DB_USERNAME:-docup}
+  DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is not set; see .env.example}
+  REDIS_HOST: cache
+  # One cache for every process. The worker used to read `.env` for this and
+  # got the database's, so what one process forgot the other still served.
+  CACHE_STORE: redis
+  SESSION_DRIVER: database
+  QUEUE_CONNECTION: database
+  DOCUP_APP_HOST: ${DOCUP_APP_HOST}
+  DOCUP_DOCS_APEX: ${DOCUP_DOCS_APEX}
+  DOCUP_PREVIEW_APEX: ${DOCUP_PREVIEW_APEX}
+  DOCUP_ASSET_HOST: ${DOCUP_ASSET_HOST}
+  # Every process that writes an audit event signs it with this (§8.22.1).
+  DOCUP_AUDIT_KEY: ${DOCUP_AUDIT_KEY}
+  DOCUP_RUNNER_SPOOL: /var/lib/docup/spool
+  # 🛑 The same path the edge serves, and the same path the volume is
+  # mounted at. A store writing elsewhere makes every handoff point at a file
+  # the edge cannot see.
+  DOCUP_ARTIFACT_ROOT: /var/lib/docup/artifacts
+  DOCUP_BACKUP_ROOT: /var/lib/docup/backups
+  DOCUP_EDGE_DRIVER: ${DOCUP_EDGE_DRIVER:-caddy-intercept}
+  # 🛑 SPEC 8.10.12 makes HTTPS on a served hostname a validation error and
+  # App\Tls\PermissionEndpoint refuses to boot on one. Passed explicitly
+  # rather than left to the config default so that an operator who needs to
+  # change it edits one place and gets the refusal if they get it wrong —
+  # the deadlock it prevents produces no log line anywhere.
+  DOCUP_TLS_PERMISSION_ENDPOINT: ${DOCUP_TLS_PERMISSION_ENDPOINT:-http://127.0.0.1/_/edge/tls-permission}
+  DOCUP_TLS_CERTIFICATE_ENDPOINT: ${DOCUP_TLS_CERTIFICATE_ENDPOINT:-http://127.0.0.1/_/edge/certificate}
+  # SPEC 8.10.11's live-DNS target, and SPEC 8.10.8's A/AAAA advice. Empty
+  # by default and that is honest: DocUp cannot discover its own public
+  # address, so where this is unset the documentation apex is resolved
+  # instead — which is what every CNAME in SPEC 8.10.8 points at anyway.
+  DOCUP_INGRESS_ADDRESSES: ${DOCUP_INGRESS_ADDRESSES:-}
+  # 🛑 SPEC 8.5.11's declaration. Every process that boots the application
+  # reads it, because BuildServiceProvider refuses a production boot without
+  # it, and an installation whose dashboard boots while its worker refuses is
+  # one where the operator sees a working site and a silent queue.
+  DOCUP_BUILD_ISOLATION: ${DOCUP_BUILD_ISOLATION:-}
+  DOCUP_SANDBOX_EGRESS: ${DOCUP_SANDBOX_EGRESS:-allowlist}
+  DOCUP_BUILDS_ENABLED: ${DOCUP_BUILDS_ENABLED:-true}
+  DOCUP_SEARCH_DRIVER: ${DOCUP_SEARCH_DRIVER:-mysql_fulltext}
+  # Compiled templates, in memory and never in the `storage` volume. Laravel
+  # recompiles one when its source is NEWER, and an upgraded image can be
+  # older than what the previous one compiled, so a volume would go on serving
+  # the old release's pages.
+  VIEW_COMPILED_PATH: /run/docup/views
+  APP_FAKER_LOCALE:
+  APP_FALLBACK_LOCALE:
+  APP_LOCALE:
+  APP_MAINTENANCE_DRIVER:
+  APP_MAINTENANCE_STORE:
+  APP_NAME:
+  APP_PREVIOUS_KEYS:
+  APP_URL:
+  AWS_ACCESS_KEY_ID:
+  AWS_BUCKET:
+  AWS_DEFAULT_REGION:
+  AWS_SECRET_ACCESS_KEY:
+  AWS_USE_PATH_STYLE_ENDPOINT:
+  BCRYPT_ROUNDS:
+  CACHE_PREFIX:
+  DOCUP_ACCESS_ALLOW_RETENTION_DAYS:
+  DOCUP_ACCESS_DECISION_RETENTION_DAYS:
+  DOCUP_ACKNOWLEDGE_UNSANDBOXED:
+  DOCUP_ACME_CONTACT:
+  DOCUP_ACME_DIRECTORY:
+  DOCUP_ACME_KIND:
+  DOCUP_ADMISSION:
+  DOCUP_ADMISSION_ORG_SLOTS:
+  DOCUP_ADMISSION_SLOTS:
+  DOCUP_ADVISORY_CHECK:
+  DOCUP_ADVISORY_ENDPOINT:
+  DOCUP_ALLOW_RAW_HTML_BRANDING:
+  DOCUP_ALLOW_UNVERIFIED_BUILD_IMAGES:
+  DOCUP_ANALYTICS_BOT_CACHE_SECONDS:
+  DOCUP_ANALYTICS_CONSENT_MODE:
+  DOCUP_ANALYTICS_CONSENT_SIGNAL:
+  DOCUP_ANALYTICS_ENABLED:
+  DOCUP_ANALYTICS_K_ANONYMITY:
+  DOCUP_ANALYTICS_RETENTION_DAYS:
+  DOCUP_ANTORA_UI_BUNDLE:
+  DOCUP_ARTIFACT_DRIVER:
+  DOCUP_ARTIFACT_MAX_ARCHIVE_BYTES:
+  DOCUP_ARTIFACT_MAX_COMPRESSION_RATIO:
+  DOCUP_ARTIFACT_MAX_FILES:
+  DOCUP_ARTIFACT_MAX_FILE_BYTES:
+  DOCUP_ARTIFACT_MAX_TOTAL_BYTES:
+  DOCUP_ARTIFACT_S3_BUCKET:
+  DOCUP_ARTIFACT_S3_ENDPOINT:
+  DOCUP_ARTIFACT_S3_KEY:
+  DOCUP_ARTIFACT_S3_PATH_STYLE:
+  DOCUP_ARTIFACT_S3_REGION:
+  DOCUP_ARTIFACT_S3_SECRET:
+  DOCUP_ASSERTED_SECRET_HEADER:
+  DOCUP_ASSERTED_SUBJECT_HEADER:
+  DOCUP_AUDIT_ANCHOR_DIGEST:
+  DOCUP_AUDIT_EXPORT_RETENTION_DAYS:
+  DOCUP_AUDIT_EXPORT_ROOT:
+  DOCUP_AUDIT_RETENTION_DAYS:
+  DOCUP_BUILD_ARTIFACT_COPIES:
+  DOCUP_BUILD_CPUS:
+  DOCUP_BUILD_DISK_MB:
+  DOCUP_BUILD_LOG_RETENTION_DAYS:
+  DOCUP_BUILD_LOG_SPOOL:
+  DOCUP_BUILD_MEMORY_MB:
+  DOCUP_BUILD_PIDS:
+  DOCUP_BUILD_TMPFS_MB:
+  DOCUP_BUILD_WALL_CLOCK:
+  DOCUP_CHROME_MAX_HTML_BYTES:
+  DOCUP_CLIENT_CERTIFICATE_FORMAT:
+  DOCUP_CLIENT_CERTIFICATE_HEADER:
+  DOCUP_CLIENT_CERTIFICATE_VERDICT_HEADER:
+  DOCUP_CLIENT_CERTIFICATE_VERDICT_SUCCESS:
+  DOCUP_COMPONENT_VARIABLE_BYTES:
+  DOCUP_COMPONENT_VARIABLE_COUNT:
+  DOCUP_CSP_DOCUMENTATION_STRICT:
+  DOCUP_DANGEROUSLY_ALLOW_UNLISTED_AUTH_TYPES:
+  DOCUP_DNS_RESOLVERS:
+  DOCUP_DOMAIN_EVENT_RETENTION_DAYS:
+  DOCUP_DOMAIN_TOMBSTONE_DAYS:
+  DOCUP_EDGE_EPOCH_FEED_SECONDS:
+  DOCUP_EGRESS_ALLOWLIST:
+  DOCUP_ENFORCEMENT_TIER:
+  DOCUP_GC_AGE_FLOOR_HOURS:
+  DOCUP_GC_MARK_DWELL_HOURS:
+  DOCUP_GOVERNOR_THRESHOLD:
+  DOCUP_HTTP_PORT:
+  DOCUP_IMAGE_FETCH: ${DOCUP_IMAGE_FETCH:-ghcr.io/docuphq/docup-fetch:${DOCUP_VERSION:-unreleased}}
+  DOCUP_IMAGE_FETCH_DIGEST:
+  DOCUP_IMAGE_MDBOOK: ${DOCUP_IMAGE_MDBOOK:-ghcr.io/docuphq/docup-build-mdbook:${DOCUP_VERSION:-unreleased}}
+  DOCUP_IMAGE_MDBOOK_DIGEST:
+  DOCUP_IMAGE_MKDOCS: ${DOCUP_IMAGE_MKDOCS:-ghcr.io/docuphq/docup-build-mkdocs:${DOCUP_VERSION:-unreleased}}
+  DOCUP_IMAGE_MKDOCS_DIGEST:
+  DOCUP_IMAGE_NODE: ${DOCUP_IMAGE_NODE:-ghcr.io/docuphq/docup-build-node:${DOCUP_VERSION:-unreleased}}
+  DOCUP_IMAGE_NODE_DIGEST:
+  DOCUP_IMAGE_SPHINX: ${DOCUP_IMAGE_SPHINX:-ghcr.io/docuphq/docup-build-sphinx:${DOCUP_VERSION:-unreleased}}
+  DOCUP_IMAGE_SPHINX_DIGEST:
+  DOCUP_IMAGE_WARDEN: ${DOCUP_IMAGE_WARDEN:-ghcr.io/docuphq/docup-warden:${DOCUP_VERSION:-unreleased}}
+  DOCUP_LOG_FORMAT:
+  DOCUP_LOG_RETENTION_DAYS:
+  DOCUP_MAINTENANCE_WINDOW:
+  DOCUP_MAINTENANCE_WINDOW_MINUTES:
+  DOCUP_MANIFEST_REVISIONS:
+  DOCUP_MEILISEARCH_INDEX:
+  DOCUP_MEILISEARCH_KEY:
+  DOCUP_MEILISEARCH_TIMEOUT:
+  DOCUP_MEILISEARCH_URL:
+  DOCUP_METRICS_TOKEN:
+  DOCUP_MFA_REQUIRED:
+  DOCUP_NOTIFICATION_RETENTION_DAYS:
+  DOCUP_PASSWORD_BREACH_CHECK:
+  DOCUP_PERMITTED_AUTH_TYPES:
+  DOCUP_POLL_BATCH_SIZE:
+  DOCUP_POLL_INTERVAL_MINUTES:
+  DOCUP_PREVIEW_ARTIFACT_DAYS:
+  DOCUP_PROXY_PORT:
+  DOCUP_PUBLIC_SUFFIXES:
+  DOCUP_QUARANTINE_GRACE_DAYS:
+  DOCUP_QUOTA_DOMAINS_PER_PROJECT:
+  DOCUP_QUOTA_ORG_ARTIFACT_BYTES:
+  DOCUP_QUOTA_PROJECTS_PER_ORGANISATION:
+  DOCUP_QUOTA_REDIRECTS_PER_PROJECT:
+  DOCUP_QUOTA_VERSIONS_PER_PROJECT:
+  DOCUP_RECOVERY_WINDOW_DAYS:
+  DOCUP_REDIRECT_REGEX:
+  DOCUP_RTD_TOKEN:
+  DOCUP_SANDBOX_NETWORK:
+  DOCUP_SEARCH_QUERY_RETENTION_DAYS:
+  DOCUP_SECURITY_EVENT_RETENTION_DAYS:
+  DOCUP_SELF_TEST_URL:
+  DOCUP_SOFT_LANDING_SECONDS:
+  DOCUP_TELEMETRY:
+  DOCUP_TELEMETRY_ENDPOINT:
+  DOCUP_THEME_ASSET_ROOT:
+  DOCUP_TRUSTED_PROXIES:
+  DOCUP_UNSAFE_SINGLE_ORIGIN:
+  DOCUP_VARIABLE_MAX_BYTES:
+  DOCUP_WEBHOOK_DELIVERY_RETENTION_DAYS:
+  DOCUP_WEBHOOK_MAX_BODY_BYTES:
+  DOCUP_WORKSPACE_ROOT:
+  FILESYSTEM_DISK:
+  LOG_CHANNEL:
+  LOG_DEPRECATIONS_CHANNEL:
+  LOG_LEVEL:
+  LOG_STACK:
+  MAIL_FROM_ADDRESS:
+  MAIL_FROM_NAME:
+  MAIL_HOST:
+  MAIL_MAILER:
+  MAIL_PASSWORD:
+  MAIL_PORT:
+  MAIL_SCHEME:
+  MAIL_USERNAME:
+  REDIS_CLIENT:
+  REDIS_PASSWORD:
+  REDIS_PORT:
+
+# --- how they run (RM-29, CWE-250, CWE-732) ---------------------------------
+#
+# 🛑 The image runs as www-data, its root filesystem is read-only, and it
+# holds no capability. So a request that finds a way to write a file can write
+# to the volumes below and nowhere else, and none of them holds code.
+x-app-hardening: &app-hardening
+  # The release this file came with. The release workflow refuses a tag that
+  # does not match it, so a checked-out release always names its own images.
+  # With no such image to pull, a tree between releases for one, `build` makes
+  # it from the source beside this file.
+  image: ghcr.io/docuphq/docup:${DOCUP_VERSION:-unreleased}
+  build:
+    context: .
+    dockerfile: deploy/Dockerfile
+    target: app
+  restart: unless-stopped
+  networks: [app, data]
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+  read_only: true
+  # uid and gid 33 are www-data. A tmpfs owned by root would be a directory
+  # the process cannot write.
+  tmpfs:
+    - /run/docup:rw,noexec,nosuid,nodev,uid=33,gid=33,mode=0700
+    - /config:rw,noexec,nosuid,nodev,uid=33,gid=33,mode=0700
+
 services:
 
   # --- the application and the edge, in one container (SPEC 11.3, ADR 0001) ---
@@ -34,10 +283,7 @@ services:
   # application's response headers through the artifact handoff natively, where
   # nginx replaces the whole set. nginx-accel is the CI-matrix alternative.
   app:
-    build:
-      context: .
-      dockerfile: deploy/Dockerfile
-    restart: unless-stopped
+    <<: *app-hardening
     depends_on:
       db: { condition: service_healthy }
       cache: { condition: service_started }
@@ -53,58 +299,28 @@ services:
       # with a validation error at the CA and nothing logged on this side.
       - "${DOCUP_HTTPS_PORT:-8443}:443"
     volumes:
-      - .:/app
-      - ./deploy/Caddyfile:/etc/frankenphp/Caddyfile:ro
+      # What the application writes: uploads, exports, build logs, its own log.
+      - storage:/app/storage
       - artifacts:/var/lib/docup/artifacts
+      # Where `docup:backup` writes. A volume on this host survives a mistake
+      # and not a drive: the operator guide mounts a second disk here.
+      - backups:/var/lib/docup/backups
       # The SPEC 8.5.13 spool. The application mounts it because the pipeline
       # runs wherever a build is driven from - a dashboard request, an API
       # call, or the test suite - and all three live here.
       - spool:/var/lib/docup/spool
-    networks: [app, data]
+      # Caddy's certificates and its ACME account. Without a volume they went
+      # with the container, so every recreate asked the authority again, and
+      # an authority limits how often it answers.
+      - caddy:/data
+      # On disk and not a tmpfs: an upload may be 1 GB (SPEC 8.19.6), and PHP
+      # spools it here.
+      - /tmp
+      # The two lists an operator edits, read by the application as well.
+      - ./deploy/egress-allowlist.conf:/app/deploy/egress-allowlist.conf:ro
+      - ./deploy/internal-destinations.conf:/app/deploy/internal-destinations.conf:ro
     environment:
-      APP_ENV: ${APP_ENV:-production}
-      APP_KEY: ${APP_KEY}
-      APP_DEBUG: ${APP_DEBUG:-false}
-      DB_CONNECTION: mysql
-      DB_HOST: db
-      DB_PORT: "3306"
-      DB_DATABASE: ${DB_DATABASE:-docup}
-      DB_USERNAME: ${DB_USERNAME:-docup}
-      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is not set; see .env.example}
-      REDIS_HOST: cache
-      CACHE_STORE: redis
-      SESSION_DRIVER: database
-      QUEUE_CONNECTION: database
-      DOCUP_APP_HOST: ${DOCUP_APP_HOST}
-      DOCUP_DOCS_APEX: ${DOCUP_DOCS_APEX}
-      DOCUP_RUNNER_SPOOL: /var/lib/docup/spool
-      DOCUP_PREVIEW_APEX: ${DOCUP_PREVIEW_APEX}
-      DOCUP_ASSET_HOST: ${DOCUP_ASSET_HOST}
-      # 🛑 The same path the edge serves, and the same path the volume is
-      # mounted at above. A store writing elsewhere makes every handoff point at
-      # a file the edge cannot see.
-      DOCUP_ARTIFACT_ROOT: /var/lib/docup/artifacts
-      DOCUP_EDGE_DRIVER: ${DOCUP_EDGE_DRIVER:-caddy-intercept}
-      # 🛑 SPEC 8.10.12 makes HTTPS on a served hostname a validation error and
-      # App\Tls\PermissionEndpoint refuses to boot on one. Passed explicitly
-      # rather than left to the config default so that an operator who needs to
-      # change it edits one place and gets the refusal if they get it wrong —
-      # the deadlock it prevents produces no log line anywhere.
-      DOCUP_TLS_PERMISSION_ENDPOINT: ${DOCUP_TLS_PERMISSION_ENDPOINT:-http://127.0.0.1/_/edge/tls-permission}
-      DOCUP_TLS_CERTIFICATE_ENDPOINT: ${DOCUP_TLS_CERTIFICATE_ENDPOINT:-http://127.0.0.1/_/edge/certificate}
-      # SPEC 8.10.11's live-DNS target, and SPEC 8.10.8's A/AAAA advice. Empty
-      # by default and that is honest: DocUp cannot discover its own public
-      # address, so where this is unset the documentation apex is resolved
-      # instead — which is what every CNAME in SPEC 8.10.8 points at anyway.
-      DOCUP_INGRESS_ADDRESSES: ${DOCUP_INGRESS_ADDRESSES:-}
-      # 🛑 SPEC 8.5.11's declaration. Read here as well as in the runner
-      # because BuildServiceProvider refuses a production boot without it,
-      # and an installation whose dashboard boots while its runner refuses
-      # is one where the operator sees a working site and a silent queue.
-      DOCUP_BUILD_ISOLATION: ${DOCUP_BUILD_ISOLATION:-}
-      DOCUP_SANDBOX_EGRESS: ${DOCUP_SANDBOX_EGRESS:-allowlist}
-      DOCUP_BUILDS_ENABLED: ${DOCUP_BUILDS_ENABLED:-true}
-      DOCUP_SEARCH_DRIVER: ${DOCUP_SEARCH_DRIVER:-mysql_fulltext}
+      <<: *app-environment
     healthcheck:
       # §8.1.10's liveness endpoint. Not `/up`, which 404s:
       # `withRouting(health:)` is ignored when `using:` is given, so a
@@ -211,12 +427,8 @@ services:
   # which the runner zone must not have - so calling it `runner` would be the
   # one name guaranteed to mislead whoever next reads the trust-zone table.
   worker:
-    build:
-      context: .
-      dockerfile: deploy/Dockerfile
-    restart: unless-stopped
     # The app zone: it holds the credentials, so it sits where they belong.
-    networks: [app, data]
+    <<: *app-hardening
     depends_on:
       db: { condition: service_healthy }
       cache: { condition: service_started }
@@ -241,28 +453,14 @@ services:
       retries: 3
       start_period: 40s
     volumes:
-      - .:/app
+      - storage:/app/storage
       - artifacts:/var/lib/docup/artifacts
       - spool:/var/lib/docup/spool
-    working_dir: /app
+      - /tmp
+      - ./deploy/egress-allowlist.conf:/app/deploy/egress-allowlist.conf:ro
+      - ./deploy/internal-destinations.conf:/app/deploy/internal-destinations.conf:ro
     environment:
-      APP_ENV: ${APP_ENV:-production}
-      APP_KEY: ${APP_KEY}
-      DB_CONNECTION: mysql
-      DB_HOST: db
-      DB_DATABASE: ${DB_DATABASE:-docup}
-      DB_USERNAME: ${DB_USERNAME:-docup}
-      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is not set; see .env.example}
-      REDIS_HOST: cache
-      QUEUE_CONNECTION: database
-      DOCUP_APP_HOST: ${DOCUP_APP_HOST}
-      DOCUP_DOCS_APEX: ${DOCUP_DOCS_APEX}
-      # The worker's jobs write audit events, an erasure among them.
-      DOCUP_AUDIT_KEY: ${DOCUP_AUDIT_KEY}
-      DOCUP_RUNNER_SPOOL: /var/lib/docup/spool
-      DOCUP_BUILD_ISOLATION: ${DOCUP_BUILD_ISOLATION:-}
-      DOCUP_SANDBOX_EGRESS: ${DOCUP_SANDBOX_EGRESS:-allowlist}
-      DOCUP_BUILDS_ENABLED: ${DOCUP_BUILDS_ENABLED:-true}
+      <<: *app-environment
 
   # --- the scheduler (SPEC 11.2 'app' zone) ---
   #
@@ -281,11 +479,7 @@ services:
   # `onOneServer()` guards in routes/console.php need a cache lock to do
   # that, and one scheduler needs no lock at all.
   scheduler:
-    build:
-      context: .
-      dockerfile: deploy/Dockerfile
-    restart: unless-stopped
-    networks: [app, data]
+    <<: *app-hardening
     depends_on:
       db: { condition: service_healthy }
       cache: { condition: service_started }
@@ -301,23 +495,13 @@ services:
       retries: 3
       start_period: 40s
     volumes:
-      - .:/app
+      - storage:/app/storage
       - artifacts:/var/lib/docup/artifacts
-    working_dir: /app
+      - /tmp
+      - ./deploy/egress-allowlist.conf:/app/deploy/egress-allowlist.conf:ro
+      - ./deploy/internal-destinations.conf:/app/deploy/internal-destinations.conf:ro
     environment:
-      APP_ENV: ${APP_ENV:-production}
-      APP_KEY: ${APP_KEY}
-      DB_CONNECTION: mysql
-      DB_HOST: db
-      DB_DATABASE: ${DB_DATABASE:-docup}
-      DB_USERNAME: ${DB_USERNAME:-docup}
-      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is not set; see .env.example}
-      REDIS_HOST: cache
-      CACHE_STORE: redis
-      QUEUE_CONNECTION: database
-      DOCUP_APP_HOST: ${DOCUP_APP_HOST}
-      DOCUP_DOCS_APEX: ${DOCUP_DOCS_APEX}
-      DOCUP_AUDIT_KEY: ${DOCUP_AUDIT_KEY}
+      <<: *app-environment
       # 🛑 SPEC 8.22.1 (D2-03): the maintenance principal's password,
       # here and in no other service. Partition DDL and the audit log's 400-day
       # retention (SPEC 20.3) run in this process, as docup_maintenance, the
@@ -325,12 +509,10 @@ services:
       # The app and worker never receive it; `MaintenanceCredentialTest`
       # asserts that against this file.
       #
-      # Honest about its limit: every PHP service mounts the project at /app,
-      # .env included, so a password written into .env is readable by the
-      # app container too. Keep DB_MAINTENANCE_PASSWORD out of .env, in the
-      # environment of the shell that runs `docker compose up`, until the
-      # image stops mounting the source (S2-04). The default is the
-      # development password from deploy/mysql/init/10-audit-append-only.sql.
+      # It may live in `.env`, which no container can read: it reaches this
+      # service through this line. The default is the development password from
+      # deploy/mysql/init/10-audit-append-only.sql, and `docup:doctor` fails on
+      # it in production.
       DB_MAINTENANCE_PASSWORD: ${DB_MAINTENANCE_PASSWORD:-docup-maintenance}
 
   # --- the containment proof, once per start (SPEC 8.12.22, 'app' zone) ---
@@ -357,12 +539,9 @@ services:
   # makes `/_/health/self-test` answer 503, and `docup:doctor` fails on it.
   # `docker compose up containment` runs it again.
   containment:
-    build:
-      context: .
-      dockerfile: deploy/Dockerfile
-    restart: "no"
     # The app zone to reach the edge; the data zone for the plan's query.
-    networks: [app, data]
+    <<: *app-hardening
+    restart: "no"
     depends_on:
       db: { condition: service_healthy }
       app: { condition: service_started }
@@ -372,34 +551,12 @@ services:
     healthcheck:
       disable: true
     volumes:
-      # The source and nothing else. artisan plans from the database, and the
-      # verdict lands in storage/app/private, where the app's health endpoint
-      # and `docup:doctor` read it.
-      - .:/app
-    working_dir: /app
+      # The verdict lands in storage/app/private, where the app's health
+      # endpoint and `docup:doctor` read it. artisan plans from the database.
+      - storage:/app/storage
+      - /tmp
     environment:
-      APP_ENV: ${APP_ENV:-production}
-      # It boots the application, so it holds what the app holds to boot.
-      APP_KEY: ${APP_KEY}
-      APP_DEBUG: ${APP_DEBUG:-false}
-      DB_CONNECTION: mysql
-      DB_HOST: db
-      DB_PORT: "3306"
-      DB_DATABASE: ${DB_DATABASE:-docup}
-      DB_USERNAME: ${DB_USERNAME:-docup}
-      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is not set; see .env.example}
-      REDIS_HOST: cache
-      CACHE_STORE: redis
-      # The hosts the plan is built from, as the app has them.
-      DOCUP_APP_HOST: ${DOCUP_APP_HOST}
-      DOCUP_DOCS_APEX: ${DOCUP_DOCS_APEX}
-      DOCUP_PREVIEW_APEX: ${DOCUP_PREVIEW_APEX}
-      DOCUP_ASSET_HOST: ${DOCUP_ASSET_HOST}
-      # SPEC 8.5.11's boot refusal reads these in every process that boots
-      # the application, this one included; the same values as the app's.
-      DOCUP_BUILD_ISOLATION: ${DOCUP_BUILD_ISOLATION:-}
-      DOCUP_SANDBOX_EGRESS: ${DOCUP_SANDBOX_EGRESS:-allowlist}
-      DOCUP_BUILDS_ENABLED: ${DOCUP_BUILDS_ENABLED:-true}
+      <<: *app-environment
       DOCUP_CONTAINMENT_EDGE: app
       DOCUP_CONTAINMENT_SCHEME: auto
       DOCUP_CONTAINMENT_WAIT: ${DOCUP_CONTAINMENT_WAIT:-180}
@@ -420,35 +577,43 @@ services:
   # saying so is worth nothing the day somebody adds a variable "just to
   # debug something".
   runner:
+    # An image of its own, so that no process in another zone can write the
+    # code that runs beside the socket (RM-29).
+    image: ghcr.io/docuphq/docup-runner:${DOCUP_VERSION:-unreleased}
     build:
       context: .
-      dockerfile: deploy/Dockerfile.runner
+      dockerfile: deploy/Dockerfile
+      target: runner
     restart: unless-stopped
     command: ["php", "artisan", "docup:runner"]
 
-    # 🛑 The socket, and the reason this service exists. Read-only: the runner
-    # needs to create and remove containers, which the API allows over a
-    # read-only bind of the socket file itself - the flag stops the socket
-    # being replaced, not the calls being made.
+    # 🛑 Root, because the socket is root's and a workspace is given to the
+    # sandbox's user by `chown` (SPEC §19, decision 48). These three are what
+    # that takes: CHOWN for the workspace, DAC_OVERRIDE to read what a build
+    # left in it and the worker's credential socket, FOWNER to set the mode of
+    # a file another user owns. Nothing else is left of root's powers here.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,mode=0700
+      - /run/docup:rw,noexec,nosuid,nodev,mode=0700
+      - /app/storage/framework:rw,noexec,nosuid,nodev,mode=0700
+
+    # 🛑 The spool is the one writable path this service shares, and it shares
+    # it with the app zone because it is the exchange between the two. It holds
+    # typed documents and tarballs, and nothing in it is ever executed here. No
+    # mount of the project directory, so no `.env` and no code anybody else can
+    # write; not the artifact volume either: the runner never touches a
+    # published byte, it hands the worker a tarball and the worker ingests it
+    # (SPEC 8.19.6).
     volumes:
-      # 🛑 The application image carries no source - every service in this
-      # file bind-mounts it, and the runner is no exception. What it does NOT
-      # mount is the artifact volume: the runner never touches a published
-      # byte, it hands the worker a tarball and the worker ingests it
-      # (SPEC 8.19.6).
-      - .:/app
-
-      # 🛑 **`.env` is masked, and this is the difference between a claim and
-      # a fact.** The environment block below carries no DB_* and no APP_KEY
-      # — but every service bind-mounts the project directory, and Laravel's
-      # dotenv loader reads `/app/.env` off the filesystem. So a runner with
-      # a spotless compose environment could still read the database
-      # password, which was measured and is what this line fixes.
-      #
-      # `RunnerIsolationTest` asserts the mask, because the hole it closes is
-      # invisible from the environment block that looks like the answer.
-      - /dev/null:/app/.env:ro
-
+      # 🛑 The socket, and the reason this service exists. Read-only: the
+      # runner needs to create and remove containers, which the API allows over
+      # a read-only bind of the socket file itself - the flag stops the socket
+      # being replaced, not the calls being made.
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - spool:/var/lib/docup/spool
 
@@ -478,7 +643,6 @@ services:
       # two that were measured and refused), so the runner polls the tree
       # while the build runs and kills a container that passes the cap.
       - ${DOCUP_WORKSPACE_ROOT:-/var/lib/docup/workspaces}:/var/lib/docup/workspaces
-    working_dir: /app
 
     # 🛑 SPEC 11.2's `runner` zone, and the absence is the point: this
     # service is on NEITHER `data` NOR `app`. It cannot reach MySQL, it
@@ -504,6 +668,38 @@ services:
       # separation at boot. Hostnames, not credentials.
       DOCUP_APP_HOST: ${DOCUP_APP_HOST}
       DOCUP_DOCS_APEX: ${DOCUP_DOCS_APEX}
+      # The container's log is this service's only one: it keeps no file.
+      LOG_CHANNEL: stderr
+      LOG_LEVEL:
+      VIEW_COMPILED_PATH: /run/docup/views
+      # 🛑 How a build is run, and nothing secret. Until RM-29 none of these
+      # arrived here: `.env` was masked in this container, so a memory limit or
+      # a pinned image set there was read by the application and ignored by the
+      # process that starts the build.
+      DOCUP_BUILD_ISOLATION: ${DOCUP_BUILD_ISOLATION:-}
+      DOCUP_SANDBOX_EGRESS: ${DOCUP_SANDBOX_EGRESS:-allowlist}
+      DOCUP_ACKNOWLEDGE_UNSANDBOXED:
+      DOCUP_ALLOW_UNVERIFIED_BUILD_IMAGES:
+      DOCUP_ANTORA_UI_BUNDLE:
+      DOCUP_BUILD_CPUS:
+      DOCUP_BUILD_DISK_MB:
+      DOCUP_BUILD_MEMORY_MB:
+      DOCUP_BUILD_PIDS:
+      DOCUP_BUILD_TMPFS_MB:
+      DOCUP_BUILD_WALL_CLOCK:
+      DOCUP_IMAGE_FETCH: ${DOCUP_IMAGE_FETCH:-ghcr.io/docuphq/docup-fetch:${DOCUP_VERSION:-unreleased}}
+      DOCUP_IMAGE_FETCH_DIGEST:
+      DOCUP_IMAGE_MDBOOK: ${DOCUP_IMAGE_MDBOOK:-ghcr.io/docuphq/docup-build-mdbook:${DOCUP_VERSION:-unreleased}}
+      DOCUP_IMAGE_MDBOOK_DIGEST:
+      DOCUP_IMAGE_MKDOCS: ${DOCUP_IMAGE_MKDOCS:-ghcr.io/docuphq/docup-build-mkdocs:${DOCUP_VERSION:-unreleased}}
+      DOCUP_IMAGE_MKDOCS_DIGEST:
+      DOCUP_IMAGE_NODE: ${DOCUP_IMAGE_NODE:-ghcr.io/docuphq/docup-build-node:${DOCUP_VERSION:-unreleased}}
+      DOCUP_IMAGE_NODE_DIGEST:
+      DOCUP_IMAGE_SPHINX: ${DOCUP_IMAGE_SPHINX:-ghcr.io/docuphq/docup-build-sphinx:${DOCUP_VERSION:-unreleased}}
+      DOCUP_IMAGE_SPHINX_DIGEST:
+      DOCUP_IMAGE_WARDEN: ${DOCUP_IMAGE_WARDEN:-ghcr.io/docuphq/docup-warden:${DOCUP_VERSION:-unreleased}}
+      DOCUP_PROXY_PORT:
+      DOCUP_SANDBOX_NETWORK:
 
   # --- the egress proxy (SPEC 8.5.9, SPEC 11.2 'egress' zone) -------------
   #
@@ -524,6 +720,7 @@ services:
   # for `docup:doctor` and the user-facing refusal message, so the list an
   # author is told about is the list actually enforced.
   proxy:
+    image: ghcr.io/docuphq/docup-proxy:${DOCUP_VERSION:-unreleased}
     build:
       context: .
       dockerfile: deploy/Dockerfile.proxy
@@ -606,7 +803,10 @@ networks:
 volumes:
   db:
   cache:
+  storage:
   artifacts:
+  backups:
+  caddy:
   # The SPEC 8.5.13 exchange between the worker and the runner. A named volume
   # rather than a bind: the two containers are the only things that mount it.
   spool:

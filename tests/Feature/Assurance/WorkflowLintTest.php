@@ -127,7 +127,7 @@ final class WorkflowLintTest extends TestCase
      * 🛑 hadolint lints every tracked Dockerfile, found rather than listed, at
      * its default threshold, obeys no `# hadolint ignore=` comment, and
      * switches off only the three rules SPEC §19 accepts (decision 47), plus
-     * one exception: two named rules, for one file, until a date no more than
+     * one exception: one named rule, for one file, until a date no more than
      * 90 days ahead (decision 48).
      */
     public function test_hadolint_lints_every_dockerfile_and_obeys_no_pragma(): void
@@ -152,10 +152,22 @@ final class WorkflowLintTest extends TestCase
         // here until the decision and this list change with it.
         $this->assertSame(['DL3008', 'DL3018', 'DL3059'], self::ignored($main), 'hadolint: the rules switched off are not the three SPEC §19 accepts');
 
-        // 🛑 Decision 48: the runner, DL3007 and DL3002, and nothing else.
+        // 🛑 Decision 48: the runner's root user, DL3002, and nothing else.
         $this->assertSame(1, preg_match('/^\s*excepted=(\S+)$/m', $script, $file), 'the exception names no file');
-        $this->assertSame('deploy/Dockerfile.runner', $file[1] ?? null, 'the exception names a file decision 48 does not');
-        $this->assertSame(['DL3002', 'DL3007', 'DL3008', 'DL3018', 'DL3059'], self::ignored($exception), 'hadolint: the exception switches off more than DL3007 and DL3002');
+        $this->assertSame('deploy/Dockerfile', $file[1] ?? null, 'the exception names a file decision 48 does not');
+        $this->assertSame(['DL3002', 'DL3008', 'DL3018', 'DL3059'], self::ignored($exception), 'hadolint: the exception switches off more than DL3002');
+
+        // 🛑 It is the runner's alone. hadolint takes an exception for a file
+        // and not for a stage, so the rule is held here for the other stages.
+        $rooted = [];
+
+        foreach (preg_split('/^(?=FROM )/m', (string) file_get_contents(self::ROOT.'/deploy/Dockerfile')) ?: [] as $stage) {
+            if (preg_match('/^FROM \S+ AS (\S+)$/m', $stage, $name) === 1 && preg_match('/^USER\s+(0|root)\b/mi', $stage) === 1) {
+                $rooted[] = $name[1];
+            }
+        }
+
+        $this->assertSame(['runner'], $rooted, 'deploy/Dockerfile: a stage other than the runner names root, or the exception has nothing left to except');
 
         // The date it lapses: at most 90 days ahead, like an acceptance in
         // .trivyignore.yaml, so keeping it means writing a new date.

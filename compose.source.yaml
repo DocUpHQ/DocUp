@@ -1,0 +1,105 @@
+# SPDX-FileCopyrightText: 2026 The DocUp contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Run DocUp from this checkout, for development and for CI (RM-29).
+#
+# 🛑 NEVER for an installation. compose.yaml runs code that its images carry
+# and that no process in them can write. This file takes both of those away: it
+# mounts the working tree over the image's code, and it runs as root, because
+# the files in a checkout belong to whoever cloned it. A process that can write
+# a file here can write the code the runner executes beside the Docker socket.
+#
+#   docker compose -f compose.yaml -f compose.source.yaml up -d
+#
+# The images are the `source` stages of deploy/Dockerfile. They are the shipped
+# ones up to the point where the code goes in, with Composer added, and they
+# have names of their own, so that a build made here is never taken for a
+# release.
+
+name: docup
+
+# `!reset` removes what compose.yaml set. A list would otherwise be added to,
+# and a container with no capability cannot write another user's files even as
+# root, which is what a checkout on a CI machine is made of. It is written out
+# for each service because Compose does not carry it through a YAML anchor.
+services:
+  app:
+    image: docup-app:latest
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+      target: source
+    user: "0:0"
+    read_only: !reset false
+    cap_drop: !reset []
+    security_opt: !reset []
+    volumes:
+      - .:/app
+      # Over the `storage` volume, so logs and exports are in the checkout.
+      - ./storage:/app/storage
+      # The one in the checkout, so an edit needs a restart and not a build.
+      - ./deploy/Caddyfile:/etc/frankenphp/Caddyfile:ro
+
+  worker:
+    image: docup-app:latest
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+      target: source
+    user: "0:0"
+    read_only: !reset false
+    cap_drop: !reset []
+    security_opt: !reset []
+    volumes:
+      - .:/app
+      # Over the `storage` volume, so logs and exports are in the checkout.
+      - ./storage:/app/storage
+
+  scheduler:
+    image: docup-app:latest
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+      target: source
+    user: "0:0"
+    read_only: !reset false
+    cap_drop: !reset []
+    security_opt: !reset []
+    volumes:
+      - .:/app
+      # Over the `storage` volume, so logs and exports are in the checkout.
+      - ./storage:/app/storage
+
+  containment:
+    image: docup-app:latest
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+      target: source
+    user: "0:0"
+    read_only: !reset false
+    cap_drop: !reset []
+    security_opt: !reset []
+    volumes:
+      - .:/app
+      # Over the `storage` volume, so logs and exports are in the checkout.
+      - ./storage:/app/storage
+
+  runner:
+    image: docup-runner:latest
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+      target: runner-source
+    read_only: !reset false
+    cap_drop: !reset []
+    cap_add: !reset []
+    security_opt: !reset []
+    tmpfs: !reset []
+    volumes:
+      - .:/app
+      # 🛑 `.env` is masked, and this is the difference between a claim and a
+      # fact. compose.yaml gives the runner no DB_* and no APP_KEY, and
+      # Laravel's dotenv loader would read both from `/app/.env` all the same.
+      # `RunnerIsolationTest` asserts the mask.
+      - /dev/null:/app/.env:ro

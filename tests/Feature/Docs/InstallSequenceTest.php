@@ -27,8 +27,8 @@ final class InstallSequenceTest extends TestCase
     #[Test]
     public function the_operator_guide_gives_the_readmes_install_sequence(): void
     {
-        $readme = $this->commands($this->between((string) file_get_contents(base_path('README.md')), '## Install it', '### 7. Open it'));
-        $guide = $this->commands($this->between((string) file_get_contents(base_path('docs/operator/docs/installing.md')), '# Installing', '## What `docup:install` checks'));
+        $readme = $this->commands($this->between((string) file_get_contents(base_path('README.md')), '## Install it', '### 6. Open it'));
+        $guide = $this->commands($this->between((string) file_get_contents(base_path('docs/operator/docs/installing.md')), '# Installing', '## The images'));
 
         // Clone and enter are the README's alone: the guide starts in the tree.
         $readme = array_values(array_filter($readme, static fn (string $line): bool => ! preg_match('/^(?:git clone|cd) /', $line)));

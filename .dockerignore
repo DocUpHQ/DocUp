@@ -1,0 +1,56 @@
+# SPDX-FileCopyrightText: 2026 The DocUp contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# 🛑 What may enter an image: this list, and nothing else (RM-29, RM-38).
+#
+# The first line refuses everything and each `!` line lets one thing back in.
+# The other way round, a list of what to leave out, copies whatever its author
+# did not think of, and the things beside a Dockerfile are `.env`, keys,
+# database dumps and other people's scratch files. A published image is public
+# for ever, so a new top-level directory reaches one only by being named here.
+# `PublishedImageTest` holds this file to that.
+*
+
+!app
+!artisan
+!bootstrap/app.php
+!bootstrap/providers.php
+!bootstrap/cache/.gitignore
+!composer.json
+!composer.lock
+!config
+!database
+!deploy
+!lang
+!public/.htaccess
+!public/.well-known
+!public/favicon.ico
+!public/index.php
+!resources
+!routes
+!storage/**/.gitignore
+
+# The front end's build, in its own stage.
+!.npmrc
+!package.json
+!package-lock.json
+!vite.config.js
+
+# What the application reads from its tree, and the licence it ships under.
+!.env.example
+!LICENSE
+!NOTICE
+!RELEASE
+
+# Named directories can hold what git ignores, so those are refused again.
+**/node_modules
+**/*.key
+**/*.pem
+**/*.crt
+**/*.p12
+**/*.pfx
+**/.env
+**/auth.json
+database/*.sqlite*
+deploy/keycloak-tls
+deploy/openldap-tls

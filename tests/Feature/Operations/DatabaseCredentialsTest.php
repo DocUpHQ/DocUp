@@ -50,8 +50,18 @@ final class DatabaseCredentialsTest extends TestCase
             }
         }
 
-        // DB_PASSWORD reaches every PHP service, and DB_ROOT_PASSWORD reaches both db services.
-        $this->assertGreaterThanOrEqual(10, $references, 'the scan found too few references to have read the files');
+        /*
+         * Counted where each must be, and not as a total: compose.yaml gives
+         * its PHP services one shared environment, so one line there stands
+         * for what used to be four.
+         */
+        $core = (string) file_get_contents(base_path('compose.yaml'));
+
+        foreach (self::SECRETS as $name) {
+            $this->assertStringContainsString('${'.$name.':?', $core, "compose.yaml never asks for {$name}");
+        }
+
+        $this->assertGreaterThan(count(self::SECRETS), $references, 'the overlays were not read');
     }
 
     /** The healthcheck carries no password, which `docker inspect` and `ps` would show. */
