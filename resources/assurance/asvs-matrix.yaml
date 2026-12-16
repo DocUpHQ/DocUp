@@ -75,6 +75,7 @@ acceptance:
 # disposition:
 #   test          - one or more passing test identifiers prove it
 #   compensating  - not met as written; the control and its reasoning are here
+#   gap           - not met and not built; what limits the effect is here
 #   not_applicable - the requirement addresses a surface DocUp does not have
 #
 # A `test` row's identifiers are checked for existence by `docup:asvs --check`
@@ -881,8 +882,8 @@ requirements:
       longer. The operator documentation states
       that plainly, and the backup documentation names the log archive as one
       of the things a backup must include.
-    accepted_on: '2026-12-09'
-    accepted_in: 8a7a9db
+    accepted_on: '2026-12-16'
+    accepted_in: 7fdd77b
 
   - req: V16.5.1
     level: 2
@@ -1834,8 +1835,7 @@ requirements:
       Not tested, and named as such: framing itself. Asserting it would mean
       shipping a raw-socket test that writes malformed HTTP/1.1 at a real
       Caddy, which tests Caddy rather than DocUp, and the nginx profile would
-      need its own. The release-gate scanner stack and the penetration test
-      are where that belongs, and the pen-test scope names it.
+      need its own. The self-assessment's scope names it as untested.
     accepted_on: '2026-12-09'
     accepted_in: 9d269a9
 
@@ -2628,7 +2628,9 @@ requirements:
     disposition: test
     claim: >-
       🛑 Session material is `HttpOnly` and is transferred only in
-      `Set-Cookie` - never in a body, never in a URL. An architecture test
+      `Set-Cookie` - never in a body, never in a URL. The one cookie a script can
+      read is the dashboard's `XSRF-TOKEN`, by design: a script has to copy
+      it into a request header, and it authenticates nobody. An architecture test
       asserts no security token is placed in a URL at all, and no reader
       cookie is framework-encrypted, which keeps the one code path that mints
       them the only one that can.
@@ -2636,6 +2638,7 @@ requirements:
       - tests/Unit/Readers/HandoffSafetyTest.php::test_every_cookie_the_factory_makes_obeys_the_table
       - tests/Arch/CryptographyArchitectureTest.php::test_no_security_token_is_placed_in_a_url
       - tests/Arch/ArchitectureTest.php::test_no_reader_cookie_is_framework_encrypted
+      - tests/Feature/Auth/DashboardCookieTest.php::test_only_the_csrf_cookie_is_readable_by_script
 
   - req: V3.4.1
     level: 1
@@ -3025,7 +3028,7 @@ requirements:
 
   - req: V7.4.3
     level: 2
-    disposition: compensating
+    disposition: gap
     claim: >-
       Changing an authentication factor does not offer to end other sessions,
       because DocUp has no cross-session termination for a dashboard user.
@@ -3100,7 +3103,7 @@ requirements:
 
   - req: V7.5.2
     level: 2
-    disposition: compensating
+    disposition: gap
     claim: >-
       A user cannot list their own active sessions, and cannot terminate a
       chosen one. Not built.

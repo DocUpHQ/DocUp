@@ -35,4 +35,10 @@ RUN chmod 0755 /usr/local/bin/docup-warden
 # Root, and only root: `nft` needs CAP_NET_ADMIN, which the runner grants to
 # this container and to nothing else in the pipeline. The container it
 # shields runs as uid 10001 with every capability dropped.
+#
+# 🛑 Not an oversight, and not fixable with `setcap` (RM-208). Docker gives a
+# non-root user no effective capability, and `no-new-privileges`, which the
+# runner sets on this container, stops a file capability from taking effect.
+# So a non-root warden would have to give up `no-new-privileges` to hold the
+# same one capability. `.trivyignore.yaml` carries the acceptance.
 ENTRYPOINT ["/usr/local/bin/docup-warden"]

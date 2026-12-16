@@ -1,21 +1,26 @@
-# The ASVS 5.0.0 conformance matrix
+# The ASVS 5.0.0 self-assessment
 
 <!-- GENERATED FILE. Do not edit. Run `php artisan docup:asvs --publish`.
      The source is `resources/assurance/asvs-matrix.yaml`; this page is
      generated from it so the two cannot disagree, and a test asserts it. -->
 
-DocUp targets **OWASP ASVS 5.0.0 Level 2**, with Level 3 on
+**DocUp does not claim ASVS Level 2.** This page is the project's own assessment.
+Nobody independent has reviewed it, and no independent penetration test has been
+done.
+
+The checklist is **OWASP ASVS 5.0.0 Level 2**, with Level 3 on
 file handling, authorisation, sandboxing and security logging. In 5.0.0 a
 requirement's level is the *lowest* level at which it applies, so Level 2 means
 every Level 1 and Level 2 requirement — 269 of the standard's 345 in all,
 once the Level 3 areas are added.
 
-Every one of them has a row below. Each row is one of three things:
+Every one of them has a row below. Each row is one of four things:
 
 | | What it means |
 |---|---|
 | **Tested** | One or more named tests prove it. They exist, CI runs them, and a renamed test fails the matrix check rather than silently becoming a fiction. |
 | **Compensating** | **Not met as written.** The control DocUp has instead is stated in full, with what it does *not* cover, and the date it was accepted. |
+| **Not met** | DocUp does not do this. The row says what is missing, what limits the effect, and the date that was accepted. |
 | **Not applicable** | The requirement addresses a surface DocUp does not have, with the argument for why. |
 
 ## Read this before you read a compensating control
@@ -34,26 +39,26 @@ one-line claim in DocUp's words instead, which is what makes it reviewable.
 
 ## Coverage
 
-| Chapter | Requirements | Tested | Compensating | Not applicable |
-|---|---|---|---|---|
-| V1 Encoding and Sanitization | 27 | 21 | 0 | 6 |
-| V2 Validation and Business Logic | 11 | 11 | 0 | 0 |
-| V3 Web Frontend Security | 19 | 17 | 1 | 1 |
-| V4 API and Web Service | 10 | 7 | 1 | 2 |
-| V5 File Handling | 13 | 12 | 1 | 0 |
-| V6 Authentication | 35 | 30 | 3 | 2 |
-| V7 Session Management | 18 | 16 | 2 | 0 |
-| V8 Authorization | 13 | 10 | 1 | 2 |
-| V9 Self-contained Tokens | 7 | 6 | 0 | 1 |
-| V10 OAuth and OIDC | 29 | 12 | 0 | 17 |
-| V11 Cryptography | 14 | 13 | 0 | 1 |
-| V12 Secure Communication | 9 | 8 | 1 | 0 |
-| V13 Configuration | 14 | 11 | 3 | 0 |
-| V14 Data Protection | 9 | 9 | 0 | 0 |
-| V15 Secure Coding and Architecture | 17 | 17 | 0 | 0 |
-| V16 Security Logging and Error Handling | 17 | 15 | 2 | 0 |
-| V17 WebRTC | 7 | 0 | 0 | 7 |
-| **Total** | **269** | **215** | **15** | **39** |
+| Chapter | Requirements | Tested | Compensating | Not met | Not applicable |
+|---|---|---|---|---|---|
+| V1 Encoding and Sanitization | 27 | 21 | 0 | 0 | 6 |
+| V2 Validation and Business Logic | 11 | 11 | 0 | 0 | 0 |
+| V3 Web Frontend Security | 19 | 17 | 1 | 0 | 1 |
+| V4 API and Web Service | 10 | 7 | 1 | 0 | 2 |
+| V5 File Handling | 13 | 12 | 1 | 0 | 0 |
+| V6 Authentication | 35 | 30 | 3 | 0 | 2 |
+| V7 Session Management | 18 | 16 | 0 | 2 | 0 |
+| V8 Authorization | 13 | 10 | 1 | 0 | 2 |
+| V9 Self-contained Tokens | 7 | 6 | 0 | 0 | 1 |
+| V10 OAuth and OIDC | 29 | 12 | 0 | 0 | 17 |
+| V11 Cryptography | 14 | 13 | 0 | 0 | 1 |
+| V12 Secure Communication | 9 | 8 | 1 | 0 | 0 |
+| V13 Configuration | 14 | 11 | 3 | 0 | 0 |
+| V14 Data Protection | 9 | 9 | 0 | 0 | 0 |
+| V15 Secure Coding and Architecture | 17 | 17 | 0 | 0 | 0 |
+| V16 Security Logging and Error Handling | 17 | 15 | 2 | 0 | 0 |
+| V17 WebRTC | 7 | 0 | 0 | 0 | 7 |
+| **Total** | **269** | **215** | **13** | **2** | **39** |
 
 ## V1 Encoding and Sanitization
 
@@ -646,13 +651,14 @@ The `__Host-` prefix where the cookie belongs to one host, and the deliberate ex
 
 **Tested** · Level 2
 
-🛑 Session material is `HttpOnly` and is transferred only in `Set-Cookie` - never in a body, never in a URL. An architecture test asserts no security token is placed in a URL at all, and no reader cookie is framework-encrypted, which keeps the one code path that mints them the only one that can.
+🛑 Session material is `HttpOnly` and is transferred only in `Set-Cookie` - never in a body, never in a URL. The one cookie a script can read is the dashboard's `XSRF-TOKEN`, by design: a script has to copy it into a request header, and it authenticates nobody. An architecture test asserts no security token is placed in a URL at all, and no reader cookie is framework-encrypted, which keeps the one code path that mints them the only one that can.
 
-<details><summary>Evidence (3)</summary>
+<details><summary>Evidence (4)</summary>
 
 - `tests/Unit/Readers/HandoffSafetyTest.php::test_every_cookie_the_factory_makes_obeys_the_table`
 - `tests/Arch/CryptographyArchitectureTest.php::test_no_security_token_is_placed_in_a_url`
 - `tests/Arch/ArchitectureTest.php::test_no_reader_cookie_is_framework_encrypted`
+- `tests/Feature/Auth/DashboardCookieTest.php::test_only_the_csrf_cookie_is_readable_by_script`
 
 </details>
 
@@ -892,7 +898,7 @@ The API document is served with its own media type, the handoff's header set is 
 
 Message framing is the edge's job and DocUp does not implement an HTTP parser.
 
-**The control instead.** Caddy terminates every connection and is the only component that reads a request off the wire: it rejects a request carrying both `Transfer-Encoding` and `Content-Length`, and on HTTP/2 enforces DATA frame consistency. DocUp adds no second parser and no second hop that could disagree with the first - which is the condition request smuggling needs. 🛑 What IS tested here is the property smuggling is usually used to reach: the application and the proxy agree byte for byte on the header allowlist (`HeaderAllowlistTest`), no request header selects a project (`ArchitectureTest`), and the internal edge endpoints refuse any caller that is not the local hop. A desynchronised second request could therefore not reach a surface that trusts a header. Not tested, and named as such: framing itself. Asserting it would mean shipping a raw-socket test that writes malformed HTTP/1.1 at a real Caddy, which tests Caddy rather than DocUp, and the nginx profile would need its own. The release-gate scanner stack and the penetration test are where that belongs, and the pen-test scope names it.
+**The control instead.** Caddy terminates every connection and is the only component that reads a request off the wire: it rejects a request carrying both `Transfer-Encoding` and `Content-Length`, and on HTTP/2 enforces DATA frame consistency. DocUp adds no second parser and no second hop that could disagree with the first - which is the condition request smuggling needs. 🛑 What IS tested here is the property smuggling is usually used to reach: the application and the proxy agree byte for byte on the header allowlist (`HeaderAllowlistTest`), no request header selects a project (`ArchitectureTest`), and the internal edge endpoints refuse any caller that is not the local hop. A desynchronised second request could therefore not reach a surface that trusts a header. Not tested, and named as such: framing itself. Asserting it would mean shipping a raw-socket test that writes malformed HTTP/1.1 at a real Caddy, which tests Caddy rather than DocUp, and the nginx profile would need its own. The self-assessment's scope names it as untested.
 
 *Accepted 2026-12-09 in 9d269a9.*
 
@@ -1803,11 +1809,11 @@ A disabled or deleted identity loses every session: revoking a reader identity e
 
 ### V7.4.3
 
-**Compensating control** · Level 2
+**Not met** · Level 2
 
 Changing an authentication factor does not offer to end other sessions, because DocUp has no cross-session termination for a dashboard user.
 
-**The control instead.** Password reset and MFA changes go through Laravel Fortify, which rotates the acting session's identifier and - for a password change - invalidates other sessions through the framework's own `AuthenticateSession` behaviour where it is enabled. What DocUp does NOT have is the explicit OPTION this requirement asks for: a prompt reading "sign out my other sessions". What stands in its place: the 12-hour absolute lifetime, which is short enough that an unended session is bounded without any action; the 15-minute idle limit; and the permission epoch, which is compared on every request, so a role change ends service for every session it applies to on the next request rather than at the next login. 🛑 For readers, which is the larger population and the one holding cross-domain sessions, the control DOES exist and is stronger than the requirement: revoking a reader identity ends every session everywhere at once. The gap is the dashboard's, where the population is the operator's own staff and the absolute lifetime is twelve hours. Recorded as a gap in `docs/operator/docs/sessions.md` under "What we have not built" rather than argued away, so a buyer reads it before asking.
+**What limits the effect.** Password reset and MFA changes go through Laravel Fortify, which rotates the acting session's identifier and - for a password change - invalidates other sessions through the framework's own `AuthenticateSession` behaviour where it is enabled. What DocUp does NOT have is the explicit OPTION this requirement asks for: a prompt reading "sign out my other sessions". What stands in its place: the 12-hour absolute lifetime, which is short enough that an unended session is bounded without any action; the 15-minute idle limit; and the permission epoch, which is compared on every request, so a role change ends service for every session it applies to on the next request rather than at the next login. 🛑 For readers, which is the larger population and the one holding cross-domain sessions, the control DOES exist and is stronger than the requirement: revoking a reader identity ends every session everywhere at once. The gap is the dashboard's, where the population is the operator's own staff and the absolute lifetime is twelve hours. Recorded as a gap in `docs/operator/docs/sessions.md` under "What we have not built" rather than argued away, so a buyer reads it before asking.
 
 *Accepted 2026-12-09 in 15ce4d8.*
 
@@ -1863,11 +1869,11 @@ An administrator can end sessions for one identity or for all of them: revoke a 
 
 ### V7.5.2
 
-**Compensating control** · Level 2
+**Not met** · Level 2
 
 A user cannot list their own active sessions, and cannot terminate a chosen one. Not built.
 
-**The control instead.** There is no session-management screen in the dashboard. What exists is every other half of the lifecycle: a 15-minute idle limit, a 12-hour absolute limit that an active user cannot renew, an identifier regenerated on authentication and privilege change, and a permission epoch compared on every request. For readers, revoking an identity ends every session it holds, which is what this requirement is ultimately asking for - but it is an administrator's action rather than the user's own. 🛑 Stated as not built, in the page and here, rather than answered with the controls above as though they were the same thing. They are not: a user who suspects a stolen cookie has no self-service remedy and must ask an administrator. The 12-hour ceiling bounds the damage; it does not remove the need.
+**What limits the effect.** There is no session-management screen in the dashboard. What exists is every other half of the lifecycle: a 15-minute idle limit, a 12-hour absolute limit that an active user cannot renew, an identifier regenerated on authentication and privilege change, and a permission epoch compared on every request. For readers, revoking an identity ends every session it holds, which is what this requirement is ultimately asking for - but it is an administrator's action rather than the user's own. 🛑 Stated as not built, in the page and here, rather than answered with the controls above as though they were the same thing. They are not: a user who suspects a stolen cookie has no self-service remedy and must ask an administrator. The 12-hour ceiling bounds the damage; it does not remove the need.
 
 *Accepted 2026-12-09 in 15ce4d8.*
 
@@ -3587,7 +3593,7 @@ DocUp writes structured logs to standard error, keeps a rotated copy on the host
 
 **The control instead.** §11's profile is one host and one compose file, and §4.2 excludes bundling a log pipeline: an installation that needs one has one, and a second opinionated shipper in this repository would be a daemon with its own credentials, its own egress and its own failure modes on a profile whose claim is that it has none of those. What is in place so that shipping is an operator's configuration rather than an engineering project: every channel is one line of JSON with the same keys, so any collector reads it without a parser; everything goes to standard error, which is where every container log driver already looks, and to a daily file on the host rotated at §20.3's application-log period; the log inventory documents each channel and its retention; and 🛑 the one thing that genuinely cannot wait for an external system - proof that the audit chain was not rewritten - is solved inside the product by anchoring the daily head to an independently configured store, which `audit:verify` and `docup:doctor` both check. The residual risk is an installation that never configures a collector: its logs live and die with the host, for the retention period and no longer. The operator documentation states that plainly, and the backup documentation names the log archive as one of the things a backup must include.
 
-*Accepted 2026-12-09 in 8a7a9db.*
+*Accepted 2026-12-16 in 7fdd77b.*
 
 ### V16.5.1
 

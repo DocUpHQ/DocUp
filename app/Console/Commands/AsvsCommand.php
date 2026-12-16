@@ -12,7 +12,7 @@ use Illuminate\Console\Command;
 use Symfony\Component\Yaml\Yaml;
 
 /**
- * `docup:asvs` - the ASVS 5.0.0 conformance matrix check (§9.3.1, §9.4, §17).
+ * `docup:asvs` - the ASVS 5.0.0 self-assessment check (§9.3.1, §9.4, §17).
  *
  * 🛑 **This is the command that makes Phase 37's exit criterion checkable
  * rather than claimed.** The criterion is that "every applicable ASVS
@@ -61,7 +61,7 @@ final class AsvsCommand extends Command
         {--publish : Regenerate the published page from the matrix}
         {--evidence= : A directory of JUnit reports; every cited test must have passed in one and failed in none}';
 
-    protected $description = 'Check the ASVS 5.0.0 conformance matrix against the standard and the test suite (SPEC 9.3.1)';
+    protected $description = 'Check the ASVS 5.0.0 self-assessment against the standard and the test suite (SPEC 9.3.1)';
 
     /**
      * The published standard's own requirement index.
@@ -99,7 +99,7 @@ final class AsvsCommand extends Command
      */
     private const string STALE_PATTERN = '/\bV(?:[1-9]|1[0-7])\.\d+\.\d+\b/';
 
-    /** Check the ASVS 5.0.0 conformance matrix against the standard and the test suite (§9.3.1). */
+    /** Check the ASVS 5.0.0 self-assessment against the standard and the test suite (§9.3.1). */
     public function handle(): int
     {
         $index = $this->index();
@@ -303,7 +303,8 @@ final class AsvsCommand extends Command
     }
 
     /**
-     * Compensating controls with no acceptance recorded.
+     * Compensating controls and gaps with no acceptance recorded. A gap is
+     * accepted too: somebody decided to ship without it, and the row says who.
      *
      * §15.6 makes the DCO sign-off the attestation and the row records which
      * commit carried it. A control with no `accepted_on` and `accepted_in` was
@@ -317,7 +318,7 @@ final class AsvsCommand extends Command
         $unaccepted = [];
 
         foreach ($rows as $id => $row) {
-            if (($row['disposition'] ?? '') !== 'compensating') {
+            if (! in_array($row['disposition'] ?? '', ['compensating', 'gap'], true)) {
                 continue;
             }
 
@@ -399,13 +400,13 @@ final class AsvsCommand extends Command
         foreach ($rows as $id => $row) {
             $disposition = $row['disposition'] ?? null;
 
-            if (! in_array($disposition, ['test', 'compensating', 'not_applicable'], true)) {
+            if (! in_array($disposition, ['test', 'compensating', 'gap', 'not_applicable'], true)) {
                 /*
                  * `get_debug_type` rather than a debug printer: the Pest `php`
                  * preset forbids those outright, and it is right to - a
                  * var_export left in shipped code is how a value's innards
                  * reach a log. The type is what a reader needs anyway, since a
-                 * disposition is either one of three strings or a mistake.
+                 * disposition is either one of four strings or a mistake.
                  */
                 $malformed[] = $id.' (unknown disposition: '.(
                     is_string($disposition) ? "'".$disposition."'" : get_debug_type($disposition)
@@ -480,11 +481,12 @@ final class AsvsCommand extends Command
                 (string) ($byDisposition['total'] ?? 0),
                 (string) ($byDisposition['test'] ?? 0),
                 (string) ($byDisposition['compensating'] ?? 0),
+                (string) ($byDisposition['gap'] ?? 0),
                 (string) ($byDisposition['not_applicable'] ?? 0),
             ];
         }
 
-        $this->table(['Chapter', 'Rows', 'Tested', 'Compensating', 'N/A'], $rowsOut);
+        $this->table(['Chapter', 'Rows', 'Tested', 'Compensating', 'Not met', 'N/A'], $rowsOut);
 
         if ($extra !== []) {
             $this->newLine();
@@ -497,7 +499,7 @@ final class AsvsCommand extends Command
             'duplicate' => 'Requirements with more than one row',
             'unresolved' => 'Cited tests that do not exist',
             'unproven' => 'Cited tests that never passed in the gate',
-            'unaccepted' => 'Compensating controls with no acceptance',
+            'unaccepted' => 'Compensating controls and gaps with no acceptance',
             'unreasoned' => 'Not-applicable rows with no reason',
             'stale' => 'ASVS identifiers not in the 5.0.0 index (SPEC 9.3.1)',
             'malformed' => 'Rows whose shape is wrong',
@@ -523,7 +525,7 @@ final class AsvsCommand extends Command
         if (array_filter($problems) === []) {
             $this->newLine();
             $this->line('  <fg=green>Every targeted requirement has a row, every citation resolves,</>');
-            $this->line('  <fg=green>every compensating control is accepted and every exclusion has a reason.</>');
+            $this->line('  <fg=green>every compensating control and gap is accepted, and every exclusion has a reason.</>');
         }
 
         $this->newLine();
@@ -572,24 +574,29 @@ final class AsvsCommand extends Command
     {
         $out = [];
 
-        $out[] = '# The ASVS 5.0.0 conformance matrix';
+        $out[] = '# The ASVS 5.0.0 self-assessment';
         $out[] = '';
         $out[] = '<!-- GENERATED FILE. Do not edit. Run `php artisan docup:asvs --publish`.';
         $out[] = '     The source is `resources/assurance/asvs-matrix.yaml`; this page is';
         $out[] = '     generated from it so the two cannot disagree, and a test asserts it. -->';
         $out[] = '';
-        $out[] = 'DocUp targets **OWASP ASVS '.(string) ($matrix['version'] ?? '5.0.0').' Level 2**, with Level 3 on';
+        $out[] = '**DocUp does not claim ASVS Level 2.** This page is the project\'s own assessment.';
+        $out[] = 'Nobody independent has reviewed it, and no independent penetration test has been';
+        $out[] = 'done.';
+        $out[] = '';
+        $out[] = 'The checklist is **OWASP ASVS '.(string) ($matrix['version'] ?? '5.0.0').' Level 2**, with Level 3 on';
         $out[] = 'file handling, authorisation, sandboxing and security logging. In 5.0.0 a';
         $out[] = "requirement's level is the *lowest* level at which it applies, so Level 2 means";
         $out[] = 'every Level 1 and Level 2 requirement — '.count($target).' of the standard\'s 345 in all,';
         $out[] = 'once the Level 3 areas are added.';
         $out[] = '';
-        $out[] = 'Every one of them has a row below. Each row is one of three things:';
+        $out[] = 'Every one of them has a row below. Each row is one of four things:';
         $out[] = '';
         $out[] = '| | What it means |';
         $out[] = '|---|---|';
         $out[] = '| **Tested** | One or more named tests prove it. They exist, CI runs them, and a renamed test fails the matrix check rather than silently becoming a fiction. |';
         $out[] = '| **Compensating** | **Not met as written.** The control DocUp has instead is stated in full, with what it does *not* cover, and the date it was accepted. |';
+        $out[] = '| **Not met** | DocUp does not do this. The row says what is missing, what limits the effect, and the date that was accepted. |';
         $out[] = '| **Not applicable** | The requirement addresses a surface DocUp does not have, with the argument for why. |';
         $out[] = '';
         $out[] = '## Read this before you read a compensating control';
@@ -623,10 +630,10 @@ final class AsvsCommand extends Command
 
         $out[] = '## Coverage';
         $out[] = '';
-        $out[] = '| Chapter | Requirements | Tested | Compensating | Not applicable |';
-        $out[] = '|---|---|---|---|---|';
+        $out[] = '| Chapter | Requirements | Tested | Compensating | Not met | Not applicable |';
+        $out[] = '|---|---|---|---|---|---|';
 
-        $totals = ['total' => 0, 'test' => 0, 'compensating' => 0, 'not_applicable' => 0];
+        $totals = ['total' => 0, 'test' => 0, 'compensating' => 0, 'gap' => 0, 'not_applicable' => 0];
 
         foreach ($counts as $chapter => $byDisposition) {
             foreach (array_keys($totals) as $key) {
@@ -634,21 +641,23 @@ final class AsvsCommand extends Command
             }
 
             $out[] = sprintf(
-                '| %s %s | %d | %d | %d | %d |',
+                '| %s %s | %d | %d | %d | %d | %d |',
                 $chapter,
                 $chapters[$chapter] ?? '',
                 $byDisposition['total'] ?? 0,
                 $byDisposition['test'] ?? 0,
                 $byDisposition['compensating'] ?? 0,
+                $byDisposition['gap'] ?? 0,
                 $byDisposition['not_applicable'] ?? 0,
             );
         }
 
         $out[] = sprintf(
-            '| **Total** | **%d** | **%d** | **%d** | **%d** |',
+            '| **Total** | **%d** | **%d** | **%d** | **%d** | **%d** |',
             $totals['total'],
             $totals['test'],
             $totals['compensating'],
+            $totals['gap'],
             $totals['not_applicable'],
         );
 
@@ -723,7 +732,8 @@ final class AsvsCommand extends Command
         $out[] = '';
 
         if (is_string($row['control'] ?? null)) {
-            $out[] = '**The control instead.** '.$this->flatten((string) $row['control']);
+            $out[] = (($row['disposition'] ?? '') === 'gap' ? '**What limits the effect.** ' : '**The control instead.** ')
+                .$this->flatten((string) $row['control']);
             $out[] = '';
             $out[] = '*Accepted '.(string) $row['accepted_on'].' in '
                 .(string) $row['accepted_in'].'.*';
@@ -775,6 +785,7 @@ final class AsvsCommand extends Command
         return match ($disposition) {
             'test' => 'Tested',
             'compensating' => 'Compensating control',
+            'gap' => 'Not met',
             'not_applicable' => 'Not applicable',
             default => $disposition,
         };

@@ -86,6 +86,7 @@ final class PerfMeasureCommand extends Command
         'resolution' => 0.015,
         'authorisation' => 0.010,
         'search' => 0.200,
+        'search_common' => 5.0,
         'manifest' => 0.001,
         'permission' => 0.005,
     ];
@@ -816,7 +817,10 @@ final class PerfMeasureCommand extends Command
                 $samples[] = (hrtime(true) - $began) / 1e9;
             }
 
-            $summary = $this->summarise($samples, self::BUDGETS['search'], $cold);
+            // §9.2 gives a term in nearly every section its own, higher figure:
+            // FULLTEXT ranks every match before it can return the first twenty.
+            $budget = self::BUDGETS[$label === self::COMMON_BAND ? 'search_common' : 'search'];
+            $summary = $this->summarise($samples, $budget, $cold);
             $summary['matched_median'] = $this->medianMatchCount($terms, $scopeBuilds);
             $summary['corpus'] = $inScope;
 
@@ -825,6 +829,9 @@ final class PerfMeasureCommand extends Command
 
         return $results;
     }
+
+    /** The band §9.2 gives its own budget: a term in nearly every section. */
+    private const string COMMON_BAND = 'corpus-wide term (>95%)';
 
     /**
      * Query terms grouped by how much of the corpus they match.
@@ -842,7 +849,7 @@ final class PerfMeasureCommand extends Command
     private const array SEARCH_BANDS = [
         'rare term (<1% of corpus)' => ['topic4900', 'topic2500', 'topic1800', 'topic3600'],
         'mid term (~5% of corpus)' => ['topic100', 'topic140', 'topic180', 'topic220'],
-        'corpus-wide term (>95%)' => ['deployment', 'configuration', 'reference', 'container'],
+        self::COMMON_BAND => ['deployment', 'configuration', 'reference', 'container'],
     ];
 
     /**

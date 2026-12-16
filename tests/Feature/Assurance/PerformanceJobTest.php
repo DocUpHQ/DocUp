@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Assurance;
 
+use App\Console\Commands\PerfMeasureCommand;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Yaml\Yaml;
@@ -17,9 +18,9 @@ use Symfony\Component\Yaml\Yaml;
  *
  * `perf.yml` seeds §9.2's scale and runs `docup:perf:measure`.
  * `.github/scripts/perf-judge.php` decides the verdict. These tests hold the
- * judge to failing on a breach, a missing row and an empty row. They hold
- * the one known breach (search, RM-30) to a warning that becomes a failure
- * once the breach goes away. They also hold the workflow to measuring at
+ * judge to failing on a breach, a missing row and an empty row. They hold an
+ * accepted breach to a warning that becomes a failure once the breach goes
+ * away, and the shipped list of accepted breaches to being empty (RM-30). They also hold the workflow to measuring at
  * the seeder's full scale and to raising an issue on a scheduled failure.
  */
 final class PerformanceJobTest extends TestCase
@@ -182,12 +183,41 @@ final class PerformanceJobTest extends TestCase
         $this->assertStringContainsString('| manifest | 200 | 0.050 ms | 0.060 ms | 0.080 ms | 0.100 ms | p99 < 1.000 ms | within |', $summary);
     }
 
-    /** The shipped list holds exactly the one recorded breach. */
+    /** Every §9.2 budget gates: an over-budget search fails the run like any other row. */
     #[Test]
-    public function the_only_known_breach_is_search_under_rm_30(): void
+    public function no_breach_is_excused(): void
     {
-        $this->assertSame(['search: '], array_keys(\PerfJudge::KNOWN_BREACHES));
-        $this->assertStringStartsWith('RM-30:', \PerfJudge::KNOWN_BREACHES['search: ']);
+        $this->assertSame([], \PerfJudge::KNOWN_BREACHES);
+        $this->assertSame(
+            ['search: rare term p95 774.450 ms, budget 200.000 ms'],
+            \PerfJudge::judge(self::typed(self::rows()))['failures'],
+        );
+    }
+
+    /**
+     * 🛑 §9.2 as amended (RM-30): 200 ms for a rare or mid-frequency term,
+     * and five seconds for the one band whose term is in nearly every
+     * section. The higher figure must not reach the other two bands, where
+     * it would hide a twenty-fold regression.
+     */
+    #[Test]
+    public function only_the_corpus_wide_band_has_the_higher_search_budget(): void
+    {
+        $command = new \ReflectionClass(PerfMeasureCommand::class);
+
+        /** @var array<string, float> $budgets */
+        $budgets = $command->getConstant('BUDGETS');
+        /** @var array<string, list<string>> $bands */
+        $bands = $command->getConstant('SEARCH_BANDS');
+
+        $this->assertSame(0.2, $budgets['search']);
+        $this->assertSame(5.0, $budgets['search_common']);
+
+        $source = (string) file_get_contents((string) $command->getFileName());
+        $this->assertStringContainsString("self::BUDGETS[\$label === self::COMMON_BAND ? 'search_common' : 'search']", $source);
+        $this->assertSame('corpus-wide term (>95%)', $command->getConstant('COMMON_BAND'));
+        $this->assertSame('corpus-wide term (>95%)', array_key_last($bands));
+        $this->assertCount(3, $bands);
     }
 
     /**

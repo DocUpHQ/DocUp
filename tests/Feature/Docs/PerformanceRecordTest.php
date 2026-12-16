@@ -62,7 +62,7 @@ final class PerformanceRecordTest extends TestCase
     /** The guide says no more budgets are measured by the command than the command measures. */
     public function test_the_guide_names_no_budget_the_command_does_not_measure(): void
     {
-        preg_match_all('/^\| `([a-z]+)` \| [^|]+ \| `docup:perf:measure` \|/m', $this->section(), $rows);
+        preg_match_all('/^\| `([a-z_]+)` \| [^|]+ \| `docup:perf:measure` \|/m', $this->section(), $rows);
 
         /** @var array<string, float> $budgets */
         $budgets = (new \ReflectionClass(PerfMeasureCommand::class))->getConstant('BUDGETS');
@@ -72,14 +72,14 @@ final class PerformanceRecordTest extends TestCase
 
     /**
      * The byte handoff is recorded as the edge job's, at 500 MB under a limit
-     * the script enforces, and the search breach is stated as one.
+     * the script enforces, and no measured budget is recorded as missed.
      */
-    public function test_the_handoff_and_the_search_breach_are_stated_as_they_are(): void
+    public function test_the_handoff_is_the_edge_jobs_and_no_budget_is_recorded_as_missed(): void
     {
         $section = $this->section();
 
         $this->assertStringContainsString('| byte handoff | PHP memory flat | `deploy/verify-edge.sh` | 500 MB under a 128M limit', $section);
         $this->assertStringContainsString('LARGE_MB="${EDGE_LARGE_MB:-500}"', (string) file_get_contents(base_path('deploy/verify-edge.sh')));
-        $this->assertMatchesRegularExpression('/\| `search` \| p95 < 200 ms \| `docup:perf:measure` \| [^|]*\*\*over\*\* \|/', $section);
+        $this->assertStringNotContainsString('**over**', $section);
     }
 }

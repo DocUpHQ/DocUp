@@ -282,13 +282,15 @@ Recovery codes are shown **once**, on confirmation. Save them.
 ## Where the standards claim lives
 
 This page is about proving that *your own configuration* does what you meant.
-The separate question — whether DocUp itself meets a published security
+The separate question — how DocUp itself measures against a published security
 standard — has its own page, because it has a different audience and a
 different kind of evidence:
 
-**[The ASVS 5.0.0 matrix](asvs.md)** maps every one of the 269 requirements
-DocUp targets to either a named test that CI runs or a compensating control
-stating plainly what is *not* covered. It is generated from the data CI checks,
+**[The ASVS 5.0.0 self-assessment](asvs.md)** takes the 269 requirements DocUp
+uses as its checklist. It gives each one a named test that CI runs, a
+compensating control stating plainly what is *not* covered, or the words "not
+met". DocUp claims no ASVS level: nobody independent has reviewed the matrix,
+and no independent penetration test has been done. It is generated from the data CI checks,
 so it cannot drift from the product, and it says in its own first paragraphs
 that its compensating controls are a maintainer's attestation rather than an
 independent review.

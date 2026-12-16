@@ -11,8 +11,8 @@ namespace App\Retention;
  * The §20.3 retention classes, as an enum rather than as strings.
  *
  * 🛑 §8.22.8 requires **one** retention table, "in this document (§20.3) and as
- * one configuration block with one purge job and a `retention:report` command,
- * with minimum and maximum bounds per class", and states the reason: "Scattered,
+ * one configuration block", with exactly one named owner per class, a
+ * `retention:report` command and "minimum and maximum bounds per class", and states the reason: "Scattered,
  * mutually inconsistent retention numbers are how a compliance claim quietly
  * becomes false."
  *

@@ -16,7 +16,7 @@ nav:
   - Connecting SAML: saml.md
   - Directories and edge identity: directories.md
   - Proving who may read it: assurance.md
-  - The ASVS 5.0.0 matrix: asvs.md
+  - The ASVS 5.0.0 self-assessment: asvs.md
   - Branding and themes: branding.md
   - Reader chrome: addons.md
   - Search: search.md

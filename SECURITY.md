@@ -15,8 +15,13 @@ you a place to see progress.
 
 Please do not open a public issue for anything exploitable.
 
-If private reporting is unavailable to you, see `security.txt` for a contact
-address.
+If you cannot use GitHub, write to **security@docup.co.uk**. The same address is
+in [`security.txt`](public/.well-known/security.txt).
+
+## Supported versions
+
+Security fixes go to the versions named in
+[GOVERNANCE.md, "Supported versions"](GOVERNANCE.md#supported-versions).
 
 ## What to expect
 
@@ -44,13 +49,23 @@ Known and documented, so not a report unless you can do better than the stated
 limit:
 
 - Path-prefix access rules are **best-effort** and cannot scrub cross-references
-  or anchors out of surrounding HTML. The specification says so.
+  or anchors out of surrounding HTML. The [access guide](docs/operator/docs/access.md)
+  says so.
 - An installation running `DOCUP_UNSAFE_SINGLE_ORIGIN` has deliberately traded
   the origin-separation invariant for a degraded, all-public mode.
 - Anything behind a flag in the unsafe-modes registry, when that flag is set.
 
 ## Our own threat model
 
-The specification carries it: the three structural facts, the leak register, and
-the trap list of things that are expensive to discover late. If you are looking
-for somewhere to start, start there.
+Three things in this repository carry it. If you are looking for somewhere to
+start, start with the first.
+
+- [The abuse corpus](tests/Fixtures/AbuseCorpus/README.md): every attack we have
+  thought of or been caught by, what must happen instead, and the test that
+  proves it.
+- [The security self-assessment](resources/assurance/security-self-assessment.md):
+  what has been looked at, how, what was found, and what has not been tried.
+- [The ASVS self-assessment](docs/operator/docs/asvs.md): requirement by
+  requirement, including the ones DocUp does not meet.
+
+These are our own assessments. No independent party has tested DocUp.

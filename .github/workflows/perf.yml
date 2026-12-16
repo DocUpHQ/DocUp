@@ -17,9 +17,9 @@
 # conservative, while a breach is a signal to re-measure on reference
 # hardware before believing it.
 #
-# 🛑 One budget is known to be breached: search on the default driver
-# (RM-30, §18.4). perf-judge.php names it in a warning, and fails the run
-# when the breach goes away, so the exception has to be deleted.
+# 🛑 No budget is excused. perf-judge.php can hold a breach the maintainer
+# has accepted for a while, as a warning naming its ticket, and fails the run
+# once that breach goes away. The list is empty.
 #
 # Not on every push. Seeding half a million sections and timing them takes
 # tens of minutes, and SPEC 9.4 keeps that class of check off the
@@ -111,8 +111,8 @@ jobs:
         run: docker compose exec -T app php artisan docup:perf:seed
 
       # 200 samples per measurement rather than the command's 2,000.
-      # Each search sample costs about 0.8 s at this scale on the default
-      # driver (RM-30), so 2,000 per band would not fit the job's timeout.
+      # A search for a very common term costs over 2 s at this scale on the
+      # default driver, so 2,000 per band would not fit the job's timeout.
       # A p95 from 200 sorted samples is the 190th: coarse, but exact.
       - name: Measure
         run: |

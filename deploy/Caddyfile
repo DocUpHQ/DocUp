@@ -96,11 +96,10 @@
 # generic webhook's X-DocUp-Signature, -Delivery and -Event are written by the
 # sender and verified by HMAC (SPEC 8.19.3), so stripping them would break a
 # shipped trigger. X-DocUp-Assertion is the name config/docup.php suggests
-# for a terminator's shared secret. Stripping the family as SPEC 8.9.5 words
-# it waits on an amendment to that section (RM-95). Until then,
-# tests/Feature/Edge/InboundHeaderStripTest.php fails on any X-DocUp-* name
-# in the product that this list and nginx's do not both strip, or exempt
-# with a reason.
+# for a terminator's shared secret, which the application compares. SPEC 8.9.5
+# names these four and no others. tests/Feature/Edge/InboundHeaderStripTest.php
+# fails on any X-DocUp-* name in the product that this list and nginx's do
+# not both strip.
 (strip_inbound_trust_headers) {
 	request_header -X-Accel-*
 	request_header -X-Forwarded-Host

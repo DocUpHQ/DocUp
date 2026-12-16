@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Governance;
 
 use App\Operations\ReleaseLine;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Symfony\Component\Yaml\Yaml;
 use Tests\Feature\Docs\RunbookTest;
@@ -205,6 +206,83 @@ final class GovernanceArtefactsTest extends TestCase
         /** @var array{push?: array{tags?: list<string>}} $on */
         $on = $gateWorkflow['on'];
         $this->assertArrayNotHasKey('tags', $on['push'] ?? [], 'the gate runs twice on a tag');
+    }
+
+    /**
+     * 🛑 A finder who cannot use GitHub has a second way to reach us (RM-161).
+     *
+     * SECURITY.md sent them to `security.txt`, whose only contact was the same
+     * GitHub form. The address has to be in both, and be the same one.
+     */
+    public function test_a_finder_has_a_contact_that_is_not_github(): void
+    {
+        $txt = (string) file_get_contents(base_path('public/.well-known/security.txt'));
+
+        preg_match('/^Contact: mailto:(\S+@\S+)$/m', $txt, $contact);
+        $address = $contact[1] ?? null;
+
+        $this->assertNotNull($address, 'security.txt names no e-mail address');
+        $this->assertStringContainsString($address, (string) file_get_contents(base_path('SECURITY.md')));
+    }
+
+    /**
+     * 🛑 Every file SECURITY.md links to is in the repository (RM-27).
+     *
+     * It used to send a researcher to a threat model in a private document.
+     */
+    public function test_the_security_policy_links_only_to_what_is_here(): void
+    {
+        $policy = (string) file_get_contents(base_path('SECURITY.md'));
+
+        preg_match_all('/\]\((?!https?:)([^)#]+)/', $policy, $links);
+
+        $this->assertGreaterThanOrEqual(5, count($links[1]));
+
+        foreach ($links[1] as $link) {
+            $this->assertFileExists(base_path($link), "SECURITY.md links to {$link}");
+        }
+
+        $this->assertStringNotContainsStringIgnoringCase('specification', $policy);
+    }
+
+    /**
+     * 🛑 §9.3.1 and §9.4 (RM-31, RM-72, RM-86): no public text claims an ASVS
+     * level, a penetration test or an independent review.
+     *
+     * None has happened. The places a reader would look for the claim must say
+     * so, and no other page may say the opposite.
+     */
+    public function test_no_public_text_claims_an_independent_assessment(): void
+    {
+        foreach (['SECURITY.md', 'docs/operator/docs/asvs.md', 'docs/operator/docs/assurance.md'] as $page) {
+            $this->assertMatchesRegularExpression(
+                '/(?:nobody|no) independent/i',
+                (string) file_get_contents(base_path($page)),
+                "{$page} no longer says that nobody independent has assessed DocUp",
+            );
+        }
+
+        $claims = '/\b(?:ASVS[^.|]{0,40}\b(?:compliant|conformant|certified|verified)|(?:meets|complies with|certified to|conforms to)[^.|]{0,40}\bASVS'
+            .'|(?:been|is|was|independently|professionally) (?:penetration|pen)[- ]tested|independently (?:audited|reviewed|assessed|verified))\b/i';
+
+        $pages = [base_path('README.md'), base_path('SECURITY.md'), base_path('GOVERNANCE.md'), base_path('CONTRIBUTING.md')];
+
+        foreach (File::allFiles(base_path('docs')) as $file) {
+            if ($file->getExtension() === 'md') {
+                $pages[] = $file->getPathname();
+            }
+        }
+
+        foreach ($pages as $page) {
+            $text = (string) preg_replace('/\s+/', ' ', (string) file_get_contents($page));
+
+            $this->assertSame(0, preg_match($claims, $text, $found), basename($page).' claims: '.($found[0] ?? ''));
+        }
+
+        // The pattern itself has to be able to fail.
+        foreach (['DocUp is ASVS Level 2 compliant', 'DocUp meets OWASP ASVS Level 2', 'It has been penetration tested', 'independently audited'] as $claim) {
+            $this->assertSame(1, preg_match($claims, $claim), $claim);
+        }
     }
 
     /**

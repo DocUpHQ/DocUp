@@ -111,9 +111,9 @@ final class OperatorDocsAccuracyTest extends TestCase
     }
 
     /**
-     * The search page quoted only the 200,000-section figures while
-     * `docup:doctor` quoted the 500,004-section ones, which say the opposite
-     * about whether the default driver meets §9.2's budget at scale.
+     * The search page and `docup:doctor` quote the same measurement of the
+     * default driver at §9.2's scale. They once quoted different ones, which
+     * said opposite things about whether it is fast enough there.
      */
     #[Test]
     public function the_search_page_quotes_the_measurement_doctor_quotes(): void
@@ -121,7 +121,7 @@ final class OperatorDocsAccuracyTest extends TestCase
         $check = (string) file_get_contents(app_path('Console/Doctor/Checks/SearchCheck.php'));
         $page = (string) preg_replace('/\s+/', ' ', (string) file_get_contents(base_path('docs/operator/docs/search.md')));
 
-        foreach (['500,004 sections', '199 ms', '774 ms', '10,000 sections'] as $figure) {
+        foreach (['500,000 sections', '135 ms', '2.3 s', '10,000 sections'] as $figure) {
             $this->assertStringContainsString($figure, $check, 'the doctor no longer quotes '.$figure.': update search.md to match');
             $this->assertStringContainsString($figure, $page, 'search.md does not quote '.$figure);
         }

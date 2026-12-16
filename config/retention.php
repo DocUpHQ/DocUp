@@ -10,8 +10,9 @@ declare(strict_types=1);
 | Retention — SPEC 8.22.8 and SPEC 20.3
 |--------------------------------------------------------------------------
 | 🛑 ONE block. SPEC 8.22.8: "One retention table MUST exist, in this document
-| (SPEC 20.3) and as one configuration block with one purge job and a
-| `retention:report` command, with minimum and maximum bounds per class."
+| (SPEC 20.3) and as one configuration block", with exactly one named owner per
+| class, a `retention:report` command, and "minimum and maximum bounds per
+| class."
 |
 | It states the reason as well, which is the part worth keeping in front of
 | whoever edits this file: "Scattered, mutually inconsistent retention numbers
@@ -37,7 +38,7 @@ declare(strict_types=1);
 | `retention:report` can tell an operator what to set rather than making them
 | search. A class with no variable is not configurable, and says why.
 |
-| `tables` is what the single purge job sweeps for the class. A class whose
+| `tables` is what the class's owner sweeps. A class whose
 | table does not exist yet carries an empty list and a note saying so: SPEC 20.3
 | is the plan and this is the record, and an absent sweep that claims to run is
 | worse than one that admits it does not.
