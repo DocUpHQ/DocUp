@@ -19,6 +19,7 @@ use App\Egress\DnsResolver;
 use App\Egress\Transport;
 use App\Models\Build;
 use App\Models\BuildRequest;
+use App\Models\BuildStep;
 use App\Models\Component;
 use App\Models\ComponentMount;
 use App\Models\Organisation;
@@ -27,7 +28,10 @@ use App\Models\ProjectVersion;
 use App\Models\Repository;
 use App\Source\Provider;
 use App\Source\RepositoryConnector;
+use App\Support\Uuid;
+use App\Webhooks\IntegrationSecrets;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -199,6 +203,61 @@ final class PipelineThroughAFakeRunnerTest extends TestCase
             [0],
             DB::table('build_fragments')->where('build_id', $build->id)->pluck('was_hit')->map(static fn ($hit): int => (int) $hit)->all(),
         );
+    }
+
+    /**
+     * 🛑 "A real push builds within 5 seconds": the build STARTS within five
+     * seconds of the push (§17 Phase 11, RM-114).
+     *
+     * A signed push to the real route, through the real queue, taken by the
+     * worker's own loop and built to the end. The worker sleeps between
+     * looks at an empty queue, so a push can wait that long before anything
+     * else happens. The shipped command names no other interval, so the
+     * framework's is added to what is measured here.
+     *
+     * How long the build then takes is the toolchain's, and is not bounded.
+     */
+    public function test_a_push_starts_a_build_within_five_seconds_and_publishes_it(): void
+    {
+        $queue = 'push-'.bin2hex(random_bytes(4));
+        config(['queue.default' => 'database', 'queue.connections.database.queue' => $queue]);
+        $this->version->forceFill(['active' => true, 'ref_name' => 'main', 'ref_kind' => 'branch'])->save();
+        [$integration, $secret] = IntegrationSecrets::make()->provision($this->repository);
+
+        $body = json_encode([
+            'ref' => 'refs/heads/main',
+            'before' => str_repeat('0', 40),
+            'after' => self::COMMIT,
+            'deleted' => false,
+            'repository' => ['id' => 424242, 'full_name' => 'acme/handbook'],
+            'commits' => [['id' => self::COMMIT, 'message' => 'docs: update', 'modified' => ['docs/index.md']]],
+        ], JSON_THROW_ON_ERROR);
+
+        $pushed = microtime(true);
+
+        $this->call('POST', '/_/webhook/'.Uuid::toText($integration->id), server: [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_X_HUB_SIGNATURE_256' => 'sha256='.hash_hmac('sha256', $body, $secret->reveal()),
+            'HTTP_X_GITHUB_DELIVERY' => 'push-to-build',
+            'HTTP_X_GITHUB_EVENT' => 'push',
+        ], content: $body)->assertStatus(202);
+
+        $this->assertSame(1, DB::table('jobs')->where('queue', $queue)->count(), 'the push queued no build');
+
+        Artisan::call('queue:work', ['connection' => 'database', '--tries' => 1, '--stop-when-empty' => true]);
+
+        app(OrganisationContext::class)->spanAllOrganisations();
+        $build = Build::query()->where('project_version_id', $this->version->id)->sole();
+        $this->assertSame('published', $build->state, $this->explain($build));
+
+        $started = BuildStep::query()->where('build_id', $build->id)->where('stage', Stage::Admit->value)->sole()->started_at;
+        $this->assertNotNull($started);
+
+        $compose = (string) file_get_contents(base_path('compose.yaml'));
+        $this->assertStringContainsString('"queue:work", "--tries=1", "--max-time=3600"]', $compose, 'the worker command changed: check its --sleep here');
+        $idle = (float) Artisan::all()['queue:work']->getDefinition()->getOption('sleep')->getDefault();
+
+        $this->assertLessThan(5.0, (float) $started->format('U.u') - $pushed + $idle, '§17 Phase 11: a push starts a build within five seconds');
     }
 
     /**
