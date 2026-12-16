@@ -336,13 +336,13 @@ const previewColour = (name) => props.preview?.branding?.theme?.tokens?.[name]?.
             class="rounded border border-gray-500 p-1"
           />
         </label>
-        <label class="text-sm" for="asset-file">
+        <label class="max-w-full text-sm" for="asset-file">
           <strong class="block">{{ t.file }}</strong>
           <input
             id="asset-file"
             ref="file"
             type="file"
-            class="rounded border border-gray-500 p-1"
+            class="max-w-full rounded border border-gray-500 p-1"
           />
         </label>
         <button
