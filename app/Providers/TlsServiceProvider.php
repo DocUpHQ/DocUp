@@ -10,6 +10,7 @@ namespace App\Providers;
 use App\Domains\AgreeingResolvers;
 use App\Egress\AddressGuard;
 use App\Egress\TlsHandshakeProbe;
+use App\Notifications\Notifications;
 use App\Tls\CertificateRefused;
 use App\Tls\IssuanceBreaker;
 use App\Tls\IssuanceBudgets;
@@ -17,7 +18,9 @@ use App\Tls\IssuancePermission;
 use App\Tls\PermissionEndpoint;
 use App\Tls\PermittedHosts;
 use App\Tls\TlsProber;
+use App\Tls\WildcardExpiry;
 use Illuminate\Cache\RateLimiter;
+use Illuminate\Contracts\Cache\Repository;
 use Illuminate\Support\ServiceProvider;
 
 /**
@@ -65,12 +68,22 @@ final class TlsServiceProvider extends ServiceProvider
             $this->app->make(RateLimiter::class),
         ));
 
-        $this->app->singleton(TlsProber::class, fn (): TlsProber => new TlsProber(
-            new TlsHandshakeProbe(
-                $this->app->make(AddressGuard::class),
-                is_int(config('tls.probe.timeout_seconds')) ? config('tls.probe.timeout_seconds') : 5,
-            ),
+        $this->app->singleton(TlsProber::class, fn (): TlsProber => new TlsProber($this->handshake()));
+
+        $this->app->bind(WildcardExpiry::class, fn (): WildcardExpiry => new WildcardExpiry(
+            $this->handshake(permitPrivateAddress: true),
+            $this->app->make(Notifications::class),
+            $this->app->make(Repository::class),
         ));
+    }
+
+    private function handshake(bool $permitPrivateAddress = false): TlsHandshakeProbe
+    {
+        return new TlsHandshakeProbe(
+            $this->app->make(AddressGuard::class),
+            is_int(config('tls.probe.timeout_seconds')) ? config('tls.probe.timeout_seconds') : 5,
+            $permitPrivateAddress,
+        );
     }
 
     /**

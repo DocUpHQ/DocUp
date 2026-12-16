@@ -39,10 +39,16 @@ final readonly class TlsHandshakeProbe implements TlsHandshake
     /**
      * @param  AddressGuard  $guard  the address checks every other egress takes (§8.3.4)
      * @param  int  $timeoutSeconds  the connection's timeout
+     * @param  bool  $permitPrivateAddress  🛑 true only for the installation's own
+     *                                      zones (§8.10.10). Their names come from the
+     *                                      operator's configuration and never from a
+     *                                      tenant, and an installation on a private
+     *                                      network has no other address to ask.
      */
     public function __construct(
         private AddressGuard $guard,
         private int $timeoutSeconds = 5,
+        private bool $permitPrivateAddress = false,
     ) {}
 
     /**
@@ -52,7 +58,7 @@ final readonly class TlsHandshakeProbe implements TlsHandshake
      */
     public function probe(string $host, int $port = 443): array
     {
-        $inspection = $this->guard->inspect($host);
+        $inspection = $this->guard->inspect($host, permitPrivateAddress: $this->permitPrivateAddress);
 
         if ($inspection->rejection !== null) {
             return ['trusted' => false, 'error' => $inspection->rejection->value, 'certificate' => null];

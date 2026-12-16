@@ -7,9 +7,11 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Auth\OrganisationContext;
 use App\Models\Domain;
 use App\Tls\TlsProbe;
 use App\Tls\TlsProber;
+use App\Tls\WildcardExpiry;
 use Illuminate\Console\Command;
 
 /**
@@ -35,9 +37,12 @@ final class ProbeTlsCommand extends Command
     protected $description = 'Handshake with every serving domain and record expiry, issuer and error (§8.10.17)';
 
     /** Handshake with every serving domain and record expiry, issuer and error (§8.10.17). */
-    public function handle(TlsProber $prober): int
+    public function handle(TlsProber $prober, WildcardExpiry $wildcards): int
     {
         $host = $this->option('host');
+
+        // The installation's own zones have no domain row to sweep (§8.10.10).
+        $warned = is_string($host) && $host !== '' ? 0 : $wildcards->warn($wildcards->served());
 
         $probes = is_string($host) && $host !== ''
             ? $this->one($prober, $host)
@@ -53,9 +58,14 @@ final class ProbeTlsCommand extends Command
                     'fingerprint' => $probe->fingerprint,
                     'error' => $probe->error,
                 ], $probes),
+                'wildcard_warnings' => $warned,
             ], JSON_THROW_ON_ERROR));
 
             return self::SUCCESS;
+        }
+
+        if ($warned > 0) {
+            $this->components->warn('The certificate for this installation\'s own addresses needs renewing; its owners have been told.');
         }
 
         $failed = 0;
@@ -97,7 +107,10 @@ final class ProbeTlsCommand extends Command
     /** @return list<TlsProbe> */
     private function one(TlsProber $prober, string $host): array
     {
-        $domain = Domain::query()->where('host', $host)->first();
+        // No organisation is current in a command, and the host may be anyone's.
+        $domain = app(OrganisationContext::class)->acrossAllOrganisations(
+            static fn (): ?Domain => Domain::query()->where('host', $host)->first(),
+        );
 
         if ($domain === null) {
             $this->components->error('No domain row for '.$host.'.');

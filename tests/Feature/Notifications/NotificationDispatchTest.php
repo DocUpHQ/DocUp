@@ -147,7 +147,7 @@ final class NotificationDispatchTest extends TestCase
                 $this->dispatch($event, null);
                 $this->fail("{$event->value} was dispatched to an organisation");
             } catch (\LogicException $refused) {
-                $this->assertStringContainsString('tellSubject()', $refused->getMessage());
+                $this->assertStringContainsString('has no organisation to tell; use tellSubject()', $refused->getMessage());
             }
         }
 
