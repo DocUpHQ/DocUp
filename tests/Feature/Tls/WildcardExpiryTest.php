@@ -221,12 +221,32 @@ final class WildcardExpiryTest extends TestCase
         $this->assertSame(['warn', 'cannot read what is ser'], $this->doctor($this->answering(['trusted' => false, 'error' => 'timed out', 'certificate' => null])));
     }
 
+    /** Zones that differ are told apart, and the worst of them decides the row. */
+    public function test_doctor_reports_the_worst_zone(): void
+    {
+        $this->app->instance(WildcardExpiry::class, $this->expiry(new class implements TlsHandshake
+        {
+            public function probe(string $host, int $port = 443): array
+            {
+                $days = str_contains($host, 'preview') ? 3 : 90;
+
+                return ['trusted' => true, 'error' => null, 'certificate' => ['validTo_time_t' => Carbon::now()->addDays($days)->getTimestamp(), 'docup_fingerprint' => $host]];
+            }
+        }));
+        $report = new DoctorReport;
+        app(WildcardCertificateCheck::class)->run($report);
+
+        $this->assertSame('warn', $report->results()[0]['status']);
+        $this->assertStringContainsString('docup.example.com, *.docs.example.net: served until 2026-08-30.', $report->results()[0]['detail']);
+        $this->assertStringContainsString('*.preview.example.net: expires on 2026-06-04.', $report->results()[0]['detail']);
+    }
+
     /** A `.localhost` installation has one row, and it passes. */
     public function test_doctor_passes_a_development_installation(): void
     {
         config(['docup.origins.app' => 'http://docup.localhost', 'docup.origins.docs' => null, 'docup.origins.preview' => null]);
 
-        $this->assertSame(['pass', 'every zone is a .localh'], $this->doctor($this->serving(Carbon::now()), 'Installation certificate'));
+        $this->assertSame(['pass', 'every zone is a .localh'], $this->doctor($this->serving(Carbon::now())));
     }
 
     /**
@@ -301,20 +321,19 @@ final class WildcardExpiryTest extends TestCase
         };
     }
 
-    /** @return array{0: string, 1: string} the row's status, and how its detail starts */
-    private function doctor(TlsHandshake $handshake, string $label = 'Installation certificate *.docs.example.net'): array
+    /** @return array{0: string, 1: string} the one row's status, and how it starts after the zones */
+    private function doctor(TlsHandshake $handshake): array
     {
         $this->app->instance(WildcardExpiry::class, $this->expiry($handshake));
         $report = new DoctorReport;
         app(WildcardCertificateCheck::class)->run($report);
 
-        foreach ($report->results() as $row) {
-            if ($row['check'] === $label) {
-                return [$row['status'], mb_substr($row['detail'], 0, 23)];
-            }
-        }
+        $rows = $report->results();
+        $this->assertCount(1, $rows, 'one row, however many zones there are');
+        $this->assertSame('Installation certificate', $rows[0]['check']);
+        $zones = 'docup.example.com, *.docs.example.net, *.preview.example.net: ';
 
-        $this->fail("no row '{$label}'");
+        return [$rows[0]['status'], mb_substr(str_replace($zones, '', $rows[0]['detail']), 0, 23)];
     }
 
     private function installationOwner(): User

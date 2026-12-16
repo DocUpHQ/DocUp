@@ -126,11 +126,14 @@ final readonly class WildcardExpiry
     {
         [$first, $second, $daily] = self::WARN_AT_DAYS;
 
-        return match (true) {
-            $days > $first => null,
-            $days > $second => $first,
-            $days > $daily => $second,
-            default => $days,
-        };
+        if ($days > $first) {
+            return null;
+        }
+
+        if ($days > $second) {
+            return $first;
+        }
+
+        return $days > $daily ? $second : $days;
     }
 }

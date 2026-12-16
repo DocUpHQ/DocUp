@@ -9,6 +9,7 @@ namespace App\Console\Doctor\Checks;
 
 use App\Console\Doctor\DoctorCheck;
 use App\Console\Doctor\DoctorReport;
+use App\Tls\ServedCertificate;
 use App\Tls\WildcardExpiry;
 use Illuminate\Support\Carbon;
 
@@ -36,28 +37,51 @@ final class WildcardCertificateCheck implements DoctorCheck
             return;
         }
 
+        /*
+         * One row, whatever the installation's zones: the worst status, and
+         * every zone under what is true of it. One certificate usually covers
+         * them all, and a row each would say one thing three times.
+         */
+        $zones = [];
+
         foreach ($served as $certificate) {
-            $label = self::LABEL.' '.$certificate->zone;
-            $days = $certificate->daysLeft($now);
-
-            if ($certificate->notAfter === null || $days === null) {
-                // Not a failure: the host may not reach its own public address.
-                $report->warn($label, 'cannot read what is served: '.$certificate->error, self::REF);
-
-                continue;
-            }
-
-            $date = $certificate->notAfter->format('Y-m-d');
-
-            if ($days < 0) {
-                $report->fail($label, "expired on {$date}. Every address it covers is refusing readers. Supply a renewed certificate.", self::REF);
-            } elseif ($certificate->error !== null) {
-                $report->warn($label, "served until {$date} and not trusted: {$certificate->error}", self::REF);
-            } elseif ($days <= WildcardExpiry::WARN_AT_DAYS[0]) {
-                $report->warn($label, "expires on {$date}. DocUp does not renew it: supply the new one before then.", self::REF);
-            } else {
-                $report->pass($label, "served until {$date}. You renew it; DocUp warns the installation's owners from 30 days before.", self::REF);
-            }
+            $zones[implode('|', $this->verdict($certificate, $now))][] = $certificate->zone;
         }
+
+        $statuses = [];
+        $details = [];
+
+        foreach ($zones as $verdict => $names) {
+            [$statuses[], $detail] = explode('|', $verdict, 2);
+            $details[] = implode(', ', $names).': '.$detail;
+        }
+
+        $detail = implode(' ', $details);
+
+        match (true) {
+            in_array('fail', $statuses, true) => $report->fail(self::LABEL, $detail, self::REF),
+            in_array('warn', $statuses, true) => $report->warn(self::LABEL, $detail, self::REF),
+            default => $report->pass(self::LABEL, $detail, self::REF),
+        };
+    }
+
+    /** @return array{0: 'pass'|'warn'|'fail', 1: string} */
+    private function verdict(ServedCertificate $certificate, Carbon $now): array
+    {
+        $days = $certificate->daysLeft($now);
+
+        if ($certificate->notAfter === null || $days === null) {
+            // Not a failure: the host may not reach its own public address.
+            return ['warn', "cannot read what is served ({$certificate->error})."];
+        }
+
+        $date = $certificate->notAfter->format('Y-m-d');
+
+        return match (true) {
+            $days < 0 => ['fail', "expired on {$date}. Every address it covers is refusing readers. Supply a renewed certificate."],
+            $certificate->error !== null => ['warn', "served until {$date} and not trusted ({$certificate->error})."],
+            $days <= WildcardExpiry::WARN_AT_DAYS[0] => ['warn', "expires on {$date}. DocUp does not renew it: supply the new one before then."],
+            default => ['pass', "served until {$date}. You renew it; DocUp warns the installation's owners from 30 days before."],
+        };
     }
 }
