@@ -37,6 +37,7 @@ final class PublishedImageTest extends TestCase
         'DB_MAINTENANCE_PASSWORD' => 'goes to the scheduler alone (§8.22.1)',
         'DOCUP_CGROUP_ROOT' => 'is where compose.yaml mounts the cgroups, so compose.yaml decides it',
         'MEMCACHED_HOST' => 'names a cache the stack does not have',
+        'BROADCAST_CONNECTION' => 'is compose.websocket.yaml\'s, and the core file names none of that profile (§8.5.22)',
     ];
 
     /** 🛑 No service of the stack mounts the project directory, or reads `.env` whole. */

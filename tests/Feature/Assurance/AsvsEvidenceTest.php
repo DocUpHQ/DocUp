@@ -184,7 +184,7 @@ final class AsvsEvidenceTest extends TestCase
 
         $evidence = AsvsEvidence::fromDirectory($this->directory);
 
-        $this->assertNull($evidence->verdict($cited.'::the_upgrade_order_builds_the_release_rather_than_pulling_an_image'));
+        $this->assertNull($evidence->verdict($cited.'::the_upgrade_order_starts_the_releases_images_before_it_migrates'));
         $this->assertNull($evidence->verdict($cited));
         $this->assertSame('never ran in any job', $evidence->verdict($cited.'::a_method_this_file_does_not_have'));
     }

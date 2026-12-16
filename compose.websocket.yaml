@@ -22,14 +22,15 @@
 # authorisation. Nothing is readable over the socket that was not already
 # readable over the poll.
 #
-# Before using it:
+# Reverb is deliberately NOT a dependency of the core application: an
+# installation that never enables this profile should not carry a WebSocket
+# server in its image or its SBOM. So the published image cannot run this
+# file, and nothing can be added to a running container (RM-29). Before using
+# it, make an image of your own from this checkout:
 #
 #   composer require laravel/reverb
 #   php artisan reverb:install
-#
-# Reverb is deliberately NOT a dependency of the core application: an
-# installation that never enables this profile should not carry a WebSocket
-# server in its image or its SBOM.
+#   docker compose build app
 
 name: docup
 
