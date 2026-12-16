@@ -9,7 +9,7 @@ its translation are fictitious, and there is no token here: the importer reads
 `DOCUP_RTD_TOKEN` from the environment and has no `--token` option precisely so
 a credential cannot end up in a file like this one.
 
-The names are `<slug>.<resource>.json`, which is the layout `--capture` writes:
+The names are `<slug>.<resource>.json`, which is the layout `--capture` reads:
 
 | File | Read the Docs endpoint |
 |---|---|

@@ -31,8 +31,16 @@ enum PortabilityRejection: string
      */
     case SourceMalformed = 'source_malformed';
 
-    /** The source could not be reached, or refused the credential. */
+    /** The source could not be reached, or answered with an error. */
     case SourceUnreachable = 'source_unreachable';
+
+    /**
+     * The source answered, and will not show this to whoever is asking.
+     *
+     * Apart from {@see self::SourceUnreachable}, because trying again changes
+     * nothing: it takes a token, or a different one.
+     */
+    case SourceDenied = 'source_denied';
 
     /**
      * 🛑 A slug from the source would not be safe as a path segment.

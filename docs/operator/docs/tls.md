@@ -187,3 +187,30 @@ account — and the probe reports reality. Both, not either.
 `*.docs.example.net` must resolve to this installation, or per-project
 subdomains are unreachable whatever their certificates say.
 [How to check it](installing.md#the-dns-wildcard).
+
+The certificate for `*.docs.example.net` is **yours to obtain and renew**. So
+are the ones for the preview zone, the dashboard and the asset host; one
+certificate can cover them all. DocUp does not issue it: that would mean giving
+DocUp a credential that can rewrite your DNS.
+
+### When it is about to expire
+
+DocUp reads the certificate each of those addresses is really serving, every
+six hours. It mails the installation's owners:
+
+- at 30 days, 14 days and 7 days before it expires;
+- then every day, until a new one is being served. It does not stop on the day
+  the certificate expires.
+
+The message names the addresses and the date. Once you have renewed, reload
+whatever terminates TLS: DocUp reads what is served, not the file, so the
+messages carry on if the new file was never loaded.
+
+`docup:doctor` shows the same dates at any time, one row per address.
+
+🛑 DocUp has to be able to reach its own addresses from the app container. If it
+cannot, doctor says `cannot read what is served` for that address and **no
+warning is ever sent**. Put the date in your own calendar until that row is
+green. An address on your private network works; one that resolves to the
+container itself (`127.0.0.1`) does not.
+

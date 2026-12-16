@@ -1,0 +1,54 @@
+{
+    "_links": {
+        "_self": "https://app.readthedocs.org/api/v3/projects/northwind-docs/",
+        "builds": "https://app.readthedocs.org/api/v3/projects/northwind-docs/builds/",
+        "environmentvariables": "https://app.readthedocs.org/api/v3/projects/northwind-docs/environmentvariables/",
+        "notifications": "https://app.readthedocs.org/api/v3/projects/northwind-docs/notifications/",
+        "redirects": "https://app.readthedocs.org/api/v3/projects/northwind-docs/redirects/",
+        "subprojects": "https://app.readthedocs.org/api/v3/projects/northwind-docs/subprojects/",
+        "superproject": "https://app.readthedocs.org/api/v3/projects/northwind-docs/superproject/",
+        "sync_versions": "https://app.readthedocs.org/api/v3/projects/northwind-docs/sync-versions/",
+        "translations": "https://app.readthedocs.org/api/v3/projects/northwind-docs/translations/",
+        "versions": "https://app.readthedocs.org/api/v3/projects/northwind-docs/versions/"
+    },
+    "created": "2024-01-01T00:00:00.000000Z",
+    "default_branch": "master",
+    "default_version": "latest",
+    "external_builds_privacy_level": "public",
+    "homepage": null,
+    "id": 1000001,
+    "language": {
+        "code": "en",
+        "name": "English"
+    },
+    "modified": "2024-01-01T00:00:00.000000Z",
+    "name": "northwind-docs",
+    "privacy_level": "public",
+    "programming_language": {
+        "code": "words",
+        "name": "Only Words"
+    },
+    "readthedocs_yaml_path": null,
+    "repository": {
+        "type": "git",
+        "url": "https://github.com/northwind/northwind-docs.git"
+    },
+    "single_version": false,
+    "slug": "northwind-docs",
+    "subproject_of": null,
+    "tags": [],
+    "translation_of": null,
+    "urls": {
+        "builds": "https://app.readthedocs.org/projects/northwind-docs/builds/",
+        "documentation": "https://docs.northwind.example/en/latest/",
+        "downloads": null,
+        "home": "https://app.readthedocs.org/projects/northwind-docs/",
+        "versions": "https://app.readthedocs.org/projects/northwind-docs/versions/"
+    },
+    "users": [
+        {
+            "username": "northwind"
+        }
+    ],
+    "versioning_scheme": "multiple_versions_with_translations"
+}

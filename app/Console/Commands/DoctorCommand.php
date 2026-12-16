@@ -45,6 +45,7 @@ use App\Console\Doctor\Checks\TelemetryCheck;
 use App\Console\Doctor\Checks\ThirdPartyDriversCheck;
 use App\Console\Doctor\Checks\TlsIssuanceCheck;
 use App\Console\Doctor\Checks\UnsafeModesCheck;
+use App\Console\Doctor\Checks\WildcardCertificateCheck;
 use App\Console\Doctor\DoctorCheck;
 use App\Console\Doctor\DoctorReport;
 use Illuminate\Console\Command;
@@ -117,6 +118,7 @@ final class DoctorCommand extends Command
         EnforcementTierCheck::class,
         ContainmentCheck::class,
         TlsIssuanceCheck::class,
+        WildcardCertificateCheck::class,
         AssetHostCheck::class,
         SearchCheck::class,
         AnalyticsCheck::class,

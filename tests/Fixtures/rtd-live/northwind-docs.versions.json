@@ -1,0 +1,59 @@
+{
+    "count": 2,
+    "next": null,
+    "previous": null,
+    "results": [
+        {
+            "_links": {
+                "_self": "https://app.readthedocs.org/api/v3/projects/northwind-docs/versions/latest/",
+                "builds": "https://app.readthedocs.org/api/v3/projects/northwind-docs/versions/latest/builds/",
+                "project": "https://app.readthedocs.org/api/v3/projects/northwind-docs/"
+            },
+            "active": true,
+            "aliases": [],
+            "built": true,
+            "downloads": {},
+            "hidden": false,
+            "id": 2000001,
+            "identifier": "master",
+            "privacy_level": "public",
+            "ref": null,
+            "slug": "latest",
+            "type": "branch",
+            "urls": {
+                "dashboard": {
+                    "edit": "https://app.readthedocs.org/dashboard/northwind-docs/version/latest/edit/"
+                },
+                "documentation": "https://docs.northwind.example/en/latest/",
+                "vcs": "https://github.com/northwind/northwind-docs/tree/master/"
+            },
+            "verbose_name": "latest"
+        },
+        {
+            "_links": {
+                "_self": "https://app.readthedocs.org/api/v3/projects/northwind-docs/versions/master/",
+                "builds": "https://app.readthedocs.org/api/v3/projects/northwind-docs/versions/master/builds/",
+                "project": "https://app.readthedocs.org/api/v3/projects/northwind-docs/"
+            },
+            "active": false,
+            "aliases": [],
+            "built": false,
+            "downloads": {},
+            "hidden": false,
+            "id": 2000002,
+            "identifier": "master",
+            "privacy_level": "public",
+            "ref": null,
+            "slug": "master",
+            "type": "branch",
+            "urls": {
+                "dashboard": {
+                    "edit": "https://app.readthedocs.org/dashboard/northwind-docs/version/master/edit/"
+                },
+                "documentation": "https://docs.northwind.example/en/master/",
+                "vcs": "https://github.com/northwind/northwind-docs/tree/master/"
+            },
+            "verbose_name": "master"
+        }
+    ]
+}
