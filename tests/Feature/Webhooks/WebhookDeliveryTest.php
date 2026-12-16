@@ -10,6 +10,10 @@ namespace Tests\Feature\Webhooks;
 use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
 use App\Builds\Jobs\RunBuild;
+use App\Credentials\CredentialKind;
+use App\Credentials\CredentialVault;
+use App\Egress\DnsResolver;
+use App\Egress\Transport;
 use App\Models\BuildRequest;
 use App\Models\Component;
 use App\Models\ComponentMount;
@@ -20,13 +24,17 @@ use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Models\Repository;
 use App\Models\WebhookIntegration;
+use App\Source\Provider;
 use App\Support\Uuid;
 use App\Webhooks\IntegrationSecrets;
+use App\Webhooks\WebhookProvisioner;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\AbuseCorpus;
+use Tests\Support\FakeDnsResolver;
+use Tests\Support\FakeTransport;
 use Tests\TestCase;
 
 /**
@@ -156,6 +164,52 @@ final class WebhookDeliveryTest extends TestCase
         $this->assertSame('webhook', $request->trigger);
         $this->assertSame('queued', $request->state);
         $this->assertSame($this->integration->id, $request->integration_id);
+    }
+
+    /**
+     * 🛑 §17: "A push to a provisioned repository triggers a build within 5
+     * seconds with no webhook set up by hand" (RM-39).
+     *
+     * Nobody here pastes anything. DocUp creates the webhook at the provider,
+     * and the push is addressed and signed only with what the provider was
+     * sent, as a real one is.
+     */
+    public function test_a_push_builds_through_a_webhook_docup_set_up_itself(): void
+    {
+        $this->integration->forceDelete();
+        $this->repository->forceFill([
+            'webhook_state' => 'unprovisioned',
+            'credential_id' => app(CredentialVault::class)->store(
+                $this->organisation->id,
+                CredentialKind::PersonalAccessToken,
+                Provider::GitHub,
+                'github.com',
+                'A token',
+                ['token' => 'test-token-for-a-webhook'],
+            )->id,
+        ])->save();
+
+        $github = new FakeTransport;
+        $github->json('https://api.github.com/repos/docup/docs/hooks?per_page=100', []);
+        $github->json('https://api.github.com/repos/docup/docs/hooks', ['id' => 9], 201);
+        $this->app->instance(Transport::class, $github);
+        $this->app->instance(DnsResolver::class, (new FakeDnsResolver)->stable('api.github.com', ['140.82.121.6']));
+
+        $this->assertSame('provisioned', app(WebhookProvisioner::class)->provision($this->repository)->state);
+
+        $created = (array) json_decode((string) $github->requests[1]['body'], true);
+        $this->assertIsArray($created['config']);
+        $this->secret = $created['config']['secret'];
+
+        $body = $this->pushBody('refs/heads/main', 'cafebabe'.str_repeat('2', 32));
+        $started = microtime(true);
+
+        $this->postJson((string) parse_url($created['config']['url'], PHP_URL_PATH), $this->decode($body), $this->githubHeaders($body, 'delivery-provisioned'))
+            ->assertStatus(202);
+
+        $this->assertLessThan(5.0, microtime(true) - $started);
+        Queue::assertPushed(RunBuild::class, 1);
+        $this->assertSame('webhook', BuildRequest::query()->where('project_version_id', $this->version->id)->sole()->trigger);
     }
 
     /**

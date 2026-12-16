@@ -279,6 +279,33 @@ final class PublishedImageTest extends TestCase
     }
 
     /**
+     * 🛑 §4.1 G1, RM-292: one command starts a clean host.
+     *
+     * Docker fills a new volume from the image while it creates a container.
+     * Containers that share one and are created together copy over each other,
+     * and Docker refuses one of them with "file exists". Compose creates a
+     * service after those it depends on, which is the order this asserts.
+     */
+    public function test_the_application_fills_the_storage_volume_before_anything_else_mounts_it(): void
+    {
+        $sharers = [];
+
+        foreach (['compose.yaml', 'compose.websocket.yaml'] as $file) {
+            foreach (self::services($file) as $name => $service) {
+                if ($name === 'app' || ! in_array('storage', array_column(self::mounts($service), 0), true)) {
+                    continue;
+                }
+
+                $sharers[] = $name;
+                $this->assertIsArray($service['depends_on'] ?? null, $name);
+                $this->assertArrayHasKey('app', $service['depends_on'], "{$name} is created at the same moment as the application");
+            }
+        }
+
+        $this->assertSame(['worker', 'scheduler', 'containment', 'websocket'], $sharers);
+    }
+
+    /**
      * @param  array<string, mixed>  $service
      * @return list<array{0: string, 1: string}> what is mounted, and where
      */
