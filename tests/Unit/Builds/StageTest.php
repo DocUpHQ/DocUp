@@ -9,8 +9,9 @@ namespace Tests\Unit\Builds;
 
 use App\Builds\BuildFailure;
 use App\Builds\FailureClass;
+use App\Builds\RunSpecification;
 use App\Builds\Stage;
-use PHPUnit\Framework\TestCase;
+use Tests\TestCase;
 
 /**
  * §8.5.6: "Stages MUST be: `admit`, `plan`, `fetch`, `validate_config`,
@@ -64,6 +65,32 @@ final class StageTest extends TestCase
                 array_map(static fn (Stage $stage): int => $stage->timeoutSeconds(), Stage::pipeline()),
             ),
         );
+    }
+
+    /**
+     * §8.5.18 makes the build's limit the operator's. A run specification
+     * refuses more than two hours, so a larger figure is held there rather
+     * than failing every build.
+     */
+    public function test_the_build_stage_takes_the_configured_wall_clock(): void
+    {
+        config(['builds.limits.wall_clock_seconds' => 3600]);
+        $this->assertSame(3600, Stage::Build->timeoutSeconds());
+
+        config(['builds.limits.wall_clock_seconds' => 90_000]);
+        $this->assertSame(RunSpecification::MAX_TIMEOUT_SECONDS, Stage::Build->timeoutSeconds());
+        $this->assertSame(7200, RunSpecification::MAX_TIMEOUT_SECONDS);
+
+        $this->assertSame(900, Stage::Environment->timeoutSeconds(), 'the setting is the build stage\'s');
+    }
+
+    /** The sum the queue's clocks rest on: limits, attempts and the runner's grace. */
+    public function test_the_longest_build_counts_every_attempt_and_the_runners_grace(): void
+    {
+        config(['builds.limits.wall_clock_seconds' => 1800]);
+
+        // Once: 30 + 60 + 30 + 900 + 1800 + 300 + 300 + 60 + 60; three times: 3 x 600.
+        $this->assertSame(3540 + 9 * 120 + 3 * 3 * (600 + 120), Stage::longestBuildSeconds());
     }
 
     /**
