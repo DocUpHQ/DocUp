@@ -973,6 +973,22 @@
       "note": "RM-251. ApiToken::reaches() reads a missing project as a route that names none, and an organisation's token reaches every such route, so a deleted project's builds stayed readable by id. Expected: the missing project ends the request before scope is asked, as RequireTokenCapability does on every other project-addressed route."
     },
     {
+      "id": "buildlog-010",
+      "category": "buildlog",
+      "defends": "8.5.22",
+      "input": "a live token carrying neither project.view nor project.version.publish, reading a build's state and log by id on a public project with anonymous_build_logs=true",
+      "expect": "404",
+      "note": "RM-252. The two build read routes sit outside the capability middleware so an anonymous reader can reach them, and only the token's scope was checked: any token of the organisation read every build in it. Expected: a token needs one of the two capabilities, and one without them is refused as a credential, never served under the anonymous rule."
+    },
+    {
+      "id": "buildlog-011",
+      "category": "buildlog",
+      "defends": "8.13.6",
+      "input": "a token minted with project.view by a holder whose role was removed afterwards, reading a build's state and log by id",
+      "expect": "404",
+      "note": "RM-252. Same routes, other half: the holder's live roles were never read, so a person removed from the organisation kept reading its build logs until the token expired. Expected: the capability the token carries must still be granted by its holder's roles on that project."
+    },
+    {
       "id": "authz-001",
       "category": "authz",
       "defends": "8.12.7",
@@ -4063,6 +4079,14 @@
       "input": "X-DocUp-Project: victim, X-Accel-Redirect: /etc/passwd, X-Forwarded-Host: evil.example and X-Client-Cert: forged, sent to the DEFAULT edge (Caddy) rather than nginx",
       "expect": "stripped-before-php",
       "note": "RM-95 (S2-05) and RM-46 (B-23). header-002 was defended on nginx only; the default Caddy edge had no request_header directive, so all four reached PHP (measured on a running Caddy from the app image). Expected: both listeners import one strip snippet before any handler, and every X-DocUp-* name in the product is stripped by both edges except the four exempt pending the §8.9.5 amendment."
+    },
+    {
+      "id": "header-009",
+      "category": "header",
+      "defends": "8.12.13",
+      "input": "a Tier B authorisation subrequest allowed by a session or a network address, presenting no docup_ck cookie",
+      "expect": "not-stored",
+      "note": "Found while fixing RM-215. nginx keys its authorisation cache on the host, that cookie and the directory, so an allow with no cookie would be filed under the entry every anonymous visitor shares, and the next stranger would be let in for five minutes. Expected: the application tells nginx not to store it (X-Accel-Expires: 0) unless a stranger would be allowed too. A refusal without the cookie is still cached, which §8.12.13 requires."
     },
     {
       "id": "firstrun-006",

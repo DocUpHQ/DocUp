@@ -55,6 +55,8 @@ final class BuildLogApiTest extends TestCase
 
     private string $token;
 
+    private User $holder;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -129,14 +131,8 @@ final class BuildLogApiTest extends TestCase
             'updated_at' => now(),
         ]);
 
-        [, $plaintext] = app(ApiTokens::class)->mint(
-            $user,
-            $this->organisation,
-            'log reader',
-            [Capability::ProjectView],
-        );
-
-        $this->token = $plaintext;
+        $this->holder = $user;
+        $this->token = $this->mint([Capability::ProjectView]);
     }
 
     protected function tearDown(): void
@@ -292,6 +288,79 @@ final class BuildLogApiTest extends TestCase
             ->assertUnauthorized();
     }
 
+    /**
+     * 🛑 §8.5.22 (RM-252): a token that carries neither `project.view` nor
+     * `project.version.publish` reads no build, even where the anonymous
+     * rule would have served one. It is judged as the credential it is.
+     */
+    public function test_a_token_without_a_reading_capability_finds_no_build(): void
+    {
+        $this->assertSame('404', AbuseCorpus::expect('buildlog-010'));
+
+        $this->log()->append('anything');
+        $this->project->forceFill(['anonymous_build_logs' => true])->save();
+
+        $token = $this->mint([Capability::ProjectCreate]);
+        $id = bin2hex($this->build->id);
+
+        $this->withToken($token)->getJson("/api/v3/builds/{$id}")->assertNotFound();
+        $this->withToken($token)->getJson("/api/v3/builds/{$id}/log")->assertNotFound();
+    }
+
+    /** A pipeline polls the build it started with the token that started it. */
+    public function test_a_publish_only_token_reads_its_build(): void
+    {
+        $this->log()->append('published');
+
+        $token = $this->mint([Capability::ProjectVersionPublish]);
+        $id = bin2hex($this->build->id);
+
+        $this->withToken($token)->getJson("/api/v3/builds/{$id}")->assertOk();
+        $this->withToken($token)->getJson("/api/v3/builds/{$id}/log")->assertOk();
+    }
+
+    /**
+     * 🛑 §8.13.6: the token's capability is re-checked against its holder's
+     * roles as they are now. A holder whose role was taken away after the
+     * token was minted reads nothing with it.
+     */
+    public function test_a_token_whose_holder_lost_the_role_finds_no_build(): void
+    {
+        $this->assertSame('404', AbuseCorpus::expect('buildlog-011'));
+
+        $this->log()->append('anything');
+        $id = bin2hex($this->build->id);
+
+        $this->withToken($this->token)->getJson("/api/v3/builds/{$id}/log")->assertOk();
+
+        DB::table('role_assignments')->where('subject_id', $this->holder->id)->delete();
+
+        $this->withToken($this->token)->getJson("/api/v3/builds/{$id}")->assertNotFound();
+        $this->withToken($this->token)->getJson("/api/v3/builds/{$id}/log")->assertNotFound();
+    }
+
+    /**
+     * 🛑 The capability the token carries and the one its holder has must be
+     * the same one. A publish-only token whose holder may now only view the
+     * project reads nothing: neither half can vouch for the other.
+     */
+    public function test_the_token_and_its_holder_must_agree_on_one_capability(): void
+    {
+        $this->log()->append('anything');
+        $token = $this->mint([Capability::ProjectVersionPublish]);
+
+        DB::table('role_assignments')->where('subject_id', $this->holder->id)->update([
+            'role' => Role::ProjectReader->value,
+            'scope_type' => 'project',
+            'scope_id' => $this->project->id,
+        ]);
+
+        $id = bin2hex($this->build->id);
+
+        $this->withToken($token)->getJson("/api/v3/builds/{$id}/log")->assertNotFound();
+        $this->withToken($this->token)->getJson("/api/v3/builds/{$id}/log")->assertOk();
+    }
+
     /** §8.2.2's "404, never 403" for a build in another tenant. */
     public function test_a_build_that_does_not_exist_is_404(): void
     {
@@ -431,6 +500,14 @@ final class BuildLogApiTest extends TestCase
          * waits eleven stops believing the number at all.
          */
         $this->assertNull($response->json('estimated_wait_seconds'));
+    }
+
+    /** @param  list<Capability>  $capabilities */
+    private function mint(array $capabilities): string
+    {
+        [, $plaintext] = app(ApiTokens::class)->mint($this->holder, $this->organisation, 'log reader', $capabilities);
+
+        return $plaintext;
     }
 
     private function log(): BuildLog
