@@ -276,3 +276,30 @@ test('every dashboard page meets the WCAG 2.2 AA criteria for keyboard, focus an
     assert.ok(titles.size > 0, `no page of ${base} was visited`)
     assert.deepEqual(problems, [], 'below WCAG 2.2 AA')
 })
+
+test('a person is warned before the idle sign-out and stays in with one key press (WCAG 2.2.1)', { skip, timeout: 120_000 }, async () => {
+    const person = seedFixture()
+    const browser = await launch()
+
+    try {
+        const page = await (await browser.newContext()).newPage()
+        await signIn(page, person)
+        await page.clock.install()
+        await page.goto(url(`/o/${person.organisation.slug}/projects/${person.project.slug}/theme`))
+        await page.locator('#theme-tokens').fill('half-typed')
+        await page.clock.fastForward('14:00')
+
+        const warning = page.getByRole('alertdialog')
+        await warning.waitFor()
+        assert.equal(await warning.evaluate((dialog) => dialog.contains(document.activeElement)), true, 'the warning has the focus')
+
+        const kept = page.waitForResponse((response) => response.request().headers()['x-inertia-partial-data'] === 'session')
+        await page.keyboard.press('Enter')
+        assert.equal((await kept).status(), 200)
+        await warning.waitFor({ state: 'hidden' })
+        assert.equal(await page.locator('#theme-tokens').inputValue(), 'half-typed', 'what was typed is still there')
+        assert.equal(await page.evaluate(() => document.activeElement.id), 'theme-tokens', 'and so is the place')
+    } finally {
+        await browser.close()
+    }
+})

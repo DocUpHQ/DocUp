@@ -30,6 +30,11 @@ so a session a user never signs out of still ends after twelve hours. A stolen
 session cookie therefore has a bounded life even if the thief keeps it warm,
 which is the reason the absolute ceiling exists at all.
 
+Two minutes before the idle limit the dashboard asks whether you are still
+there, and one key press or click keeps you signed in. What you had typed stays
+on the page either way. The twelve-hour limit has no warning, and nothing
+extends it.
+
 ### Why the idle limit is not the cookie's lifetime
 
 Laravel's `session.lifetime` is an idle timeout and every request renews it.

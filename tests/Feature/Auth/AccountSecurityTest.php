@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Auth;
 
 use App\Auth\SessionStamps;
+use App\Http\Middleware\EnforceSessionLifetime;
 use App\Http\Middleware\ThrottlePasswordResets;
 use App\Models\User;
 use App\Notifications\ConfirmNewEmailAddress;
@@ -180,6 +181,21 @@ final class AccountSecurityTest extends TestCase
         $this->post('/user/confirm-password', ['password' => 'password'], ['X-Inertia' => 'true'])
             ->assertStatus(409)
             ->assertHeader('X-Inertia-Location', url('/_test/step-up'));
+    }
+
+    public function test_a_signed_in_person_is_told_the_idle_limit_and_nobody_else_is(): void
+    {
+        $this->get('/login')->assertInertia(static fn ($page) => $page->where('session', null));
+
+        $this->actingAs(User::factory()->create())
+            ->withSession([
+                SessionStamps::AUTHENTICATED_AT => now()->getTimestamp(),
+                SessionStamps::LAST_ACTIVITY_AT => now()->getTimestamp(),
+            ])
+            ->get('/dashboard')
+            ->assertInertia(static fn ($page) => $page
+                ->where('session.idle_seconds', EnforceSessionLifetime::IDLE_MINUTES * 60)
+                ->where('session.t.stay', __('dashboard.session.stay')));
     }
 
     public function test_the_reset_page_says_a_link_was_sent(): void
