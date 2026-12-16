@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Validator;
 use Tests\TestCase;
 
 /**
@@ -44,6 +46,14 @@ final class MessageFilesTest extends TestCase
      */
     private const array CEILINGS = [];
 
+    /**
+     * The message files whose English is the framework's own, so `lang/en` has
+     * none and every other locale must.
+     *
+     * @var list<string>
+     */
+    private const array FRAMEWORK_FILES = ['passwords.php', 'validation.php'];
+
     /** Every key in one locale's message files exists in every other's. */
     public function test_every_locale_has_every_key(): void
     {
@@ -55,9 +65,11 @@ final class MessageFilesTest extends TestCase
         $this->assertNotSame([], $files);
 
         foreach ($locales as $locale) {
+            $theirs = array_map('basename', glob(lang_path($locale.'/*.php')) ?: []);
+
             $this->assertSame(
                 $files,
-                array_map('basename', glob(lang_path($locale.'/*.php')) ?: []),
+                $locale === 'en' ? $theirs : array_values(array_diff($theirs, self::FRAMEWORK_FILES)),
                 'lang/'.$locale.' does not hold the same message files as lang/en',
             );
 
@@ -69,6 +81,72 @@ final class MessageFilesTest extends TestCase
                 );
             }
         }
+    }
+
+    /**
+     * RM-281 (WCAG 3.1.2): the framework's messages are in every locale, with
+     * the same placeholders, so an update that adds one cannot put an English
+     * sentence on a French page.
+     */
+    public function test_every_locale_translates_the_frameworks_messages(): void
+    {
+        $english = base_path('vendor/laravel/framework/src/Illuminate/Translation/lang/en/');
+
+        foreach ($this->otherLocales() as $locale) {
+            foreach (self::FRAMEWORK_FILES as $file) {
+                $theirs = Arr::dot(Arr::except(require $english.$file, ['attributes', 'custom']));
+                $ours = Arr::dot(Arr::except(require lang_path($locale.'/'.$file), ['attributes']));
+
+                $this->assertEqualsCanonicalizing(array_keys($theirs), array_keys($ours), $locale.'/'.$file);
+
+                foreach ($theirs as $key => $message) {
+                    $this->assertNotSame($message, $ours[$key], $locale.'/'.$file.' '.$key);
+                    $this->assertSame($this->placeholders((string) $message), $this->placeholders((string) $ours[$key]), $locale.'/'.$file.' '.$key);
+                }
+            }
+        }
+    }
+
+    /** The sentences Fortify and the error pages pass to `__()` as they are, in every locale. */
+    public function test_every_locale_translates_the_sentences_used_as_keys(): void
+    {
+        $sources = [
+            ...(glob(base_path('vendor/laravel/fortify/src/*/*.php')) ?: []),
+            ...(glob(base_path('vendor/laravel/fortify/src/Http/*/*.php')) ?: []),
+            ...(glob(base_path('vendor/laravel/framework/src/Illuminate/Foundation/Exceptions/views/*.php')) ?: []),
+        ];
+        $sentences = [];
+
+        foreach ($sources as $source) {
+            // Fortify's own password rule, which DocUp's replaces (§8.13.2).
+            if (basename($source) === 'Password.php') {
+                continue;
+            }
+
+            preg_match_all("/\\b__\\('([A-Z][^']+)'/", (string) file_get_contents($source), $found);
+            $sentences = [...$sentences, ...$found[1]];
+        }
+
+        $sentences = array_values(array_unique($sentences));
+        $this->assertContains('The provided two factor authentication code was invalid.', $sentences);
+        $this->assertContains('Page Expired', $sentences);
+
+        foreach ($this->otherLocales() as $locale) {
+            foreach ($sentences as $sentence) {
+                $this->assertNotSame($sentence, __($sentence, [], $locale), $locale.'.json has no '.$sentence);
+            }
+        }
+    }
+
+    /** A refused form names its field in the page's language too. */
+    public function test_a_refused_form_is_in_the_pages_language(): void
+    {
+        app()->setLocale('fr');
+
+        $this->assertSame(
+            ['Le champ adresse e-mail est obligatoire.', 'Le champ nom d’utilisateur ne doit pas contenir plus de 3 caractères.'],
+            Validator::make(['username' => 'abcd'], ['email' => 'required', 'username' => 'max:3'])->errors()->all(),
+        );
     }
 
     /** No template outside the ratchet writes visible copy as a literal. */
@@ -113,6 +191,25 @@ final class MessageFilesTest extends TestCase
             VUE);
 
         $this->assertSame(['Hard-coded', 'Type here'], $literals);
+    }
+
+    /** @return list<string> every locale but English */
+    private function otherLocales(): array
+    {
+        $locales = array_values(array_diff(array_map('basename', glob(lang_path('*'), GLOB_ONLYDIR) ?: []), ['en']));
+        $this->assertNotSame([], $locales);
+
+        return $locales;
+    }
+
+    /** @return list<string> a message's placeholders, sorted and without repeats */
+    private function placeholders(string $message): array
+    {
+        preg_match_all('/:[a-z]+/', $message, $found);
+        $placeholders = array_values(array_unique($found[0]));
+        sort($placeholders);
+
+        return $placeholders;
     }
 
     /** @return list<string> every Vue file under resources/js, repository-relative and sorted */

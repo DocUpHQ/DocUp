@@ -5,10 +5,12 @@ import { computed, reactive } from 'vue'
 import { Head, router } from '@inertiajs/vue3'
 import CodedText from '../../Components/CodedText.vue'
 import { fill } from '../../messages.js'
+import ProjectNav from '../../Components/ProjectNav.vue'
 import ScrollTable from '../../Components/ScrollTable.vue'
 
 const props = defineProps({
   project: { type: Object, required: true },
+  nav: { type: Object, required: true },
 
   // 🛑 SPEC 8.17.1's two switches, plus the installation switch they sit under.
   // The installation one is reported and is NOT editable here: a project admin
@@ -74,6 +76,8 @@ function save() {
 
 <template>
   <Head :title="`${t.title} — ${project.name}`" />
+
+  <ProjectNav :nav="nav" />
 
   <main class="mx-auto max-w-4xl p-8">
     <h1 class="text-2xl font-semibold">{{ t.title }}</h1>

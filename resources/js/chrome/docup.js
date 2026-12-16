@@ -377,17 +377,25 @@ button, .control {
 }
 
 /*
- * The visually-hidden pattern, for the live region and the skip target.
- * 'clip-path' rather than 'display: none', because a hidden element is not
+ * The visually-hidden pattern, for the live region, the skip button until it
+ * has the focus, and the place it leads to. 'clip-path' rather than 'display: none', because a hidden element is not
  * announced and a live region that is not announced is decoration.
  */
-.sr {
+.sr, .skip:not(:focus) {
   position: absolute;
   inline-size: 1px;
   block-size: 1px;
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* Over the bar rather than above it, so showing it moves nothing. */
+.skip:focus {
+  position: absolute;
+  inset-block-start: calc(var(--docup-space-unit) * 1);
+  inset-inline-start: calc(var(--docup-space-unit) * 4);
+  z-index: 1;
 }
 
 /*
@@ -1805,7 +1813,21 @@ function render(host, payload) {
         bar.appendChild(el('a', { class: 'option', href: download.href }, String(download.format)))
     }
 
-    root.append(style, banners, bar, search.node)
+    /*
+     * §9.5.1 (WCAG 2.4.1, RM-281): the way past the banners and the bar. First
+     * in the bar's own root, and it leads to the last thing in that root, so
+     * the next Tab is the page's own first stop.
+     *
+     * 🛑 Not to the documentation's main content, which would be further on.
+     * Focus can only be sent to an element made focusable, and §4.3/6 forbids
+     * adding an attribute to the generator's nodes.
+     */
+    const past = el('span', { class: 'sr', tabindex: '-1' }, t(payload, 'page_start'))
+    const skip = el('button', { type: 'button', class: 'skip' }, t(payload, 'skip'))
+
+    skip.addEventListener('click', () => past.focus())
+
+    root.append(style, skip, banners, bar, search.node, past)
 
     /*
      * The takeover is wired after the modal exists, so a reader who clicks
@@ -1851,6 +1873,8 @@ function renderBanner(banner, payload) {
  * DocUp's own, but a substitution such as a version slug is a project's.
  */
 const STRINGS = {
+    skip: 'Skip to the page',
+    page_start: 'Start of the page',
     documentation: 'Documentation',
     search: 'Search',
     search_label: 'Search this documentation',

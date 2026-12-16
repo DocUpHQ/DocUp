@@ -34,6 +34,8 @@ return [
     ],
     'chrome' => [
         // Placeholders are `:name`; resources/js/chrome/docup.js fills them.
+        'skip' => 'Aller à la page',
+        'page_start' => 'Début de la page',
         'documentation' => 'Documentation',
         'search' => 'Rechercher',
         'search_label' => 'Rechercher dans cette documentation',

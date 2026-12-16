@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mount, settle } from './mount.js'
+import { mount, projectNav, settle } from './mount.js'
 
 const get = vi.fn()
 vi.mock('@inertiajs/vue3', () => ({
@@ -51,6 +51,7 @@ describe('PolicySimulator', () => {
     t,
     organisation: { slug: 'acme' },
     project: { slug: 'guide' },
+    nav: projectNav,
     hosts: [{ host: 'docs.acme.test', state: 'verified' }],
     asked: {},
   }

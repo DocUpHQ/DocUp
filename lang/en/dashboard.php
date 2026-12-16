@@ -16,6 +16,10 @@ return [
         'stay' => 'Stay signed in',
         'ended_title' => 'You have been signed out',
         'ended' => 'Nothing happened for :minutes minutes. Anything you typed is still on this page, so copy it before you sign in again.',
+        // The second limit, :hours hours after signing in. Nothing on the page moves it.
+        'ending_title' => 'You will be signed out soon',
+        'ending' => 'Sessions end :hours hours after signing in, and yours ends in about :minutes min. Save your work now. Signing out and in again starts a new session.',
+        'expired' => 'Sessions end :hours hours after signing in. Anything you typed is still on this page, so copy it before you sign in again.',
         'close' => 'Close',
     ],
 
@@ -71,6 +75,8 @@ return [
         'no' => 'no',
         'test_login' => 'Test login',
         'delete' => 'Delete',
+        'delete_binding_question' => 'Delete the binding “:name”? Readers can no longer sign in with it. This cannot be undone.',
+        'cancel' => 'Cancel',
         'no_bindings' => 'No bindings yet.',
         'test_intro' => 'Test :binding: present a credential issued on it, as a reader would.',
         'credential' => 'Credential',
@@ -93,6 +99,9 @@ return [
         'create_policy' => 'Create a policy',
         'zero_rules' => 'This policy has no rules, so it refuses every reader. Add a rule to let anyone in.',
         'remove' => 'Remove',
+        // Removing a rule can widen access as well as narrow it, so each says which.
+        'remove_allow_question' => 'Remove the rule “:name”? Readers it lets in may lose access. This cannot be undone.',
+        'remove_deny_question' => 'Remove the rule “:name”? Readers it keeps out may get in. This cannot be undone.',
         'label' => 'Label',
         'effect' => 'Effect',
         'allow' => 'Allow',
@@ -111,6 +120,7 @@ return [
         'revoked' => 'revoked',
         'live' => 'live',
         'revoke' => 'Revoke',
+        'revoke_question' => 'Revoke “:name”? Anybody using it loses access. This cannot be undone.',
         'binding' => 'Binding',
         'max_uses' => 'Maximum uses',
         'password_optional' => 'Password (optional)',

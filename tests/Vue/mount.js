@@ -32,3 +32,23 @@ export async function settle() {
     await nextTick()
   }
 }
+
+/** The links between a project's pages, as App\Projects\ProjectNavigation sends them. */
+export const projectNav = {
+  label: 'Project settings',
+  items: [
+    { key: 'project', label: 'Guide', href: '/o/acme/projects/guide', current: false },
+    { key: 'access', label: 'Access', href: '/o/acme/projects/guide/access', current: true },
+  ],
+}
+
+/** jsdom has no modal dialogs, so the two methods are stood in for. */
+export function modalDialogs() {
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true
+  }
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false
+    this.dispatchEvent(new Event('close'))
+  }
+}

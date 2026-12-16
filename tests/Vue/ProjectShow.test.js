@@ -3,7 +3,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
-import { mount, settle } from './mount.js'
+import { mount, projectNav, settle } from './mount.js'
 
 const post = vi.fn()
 const destroy = vi.fn()
@@ -67,6 +67,7 @@ describe('Project page: break-glass', () => {
   const base = {
     organisation: { slug: 'acme' },
     project: { slug: 'guide', name: 'Guide' },
+    nav: projectNav,
     t,
   }
 

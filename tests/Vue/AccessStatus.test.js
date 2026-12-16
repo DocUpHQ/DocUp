@@ -2,15 +2,19 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, reactive } from 'vue'
-import { mount } from './mount.js'
+import { defineComponent, nextTick, reactive } from 'vue'
+import { modalDialogs, mount, projectNav } from './mount.js'
+
+const remove = vi.fn()
+let errors = {}
+let formErrors = {}
 
 vi.mock('@inertiajs/vue3', () => ({
   Head: defineComponent({ render: () => null }),
-  router: { patch: vi.fn(), post: vi.fn(), delete: vi.fn() },
-  usePage: () => ({ props: { errors: {} } }),
+  router: { patch: vi.fn(), post: vi.fn(), delete: (...args) => remove(...args) },
+  usePage: () => ({ props: { errors } }),
   useForm: (fields) =>
-    reactive({ ...fields, errors: {}, processing: false, post: vi.fn(), reset: vi.fn() }),
+    reactive({ ...fields, errors: formErrors, processing: false, post: vi.fn(), reset: vi.fn() }),
 }))
 
 const { default: Access } = await import('../../resources/js/Pages/Projects/Access.vue')
@@ -21,15 +25,28 @@ const { default: Access } = await import('../../resources/js/Pages/Projects/Acce
  * never the code. A code with no message, such as one typed into the query
  * string, is shown as itself, as text.
  */
-describe('Access page: status messages', () => {
+describe('Access page', () => {
   let page
 
-  afterEach(() => page?.unmount())
+  afterEach(() => {
+    page?.unmount()
+    remove.mockClear()
+    errors = {}
+    formErrors = {}
+  })
 
   const t = new Proxy(
     {
       title: 'Access — :project',
       statuses: { 'binding-created': 'Binding created. It starts as a draft.' },
+      delete: 'Delete',
+      remove: 'Remove',
+      revoke: 'Revoke',
+      cancel: 'Cancel',
+      delete_binding_question: 'Delete :name?',
+      remove_allow_question: 'Remove :name? Readers may lose access.',
+      remove_deny_question: 'Remove :name? Readers may get in.',
+      revoke_question: 'Revoke :name?',
     },
     {
       get: (messages, key) =>
@@ -45,6 +62,7 @@ describe('Access page: status messages', () => {
     status,
     organisation: { slug: 'acme' },
     project: { slug: 'guide', name: 'Guide', visibility: 'private' },
+    nav: projectNav,
     bindings: [],
     policy: null,
     requirementChoices: [],
@@ -70,5 +88,113 @@ describe('Access page: status messages', () => {
     page = await mount(Access, props(null))
 
     expect(banner()).toBeNull()
+  })
+
+  // §9.5.1 (WCAG 3.3.4, RM-281): none of these can be undone, so each asks.
+  it.each([
+    ['delete-binding-corp', 'Delete corp?', '/access/bindings/b-1'],
+    ['remove-rule-staff', 'Remove staff? Readers may lose access.', '/access/policy/rules/r-1'],
+    ['remove-rule-blocked', 'Remove blocked? Readers may get in.', '/access/policy/rules/r-2'],
+    ['revoke-press', 'Revoke press?', '/access/share-links/s-1'],
+  ])('asks before %s, and acts only on the second press', async (button, question, path) => {
+    modalDialogs()
+    page = await mount(Access, {
+      ...props(null),
+      bindings: [{ id: 'b-1', name: 'corp', type: 'oidc', state: 'active', probe: null }],
+      policy: {
+        id: 'p-1',
+        rules: [
+          { id: 'r-1', label: 'staff', effect: 'allow', requirement: {} },
+          { id: 'r-2', label: 'blocked', effect: 'deny', requirement: {} },
+        ],
+      },
+      shareLinks: [{ id: 's-1', label: 'press', kind: 'shared_link', uses: 0, revoked_at: null }],
+    })
+
+    const opener = page.el.querySelector(`[data-testid="${button}"]`)
+    const dialog = opener.parentElement.querySelector('dialog')
+    const [cancel, confirm] = dialog.querySelectorAll('button')
+
+    opener.click()
+    expect(dialog.open).toBe(true)
+    expect(dialog.getAttribute('role')).toBe('alertdialog')
+    expect(document.getElementById(dialog.getAttribute('aria-labelledby')).textContent).toBe(
+      question,
+    )
+    expect(cancel.textContent.trim(), 'the safe answer comes first').toBe('Cancel')
+
+    cancel.click()
+    expect(dialog.open).toBe(false)
+    expect(remove).not.toHaveBeenCalled()
+
+    opener.click()
+    confirm.click()
+    expect(dialog.open).toBe(false)
+    expect(remove).toHaveBeenCalledTimes(1)
+    expect(remove.mock.calls[0][0]).toBe(`/o/acme/projects/guide${path}`)
+  })
+
+  // §9.5.1 (WCAG 3.1.2, RM-281).
+  it("marks a refusal's English as English, and nothing else", async () => {
+    errors = { binding: 'binding.not_verified: verify it first', rule: 'Le champ est obligatoire.' }
+    page = await mount(Access, { ...props(null), policy: { id: 'p-1', rules: [] } })
+
+    expect(page.el.querySelector('[data-testid="binding-error"]').getAttribute('lang')).toBe('en')
+    expect(page.el.querySelector('[data-testid="rule-error"]').hasAttribute('lang')).toBe(false)
+  })
+
+  // §9.5.1 (WCAG 3.3.1 and 3.3.3, RM-281): every field the controllers check.
+  it('says beside each field what was wrong with it', async () => {
+    formErrors = new Proxy({}, { get: (_, name) => `bad ${String(name)}`, has: () => true })
+    page = await mount(Access, {
+      ...props(null),
+      bindings: [{ id: 'b-1', name: 'links', type: 'shared_link', state: 'verifying' }],
+      policy: { id: 'p-1', rules: [] },
+    })
+    page.el.querySelector('[data-testid="test-login-links"]').click()
+    await nextTick()
+
+    const fields = [...page.el.querySelectorAll('[name]:not([type="checkbox"])')]
+    expect(fields.map((field) => field.name).sort()).toEqual(
+      [
+        ...['credential', 'password'],
+        ...['type', 'name', 'issuer', 'client_id', 'client_secret', 'provisioning', 'config'],
+        ...['label', 'effect', 'requirement', 'versions', 'paths'],
+        ...['binding_id', 'kind', 'label', 'expires_at', 'max_uses', 'password'],
+      ].sort(),
+    )
+
+    for (const field of fields) {
+      const message = document.getElementById(field.getAttribute('aria-describedby'))
+
+      expect(field.getAttribute('aria-invalid'), field.name).toBe('true')
+      expect(message.textContent, field.name).toBe(`bad ${field.name}`)
+      expect(message.getAttribute('role')).toBe('alert')
+      expect(message.closest('label'), 'not part of the field’s name').toBeNull()
+    }
+  })
+
+  it('calls no field wrong before the server has', async () => {
+    page = await mount(Access, { ...props(null), policy: { id: 'p-1', rules: [] } })
+
+    expect(page.el.querySelector('[aria-invalid], [aria-describedby]')).toBeNull()
+  })
+
+  // §9.5.1 (WCAG 2.4.5 and 2.4.1, RM-281).
+  it('links back to the project, before the main landmark', async () => {
+    page = await mount(Access, props(null))
+
+    const nav = page.el.querySelector('nav')
+    const links = [...nav.querySelectorAll('a')]
+
+    expect(nav.getAttribute('aria-label')).toBe('Project settings')
+    expect(links.map((a) => a.getAttribute('href'))).toEqual([
+      '/o/acme/projects/guide',
+      '/o/acme/projects/guide/access',
+    ])
+    expect(links.map((a) => a.getAttribute('aria-current'))).toEqual([null, 'page'])
+    expect(nav.compareDocumentPosition(page.el.querySelector('main'))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    )
   })
 })

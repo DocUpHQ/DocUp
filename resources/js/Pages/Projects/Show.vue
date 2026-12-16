@@ -3,11 +3,13 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Head, router, useForm } from '@inertiajs/vue3'
 import { fill } from '../../messages.js'
+import ProjectNav from '../../Components/ProjectNav.vue'
 import ScrollTable from '../../Components/ScrollTable.vue'
 
 const props = defineProps({
   organisation: { type: Object, required: true },
   project: { type: Object, required: true },
+  nav: { type: Object, required: true },
 
   // SPEC 8.7.11's composition rows. Each carries `reuse_warning` already
   // decided by App\Composition\CompositionSummary — this template renders
@@ -59,63 +61,11 @@ function wait(seconds) {
 <template>
   <Head :title="project.name" />
 
+  <ProjectNav :nav="nav" />
+
   <main class="mx-auto max-w-3xl p-8">
     <h1 class="text-2xl font-semibold">{{ project.name }}</h1>
     <p v-if="project.description" class="mt-2 text-gray-600">{{ project.description }}</p>
-
-    <!--
-      🛑 The project's own sub-pages, which had nothing linking to them.
-
-      SPEC 8.12.25 requires the policy simulator to exist "in the UI" and SPEC
-      8.16.2 requires the search engine's limits to be stated "in the product
-      UI, not only the documentation". Both were pages at URLs nothing
-      navigated to, which satisfies the letter and misses the point: the person
-      who fields "why can't I find `go`?" is not the person with the path.
-
-      🛑 The Analytics page is the one where it matters most: SPEC 8.17.1
-      makes enabling measurement a controller obligation under ePrivacy, and
-      the switch for it is on that page. An obligation a project administrator cannot
-      find is one they cannot discharge — and the same page is where they
-      read the k-threshold in force and the retention actually applied.
-    -->
-    <nav class="mt-6 flex flex-wrap gap-x-4 gap-y-2 text-sm" :aria-label="t.nav_label">
-      <a
-        class="text-blue-700 underline"
-        :href="`/o/${props.organisation.slug}/projects/${props.project.slug}/access`"
-        data-testid="access-link"
-        >{{ t.nav_access }}</a
-      >
-      <a
-        class="text-blue-700 underline"
-        :href="`/o/${props.organisation.slug}/projects/${props.project.slug}/search`"
-        data-testid="search-settings-link"
-        >{{ t.nav_search }}</a
-      >
-      <a
-        class="text-blue-700 underline"
-        :href="`/o/${props.organisation.slug}/projects/${props.project.slug}/policy/simulate`"
-        data-testid="policy-simulator-link"
-        >{{ t.nav_policy_simulator }}</a
-      >
-      <a
-        class="text-blue-700 underline"
-        :href="`/o/${props.organisation.slug}/projects/${props.project.slug}/analytics`"
-        data-testid="analytics-link"
-        >{{ t.nav_analytics }}</a
-      >
-      <a
-        class="text-blue-700 underline"
-        :href="`/o/${props.organisation.slug}/projects/${props.project.slug}/theme`"
-        data-testid="theme-link"
-        >{{ t.nav_theme }}</a
-      >
-      <a
-        class="text-blue-700 underline"
-        :href="`/o/${props.organisation.slug}/projects/${props.project.slug}/reader-chrome`"
-        data-testid="reader-chrome-link"
-        >{{ t.nav_reader_chrome }}</a
-      >
-    </nav>
 
     <dl class="mt-6 grid grid-cols-2 gap-2 text-sm">
       <dt class="text-gray-500">{{ t.visibility }}</dt>
@@ -199,6 +149,7 @@ function wait(seconds) {
           -->
           <p
             v-if="mount.reuse_warning"
+            lang="en"
             class="mt-3 rounded bg-amber-50 p-3 text-xs text-amber-900"
             data-testid="reuse-warning"
           >
@@ -264,6 +215,7 @@ function wait(seconds) {
         </p>
         <p
           v-if="breakGlassForm.errors.reason"
+          :lang="breakGlassForm.errors.refusal ? 'en' : undefined"
           class="mt-2 text-sm text-red-700"
           role="alert"
           data-testid="break-glass-refusal"

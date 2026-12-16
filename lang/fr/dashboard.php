@@ -13,6 +13,10 @@ return [
         'stay' => 'Rester connecté',
         'ended_title' => 'Vous avez été déconnecté',
         'ended' => 'Il ne s’est rien passé pendant :minutes minutes. Ce que vous avez saisi est toujours sur cette page : copiez-le avant de vous reconnecter.',
+        // La seconde limite, :hours heures après la connexion. Rien sur la page ne la repousse.
+        'ending_title' => 'Vous allez bientôt être déconnecté',
+        'ending' => 'Une session se termine :hours heures après la connexion, et la vôtre se termine dans environ :minutes min. Enregistrez votre travail maintenant. Vous déconnecter puis vous reconnecter ouvre une nouvelle session.',
+        'expired' => 'Une session se termine :hours heures après la connexion. Ce que vous avez saisi est toujours sur cette page : copiez-le avant de vous reconnecter.',
         'close' => 'Fermer',
     ],
 
@@ -67,6 +71,8 @@ return [
         'no' => 'non',
         'test_login' => 'Tester la connexion',
         'delete' => 'Supprimer',
+        'delete_binding_question' => 'Supprimer la liaison « :name » ? Les lecteurs ne pourront plus se connecter avec elle. Cette action est définitive.',
+        'cancel' => 'Annuler',
         'no_bindings' => 'Aucune liaison pour le moment.',
         'test_intro' => 'Tester :binding : présentez un identifiant émis sur cette liaison, comme le ferait un lecteur.',
         'credential' => 'Identifiant',
@@ -89,6 +95,9 @@ return [
         'create_policy' => 'Créer une politique',
         'zero_rules' => 'Cette politique n’a aucune règle, elle refuse donc tous les lecteurs. Ajoutez une règle pour laisser entrer quelqu’un.',
         'remove' => 'Retirer',
+        // Retirer une règle peut ouvrir l'accès autant que le restreindre : chaque question le dit.
+        'remove_allow_question' => 'Retirer la règle « :name » ? Les lecteurs qu’elle autorise peuvent perdre l’accès. Cette action est définitive.',
+        'remove_deny_question' => 'Retirer la règle « :name » ? Les lecteurs qu’elle refuse peuvent obtenir l’accès. Cette action est définitive.',
         'label' => 'Libellé',
         'effect' => 'Effet',
         'allow' => 'Autoriser',
@@ -107,6 +116,7 @@ return [
         'revoked' => 'révoqué',
         'live' => 'actif',
         'revoke' => 'Révoquer',
+        'revoke_question' => 'Révoquer « :name » ? Toute personne qui l’utilise perd l’accès. Cette action est définitive.',
         'binding' => 'Liaison',
         'max_uses' => 'Nombre maximal d’utilisations',
         'password_optional' => 'Mot de passe (facultatif)',
