@@ -84,6 +84,40 @@ final class EgressProxyConfigTest extends TestCase
         $this->assertFileDoesNotExist($this->dir.'/squid.conf');
     }
 
+    /**
+     * RM-287: a git server that answers HTTPS on another port. 🛑 The port is
+     * opened for that host alone, after the private addresses are refused and
+     * before every other port is.
+     */
+    public function test_a_port_is_opened_for_the_host_it_was_listed_with(): void
+    {
+        $conf = $this->render("pypi.org\ngit.example.org:8443\ngithub.com:443\ncode-1.example.org:3000\n");
+
+        $this->assertMatchesRegularExpression('/^acl docup_allowed dstdomain -n pypi\.org github\.com$/m', $conf);
+
+        $rules = <<<'CONF'
+            acl docup_host_git_example_org_8443 dstdomain -n git.example.org
+            acl docup_port_git_example_org_8443 port 8443
+            http_access allow CONNECT docup_host_git_example_org_8443 docup_port_git_example_org_8443
+            acl docup_host_code_1_example_org_3000 dstdomain -n code-1.example.org
+            acl docup_port_code_1_example_org_3000 port 3000
+            http_access allow CONNECT docup_host_code_1_example_org_3000 docup_port_code_1_example_org_3000
+            CONF;
+        $this->assertStringContainsString($rules, $conf);
+
+        $this->assertLessThan(strpos($conf, $rules), strpos($conf, 'http_access deny docup_forbidden_dst'), 'a private address is refused first');
+        $this->assertLessThan(strpos($conf, 'http_access deny CONNECT !TLS_port'), strpos($conf, $rules), 'and every other port is refused after');
+    }
+
+    /** A list of nothing but hosts with ports is a list, and admits nothing else. */
+    public function test_a_list_of_hosts_with_ports_admits_no_other(): void
+    {
+        $conf = $this->render("git.example.org:8443\n");
+
+        $this->assertSame(1, preg_match_all('/^http_access allow/m', $conf));
+        $this->assertStringNotContainsString('docup_allowed', $conf);
+    }
+
     /** The existing refusals still hold: a wildcard and a non-hostname. */
     public function test_a_wildcard_or_a_non_hostname_refuses_to_start(): void
     {

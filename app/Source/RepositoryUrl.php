@@ -25,6 +25,13 @@ namespace App\Source;
  */
 final readonly class RepositoryUrl
 {
+    /** The names three providers answer SSH on at port 443, and the host each stands for. */
+    private const array SSH_OVER_443 = [
+        'ssh.github.com' => 'github.com',
+        'altssh.gitlab.com' => 'gitlab.com',
+        'altssh.bitbucket.org' => 'bitbucket.org',
+    ];
+
     private function __construct(
         public string $scheme,
         public ?string $user,
@@ -128,6 +135,28 @@ final readonly class RepositoryUrl
             canonical: $scheme.'://'.$authority.'/'.$path,
             normalised: self::normalisedKey($scheme, $host, $port, $path),
         );
+    }
+
+    /**
+     * The HTTPS address of the same repository, which is how DocUp reads it
+     * (§8.3.1, RM-287).
+     *
+     * The ssh port is dropped: it says nothing about where the server answers
+     * HTTPS. Bitbucket Data Center puts its HTTPS repositories under `/scm`
+     * and its ssh ones at the root, so it needs to be told the provider.
+     *
+     * @param  Provider|null  $provider  the provider, where the caller knows it
+     * @return string an address for {@see self::parse()}
+     */
+    public function httpsAddress(?Provider $provider = null): string
+    {
+        if ($this->scheme === 'https') {
+            return $this->canonical;
+        }
+
+        $scm = $provider === Provider::BitbucketServer && ! str_starts_with($this->path, 'scm/') ? 'scm/' : '';
+
+        return 'https://'.(self::SSH_OVER_443[$this->host] ?? $this->host).'/'.$scm.$this->path.'.git';
     }
 
     /** The default port for this URL's scheme, when none was given. */

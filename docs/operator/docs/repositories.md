@@ -20,10 +20,32 @@ it saves a change.
 | GitLab | yes | no | no, you add it |
 | Gitea, Forgejo | yes | no | no, you add it |
 
-A self-hosted server has to answer on the standard HTTPS port.
+DocUp reads every repository over HTTPS. You can paste an SSH address
+(`git@…` or `ssh://…`), and DocUp stores and uses the HTTPS address of the same
+repository. A private one needs an account with a token: DocUp does not use
+deploy keys or a GitHub App.
 
-Use the repository's HTTPS address. DocUp cannot build from an SSH address
-(`git@…` or `ssh://…`) yet, and does not use deploy keys or a GitHub App.
+## Your own git server
+
+Builds can reach only the servers in `deploy/egress-allowlist.conf`, which
+starts with the public providers. Add yours at the end of that file, then
+restart the proxy:
+
+```text
+git.example.com
+```
+
+```bash
+docker compose restart proxy
+```
+
+If the server answers HTTPS on another port, give the port in the file
+(`git.example.com:8443`) and in the repository's address
+(`https://git.example.com:8443/docs/handbook`). DocUp looks for the server's
+API on the standard port, so on another port you connect repositories by
+address, and add the webhook by hand.
+
+Builds never connect to a private network address, whatever the file says.
 
 ## The token
 
