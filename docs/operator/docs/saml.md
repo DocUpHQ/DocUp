@@ -209,7 +209,7 @@ do not look alike:
 | `saml.config_invalid.refused` | This binding is missing its certificate or entity ID; fix the binding |
 
 ```bash
-docker compose exec app php artisan docup:audit:export --action-prefix saml.
+docker compose exec -T app php artisan docup:audit:export | grep '"action":"saml\.'
 ```
 
 Three of those are marked 🛑 because they are not things a correct provider

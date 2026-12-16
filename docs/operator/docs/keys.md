@@ -2,8 +2,8 @@
 
 DocUp holds three pieces of key material that live **outside** the database and
 outside every backup archive. Everything a build clones with, every TLS private
-key, every ACME account key, every identity-provider client secret and every
-private build variable is sealed under one of them.
+key, every ACME account key, every identity-provider client secret, every
+two-step sign-in secret and every private build variable is sealed under one of them.
 
 🛑 Losing them is not recoverable. §9.1.7 is explicit about it, and this page is
 the other half of that sentence: how to keep a copy, how to change the key
@@ -13,7 +13,7 @@ without downtime, and what to do on the day the copy is gone.
 
 | Variable | What it protects | What losing it costs |
 |---|---|---|
-| `APP_KEY` | the KEK every data key is wrapped under | every provider secret, certificate key and ACME account key, permanently |
+| `APP_KEY` | the KEK every data key is wrapped under | every provider secret, certificate key, ACME account key and two-step sign-in secret, permanently |
 | `APP_PREVIOUS_KEYS` | records not yet re-wrapped since the last rotation | whatever a rotation has not reached yet |
 | `DOCUP_AUDIT_KEY` | the audit log's HMAC chain (`k_audit`) | the log stays readable and stops being provable |
 
@@ -99,7 +99,7 @@ afterwards — byte for byte.
 
 ### What gets rotated
 
-All eight sealed families, in one pass:
+All ten sealed families, in one pass:
 
 | Table | Holds |
 |---|---|
@@ -111,12 +111,33 @@ All eight sealed families, in one pass:
 | `acme_accounts` | ACME account keys |
 | `grant_signing_keys` | the Ed25519 grant signing keys |
 | `auth_provider_bindings` | identity-provider client secrets |
+| `users` | two-step sign-in secrets and recovery codes |
+| `reader_identities` | where each directory reader is in your LDAP directory |
 
-A ninth sealed family added without a rotation entry fails CI. That tripwire
+An eleventh sealed family added without a rotation entry fails CI. That tripwire
 exists because the failure it prevents is silent: a rotation that misses a family
 reports success, the operator retires the old key, and those records become
 unrecoverable — discovered weeks later at a certificate renewal or a reader
 sign-in.
+
+### What removing the old key still changes
+
+Two things are tied to the key itself rather than sealed under it, so a
+rotation cannot carry them over:
+
+- **Dashboard sessions.** Cookies are encrypted with `APP_KEY`. Once the old key
+  is out of `APP_PREVIOUS_KEYS`, anyone who has not used the dashboard since the
+  rotation signs in again.
+- **Readers who sign in through an identity provider.** DocUp recognises a
+  returning reader by a keyed digest of the provider's identifier, and moves it
+  to the new key when they next sign in. A reader who has not signed in by the
+  time the old key goes is treated as a new reader. Their access is decided
+  from the provider's groups as before, but their earlier identity record stays
+  behind, separate, until its retention period ends.
+
+If you are not rotating because a key leaked, leave the old key in
+`APP_PREVIOUS_KEYS` for a few weeks, so that most people have come back before
+it goes. If it did leak, remove it as soon as `stranded` is zero.
 
 ### Rotation cannot read your secrets
 
@@ -147,8 +168,10 @@ family:
 - **Source-forge credentials** — issue a new token or deploy key at the forge and
   re-add the credential. Revoke the old one at the forge; DocUp can no longer
   tell you what it was, so you cannot identify it from here.
-- **Private build variables** — re-enter each one from the component settings
-  page. The variable **names** are stored in plaintext, so the list of what to
+- **Private build variables** — re-enter each one with
+  `PUT /api/v3/components/{component}/variables/{name}`. The variable **names**
+  are stored in plaintext, and `GET /api/v3/components/{component}/variables`
+  lists them, so the list of what to
   re-enter is intact even though the values are not.
 - **Incoming webhooks** — rotate the integration, then paste the new secret into
   the forge's webhook settings. Deliveries fail signature verification until you
@@ -164,6 +187,13 @@ family:
 - **Identity providers** — re-enter the client secret from the provider's own
   console. The client ID, the realm and the attribute mappings are plaintext and
   survive, so the binding itself does not need rebuilding.
+
+- **Two-step sign-in** — `docup:users:reset-two-step <email> --confirm` for each
+  person. They sign in with their password and set it up again. The same
+  command is the way back for somebody who has lost both their authenticator
+  and their recovery codes; make sure the request really came from them.
+- **Directory entries** — nothing to do. Each reader's entry is recorded again
+  when they next sign in, and the groups it gave them lapse until then.
 
 Finally, re-run `docup:keys:rotate` and confirm `stranded` is zero. Until it is,
 there are records in the database that no key opens, and nothing in the product

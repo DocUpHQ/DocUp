@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Docs;
 
 use App\Auth\Capability;
+use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Routing\Route as RouteDefinition;
 use Illuminate\Support\Facades\Route;
 use PHPUnit\Framework\Attributes\Test;
@@ -71,6 +72,111 @@ final class OperatorCommandsTest extends TestCase
             $this->assertStringContainsString('php artisan docup:', $line, $where);
             $this->assertDoesNotMatchRegularExpression('/(?<!\\\\)%/', $line, $where.' — cron splits the line at %');
         }
+    }
+
+    /**
+     * Every option a guide gives a `docup:` command is one it has (RM-289).
+     *
+     * Two pages told an operator to filter the audit export with an option
+     * that was never written.
+     */
+    #[Test]
+    public function every_option_the_guides_give_a_command_exists(): void
+    {
+        $commands = $this->app->make(Kernel::class)->all();
+        // What Artisan itself takes, whichever command it is given.
+        $everywhere = ['no-interaction', 'no-ansi', 'ansi', 'env', 'help', 'quiet', 'verbose', 'version'];
+        $missing = [];
+        $checked = 0;
+
+        foreach ($this->guides() as $name => $markdown) {
+            // A command continued over several lines is one command.
+            preg_match_all('/\b(docup:[a-z:-]*[a-z])\b([^`|\n]*)/', str_replace("\\\n", ' ', $markdown), $uses, PREG_SET_ORDER);
+
+            foreach ($uses as [, $command, $rest]) {
+                preg_match_all('/(?<![\w-])--([a-z][a-z-]+)/', $rest, $options);
+
+                foreach (array_diff($options[1], $everywhere) as $option) {
+                    $checked++;
+
+                    if (! isset($commands[$command]) || ! $commands[$command]->getDefinition()->hasOption($option)) {
+                        $missing[] = "{$name}: {$command} --{$option}";
+                    }
+                }
+            }
+        }
+
+        $this->assertSame([], $missing);
+        $this->assertGreaterThan(50, $checked, 'the guides give commands far more options than that, so the pattern has stopped matching');
+    }
+
+    /**
+     * SPEC 8.19.1: a path a guide tells somebody to call is one DocUp answers.
+     */
+    #[Test]
+    public function every_api_path_the_guides_name_exists(): void
+    {
+        $routes = [];
+
+        foreach (Route::getRoutes()->getRoutes() as $route) {
+            $routes[$this->shape('/'.$route->uri())] = true;
+        }
+
+        $missing = [];
+        $checked = 0;
+
+        foreach ($this->guides() as $name => $markdown) {
+            // Read the Docs has an /api/v3 of its own, which the migration page calls.
+            preg_match_all('#(?<!readthedocs\.org)/api/v3/[A-Za-z0-9_./{}<>$?=&-]*[A-Za-z0-9}>]#', $markdown, $paths);
+
+            foreach (array_unique($paths[0]) as $path) {
+                $checked++;
+
+                if (! isset($routes[$this->shape($path)])) {
+                    $missing[] = "{$name}: {$path}";
+                }
+            }
+        }
+
+        $this->assertSame([], $missing);
+        $this->assertGreaterThan(20, $checked, 'the guides name more paths than that, so the pattern has stopped matching');
+    }
+
+    /**
+     * Every setting a guide names is one DocUp reads (RM-289).
+     *
+     * Client-certificate sign-in could not be set up from the guide, because
+     * two of its four settings were written under other names.
+     */
+    #[Test]
+    public function every_setting_the_guides_name_is_read(): void
+    {
+        // Names the reader's own shell or proxy holds, and DocUp never sees.
+        $theirs = ['DOCUP_TOKEN', 'DOCUP_ASSERTION_SECRET'];
+        $read = $this->read('.env.example').$this->read('compose.yaml').$this->read('deploy/Dockerfile').$this->read('app/Config/HtmlContext.php');
+
+        // The last group sets the variables a build is given, which the author guide names.
+        foreach ([...glob(base_path('config/*.php')) ?: [], ...glob(base_path('compose.*.yaml')) ?: [], ...glob(base_path('deploy/*.sh')) ?: [], ...glob(base_path('app/Builds/{,*/}*.php'), GLOB_BRACE) ?: []] as $file) {
+            $read .= (string) file_get_contents($file);
+        }
+
+        $missing = [];
+        $checked = 0;
+
+        foreach ($this->guides() as $name => $markdown) {
+            preg_match_all('/\b(?:DOCUP|APP|DB|REDIS|MAIL|LOG|SESSION|QUEUE|CACHE)_[A-Z0-9_]*[A-Z0-9]\b/', $markdown, $settings);
+
+            foreach (array_diff(array_unique($settings[0]), $theirs) as $setting) {
+                $checked++;
+
+                if (preg_match('/\b'.$setting.'\b/', $read) !== 1) {
+                    $missing[] = "{$name}: {$setting}";
+                }
+            }
+        }
+
+        $this->assertSame([], $missing);
+        $this->assertGreaterThan(100, $checked, 'the guides name far more settings than that, so the pattern has stopped matching');
     }
 
     /** `deploy/fetch-entrypoint.sh` removes `.git`, and builds run under `set -euo pipefail`. */
@@ -148,6 +254,29 @@ final class OperatorCommandsTest extends TestCase
         }
 
         return null;
+    }
+
+    /** @return array<string, string> the README and every page of both guides, by path */
+    private function guides(): array
+    {
+        $pages = [];
+
+        foreach ([base_path('README.md'), ...glob(base_path('docs/*/docs/*.md')) ?: []] as $file) {
+            $pages[substr($file, strlen(base_path()) + 1)] = (string) file_get_contents($file);
+        }
+
+        return $pages;
+    }
+
+    /**
+     * An API path as a pattern-free shape: every parameter, whether a guide
+     * writes `{project}`, `<id>` or `$PROJECT`, becomes `{}`.
+     */
+    private function shape(string $path): string
+    {
+        $path = (string) preg_replace('/\?.*$/', '', $path);
+
+        return rtrim((string) preg_replace('#/(?:\{[^/]*\}|<[^/]*>|\$[A-Z_]+)#', '/{}', $path), '/');
     }
 
     /** @return list<string> the lines inside fenced code blocks */

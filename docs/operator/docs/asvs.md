@@ -1152,7 +1152,7 @@ DocUp ships no antivirus scanner.
 
 **Tested** · Level 1
 
-`docs/operator/docs/authentication.md` publishes every limit - 5 password attempts a minute, 5 two-factor codes, 10 passkey attempts - and 🛑 the clause this requirement really turns on: how malicious account lockout is prevented. The limiter is keyed on the submitted username AND the IP. Keyed on the IP alone one office locks itself out; keyed on the username alone an attacker locks out any account they can name, which turns a brute-force defence into a denial-of-service tool pointed at whoever they choose.
+`docs/operator/docs/authentication.md` publishes every limit - 5 password attempts a minute, 20 failed sign-ins an hour to one account, 5 two-factor codes, 10 passkey attempts - and 🛑 the clause this requirement really turns on: how malicious account lockout is prevented. The limiter is keyed on the submitted username AND the IP. Keyed on the IP alone one office locks itself out; keyed on the username alone an attacker locks out any account they can name, which turns a brute-force defence into a denial-of-service tool pointed at whoever they choose. The hourly limit on the account is keyed that way because many addresses defeat the pair, so it counts failures only and never holds an address the account has signed in from.
 
 <details><summary>Evidence (3)</summary>
 
@@ -1811,15 +1811,16 @@ A disabled or deleted identity loses every session: revoking a reader identity e
 
 **Not met** · Level 2
 
-Changing an authentication factor does not offer to end other sessions, because DocUp has no cross-session termination for a dashboard user.
+Changing an authentication factor does not offer to end other sessions. A changed or reset password ends them without asking; a changed second factor leaves them.
 
-**What limits the effect.** Password reset and MFA changes go through Laravel Fortify, which rotates the acting session's identifier and - for a password change - invalidates other sessions through the framework's own `AuthenticateSession` behaviour where it is enabled. What DocUp does NOT have is the explicit OPTION this requirement asks for: a prompt reading "sign out my other sessions". What stands in its place: the 12-hour absolute lifetime, which is short enough that an unended session is bounded without any action; the 15-minute idle limit; and the permission epoch, which is compared on every request, so a role change ends service for every session it applies to on the next request rather than at the next login. 🛑 For readers, which is the larger population and the one holding cross-domain sessions, the control DOES exist and is stronger than the requirement: revoking a reader identity ends every session everywhere at once. The gap is the dashboard's, where the population is the operator's own staff and the absolute lifetime is twelve hours. Recorded as a gap in `docs/operator/docs/sessions.md` under "What we have not built" rather than argued away, so a buyer reads it before asking.
+**What limits the effect.** `AuthenticateSession` runs on every dashboard request, so a session that was signed in with the old password is ended on its next one. What DocUp does NOT have is the explicit OPTION this requirement asks for, a prompt reading "sign out my other sessions", or any ending of them when the second factor changes. What stands in its place: the 12-hour absolute lifetime, which is short enough that an unended session is bounded without any action; the 15-minute idle limit; and the permission epoch, which is compared on every request, so a role change ends service for every session it applies to on the next request rather than at the next login. 🛑 For readers, which is the larger population and the one holding cross-domain sessions, the control DOES exist and is stronger than the requirement: revoking a reader identity ends every session everywhere at once. The gap is the dashboard's, where the population is the operator's own staff and the absolute lifetime is twelve hours. Recorded as a gap in `docs/operator/docs/sessions.md` under "What we have not built" rather than argued away, so a buyer reads it before asking.
 
 *Accepted 2026-12-09 in 15ce4d8.*
 
-<details><summary>Evidence (3)</summary>
+<details><summary>Evidence (4)</summary>
 
 - `tests/Feature/Docs/SessionsPageTest.php::test_the_page_names_what_is_not_built`
+- `tests/Feature/Auth/AccountSecurityTest.php::test_a_changed_password_signs_out_the_accounts_other_sessions`
 - `tests/Feature/SessionSecurityTest.php::test_a_session_past_its_absolute_lifetime_is_ended_even_when_active`
 - `tests/Feature/Readers/ReaderSessionTest.php::test_revoking_a_session_stops_service_on_the_next_request`
 
@@ -1873,7 +1874,7 @@ An administrator can end sessions for one identity or for all of them: revoke a 
 
 A user cannot list their own active sessions, and cannot terminate a chosen one. Not built.
 
-**What limits the effect.** There is no session-management screen in the dashboard. What exists is every other half of the lifecycle: a 15-minute idle limit, a 12-hour absolute limit that an active user cannot renew, an identifier regenerated on authentication and privilege change, and a permission epoch compared on every request. For readers, revoking an identity ends every session it holds, which is what this requirement is ultimately asking for - but it is an administrator's action rather than the user's own. 🛑 Stated as not built, in the page and here, rather than answered with the controls above as though they were the same thing. They are not: a user who suspects a stolen cookie has no self-service remedy and must ask an administrator. The 12-hour ceiling bounds the damage; it does not remove the need.
+**What limits the effect.** There is no session-management screen in the dashboard. What exists is every other half of the lifecycle: a 15-minute idle limit, a 12-hour absolute limit that an active user cannot renew, an identifier regenerated on authentication and privilege change, and a permission epoch compared on every request. For readers, revoking an identity ends every session it holds, which is what this requirement is ultimately asking for - but it is an administrator's action rather than the user's own. 🛑 Stated as not built, in the page and here, rather than answered with the controls above as though they were the same thing. They are not: a user who suspects a stolen cookie cannot see it in use or end that one session. Their own remedy is to change their password, which ends every other session on its next request.
 
 *Accepted 2026-12-09 in 15ce4d8.*
 

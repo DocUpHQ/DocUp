@@ -8,9 +8,11 @@ common beyond the word.
 | **Incoming** | A provider — GitHub, GitLab, Bitbucket, Gitea, Forgejo — telling DocUp that a repository changed | That the delivery came from the provider, so it may trigger a build |
 | **Outgoing** | DocUp telling *your* systems that something happened | That the body was written by DocUp and has not been altered |
 
-They are separate tables, separate secrets and separate pages in the
-dashboard, because a row in one is the authority to start a build and a row in
-the other is a destination for your events. Nothing lets one become the other.
+They are separate tables with separate secrets, because a row in one is the
+authority to start a build and a row in the other is a destination for your
+events. Incoming webhooks are set up on the **Repositories** page
+([Connecting repositories](repositories.md)); outgoing ones have no page, and
+are managed through the API as described here. Nothing lets one become the other.
 
 ## Outgoing: registering a destination
 

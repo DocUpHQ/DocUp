@@ -279,7 +279,8 @@ is where the reading stops being query jitter.
 
 Two other findings come out of the same check:
 
-- **a non-UTC `APP_TIMEZONE`** is a failure. Every stored timestamp and every
+- **an application time zone other than UTC** (`timezone` in `config/app.php`)
+  is a failure, and no setting changes it. Every stored timestamp and every
   comparison against one assumes UTC.
 - **a non-UTC database session time zone** is a failure for a subtler reason:
   timestamps are stored as UTC `DATETIME` strings and MySQL stores those

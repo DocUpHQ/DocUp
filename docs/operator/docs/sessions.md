@@ -149,9 +149,9 @@ shorten its own session because a provider would have.
 ## What we have not built
 
 - **No "sign out everywhere" button for dashboard users.** The revocation paths
-  above cover reader identities; a dashboard user's other sessions end at the
-  idle or absolute limit, or when their role changes. If you need one sooner,
-  changing the user's password rotates their session identifier.
+  above cover reader identities. A dashboard user who changes their password
+  ends their other sessions, each on its next request, and is not asked first.
+  Otherwise those end at the idle or the absolute limit.
 - **No session list in the dashboard.** A user cannot see their own active
   sessions and terminate a chosen one. ASVS V7.5.2 asks for this and DocUp does
   not have it; the compensating position is the short absolute lifetime and the

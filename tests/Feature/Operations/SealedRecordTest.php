@@ -7,8 +7,10 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Operations;
 
+use App\Credentials\EnvelopeEncrypter;
 use App\Operations\SealedRecord;
 use Illuminate\Support\Facades\Schema;
+use Laravel\Fortify\Fortify;
 use Tests\TestCase;
 
 /**
@@ -47,6 +49,8 @@ final class SealedRecordTest extends TestCase
         'App\Credentials\EnvelopeCipher::variableAad' => SealedRecord::ComponentVariables,
         'App\Credentials\EnvelopeCipher::webhookAad' => SealedRecord::WebhookIntegrations,
         'App\Credentials\EnvelopeCipher::outgoingWebhookAad' => SealedRecord::WebhookEndpoints,
+        'App\Credentials\EnvelopeCipher::twoFactorAad' => SealedRecord::TwoStepSignIn,
+        'App\Credentials\EnvelopeCipher::directoryEntryAad' => SealedRecord::DirectoryEntries,
         'App\Models\RepositoryCredential::aad' => SealedRecord::RepositoryCredentials,
         'App\Tls\CertificateStore::aad' => SealedRecord::Certificates,
         'App\Tls\Acme\AcmeAccountKey::aad' => SealedRecord::AcmeAccounts,
@@ -82,7 +86,7 @@ final class SealedRecordTest extends TestCase
      * The other direction. A case with no derivation behind it means the
      * rotation walks a table that nothing seals, which is harmless — but it
      * also means the mapping has drifted, and the next person to read the
-     * rotation report cannot tell which of the eight numbers means anything.
+     * rotation report cannot tell which of the numbers means anything.
      */
     public function test_every_family_has_a_derivation(): void
     {
@@ -122,6 +126,7 @@ final class SealedRecordTest extends TestCase
                 'id',
                 $family->identifierColumn(),
                 ...$family->aadColumns(),
+                ...$family->packedColumns(),
             ];
 
             foreach ($family->envelopes() as $envelope) {
@@ -157,7 +162,7 @@ final class SealedRecordTest extends TestCase
                 continue;
             }
 
-            $this->assertCount(1, $family->envelopes(), $family->value.' grew a second envelope');
+            $this->assertCount($family->packedColumns() === [] ? 1 : 0, $family->envelopes(), $family->value.' grew a second envelope');
         }
     }
 
@@ -185,6 +190,65 @@ final class SealedRecordTest extends TestCase
                 $family->value.' does not say what to replace the secret with'
             );
         }
+    }
+
+    /**
+     * 🛑 RM-291: every column Fortify seals is one the rotation re-wraps.
+     *
+     * Fortify's own source is read, so an upgrade that seals a third column
+     * fails here rather than at the sign-in after the next rotation.
+     */
+    public function test_every_column_fortify_seals_is_rotated(): void
+    {
+        $sealed = [];
+
+        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator(base_path('vendor/laravel/fortify/src'))) as $file) {
+            if ($file instanceof \SplFileInfo && $file->getExtension() === 'php') {
+                preg_match_all("/'(\w+)' => Fortify::currentEncrypter\(\)->encrypt\(/", (string) file_get_contents($file->getPathname()), $columns);
+                $sealed = [...$sealed, ...$columns[1]];
+            }
+        }
+
+        $sealed = array_values(array_unique($sealed));
+        sort($sealed);
+        $rotated = SealedRecord::TwoStepSignIn->packedColumns();
+        sort($rotated);
+
+        $this->assertSame($rotated, $sealed);
+        $this->assertInstanceOf(EnvelopeEncrypter::class, Fortify::currentEncrypter());
+    }
+
+    /**
+     * 🛑 RM-291: nothing in `app/` seals a stored value with the framework's
+     * own encrypter, which no rotation can re-wrap.
+     */
+    public function test_nothing_else_seals_with_the_frameworks_encrypter(): void
+    {
+        $allowed = ['Credentials'.DIRECTORY_SEPARATOR.'EnvelopeEncrypter.php'];
+        $checked = 0;
+
+        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator(app_path())) as $file) {
+            if (! $file instanceof \SplFileInfo || $file->getExtension() !== 'php') {
+                continue;
+            }
+
+            $checked++;
+            $path = substr($file->getPathname(), strlen(app_path()) + 1);
+            $source = implode('', array_map(
+                static fn (array|string $token): string => is_string($token) ? $token : (in_array($token[0], [T_COMMENT, T_DOC_COMMENT], true) ? '' : $token[1]),
+                token_get_all((string) file_get_contents($file->getPathname())),
+            ));
+
+            if (! in_array($path, $allowed, true)) {
+                $this->assertDoesNotMatchRegularExpression(
+                    "/\bCrypt::|(?<![>:\w])(?<!function )(?:en|de)crypt\(|'encrypted(?::\w+)?'/",
+                    $source,
+                    $path.' seals with the framework\'s encrypter; use EnvelopeEncrypter and add a SealedRecord case (§9.1.7)',
+                );
+            }
+        }
+
+        $this->assertGreaterThan(500, $checked);
     }
 
     /** Each family describes what it holds, and no two describe the same thing. */

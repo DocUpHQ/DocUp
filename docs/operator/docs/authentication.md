@@ -94,6 +94,7 @@ weak. Turn it on knowingly.
 | Control | Limit | Keyed on |
 |---|---|---|
 | Password attempts | 5 per minute | The submitted username **and** the IP address |
+| Failed sign-ins to one account | 20 an hour, from everywhere together | The submitted username. An address that has signed in to the account in the last 30 days is never held by it |
 | Two-factor code | 5 per minute | The pending login, which exists only between a correct password and a correct code |
 | Passkey attempts | 10 per minute | The credential id and the IP address |
 
@@ -102,8 +103,16 @@ a single address locks itself out the moment somebody fat-fingers their
 password five times. Keyed on the username alone, an attacker locks out any
 account they can name, at will — which turns a brute-force defence into a
 denial-of-service tool pointed at whoever they choose. Keyed on the pair, an
-attacker must own a new address for every five guesses and **cannot lock
-anybody out but themselves**.
+attacker must own a new address for every five guesses, and the pair limit
+**cannot lock anybody out but themselves**.
+
+**Why there is a limit on the account as well.** An attacker who does own many
+addresses gets five guesses a minute from each. The hourly limit stops that,
+and it has the weakness described above: a stranger can trip it. So it counts
+only failed attempts, and it never holds an address the account has signed in
+from in the last 30 days. Its owner, signing in from somewhere new during an
+attack, waits up to an hour. Tripping it writes a warning to the application
+log, with the account as a hash.
 
 There is no escalating lockout, no CAPTCHA and no adaptive scoring. The
 standard permits this; what it does not permit is a control nobody can find
@@ -168,7 +177,7 @@ strength, enforce it at your identity provider — the one place that knows.
 
 ## Related
 
-- [Who may read it](access.md) — the authorisation side, and the fifteen
+- [Who may read it](access.md) — the authorisation side, and the
   reason codes a refusal can carry
 - [Sessions and their limits](sessions.md) — what happens after you sign in
 - [Connecting an IdP](oidc.md) and [Connecting SAML](saml.md) — the federated

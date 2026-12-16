@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace App\Operations;
 
+use App\Credentials\EnvelopeEncrypter;
+
 /**
  * Every family of record sealed by §9.1.7's envelope cipher, in one place.
  *
@@ -38,6 +40,8 @@ enum SealedRecord: string
     case AcmeAccounts = 'acme_accounts';
     case GrantSigningKeys = 'grant_signing_keys';
     case AuthProviderBindings = 'auth_provider_bindings';
+    case TwoStepSignIn = 'users';
+    case DirectoryEntries = 'reader_identities';
 
     /** The table holding the envelopes. Also this case's value. */
     public function table(): string
@@ -57,6 +61,8 @@ enum SealedRecord: string
             self::AcmeAccounts => 'ACME account keys',
             self::GrantSigningKeys => 'the Ed25519 grant signing keys',
             self::AuthProviderBindings => 'identity-provider client secrets',
+            self::TwoStepSignIn => 'two-step sign-in secrets and recovery codes',
+            self::DirectoryEntries => 'where each directory reader is in your LDAP directory',
         };
     }
 
@@ -72,6 +78,8 @@ enum SealedRecord: string
             self::AcmeAccounts => '8.10.12',
             self::GrantSigningKeys => '8.12.11',
             self::AuthProviderBindings => '8.12.18',
+            self::TwoStepSignIn => '8.13.4',
+            self::DirectoryEntries => '8.12.4',
         };
     }
 
@@ -94,7 +102,7 @@ enum SealedRecord: string
         return match ($this) {
             self::RepositoryCredentials => 'issue a new token or deploy key at the forge and re-add the credential; '
                 .'the old one should be revoked there, since DocUp can no longer tell you what it was',
-            self::ComponentVariables => 're-enter each private variable from the component settings page; '
+            self::ComponentVariables => 're-enter each private variable through the API, PUT /api/v3/components/{component}/variables/{name}; '
                 .'the variable NAMES survive in plaintext, so the list of what to re-enter is intact',
             self::WebhookIntegrations => 'rotate the integration, then paste the new secret into the forge webhook settings',
             self::WebhookEndpoints => 'rotate the endpoint, then give the new secret to whoever verifies the signature',
@@ -106,6 +114,10 @@ enum SealedRecord: string
                 .'every reader session signed by the lost key is invalidated and readers sign in again',
             self::AuthProviderBindings => 're-enter the client secret from the identity provider console; '
                 .'the client ID, the realm and the mappings are plaintext and survive',
+            self::TwoStepSignIn => 'run docup:users:reset-two-step for each person it concerns; '
+                .'they sign in with their password and set up a new secret',
+            self::DirectoryEntries => 'nothing to enter: a new entry is recorded when the reader next signs in; '
+                .'until then their directory groups lapse',
         };
     }
 
@@ -131,6 +143,10 @@ enum SealedRecord: string
             'ciphertext' => 'ciphertext',
         ];
 
+        if ($this->packedColumns() !== []) {
+            return [];
+        }
+
         if ($this !== self::WebhookEndpoints) {
             return [$current];
         }
@@ -142,6 +158,24 @@ enum SealedRecord: string
             'wrapped' => 'previous_wrapped_key',
             'ciphertext' => 'previous_ciphertext',
         ]];
+    }
+
+    /**
+     * The columns that each hold a whole envelope as one string.
+     *
+     * These are the columns sealed through {@see EnvelopeEncrypter}, where the
+     * framework owns the schema and gives one column to one value. A family
+     * has these or {@see envelopes()}, never both.
+     *
+     * @return list<string>
+     */
+    public function packedColumns(): array
+    {
+        return match ($this) {
+            self::TwoStepSignIn => ['two_factor_secret', 'two_factor_recovery_codes'],
+            self::DirectoryEntries => ['sealed_directory_dn'],
+            default => [],
+        };
     }
 
     /**
@@ -157,7 +191,8 @@ enum SealedRecord: string
             self::WebhookIntegrations => ['organisation_id', 'repository_id'],
             self::WebhookEndpoints => ['organisation_id'],
             self::Certificates => ['host', 'fingerprint'],
-            self::AcmeAccounts, self::GrantSigningKeys, self::AuthProviderBindings => [],
+            self::AcmeAccounts, self::GrantSigningKeys, self::AuthProviderBindings,
+            self::TwoStepSignIn, self::DirectoryEntries => [],
         };
     }
 

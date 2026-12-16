@@ -92,10 +92,14 @@ One password, shared with whoever should read the documentation. Hashed with
 Argon2id at or above the OWASP floor (`m=19456, t=2, p=1`) — asserted by test,
 and `docup:doctor` checks the configuration.
 
-It is read from the request on every request rather than exchanged once for a
-cookie. A share link's secret is in a URL and has to leave it; a password is
-typed, and turning it into a long-lived cookie would mean storing a reusable
-credential in the browser for a secret you can only rotate by telling everybody.
+A reader types it once, on a page the dashboard host serves, and leaves with a
+reader session like any other. The password itself is never stored in the
+browser and never put in a URL. Each sign-in is its own session, so a second
+reader does not sign the first one out.
+
+🛑 **Changing the password ends every session the old one opened.** You change a
+shared password to shut somebody out, and a session that outlived the change
+would let them stay.
 
 A password grants whatever the rule naming its binding grants — it carries no
 scope of its own.
@@ -201,12 +205,12 @@ whether a human has completed a test login. `--project <slug>` narrows to the
 bindings in scope **for** that project, which includes the installation and
 organisation bindings governing it — not only the ones scoped to it.
 
-🛑 It also carries two warnings no dashboard screen exists for yet:
+🛑 It also carries two warnings. A project's **Access** page shows both for that
+project; this is where you see them for the whole installation:
 
 - **a degraded binding**, which is answering readers with a 503 right now;
 - **a reader policy with no rules**, which denies every reader. The denial is
-  structural — a policy's default effect is `deny` and cannot be anything else —
-  so this is the only place that tells you.
+  structural: a policy's default effect is `deny` and cannot be anything else.
 
 `--check` exits non-zero when either is true, which makes it usable from
 monitoring. `--json` gives the same thing machine-readably.

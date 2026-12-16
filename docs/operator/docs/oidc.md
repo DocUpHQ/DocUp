@@ -184,7 +184,7 @@ from an attack:
 | `oidc.implicit_flow_refused.refused` | A token arrived in a callback query; DocUp never asks for one |
 
 ```bash
-docker compose exec app php artisan docup:audit:export --action-prefix oidc.
+docker compose exec -T app php artisan docup:audit:export | grep '"action":"oidc\.'
 ```
 
 If the binding has gone `degraded`, readers are getting a 503 naming it and

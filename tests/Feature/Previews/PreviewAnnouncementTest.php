@@ -562,7 +562,7 @@ final class PreviewAnnouncementTest extends TestCase
             'clone_url' => 'https://github.com/acme/platform.git',
             'normalised_url' => 'https://github.com/acme/platform-'.bin2hex(random_bytes(3)),
             'default_branch' => 'main',
-            'provider_repo_id' => (string) random_int(1000, 9999999),
+            'provider_repo_id' => (string) random_int(1000, PHP_INT_MAX),
             'credential_id' => $credential->id,
         ])->save();
 

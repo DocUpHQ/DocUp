@@ -15,6 +15,8 @@ use App\Auth\TwoFactor\DisableTwoFactor;
 use App\Auth\TwoFactor\EnableTwoFactor;
 use App\Auth\TwoFactor\RegenerateRecoveryCodes;
 use App\Branding\CredentialPageBranding;
+use App\Credentials\EnvelopeCipher;
+use App\Credentials\EnvelopeEncrypter;
 use App\Http\Responses\StepUpConfirmedResponse;
 use App\Http\Responses\UniformPasswordResetLinkResponse;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -78,6 +80,11 @@ final class FortifyServiceProvider extends ServiceProvider
          * installation. Registering a handler for a feature that is off would
          * suggest the route exists.
          */
+        // 🛑 §9.1.7, RM-291: sealed in an envelope, so a key rotation reaches
+        // the two-step secrets too. Under the framework's own encrypter,
+        // retiring the old APP_KEY locks out everyone who has them.
+        Fortify::encryptUsing(new EnvelopeEncrypter(EnvelopeCipher::twoFactorAad()));
+
         Fortify::updateUserProfileInformationUsing(UpdateUserProfileInformation::class);
 
         // RM-67 (S1-05): one answer to a reset-link request, known address or

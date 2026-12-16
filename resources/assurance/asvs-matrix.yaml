@@ -3029,15 +3029,15 @@ requirements:
     level: 2
     disposition: gap
     claim: >-
-      Changing an authentication factor does not offer to end other sessions,
-      because DocUp has no cross-session termination for a dashboard user.
+      Changing an authentication factor does not offer to end other sessions.
+      A changed or reset password ends them without asking; a changed second
+      factor leaves them.
     control: >-
-      Password reset and MFA changes go through Laravel Fortify, which rotates
-      the acting session's identifier and - for a password change - invalidates
-      other sessions through the framework's own `AuthenticateSession`
-      behaviour where it is enabled. What DocUp does NOT have is the explicit
-      OPTION this requirement asks for: a prompt reading "sign out my other
-      sessions".
+      `AuthenticateSession` runs on every dashboard request, so a session that
+      was signed in with the old password is ended on its next one. What DocUp
+      does NOT have is the explicit OPTION this requirement asks for, a prompt
+      reading "sign out my other sessions", or any ending of them when the
+      second factor changes.
 
       What stands in its place: the 12-hour absolute lifetime, which is short
       enough that an unended session is bounded without any action; the
@@ -3057,6 +3057,7 @@ requirements:
     accepted_in: 15ce4d8
     tests:
       - tests/Feature/Docs/SessionsPageTest.php::test_the_page_names_what_is_not_built
+      - tests/Feature/Auth/AccountSecurityTest.php::test_a_changed_password_signs_out_the_accounts_other_sessions
       - tests/Feature/SessionSecurityTest.php::test_a_session_past_its_absolute_lifetime_is_ended_even_when_active
       - tests/Feature/Readers/ReaderSessionTest.php::test_revoking_a_session_stops_service_on_the_next_request
 
@@ -3119,9 +3120,9 @@ requirements:
 
       🛑 Stated as not built, in the page and here, rather than answered with
       the controls above as though they were the same thing. They are not: a
-      user who suspects a stolen cookie has no self-service remedy and must
-      ask an administrator. The 12-hour ceiling bounds the damage; it does not
-      remove the need.
+      user who suspects a stolen cookie cannot see it in use or end that one
+      session. Their own remedy is to change their password, which ends every
+      other session on its next request.
     accepted_on: '2026-12-09'
     accepted_in: 15ce4d8
     tests:
@@ -3604,13 +3605,16 @@ requirements:
     disposition: test
     claim: >-
       `docs/operator/docs/authentication.md` publishes every limit - 5 password
-      attempts a minute, 5 two-factor codes, 10 passkey attempts - and 🛑 the
+      attempts a minute, 20 failed sign-ins an hour to one account, 5 two-factor
+      codes, 10 passkey attempts - and 🛑 the
       clause this requirement really turns on: how malicious account lockout is
       prevented. The limiter is keyed on the submitted username AND the IP.
       Keyed on the IP alone one office locks itself out; keyed on the username
       alone an attacker locks out any account they can name, which turns a
       brute-force defence into a denial-of-service tool pointed at whoever they
-      choose.
+      choose. The hourly limit on the account is keyed that way because many
+      addresses defeat the pair, so it counts failures only and never holds an
+      address the account has signed in from.
     tests:
       - tests/Feature/Docs/AuthenticationPageTest.php::test_every_figure_is_read_from_the_code
       - tests/Feature/Docs/AuthenticationPageTest.php::test_the_page_explains_why_the_limiter_is_keyed_on_both

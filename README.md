@@ -163,9 +163,10 @@ visibility-filtered list of what you publish, with its own `robots.txt` and
 `sitemap.xml`. It is empty until you add a project, and it says nothing about
 how many private ones you have.
 
-Sign in on the dashboard. It lists and configures projects, but it has no
-form that creates one. Projects, components and the repositories they build
-from are created through the API. Mint yourself a token for it:
+Sign in on the dashboard. It lists and configures projects, and an
+organisation's **Repositories** page connects the repositories they build from.
+It has no form that creates a project or a component: those are created through
+the API, which can connect repositories too. Mint yourself a token for it:
 
 ```bash
 docker compose exec app php artisan docup:tokens:create you@example.com <organisation> \

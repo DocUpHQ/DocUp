@@ -298,7 +298,7 @@ it carries:
 - No cookies, in either direction: the routes are in no session group.
 
 If `DOCUP_ASSET_HOST` is unset, assets are served from the dashboard origin
-instead. That works and it is a degradation: `docup doctor` reports it.
+instead. That works and it is a degradation: `docup:doctor` reports it.
 
 ## Contrast
 

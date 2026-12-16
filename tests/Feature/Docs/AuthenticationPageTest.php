@@ -10,6 +10,7 @@ namespace Tests\Feature\Docs;
 use App\Auth\NotACommonPassword;
 use App\Auth\PasswordPolicy;
 use App\Docs\DogfoodPlan;
+use App\Providers\FortifyServiceProvider;
 use Illuminate\Translation\PotentiallyTranslatedString;
 use Tests\TestCase;
 
@@ -54,6 +55,18 @@ final class AuthenticationPageTest extends TestCase
         foreach (['5 per minute', '10 per minute'] as $limit) {
             $this->assertStringContainsString($limit, $page, 'a rate limit is undocumented: '.$limit);
         }
+
+        // RM-171's limit on the account, and the addresses it never holds.
+        $this->assertStringContainsString(
+            FortifyServiceProvider::ACCOUNT_FAILURES_PER_HOUR.' an hour',
+            $page,
+            'the limit on one account is undocumented',
+        );
+        $this->assertStringContainsString(
+            'in the last '.FortifyServiceProvider::KNOWN_CLIENT_DAYS.' days',
+            $page,
+            'the addresses the account limit never holds are undocumented',
+        );
     }
 
     /**
@@ -122,6 +135,7 @@ final class AuthenticationPageTest extends TestCase
         $this->assertStringContainsString('denial-of-service tool', $page);
         $this->assertStringContainsString('cannot lock', $page);
         $this->assertStringContainsString('out but themselves', $page);
+        $this->assertStringContainsString('a stranger can trip it', $page);
     }
 
     /**
