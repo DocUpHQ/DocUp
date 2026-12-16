@@ -224,6 +224,8 @@ final class Backup
                 throw new \RuntimeException('a file could not be copied into the archive: '.$relative);
             }
 
+            FileDate::keep($entry, $target.'/'.$relative);
+
             $size = (int) $entry->getSize();
             $files++;
             $bytes += $size;
