@@ -59,6 +59,10 @@ use Tests\Feature\Search\EngineContractTest;
  * limit buys nothing. That is what sets §8.16.1's Meilisearch threshold, and
  * `doctor` warns at it rather than leaving an operator to discover it.
  *
+ * That is the cost of starting from the term. When the scope is the smaller of
+ * the two, as it is for one project of a large installation, the query starts
+ * from the scope instead: see {@see self::SCOPE_FIRST_SECTIONS}.
+ *
  * ## 🛑 Boolean mode, and the escaping that makes it safe
  *
  * The query is built in `IN BOOLEAN MODE`, because §8.16.12's implicit AND and
@@ -106,6 +110,22 @@ final readonly class MysqlFulltextEngine implements SearchEngine
 
     /** Rows deleted per statement by {@see self::forgetSections()}. */
     private const int DELETE_BATCH = 1_000;
+
+    /**
+     * The largest scope, in sections, that a search starts from (RM-284).
+     *
+     * MySQL either reads every row the term matches and keeps those in scope,
+     * or reads every row in scope and keeps those that match. Measured over
+     * 500,000 sections with 10,000 in scope, the second took 45 ms against 87
+     * for a term in 5% of the corpus, 660 ms against 1,580 for one in nearly
+     * all of it, and 15 ms against 5 for a rare one. It reads the scope
+     * whatever the term, so the loss on a rare term grows with the scope; at
+     * this size it is about 20 ms, and a larger scope starts from the term.
+     */
+    private const int SCOPE_FIRST_SECTIONS = 20_000;
+
+    /** @param  int  $scopeFirstSections  the largest scope a search starts from; the default is the measured one */
+    public function __construct(private int $scopeFirstSections = self::SCOPE_FIRST_SECTIONS) {}
 
     public function driver(): SearchDriver
     {
@@ -328,6 +348,30 @@ final readonly class MysqlFulltextEngine implements SearchEngine
          * two. An additive bonus would make a +10 rank outrank a genuine match
          * on a page ranked 0, which is a ranking hint behaving like a filter.
          */
+        $inScope = [];
+
+        foreach ($keys as [$buildId, $buildGeneration]) {
+            $inScope[] = self::key($buildId);
+            $inScope[] = $buildGeneration;
+        }
+
+        $pairs = implode(', ', $pairs);
+
+        /*
+         * The two forms find the same rows with the same scores and differ in
+         * which index MySQL starts from. With `MATCH` in the `WHERE` it has no
+         * choice: InnoDB makes the FULLTEXT index the access path. In the
+         * select list it is worked out for each row the scope reads.
+         *
+         * 🛑 `matched > 0` and not `relevance > 0`: a page ranked -10 has a
+         * relevance of zero and is still a match (§8.16.3).
+         */
+        $fromScope = $this->startsFromScope($pairs, $inScope);
+        $condition = $fromScope
+            ? 'WHERE (d.build_id, d.build_generation) IN (%s) HAVING matched > 0'
+            : 'WHERE MATCH (d.title, d.heading_path, d.content) AGAINST (? IN BOOLEAN MODE)'
+                .' AND (d.build_id, d.build_generation) IN (%s)';
+
         $sql = <<<'SQL'
             SELECT d.build_id,
                    d.build_generation,
@@ -338,6 +382,7 @@ final readonly class MysqlFulltextEngine implements SearchEngine
                    d.page_title,
                    d.content,
                    d.page_rank,
+                   MATCH (d.title, d.heading_path, d.content) AGAINST (? IN BOOLEAN MODE) AS matched,
                    (
                        (
                            MATCH (d.title, d.heading_path, d.content) AGAINST (? IN BOOLEAN MODE)
@@ -347,34 +392,30 @@ final readonly class MysqlFulltextEngine implements SearchEngine
                        * (1 + (d.page_rank / 10))
                    ) AS relevance
               FROM search_documents d
-             WHERE MATCH (d.title, d.heading_path, d.content) AGAINST (? IN BOOLEAN MODE)
-               AND (d.build_id, d.build_generation) IN (%s)
+             %s
              ORDER BY relevance DESC, d.page_rank DESC, d.position ASC, d.id ASC
              LIMIT ?
             SQL;
 
         /*
-         * The bindings in the order the statement reads them: the three scored
-         * `MATCH` expressions with the two weights interleaved, then the
-         * `WHERE`'s own expression, then the scope pairs, then the limit.
+         * The bindings in the order the statement reads them: the match
+         * itself, the three scored `MATCH` expressions with the two weights
+         * interleaved, the `WHERE`'s own expression where it has one, the
+         * scope pairs, then the limit.
          */
         $bindings = [
+            $expression,
             $expression,
             self::TITLE_WEIGHT,
             $expression,
             self::HEADING_WEIGHT,
             $expression,
-            $expression,
+            ...($fromScope ? [] : [$expression]),
+            ...$inScope,
+            max(1, $limit),
         ];
 
-        foreach ($keys as [$buildId, $buildGeneration]) {
-            $bindings[] = self::key($buildId);
-            $bindings[] = $buildGeneration;
-        }
-
-        $bindings[] = max(1, $limit);
-
-        $rows = DB::select(sprintf($sql, implode(', ', $pairs)), $bindings);
+        $rows = DB::select(sprintf($sql, sprintf($condition, $pairs)), $bindings);
 
         $hits = [];
 
@@ -407,6 +448,27 @@ final readonly class MysqlFulltextEngine implements SearchEngine
         }
 
         return $hits;
+    }
+
+    /**
+     * Whether the scope is small enough to start from.
+     *
+     * Counted no further than the limit, and in the index alone, so asking
+     * costs a few milliseconds however large the scope is.
+     *
+     * @param  string  $pairs  one `(?, ?)` for each key
+     * @param  list<string|int>  $inScope  the keys, as the pairs bind them
+     */
+    private function startsFromScope(string $pairs, array $inScope): bool
+    {
+        $row = DB::selectOne(
+            'SELECT COUNT(*) AS sections FROM ('
+                .'SELECT 1 FROM search_documents WHERE (build_id, build_generation) IN ('.$pairs.') LIMIT ?'
+                .') AS counted',
+            [...$inScope, $this->scopeFirstSections + 1],
+        );
+
+        return (int) ($row->sections ?? 0) <= $this->scopeFirstSections;
     }
 
     public function sectionCount(): int
