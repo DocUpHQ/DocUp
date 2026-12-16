@@ -79,6 +79,12 @@ enum SourceRejection: string
     /** A port outside the allowlist, where the operator has configured one. */
     case PortNotAllowed = 'git_url.port_not_allowed';
 
+    /**
+     * 🛑 The credential was stored for another host. Connecting the two would
+     * send one provider's token to a server that is not that provider's.
+     */
+    case CredentialForAnotherHost = 'source.credential_for_another_host';
+
     // ----------------------------------------------------- address controls
 
     case HostNotResolvable = 'git_url.host_not_resolvable';

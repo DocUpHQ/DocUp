@@ -15,6 +15,7 @@ use App\Builds\RefResolver;
 use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Models\Repository;
+use App\Source\GitLogins;
 use App\Support\Uuid;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -42,8 +43,14 @@ use Illuminate\Support\Facades\DB;
  */
 final readonly class RefSync
 {
-    /** @param  RefResolver  $refs  a ref's commit, read without git (§8.5.1) */
-    public function __construct(private RefResolver $refs) {}
+    /**
+     * @param  RefResolver  $refs  a ref's commit, read without git (§8.5.1)
+     * @param  GitLogins  $logins  what a private repository is read with
+     */
+    public function __construct(
+        private RefResolver $refs,
+        private GitLogins $logins,
+    ) {}
 
     /**
      * Synchronise one project's versions against one repository's refs.
@@ -122,7 +129,7 @@ final readonly class RefSync
      */
     public function discover(Repository $repository): array
     {
-        $advertised = $this->refs->advertise($repository->clone_url);
+        $advertised = $this->refs->advertise($repository->clone_url, $this->logins->for($repository));
 
         $refs = [];
         $peeled = [];

@@ -46,18 +46,30 @@ final class WebhookSurface
      * §8.19.4's management surface, by distinct path.
      *
      * None of these receives a delivery: each sits inside the `api/v3` group
-     * behind `api.token` and a `token.can:` capability. A tenth path is a
+     * behind `api.token` and a `token.can:` capability. Another path is a
      * decision somebody records here rather than a route nothing notices.
      *
      * @var list<string>
      */
     public const MANAGEMENT = [
+        // §8.3.6: sets up a repository's webhook at its provider. It receives
+        // nothing from one.
+        'repositories/{repository}/webhook',
         'webhook-endpoints',
         'webhook-endpoints/{endpoint}',
         'webhook-endpoints/{endpoint}/deliveries',
         'webhook-endpoints/{endpoint}/deliveries/{delivery}',
         'webhook-endpoints/{endpoint}/deliveries/{delivery}/replay',
         'webhook-endpoints/{endpoint}/rotate',
+    ];
+
+    /**
+     * The dashboard's own, which sit behind a session and a capability.
+     *
+     * @var list<string>
+     */
+    public const array DASHBOARD = [
+        'o/{organisation}/repositories/{repository}/webhook',
     ];
 
     /**

@@ -126,7 +126,7 @@ final class FakeRunner
     /**
      * The stages that reached the runner, in order.
      *
-     * @return list<array{stage: string, export: bool, environment: list<string>, edit_url: string|null}>
+     * @return list<array{stage: string, git_username: string|null, export: bool, environment: list<string>, edit_url: string|null}>
      */
     public function jobs(): array
     {
@@ -139,7 +139,7 @@ final class FakeRunner
         $jobs = [];
 
         foreach (file($path, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [] as $line) {
-            /** @var array{stage: string, export: bool, environment: list<string>, edit_url: string|null} $job */
+            /** @var array{stage: string, git_username: string|null, export: bool, environment: list<string>, edit_url: string|null} $job */
             $job = json_decode($line, true, 8, JSON_THROW_ON_ERROR);
             $jobs[] = $job;
         }

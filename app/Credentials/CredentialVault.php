@@ -39,6 +39,7 @@ final readonly class CredentialVault
      *
      * @param  array<string, string>  $payload  the secret fields; see {@see CredentialKind::requiredFields()}
      * @param  string|null  $publicMaterial  a deploy key's public half, which is not secret
+     * @param  string|null  $actorId  who stored it, as raw 16 bytes
      *
      * @throws \InvalidArgumentException when the payload does not match the kind
      */
@@ -50,6 +51,7 @@ final readonly class CredentialVault
         string $displayName,
         array $payload,
         ?string $publicMaterial = null,
+        ?string $actorId = null,
     ): RepositoryCredential {
         $this->assertPayloadMatches($kind, $payload);
 
@@ -80,6 +82,7 @@ final readonly class CredentialVault
             action: 'credential.stored',
             actorType: ActorType::User,
             organisationId: $organisationId,
+            actorId: $actorId,
             subjectType: 'repository_credential',
             subjectId: $credential->id,
             payload: [
@@ -122,6 +125,22 @@ final readonly class CredentialVault
         );
 
         return $opened;
+    }
+
+    /**
+     * The credential's token for the provider's API, or null when it has none.
+     */
+    public function apiToken(RepositoryCredential $credential): ?SecretString
+    {
+        $field = $credential->kind->tokenField();
+
+        if ($field === null) {
+            return null;
+        }
+
+        $token = $this->open($credential)[$field] ?? null;
+
+        return $token instanceof SecretString && ! $token->isEmpty() ? $token : null;
     }
 
     /**

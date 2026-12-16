@@ -57,6 +57,7 @@ export function pagesFor(person) {
             '/user/confirm-password',
             '/installation/audit-export',
             `${org}/projects`,
+            `${org}/repositories`,
             project,
             `${project}/access`,
             `${project}/analytics`,

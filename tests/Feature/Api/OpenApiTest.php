@@ -17,6 +17,8 @@ use App\Auth\Role;
 use App\Domains\AgreeingResolvers;
 use App\Domains\DnsInstructions;
 use App\Domains\DomainVerifier;
+use App\Egress\DnsResolver;
+use App\Egress\Transport;
 use App\Http\Middleware\ResolveOrganisation;
 use App\Models\Domain;
 use App\Models\Organisation;
@@ -34,6 +36,8 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Symfony\Component\HttpFoundation\Response;
 use Tests\Support\FakeDnsRecords;
+use Tests\Support\FakeDnsResolver;
+use Tests\Support\FakeTransport;
 use Tests\TestCase;
 
 /**
@@ -372,6 +376,20 @@ final class OpenApiTest extends TestCase
     {
         $slug = 'oas'.bin2hex(random_bytes(3));
 
+        /*
+         * §8.3.7's listing: the provider's answers are the only thing here
+         * that is not the kernel's own. Before the first request, because
+         * the egress client keeps the transport it was made with.
+         */
+        $this->app->instance(DnsResolver::class, (new FakeDnsResolver)
+            ->stable('github.com', ['140.82.121.4'])
+            ->stable('api.github.com', ['140.82.121.6']));
+        $this->app->instance(Transport::class, (new FakeTransport)
+            ->json('https://api.github.com/user/orgs?per_page=100', [['login' => 'acme']])
+            ->json('https://api.github.com/user/repos?sort=full_name&per_page=30&page=1', [[
+                'id' => 7, 'full_name' => 'acme/docs', 'private' => true, 'default_branch' => 'main', 'description' => 'Docs',
+            ]]));
+
         // ---- the organisation: the one session-authenticated step (§8.13.6
         // ---- forbids any token from holding installation.organisation.create)
 
@@ -398,6 +416,17 @@ final class OpenApiTest extends TestCase
             'url' => 'https://github.com/'.$slug.'/docs.git',
             'provider' => 'github',
         ], $token);
+
+        // §8.3.3's account, whose listing the provider answers below.
+        $credential = $this->created('api.v3.repository-credentials.store', '/api/v3/repository-credentials', [
+            'provider' => 'github',
+            'name' => 'walked',
+            'token' => 'test-token-for-the-walk',
+        ], $token);
+
+        $this->assertResponse('api.v3.repositories.webhook.store', 'POST', $this->withToken($token)->postJson(
+            '/api/v3/repositories/'.$repository.'/webhook',
+        ));
 
         /*
          * Two teams and two components. `shared` is team-owned and carries a
@@ -696,6 +725,7 @@ final class OpenApiTest extends TestCase
             'version' => $version,
             'component' => $component,
             'repository' => $repository,
+            'credential' => $credential,
             'team' => $owners,
             'collection' => $collection,
             'domain' => $domain,

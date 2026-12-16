@@ -442,6 +442,32 @@ final class WebhookDeliveryTest extends TestCase
         );
     }
 
+    /**
+     * 🛑 A webhook added by hand is recognised by the first signed push it
+     * sends (§8.3.6). A ping or a forged push proves less than that, and
+     * believing it would stop the poll that is still building the repository.
+     */
+    public function test_only_a_signed_push_confirms_a_webhook_added_by_hand(): void
+    {
+        $this->repository->forceFill(['webhook_state' => 'manual_required'])->save();
+        $state = fn (): string => $this->repository->refresh()->webhook_state;
+
+        $ping = (string) json_encode(['zen' => 'Design for failure.']);
+        $this->postJson($this->url(), $this->decode($ping), [
+            ...$this->githubHeaders($ping, 'delivery-confirm-ping'), 'X-GitHub-Event' => 'ping',
+        ])->assertStatus(202);
+        $this->assertSame('manual_required', $state());
+
+        $push = $this->pushBody('refs/heads/main', 'dddddddd'.str_repeat('0', 32));
+        $this->postJson($this->url(), $this->decode($push), [
+            ...$this->githubHeaders($push, 'delivery-confirm-forged'), 'X-Hub-Signature-256' => 'sha256='.str_repeat('0', 64),
+        ])->assertStatus(401);
+        $this->assertSame('manual_required', $state());
+
+        $this->postJson($this->url(), $this->decode($push), $this->githubHeaders($push, 'delivery-confirm-push'))->assertStatus(202);
+        $this->assertSame('provisioned', $state());
+    }
+
     /** A disabled integration refuses without looking at the signature. */
     public function test_a_disabled_integration_refuses(): void
     {

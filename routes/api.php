@@ -34,6 +34,8 @@ use App\Http\Controllers\Api\DomainController;
 use App\Http\Controllers\Api\DomainMountController;
 use App\Http\Controllers\Api\DomainProofController;
 use App\Http\Controllers\Api\HeaderPolicyController;
+use App\Http\Controllers\Api\HostedOwnerController;
+use App\Http\Controllers\Api\HostedRepositoryController;
 use App\Http\Controllers\Api\NotificationSubscriptionController;
 use App\Http\Controllers\Api\OpenApiController;
 use App\Http\Controllers\Api\OrganisationController;
@@ -47,6 +49,8 @@ use App\Http\Controllers\Api\ReaderPolicyController;
 use App\Http\Controllers\Api\ReaderPolicyRuleController;
 use App\Http\Controllers\Api\RedirectRuleController;
 use App\Http\Controllers\Api\RepositoryController;
+use App\Http\Controllers\Api\RepositoryCredentialController;
+use App\Http\Controllers\Api\RepositoryWebhookController;
 use App\Http\Controllers\Api\ShareCredentialController;
 use App\Http\Controllers\Api\TeamController;
 use App\Http\Controllers\Api\TeamMemberController;
@@ -462,6 +466,36 @@ Route::prefix('api/v3')
         Route::delete('repositories/{repository}', [RepositoryController::class, 'destroy'])
             ->middleware('token.can:'.Capability::OrganisationRepositoryManage->value)
             ->name('api.v3.repositories.destroy');
+
+        Route::post('repositories/{repository}/webhook', [RepositoryWebhookController::class, 'store'])
+            ->middleware('token.can:'.Capability::OrganisationRepositoryManage->value)
+            ->name('api.v3.repositories.webhook.store');
+
+        /*
+         * §8.3.3's accounts and §8.3.7's listing. 🛑 The reads take the write
+         * capability too: each listing sends the organisation's token to its
+         * provider, and the answer names private repositories that nobody has
+         * connected to DocUp.
+         */
+        Route::get('repository-credentials', [RepositoryCredentialController::class, 'index'])
+            ->middleware('token.can:'.Capability::OrganisationRepositoryManage->value)
+            ->name('api.v3.repository-credentials.index');
+
+        Route::post('repository-credentials', [RepositoryCredentialController::class, 'store'])
+            ->middleware('token.can:'.Capability::OrganisationRepositoryManage->value)
+            ->name('api.v3.repository-credentials.store');
+
+        Route::delete('repository-credentials/{credential}', [RepositoryCredentialController::class, 'destroy'])
+            ->middleware('token.can:'.Capability::OrganisationRepositoryManage->value)
+            ->name('api.v3.repository-credentials.destroy');
+
+        Route::get('repository-credentials/{credential}/owners', [HostedOwnerController::class, 'index'])
+            ->middleware('token.can:'.Capability::OrganisationRepositoryManage->value)
+            ->name('api.v3.repository-credentials.owners.index');
+
+        Route::get('repository-credentials/{credential}/repositories', [HostedRepositoryController::class, 'index'])
+            ->middleware('token.can:'.Capability::OrganisationRepositoryManage->value)
+            ->name('api.v3.repository-credentials.repositories.index');
 
         Route::get('components', [ComponentController::class, 'index'])
             ->middleware('token.can:'.Capability::OrganisationView->value)

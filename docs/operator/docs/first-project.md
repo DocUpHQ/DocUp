@@ -79,7 +79,8 @@ An upload is a publish without a build. To have DocUp build from a repository
 instead, the token also needs `organisation.repository.manage` and
 `organisation.component.manage`. Then:
 
-1. `POST /api/v3/repositories` registers the repository.
+1. `POST /api/v3/repositories` registers the repository. For a private one,
+   [connect an account](repositories.md) first.
 2. `POST /api/v3/components` creates the component.
 3. `POST /api/v3/components/{component}/sources` points the component at the
    repository.

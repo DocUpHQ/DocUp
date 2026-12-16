@@ -30,6 +30,7 @@ nav:
       - Overview: operator/docs/index.md
       - Installing: operator/docs/installing.md
       - Your first project: operator/docs/first-project.md
+      - Connecting repositories: operator/docs/repositories.md
       - TLS and certificates: operator/docs/tls.md
       - Composition modes: operator/docs/composition.md
       - Redirects and crawlers: operator/docs/redirects.md

@@ -8,6 +8,8 @@ declare(strict_types=1);
 namespace Tests\Feature\Source;
 
 use App\Auth\OrganisationContext;
+use App\Credentials\CredentialKind;
+use App\Credentials\CredentialVault;
 use App\Egress\AddressGuard;
 use App\Egress\IpAddressClassifier;
 use App\Models\Component;
@@ -16,10 +18,12 @@ use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Models\Repository;
+use App\Models\RepositoryCredential;
 use App\Source\GitUrlPolicy;
 use App\Source\Provider;
 use App\Source\RepositoryConnector;
 use App\Source\SourceRefused;
+use App\Source\SourceRejection;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Tests\Support\FakeDnsResolver;
 use Tests\TestCase;
@@ -318,5 +322,46 @@ final class RepositoryConnectionTest extends TestCase
         $this->connector->attach($repository, $component, $sourcePath);
 
         return $component;
+    }
+
+    /**
+     * 🛑 git sends a repository's credential to whatever host its address
+     * names. One stored for another host is refused, and nothing is connected.
+     */
+    public function test_a_credential_for_another_host_is_refused(): void
+    {
+        $credential = $this->credentialFor(Provider::GitHub, 'github.com');
+
+        try {
+            $this->connector->connect($this->organisation->id, 'https://git.acme.test/acme/docs', credential: $credential);
+            $this->fail('a github.com token was given to git.acme.test');
+        } catch (SourceRefused $refused) {
+            $this->assertSame(SourceRejection::CredentialForAnotherHost, $refused->rejection);
+        }
+
+        $this->assertSame(0, Repository::query()->count());
+    }
+
+    /** A self-hosted server's name says nothing about what runs on it; its credential does. */
+    public function test_a_credential_says_which_provider_a_self_hosted_server_is(): void
+    {
+        $credential = $this->credentialFor(Provider::BitbucketServer, 'git.acme.test');
+
+        $repository = $this->connector->connect($this->organisation->id, 'https://git.acme.test/scm/DOCS/handbook', credential: $credential);
+
+        $this->assertSame(Provider::BitbucketServer, $repository->provider);
+        $this->assertSame($credential->id, $repository->credential_id);
+    }
+
+    private function credentialFor(Provider $provider, string $host): RepositoryCredential
+    {
+        return app(CredentialVault::class)->store(
+            $this->organisation->id,
+            CredentialKind::PersonalAccessToken,
+            $provider,
+            $host,
+            'A token',
+            ['token' => 'test-token'],
+        );
     }
 }

@@ -10,7 +10,6 @@ namespace Tests\Feature\Versions;
 use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
 use App\Auth\Role;
-use App\Builds\RefResolver;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
@@ -93,7 +92,7 @@ final class VersionSyncTest extends TestCase
             'provider_repo_id' => 'docs',
         ])->save();
 
-        $this->sync = new RefSync(app(RefResolver::class));
+        $this->sync = app(RefSync::class);
         $this->channels = new ChannelResolver;
     }
 
