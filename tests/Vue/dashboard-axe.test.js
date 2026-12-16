@@ -52,6 +52,7 @@ vi.mock('@inertiajs/vue3', () => ({
     patch: vi.fn(),
     delete: vi.fn(),
     visit: vi.fn(),
+    on: () => () => {},
     reload: vi.fn(),
   },
   // One banner showing, so the default layout's alert is audited too.
@@ -59,6 +60,7 @@ vi.mock('@inertiajs/vue3', () => ({
     props: {
       errors: {},
       unsafeBanners: ['DOCUP_ACKNOWLEDGE_UNSANDBOXED is on: builds run unsandboxed.'],
+      session: { idle_seconds: 900, t: { title: '[title]', text: '[text]', stay: '[stay]' } },
     },
   }),
   useForm: (fields) =>

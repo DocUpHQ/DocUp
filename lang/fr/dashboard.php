@@ -7,6 +7,15 @@ declare(strict_types=1);
 
 return [
 
+    'session' => [
+        'title' => 'Êtes-vous toujours là ?',
+        'text' => 'Vous serez déconnecté dans environ deux minutes, car il ne s’est rien passé depuis un moment.',
+        'stay' => 'Rester connecté',
+        'ended_title' => 'Vous avez été déconnecté',
+        'ended' => 'Il ne s’est rien passé pendant :minutes minutes. Ce que vous avez saisi est toujours sur cette page : copiez-le avant de vous reconnecter.',
+        'close' => 'Fermer',
+    ],
+
     /*
     | RM-24 (O-03) : la page d'accueil après la connexion.
     */
@@ -146,8 +155,11 @@ return [
         'views' => 'Vues',
         'busiest_day' => 'Jour le plus chargé, visiteurs uniques',
         'on_day' => 'le :day',
-        'bar_title' => ':day : :views vues, :visitors visiteurs',
         'nothing_yet' => 'Rien n’a encore été enregistré sur cette période.',
+        'window_label' => 'Période affichée',
+        'daily' => 'Chiffres de chaque jour',
+        'col_day' => 'Jour',
+        'col_visitors' => 'Visiteurs',
         'by_domain' => 'Par domaine',
         'by_domain_intro' => 'La même documentation servie sur plusieurs hôtes, pour que les chiffres s’additionnent au projet au lieu de s’y cacher.',
         'col_host' => 'Hôte',

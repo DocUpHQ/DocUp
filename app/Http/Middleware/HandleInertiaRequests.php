@@ -11,6 +11,7 @@ use App\Builds\Sandbox\SandboxPolicy;
 use App\Unsafe\UnsafeMode;
 use App\Unsafe\UnsafeModes;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Inertia\Middleware;
 
 final class HandleInertiaRequests extends Middleware
@@ -31,7 +32,21 @@ final class HandleInertiaRequests extends Middleware
             'locale' => app()->getLocale(),
             'installationName' => config('app.name', 'DocUp'),
             'unsafeBanners' => $this->unsafeBanners(),
+            'session' => $this->session(),
         ];
+    }
+
+    /**
+     * §8.13.3's idle limit, for the warning §9.5.1 (WCAG 2.2.1) asks for, or
+     * null for somebody who is not signed in and so has no limit to reach.
+     *
+     * @return array{idle_seconds: int, t: mixed}|null
+     */
+    private function session(): ?array
+    {
+        return Auth::check()
+            ? ['idle_seconds' => EnforceSessionLifetime::IDLE_MINUTES * 60, 't' => __('dashboard.session')]
+            : null;
     }
 
     /**

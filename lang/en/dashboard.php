@@ -8,6 +8,18 @@ declare(strict_types=1);
 return [
 
     /*
+    | The warning before the idle sign-out (§8.13.3, §9.5.1).
+    */
+    'session' => [
+        'title' => 'Are you still there?',
+        'text' => 'You will be signed out in about two minutes, because nothing has happened for a while.',
+        'stay' => 'Stay signed in',
+        'ended_title' => 'You have been signed out',
+        'ended' => 'Nothing happened for :minutes minutes. Anything you typed is still on this page, so copy it before you sign in again.',
+        'close' => 'Close',
+    ],
+
+    /*
     | RM-24 (O-03): the landing page after sign-in. 🛑 §9.5.2: every
     | user-visible string comes from a message file.
     */
@@ -147,8 +159,11 @@ return [
         'views' => 'Views',
         'busiest_day' => 'Busiest day, unique visitors',
         'on_day' => 'on :day',
-        'bar_title' => ':day: :views views, :visitors visitors',
         'nothing_yet' => 'Nothing recorded in this window yet.',
+        'window_label' => 'Period shown',
+        'daily' => 'Figures for each day',
+        'col_day' => 'Day',
+        'col_visitors' => 'Visitors',
         'by_domain' => 'By domain',
         'by_domain_intro' => 'The same documentation served on several hosts, so the figures add up to the project rather than hiding inside it.',
         'col_host' => 'Host',

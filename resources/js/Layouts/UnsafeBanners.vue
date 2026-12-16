@@ -14,6 +14,7 @@
 <script setup>
 import { usePage } from '@inertiajs/vue3'
 import { computed } from 'vue'
+import SessionWarning from './SessionWarning.vue'
 
 const page = usePage()
 const banners = computed(() => page.props.unsafeBanners ?? [])
@@ -31,5 +32,6 @@ const banners = computed(() => page.props.unsafeBanners ?? [])
       </p>
     </div>
     <slot />
+    <SessionWarning />
   </div>
 </template>

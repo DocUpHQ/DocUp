@@ -184,6 +184,7 @@ function ask() {
 
     <p
       v-if="refused"
+      role="status"
       class="mt-8 rounded bg-amber-50 p-4 text-sm text-amber-900"
       data-testid="refused"
     >
@@ -194,6 +195,7 @@ function ask() {
 
     <section v-if="answer" class="mt-8" data-testid="answer">
       <div
+        role="status"
         class="rounded p-4"
         :class="{
           'bg-green-50 text-green-900': verdict === 'allow',

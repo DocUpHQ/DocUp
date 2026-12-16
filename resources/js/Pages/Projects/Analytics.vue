@@ -136,11 +136,12 @@ function save() {
         <div class="flex items-baseline justify-between">
           <h2 class="text-lg font-medium">{{ t.traffic }}</h2>
 
-          <nav class="flex gap-2 text-sm">
+          <nav class="flex gap-2 text-sm" :aria-label="t.window_label">
             <a
               v-for="option in window.options"
               :key="option"
               :href="`?days=${option}`"
+              :aria-current="option === window.days ? 'true' : undefined"
               class="rounded px-2 py-1"
               :class="option === window.days ? 'bg-gray-900 text-white' : 'text-gray-600'"
               >{{ fill(t.days, { days: option }) }}</a
@@ -178,15 +179,40 @@ function save() {
           A bar per day. 🛑 Not a summed "unique visitors" figure: see the
           computed property for why that number cannot be added up.
         -->
-        <ol v-if="traffic.length" class="mt-4 flex h-24 items-end gap-1" data-testid="traffic-bars">
-          <li
-            v-for="row in traffic"
-            :key="row.day"
-            class="flex-1 bg-gray-300"
-            :style="{ height: `${Math.max(2, (row.views / peak) * 100)}%` }"
-            :title="fill(t.bar_title, { day: row.day, views: row.views, visitors: row.visitors })"
-          />
-        </ol>
+        <template v-if="traffic.length">
+          <!-- A picture of the table under it, so it is hidden from a screen
+               reader and nothing is only in it. -->
+          <div aria-hidden="true" class="mt-4 flex h-24 items-end gap-1" data-testid="traffic-bars">
+            <div
+              v-for="row in traffic"
+              :key="row.day"
+              class="flex-1 bg-gray-500"
+              :style="{ height: `${Math.max(2, (row.views / peak) * 100)}%` }"
+            />
+          </div>
+
+          <details class="mt-3 text-sm" data-testid="traffic-days">
+            <summary class="cursor-pointer text-gray-600">{{ t.daily }}</summary>
+            <ScrollTable :label="t.daily">
+              <table class="mt-3 w-full text-sm">
+                <thead class="text-left text-gray-600">
+                  <tr>
+                    <th scope="col" class="py-1">{{ t.col_day }}</th>
+                    <th scope="col" class="py-1 text-right">{{ t.col_views }}</th>
+                    <th scope="col" class="py-1 text-right">{{ t.col_visitors }}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="row in traffic" :key="row.day" class="border-t">
+                    <td class="py-1">{{ row.day }}</td>
+                    <td class="py-1 text-right">{{ row.views }}</td>
+                    <td class="py-1 text-right">{{ row.visitors }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </ScrollTable>
+          </details>
+        </template>
 
         <p v-else class="mt-4 text-sm text-gray-500">{{ t.nothing_yet }}</p>
       </section>
@@ -204,7 +230,7 @@ function save() {
               <tr>
                 <th scope="col" class="py-1">{{ t.col_host }}</th>
                 <th scope="col" class="py-1 text-right">{{ t.col_views }}</th>
-                <th scope="col" class="py-1 text-right" :title="t.visitor_days_note">
+                <th scope="col" class="py-1 text-right">
                   {{ t.col_visitor_days }}
                 </th>
               </tr>
@@ -218,6 +244,7 @@ function save() {
             </tbody>
           </table>
         </ScrollTable>
+        <p class="mt-2 text-xs text-gray-600">{{ t.visitor_days_note }}</p>
       </section>
 
       <!-- ───────────────────────────────────────────────────── top pages -->
@@ -230,7 +257,7 @@ function save() {
               <tr>
                 <th scope="col" class="py-1">{{ t.col_path }}</th>
                 <th scope="col" class="py-1 text-right">{{ t.col_views }}</th>
-                <th scope="col" class="py-1 text-right" :title="t.visitor_days_note">
+                <th scope="col" class="py-1 text-right">
                   {{ t.col_visitor_days }}
                 </th>
               </tr>
@@ -244,6 +271,7 @@ function save() {
             </tbody>
           </table>
         </ScrollTable>
+        <p class="mt-2 text-xs text-gray-600">{{ t.visitor_days_note }}</p>
       </section>
 
       <!-- ─────────────────────────────── SPEC 8.17.5's k-anonymous queries -->
@@ -254,13 +282,14 @@ function save() {
           {{ t.searches_intro_after }}
         </p>
 
+        <p v-if="queries.length" class="mt-2 text-xs text-gray-600">{{ t.peak_note }}</p>
         <ScrollTable v-if="queries.length" :label="t.searches">
           <table class="mt-3 w-full text-sm">
             <thead class="text-left text-gray-600">
               <tr>
                 <th scope="col" class="py-1">{{ t.col_query }}</th>
                 <th scope="col" class="py-1 text-right">{{ t.col_searches }}</th>
-                <th scope="col" class="py-1 text-right" :title="t.peak_note">
+                <th scope="col" class="py-1 text-right">
                   {{ t.col_peak }}
                 </th>
                 <th scope="col" class="py-1 text-right">{{ t.col_no_results }}</th>
