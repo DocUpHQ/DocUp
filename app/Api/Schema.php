@@ -133,7 +133,38 @@ final class Schema
             'submodules_enabled' => 'boolean',
             'state' => 'string',
             'webhook_state' => 'string',
+            'credential_id' => 'string',
             'created_at' => 'string',
+        ],
+        'repositoryCredential' => [
+            'id' => 'string',
+            'name' => 'string',
+            'kind' => 'string',
+            'provider' => 'string',
+            'host' => 'string',
+            'state' => 'string',
+            'last_used_at' => 'string',
+            'created_at' => 'string',
+        ],
+        'hostedOwner' => [
+            'name' => 'string',
+        ],
+        'hostedRepository' => [
+            'provider_repo_id' => 'string',
+            'full_name' => 'string',
+            'clone_url' => 'string',
+            'private' => 'boolean',
+            'archived' => 'boolean',
+            'default_branch' => 'string',
+            'description' => 'string',
+        ],
+        'webhookSetup' => [
+            'repository_id' => 'string',
+            'state' => 'string',
+            'reason' => 'string',
+            'url' => 'string',
+            'content_type' => 'string',
+            'events' => 'array',
         ],
         'component' => [
             'id' => 'string',
@@ -644,6 +675,12 @@ final class Schema
         'api.v3.repositories.index' => 'repository[]',
         'api.v3.repositories.show' => 'repository',
         'api.v3.repositories.store' => 'repository',
+        'api.v3.repositories.webhook.store' => 'webhookSetup',
+        'api.v3.repository-credentials.destroy' => '-',
+        'api.v3.repository-credentials.index' => 'repositoryCredential[]',
+        'api.v3.repository-credentials.owners.index' => 'hostedOwner[]',
+        'api.v3.repository-credentials.repositories.index' => 'hostedRepository[]',
+        'api.v3.repository-credentials.store' => 'repositoryCredential',
         'api.v3.schedules.destroy' => '-',
         'api.v3.schedules.index' => 'buildSchedule[]',
         'api.v3.schedules.show' => 'buildSchedule',
@@ -726,6 +763,10 @@ final class Schema
         // §8.12.14: the share credential's secret, answered once.
         'api.v3.projects.share-credentials.store' => ['secret'],
         'api.v3.tokens.rotate' => ['token'],
+        // §8.3.7's paging, and how many entries were not trusted.
+        'api.v3.repository-credentials.repositories.index' => ['next_cursor', 'left_out'],
+        // §8.3.6's signing secret: null unless somebody has to paste it.
+        'api.v3.repositories.webhook.store' => ['secret'],
         /*
          * 🛑 The signing secret and its note, and the pair is deliberate: the
          * secret is answered **once**, so the note beside it is what tells an

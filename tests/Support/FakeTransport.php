@@ -40,7 +40,7 @@ final class FakeTransport implements Transport
     /**
      * Answer this URL with a JSON body.
      *
-     * @param  array<string, mixed>  $document
+     * @param  array<array-key, mixed>  $document  an object, or a list of them
      */
     public function json(string $url, array $document, int $status = 200): self
     {

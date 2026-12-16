@@ -7,6 +7,7 @@ nav:
   - Operating DocUp: index.html
   - Installing: installing.html
   - Your first project: first-project.html
+  - Connecting repositories: repositories.html
   - TLS and certificates: tls.html
   - Composition modes: composition.html
   - Redirects and crawlers: redirects.html

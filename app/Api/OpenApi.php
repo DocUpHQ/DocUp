@@ -64,6 +64,7 @@ final class OpenApi
         'api.v3.domains.header-policies.update' => 200,
         // A probe and a transition act on a binding; neither creates one.
         'api.v3.projects.bindings.probe' => 200,
+        'api.v3.repositories.webhook.store' => 200,
         'api.v3.projects.bindings.transition' => 200,
         'api.v3.projects.theme-revisions.publish' => 200,
     ];

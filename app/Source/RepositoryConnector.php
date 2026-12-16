@@ -44,8 +44,12 @@ final readonly class RepositoryConnector
      * @param  string|null  $providerRepoId  the provider's own identifier, in
      *                                       whatever spelling it supplied;
      *                                       canonicalised here
+     * @param  RepositoryCredential|null  $credential  one stored for the same
+     *                                                 host as the URL's
+     * @param  string|null  $actorId  who connected it, as raw 16 bytes
      *
-     * @throws SourceRefused when §8.3.4 refuses the URL
+     * @throws SourceRefused when §8.3.4 refuses the URL, or the credential is
+     *                       another host's
      */
     public function connect(
         string $organisationId,
@@ -55,9 +59,22 @@ final readonly class RepositoryConnector
         ?RepositoryCredential $credential = null,
         bool $submodulesEnabled = false,
         bool $enforceAddressPolicy = true,
+        ?string $actorId = null,
     ): Repository {
         $inspected = $this->policy->inspect($url, $enforceAddressPolicy);
-        $provider ??= $inspected->provider;
+
+        /*
+         * 🛑 Before anything is stored. git sends the credential to whatever
+         * host the clone URL names, so this comparison is what keeps a
+         * github.com token away from a server somebody else runs.
+         */
+        if ($credential instanceof RepositoryCredential && $credential->provider_host !== $inspected->url->host) {
+            throw new SourceRefused(SourceRejection::CredentialForAnotherHost, $inspected->url->host);
+        }
+
+        // A self-hosted server's name says nothing about what runs on it, and
+        // whoever stored a credential for it did.
+        $provider ??= $credential instanceof RepositoryCredential ? $credential->provider : $inspected->provider;
 
         /*
          * 🛑 Canonicalise before storing or comparing. `{A1B2…}` and `a1b2…`
@@ -96,6 +113,7 @@ final readonly class RepositoryConnector
             action: 'repository.connected',
             actorType: ActorType::User,
             organisationId: $organisationId,
+            actorId: $actorId,
             subjectType: 'repository',
             subjectId: $repository->id,
             payload: [

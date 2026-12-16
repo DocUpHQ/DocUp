@@ -221,8 +221,28 @@ final readonly class WebhookIngestor
         }
 
         $integration->forceFill(['last_delivery_at' => now()])->save();
+        $this->confirmWebhook($integration);
 
         return VerifiedDelivery::accepted($integration, $events, $deliveryId, $event);
+    }
+
+    /**
+     * A signed push has arrived, so the webhook works, whoever added it.
+     *
+     * DocUp cannot see a webhook somebody added by hand, so this is how one is
+     * recognised: the repositories page stops asking for it, and §8.5.3's poll,
+     * which is for repositories with no working webhook, leaves it alone.
+     *
+     * 🛑 A push and nothing else. A ping or a pull request proves the secret
+     * and not that pushes are sent, and stopping the poll on one would stop
+     * the repository building.
+     */
+    private function confirmWebhook(WebhookIntegration $integration): void
+    {
+        Repository::query()
+            ->whereKey($integration->repository_id)
+            ->where('webhook_state', '!=', 'provisioned')
+            ->update(['webhook_state' => 'provisioned', 'webhook_checked_at' => now()]);
     }
 
     /**

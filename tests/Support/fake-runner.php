@@ -77,8 +77,14 @@ while (microtime(true) < $deadline && ! is_file($stop)) {
     /** @var array{commit_sha: string, files: list<string>, pages: array<string, string>, export: string, build_exit: int} $scenario */
     $scenario = json_decode((string) file_get_contents($scenarioPath), true, 16, JSON_THROW_ON_ERROR);
 
+    // Off the channel as the real runner takes it. Only the username is kept:
+    // it is what a test needs to see, and it is not the secret.
+    $credential = $spec->stage === Stage::Fetch ? $spool->takeCredential($jobId) : null;
+    $username = $credential !== null && preg_match('/^username=(.*)$/m', $credential, $found) === 1 ? $found[1] : null;
+
     file_put_contents($journal, json_encode([
         'stage' => $spec->stage->value,
+        'git_username' => $username,
         'export' => $spec->exportPath !== null,
         'environment' => array_keys($spec->environment),
         'edit_url' => $spec->environment['DOCUP_EDIT_URL_TEMPLATE'] ?? null,

@@ -69,6 +69,22 @@ enum CredentialKind: string
     }
 
     /**
+     * The field holding a token a provider accepts over HTTPS, or null.
+     *
+     * 🛑 Null for the two kinds that are keys, so a caller can decline one
+     * without opening it: an opening is audited, and one that could not have
+     * been used is a row nobody can explain.
+     */
+    public function tokenField(): ?string
+    {
+        return match ($this) {
+            self::PersonalAccessToken => 'token',
+            self::OAuth => 'access_token',
+            self::GitHubApp, self::DeployKey => null,
+        };
+    }
+
+    /**
      * Fields that may be present but are not required.
      *
      * @return list<string>
