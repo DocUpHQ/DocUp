@@ -26,8 +26,8 @@ namespace App\Portability;
  * twenty directories deep in the operator's downloads folder for no gain.
  *
  * 🛑 **A capture directory is untrusted data and is treated as such.**
- * `docup:import:rtd --capture` writes it, but the operator may have edited it,
- * copied it between machines, or been handed it — so:
+ * The operator saved it, and may have edited it, copied it between machines,
+ * or been handed it — so:
  *
  *  - the slug is checked against {@see RtdSlug} **before** it reaches a path,
  *    so no filename can be `../../.env`;
@@ -66,15 +66,14 @@ final readonly class RtdArchiveSource implements RtdSource
         return $out;
     }
 
-    public function redirects(string $slug): array
+    public function redirects(string $slug): ?array
     {
-        $out = [];
-
-        foreach ($this->rows($slug, 'redirects') as $row) {
-            $out[] = RtdRedirect::fromApi($row);
+        // Read the Docs' own refusal, saved as it was given.
+        if (array_keys($this->read($slug, 'redirects')) === ['detail']) {
+            return null;
         }
 
-        return $out;
+        return array_map(RtdRedirect::fromApi(...), $this->rows($slug, 'redirects'));
     }
 
     public function subprojects(string $slug): array
@@ -103,10 +102,12 @@ final readonly class RtdArchiveSource implements RtdSource
      * The rows of a captured collection.
      *
      * 🛑 Accepts both the paginated envelope and a bare list, because the two
-     * are what an operator will have: `--capture` writes the flattened list it
-     * imported, and somebody who saved a `curl` response by hand has the
-     * envelope with its `results` key. Refusing the envelope would make the
-     * obvious manual capture the wrong one.
+     * are what an operator will have: a saved `curl` response is the
+     * envelope with its `results` key, and several pages joined by hand are a
+     * list.
+     *
+     * Anything else is refused. A saved error page is an object too, and read
+     * as a list it would be a project with no versions.
      *
      * @return list<array<string, mixed>>
      *
@@ -119,6 +120,13 @@ final readonly class RtdArchiveSource implements RtdSource
         $list = array_key_exists('results', $payload) && is_array($payload['results'])
             ? $payload['results']
             : $payload;
+
+        if (! array_is_list($list)) {
+            throw PortabilityRefused::of(
+                PortabilityRejection::SourceMalformed,
+                $this->pathFor($slug, $resource).' holds no list of '.$resource,
+            );
+        }
 
         $rows = [];
 
