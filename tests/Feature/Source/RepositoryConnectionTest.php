@@ -25,6 +25,7 @@ use App\Source\RepositoryConnector;
 use App\Source\SourceRefused;
 use App\Source\SourceRejection;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\FakeDnsResolver;
 use Tests\TestCase;
 
@@ -132,6 +133,50 @@ final class RepositoryConnectionTest extends TestCase
             ->unique();
 
         $this->assertCount(2, $projectsReached);
+    }
+
+    /**
+     * RM-287: DocUp reads every repository over HTTPS, so an ssh address is
+     * kept as the HTTPS address of the same repository. Stored as typed, it
+     * was connected and could never be built.
+     */
+    #[DataProvider('sshAddresses')]
+    public function test_an_ssh_address_is_kept_as_its_https_one(string $typed, ?Provider $provider, string $kept): void
+    {
+        $repository = $this->connector->connect(
+            organisationId: $this->organisation->id,
+            url: $typed,
+            provider: $provider,
+            providerRepoId: '7',
+        );
+
+        $this->assertSame($kept, $repository->clone_url);
+        $this->assertSame(substr($kept, strlen('https://')), $repository->normalised_url);
+        $this->assertSame(parse_url($kept, PHP_URL_HOST), $repository->provider_host);
+    }
+
+    /** @return iterable<string, array{string, Provider|null, string}> */
+    public static function sshAddresses(): iterable
+    {
+        yield 'as a provider shows it' => ['git@github.com:acme/handbook.git', null, 'https://github.com/acme/handbook'];
+        yield 'as a url' => ['ssh://git@github.com/acme/handbook', null, 'https://github.com/acme/handbook'];
+        yield 'on a port of its own' => ['ssh://git@git.acme.test:2222/acme/handbook.git', Provider::Gitea, 'https://git.acme.test/acme/handbook'];
+        yield 'over port 443' => ['ssh://git@ssh.github.com:443/acme/handbook.git', null, 'https://github.com/acme/handbook'];
+        yield 'a name that ends in .git twice' => ['git@github.com:acme/dot.git.git', null, 'https://github.com/acme/dot.git'];
+        yield 'Bitbucket Data Center' => ['ssh://git@git.acme.test:7999/docs/handbook.git', Provider::BitbucketServer, 'https://git.acme.test/scm/docs/handbook'];
+        yield 'a personal project there' => ['ssh://git@git.acme.test:7999/~ada/notes.git', Provider::BitbucketServer, 'https://git.acme.test/scm/~ada/notes'];
+    }
+
+    /** An address connected before that is put right by connecting it again. */
+    public function test_an_ssh_address_already_stored_is_put_right(): void
+    {
+        $repository = $this->connector->connect($this->organisation->id, 'https://github.com/acme/handbook.git', providerRepoId: '7');
+        $repository->forceFill(['clone_url' => 'ssh://git@github.com/acme/handbook'])->save();
+
+        $again = $this->connector->connect($this->organisation->id, 'git@github.com:acme/handbook.git', providerRepoId: '7');
+
+        $this->assertSame($repository->id, $again->id);
+        $this->assertSame('https://github.com/acme/handbook', $again->refresh()->clone_url);
     }
 
     /**

@@ -41,6 +41,8 @@ final readonly class RepositoryConnector
      * Connect a repository, or return the one already connected.
      *
      * @param  string  $organisationId  raw 16 bytes
+     * @param  string  $url  an `https` or ssh address. An ssh one is stored,
+     *                       shown and read as its HTTPS form
      * @param  string|null  $providerRepoId  the provider's own identifier, in
      *                                       whatever spelling it supplied;
      *                                       canonicalised here
@@ -61,6 +63,19 @@ final readonly class RepositoryConnector
         bool $enforceAddressPolicy = true,
         ?string $actorId = null,
     ): Repository {
+        $address = RepositoryUrl::parse($url);
+
+        /*
+         * 🛑 DocUp has no ssh transport: a plan reads the branches over HTTPS,
+         * and the fetch's only way out is an HTTPS proxy. An ssh address was
+         * once stored as it was typed, and nothing could ever build it
+         * (RM-287). Changed before the address is checked, so that the
+         * address DocUp checks is the address git is given.
+         */
+        if ($address->scheme === 'ssh') {
+            $url = $address->httpsAddress($provider ?? $credential?->provider);
+        }
+
         $inspected = $this->policy->inspect($url, $enforceAddressPolicy);
 
         /*
@@ -199,6 +214,10 @@ final readonly class RepositoryConnector
             $repository->normalised_url = $inspected->url->normalised;
             $repository->clone_url = $inspected->url->canonical;
             $changes[] = 'normalised_url';
+        } elseif (str_starts_with($repository->clone_url, 'ssh://')) {
+            // Connected while ssh addresses were stored as typed (RM-287).
+            $repository->clone_url = $inspected->url->canonical;
+            $changes[] = 'clone_url';
         }
 
         if ($credential !== null && $repository->credential_id !== $credential->id) {

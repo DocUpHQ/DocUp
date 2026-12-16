@@ -484,7 +484,7 @@ return [
         'next_page' => 'Page suivante',
         'by_address' => 'Connecter un dépôt par son adresse',
         'address' => 'Adresse',
-        'address_help' => 'Une adresse `https://` ou `ssh://`.',
+        'address_help' => 'Une adresse `https://`. DocUp convertit une adresse SSH en celle-ci.',
         'account' => 'Compte',
         'no_account' => 'Aucun : le dépôt est public',
         'connected_heading' => 'Dépôts connectés',

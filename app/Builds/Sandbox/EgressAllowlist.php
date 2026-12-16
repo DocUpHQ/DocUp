@@ -33,7 +33,7 @@ use App\Builds\BuildConfig;
  */
 final readonly class EgressAllowlist
 {
-    /** @param list<string> $hosts */
+    /** @param list<string> $hosts each a name, or `name:port` for one that does not use 443 */
     private function __construct(public array $hosts, public string $path) {}
 
     /**
@@ -70,6 +70,9 @@ final readonly class EgressAllowlist
      * here and refused outright by the proxy's own renderer — the proxy is
      * the one that gets to be loud, because it can refuse to start.
      *
+     * An entry may end in a port, for a git server that answers HTTPS
+     * somewhere other than 443 (§8.3.1, RM-287). `name:443` is `name`.
+     *
      * @return list<string>
      */
     private static function parse(string $contents): array
@@ -79,11 +82,17 @@ final readonly class EgressAllowlist
         foreach (preg_split('/\R/', $contents) ?: [] as $line) {
             $host = trim(preg_replace('/#.*/', '', $line) ?? '');
 
-            if ($host === '' || ! self::isExactHostname($host)) {
+            if (preg_match('/^(.+?)(?::([1-9][0-9]{0,4}))?$/', $host, $parts) !== 1) {
                 continue;
             }
 
-            $hosts[strtolower($host)] = true;
+            $port = (int) ($parts[2] ?? 443);
+
+            if (! self::isExactHostname($parts[1]) || $port > 65_535) {
+                continue;
+            }
+
+            $hosts[strtolower($parts[1]).($port === 443 ? '' : ':'.$port)] = true;
         }
 
         return array_keys($hosts);
@@ -95,18 +104,6 @@ final readonly class EgressAllowlist
         return preg_match('/^(?!-)[A-Za-z0-9-]{1,63}(?<!-)(\.(?!-)[A-Za-z0-9-]{1,63}(?<!-))*$/', $host) === 1
             && ! str_starts_with($host, '.')
             && strlen($host) <= 253;
-    }
-
-    /**
-     * 🛑 Case-folded, exact. Never a suffix test: `permits('evilgithub.com')`
-     * must be false with `github.com` on the list, and `str_ends_with` would
-     * say otherwise. §8.3.6 made the same mistake available for repository
-     * hosts and §9.1.6's `ascii_bin` note exists because host comparison is
-     * byte-exact.
-     */
-    public function permits(string $host): bool
-    {
-        return in_array(strtolower(trim($host)), $this->hosts, true);
     }
 
     /** Whether no host could be read from the file. The proxy refuses to start then, so builds have no network at all. */

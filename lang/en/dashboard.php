@@ -488,7 +488,7 @@ return [
         'next_page' => 'Next page',
         'by_address' => 'Connect a repository by its address',
         'address' => 'Address',
-        'address_help' => 'An `https://` or `ssh://` address.',
+        'address_help' => 'An `https://` address. DocUp changes an SSH address to it.',
         'account' => 'Account',
         'no_account' => 'None: the repository is public',
         'connected_heading' => 'Connected repositories',
