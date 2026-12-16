@@ -341,6 +341,14 @@ services:
     # network" a property of the deployment rather than a promise - and
     # SPEC 8.5.12's boot self-test is what proves it on every start.
     networks: [data]
+    # The image's own `mysql` account, from the first process on (RM-288).
+    # Left to itself the image starts as root to take ownership of its data
+    # directory, which is already this account's, in a new volume and in one
+    # an earlier release made.
+    user: "999:999"
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
     command:
       - --innodb-buffer-pool-size=512M
       # SPEC 8.16.2 / ADR 0004: the three-character minimum token is the default
@@ -410,6 +418,12 @@ services:
     image: valkey/valkey:8-alpine@sha256:bed06242130285d540e3ab29a3a4128b72a05aeef0753d89320d5c1bd9a3998f
     restart: unless-stopped
     networks: [data]
+    # The image's own `valkey` account, for the reason `db` gives (RM-288).
+    user: "999:1000"
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
     command: ["valkey-server", "--save", "60", "1", "--appendonly", "no"]
     volumes:
       - cache:/data

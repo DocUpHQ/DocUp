@@ -1,0 +1,7 @@
+# The edge job's stack, with PHP writing down the headers it is given. Laid over
+# the stack for one step and taken off again; see forged-headers.sh.
+services:
+  app:
+    environment:
+      # The leading colon keeps the image's own directory and adds this one.
+      PHP_INI_SCAN_DIR: ":/app/tests/Edge/ini"
