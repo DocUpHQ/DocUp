@@ -27,6 +27,7 @@ use App\Http\Controllers\Projects\AccessPolicyController;
 use App\Http\Controllers\Projects\AccessPolicyRuleController;
 use App\Http\Controllers\Projects\AccessShareLinkController;
 use App\Http\Controllers\Projects\AnalyticsController;
+use App\Http\Controllers\Projects\ComponentCeilingController;
 use App\Http\Controllers\Projects\ReaderChromeController;
 use App\Http\Controllers\Projects\SearchSettingsController;
 use App\Http\Controllers\Projects\ThemeAssetUploadController;
@@ -335,6 +336,12 @@ Route::middleware(['auth', 'tenant'])
         Route::patch('projects/{project}/visibility', ProjectVisibilityController::class)
             ->middleware('stepup:project.visibility.update')
             ->name('projects.visibility.update');
+
+        // §8.7.7's loosening, offered where its absence is felt (RM-278). In
+        // the same window as the switch above: it decides who reads, too.
+        Route::put('projects/{project}/components/{component}/min-access', ComponentCeilingController::class)
+            ->middleware('stepup:organisation.component.manage')
+            ->name('projects.components.min-access');
 
         /*
          * 🛑 §8.12.25's policy simulator — "MUST exist in the UI".

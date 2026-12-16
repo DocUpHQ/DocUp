@@ -176,7 +176,8 @@ curl -s -X PUT "$DOCUP/api/v3/projects/$PROJECT/visibility" -H "Authorization: B
 
 Next, publish the pages and look at them. Pages keep the access level their
 project had when they were first published, which is why the project comes
-first. Last, open the versions:
+first. If you published first, see
+[Pages that stay locked](access.md#pages-that-stay-locked). Last, open the versions:
 
 ```
 for VERSION in $(curl -s "$DOCUP/api/v3/projects/$PROJECT/versions" -H "Authorization: Bearer $TOKEN" | jq -r '.data[].id'); do

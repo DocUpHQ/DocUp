@@ -11,6 +11,7 @@ use App\Access\BreakGlass;
 use App\Auth\Capability;
 use App\Builds\RecentBuilds;
 use App\Composition\CompositionSummary;
+use App\Composition\LockedComponents;
 use App\Http\Middleware\ResolveOrganisation;
 use App\Models\BreakGlassGrant;
 use App\Models\Organisation;
@@ -119,6 +120,12 @@ final class ProjectController
              * would eventually disagree.
              */
             'composition' => (new CompositionSummary)->forProject($project),
+
+            // §8.7.7's ceilings that still refuse readers this project admits
+            // (RM-278), and whether this person may open them.
+            'locked' => (new LockedComponents)->in($project),
+            'mayOpenComponents' => $request->user()->can(Capability::OrganisationComponentManage->value, $project->organisation_id) === true,
+            'opened' => $request->session()->get('component_opened'),
 
             // §8.5.23's queue position and estimated start, in the UI as well
             // as the API (RM-110), from the object the API serialises.

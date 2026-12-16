@@ -9,8 +9,10 @@ namespace App\Http\Controllers\Api;
 
 use App\Api\Presenter;
 use App\Auth\AccessLevel;
+use App\Composition\LockedComponents;
 use App\Http\Controllers\Api\Concerns\ResolvesApiSubjects;
 use App\Http\Controllers\Api\Concerns\ResolvesTokenActor;
+use App\Models\Project;
 use App\Versions\VersionOperations;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -64,6 +66,15 @@ final class VersionVisibilityController
             $this->actor($request),
         );
 
-        return new JsonResponse(['data' => Presenter::version($resolved->refresh())]);
+        $resolved->refresh();
+
+        return new JsonResponse([
+            'data' => Presenter::version($resolved),
+            // §8.7.7's ceilings do not follow the version, so the caller is
+            // told which components still refuse the readers it now admits.
+            'locked_components' => $resolved->project instanceof Project
+                ? (new LockedComponents)->in($resolved->project, $resolved)
+                : [],
+        ]);
     }
 }

@@ -17,6 +17,12 @@ const props = defineProps({
   // `injected` costs.
   composition: { type: Array, default: () => [] },
 
+  // SPEC 8.7.7: components whose own level still refuses readers this project
+  // admits, decided by App\Composition\LockedComponents (RM-278).
+  locked: { type: Array, default: () => [] },
+  mayOpenComponents: { type: Boolean, default: false },
+  opened: { type: Object, default: null },
+
   // SPEC 8.5.23: the latest builds, a queued one with its queue position and
   // estimated wait, computed by App\Builds\BuildProgress as the API's are.
   builds: { type: Array, default: () => [] },
@@ -31,6 +37,7 @@ const props = defineProps({
   t: { type: Object, required: true },
 })
 
+const openForm = useForm({ min_access: '' })
 const breakGlassForm = useForm({ reason: '' })
 
 function openBreakGlass() {
@@ -44,6 +51,19 @@ function openBreakGlass() {
 // control harder to turn off than on is one nobody turns off.
 function closeBreakGlass(uuid) {
   router.delete(`/o/${props.organisation.slug}/break-glass/${uuid}`, { preserveScroll: true })
+}
+
+function openComponent(component) {
+  openForm
+    .transform(() => ({ min_access: component.opens_to }))
+    .put(
+      `/o/${props.organisation.slug}/projects/${props.project.slug}/components/${component.component}/min-access`,
+      { preserveScroll: true },
+    )
+}
+
+function versionsOf(component) {
+  return component.versions.map((version) => version.slug).join(', ')
 }
 
 function when(iso) {
@@ -73,6 +93,68 @@ function wait(seconds) {
       <dt class="text-gray-500">{{ t.inherits_roles }}</dt>
       <dd>{{ project.inherits_organisation_roles ? t.yes : t.no }}</dd>
     </dl>
+
+    <p
+      v-if="opened"
+      class="mt-6 rounded border border-green-300 bg-green-50 p-3 text-sm text-green-900"
+      role="status"
+      data-testid="component-opened"
+    >
+      {{ fill(t.locked_opened, { name: opened.name }) }}
+      <template v-if="opened.versions.length">
+        {{ fill(t.locked_taken_down, { versions: opened.versions.join(', ') }) }}
+      </template>
+    </p>
+
+    <section
+      v-if="locked.length"
+      class="mt-6 rounded border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900"
+      aria-labelledby="locked-title"
+      data-testid="locked-components"
+    >
+      <h2 id="locked-title" class="text-lg font-semibold">{{ t.locked }}</h2>
+      <p class="mt-1">{{ t.locked_intro }}</p>
+      <p v-if="openForm.errors.min_access" class="mt-2 text-red-800" role="alert">
+        {{ openForm.errors.min_access }}
+      </p>
+
+      <ul class="mt-3 space-y-3">
+        <li v-for="component in locked" :key="component.component">
+          <p>
+            {{
+              fill(t.locked_row, {
+                name: component.name,
+                level: t.levels[component.min_access],
+                versions: versionsOf(component),
+              })
+            }}
+          </p>
+          <template v-if="mayOpenComponents">
+            <p class="mt-1">
+              {{ t.locked_consequence }}
+              <template v-if="component.other_projects">
+                {{ fill(t.locked_elsewhere, { count: component.other_projects }) }}
+              </template>
+            </p>
+            <button
+              type="button"
+              class="mt-2 rounded border border-amber-700 px-2 py-1"
+              :disabled="openForm.processing"
+              :data-testid="`open-${component.key}`"
+              @click="openComponent(component)"
+            >
+              {{
+                fill(t.locked_open, {
+                  name: component.name,
+                  level: t.levels[component.opens_to],
+                })
+              }}
+            </button>
+          </template>
+          <p v-else class="mt-1">{{ t.locked_ask }}</p>
+        </li>
+      </ul>
+    </section>
 
     <section class="mt-10" data-testid="builds">
       <h2 class="text-lg font-semibold">{{ t.builds }}</h2>

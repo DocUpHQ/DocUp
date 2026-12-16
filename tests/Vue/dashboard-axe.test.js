@@ -154,6 +154,19 @@ const PAGES = {
     organisation,
     project,
     nav: projectNav,
+    locked: [
+      {
+        component: 'c-1',
+        key: 'handbook',
+        name: 'Handbook',
+        min_access: 'members',
+        opens_to: 'public',
+        other_projects: 1,
+        versions: [{ slug: 'latest' }],
+      },
+    ],
+    mayOpenComponents: true,
+    opened: { name: 'API reference', versions: ['v2'] },
     builds: [
       {
         id: 'b-1',

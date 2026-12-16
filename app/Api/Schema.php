@@ -756,6 +756,8 @@ final class Schema
          * properties, not each version's.
          */
         'api.v3.organisations.projects.versions.index' => ['meta'],
+        'api.v3.projects.visibility' => ['locked_components'],
+        'api.v3.versions.visibility' => ['locked_components'],
         'api.v3.collections.index' => ['prefix_conventions'],
         'api.v3.components.grants.index' => ['capabilities', 'owner_team_id'],
         'api.v3.automation-rules.index' => ['actions_by_trigger', 'ref_kinds'],
