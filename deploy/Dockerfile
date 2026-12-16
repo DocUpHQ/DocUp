@@ -137,7 +137,7 @@ RUN apt-mark showauto > /tmp/base-auto \
 #
 # `pipefail` from here on, so a failure anywhere in a pipe fails the build and
 # not only one in its last command. An image built FROM this one inherits the
-# shell, and so does every stage below.
+# shell, and so do the stages below that start from it.
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 RUN find "$(php-config --extension-dir)" -name '*.so' -exec ldd '{}' + \

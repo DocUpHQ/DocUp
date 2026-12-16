@@ -828,7 +828,7 @@ Vue 3.5 and Tailwind 4 with no plugin technology of any kind - no Flash, no appl
 <details><summary>Evidence (3)</summary>
 
 - `tests/Feature/Governance/GovernanceArtefactsTest.php::test_the_release_workflow_attests_and_verifies_its_own_provenance`
-- `tests/Feature/Operations/FirstRunTest.php::test_neither_build_step_needs_a_host_toolchain`
+- `tests/Feature/Assurance/ClientSideTechnologyTest.php::test_no_page_or_script_uses_plugin_technology`
 - `tests/Feature/Operations/FirstRunTest.php::test_doctor_reports_on_the_compiled_dashboard_assets`
 
 </details>

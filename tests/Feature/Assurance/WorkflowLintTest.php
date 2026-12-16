@@ -126,8 +126,9 @@ final class WorkflowLintTest extends TestCase
     /**
      * 🛑 hadolint lints every tracked Dockerfile, found rather than listed, at
      * its default threshold, obeys no `# hadolint ignore=` comment, and
-     * switches off only the three rules SPEC §19 accepts (decision 47), for
-     * every file alike.
+     * switches off only the three rules SPEC §19 accepts (decision 47), plus
+     * one exception: one named rule, for one file, until a date no more than
+     * 90 days ahead (decision 48).
      */
     public function test_hadolint_lints_every_dockerfile_and_obeys_no_pragma(): void
     {
@@ -136,15 +137,44 @@ final class WorkflowLintTest extends TestCase
 
         $this->assertStringContainsString("git ls-files -z -- '*Dockerfile' '*Dockerfile.*' '*.dockerfile'", $script, 'a Dockerfile not in the list is never linted');
         $this->assertStringContainsString('if [ "${#files[@]}" -eq 0 ]; then', $script, 'a lint of no files passes');
-        $this->assertCount(1, $commands, 'a second hadolint run is an exception for some file');
-        [$main] = $commands;
+        $this->assertCount(2, $commands, 'hadolint runs other than the main lint and the one exception');
+        [$main, $exception] = $commands;
 
-        $this->assertStringContainsString('"${files[@]/#//repo/}"', $main, 'the Dockerfiles found are not the ones linted');
+        // Every file found is linted by the main run, except the one the
+        // exception names, and that one only while the exception is live.
+        $this->assertStringContainsString('"${lint[@]/#//repo/}"', $main, 'the Dockerfiles found are not the ones linted');
+        $this->assertStringContainsString('for file in "${files[@]}"; do'."\n".'[ "$file" = "$excepted" ] || lint+=("$file")', self::unindented($script), 'the main lint drops a file other than the excepted one');
+        $this->assertStringContainsString('if [ -n "$excepted" ]; then', $script, 'the excepted file is not linted at all');
+        $this->assertStringContainsString('"/repo/${excepted}"', $exception, 'the exception lints a file other than the one it names');
 
         // 🛑 SPEC §19: three rules are accepted everywhere, and
         // only these. Accepting a fourth is a change to the gate, so it fails
         // here until the decision and this list change with it.
         $this->assertSame(['DL3008', 'DL3018', 'DL3059'], self::ignored($main), 'hadolint: the rules switched off are not the three SPEC §19 accepts');
+
+        // 🛑 Decision 48: the runner's root user, DL3002, and nothing else.
+        $this->assertSame(1, preg_match('/^\s*excepted=(\S+)$/m', $script, $file), 'the exception names no file');
+        $this->assertSame('deploy/Dockerfile', $file[1] ?? null, 'the exception names a file decision 48 does not');
+        $this->assertSame(['DL3002', 'DL3008', 'DL3018', 'DL3059'], self::ignored($exception), 'hadolint: the exception switches off more than DL3002');
+
+        // 🛑 It is the runner's alone. hadolint takes an exception for a file
+        // and not for a stage, so the rule is held here for the other stages.
+        $rooted = [];
+
+        foreach (preg_split('/^(?=FROM )/m', (string) file_get_contents(self::ROOT.'/deploy/Dockerfile')) ?: [] as $stage) {
+            if (preg_match('/^FROM \S+ AS (\S+)$/m', $stage, $name) === 1 && preg_match('/^USER\s+(0|root)\b/mi', $stage) === 1) {
+                $rooted[] = $name[1];
+            }
+        }
+
+        $this->assertSame(['runner'], $rooted, 'deploy/Dockerfile: a stage other than the runner names root, or the exception has nothing left to except');
+
+        // The date it lapses: at most 90 days ahead, like an acceptance in
+        // .trivyignore.yaml, so keeping it means writing a new date.
+        $this->assertSame(1, preg_match('/if \[ "\$\(date -u \+%Y%m%d\)" -ge (\d{8}) \]; then\n\s*excepted=\n\s*fi/', $script, $until), 'the exception has no date on which it lapses');
+        $lapses = \DateTimeImmutable::createFromFormat('!Ymd', $until[1] ?? '', new \DateTimeZone('UTC'));
+        $this->assertNotFalse($lapses);
+        $this->assertLessThanOrEqual(90, (new \DateTimeImmutable('today', new \DateTimeZone('UTC')))->diff($lapses)->days, 'the exception lapses more than 90 days from now');
 
         // `--style RULE` demotes a rule below the `info` threshold, which
         // passes it as surely as `--ignore`, and hadolint reads its whole
@@ -268,6 +298,12 @@ final class WorkflowLintTest extends TestCase
         sort($rules);
 
         return $rules;
+    }
+
+    /** A script with each line's indentation removed, to match lines whatever their nesting. */
+    private static function unindented(string $script): string
+    {
+        return (string) preg_replace('/^[ \t]+/m', '', $script);
     }
 
     private static function dockerCommand(string $script): string
