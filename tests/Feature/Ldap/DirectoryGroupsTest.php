@@ -18,6 +18,8 @@ use App\Auth\Providers\Ldap\DirectoryGroups;
 use App\Auth\Providers\Ldap\LdapAuthenticator;
 use App\Auth\Providers\Ldap\LdapRefused;
 use App\Auth\Providers\Ldap\LdapRejection;
+use App\Credentials\EnvelopeCipher;
+use App\Credentials\EnvelopeEncrypter;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ReaderIdentity;
@@ -30,7 +32,6 @@ use App\Serving\SnapshotProject;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Tests\Support\AbuseCorpus;
 use Tests\TestCase;
@@ -512,7 +513,7 @@ final class DirectoryGroupsTest extends TestCase
     {
         $identity = $this->reader();
 
-        $this->update($identity, ['sealed_directory_dn' => Crypt::encryptString(self::DANA_DN)]);
+        $this->update($identity, ['sealed_directory_dn' => (new EnvelopeEncrypter(EnvelopeCipher::directoryEntryAad($identity->id)))->encrypt(self::DANA_DN)]);
         $this->confirm($identity, secondsAgo: $confirmedSecondsAgo);
 
         return $identity;

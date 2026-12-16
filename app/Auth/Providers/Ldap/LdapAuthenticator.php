@@ -13,9 +13,10 @@ use App\Auth\Providers\Federation\ProvisioningMode;
 use App\Auth\Providers\Federation\ProvisioningRefused;
 use App\Auth\Providers\Federation\ReaderProvisioning;
 use App\Auth\Providers\Federation\ReaderSubject;
+use App\Credentials\EnvelopeCipher;
+use App\Credentials\EnvelopeEncrypter;
 use App\Models\ReaderIdentity;
 use Illuminate\Contracts\Encryption\DecryptException;
-use Illuminate\Support\Facades\Crypt;
 
 /**
  * §8.12.18's LDAP sign-in, orchestrated once.
@@ -281,7 +282,7 @@ final readonly class LdapAuthenticator
             return;
         }
 
-        $dn = self::openEntry($identity->sealed_directory_dn);
+        $dn = self::openEntry($identity);
 
         if ($dn === null) {
             throw LdapRefused::of(LdapRejection::SubjectNotFound, 'no directory entry is on record for this reader');
@@ -359,7 +360,7 @@ final readonly class LdapAuthenticator
         $updates = ['directory_checked_at' => date('Y-m-d H:i:s.v', $now)];
 
         if ($dn !== null) {
-            $updates['sealed_directory_dn'] = Crypt::encryptString($dn);
+            $updates['sealed_directory_dn'] = self::sealerFor($identity)->encrypt($dn);
         }
 
         /*
@@ -383,19 +384,27 @@ final readonly class LdapAuthenticator
      * that is the one an erased entry gets: nothing is confirmed, the groups
      * lapse, and the reader's next sign-in records the entry again.
      */
-    private static function openEntry(?string $sealed): ?string
+    private static function openEntry(ReaderIdentity $identity): ?string
     {
+        $sealed = $identity->sealed_directory_dn;
+
         if ($sealed === null || $sealed === '') {
             return null;
         }
 
         try {
-            $dn = Crypt::decryptString($sealed);
+            $dn = self::sealerFor($identity)->decrypt($sealed, unserialize: false);
         } catch (DecryptException) {
             return null;
         }
 
         return $dn === '' ? null : $dn;
+    }
+
+    /** Seals this reader's entry to their own row, under a key a rotation can re-wrap (§9.1.7). */
+    private static function sealerFor(ReaderIdentity $identity): EnvelopeEncrypter
+    {
+        return new EnvelopeEncrypter(EnvelopeCipher::directoryEntryAad($identity->id));
     }
 
     /**
