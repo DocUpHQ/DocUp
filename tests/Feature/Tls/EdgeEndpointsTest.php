@@ -254,9 +254,19 @@ final class EdgeEndpointsTest extends TestCase
         $this->assertSame('', $response->getContent());
     }
 
-    /** @return TestResponse<Response> */
+    /**
+     * Ask as the proxy does: from loopback, and with no organisation declared.
+     *
+     * 🛑 Nothing on the handshake path knows whose a hostname is. Leaving this
+     * test's own organisation declared hid a refusal of every custom domain
+     * (RM-285).
+     *
+     * @return TestResponse<Response>
+     */
     private function fromLoopback(string $path): TestResponse
     {
+        $this->context->forget();
+
         return $this->withServerVariables(['REMOTE_ADDR' => '127.0.0.1'])->get($path);
     }
 

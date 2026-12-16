@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Tls;
 
+use App\Auth\OrganisationContext;
 use App\Domains\AgreeingResolvers;
 use App\Domains\Hostname;
 use App\Domains\Outcome;
@@ -123,7 +124,17 @@ final readonly class IssuancePermission
          * log rather than in the response.
          */
         try {
-            $verdict = $this->evaluate($host);
+            /*
+             * 🛑 Across every organisation: a handshake names a host, and
+             * whose it is is what this finds out. With no organisation
+             * declared the domain's own scope raises, the line below turns
+             * that into a refusal, and no custom domain ever gets a
+             * certificate. It stayed that way until RM-285, because every
+             * test declared an organisation before it asked.
+             */
+            $verdict = app(OrganisationContext::class)->acrossAllOrganisations(
+                fn (): PermissionVerdict => $this->evaluate($host),
+            );
         } catch (\Throwable $failure) {
             report($failure);
 
